@@ -166,7 +166,7 @@
   .task-cell { display: flex; align-items: center; gap: 6px; min-width: 0; }
   .chev {
     width: 17px; height: 17px; flex: none; border: 0; background: transparent; color: var(--muted);
-    display: grid; place-items: center; border-radius: 4px; font-size: 11px;
+    display: grid; place-items: center; border-radius: 4px; font-size: 9px; font-weight: 400;
   }
   .chev:hover { background: var(--line); color: var(--text); }
   .chev-spacer { width: 17px; flex: none; }
@@ -511,7 +511,7 @@
     const autoExpand = !!state.query || state.filter !== "all";
     const expanded = state.expanded.has(t.id) || autoExpand;
     const chev = list.length
-      ? `<button class="chev" data-toggle="${t.id}" title="${expanded ? "折叠" : "展开"}">${expanded ? "▾" : "▸"}</button>`
+      ? `<button class="chev" data-toggle="${t.id}" title="${expanded ? "折叠" : "展开"}">${expanded ? "▼" : "▶"}</button>`
       : `<span class="chev-spacer"></span>`;
     const glyph = depth > 0 ? `<span class="glyph">${isLast ? "└─" : "├─"}</span>` : "";
     const indent = 14 + depth * 18;
