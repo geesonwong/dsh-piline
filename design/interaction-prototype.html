@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>PiLine · 交互稿 v0.6</title>
+<title>PiLine · 交互稿 v0.7</title>
 <style>
   :root {
     --bg: #f4f5f7; --panel: #ffffff; --panel-2: #fafbfc; --text: #1f2328;
@@ -305,6 +305,9 @@
   .owner-btn:hover { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
   .skill-x { border: 0; background: transparent; color: var(--faint); cursor: pointer; padding: 0 0 0 4px; font-size: 11px; }
   .skill-x:hover { color: var(--red); }
+  .avatar-edit { display: flex; align-items: center; gap: 12px; margin-bottom: 6px; }
+  .avatar-seed { color: var(--faint); font-size: 10.5px; margin-bottom: 14px; }
+  .avatar-seed .mono { color: var(--muted); }
   .acard h3 .tier-chip { margin-left: 4px; }
   table tr.marker-row td { background: color-mix(in srgb, var(--teal) 3%, var(--panel)); }
   table tr.marker-row:hover td { background: color-mix(in srgb, var(--teal) 7%, var(--panel)); }
@@ -332,7 +335,6 @@
       <button data-tab="agents">Agent</button>
     </nav>
     <div class="top-right">
-      <select class="ws-select" id="wsSelect" title="工作区"><option value="piline">piline</option><option value="piline-lab">piline-lab</option></select>
       <button class="icon-btn" id="bellBtn" title="提醒">🔔<span class="dot" id="bellDot"></span></button>
       <button class="icon-btn" id="themeBtn" title="切换主题">◐</button>
     </div>
@@ -358,17 +360,17 @@
 
   /* ── 数据 ───────────────────────── */
   const AGENTS = [
-    { id: "auditor", name: "auditor", role: "L1 · 卡负责人 / 验收", tier: "L1", model: "deepseek-v4.1-flash", color: "#2563eb", human: false,
+    { id: "auditor", name: "auditor", avatarSeed: "a7f3k9q2", role: "L1 · 卡负责人 / 验收", tier: "L1", model: "deepseek-v4.1-flash", color: "#2563eb", human: false,
       base: "你是 L1 卡负责人：拆图、派工、验收，并向发起会话汇报；也可以亲自做节点。", skills: ["card-schema", "sprint-s5-defining", "sprint-s8-verifying"] },
-    { id: "architect", name: "architect", role: "L1 · 架构师", tier: "L1", model: "deepseek-v4.1-flash", color: "#0891b2", human: false,
+    { id: "architect", name: "architect", avatarSeed: "m2q8v4c6", role: "L1 · 架构师", tier: "L1", model: "deepseek-v4.1-flash", color: "#0891b2", human: false,
       base: "你是 L1 架构师：审架构、给约束、回答 L2 的问题，不写业务代码。", skills: ["card-schema"] },
-    { id: "developer", name: "developer", role: "L2 · 开发", tier: "L2", model: "glm-5.3-flash", color: "#6366f1", human: false,
+    { id: "developer", name: "developer", avatarSeed: "d5x8p3n7", role: "L2 · 开发", tier: "L2", model: "glm-5.3-flash", color: "#6366f1", human: false,
       base: "你是 L2 开发：按节点提示词施工，完成后向负责人汇报。", skills: ["sprint-s6-building", "test-suite"] },
-    { id: "designer", name: "designer", role: "L2 · 设计", tier: "L2", model: "glm-5.3-flash", color: "#0d9488", human: false,
+    { id: "designer", name: "designer", avatarSeed: "s3v6b1r9", role: "L2 · 设计", tier: "L2", model: "glm-5.3-flash", color: "#0d9488", human: false,
       base: "你是 L2 设计：做方案、交互与视觉表达，不写业务代码。", skills: ["card-schema"] },
-    { id: "researcher", name: "researcher", role: "L2 · 调研", tier: "L2", model: "glm-5.3-flash", color: "#7c3aed", human: false,
+    { id: "researcher", name: "researcher", avatarSeed: "r2k9c4w8", role: "L2 · 调研", tier: "L2", model: "glm-5.3-flash", color: "#7c3aed", human: false,
       base: "你是 L2 调研：收集证据、给结论，不写业务代码。", skills: ["knowledge-distillation", "openviking-memory"] },
-    { id: "Geeson", name: "Geeson", role: "真人", tier: "human", model: "", color: "#475569", human: true, base: "", skills: [] }
+    { id: "Geeson", name: "Geeson", avatarSeed: "g4t7w2h6", role: "真人", tier: "human", model: "", color: "#475569", human: true, base: "", skills: [] }
   ];
   const AG = new Map(AGENTS.map(a => [a.id, a]));
   const SKILL_SOURCE = {
@@ -383,13 +385,13 @@
       desc: "从澄清到人工验收的标准开发图。",
       nodes: [
         { key: "s", name: "开始", x: 178, y: 20, role: "start", kind: "marker", agent: null, prompt: "" },
-        { key: "n1", name: "筛选与澄清", x: 140, y: 90, role: "normal", agent: "auditor", kind: "task", prompt: "把任务边界、验收口径问清楚。" },
-        { key: "n2", name: "方案", x: 140, y: 165, role: "normal", agent: "auditor", kind: "task", prompt: "给方案与决策点，L1 也可以亲自做。" },
-        { key: "n3", name: "架构评审", x: 140, y: 240, role: "normal", agent: "architect", kind: "task", prompt: "审架构约束，回答 L2 的问题。" },
+        { key: "n1", name: "筛选与澄清", x: 140, y: 90, role: "normal", agent: "auditor", kind: "agent", prompt: "把任务边界、验收口径问清楚。" },
+        { key: "n2", name: "方案", x: 140, y: 165, role: "normal", agent: "auditor", kind: "agent", prompt: "给方案与决策点，L1 也可以亲自做。" },
+        { key: "n3", name: "架构评审", x: 140, y: 240, role: "normal", agent: "architect", kind: "agent", prompt: "审架构约束，回答 L2 的问题。" },
         { key: "n4", name: "人工评审", x: 140, y: 315, role: "normal", agent: "Geeson", kind: "human", prompt: "请人确认方案是否放行。" },
-        { key: "n5", name: "定义与验收", x: 140, y: 390, role: "normal", agent: "auditor", kind: "task", prompt: "写验收条目与前置 case。" },
-        { key: "n6", name: "开发", x: 140, y: 465, role: "normal", agent: "developer", kind: "task", prompt: "按定义施工，内环自测。" },
-        { key: "n7", name: "验收与合并", x: 140, y: 540, role: "normal", agent: "auditor", kind: "task", prompt: "实跑验收，通过后合入。" },
+        { key: "n5", name: "定义与验收", x: 140, y: 390, role: "normal", agent: "auditor", kind: "agent", prompt: "写验收条目与前置 case。" },
+        { key: "n6", name: "开发", x: 140, y: 465, role: "normal", agent: "developer", kind: "agent", prompt: "按定义施工，内环自测。" },
+        { key: "n7", name: "验收与合并", x: 140, y: 540, role: "normal", agent: "auditor", kind: "agent", prompt: "实跑验收，通过后合入。" },
         { key: "n8", name: "人工验收", x: 140, y: 615, role: "normal", agent: "Geeson", kind: "human", prompt: "请人做最终验收。" },
         { key: "e", name: "完成", x: 178, y: 690, role: "end", kind: "marker", agent: null, outcome: "success", prompt: "" }
       ],
@@ -403,9 +405,9 @@
       desc: "先问清问题，再收资料，最后给人确认。",
       nodes: [
         { key: "s", name: "开始", x: 178, y: 20, role: "start", kind: "marker", agent: null, prompt: "" },
-        { key: "n1", name: "明确问题", x: 140, y: 90, role: "normal", agent: "researcher", kind: "task", prompt: "把要回答的问题写到可验证。" },
-        { key: "n2", name: "资料搜集", x: 140, y: 165, role: "normal", agent: "researcher", kind: "task", prompt: "找一手资料，标来源。" },
-        { key: "n3", name: "结论", x: 140, y: 240, role: "normal", agent: "researcher", kind: "task", prompt: "给结论、证据与不确定性。" },
+        { key: "n1", name: "明确问题", x: 140, y: 90, role: "normal", agent: "researcher", kind: "agent", prompt: "把要回答的问题写到可验证。" },
+        { key: "n2", name: "资料搜集", x: 140, y: 165, role: "normal", agent: "researcher", kind: "agent", prompt: "找一手资料，标来源。" },
+        { key: "n3", name: "结论", x: 140, y: 240, role: "normal", agent: "researcher", kind: "agent", prompt: "给结论、证据与不确定性。" },
         { key: "n4", name: "人工确认", x: 140, y: 315, role: "normal", agent: "Geeson", kind: "human", prompt: "请人确认结论可用。" },
         { key: "e", name: "完成", x: 178, y: 390, role: "end", kind: "marker", agent: null, outcome: "success", prompt: "" }
       ],
@@ -474,34 +476,64 @@
   const isMarker = n => n && (n.role === "start" || n.role === "end");
   const agentName = id => id === "@L1" ? "L1 负责人" : id ? (AG.get(id) ? AG.get(id).name : id) : "—";
 
+  function hashStr(str) {
+    let h = 2166136261;
+    for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
+    return h >>> 0;
+  }
+  function seeded(seed, i) {
+    let x = hashStr(String(seed) + ":" + i);
+    x ^= x << 13; x ^= x >>> 17; x ^= x << 5;
+    return (x >>> 0) / 4294967296;
+  }
+  function randomSeed() { return Math.random().toString(36).slice(2, 10); }
+
   function avatar(id, size = 18) {
-    if (id === "@L1") {
-      return `<span class="av" style="width:${size}px;height:${size}px;color:#0f766e" title="任务 L1 负责人">
-        <svg viewBox="0 0 20 20" style="width:${size}px;height:${size}px">
-          <rect x="3" y="5.2" width="14" height="10.8" rx="4" fill="none" stroke="currentColor" stroke-width="1.5"/>
-          <line x1="10" y1="5.2" x2="10" y2="2.4" stroke="currentColor" stroke-width="1.5"/>
-          <circle cx="10" cy="1.9" r="1.2" fill="currentColor"/>
-          <text x="10" y="13.1" text-anchor="middle" font-size="6.2" font-weight="700" fill="currentColor" font-family="ui-monospace, Menlo, monospace">L1</text>
-        </svg></span>`;
-    }
     const a = AG.get(id);
     const human = !a || a.human;
     const color = a ? a.color : "#475569";
+    const seed = (a && a.avatarSeed) || String(id || "x");
+    const r = i => seeded(seed, i);
+    const title = esc(a ? a.name : (id || "—"));
     if (human) {
-      return `<span class="av" style="width:${size}px;height:${size}px;color:${color}" title="${esc(agentName(id))}">
+      const headR = 3.0 + r(1) * 0.5;
+      const hairType = Math.floor(r(2) * 4);
+      const hair = hairType === 0
+        ? `<path d="M6.2 5.4 Q10 1.4 13.8 5.4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>`
+        : hairType === 1
+        ? `<path d="M6.3 5.5 Q8 2.4 10 3.1 Q12 2.4 13.7 5.5" fill="currentColor"/>`
+        : hairType === 2
+        ? `<path d="M6.3 5.6 Q6.2 2.4 10 2.7 Q13.8 2.4 13.7 5.6" fill="currentColor"/>`
+        : `<path d="M6.5 4.8 Q10 1.0 13.5 4.8" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>`;
+      const eyeY = 6.1 + r(3) * 0.5, eyeDx = 1.65 + r(4) * 0.4, eyeR = 0.62 + r(5) * 0.2;
+      const mouth = r(6) < 0.5
+        ? `<path d="M8.7 8.6 Q10 9.6 11.3 8.6" fill="none" stroke="var(--panel)" stroke-width="1" stroke-linecap="round"/>`
+        : `<path d="M8.8 8.8 H11.2" stroke="var(--panel)" stroke-width="1" stroke-linecap="round"/>`;
+      const glasses = r(7) < 0.24
+        ? `<path d="M${10-eyeDx-1.1} ${eyeY} H${10+eyeDx+1.1}" stroke="var(--panel)" stroke-width=".65"/><circle cx="${10-eyeDx}" cy="${eyeY}" r="1.25" fill="none" stroke="var(--panel)" stroke-width=".6"/><circle cx="${10+eyeDx}" cy="${eyeY}" r="1.25" fill="none" stroke="var(--panel)" stroke-width=".6"/>`
+        : "";
+      return `<span class="av" style="width:${size}px;height:${size}px;color:${color}" title="${title}">
         <svg viewBox="0 0 20 20" style="width:${size}px;height:${size}px">
-          <circle cx="10" cy="6.2" r="3.4" fill="currentColor"/>
+          <circle cx="10" cy="6.4" r="${headR}" fill="currentColor"/>
           <path d="M3.6 17.2c0-3.5 2.9-6.3 6.4-6.3s6.4 2.8 6.4 6.3" fill="currentColor"/>
+          ${hair}
+          <circle cx="${10-eyeDx}" cy="${eyeY}" r="${eyeR}" fill="var(--panel)"/>
+          <circle cx="${10+eyeDx}" cy="${eyeY}" r="${eyeR}" fill="var(--panel)"/>
+          ${mouth}${glasses}
         </svg></span>`;
     }
-    return `<span class="av" style="width:${size}px;height:${size}px;color:${color}" title="${esc(a.name)}">
+    const headW = 12.2 + r(1) * 1.8, headX = (20 - headW) / 2, headY = 5.2 + r(2) * 0.5;
+    const antH = 2.2 + r(3) * 1.4, eyeY = headY + 4.5, eyeDx = 2.2 + r(4) * 0.7, eyeR = 1.05 + r(5) * 0.4;
+    const mouthW = 3.4 + r(6) * 2.0, ears = r(7) < 0.5;
+    return `<span class="av" style="width:${size}px;height:${size}px;color:${color}" title="${title}">
       <svg viewBox="0 0 20 20" style="width:${size}px;height:${size}px">
-        <rect x="3.2" y="5.4" width="13.6" height="10.4" rx="4" fill="none" stroke="currentColor" stroke-width="1.6"/>
-        <line x1="10" y1="5.4" x2="10" y2="2.4" stroke="currentColor" stroke-width="1.6"/>
-        <circle cx="10" cy="1.9" r="1.3" fill="currentColor"/>
-        <circle cx="7.4" cy="10.2" r="1.25" fill="currentColor"/>
-        <circle cx="12.6" cy="10.2" r="1.25" fill="currentColor"/>
-        <path d="M7.7 13.2h4.6" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>
+        <rect x="${headX}" y="${headY}" width="${headW}" height="10.4" rx="3.6" fill="none" stroke="currentColor" stroke-width="1.6"/>
+        <line x1="10" y1="${headY}" x2="10" y2="${headY-antH}" stroke="currentColor" stroke-width="1.6"/>
+        <circle cx="10" cy="${headY-antH-0.4}" r="1.2" fill="currentColor"/>
+        <circle cx="${10-eyeDx}" cy="${eyeY}" r="${eyeR}" fill="currentColor"/>
+        <circle cx="${10+eyeDx}" cy="${eyeY}" r="${eyeR}" fill="currentColor"/>
+        <path d="M${10-mouthW/2} ${eyeY+3.1} H${10+mouthW/2}" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/>
+        ${ears ? `<rect x="${headX-1.5}" y="${headY+3.4}" width="1.5" height="2.6" rx=".7" fill="currentColor"/><rect x="${headX+headW}" y="${headY+3.4}" width="1.5" height="2.6" rx=".7" fill="currentColor"/>` : ""}
       </svg></span>`;
   }
 
@@ -770,7 +802,7 @@
       <div class="field"><label>名称</label><input id="nodeName" value="${esc(sel.name)}"></div>
       <div class="field"><label>负责人</label><select id="nodeAgent">${agentOptions(sel.agent, sel.kind)}</select></div>
       <div class="field"><label>启动提示词</label><textarea id="nodePrompt">${esc(sel.prompt || "")}</textarea></div>
-      <div class="field"><label>节点类型</label><select id="nodeKind"><option value="task" ${sel.kind === "task" ? "selected" : ""}>Agent 节点</option><option value="human" ${sel.kind === "human" ? "selected" : ""}>人工节点</option></select></div>
+      <div class="field"><label>节点类型</label><select id="nodeKind"><option value="agent" ${sel.kind === "agent" ? "selected" : ""}>Agent 节点</option><option value="human" ${sel.kind === "human" ? "selected" : ""}>人工节点</option></select></div>
       <div class="hint">Agent 节点只能派 Agent；人工节点只能派真人，作为人工闸门。</div>
       <div class="field" style="display:flex;gap:6px">
         <div style="flex:1"><label>X</label><input id="nodeX" type="number" value="${sel.x}"></div>
@@ -896,11 +928,12 @@
       <div class="section-head">
         <button class="btn small" data-back-agents>← Agent</button>
         <div><h2>${esc(a.name)} <span class="tier-chip ${a.human ? "human" : a.tier}">${a.human ? "真人" : a.tier}</span></h2><p>${esc(a.role)}${a.human ? " · 真人不可配置 Skills" : ""}</p></div>
-        <div class="right">${a.human ? "" : `<button class="btn primary" data-save-agent>保存</button>`}</div>
+        <div class="right"><button class="btn primary" data-save-agent>${a.human ? "保存头像" : "保存"}</button></div>
       </div>
       <div style="display:grid;grid-template-columns:1fr 320px;gap:14px;align-items:start">
         <div class="table-card" style="padding:16px">
-          <div style="display:flex;align-items:center;gap:12px;margin-bottom:14px">${avatar(a.id, 42)}<div><div style="font-weight:650;font-size:15px">${esc(a.name)}</div><div class="muted" style="font-size:11.5px">${esc(a.role)}</div></div></div>
+          <div class="avatar-edit">${avatar(a.id, 42)}<div style="flex:1"><div style="font-weight:650;font-size:15px">${esc(a.name)}</div><div class="muted" style="font-size:11.5px">${esc(a.role)}</div></div><button class="btn small" data-shuffle-avatar>换一个</button></div>
+          <div class="avatar-seed">头像种子 <span class="mono">${esc(a.avatarSeed || "")}</span> · 满意后保存</div>
           <div class="field"><label>名称</label><input id="agentName" value="${esc(a.name)}" ${a.human ? "disabled" : ""}></div>
           <div class="field"><label>角色</label><input id="agentRole" value="${esc(a.role)}" ${a.human ? "disabled" : ""}></div>
           ${tierField}
@@ -1164,7 +1197,7 @@
     if (addNode) {
       const g = GM.get(state.editingGraph);
       const key = "n" + Date.now();
-      g.nodes.push({ key, name: "新环节", x: 20, y: 90, role: "normal", agent: "auditor", kind: "task", prompt: "" });
+      g.nodes.push({ key, name: "新环节", x: 20, y: 90, role: "normal", agent: "auditor", kind: "agent", prompt: "" });
       g.status = "draft";
       state.selectedNode = key; state.selectedEdge = null;
       toast("已添加 Agent 环节 · 可用拖拽或 X/Y 移动");
@@ -1320,9 +1353,16 @@
       if (a) { a.skills = a.skills.filter(x => x !== rmSkill.dataset.removeSkill); renderAgentDetail(); }
       return;
     }
+    const shuffleAvatar = e.target.closest("[data-shuffle-avatar]");
+    if (shuffleAvatar) {
+      const a = AG.get(state.agentEdit);
+      if (a) { a.avatarSeed = randomSeed(); renderAgentDetail(); }
+      return;
+    }
     const saveA = e.target.closest("[data-save-agent]");
     if (saveA) {
       const a = AG.get(state.agentEdit);
+      if (a && a.human) { toast(`头像种子已保存：${a.avatarSeed}`); render(); return; }
       if (a) {
         a.name = $("#agentName").value.trim() || a.name;
         a.role = $("#agentRole").value.trim() || a.role;
@@ -1339,7 +1379,6 @@
 
   // 搜索
   document.addEventListener("change", e => {
-    if (e.target.id === "wsSelect") { toast("原型示意：切换到工作区 " + e.target.value); return; }
   });
 
   // 画布拖动节点（手柄）

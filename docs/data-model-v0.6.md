@@ -13,7 +13,7 @@
 | P0-3 L1 | `graph_versions.default_l1_agent_id` + `tasks.l1_agent_id`；`agent_instances.is_task_owner`；L1-X 团队实例 `task_id=NULL` |
 | P0-4 外键 | 所有外键显式 `ON DELETE`；循环引用 `DEFERRABLE INITIALLY DEFERRED` |
 | P0-5 通信/审计 | `agent_messages` 支持 L0/跨 Task/L1-X；`events`/`task_artifacts` 增加实例 ID |
-| P0-6 面板/库 | 工作区选择器；库路径锚定 workspaceRegistry 主根，worktree 归一 |
+| P0-6 面板/库 | 工作区绑定 DSH 当前 workspace（无下拉）；库路径锚定 workspaceRegistry 主根，worktree 归一 |
 | P0-7 DSH API | L1-X 用 `rootOf(caller)`；人工操作走 rootAgent/prompt；重启先 resume root |
 | P0-8 End | **只允许一个 End**；marker End 在所有 flow 入边完成后自动完成；Task 完成即冻结 |
 
@@ -50,7 +50,7 @@
 - `based_on_version_id` `ON DELETE SET NULL`。
 - 发布后版本、节点、边、assignment、默认 L1 均不可变。
 
-`graph_nodes`：`id`、`graph_version_id`、`key`、`name`、`kind(marker/task/human；**task = Agent 节点**，human = 人工节点)`、`node_role(start/end/normal)`、`position`、`layout_x`、`layout_y`、`prompt`、`outcome`、`config_json`。
+`graph_nodes`：`id`、`graph_version_id`、`key`、`name`、`kind(marker/agent/human；**agent = Agent 节点**，human = 人工节点)`、`node_role(start/end/normal)`、`position`、`layout_x`、`layout_y`、`prompt`、`outcome`、`config_json`。
 - `UNIQUE(graph_version_id,key)`。
 - `UNIQUE(graph_version_id) WHERE node_role='start'`。
 - `UNIQUE(graph_version_id) WHERE node_role='end'`。
@@ -63,7 +63,7 @@
 `node_assignments`：`id`、`graph_version_id`、`node_key`、`assignee_kind(l1_owner/agent/human)`、`agent_id`、`agent_snapshot_json`。
 - `UNIQUE(graph_version_id,node_key)`。
 - `l1_owner` 时 `agent_id` 为空；`agent`/`human` 非空。
-- **与节点类型联动的 CHECK**：`graph_nodes.kind='task'` 时 `assignee_kind IN ('l1_owner','agent')`；`kind='human'` 时 `assignee_kind='human'`；Start/End 不建 assignment。
+- **与节点类型联动（触发器/应用校验；SQLite 表级 CHECK 不能跨表）**：`graph_nodes.kind='agent'` 时 `assignee_kind IN ('l1_owner','agent')`；`kind='human'` 时 `assignee_kind='human'`；Start/End 不建 assignment。
 - 发布时把 Agent 的 name/base_prompt/skills/tier/model 快照到 `agent_snapshot_json`，避免 Agent 后改/软删影响已发布图。
 - Start/End 不建 assignment。
 
@@ -71,7 +71,7 @@
 
 `agents` 定义**抽象角色**（auditor/architect/developer/designer/researcher），不定义 designer1/designer2 这类同角色多编号；运行时 L1/L2 实例另表。
 
-`agents`：`id`、`workspace_id`、`kind(agent/human)`、`tier(L1/L2/both/human)`、`name`、`display_name`、`role`、`avatar_color`、`base_prompt`、`model`、`deleted_at`、`created_at`、`updated_at`。
+`agents`：`id`、`workspace_id`、`kind(agent/human)`、`tier(L1/L2/both/human)`、`name`、`display_name`、`role`、`avatar_color`、`avatar_seed`、`base_prompt`、`model`、`deleted_at`、`created_at`、`updated_at`。
 - `UNIQUE(workspace_id,name) WHERE deleted_at IS NULL`。
 - 真人是 `kind='human'`、`tier='human'` 的固定行。
 - 被未归档 Graph 的 published/draft 或未完成 Task 引用时禁止软删；否则报“先替换引用”。
@@ -90,7 +90,7 @@
 
 ### 2.5 nodes
 
-`nodes`：`id`、`task_id`、`display_id`、`template_node_key`、`name`、`kind(marker/task/human)`、`node_role(start/end/normal)`、`status`、`is_ready INTEGER NOT NULL DEFAULT 0`、`assignee_agent_id`、`assignee_agent_instance_id`、`prompt`、`blocked_reason`、`layout_x`、`layout_y`、`outcome`、`created_at`、`updated_at`。
+`nodes`：`id`、`task_id`、`display_id`、`template_node_key`、`name`、`kind(marker/agent/human；agent=Agent 节点，human=人工节点)`、`node_role(start/end/normal)`、`status`、`is_ready INTEGER NOT NULL DEFAULT 0`、`assignee_agent_id`、`assignee_agent_instance_id`、`prompt`、`blocked_reason`、`layout_x`、`layout_y`、`outcome`、`created_at`、`updated_at`。
 - **没有 `parent_node_id`**；Node 只有 `node_edges`。
 - `UNIQUE(task_id,display_id)`。
 - `UNIQUE(task_id) WHERE node_role='start'`。
@@ -247,7 +247,7 @@ CREATE INDEX ix_messages_root ON agent_messages(root_session_id,created_at);
 ## 6. DSH 与技术约束
 
 - **库路径**：以 `workspaceRegistry` 注册的 workspace 根为准；不用裸 `session.cwd`。若会话在 `.worktrees/slot-*`，用 `git rev-parse --git-common-dir` 归一到主仓库根，确保同一 workspace 一个 `.piline/piline.db`。
-- **面板**：`main` 是 root scope，无 session 绑定；顶部提供工作区选择器（`useWorkspaces`），默认最近活跃 session 的 workspace；Task 表按 `root_session_id` 显示 L0 徽标/筛选。
+- **面板**：`main` 是 root scope，无 session 绑定；不提供工作区下拉，绑定 DSH 当前 workspace；Task 表不显示 L0 徽标/筛选。
 - **L1-X 派生**：`startActivation.parent = ctx.subagents.rootOf(caller)`；L2 用 L1 作 parent。
 - **人工确认/催办**：无 `sender: Agent`；先 `ctx.agents.resume(rootSessionId)` 拿 rootAgent，再用 `rootAgent` 作 sender 或 `ctx.subagents.prompt`。
 - **重启恢复**：插件加载时先 `resume(rootSessionId)`，再 reconcile/sendMessage。
