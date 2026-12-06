@@ -1,4 +1,5 @@
--- PiLine SQLite schema v1
+-- PiLine SQLite schema v1 — SINGLE-DB PROTOTYPE (DEPRECATED)
+-- Runtime will split global_meta/global_settings from workspace tables; see ../docs/storage-layout-v0.8.md.
 -- Apply inside one explicit write transaction after setting connection PRAGMAs:
 --   journal_mode=WAL, synchronous=NORMAL, foreign_keys=ON, busy_timeout=5000
 -- IDs are TEXT; timestamps are INTEGER epoch milliseconds; booleans are INTEGER 0/1.

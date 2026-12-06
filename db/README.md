@@ -1,4 +1,7 @@
-# PiLine SQLite
+# PiLine SQLite (v1 single-DB prototype — deprecated)
+
+> **DEPRECATED**：这是 v1 单库原型，把全局 `meta`/`settings` 与工作区表混在同一库。v0.8 已改为「全局库 + 每 workspace 独立库」；运行时请按 [storage-layout-v0.8.md](../docs/storage-layout-v0.8.md) 重构后的双库方案，勿直接使用本目录的 `schema.sql`。
+
 
 ## Files
 
@@ -10,7 +13,7 @@
 
 ## Where the DB lives
 
-`<canonical workspace>/.piline/piline.db`. Normalize worktrees with `git rev-parse --git-common-dir` and use the workspace registry's canonical root; never create a DB under `.worktrees/slot-*`.
+v1 原型使用 `<canonical workspace>/.piline/piline.db`，这是**错误的历史路径**；v0.8 目标为 `<workspace>/.dsh/dsh-piline/piline.db`，全局库为 `$DSH_PROFILE_DIR/dsh-piline/global.db`。Normalize worktrees with `git rev-parse --git-common-dir` and use the workspace registry's canonical root; never create a DB under `.worktrees/slot-*`.
 
 ## Connection rules
 

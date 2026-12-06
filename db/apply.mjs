@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// Create or inspect the PiLine SQLite database.
+// Create or inspect the v1 SINGLE-DB PROTOTYPE (DEPRECATED).
+// v0.8 splits global and workspace DBs; see ../docs/storage-layout-v0.8.md.
 // Usage:
 //   node db/apply.mjs --db <path> --workspace-id <id> --workspace-path <abs> --instance-id <id>
 // The caller must already have normalized the workspace root (never a .worktrees/slot-* path).
