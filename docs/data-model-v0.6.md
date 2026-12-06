@@ -102,7 +102,9 @@
 
 `node_edges`：`id`、`task_id`、`from_node_id`、`to_node_id`、`kind(flow/rework)`、`guard_json`、`max_iterations`、`current_iterations INTEGER NOT NULL DEFAULT 0`、`label`、`created_at`。
 - `UNIQUE(task_id,from_node_id,to_node_id,kind)`；`CHECK(from<>to)`。
-- rework 必须有 guard 与 max；`current_iterations` 由 reconcile 递增，达到 max 置 blocked。
+- rework 必须有 guard 与 max；`guard_json` 只是**展示/说明**，Host 不对自然语言做求值。
+- **rework 触发必须显式**：`task_complete(node_id, rework_edge_id?, reason?)` 传入 `rework_edge_id` 时，Host 校验该边是当前节点的 `rework` 出边且 `current_iterations < max_iterations`，然后递增 `current_iterations` 并执行回跳；不传则走 `flow`。
+- `current_iterations` 由触发 rework 的事务递增，达到 max 置 blocked；与 `node_runs.iteration` 解耦。
 - Start 无入边；End 无出边；端点同 Task。
 
 ### 2.7 agent_instances
@@ -122,7 +124,8 @@
 `node_runs`：`id`、`node_id`、`agent_instance_id`、`iteration`、`status`、`started_at`、`ended_at`、`prompt_snapshot`、`skills_snapshot`、`result_json`、`created_at`。
 - `UNIQUE(node_id,iteration)`；`UNIQUE(node_id) WHERE status='running'`。
 - 人执行时 `agent_instance_id` 为空。
-- rework 重入目标 Node 时新建 `iteration+1`；原 run 保留。
+- **iteration 规则**：不论正向就绪还是 rework 重入，新建 run 一律取 `COALESCE((SELECT MAX(iteration) FROM node_runs WHERE node_id=:node_id),0)+1`；这是节点级单调序号，与 `node_edges.current_iterations`（边级触发次数）解耦。
+- rework 重入时原 run 保留；新 run 是节点第 N+1 次执行。
 
 ### 2.9 events / reminders / task_artifacts / agent_messages
 
@@ -211,8 +214,12 @@ CREATE INDEX ix_messages_root ON agent_messages(root_session_id,created_at);
 
 - `not_started`（`is_ready=0/1`）→ `running` → `completed`。
 - `running` → `blocked`（human/external/failed）→ `running` / `completed`。
-- 同一 iteration 内 completed 不可重复认领。
-- **rework 例外**：源 Node completed 且 guard 为真时，目标及回跳路径重置；目标 `running` + `iteration+1`；中间/源节点置 not_started；边 `current_iterations += 1`；超过 max → blocked。
+- 同一 iteration 内 completed 不可重复认领；rework 重置是唯一例外。
+- **rework 触发**：源 Node 负责人调用 `task_complete(node_id, rework_edge_id, reason)` 显式指定回边；Host 不解析 `guard_json` 自然语言。校验边属于该源 Node、`kind='rework'`、`current_iterations < max_iterations`；然后：
+  - 目标 Node、回跳路径中间 Node、源 Node 统一置 `status='not_started'`，清 `blocked_reason`；
+  - `node_edges.current_iterations += 1`；
+  - **不直接插 running run、不直接置 running**；由 `reconcile` 重算目标 `is_ready=1` 并通知负责人调用 `task_run_start`，避免与 `ux_run_active` 撞；
+  - 新 run 的 `iteration = MAX(iteration)+1`（节点级）。
 - `is_ready` 只由 flow 入边计算；rework 不参与首次就绪。
 
 ### 5.2 Task
@@ -221,9 +228,10 @@ CREATE INDEX ix_messages_root ON agent_messages(root_session_id,created_at);
 - `running`：至少一个 Node running。
 - `blocked`：无 running，且至少一个 Node blocked（human/external/failed）。
 - `completed`：唯一 End completed 且无 running。
-- `terminated`：人工关闭。
-- 完成/终止后冻结：拒绝 task_run_start、就绪通知、新 run。
-- `completed_end_node_id` 记录 End；`outcome` 取 End.outcome。
+- `terminated`：人工关闭（`task_terminate(task_id, outcome='cancel'|'abort', reason)`，直接写 `tasks.outcome`，不等 End）。
+- 正常完成：唯一 End completed 且无 running；`tasks.outcome = End.outcome`（默认 success）。
+- 完成/终止后冻结：拒绝 task_run_start、就绪通知、新 run；终止时清理 running/blocked 子节点与未确认 reminders。
+- `completed_end_node_id` 记录 End；`outcome` 记录正常完成或中途终止的结果。
 
 ### 5.3 End
 
