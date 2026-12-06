@@ -104,7 +104,7 @@
 - 一个 Node 至多一个 `assignee_agent_instance_id`；一个 L2 可指多个 Node。
 - Start/End 必须 `kind='marker'` 且无 assignee；普通节点 `kind IN ('agent','human')`。表级 CHECK：`(node_role IN ('start','end') AND kind='marker' AND assignee_agent_id IS NULL AND assignee_agent_instance_id IS NULL) OR (node_role='normal' AND kind IN ('agent','human'))`。
 - **`l1_owner` 实例化解析**：`task_create` 时把模板 `assignee_kind='l1_owner'` 解析为 `tasks.l1_agent_id` / `l1_agent_instance_id`，写入 `nodes.assignee_*`；`nodes` 不存 `assignee_kind`，非空 assignee 即已指派。
-- `CHECK(status IN ('not_started','running','blocked','completed'))`；`CHECK(is_ready IN (0,1) AND (status='not_started' OR is_ready=0))`；`CHECK((status='blocked' AND blocked_reason IN ('human','external','failed')) OR (status<>'blocked' AND blocked_reason IS NULL))`。
+- `CHECK(status IN ('not_started','running','blocked','completed'))`；`CHECK(is_ready IN (0,1) AND (status='not_started' OR is_ready=0))`；`CHECK((status='blocked' AND blocked_reason IS NOT NULL AND blocked_reason IN ('human','external','failed')) OR (status<>'blocked' AND blocked_reason IS NULL))`。
 - `blocked_reason`：human/external/failed；**“等待依赖”不算 blocked**，用 `is_ready=0/1` 区分。
 - `is_ready` 由 reconcile 维护：`status='not_started'` 且所有 flow 入边源节点 completed → 1。
 - 冻结：Task completed/terminated 后拒绝新 run/就绪派发。
