@@ -30,7 +30,7 @@
 ## 3. 明确未达到最初目标的部分
 
 1. **工作流编辑器是表单版**：支持节点/连线/Agent 分配/保存草稿，但**没有 React Flow + Dagre 的画布拖拽**；这是与 v0.7 原型最大的视觉/交互差距。
-2. **Agent 实例未接 DSH 运行时**：Agent 页是角色定义；L1/L2 实例、session、send_message、L1-X 还没有真正创建/绑定。
+2. **Agent 实例只到本地记录**：新建任务会生成 L1/L2 `agent_instances` 行（agent 页可看）；`session_id` 仍为空，尚未接 DSH Agent 运行时、`send_message`、L1-X。
 3. **reconcile 已补基础版**：启动时重算 ready 节点、End 自动完成；rework 重置仍只做节点状态复位，没有完整迭代/权限链。
 4. **工作区选择**：当前绑定 DSH registry 的第一个 workspace；没有从“当前 workspace”精确取值，也没有多工作区切换。
 5. **示例数据**：首次运行写入 T01 示例，正式使用前需清理或提供“移除示例”入口。

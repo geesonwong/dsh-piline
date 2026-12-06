@@ -96,6 +96,10 @@ test('draft editor save replaces nodes/edges and can publish', () => {
     const s2 = svc.action({ type: 'graph.publish', payload: { versionId: g.versionId } });
     assert.equal(s2.graphs.find(x => x.id === g.id).versionStatus, 'published');
     assert.throws(() => svc.action({ type: 'graph.save', payload: { versionId: g.versionId, nodes, edges } }), /immutable|Published/);
+    const s3 = svc.action({ type: 'task.create', payload: { graphId: g.id, title: '从编辑器创建' } });
+    assert.ok(s3.instances.some(i => i.kind === 'L1' && i.agentName === 'auditor'));
+    assert.ok(s3.instances.some(i => i.kind === 'L2' && i.agentName === 'researcher'));
+    assert.equal(s3.instances.filter(i => i.kind === 'L1').length, 1);
   } finally { close(svc, root); }
 });
 

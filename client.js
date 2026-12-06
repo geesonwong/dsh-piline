@@ -115,6 +115,11 @@ window.__ModuleLoader__.load({
 .pl-textarea:focus{border-color:var(--dsw-alias-brand-primary)}
 .pl-edit-actions{display:flex;align-items:center;gap:6px;margin-top:12px}
 .pl-edit-edges{border-top:1px solid var(--dsw-alias-border-l1);margin-top:12px;padding-top:10px}
+.pl-instances{margin-top:18px}
+.pl-instances-head{display:flex;align-items:baseline;gap:8px;margin-bottom:8px;font-size:12px}
+.pl-instances-head .pl-muted{font-size:10.5px}
+.pl-instance-row{display:grid;grid-template-columns:46px minmax(140px,1fr) minmax(100px,180px) 80px 120px;gap:8px;align-items:center;padding:8px 12px;border-bottom:1px solid var(--dsw-alias-border-l1);font-size:11px;white-space:nowrap;overflow:hidden}
+.pl-instance-row:last-child{border-bottom:0}
 .pl-side{display:grid;grid-template-columns:minmax(240px,320px) minmax(0,1fr);gap:14px}
 .pl-agent{background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l1);border-radius:12px;padding:14px}
 .pl-agent .top{display:flex;align-items:center;gap:10px}
@@ -418,12 +423,20 @@ window.__ModuleLoader__.load({
     }
 
     function AgentsView({ state, act, busy }) {
-      return h('div', { className: 'pl-grid' }, (state.agents || []).map(a => h('div', { key: a.id, className: 'pl-agent' },
-        h('div', { className: 'top' }, avatar(a, 'big'), h('div', null, h('h3', null, a.displayName || a.name), h('div', { className: 'role' }, `${a.tier} · ${a.role || (a.kind === 'human' ? '真人' : 'Agent')}`))),
-        h('p', null, a.basePrompt || (a.kind === 'human' ? '人工闸门与最终裁决。' : '尚未填写基础提示词。')),
-        h('div', { className: 'skills' }, (a.skills || []).map(s => h('span', { key: s }, s))),
-        a.kind === 'agent' ? h('div', { style: { marginTop: 10, display: 'flex', justifyContent: 'flex-end' } }, h('button', { className: 'pl-mini', disabled: busy, onClick: () => act('agent.avatar', { agentId: a.id, seed: Math.random().toString(36).slice(2, 10) }) }, '换一个头像')) : null
-      )));
+      const instances = state.instances || [];
+      return h(React.Fragment, null,
+        h('div', { className: 'pl-grid' }, (state.agents || []).map(a => h('div', { key: a.id, className: 'pl-agent' },
+          h('div', { className: 'top' }, avatar(a, 'big'), h('div', null, h('h3', null, a.displayName || a.name), h('div', { className: 'role' }, `${a.tier} · ${a.role || (a.kind === 'human' ? '真人' : 'Agent')}`))),
+          h('p', null, a.basePrompt || (a.kind === 'human' ? '人工闸门与最终裁决。' : '尚未填写基础提示词。')),
+          h('div', { className: 'skills' }, (a.skills || []).map(s => h('span', { key: s }, s))),
+          a.kind === 'agent' ? h('div', { style: { marginTop: 10, display: 'flex', justifyContent: 'flex-end' } }, h('button', { className: 'pl-mini', disabled: busy, onClick: () => act('agent.avatar', { agentId: a.id, seed: Math.random().toString(36).slice(2, 10) }) }, '换一个头像')) : null
+        ))),
+        h('div', { className: 'pl-instances' },
+          h('div', { className: 'pl-instances-head' }, h('strong', null, '本地 Agent 实例'), h('span', { className: 'pl-muted' }, '会话绑定待接入 DSH Agent 运行时')),
+          instances.length === 0 ? h('div', { className: 'pl-empty', style: { padding: '24px 12px' } }, '还没有实例；新建任务后会生成 L1/L2 记录。') : h('div', { className: 'pl-card' }, instances.map(i => h('div', { key: i.id, className: 'pl-instance-row' },
+            h('span', { className: 'pl-id' }, i.kind), h('span', { className: 'pl-flex' }, h('strong', null, i.displayName || i.agentName), h('span', { className: 'pl-muted' }, i.taskDisplay || '—')), h('span', { className: 'pl-muted', style: { font: '10px ui-monospace,Menlo,monospace' } }, i.runtimeName), h('span', { className: 'pl-status ' + (i.status === 'active' ? 'run' : 'terminated') }, h('span', { className: 'ring' }), i.status === 'active' ? 'active' : i.status), h('span', { className: 'pl-muted', style: { fontSize: 10 } }, i.sessionId || '未绑定会话'))))
+        )
+      );
     }
 
     function TaskDetail({ task, agents, act, busy, close }) {

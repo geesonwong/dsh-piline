@@ -156,7 +156,13 @@ export class PilineService {
         WHERE n.task_id=? ORDER BY CASE n.node_role WHEN 'start' THEN 0 WHEN 'end' THEN 3 ELSE 1 END, n.display_id`).all(t.id).map(n => ({ ...n, status: statusOf(n.status), statusLabel: statusOf(n.status) }));
       t.edges = db.prepare('SELECT id,from_node_id fromId,to_node_id toId,kind,label,current_iterations currentIterations,max_iterations maxIterations FROM node_edges WHERE task_id=? ORDER BY created_at').all(t.id);
     }
+    const instances = db.prepare(`SELECT ai.id,ai.kind,ai.runtime_name runtimeName,ai.display_name displayName,ai.status,
+        ai.session_id sessionId,ai.task_id taskId,ai.agent_id agentId, ai.is_task_owner isTaskOwner,
+        a.name agentName, t.display_id taskDisplay
+      FROM agent_instances ai JOIN agents a ON a.id=ai.agent_id LEFT JOIN tasks t ON t.id=ai.task_id
+      ORDER BY ai.spawned_at DESC`).all();
     return {
+      instances,
       workspace: { id: this.workspaceId, name: basename(this.workspaceObj.path), path: this.workspaceObj.path },
       agents, graphs, tasks, serverTime: iso(Date.now()),
     };
@@ -200,6 +206,26 @@ export class PilineService {
       const displayId = `T${String(seq).padStart(2, '0')}`;
       tx.prepare(`INSERT INTO tasks (id,workspace_id,display_id,root_session_id,graph_id,graph_version_id,title,description,l1_agent_id)
         VALUES (?,?,?,?,?,?,?,?,?)`).run(taskId, this.workspaceId, displayId, 'piline', g.id, version.id, title, p.description || '', version.default_l1_agent_id);
+      const rootSession = `piline:${taskId}`;
+      const l1Agent = tx.prepare('SELECT * FROM agents WHERE id=?').get(version.default_l1_agent_id);
+      const l1InstanceId = randomUUID();
+      tx.prepare(`INSERT INTO agent_instances (id,workspace_id,root_session_id,task_id,agent_id,kind,is_task_owner,depth,seq,runtime_name,display_name,path,status)
+        VALUES (?,?,?,?,?, 'L1', 1, 1, 0, ?, ?, 'root', 'active')`).run(l1InstanceId, this.workspaceId, rootSession, taskId,
+        version.default_l1_agent_id, `aud-${displayId.toLowerCase()}`, l1Agent?.display_name || l1Agent?.name || 'L1');
+      tx.prepare('UPDATE tasks SET l1_agent_instance_id=? WHERE id=?').run(l1InstanceId, taskId);
+      const l2ByAgent = new Map();
+      const l2Instance = agentId => {
+        if (!agentId || agentId === version.default_l1_agent_id) return l1InstanceId;
+        if (l2ByAgent.has(agentId)) return l2ByAgent.get(agentId);
+        const a = tx.prepare('SELECT * FROM agents WHERE id=?').get(agentId);
+        if (!a || a.kind !== 'agent' || !['L2'].includes(a.tier)) return l1InstanceId;
+        const id = randomUUID();
+        tx.prepare(`INSERT INTO agent_instances (id,workspace_id,root_session_id,task_id,agent_id,parent_agent_instance_id,kind,is_task_owner,depth,seq,runtime_name,display_name,path,status)
+          VALUES (?,?,?,?,?,?, 'L2', 0, 2, 1, ?, ?, ?, 'active')`).run(id, this.workspaceId, rootSession, taskId, agentId, l1InstanceId,
+          `dev-${a.name}`, a.display_name || a.name, `root/dev-${a.name}`);
+        l2ByAgent.set(agentId, id);
+        return id;
+      };
       const nodes = tx.prepare('SELECT * FROM graph_nodes WHERE graph_version_id=? ORDER BY created_at').all(version.id);
       const assign = new Map(tx.prepare('SELECT * FROM node_assignments WHERE graph_version_id=?').all(version.id).map(a => [a.node_key, a]));
       const ids = new Map();
@@ -213,8 +239,9 @@ export class PilineService {
           if (!a) throw new PilineError('graph/assignment', `Node ${n.key} has no assignment.`);
           agentId = a.assignee_kind === 'l1_owner' ? version.default_l1_agent_id : a.agent_id;
         }
-        tx.prepare(`INSERT INTO nodes (id,task_id,display_id,template_node_key,name,kind,node_role,status,is_ready,assignee_agent_id,prompt,layout_x,layout_y)
-          VALUES (?,?,?,?,?,?,?, 'not_started', 0, ?,?,?,?)`).run(id, taskId, display, n.key, n.name, n.kind, n.node_role, agentId, n.prompt, n.layout_x, n.layout_y);
+        const instanceId = agentId ? l2Instance(agentId) : null;
+        tx.prepare(`INSERT INTO nodes (id,task_id,display_id,template_node_key,name,kind,node_role,status,is_ready,assignee_agent_id,assignee_agent_instance_id,prompt,layout_x,layout_y)
+          VALUES (?,?,?,?,?,?,?, 'not_started', 0, ?,?,?,?,?)`).run(id, taskId, display, n.key, n.name, n.kind, n.node_role, agentId, instanceId, n.prompt, n.layout_x, n.layout_y);
       }
       for (const e of tx.prepare('SELECT * FROM graph_edges WHERE graph_version_id=?').all(version.id)) {
         tx.prepare(`INSERT INTO node_edges (id,task_id,from_node_id,to_node_id,kind,guard_json,max_iterations,label)
