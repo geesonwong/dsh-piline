@@ -1,7 +1,7 @@
 # PiLine 数据模型 v0.6（SQLite）
 
 > 状态：评审修订稿；取代 v0.5 的对应设计。
-> 对应 PRD：v0.6（D1 C：只允许一个 End；D2 A：完整拓扑编辑器）。
+> 对应 PRD：v0.7（D1 C 单 End；D2 A 完整编辑器；v0.7 交互修订：任务页三级分组、竖向图、左侧 Agent 池、Agent/人工节点约束）。
 > 目标库：`<workspace>/.piline/piline.db`，SQLite 3（WAL）。
 
 ## 0. v0.6 修订摘要
@@ -50,7 +50,7 @@
 - `based_on_version_id` `ON DELETE SET NULL`。
 - 发布后版本、节点、边、assignment、默认 L1 均不可变。
 
-`graph_nodes`：`id`、`graph_version_id`、`key`、`name`、`kind(marker/task/human)`、`node_role(start/end/normal)`、`position`、`layout_x`、`layout_y`、`prompt`、`outcome`、`config_json`。
+`graph_nodes`：`id`、`graph_version_id`、`key`、`name`、`kind(marker/task/human；**task = Agent 节点**，human = 人工节点)`、`node_role(start/end/normal)`、`position`、`layout_x`、`layout_y`、`prompt`、`outcome`、`config_json`。
 - `UNIQUE(graph_version_id,key)`。
 - `UNIQUE(graph_version_id) WHERE node_role='start'`。
 - `UNIQUE(graph_version_id) WHERE node_role='end'`。
@@ -63,10 +63,13 @@
 `node_assignments`：`id`、`graph_version_id`、`node_key`、`assignee_kind(l1_owner/agent/human)`、`agent_id`、`agent_snapshot_json`。
 - `UNIQUE(graph_version_id,node_key)`。
 - `l1_owner` 时 `agent_id` 为空；`agent`/`human` 非空。
+- **与节点类型联动的 CHECK**：`graph_nodes.kind='task'` 时 `assignee_kind IN ('l1_owner','agent')`；`kind='human'` 时 `assignee_kind='human'`；Start/End 不建 assignment。
 - 发布时把 Agent 的 name/base_prompt/skills/tier/model 快照到 `agent_snapshot_json`，避免 Agent 后改/软删影响已发布图。
 - Start/End 不建 assignment。
 
 ### 2.3 agents / agent_skills
+
+`agents` 定义**抽象角色**（auditor/architect/developer/designer/researcher），不定义 designer1/designer2 这类同角色多编号；运行时 L1/L2 实例另表。
 
 `agents`：`id`、`workspace_id`、`kind(agent/human)`、`tier(L1/L2/both/human)`、`name`、`display_name`、`role`、`avatar_color`、`base_prompt`、`model`、`deleted_at`、`created_at`、`updated_at`。
 - `UNIQUE(workspace_id,name) WHERE deleted_at IS NULL`。
