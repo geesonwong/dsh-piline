@@ -19,7 +19,7 @@
 
 | 项 | 结果 |
 |---|---|
-| `node --test dsh-plugin/tests/*.test.mjs` | **22 pass / 0 fail** |
+| `node --test dsh-plugin/tests/*.test.mjs` | **24 pass / 0 fail** |
 | `node dsh-plugin/db/verify.mjs` | **ALL PASS** |
 | `plugin_manager install_bundle` | `application: applied`，bundle `@local/piline@0.8.0` |
 | Client slot | `main#piline` active；`sidebar.panellist#piline` active |
@@ -31,9 +31,10 @@
 
 1. **工作流编辑器是表单版**：支持节点/连线/Agent 分配/保存草稿，但**没有 React Flow + Dagre 的画布拖拽**；这是与 v0.7 原型最大的视觉/交互差距。
 2. **Agent 实例未接 DSH 运行时**：Agent 页是角色定义；L1/L2 实例、session、send_message、L1-X 还没有真正创建/绑定。
-3. **reconcile 不完整**：任务完成推进与 End 自动完成已通；重启 resume、rework 重置、完整 reconcile 未实现。
-4. **工作区选择**：当前绑定 DSH registry 的第一个 workspace；没有从“当前 workspace”精确取值，也没有多工作区切换。
-5. **示例数据**：首次运行写入 T01 示例，正式使用前需清理或提供“移除示例”入口。
+3. **reconcile 已补基础版**：启动时重算 ready 节点、End 自动完成；rework 重置仍只做节点状态复位，没有完整迭代/权限链。
+4. **Agent 实例未接 DSH 运行时**：Agent 页是角色定义；L1/L2 实例、session、send_message、L1-X 还没有真正创建/绑定。
+5. **工作区选择**：当前绑定 DSH registry 的第一个 workspace；没有从“当前 workspace”精确取值，也没有多工作区切换。
+6. **示例数据**：首次运行写入 T01 示例，正式使用前需清理或提供“移除示例”入口。
 
 ## 4. 下一步（待 Geeson 确认）
 

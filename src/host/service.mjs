@@ -26,6 +26,36 @@ export class PilineError extends Error {
   constructor(code, message, status = 400) { super(message); this.name = 'PilineError'; this.code = code; this.status = status; }
 }
 
+export function reconcileTasks(db) {
+  let changed = 0;
+  withImmediateTx(db, tx => {
+    const tasks = tx.prepare("SELECT id FROM tasks WHERE status IN ('running','not_started')").all();
+    for (const task of tasks) {
+      const nodes = tx.prepare('SELECT * FROM nodes WHERE task_id=?').all(task.id);
+      for (const n of nodes) {
+        if (n.node_role === 'normal' && n.status === 'not_started' && !n.is_ready) {
+          const incoming = tx.prepare("SELECT s.status FROM node_edges e JOIN nodes s ON s.id=e.from_node_id WHERE e.task_id=? AND e.to_node_id=? AND e.kind='flow'").all(task.id, n.id);
+          if (incoming.length > 0 && incoming.every(x => x.status === 'completed')) {
+            tx.prepare("UPDATE nodes SET is_ready=1, updated_at=CAST(strftime('%s','now') AS INTEGER)*1000 WHERE id=?").run(n.id);
+            changed++;
+          }
+        }
+        if (n.node_role === 'end' && n.status !== 'completed') {
+          const incoming = tx.prepare("SELECT s.status FROM node_edges e JOIN nodes s ON s.id=e.from_node_id WHERE e.task_id=? AND e.to_node_id=? AND e.kind='flow'").all(task.id, n.id);
+          if (incoming.length > 0 && incoming.every(x => x.status === 'completed')) {
+            tx.prepare("UPDATE nodes SET status='completed', is_ready=0, updated_at=CAST(strftime('%s','now') AS INTEGER)*1000 WHERE id=?").run(n.id);
+            tx.prepare("UPDATE tasks SET status='completed', outcome='success', completed_end_node_id=?, closed_at=CAST(strftime('%s','now') AS INTEGER)*1000, updated_at=CAST(strftime('%s','now') AS INTEGER)*1000 WHERE id=?").run(n.id, task.id);
+            tx.prepare('INSERT INTO events (id,task_id,node_id,subject_kind,type,note) VALUES (?,?,?,?,?,?)')
+              .run(randomUUID(), task.id, n.id, 'task', 'task.reconciled', '重启恢复：End 自动完成');
+            changed++;
+          }
+        }
+      }
+    }
+  });
+  return changed;
+}
+
 export class PilineService {
   constructor(ctx, config = {}) {
     this.ctx = ctx;
@@ -63,6 +93,7 @@ export class PilineService {
       });
       this.db = w.db;
       seedDemo(this.db);
+      reconcileTasks(this.db);
       this.workspaceId = this.db.prepare('SELECT workspace_id FROM workspace_meta WHERE id=1').get()?.workspace_id;
       this.workspaceObj = workspace;
       this.ready = true;

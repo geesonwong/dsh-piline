@@ -98,3 +98,24 @@ test('draft editor save replaces nodes/edges and can publish', () => {
     assert.throws(() => svc.action({ type: 'graph.save', payload: { versionId: g.versionId, nodes, edges } }), /immutable|Published/);
   } finally { close(svc, root); }
 });
+
+test('reconcile on reopen completes a task whose End sources are all done', () => {
+  const { root, ctx } = make(); const svc = new PilineService(ctx, {});
+  try {
+    const s0 = svc.state(); const t = s0.tasks[0];
+    const n1 = t.nodes.find(n => n.displayId === '1');
+    const n2 = t.nodes.find(n => n.displayId === '2');
+    svc.action({ type: 'task.complete', payload: { taskId: t.id, nodeId: n1.id } });
+    // Simulate a crash after the second owner completed, but before End advanced.
+    const tx = svc.db;
+    tx.prepare("UPDATE nodes SET status='completed', is_ready=0 WHERE id=?").run(n2.id);
+    tx.prepare("UPDATE nodes SET status='not_started' WHERE task_id=? AND node_role='end'").run(t.id);
+    svc.close();
+    const svc2 = new PilineService(ctx, {});
+    try {
+      const s = svc2.state();
+      assert.equal(s.tasks.find(x => x.id === t.id).status, 'done');
+      assert.equal(s.tasks.find(x => x.id === t.id).outcome, 'success');
+    } finally { close(svc2, root); }
+  } finally { try { svc.close(); } catch {} rmSync(root, { recursive: true, force: true }); }
+});
