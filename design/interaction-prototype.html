@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>PiLine · 交互稿 v0.7</title>
+<title>PiLine · 交互稿 v0.8</title>
 <style>
   :root {
     --bg: #f4f5f7; --panel: #ffffff; --panel-2: #fafbfc; --text: #1f2328;
@@ -93,15 +93,17 @@
   tbody td { height: 42px; padding: 0 12px; border-bottom: 1px solid var(--line); vertical-align: middle; white-space: nowrap; }
   tbody tr:last-child td { border-bottom: 0; }
   tbody tr { cursor: pointer; }
-  tr.group td { height: 52px; background: var(--panel-2); border-top: 1px solid var(--line); }
+  tr.group td { height: 52px; background: var(--panel); border-top: 1px solid var(--line); }
+  tr.group td:first-child { padding-left: 26px; }
   tr.group:first-child td { border-top: 0; }
   tr.group td:first-child { border-left: 3px solid var(--accent); }
-  tr.group:hover td { background: color-mix(in srgb, var(--accent-soft) 50%, var(--panel-2)); }
+  tr.group:hover td { background: color-mix(in srgb, var(--accent-soft) 45%, var(--panel)); }
   .group-cell { display: flex; align-items: center; gap: 8px; min-width: 0; }
   .chev { width: 17px; height: 17px; flex: none; border: 0; background: transparent; color: var(--muted); display: grid; place-items: center; border-radius: 4px; font-size: 9px; }
   .chev:hover { background: var(--line); color: var(--text); }
   .tid-badge { display: inline-flex; align-items: center; height: 22px; padding: 0 7px; border-radius: 6px; background: var(--text); color: var(--panel); font-family: ui-monospace, Menlo, monospace; font-size: 11.5px; font-weight: 700; letter-spacing: .02em; flex: none; }
-  .group-title { font-weight: 650; font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; }
+  .group-title { font-weight: 650; font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+  .group-title:hover { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
   .graph-chip { display: inline-flex; align-items: center; gap: 4px; height: 18px; padding: 0 6px; border-radius: 5px; background: var(--panel); border: 1px solid var(--line); color: var(--faint); font-size: 10px; }
   .graph-chip::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }
   .stepper { display: inline-flex; align-items: center; gap: 3px; }
@@ -110,16 +112,18 @@
   .stepper i.cur { background: var(--accent); }
   .stepper i.blk { background: var(--amber); }
   .stepper .count { margin-left: 4px; color: var(--faint); font-size: 10px; font-family: ui-monospace, Menlo, monospace; }
-  .workflow-btn { margin-left: auto; height: 24px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--line-strong); background: var(--panel); color: var(--muted); font-size: 11px; white-space: nowrap; }
+  .workflow-btn { margin-left: auto; height: 26px; padding: 0 9px; border-radius: 7px; border: 1px solid color-mix(in srgb, var(--accent) 26%, var(--line)); background: var(--accent-soft); color: var(--accent); font-size: 11px; font-weight: 600; white-space: nowrap; display: inline-flex; align-items: center; gap: 4px; }
+  .wf-ico { font-family: ui-monospace, Menlo, monospace; font-size: 13px; line-height: 1; }
   .workflow-btn:hover { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 40%, transparent); }
-  tr.node td:first-child { border-left: 3px solid color-mix(in srgb, var(--accent) 18%, transparent); }
+  tr.node td { background: var(--panel-2); }
+  tr.node td:first-child { border-left: 3px solid color-mix(in srgb, var(--accent) 16%, transparent); padding-left: 64px; }
   tr.node:hover td { background: var(--panel-2); }
   tr.node.active td { background: var(--accent-soft); }
   tr.node.active td:first-child { border-left-color: var(--accent); }
   tr.node.blocked td { background: color-mix(in srgb, var(--amber-soft) 60%, transparent); }
   tr.node.blocked td:first-child { border-left-color: var(--amber); }
   tr.node.done td:first-child { border-left-color: color-mix(in srgb, var(--green) 35%, transparent); }
-  .node-cell { display: flex; align-items: center; gap: 9px; padding-left: 7px; }
+  .node-cell { display: flex; align-items: center; gap: 9px; padding-left: 0; }
   .node-no { width: 20px; height: 20px; flex: none; border-radius: 50%; border: 1px solid var(--line-strong); color: var(--faint); display: grid; place-items: center; font-size: 10.5px; font-family: ui-monospace, Menlo, monospace; }
   .node-no.done { color: var(--green); border-color: color-mix(in srgb, var(--green) 40%, transparent); background: var(--green-soft); }
   .node-no.cur { color: #fff; border-color: var(--accent); background: var(--accent); }
@@ -297,7 +301,9 @@
   .pool-agent .s { color: var(--faint); font-size: 9.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .pool-agent .tier-chip { margin-left: auto; flex: none; }
   .wf-group { cursor: pointer; }
-  .wf-group td { height: 34px; padding: 0 12px; background: var(--panel); border-top: 1px solid var(--line); }
+  .wf-group td { height: 34px; padding: 0 12px; background: color-mix(in srgb, var(--accent) 5%, var(--panel)); border-top: 1px solid var(--line); }
+  .wf-group td:first-child { border-left: 3px solid var(--accent); }
+  .wf-group:hover td { background: color-mix(in srgb, var(--accent) 9%, var(--panel)); }
   .chev { color: var(--faint); font-size: 10px; width: 12px; display: inline-block; flex: none; }
   tr.group { cursor: pointer; }
   .wf-cell { display: flex; align-items: center; gap: 8px; }
@@ -306,6 +312,12 @@
   .wf-meta { color: var(--faint); font-size: 10.5px; }
   .owner-btn { display: flex; align-items: center; gap: 6px; border: 0; background: transparent; padding: 0; color: inherit; max-width: 100%; cursor: pointer; text-align: left; }
   .owner-btn:hover { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
+  .focus-btn { height: 28px; padding: 0 10px; margin-left: 6px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--muted); font-size: 11px; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+  .focus-btn .focus-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--line-strong); }
+  .focus-btn .focus-en { font-family: ui-monospace, Menlo, monospace; font-size: 9px; color: var(--faint); letter-spacing: .04em; }
+  .focus-btn.on { border-color: color-mix(in srgb, var(--accent) 35%, var(--line)); background: var(--accent-soft); color: var(--accent); }
+  .focus-btn.on .focus-dot { background: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent); }
+  .time-cell { font-size: 10.5px; }
   .skill-x { border: 0; background: transparent; color: var(--faint); cursor: pointer; padding: 0 0 0 4px; font-size: 11px; }
   .skill-x:hover { color: var(--red); }
   .avatar-edit { display: flex; align-items: center; gap: 12px; margin-bottom: 6px; }
@@ -460,7 +472,7 @@
 
   const state = {
     tab: "tasks", theme: "light",
-    taskStatus: "all", expandMode: "normal", taskModes: new Map(), lastTaskModes: new Map(), collapsedWorkflows: new Set(),
+    taskStatus: "all", focus: true, collapsedTasks: new Set(), collapsedWorkflows: new Set(),
     taskWorkflow: null,
     selection: null,
     graphView: "gallery", editingGraph: null, selectedNode: null, selectedEdge: null,
@@ -490,6 +502,54 @@
     return (x >>> 0) / 4294967296;
   }
   function randomSeed() { return Math.random().toString(36).slice(2, 10); }
+
+  const pad2 = n => String(n).padStart(2, "0");
+  function asUpdatedDate(value, now = new Date()) {
+    if (!value || value === "—") return null;
+    const m = /^(\d{1,2}):(\d{2})$/.exec(String(value));
+    if (m) {
+      const d = new Date(now);
+      d.setHours(Number(m[1]), Number(m[2]), 0, 0);
+      if (d.getTime() > now.getTime()) d.setDate(d.getDate() - 1);
+      return d;
+    }
+    const d = new Date(value);
+    return Number.isNaN(d.getTime()) ? null : d;
+  }
+  function formatClock(d) { return `${pad2(d.getHours())}:${pad2(d.getMinutes())}`; }
+  function formatAbsolute(d) {
+    return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${formatClock(d)}:${pad2(d.getSeconds())}`;
+  }
+  function calendarDayDiff(now, d) {
+    const a = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const b = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+    return Math.round((a - b) / 86400000);
+  }
+  function formatTimestamp(d, now = new Date()) {
+    const diff = calendarDayDiff(now, d);
+    if (diff === 0) return formatClock(d);
+    if (diff === 1) return `昨天 ${formatClock(d)}`;
+    if (diff === 2) return `前天 ${formatClock(d)}`;
+    if (diff === 3) return `三天前 ${formatClock(d)}`;
+    if (diff >= 4 && diff <= 6) return `周${"日一二三四五六"[d.getDay()]} ${formatClock(d)}`;
+    if (d.getFullYear() === now.getFullYear()) return `${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${formatClock(d)}`;
+    return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+  }
+  // 沿用 PiLine frontend/src/utils/display.ts 的 P-07 口径：60s 内“刚刚”，
+  // <1h N 分钟前，<24h N 小时前；超过 24h 交给 formatTimestamp。
+  function relativeTime(d, now = new Date()) {
+    const diff = now.getTime() - d.getTime();
+    if (diff < 0) return formatTimestamp(d, now);
+    if (diff < 60000) return "刚刚";
+    if (diff < 3600000) return `${Math.floor(diff / 60000)} 分钟前`;
+    if (diff < 86400000) return `${Math.floor(diff / 3600000)} 小时前`;
+    return formatTimestamp(d, now);
+  }
+  function timeCell(value) {
+    const d = asUpdatedDate(value);
+    if (!d) return `<td class="faint mono">${esc(value || "—")}</td>`;
+    return `<td class="faint mono time-cell" title="${formatAbsolute(d)}">${relativeTime(d)}</td>`;
+  }
 
   function avatar(id, size = 18) {
     const a = AG.get(id);
@@ -580,24 +640,15 @@
       <span class="chev">${open ? "▾" : "▸"}</span>
       <span class="wf-dot"></span><span class="wf-name">${esc(g.name)}</span>
       <span class="wf-meta">${tasks.length} 个任务</span>
-      <span class="spacer"></span><span class="wf-meta">${open ? "点击折叠" : "点击展开"}</span>
     </div></td></tr>`;
   }
 
-  function modeForTask(t) {
-    return state.taskModes.has(t.id) ? state.taskModes.get(t.id) : state.expandMode;
-  }
+  function isTaskOpen(t) { return !state.collapsedTasks.has(t.id); }
 
   function toggleTask(id) {
-    const t = TM.get(id);
-    if (!t) return;
-    const cur = modeForTask(t);
-    if (cur === "collapsed") {
-      state.taskModes.set(id, state.lastTaskModes.get(id) || "all");
-    } else {
-      state.lastTaskModes.set(id, cur);
-      state.taskModes.set(id, "collapsed");
-    }
+    if (!TM.has(id)) return;
+    if (state.collapsedTasks.has(id)) state.collapsedTasks.delete(id);
+    else state.collapsedTasks.add(id);
     render();
   }
 
@@ -608,20 +659,17 @@
   }
 
   function groupRow(t) {
-    const g = graphOf(t);
-    const open = modeForTask(t) !== "collapsed";
+    const open = isTaskOpen(t);
     return `<tr class="group" data-task="${t.id}">
       <td><div class="group-cell">
         <span class="chev">${open ? "▾" : "▸"}</span>
         <span class="tid-badge">${t.id}</span>
-        <span class="group-title">${esc(t.title)}</span>
-        <span class="graph-chip">v${t.graphVersion}</span>
+        <span class="group-title" data-task-detail="${t.id}" title="查看任务详情">${esc(t.title)}</span>
         ${stepper(t)}
-        <button class="workflow-btn" data-task-detail="${t.id}">详情</button>
-        <button class="workflow-btn" data-task-workflow="${t.id}">任务工作流 →</button>
+        <button class="workflow-btn" data-task-workflow="${t.id}"><span class="wf-ico">⌁</span>工作流视图</button>
       </div></td>
       <td>${ownerCell(t.owner)}</td>
-      <td class="faint mono">${t.updated}</td>
+      ${timeCell(t.updated)}
       <td class="status-cell">${statusIcon(t.status)}</td>
     </tr>`;
   }
@@ -640,17 +688,16 @@
     return `<tr class="node ${cls} ${marker ? "marker-row" : ""}" data-node="${t.id}:${n.key}">
       <td><div class="node-cell"><span class="node-no ${noCls} ${marker ? "marker-no" : ""}">${no}</span><span class="node-name">${esc(n.name)}</span>${tag}</div></td>
       <td><span class="cell-actions">${marker ? `<span class="dash">—</span>` : ownerCell(n.owner)}${gate}${humanDone}</span></td>
-      <td class="faint mono">${n.updated}</td>
+      ${timeCell(n.updated)}
       <td class="status-cell">${statusIcon(n.status)}</td>
     </tr>`;
   }
 
   function nodeRows(t) {
-    const mode = modeForTask(t);
-    if (mode === "collapsed") return "";
-    const list = mode === "all"
-      ? t.nodes
-      : t.nodes.filter(n => n.status === "进行中" || n.status === "被阻塞");
+    if (!isTaskOpen(t)) return "";
+    const list = state.focus
+      ? t.nodes.filter(n => n.status === "进行中" || n.status === "被阻塞")
+      : t.nodes;
     return list.map(n => nodeRow(t, n, t.nodes.indexOf(n))).join("");
   }
 
@@ -670,10 +717,12 @@
         </div>
         <div class="spacer"></div>
         <div class="seg">
-          <button data-expand-mode="all" class="${state.expandMode === "all" ? "on" : ""}">全部展开</button>
-          <button data-expand-mode="normal" class="${state.expandMode === "normal" ? "on" : ""}">正常</button>
-          <button data-expand-mode="collapsed" class="${state.expandMode === "collapsed" ? "on" : ""}">全部折叠</button>
+          <button data-expand-all>全部展开</button>
+          <button data-expand-collapse>全部折叠</button>
         </div>
+        <button class="focus-btn ${state.focus ? "on" : ""}" data-focus-toggle aria-pressed="${state.focus}">
+          <span class="focus-dot"></span>聚焦<span class="focus-en">Focus</span>
+        </button>
       </div>
       <div class="table-card">
         <table>
@@ -694,7 +743,6 @@
         <button class="btn small" data-back-tasks>← 任务</button>
         <span class="tid-badge">${t.id}</span>
         <strong>${esc(t.title)}</strong>
-        <span class="graph-chip">v${t.graphVersion}</span>
         <span class="badge">实例快照 · 不随模板变化</span>
         <div class="spacer"></div>
         <div class="legend">${statusIcon("已完成")}完成 ${statusIcon("进行中")}进行中 ${statusIcon("被阻塞")}阻塞 ${statusIcon("未开始")}未开始</div>
@@ -704,7 +752,7 @@
           ${canvasHtml(t, t.layout, t.edges, { instance: true, taskId: t.id, vertical: true, width: 360, height: Math.max(...t.layout.map(p => p.y + ((p.role === "start" || p.role === "end") ? 44 : 68))) + 30 })}
         </div>
       </div>
-      <div class="proto-note">这是 ${t.id} 创建时钉住的 ${g.name} v${t.graphVersion}；模板后来改版不会影响它。</div>`;
+      <div class="proto-note">这是 ${t.id} 创建时钉住的实例；模板后来改版不会影响它。</div>`;
   }
 
   /* ── 画布 ───────────────────────── */
@@ -1050,7 +1098,7 @@
         <dl class="kv">
           <dt>状态</dt><dd>${statusIcon(t.status)} ${esc(t.status)}</dd>
           <dt>负责人</dt><dd>${ownerCell(t.owner)}</dd>
-          <dt>Graph</dt><dd>${esc(g.name)} · v${t.graphVersion}（钉住）</dd>
+          <dt>Graph</dt><dd>${esc(g.name)}</dd>
           <dt>Root Session</dt><dd class="mono">${esc(t.rootSession || "—")}</dd>
           <dt>来源会话</dt><dd class="mono">${esc(t.sourceSession || "—")}</dd>
           <dt>当前环节</dt><dd>${cur ? esc(cur.name) : "—"}</dd>
@@ -1164,8 +1212,17 @@
     if (tabBtn) return;
     const sf = e.target.closest("[data-status-filter]");
     if (sf) { state.taskStatus = sf.dataset.statusFilter; render(); return; }
-    const em = e.target.closest("[data-expand-mode]");
-    if (em) { state.expandMode = em.dataset.expandMode; state.taskModes.clear(); state.lastTaskModes.clear(); state.collapsedWorkflows.clear(); render(); return; }
+    const expandAll = e.target.closest("[data-expand-all]");
+    if (expandAll) { state.collapsedTasks.clear(); state.collapsedWorkflows.clear(); render(); return; }
+    const expandNone = e.target.closest("[data-expand-collapse]");
+    if (expandNone) {
+      state.collapsedTasks = new Set(visibleTasks().map(t => t.id));
+      state.collapsedWorkflows.clear();
+      render();
+      return;
+    }
+    const focusToggle = e.target.closest("[data-focus-toggle]");
+    if (focusToggle) { state.focus = !state.focus; render(); return; }
     const newTask = e.target.closest("[data-new-task]");
     if (newTask) { toast("原型示意：在会话里说清工作，由 Agent 调工具建任务"); return; }
     const wfToggle = e.target.closest("[data-workflow-toggle]");
