@@ -46,7 +46,7 @@
 | M2 骨架 | `bundle-skeleton`、`rpc-wire`、`ui-shell` | M1 | `plugin_manager` 可安装；Host/Client 起；Remote 往返 |
 | M3 图 | `engine-graph` | M1 | 草稿/发布/克隆/校验/版本不可变 |
 | M4 任务 | `engine-task`、`engine-agent`、`engine-reconcile` | M3 | task_create/start/complete/rework/terminate；重启恢复 |
-| M5 UI | `ui-task`、`ui-editor`、`ui-agent` | M2/M4 | 三页可操作；编辑器竖向 + Agent 池 |
+| M5 UI | `visual-spec`、`ui-task`、`ui-editor`、`ui-agent` | M2/M4 | 先定视觉规范再实现三页；当前 interaction-prototype 只作高保真交互参考 |
 | M6 导出 | `workflow-export`、`workflow-import` | M3 | round-trip；Agent 自包含；导入草稿 |
 | M7 交付 | `installability`、`tests` | M2–M6 | 他人安装；双库隔离/迁移/导出导入测试 |
 
@@ -74,3 +74,9 @@
 - 不把 v1 单库数据迁移到双库；v1 无生产数据。
 - 不做跨 workspace 聚合、账号、文档、页面。
 - 不在 Host 端硬编码当前工作区；由 DSH registry 提供。
+
+## 8. UI 视觉规范前置
+
+- 当前 `design/interaction-prototype.html` 只作为**高保真交互原型**：固定了 Focus/展开折叠、三级层级、标题详情、友好时间等交互语义，不代表最终视觉。
+- 正式 UI 前先完成 `visual-spec`：选定一套视觉系统，确定字体、字号、间距、色板、圆角、阴影、深色模式和组件状态；再整体重做三页。
+- 不在当前原型上继续做视觉定稿；避免把临时配色和组件样式带进插件。
