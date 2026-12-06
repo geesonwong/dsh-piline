@@ -35,7 +35,7 @@
 
 ### 2.1 meta / settings
 
-`meta`：`id INTEGER PK CHECK(id=1)`、`schema_version INTEGER`、`workspace_path TEXT`、`instance_id TEXT`、`next_task_seq INTEGER NOT NULL DEFAULT 1`、`created_at`、`updated_at`。
+`meta`：`id INTEGER PK CHECK(id=1)`、`schema_version INTEGER`、`workspace_id TEXT NOT NULL`、`workspace_path TEXT`、`instance_id TEXT`、`next_task_seq INTEGER NOT NULL DEFAULT 1`、`created_at`、`updated_at`。
 
 `settings`：`key TEXT PK`、`value TEXT`、`updated_at`。
 
@@ -46,34 +46,40 @@
 `graphs`：`id`、`workspace_id`、`key`、`name`、`description`、`created_at`、`updated_at`、`archived_at`；`UNIQUE(workspace_id,key)`。
 
 `graph_versions`：`id`、`graph_id`、`version`、`status(draft/published)`、`based_on_version_id`、`default_l1_agent_id TEXT NOT NULL REFERENCES agents(id) ON DELETE RESTRICT`、`created_at`、`published_at`、`published_by`。
-- `UNIQUE(graph_id,version)`；`UNIQUE(graph_id) WHERE status='draft'`。
+- `UNIQUE(graph_id,version)`；`UNIQUE(graph_id) WHERE status='draft'`；`CHECK(status IN ('draft','published'))`。
 - `based_on_version_id` `ON DELETE SET NULL`。
 - 发布后版本、节点、边、assignment、默认 L1 均不可变。
 
 `graph_nodes`：`id`、`graph_version_id`、`key`、`name`、`kind(marker/agent/human；**agent = Agent 节点**，human = 人工节点)`、`node_role(start/end/normal)`、`position`、`layout_x`、`layout_y`、`prompt`、`outcome`、`config_json`。
-- `UNIQUE(graph_version_id,key)`。
+- `UNIQUE(graph_version_id,key)`；`UNIQUE(graph_version_id,key,kind)`（供 assignment 复合外键使用）。
+- `CHECK(node_role IN ('start','end','normal'))`；`CHECK(outcome IS NULL OR outcome IN ('success','cancel','abort'))`。
 - `UNIQUE(graph_version_id) WHERE node_role='start'`。
 - `UNIQUE(graph_version_id) WHERE node_role='end'`。
-- Start/End 必须 `kind='marker'`；Start 无入边，End 无出边；End 的 `outcome` 可为 success/cancel/abort。
+- Start/End 必须 `kind='marker'`；普通节点 `kind IN ('agent','human')`；表级 CHECK：`(node_role IN ('start','end') AND kind='marker') OR (node_role='normal' AND kind IN ('agent','human'))`。Start 无入边，End 无出边；End 的 `outcome` 可为 success/cancel/abort。
 
 `graph_edges`：`id`、`graph_version_id`、`from_key`、`to_key`、`kind(flow/rework)`、`guard_json`、`max_iterations`、`label`。
-- `UNIQUE(graph_version_id,from_key,to_key,kind)`；`CHECK(from_key<>to_key)`。
-- rework 必须有 `guard_json` 与 `max_iterations`；Start 无入边，End 无出边。
+- `UNIQUE(graph_version_id,from_key,to_key,kind)`；`CHECK(from_key<>to_key)`；`CHECK(kind IN ('flow','rework'))`。
+- 复合外键：`(graph_version_id,from_key)` 与 `(graph_version_id,to_key)` 分别引用 `graph_nodes(graph_version_id,key)`，`ON DELETE CASCADE ON UPDATE CASCADE`；否则删草稿节点会留孤儿边。
+- rework 必须有 `guard_json` 与 `max_iterations`；表级 CHECK：`(kind='flow' AND max_iterations IS NULL) OR (kind='rework' AND guard_json IS NOT NULL AND length(trim(guard_json))>0 AND max_iterations IS NOT NULL AND max_iterations>=1)`；Start 无入边，End 无出边。
 
-`node_assignments`：`id`、`graph_version_id`、`node_key`、`assignee_kind(l1_owner/agent/human)`、`agent_id`、`agent_snapshot_json`。
-- `UNIQUE(graph_version_id,node_key)`。
+`node_assignments`：`id`、`graph_version_id`、`node_key`、`node_kind(agent/human)`、`assignee_kind(l1_owner/agent/human)`、`agent_id`、`agent_snapshot_json`。
+- `UNIQUE(graph_version_id,node_key)`；`CHECK(node_kind IN ('agent','human'))`。
 - `l1_owner` 时 `agent_id` 为空；`agent`/`human` 非空。
-- **与节点类型联动（触发器/应用校验；SQLite 表级 CHECK 不能跨表）**：`graph_nodes.kind='agent'` 时 `assignee_kind IN ('l1_owner','agent')`；`kind='human'` 时 `assignee_kind='human'`；Start/End 不建 assignment。
-- 发布时把 Agent 的 name/base_prompt/skills/tier/model 快照到 `agent_snapshot_json`，避免 Agent 后改/软删影响已发布图。
+- **复合外键（锁定类型联动）**：`(graph_version_id,node_key,node_kind) REFERENCES graph_nodes(graph_version_id,key,kind) ON DELETE CASCADE ON UPDATE CASCADE`；`node_kind` 只允许 `agent/human`，`marker` 无法建 assignment。
+- 表级 CHECK：`(node_kind='agent' AND assignee_kind IN ('l1_owner','agent')) OR (node_kind='human' AND assignee_kind='human')`；`(assignee_kind='l1_owner' AND agent_id IS NULL) OR (assignee_kind IN ('agent','human') AND agent_id IS NOT NULL)`。
+- `agent_id` 引用 `agents(id) ON DELETE RESTRICT`；触发器再校验 `agents.kind` 与 `node_kind` 一致（防真人塞进 Agent 节点）。
+- 发布时把 Agent 的 name/display_name/role/tier/model/avatar_color/avatar_seed/base_prompt/skills 快照到 `agent_snapshot_json`，避免 Agent 后改/软删影响已发布图。
 - Start/End 不建 assignment。
 
 ### 2.3 agents / agent_skills
 
 `agents` 定义**抽象角色**（auditor/architect/developer/designer/researcher），不定义 designer1/designer2 这类同角色多编号；运行时 L1/L2 实例另表。
 
-`agents`：`id`、`workspace_id`、`kind(agent/human)`、`tier(L1/L2/both/human)`、`name`、`display_name`、`role`、`avatar_color`、`avatar_seed`、`base_prompt`、`model`、`deleted_at`、`created_at`、`updated_at`。
+`agents`：`id`、`workspace_id`、`kind(agent/human)`、`tier(L1/L2/both/human)`、`name`、`display_name`、`role`、`avatar_color`、`avatar_seed TEXT NOT NULL DEFAULT 'default' CHECK(length(avatar_seed) BETWEEN 1 AND 64)`、`base_prompt`、`model`、`deleted_at`、`created_at`、`updated_at`。
 - `UNIQUE(workspace_id,name) WHERE deleted_at IS NULL`。
 - 真人是 `kind='human'`、`tier='human'` 的固定行。
+- `avatar_seed` 迁移/新建时由应用生成随机串并回填；`DEFAULT 'default'` 只做 NOT NULL 兜底，不用于新 Agent 的最终值。
+- 表级 CHECK：`(kind='human' AND tier='human') OR (kind='agent' AND tier IN ('L1','L2','both'))`。
 - 被未归档 Graph 的 published/draft 或未完成 Task 引用时禁止软删；否则报“先替换引用”。
 
 `agent_skills`：`id`、`agent_id`、`skill_key`、`source_root`、`path`、`required`、`status(valid/missing/unchecked)`、`validated_at`；`UNIQUE(agent_id,skill_key)`。
@@ -82,7 +88,7 @@
 ### 2.4 tasks
 
 `tasks`：`id`、`workspace_id`、`display_id`、`root_session_id`、`source_session_id`、`graph_id`、`graph_version_id`、`title`、`description`、`l1_agent_id TEXT NOT NULL REFERENCES agents(id) ON DELETE RESTRICT`、`l1_agent_instance_id TEXT NULL REFERENCES agent_instances(id) ON DELETE SET NULL DEFERRABLE INITIALLY DEFERRED`、`status`、`status_reason`、`completed_end_node_id TEXT NULL REFERENCES nodes(id) ON DELETE SET NULL DEFERRABLE INITIALLY DEFERRED`、`outcome TEXT NULL`、`created_at`、`updated_at`、`closed_at`。
-- `UNIQUE(workspace_id,display_id)`。
+- `UNIQUE(workspace_id,display_id)`；`CHECK(status IN ('not_started','running','blocked','completed','terminated'))`；`CHECK(outcome IS NULL OR outcome IN ('success','cancel','abort'))`。
 - `l1_agent_id` 来自 `graph_versions.default_l1_agent_id`，`task_create` 可覆盖。
 - `completed_end_node_id` 只记录唯一 End；Task 完成条件由 End 状态推导。
 - `status`：not_started/running/blocked/completed/terminated。
@@ -96,7 +102,9 @@
 - `UNIQUE(task_id) WHERE node_role='start'`。
 - `UNIQUE(task_id) WHERE node_role='end'`。
 - 一个 Node 至多一个 `assignee_agent_instance_id`；一个 L2 可指多个 Node。
-- Start/End marker 无 assignee；End `kind='human'` 时可指真人。
+- Start/End 必须 `kind='marker'` 且无 assignee；普通节点 `kind IN ('agent','human')`。表级 CHECK：`(node_role IN ('start','end') AND kind='marker' AND assignee_agent_id IS NULL AND assignee_agent_instance_id IS NULL) OR (node_role='normal' AND kind IN ('agent','human'))`。
+- **`l1_owner` 实例化解析**：`task_create` 时把模板 `assignee_kind='l1_owner'` 解析为 `tasks.l1_agent_id` / `l1_agent_instance_id`，写入 `nodes.assignee_*`；`nodes` 不存 `assignee_kind`，非空 assignee 即已指派。
+- `CHECK(status IN ('not_started','running','blocked','completed'))`；`CHECK(is_ready IN (0,1) AND (status='not_started' OR is_ready=0))`；`CHECK((status='blocked' AND blocked_reason IN ('human','external','failed')) OR (status<>'blocked' AND blocked_reason IS NULL))`。
 - `blocked_reason`：human/external/failed；**“等待依赖”不算 blocked**，用 `is_ready=0/1` 区分。
 - `is_ready` 由 reconcile 维护：`status='not_started'` 且所有 flow 入边源节点 completed → 1。
 - 冻结：Task completed/terminated 后拒绝新 run/就绪派发。
@@ -104,9 +112,10 @@
 ### 2.6 node_edges
 
 `node_edges`：`id`、`task_id`、`from_node_id`、`to_node_id`、`kind(flow/rework)`、`guard_json`、`max_iterations`、`current_iterations INTEGER NOT NULL DEFAULT 0`、`label`、`created_at`。
-- `UNIQUE(task_id,from_node_id,to_node_id,kind)`；`CHECK(from<>to)`。
+- `UNIQUE(task_id,from_node_id,to_node_id,kind)`；`CHECK(from_node_id<>to_node_id)`；`CHECK(kind IN ('flow','rework'))`。
 - rework 必须有 guard 与 max；`guard_json` 只是**展示/说明**，Host 不对自然语言做求值。
 - **rework 触发必须显式**：`task_complete(node_id, rework_edge_id?, reason?)` 传入 `rework_edge_id` 时，Host 校验该边是当前节点的 `rework` 出边且 `current_iterations < max_iterations`，然后递增 `current_iterations` 并执行回跳；不传则走 `flow`。
+- 表级 CHECK：`current_iterations>=0 AND (max_iterations IS NULL OR current_iterations<=max_iterations)`；`(kind='flow' AND max_iterations IS NULL) OR (kind='rework' AND guard_json IS NOT NULL AND length(trim(guard_json))>0 AND max_iterations>=1)`。
 - `current_iterations` 由触发 rework 的事务递增，达到 max 置 blocked；与 `node_runs.iteration` 解耦。
 - Start 无入边；End 无出边；端点同 Task。
 
@@ -115,7 +124,7 @@
 `agent_instances`：`id`、`workspace_id`、`root_session_id`、`task_id`、`agent_id`、`parent_agent_instance_id`、`kind(L1/L2)`、`is_task_owner INTEGER NOT NULL DEFAULT 0`、`role`、`depth`、`seq`、`runtime_name`、`display_name`、`path`、`session_id`、`status`、`spawned_at`、`closed_at`。
 - `UNIQUE(root_session_id,path)`、`UNIQUE(root_session_id,runtime_name)`、`UNIQUE(session_id) WHERE session_id IS NOT NULL`。
 - `UNIQUE(task_id) WHERE is_task_owner=1 AND task_id IS NOT NULL`。
-- `CHECK(kind IN ('L1','L2'))`；`CHECK((kind='L1' AND depth=1) OR (kind='L2' AND depth=2 AND parent_agent_instance_id IS NOT NULL))`。
+- 表级 CHECK：`(kind='L1' AND depth=1 AND parent_agent_instance_id IS NULL AND ((is_task_owner=1 AND task_id IS NOT NULL) OR (is_task_owner=0 AND task_id IS NULL))) OR (kind='L2' AND depth=2 AND is_task_owner=0 AND task_id IS NOT NULL AND parent_agent_instance_id IS NOT NULL)`。
 - **Task L1 owner**：`kind='L1'`、`is_task_owner=1`、`task_id=task`、`parent=NULL`、`depth=1`；一 Task 一个。
 - **L1-X 专家**：`kind='L1'`、`is_task_owner=0`、`task_id=NULL`、`parent=NULL`、`depth=1`；同 L0 跨 Task 复用。
 - **L2**：`kind='L2'`、`is_task_owner=0`、`task_id=task`、`parent` 指向 L1（owner 或团队专家）、`depth=2`；一个 L2 可接多个 Node。
@@ -126,6 +135,7 @@
 
 `node_runs`：`id`、`node_id`、`agent_instance_id`、`iteration`、`status`、`started_at`、`ended_at`、`prompt_snapshot`、`skills_snapshot`、`result_json`、`created_at`。
 - `UNIQUE(node_id,iteration)`；`UNIQUE(node_id) WHERE status='running'`。
+- `CHECK(iteration>=1)`；`CHECK(status IN ('running','completed','failed','aborted'))`。
 - 人执行时 `agent_instance_id` 为空。
 - **iteration 规则**：不论正向就绪还是 rework 重入，新建 run 一律取 `COALESCE((SELECT MAX(iteration) FROM node_runs WHERE node_id=:node_id),0)+1`；这是节点级单调序号，与 `node_edges.current_iterations`（边级触发次数）解耦。
 - rework 重入时原 run 保留；新 run 是节点第 N+1 次执行。
@@ -141,7 +151,7 @@
 `task_artifacts`：`id`、`task_id`、`node_id`、`kind`、`title`、`value`、`created_by_agent_id`、`created_by_agent_instance_id`、`created_at`。
 
 `agent_messages`：`id`、`root_session_id TEXT NOT NULL`、`task_id TEXT NULL`、`node_id TEXT NULL`、`from_kind(agent_instance/l0/human)`、`from_agent_instance_id TEXT NULL`、`from_session_id TEXT NULL`、`from_agent_id TEXT NULL`、`to_kind`、`to_agent_instance_id TEXT NULL`、`to_session_id TEXT NULL`、`to_agent_id TEXT NULL`、`kind(report/ask/escalate/notify)`、`summary`、`created_at`。
-- `CHECK`：agent_instance → instance id 非空；l0 → session id 非空；human → agent id 非空。
+- 表级 CHECK（发送方）：`(from_kind='agent_instance' AND from_agent_instance_id IS NOT NULL) OR (from_kind='l0' AND from_session_id IS NOT NULL AND from_agent_instance_id IS NULL) OR (from_kind='human' AND from_agent_id IS NOT NULL AND from_agent_instance_id IS NULL)`；接收方同构。
 - 支持 L2→L0（to_kind='l0'）、L2→L1-X（to instance，task_id 可空）、跨 Task 同 L0。
 - 不存全文；原文在 DSH 会话日志。
 - 索引：`(task_id,created_at)`、`(root_session_id,created_at)`、`(from_agent_instance_id)`、`(to_agent_instance_id)`。
@@ -181,6 +191,7 @@ CREATE UNIQUE INDEX ux_graphs_key ON graphs(workspace_id,key);
 CREATE UNIQUE INDEX ux_gv ON graph_versions(graph_id,version);
 CREATE UNIQUE INDEX ux_gv_draft ON graph_versions(graph_id) WHERE status='draft';
 CREATE UNIQUE INDEX ux_gn_key ON graph_nodes(graph_version_id,key);
+CREATE UNIQUE INDEX ux_gn_key_kind ON graph_nodes(graph_version_id,key,kind);
 CREATE UNIQUE INDEX ux_gn_start ON graph_nodes(graph_version_id) WHERE node_role='start';
 CREATE UNIQUE INDEX ux_gn_end ON graph_nodes(graph_version_id) WHERE node_role='end';
 CREATE UNIQUE INDEX ux_ge ON graph_edges(graph_version_id,from_key,to_key,kind);
@@ -189,6 +200,7 @@ CREATE UNIQUE INDEX ux_agents_name ON agents(workspace_id,name) WHERE deleted_at
 CREATE UNIQUE INDEX ux_agent_skills ON agent_skills(agent_id,skill_key);
 CREATE UNIQUE INDEX ux_tasks_display ON tasks(workspace_id,display_id);
 CREATE INDEX ix_tasks_root ON tasks(root_session_id,status);
+CREATE INDEX ix_tasks_graph ON tasks(graph_id,graph_version_id,status);
 CREATE UNIQUE INDEX ux_nodes_display ON nodes(task_id,display_id);
 CREATE UNIQUE INDEX ux_nodes_start ON nodes(task_id) WHERE node_role='start';
 CREATE UNIQUE INDEX ux_nodes_end ON nodes(task_id) WHERE node_role='end';
@@ -205,10 +217,13 @@ CREATE INDEX ix_ai_parent ON agent_instances(parent_agent_instance_id);
 CREATE UNIQUE INDEX ux_run_iter ON node_runs(node_id,iteration);
 CREATE UNIQUE INDEX ux_run_active ON node_runs(node_id) WHERE status='running';
 CREATE INDEX ix_events_task ON events(task_id,created_at);
+CREATE INDEX ix_events_node ON events(node_id,created_at) WHERE node_id IS NOT NULL;
 CREATE INDEX ix_reminders_due ON reminders(due_at) WHERE acknowledged_at IS NULL;
 CREATE INDEX ix_artifacts_task ON task_artifacts(task_id);
 CREATE INDEX ix_messages_task ON agent_messages(task_id,created_at);
 CREATE INDEX ix_messages_root ON agent_messages(root_session_id,created_at);
+CREATE INDEX ix_messages_from ON agent_messages(from_agent_instance_id) WHERE from_agent_instance_id IS NOT NULL;
+CREATE INDEX ix_messages_to ON agent_messages(to_agent_instance_id) WHERE to_agent_instance_id IS NOT NULL;
 ```
 
 ## 5. 状态机
@@ -247,13 +262,17 @@ CREATE INDEX ix_messages_root ON agent_messages(root_session_id,created_at);
 ## 6. DSH 与技术约束
 
 - **库路径**：以 `workspaceRegistry` 注册的 workspace 根为准；不用裸 `session.cwd`。若会话在 `.worktrees/slot-*`，用 `git rev-parse --git-common-dir` 归一到主仓库根，确保同一 workspace 一个 `.piline/piline.db`。
-- **面板**：`main` 是 root scope，无 session 绑定；不提供工作区下拉，绑定 DSH 当前 workspace；Task 表不显示 L0 徽标/筛选。
+- **面板**：`main` 是 root scope，无 session 绑定；不提供工作区下拉，绑定 DSH 当前 workspace；打开库时校验 `meta.workspace_id` 与 workspaceRegistry 当前 ID 一致，不一致告警/迁移。
+- **单连接**：Host 进程内按 `realpath(dbPath)` 维护单例 `DatabaseSync`；跨进程/升级用 `BEGIN IMMEDIATE` 抢写锁，迁移前 `backup()`。
 - **L1-X 派生**：`startActivation.parent = ctx.subagents.rootOf(caller)`；L2 用 L1 作 parent。
 - **人工确认/催办**：无 `sender: Agent`；先 `ctx.agents.resume(rootSessionId)` 拿 rootAgent，再用 `rootAgent` 作 sender 或 `ctx.subagents.prompt`。
 - **重启恢复**：插件加载时先 `resume(rootSessionId)`，再 reconcile/sendMessage。
 - **会话跳转**：`ctx.uiWorkspace.openSession(sessionId | SubagentAddress)`；打开后如未切回 conversation，补 `ctx.layout.selectPanel(null)`；归档先 unarchive；人是负责人无 session。
 - **Skills**：以 `ctx.skills.list({cwd})` 为权威；缺失硬阻塞发布/启动。
-- **SQLite**：`node:sqlite DatabaseSync`；WAL、FK、busy_timeout；升级前 `backup()`。
+- **SQLite**：`node:sqlite DatabaseSync`；每个 `new DatabaseSync()` 连接在事务外先跑 `PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;`。`foreign_keys` 是连接级，漏设会让 CASCADE/RESTRICT/DEFERRED 静默失效。
+- **事务**：统一 `withImmediateTx(db, fn)`：`BEGIN IMMEDIATE` → `try fn()` → `COMMIT`；`catch` 必须显式 `ROLLBACK` 再抛。`DatabaseSync` 不会自动回滚，裸 `BEGIN` 抛异常会把连接卡在未提交事务。
+- **循环 FK**：`tasks.l1_agent_instance_id` ↔ `agent_instances.task_id` 的 `DEFERRABLE INITIALLY DEFERRED` 只在显式事务的 `COMMIT` 时校验；`task → L1 instance → update task` 必须在同一个 `withImmediateTx` 内，不能 autocommit 分三条。
+- **DDL 触发器**：发布版本不可变（`graph_versions`/`graph_nodes`/`graph_edges`/`node_assignments` 的 `BEFORE UPDATE/DELETE` 拒绝 published）；`node_assignments` 的 agent 类型一致；`node_edges` 同 Task 且 from≠End/to≠Start；`nodes` 的 assignee 类型与 kind 一致。
 
 ## 7. 迁移
 
@@ -267,6 +286,6 @@ CREATE INDEX ix_messages_root ON agent_messages(root_session_id,created_at);
 
 1. End 的 `outcome` 枚举（success/cancel/abort）是否够用。
 2. L1-X 团队实例是否允许跨 Task 复用；当前允许（`task_id=NULL`）。
-3. `node_assignments.agent_snapshot_json` 的字段边界（是否含 model）。
-4. 面板默认工作区选择：最近活跃 vs 上次选择。
+3. `agent_snapshot_json` 字段边界：已定包含 name/display_name/role/tier/model/avatar_color/avatar_seed/base_prompt/skills。
+4. 面板默认工作区：已定不提供下拉，绑定 DSH 当前 workspace。
 5. 事件 `from_status/to_status` 的域校验放在应用层还是触发器。
