@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "PiLine",
+    "description": "Tasks, workflows, and agents inside DSH, with focus, expand/collapse, export, and import.",
+    "detail": "docs/DETAIL.md"
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "PiLine",
+    "description": "在 DSH 内查看任务、工作流与 Agent，支持聚焦、展开折叠、导出与导入。",
+    "detail": "docs/DETAIL.md"
+  }
+}
