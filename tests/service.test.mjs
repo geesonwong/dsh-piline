@@ -76,3 +76,25 @@ test('graph create/publish and avatar seed update', () => {
     assert.equal(s2.agents.find(a => a.id === 'auditor').avatarSeed, 'new-seed');
   } finally { close(svc, root); }
 });
+
+test('draft editor save replaces nodes/edges and can publish', () => {
+  const { root, ctx } = make(); const svc = new PilineService(ctx, {});
+  try {
+    const s0 = svc.action({ type: 'graph.create', payload: { name: '可编辑' } });
+    const g = s0.graphs.find(x => x.name === '可编辑');
+    const nodes = [
+      { key: 'start', name: '开始', nodeRole: 'start', x: 180, y: 0 },
+      { key: 'n1', name: '调研', nodeRole: 'normal', kind: 'agent', x: 180, y: 90, prompt: '调研', assigneeKind: 'agent', agentId: 'researcher' },
+      { key: 'n2', name: '评审', nodeRole: 'normal', kind: 'human', x: 180, y: 180, prompt: '评审', assigneeKind: 'human', agentId: 'Geeson' },
+      { key: 'end', name: '完成', nodeRole: 'end', x: 180, y: 270 },
+    ];
+    const edges = [{ fromKey: 'start', toKey: 'n1' }, { fromKey: 'n1', toKey: 'n2' }, { fromKey: 'n2', toKey: 'end' }];
+    const s1 = svc.action({ type: 'graph.save', payload: { versionId: g.versionId, nodes, edges } });
+    const g1 = s1.graphs.find(x => x.id === g.id);
+    assert.equal(g1.nodes.length, 4);
+    assert.equal(g1.edges.length, 3);
+    const s2 = svc.action({ type: 'graph.publish', payload: { versionId: g.versionId } });
+    assert.equal(s2.graphs.find(x => x.id === g.id).versionStatus, 'published');
+    assert.throws(() => svc.action({ type: 'graph.save', payload: { versionId: g.versionId, nodes, edges } }), /immutable|Published/);
+  } finally { close(svc, root); }
+});

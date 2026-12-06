@@ -98,6 +98,23 @@ window.__ModuleLoader__.load({
 .pl-fnode .line{width:2px;height:16px;background:var(--dsw-alias-border-l2);margin-left:20px}
 .pl-fnode .kind{font-size:9px;color:var(--dsw-alias-label-secondary);border:1px solid var(--dsw-alias-border-l1);border-radius:4px;padding:0 4px}
 .pl-fnode .assign{margin-left:auto;color:var(--dsw-alias-label-secondary);font-size:10.5px}
+.pl-editor{padding:14px 16px}
+.pl-edit-head{display:flex;gap:6px;margin-bottom:10px}
+.pl-input{height:28px;padding:0 8px;border:1px solid var(--dsw-alias-border-l1);border-radius:7px;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font:inherit;font-size:11.5px;min-width:0;outline:none}
+.pl-input:focus{border-color:var(--dsw-alias-brand-primary)}
+.pl-input.grow{flex:1}
+.pl-pool{display:flex;align-items:center;gap:5px;flex-wrap:wrap;padding:8px 0 10px;border-bottom:1px solid var(--dsw-alias-border-l1);margin-bottom:10px}
+.pl-pool-chip{display:inline-flex;align-items:center;gap:4px;height:24px;padding:0 7px;border:1px solid var(--dsw-alias-border-l1);border-radius:6px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary);font:10.5px;cursor:pointer}
+.pl-pool-chip:hover{border-color:var(--dsw-alias-brand-primary)}
+.pl-pool-chip.human{border-style:dashed}
+.pl-edit-list{display:flex;flex-direction:column;gap:7px}
+.pl-edit-node{border:1px solid var(--dsw-alias-border-l1);border-radius:9px;padding:8px;background:var(--dsw-alias-bg-layer-2)}
+.pl-edit-node.on{border-color:var(--dsw-alias-brand-primary);box-shadow:0 0 0 1px var(--dsw-alias-brand-primary)}
+.pl-select{height:25px;border:1px solid var(--dsw-alias-border-l1);border-radius:6px;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font:10.5px;padding:0 4px;max-width:120px}
+.pl-textarea{width:100%;min-height:44px;margin-top:6px;padding:6px 8px;border:1px solid var(--dsw-alias-border-l1);border-radius:7px;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font:11px/1.5 inherit;resize:vertical;outline:none}
+.pl-textarea:focus{border-color:var(--dsw-alias-brand-primary)}
+.pl-edit-actions{display:flex;align-items:center;gap:6px;margin-top:12px}
+.pl-edit-edges{border-top:1px solid var(--dsw-alias-border-l1);margin-top:12px;padding-top:10px}
 .pl-side{display:grid;grid-template-columns:minmax(240px,320px) minmax(0,1fr);gap:14px}
 .pl-agent{background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l1);border-radius:12px;padding:14px}
 .pl-agent .top{display:flex;align-items:center;gap:10px}
@@ -282,10 +299,46 @@ window.__ModuleLoader__.load({
 
     function WorkflowsView({ state, act, busy, selectedGraph, setSelectedGraph, reload }) {
       const graphs = state.graphs || [];
+      const agents = state.agents || [];
       const graph = graphs.find(g => g.id === selectedGraph) || graphs[0] || null;
+      const [editing, setEditing] = useState(false);
+      const [draft, setDraft] = useState(null);
+      const [selectedNode, setSelectedNode] = useState(null);
       const [importing, setImporting] = useState(false);
       const inputRef = React.useRef(null);
       useEffect(() => { if (!selectedGraph && graphs[0]) setSelectedGraph(graphs[0].id); }, [graphs, selectedGraph, setSelectedGraph]);
+      useEffect(() => { setEditing(false); setDraft(null); setSelectedNode(null); }, [graph?.id]);
+
+      const startEdit = () => {
+        setDraft({ name: graph.name, description: graph.description || '', nodes: (graph.nodes || []).map(n => ({ ...n })), edges: (graph.edges || []).map(e => ({ ...e })) });
+        setEditing(true);
+      };
+      const updateNode = (key, patch) => setDraft(d => ({ ...d, nodes: d.nodes.map(n => n.key === key ? { ...n, ...patch } : n) }));
+      const addNode = () => {
+        const key = 'n' + Date.now().toString(36);
+        const a = agents.find(x => x.kind === 'agent');
+        setDraft(d => ({ ...d, nodes: [...d.nodes, { key, name: '新环节', nodeRole: 'normal', kind: 'agent', prompt: '', assigneeKind: 'agent', agentId: a?.id, x: 180, y: 90 }] }));
+        setSelectedNode(key);
+      };
+      const removeNode = key => setDraft(d => ({ ...d, nodes: d.nodes.filter(n => n.key !== key), edges: d.edges.filter(e => e.fromKey !== key && e.toKey !== key) }));
+      const addEdge = () => {
+        setDraft(d => {
+          const from = d.nodes.find(n => n.nodeRole === 'start') || d.nodes[0];
+          const to = d.nodes.find(n => n.nodeRole === 'end') || d.nodes[d.nodes.length - 1];
+          if (!from || !to || from.key === to.key) return d;
+          if (d.edges.some(e => e.fromKey === from.key && e.toKey === to.key)) return d;
+          return { ...d, edges: [...d.edges, { fromKey: from.key, toKey: to.key, kind: 'flow', label: '' }] };
+        });
+      };
+      const updateEdge = (index, patch) => setDraft(d => ({ ...d, edges: d.edges.map((e, i) => i === index ? { ...e, ...patch } : e) }));
+      const removeEdge = index => setDraft(d => ({ ...d, edges: d.edges.filter((_, i) => i !== index) }));
+      const save = async () => { if (!draft) return; await act('graph.save', { versionId: graph.versionId, name: draft.name, description: draft.description, nodes: draft.nodes, edges: draft.edges }); setEditing(false); };
+      const assignAgent = agent => {
+        if (!selectedNode || !draft) return;
+        const node = draft.nodes.find(n => n.key === selectedNode);
+        if (!node || node.nodeRole !== 'normal') return;
+        updateNode(selectedNode, { kind: agent.kind === 'human' ? 'human' : 'agent', assigneeKind: agent.kind === 'human' ? 'human' : 'agent', agentId: agent.id });
+      };
       const exportOne = async g => {
         try {
           const data = await call(`/api/piline/export?graphId=${encodeURIComponent(g.id)}`);
@@ -296,30 +349,69 @@ window.__ModuleLoader__.load({
       const importFile = async file => {
         if (!file) return;
         setImporting(true);
-        try {
-          const text = await file.text(); const body = JSON.parse(text);
-          await call('/api/piline/import', { method: 'POST', body: JSON.stringify({ workflow: body }) });
-          await reload();
-        } catch (e) { alert(e.message || String(e)); } finally { setImporting(false); }
+        try { const text = await file.text(); const body = JSON.parse(text); await call('/api/piline/import', { method: 'POST', body: JSON.stringify({ workflow: body }) }); await reload(); }
+        catch (e) { alert(e.message || String(e)); } finally { setImporting(false); }
       };
       const create = async () => { const name = prompt('工作流名称'); if (!name) return; await act('graph.create', { name }); };
+
+      const editor = editing && draft ? h('div', { className: 'pl-editor' },
+        h('div', { className: 'pl-edit-head' },
+          h('input', { className: 'pl-input', value: draft.name, onChange: e => setDraft({ ...draft, name: e.target.value }), placeholder: '工作流名称' }),
+          h('input', { className: 'pl-input grow', value: draft.description, onChange: e => setDraft({ ...draft, description: e.target.value }), placeholder: '描述' })
+        ),
+        h('div', { className: 'pl-pool' },
+          h('span', { className: 'pl-muted', style: { fontSize: 10.5 } }, 'Agent 池'),
+          agents.map(a => h('button', { key: a.id, className: 'pl-pool-chip' + (a.kind === 'human' ? ' human' : ''), onClick: () => assignAgent(a), title: '填入当前选中环节' }, h('span', { className: 'pl-avatar', style: { width: 16, height: 16, fontSize: 8, background: a.avatarColor } }, (a.displayName || a.name).slice(0, 1)), a.displayName || a.name))
+        ),
+        h('div', { className: 'pl-edit-list' }, draft.nodes.map(n => {
+          const selected = selectedNode === n.key;
+          const isNormal = n.nodeRole === 'normal';
+          const candidates = agents.filter(a => n.kind === 'human' ? a.kind === 'human' : a.kind === 'agent');
+          return h('div', { key: n.key, className: 'pl-edit-node' + (selected ? ' on' : ''), onClick: () => setSelectedNode(n.key) },
+            h('div', { className: 'pl-flex', style: { gap: 6 } },
+              h('span', { className: 'pl-node-no ' + (n.nodeRole === 'start' ? 'done' : n.nodeRole === 'end' ? 'blk' : '') }, n.nodeRole === 'start' ? 'S' : n.nodeRole === 'end' ? 'E' : '•'),
+              isNormal ? h('input', { className: 'pl-input', value: n.name, onChange: e => updateNode(n.key, { name: e.target.value }), onClick: e => e.stopPropagation() }) : h('strong', { style: { fontSize: 12 } }, n.name),
+              isNormal ? h('select', { className: 'pl-select', value: n.kind, onClick: e => e.stopPropagation(), onChange: e => { const kind = e.target.value; const a = agents.find(x => x.kind === (kind === 'human' ? 'human' : 'agent')); updateNode(n.key, { kind, assigneeKind: kind === 'human' ? 'human' : 'agent', agentId: a?.id }); } }, h('option', { value: 'agent' }, 'Agent'), h('option', { value: 'human' }, '人工')) : null,
+              isNormal ? h('select', { className: 'pl-select', value: n.assigneeKind || (n.kind === 'human' ? 'human' : 'agent'), onClick: e => e.stopPropagation(), onChange: e => { const v = e.target.value; updateNode(n.key, { assigneeKind: v, agentId: v === 'l1_owner' ? undefined : (agents.find(a => a.kind === (n.kind === 'human' ? 'human' : 'agent'))?.id) }); } }, n.kind === 'human' ? h('option', { value: 'human' }, '人工') : [h('option', { key: 'agent', value: 'agent' }, '指定 Agent'), h('option', { key: 'l1', value: 'l1_owner' }, 'L1 自带')]) : null,
+              isNormal && n.assigneeKind !== 'l1_owner' ? h('select', { className: 'pl-select', value: n.agentId || '', onClick: e => e.stopPropagation(), onChange: e => updateNode(n.key, { agentId: e.target.value }) }, h('option', { value: '' }, '选择…'), candidates.map(a => h('option', { key: a.id, value: a.id }, a.displayName || a.name))) : null,
+              isNormal ? h('button', { className: 'pl-mini', onClick: e => { e.stopPropagation(); removeNode(n.key); } }, '删') : null
+            ),
+            isNormal ? h('textarea', { className: 'pl-textarea', value: n.prompt || '', onClick: e => e.stopPropagation(), onChange: e => updateNode(n.key, { prompt: e.target.value }), placeholder: '这个环节要做什么' }) : null
+          );
+        })),
+        h('div', { className: 'pl-edit-actions' }, h('button', { className: 'pl-button', onClick: addNode }, '+ 环节'), h('button', { className: 'pl-button', onClick: addEdge }, '+ 连线'), h('span', { className: 'pl-spacer' }), h('button', { className: 'pl-button', onClick: () => { setEditing(false); setDraft(null); } }, '取消'), h('button', { className: 'pl-button primary', disabled: busy, onClick: save }, '保存草稿')),
+        h('div', { className: 'pl-edit-edges' }, h('div', { className: 'pl-muted', style: { fontSize: 10.5, marginBottom: 6 } }, '连线'), draft.edges.length === 0 ? h('span', { className: 'pl-muted', style: { fontSize: 11 } }, '暂无') : draft.edges.map((e, i) => h('div', { key: i, className: 'pl-flex', style: { gap: 4, marginBottom: 4 } },
+          h('select', { className: 'pl-select', value: e.fromKey, onChange: ev => updateEdge(i, { fromKey: ev.target.value }) }, draft.nodes.map(n => h('option', { key: n.key, value: n.key }, n.name))),
+          h('span', { className: 'pl-muted' }, '→'),
+          h('select', { className: 'pl-select', value: e.toKey, onChange: ev => updateEdge(i, { toKey: ev.target.value }) }, draft.nodes.map(n => h('option', { key: n.key, value: n.key }, n.name))),
+          h('button', { className: 'pl-mini', onClick: () => removeEdge(i) }, '删')
+        )))
+      ) : h('div', { className: 'pl-flow' }, (graph?.nodes || []).length === 0 ? h('div', { className: 'pl-empty' }, '空工作流') : (graph.nodes || []).map((n, i) => h(React.Fragment, { key: n.id || n.key },
+        i ? h('div', { className: 'line', key: (n.id || n.key) + '-line' }) : null,
+        h('div', { className: 'pl-fnode', key: n.id || n.key }, h('span', { className: 'pl-node-no ' + (n.nodeRole === 'start' ? 'done' : n.nodeRole === 'end' ? 'blk' : '') }, n.nodeRole === 'start' ? 'S' : n.nodeRole === 'end' ? 'E' : String(i)), h('span', null, n.name), h('span', { className: 'kind' }, n.kind === 'marker' ? '标记' : n.kind === 'human' ? '人工' : 'Agent'), h('span', { className: 'assign' }, n.agentName || (n.assigneeKind === 'l1_owner' ? 'L1 负责人' : '—')))
+      )));
+
       return h(React.Fragment, null,
-        h('div', { className: 'pl-toolbar' }, h('button', { className: 'pl-button primary', onClick: create, disabled: busy }, '新建工作流'), h('button', { className: 'pl-button', onClick: () => inputRef.current?.click(), disabled: importing }, importing ? '导入中…' : '导入工作流'), h('input', { ref: inputRef, type: 'file', accept: 'application/json', style: { display: 'none' }, onChange: e => importFile(e.target.files?.[0]) })),
+        h('div', { className: 'pl-toolbar' },
+          h('button', { className: 'pl-button primary', onClick: create, disabled: busy }, '新建工作流'),
+          h('button', { className: 'pl-button', onClick: () => inputRef.current?.click(), disabled: importing }, importing ? '导入中…' : '导入工作流'),
+          h('input', { ref: inputRef, type: 'file', accept: 'application/json', style: { display: 'none' }, onChange: e => importFile(e.target.files?.[0]) }),
+          h('div', { className: 'pl-spacer' }),
+          graph ? h('button', { className: 'pl-button', onClick: () => exportOne(graph) }, '导出') : null
+        ),
         h('div', { className: 'pl-side' },
           h('div', { className: 'pl-grid', style: { gridTemplateColumns: '1fr' } }, graphs.length === 0 ? h('div', { className: 'pl-empty' }, '还没有工作流') : graphs.map(g => h('div', { key: g.id, className: 'pl-gcard' + (graph?.id === g.id ? ' on' : ''), onClick: () => setSelectedGraph(g.id) },
             h('h3', null, g.name), h('p', null, g.description || '—'),
             h('div', { className: 'pl-gmeta' }, h('span', { className: 'pill' }, g.version ? `v${g.version}` : '未建版本'), h('span', { className: 'pill' }, g.versionStatus === 'published' ? '已发布' : '草稿'), h('span', { className: 'pill' }, `${g.nodes?.length || 0} 节点`))
           ))),
           graph ? h('div', { className: 'pl-card' },
-            h('div', { style: { padding: '14px 16px', display: 'flex', alignItems: 'center', gap: 8, borderBottom: '1px solid var(--dsw-alias-border-l1)' } },
+            h('div', { style: { padding: '12px 16px', display: 'flex', alignItems: 'center', gap: 8, borderBottom: '1px solid var(--dsw-alias-border-l1)' } },
               h('strong', { style: { fontSize: 13 } }, graph.name), h('span', { className: 'pl-muted', style: { fontSize: 10.5 } }, graph.versionStatus === 'published' ? `已发布 v${graph.version}` : `草稿 v${graph.version || 1}`), h('div', { className: 'pl-spacer' }),
-              graph.versionStatus !== 'published' ? h('button', { className: 'pl-button primary', disabled: busy, onClick: () => act('graph.publish', { versionId: graph.versionId }) }, '发布') : null,
-              h('button', { className: 'pl-button', onClick: () => exportOne(graph) }, '导出')
+              graph.versionStatus !== 'published' && !editing ? h('button', { className: 'pl-button', onClick: startEdit }, '编辑') : null,
+              graph.versionStatus !== 'published' && !editing ? h('button', { className: 'pl-button primary', disabled: busy, onClick: () => act('graph.publish', { versionId: graph.versionId }) }, '发布') : null,
+              editing ? h('button', { className: 'pl-button', onClick: () => { setEditing(false); setDraft(null); } }, '退出编辑') : null
             ),
-            h('div', { className: 'pl-flow' }, (graph.nodes || []).length === 0 ? h('div', { className: 'pl-empty' }, '空工作流') : (graph.nodes || []).map((n, i) => h(React.Fragment, { key: n.id },
-              i ? h('div', { className: 'line', key: n.id + '-line' }) : null,
-              h('div', { className: 'pl-fnode', key: n.id }, h('span', { className: 'pl-node-no ' + (n.nodeRole === 'start' ? 'done' : n.nodeRole === 'end' ? 'blk' : '') }, n.nodeRole === 'start' ? 'S' : n.nodeRole === 'end' ? 'E' : String(i)), h('span', null, n.name), h('span', { className: 'kind' }, n.kind === 'marker' ? '标记' : n.kind === 'human' ? '人工' : 'Agent'), h('span', { className: 'assign' }, n.agentName || (n.assigneeKind === 'l1_owner' ? 'L1 负责人' : '—')))
-            )))
+            editor
           ) : h('div', { className: 'pl-card pl-empty' }, '选择左侧工作流')
         )
       );

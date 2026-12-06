@@ -106,7 +106,7 @@ export class PilineService {
           a.assignee_kind assigneeKind,a.agent_id agentId, ag.display_name agentName
         FROM graph_nodes n LEFT JOIN node_assignments a ON a.graph_version_id=n.graph_version_id AND a.node_key=n.key
         LEFT JOIN agents ag ON ag.id=a.agent_id
-        WHERE n.graph_version_id=? ORDER BY n.node_role='start' DESC, n.created_at`).all(g.versionId).map(n => ({ ...n, role: n.nodeRole }));
+        WHERE n.graph_version_id=? ORDER BY n.node_role='start' DESC, n.layout_y, n.created_at`).all(g.versionId).map(n => ({ ...n, role: n.nodeRole }));
       g.edges = db.prepare('SELECT id,from_key fromKey,to_key toKey,kind,label,guard_json guardJson,max_iterations maxIterations FROM graph_edges WHERE graph_version_id=? ORDER BY created_at').all(g.versionId);
     }
     const tasks = db.prepare(`SELECT t.id,t.display_id displayId,t.title,t.description,t.graph_id graphId,t.graph_version_id graphVersionId,
@@ -122,7 +122,7 @@ export class PilineService {
           n.status,n.is_ready isReady,n.assignee_agent_id assigneeAgentId,n.blocked_reason blockedReason,
           n.layout_x x,n.layout_y y,n.updated_at updatedAt,ag.display_name assigneeName,ag.kind assigneeKind
         FROM nodes n LEFT JOIN agents ag ON ag.id=n.assignee_agent_id
-        WHERE n.task_id=? ORDER BY n.created_at`).all(t.id).map(n => ({ ...n, status: statusOf(n.status), statusLabel: statusOf(n.status) }));
+        WHERE n.task_id=? ORDER BY CASE n.node_role WHEN 'start' THEN 0 WHEN 'end' THEN 3 ELSE 1 END, n.display_id`).all(t.id).map(n => ({ ...n, status: statusOf(n.status), statusLabel: statusOf(n.status) }));
       t.edges = db.prepare('SELECT id,from_node_id fromId,to_node_id toId,kind,label,current_iterations currentIterations,max_iterations maxIterations FROM node_edges WHERE task_id=? ORDER BY created_at').all(t.id);
     }
     return {
@@ -144,6 +144,7 @@ export class PilineService {
     if (type === 'agent.avatar') return this.setAvatar(p);
     if (type === 'graph.create') return this.createGraph(p);
     if (type === 'graph.publish') return this.publishGraph(p);
+    if (type === 'graph.save') return this.saveGraph(p);
     throw new PilineError('action/unknown', `Unknown action: ${type}`);
   }
 
@@ -280,6 +281,52 @@ export class PilineService {
       tx.prepare(`INSERT INTO graph_versions (id,graph_id,version,status,default_l1_agent_id) VALUES (?,?,?,?,?)`).run(v, g.id, 1, 'draft', 'auditor');
       tx.prepare(`INSERT INTO graph_nodes (id,graph_version_id,key,name,kind,node_role,layout_x,layout_y) VALUES (?,?,?,?,?,?,?,?)`).run(randomUUID(), v, 'start', '开始', 'marker', 'start', 180, 0);
       tx.prepare(`INSERT INTO graph_nodes (id,graph_version_id,key,name,kind,node_role,layout_x,layout_y) VALUES (?,?,?,?,?,?,?,?)`).run(randomUUID(), v, 'end', '完成', 'marker', 'end', 180, 180);
+      return this.state();
+    });
+  }
+
+  saveGraph(p) {
+    const db = this.db;
+    const v = db.prepare('SELECT * FROM graph_versions WHERE id=?').get(p.versionId);
+    if (!v) throw new PilineError('version/not-found', 'Version not found.', 404);
+    if (v.status !== 'draft') throw new PilineError('version/published', 'Published versions are immutable; create a new draft.');
+    const nodes = Array.isArray(p.nodes) ? p.nodes : [];
+    const edges = Array.isArray(p.edges) ? p.edges : [];
+    if (nodes.filter(n => n.nodeRole === 'start').length !== 1 || nodes.filter(n => n.nodeRole === 'end').length !== 1) throw new PilineError('graph/endpoints', 'Exactly one Start and one End are required.');
+    const keys = new Set();
+    for (const n of nodes) {
+      if (!n.key || keys.has(n.key)) throw new PilineError('graph/key', 'Node keys must be unique.');
+      keys.add(n.key);
+      if (n.nodeRole === 'normal' && !['agent', 'human'].includes(n.kind)) throw new PilineError('graph/kind', 'Normal nodes must be agent or human.');
+    }
+    for (const e of edges) {
+      if (!keys.has(e.fromKey) || !keys.has(e.toKey) || e.fromKey === e.toKey) throw new PilineError('graph/edge', 'Edge endpoints must be distinct existing nodes.');
+    }
+    return withImmediateTx(db, tx => {
+      tx.prepare('DELETE FROM graph_edges WHERE graph_version_id=?').run(v.id);
+      tx.prepare('DELETE FROM node_assignments WHERE graph_version_id=?').run(v.id);
+      tx.prepare('DELETE FROM graph_nodes WHERE graph_version_id=?').run(v.id);
+      for (const n of nodes) {
+        const role = n.nodeRole || 'normal';
+        const kind = role === 'normal' ? n.kind : 'marker';
+        tx.prepare(`INSERT INTO graph_nodes (id,graph_version_id,key,name,kind,node_role,layout_x,layout_y,prompt,outcome,config_json)
+          VALUES (?,?,?,?,?,?,?,?,?,?,?)`).run(randomUUID(), v.id, n.key, n.name || n.key, kind, role, Number(n.x) || 0, Number(n.y) || 0, n.prompt || '', n.outcome || null, n.configJson || '{}');
+        if (role === 'normal') {
+          const assigneeKind = n.assigneeKind || (kind === 'human' ? 'human' : 'agent');
+          const agentId = assigneeKind === 'l1_owner' ? null : (n.agentId || null);
+          if (assigneeKind !== 'l1_owner' && !agentId) throw new PilineError('graph/assignment', `Node ${n.key} needs an agent.`);
+          const agent = agentId ? tx.prepare('SELECT name FROM agents WHERE id=?').get(agentId) : null;
+          tx.prepare(`INSERT INTO node_assignments (id,graph_version_id,node_key,node_kind,assignee_kind,agent_id,agent_snapshot_json)
+            VALUES (?,?,?,?,?,?,?)`).run(randomUUID(), v.id, n.key, kind, assigneeKind, agentId, agent ? JSON.stringify({ name: agent.name }) : '{}');
+        }
+      }
+      for (const e of edges) {
+        tx.prepare(`INSERT INTO graph_edges (id,graph_version_id,from_key,to_key,kind,guard_json,max_iterations,label)
+          VALUES (?,?,?,?,?,?,?,?)`).run(randomUUID(), v.id, e.fromKey, e.toKey, e.kind || 'flow', e.guardJson || null, e.maxIterations || null, e.label || '');
+      }
+      if (p.name || p.description !== undefined) {
+        tx.prepare("UPDATE graphs SET name=COALESCE(?,name), description=COALESCE(?,description), updated_at=CAST(strftime('%s','now') AS INTEGER)*1000 WHERE id=?").run(p.name || null, p.description ?? null, v.graph_id);
+      }
       return this.state();
     });
   }
