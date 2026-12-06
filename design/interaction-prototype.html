@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>DSH 流水线 · 交互稿 v0.2</title>
+<title>PiLine · 交互稿 v0.3</title>
 <style>
   :root {
     --bg: #f4f5f7; --panel: #ffffff; --panel-2: #fafbfc; --text: #1f2328;
@@ -12,6 +12,7 @@
     --green: #168a4a; --green-soft: #eaf7f0;
     --amber: #a35a00; --amber-soft: #fff6e8;
     --red: #c62828; --red-soft: #fdeeee;
+    --violet: #7c3aed; --teal: #0d9488;
     --shadow: 0 1px 2px rgba(16,24,40,.05), 0 6px 18px rgba(16,24,40,.06);
     --radius: 9px;
   }
@@ -22,6 +23,7 @@
     --green: #4ade80; --green-soft: #14251a;
     --amber: #f5b84b; --amber-soft: #2a2112;
     --red: #f87171; --red-soft: #2b1719;
+    --violet: #a78bfa; --teal: #2dd4bf;
     --shadow: 0 1px 2px rgba(0,0,0,.35), 0 10px 30px rgba(0,0,0,.35);
   }
   * { box-sizing: border-box; }
@@ -31,85 +33,85 @@
     font: 13px/1.55 -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
     -webkit-font-smoothing: antialiased;
   }
-  button, input, select { font: inherit; color: inherit; }
+  button, input, textarea, select { font: inherit; color: inherit; }
   button { cursor: pointer; }
   .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
-  .app { display: flex; height: 100vh; overflow: hidden; }
+  .app { display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
 
-  .rail { width: 236px; flex: none; background: var(--panel); border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
-  .brand { padding: 18px 16px 12px; }
-  .brand-row { display: flex; align-items: center; gap: 9px; }
+  /* ── 顶部 ───────────────────────── */
+  .topbar {
+    height: 56px; flex: none; display: flex; align-items: center; gap: 18px;
+    padding: 0 18px; background: var(--panel); border-bottom: 1px solid var(--line);
+  }
+  .brand { display: flex; align-items: center; gap: 9px; }
   .brand-mark { width: 24px; height: 24px; border-radius: 7px; background: linear-gradient(145deg, var(--accent), #7c5cff); display: grid; place-items: center; color: #fff; font-weight: 700; font-size: 12px; box-shadow: 0 2px 6px rgba(37,99,235,.28); }
-  .brand-title { font-weight: 650; letter-spacing: .01em; }
-  .brand-sub { color: var(--faint); font-size: 11.5px; margin-top: 2px; }
-  .workspace { margin: 0 12px 8px; padding: 8px 10px; background: var(--panel-2); border: 1px solid var(--line); border-radius: var(--radius); display: flex; align-items: center; gap: 8px; }
-  .ws-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--green); flex: none; }
-  .ws-name { font-weight: 600; font-size: 12.5px; }
-  .ws-path { color: var(--faint); font-size: 10.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .rail-section { padding: 14px 16px 6px; color: var(--faint); font-size: 11px; letter-spacing: .06em; }
-  .pipe-list { padding: 0 8px; display: flex; flex-direction: column; gap: 2px; }
-  .pipe { display: flex; align-items: center; gap: 9px; width: 100%; padding: 8px 9px; border: 0; border-radius: 8px; background: transparent; text-align: left; color: var(--muted); }
-  .pipe:hover { background: var(--panel-2); color: var(--text); }
-  .pipe.active { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
-  .pipe-icon { width: 18px; height: 18px; border-radius: 5px; border: 1px solid currentColor; opacity: .8; display: grid; place-items: center; font-size: 10px; }
-  .pipe-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .pipe-count { font-size: 11px; color: var(--faint); }
-  .pipe.soon { opacity: .55; }
-  .rail-foot { margin-top: auto; padding: 12px; border-top: 1px solid var(--line); display: grid; gap: 6px; }
-  .ghost-btn { display: flex; align-items: center; gap: 7px; border: 1px dashed var(--line-strong); background: transparent; color: var(--muted); border-radius: 8px; padding: 8px 10px; }
-  .ghost-btn:hover { border-color: var(--accent); color: var(--accent); }
-
-  .main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-  .topbar { height: 64px; flex: none; display: flex; align-items: center; gap: 16px; padding: 0 20px; background: var(--panel); border-bottom: 1px solid var(--line); }
-  .title-block { min-width: 0; }
-  .title-block h1 { margin: 0; font-size: 16px; font-weight: 650; letter-spacing: -.01em; }
-  .title-block p { margin: 1px 0 0; color: var(--muted); font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .top-tools { margin-left: auto; display: flex; align-items: center; gap: 8px; }
-  .search { display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 9px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; width: 210px; }
-  .search input { border: 0; outline: 0; background: transparent; width: 100%; font-size: 12.5px; }
-  .seg { display: inline-flex; background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; padding: 2px; gap: 2px; }
-  .seg button { border: 0; background: transparent; color: var(--muted); padding: 4px 8px; border-radius: 6px; font-size: 12px; }
-  .seg button.on { background: var(--panel); color: var(--text); box-shadow: 0 1px 2px rgba(16,24,40,.08); font-weight: 600; }
+  .brand-name { font-weight: 700; letter-spacing: .01em; font-size: 14px; }
+  .brand-sub { color: var(--faint); font-size: 10.5px; margin-top: -1px; }
+  .tabs { display: flex; align-items: center; gap: 2px; margin-left: 10px; }
+  .tabs button { border: 0; background: transparent; color: var(--muted); padding: 6px 11px; border-radius: 7px; font-size: 12.5px; }
+  .tabs button:hover { background: var(--panel-2); color: var(--text); }
+  .tabs button.on { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+  .top-right { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+  .ws { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 9px; border: 1px solid var(--line); border-radius: 7px; color: var(--muted); font-size: 11.5px; }
+  .ws i { width: 6px; height: 6px; border-radius: 50%; background: var(--green); }
   .icon-btn { width: 30px; height: 30px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); display: grid; place-items: center; color: var(--muted); position: relative; }
   .icon-btn:hover { color: var(--text); border-color: var(--line-strong); }
   .icon-btn .dot { position: absolute; top: 6px; right: 7px; width: 6px; height: 6px; border-radius: 50%; background: var(--red); border: 1.5px solid var(--panel); }
 
-  .banner { margin: 12px 20px 0; padding: 9px 12px; border-radius: var(--radius); background: var(--amber-soft); border: 1px solid color-mix(in srgb, var(--amber) 28%, transparent); display: flex; align-items: center; gap: 10px; color: var(--amber); font-size: 12.5px; }
+  /* ── 通用 ───────────────────────── */
+  .view { flex: 1; min-height: 0; overflow: auto; padding: 14px 18px 18px; }
+  .view.editor-view { overflow: hidden; padding: 0; display: flex; flex-direction: column; }
+  .subbar { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; flex-wrap: wrap; }
+  .chips { display: flex; gap: 6px; align-items: center; }
+  .chip-btn { height: 26px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--line); background: var(--panel); color: var(--muted); font-size: 11.5px; }
+  .chip-btn:hover { color: var(--text); border-color: var(--line-strong); }
+  .chip-btn.on { background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 30%, transparent); color: var(--accent); font-weight: 600; }
+  .search { display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 9px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; width: 200px; }
+  .search input { border: 0; outline: 0; background: transparent; width: 100%; font-size: 12.5px; }
+  .seg { display: inline-flex; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 2px; gap: 2px; }
+  .seg button { border: 0; background: transparent; color: var(--muted); padding: 4px 8px; border-radius: 6px; font-size: 11.5px; }
+  .seg button.on { background: var(--panel-2); color: var(--text); font-weight: 600; }
+  .spacer { flex: 1; }
+  .btn { height: 30px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--line-strong); background: var(--panel); color: var(--text); font-size: 12px; }
+  .btn:hover { border-color: var(--faint); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .btn.primary:hover { filter: brightness(1.05); }
+  .btn.ghost { color: var(--muted); border-color: transparent; }
+  .btn.ghost:hover { border-color: var(--line); color: var(--text); }
+  .btn.small { height: 24px; padding: 0 8px; font-size: 11px; }
+  .banner { margin: 0 0 12px; padding: 9px 12px; border-radius: var(--radius); background: var(--amber-soft); border: 1px solid color-mix(in srgb, var(--amber) 28%, transparent); display: flex; align-items: center; gap: 10px; color: var(--amber); font-size: 12.5px; }
   .banner.hidden { display: none; }
   .banner .banner-title { font-weight: 650; }
   .banner .banner-desc { color: var(--text); opacity: .75; }
   .banner button { margin-left: auto; }
 
-  .content { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 12px 20px 16px; }
-  .table-card { flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); overflow: hidden; }
-  .table-scroll { flex: 1; min-height: 0; overflow: auto; }
-  table { width: 100%; min-width: 900px; border-collapse: separate; border-spacing: 0; font-size: 12.5px; }
+  /* ── 任务表 ─────────────────────── */
+  .table-card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); overflow: hidden; }
+  table { width: 100%; min-width: 860px; border-collapse: separate; border-spacing: 0; font-size: 12.5px; }
   thead th { position: sticky; top: 0; z-index: 2; background: var(--panel-2); text-align: left; font-weight: 600; color: var(--muted); font-size: 11px; letter-spacing: .02em; height: 36px; padding: 0 12px; border-bottom: 1px solid var(--line); white-space: nowrap; }
-  tbody td { height: 40px; padding: 0 12px; border-bottom: 1px solid var(--line); vertical-align: middle; white-space: nowrap; }
+  thead th.status { text-align: right; padding-right: 22px; }
+  tbody td { height: 42px; padding: 0 12px; border-bottom: 1px solid var(--line); vertical-align: middle; white-space: nowrap; }
   tbody tr:last-child td { border-bottom: 0; }
   tbody tr { cursor: pointer; }
-
-  tr.group td { height: 50px; background: var(--panel-2); border-top: 1px solid var(--line); }
+  tr.group td { height: 52px; background: var(--panel-2); border-top: 1px solid var(--line); }
   tr.group:first-child td { border-top: 0; }
   tr.group td:first-child { border-left: 3px solid var(--accent); }
-  tr.group:hover td { background: color-mix(in srgb, var(--accent-soft) 55%, var(--panel-2)); }
-  tr.group.selected td { background: var(--accent-soft); }
+  tr.group:hover td { background: color-mix(in srgb, var(--accent-soft) 50%, var(--panel-2)); }
   .group-cell { display: flex; align-items: center; gap: 8px; min-width: 0; }
   .chev { width: 17px; height: 17px; flex: none; border: 0; background: transparent; color: var(--muted); display: grid; place-items: center; border-radius: 4px; font-size: 9px; }
   .chev:hover { background: var(--line); color: var(--text); }
-  .chev-spacer { width: 17px; flex: none; }
   .tid-badge { display: inline-flex; align-items: center; height: 22px; padding: 0 7px; border-radius: 6px; background: var(--text); color: var(--panel); font-family: ui-monospace, Menlo, monospace; font-size: 11.5px; font-weight: 700; letter-spacing: .02em; flex: none; }
   .group-title { font-weight: 650; font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; }
-  .stepper { display: inline-flex; align-items: center; gap: 3px; margin-left: 4px; }
-  .stepper i { display: block; width: 12px; height: 4px; border-radius: 3px; background: var(--line); }
+  .graph-chip { display: inline-flex; align-items: center; gap: 4px; height: 18px; padding: 0 6px; border-radius: 5px; background: var(--panel); border: 1px solid var(--line); color: var(--faint); font-size: 10px; }
+  .graph-chip::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }
+  .stepper { display: inline-flex; align-items: center; gap: 3px; }
+  .stepper i { display: block; width: 11px; height: 4px; border-radius: 3px; background: var(--line); }
   .stepper i.done { background: var(--green); }
   .stepper i.cur { background: var(--accent); }
   .stepper i.blk { background: var(--amber); }
-  .stepper .count { margin-left: 5px; color: var(--faint); font-size: 10.5px; font-family: ui-monospace, Menlo, monospace; }
-  .workflow-btn { margin-left: auto; height: 24px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--line-strong); background: var(--panel); color: var(--muted); font-size: 11px; }
+  .stepper .count { margin-left: 4px; color: var(--faint); font-size: 10px; font-family: ui-monospace, Menlo, monospace; }
+  .workflow-btn { margin-left: auto; height: 24px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--line-strong); background: var(--panel); color: var(--muted); font-size: 11px; white-space: nowrap; }
   .workflow-btn:hover { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 40%, transparent); }
-
-  tr.node td { height: 40px; }
   tr.node td:first-child { border-left: 3px solid color-mix(in srgb, var(--accent) 18%, transparent); }
   tr.node:hover td { background: var(--panel-2); }
   tr.node.active td { background: var(--accent-soft); }
@@ -117,65 +119,108 @@
   tr.node.blocked td { background: color-mix(in srgb, var(--amber-soft) 60%, transparent); }
   tr.node.blocked td:first-child { border-left-color: var(--amber); }
   tr.node.done td:first-child { border-left-color: color-mix(in srgb, var(--green) 35%, transparent); }
-  tr.node.selected td { background: var(--accent-soft); }
   .node-cell { display: flex; align-items: center; gap: 9px; padding-left: 7px; }
   .node-no { width: 20px; height: 20px; flex: none; border-radius: 50%; border: 1px solid var(--line-strong); color: var(--faint); display: grid; place-items: center; font-size: 10.5px; font-family: ui-monospace, Menlo, monospace; }
   .node-no.done { color: var(--green); border-color: color-mix(in srgb, var(--green) 40%, transparent); background: var(--green-soft); }
   .node-no.cur { color: #fff; border-color: var(--accent); background: var(--accent); }
   .node-no.blk { color: var(--amber); border-color: color-mix(in srgb, var(--amber) 45%, transparent); background: var(--amber-soft); }
   .node-name { overflow: hidden; text-overflow: ellipsis; }
-  .node-hint { color: var(--faint); font-size: 10.5px; margin-left: 2px; }
-
-  .pill { display: inline-flex; align-items: center; gap: 5px; height: 20px; padding: 0 7px; border-radius: 999px; font-size: 11px; font-weight: 600; }
-  .pill::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
-  .pill.not { color: var(--muted); background: var(--panel-2); border: 1px solid var(--line); }
-  .pill.run { color: var(--accent); background: var(--accent-soft); }
-  .pill.run::before { animation: pulse 1.6s infinite; }
-  .pill.block { color: var(--amber); background: var(--amber-soft); }
-  .pill.done { color: var(--green); background: var(--green-soft); }
-  @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: .35; } }
-  .mini { height: 22px; padding: 0 7px; border-radius: 6px; border: 1px solid var(--line-strong); background: var(--panel); color: var(--muted); font-size: 11px; }
-  .mini:hover { color: var(--text); border-color: var(--faint); }
-  .mini.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
-  .mini.primary:hover { filter: brightness(1.05); }
-  .cell-actions { display: flex; align-items: center; gap: 6px; }
+  .node-hint { color: var(--faint); font-size: 10px; }
   .owner { display: flex; align-items: center; gap: 6px; }
-  .avatar { width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; font-size: 9px; font-weight: 700; color: #fff; background: #64748b; flex: none; }
-  .avatar.agent { background: linear-gradient(140deg, #3b82f6, #6366f1); }
-  .avatar.human { background: linear-gradient(140deg, #f59e0b, #d97706); }
+  .cell-actions { display: flex; align-items: center; gap: 8px; }
+  .av { width: 18px; height: 18px; flex: none; display: inline-grid; place-items: center; }
+  .av svg { width: 18px; height: 18px; display: block; }
   .dash { color: var(--faint); }
-  .muted { color: var(--muted); }
-  .faint { color: var(--faint); }
+  .status-cell { text-align: right; padding-right: 22px !important; }
+  .st { display: inline-flex; width: 24px; height: 24px; align-items: center; justify-content: center; vertical-align: middle; }
+  .st svg { width: 22px; height: 22px; display: block; overflow: visible; }
+  .st.done circle { fill: var(--green); }
+  .st.done path { fill: none; stroke: #fff; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 18; animation: draw .5s ease-out; }
+  .st.run .ring { fill: none; stroke: color-mix(in srgb, var(--accent) 22%, transparent); stroke-width: 2; }
+  .st.run .arc { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linecap: round; stroke-dasharray: 34 22; transform-origin: 11px 11px; animation: spin 1.2s linear infinite; }
+  .st.run .dot { fill: var(--accent); animation: breathe 1.6s ease-in-out infinite; }
+  .st.block .ring { fill: none; stroke: color-mix(in srgb, var(--amber) 45%, transparent); stroke-width: 2; }
+  .st.block rect { fill: var(--amber); }
+  .st.block svg { animation: breathe 2s ease-in-out infinite; }
+  .st.not .ring { fill: none; stroke: var(--line-strong); stroke-width: 2; stroke-dasharray: 3 3; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @keyframes breathe { 0%,100% { opacity: 1; } 50% { opacity: .42; } }
+  @keyframes draw { from { stroke-dashoffset: 18; } to { stroke-dashoffset: 0; } }
+  @media (prefers-reduced-motion: reduce) { .st .arc, .st .dot, .st.block svg, .st.done path { animation: none; } }
 
-  .graph-card { flex: 1; min-height: 0; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); display: flex; flex-direction: column; overflow: hidden; }
-  .graph-head { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--line); }
-  .back-btn { height: 28px; padding: 0 9px; border-radius: 7px; border: 1px solid var(--line); background: var(--panel); color: var(--muted); }
-  .back-btn:hover { color: var(--text); border-color: var(--line-strong); }
-  .graph-title { font-weight: 650; font-size: 13.5px; }
-  .graph-title .mono { color: var(--faint); font-weight: 400; font-size: 11px; margin-right: 6px; }
-  .legend { margin-left: auto; display: flex; gap: 13px; color: var(--faint); font-size: 11px; align-items: center; }
-  .legend i { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 5px; vertical-align: middle; }
-  .legend i.done { background: var(--green); }
-  .legend i.run { background: var(--accent); }
-  .legend i.blk { background: var(--amber); }
-  .legend i.not { background: var(--line-strong); }
-  .legend i.dash { width: 16px; height: 0; border-top: 1.5px dashed var(--amber); border-radius: 0; }
-  .graph-body { flex: 1; min-height: 0; overflow: auto; background: radial-gradient(circle at 1px 1px, color-mix(in srgb, var(--line) 80%, transparent) 1px, transparent 0) 0 0 / 22px 22px; }
-  svg.workflow { display: block; width: 100%; height: 100%; min-height: 400px; }
-  .gnode rect { fill: var(--panel); stroke: var(--line-strong); stroke-width: 1; }
-  .gnode text { fill: var(--text); font-size: 11px; }
-  .gnode .gid { fill: var(--faint); font-family: ui-monospace, Menlo, monospace; font-size: 9px; }
-  .gnode { cursor: pointer; }
-  .gnode:hover rect { stroke: var(--accent); }
-  .gnode.sel rect { stroke: var(--accent); stroke-width: 1.8; }
-  .gnode.done rect { fill: var(--green-soft); stroke: color-mix(in srgb, var(--green) 45%, transparent); }
-  .gnode.run rect { fill: var(--accent-soft); stroke: color-mix(in srgb, var(--accent) 50%, transparent); }
-  .gnode.block rect { fill: var(--amber-soft); stroke: color-mix(in srgb, var(--amber) 50%, transparent); }
-  .gnode .badge { font-size: 9px; font-weight: 700; }
+  /* ── 图库 / Agent 网格 ───────────── */
+  .section-head { display: flex; align-items: center; gap: 10px; margin: 2px 0 14px; }
+  .section-head h2 { margin: 0; font-size: 16px; font-weight: 650; }
+  .section-head p { margin: 1px 0 0; color: var(--muted); font-size: 11.5px; }
+  .section-head .right { margin-left: auto; display: flex; gap: 8px; }
+  .gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+  .gcard { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px; box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 9px; min-height: 150px; }
+  .gcard:hover { border-color: color-mix(in srgb, var(--accent) 35%, transparent); }
+  .gcard .top { display: flex; align-items: center; gap: 8px; }
+  .gcard h3 { margin: 0; font-size: 14px; font-weight: 650; }
+  .gcard .meta { color: var(--faint); font-size: 11px; }
+  .gcard .desc { color: var(--muted); font-size: 11.5px; line-height: 1.5; }
+  .gcard .foot { margin-top: auto; display: flex; align-items: center; gap: 8px; }
+  .gcard.dashed { border-style: dashed; background: transparent; box-shadow: none; align-items: center; justify-content: center; text-align: center; color: var(--muted); }
+  .gcard.dashed:hover { border-color: var(--accent); color: var(--accent); }
+  .badge { display: inline-flex; align-items: center; height: 18px; padding: 0 6px; border-radius: 5px; font-size: 10px; border: 1px solid var(--line); color: var(--muted); background: var(--panel-2); }
+  .badge.ok { color: var(--green); background: var(--green-soft); border-color: color-mix(in srgb, var(--green) 22%, transparent); }
+  .badge.draft { color: var(--amber); background: var(--amber-soft); border-color: color-mix(in srgb, var(--amber) 25%, transparent); }
+  .agent-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; }
+  .acard { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px; box-shadow: var(--shadow); display: flex; gap: 10px; align-items: flex-start; }
+  .acard:hover { border-color: color-mix(in srgb, var(--accent) 35%, transparent); }
+  .acard .big { width: 30px; height: 30px; flex: none; }
+  .acard .big svg { width: 30px; height: 30px; }
+  .acard h3 { margin: 0; font-size: 13.5px; font-weight: 650; }
+  .acard .role { color: var(--muted); font-size: 11px; margin-top: 1px; }
+  .acard .meta { color: var(--faint); font-size: 10.5px; margin-top: 7px; display: flex; gap: 8px; flex-wrap: wrap; }
+  .acard.readonly { opacity: .9; background: var(--panel-2); }
+
+  /* ── 编辑器 ─────────────────────── */
+  .editor-head { height: 52px; flex: none; display: flex; align-items: center; gap: 9px; padding: 0 14px; border-bottom: 1px solid var(--line); background: var(--panel); }
+  .editor-title { font-weight: 650; font-size: 13.5px; }
+  .editor-title .ver { color: var(--faint); font-weight: 400; margin-left: 6px; font-size: 11px; font-family: ui-monospace, Menlo, monospace; }
+  .editor-body { flex: 1; min-height: 0; display: flex; }
+  .canvas-wrap { flex: 1; min-width: 0; overflow: auto; background: radial-gradient(circle at 1px 1px, color-mix(in srgb, var(--line) 85%, transparent) 1px, transparent 0) 0 0 / 22px 22px; position: relative; }
+  .canvas { position: relative; width: 1100px; height: 380px; }
+  .edges { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
   .gedge { fill: none; stroke: var(--muted); stroke-width: 1.2; opacity: .55; }
-  .gedge.loop { stroke: var(--amber); stroke-dasharray: 5 4; opacity: .9; stroke-width: 1.3; }
+  .gedge.loop { stroke: var(--amber); stroke-dasharray: 5 4; opacity: .95; stroke-width: 1.3; }
   .glabel { fill: var(--amber); font-size: 9px; }
+  .gnode { position: absolute; width: 120px; min-height: 68px; background: var(--panel); border: 1px solid var(--line-strong); border-radius: 8px; padding: 8px 9px; box-shadow: 0 1px 2px rgba(16,24,40,.05); cursor: pointer; }
+  .gnode:hover { border-color: var(--accent); }
+  .gnode.sel { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 22%, transparent); }
+  .gnode.drop { border-color: var(--accent); border-style: dashed; background: var(--accent-soft); }
+  .gnode .gname { font-weight: 650; font-size: 11.5px; display: flex; align-items: center; gap: 5px; }
+  .gnode .kind { font-size: 9px; color: var(--amber); border: 1px solid color-mix(in srgb, var(--amber) 30%, transparent); border-radius: 4px; padding: 0 4px; }
+  .gnode .gagent { display: flex; align-items: center; gap: 5px; margin-top: 7px; color: var(--muted); font-size: 10.5px; }
+  .gnode .gprompt { margin-top: 5px; color: var(--faint); font-size: 9.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .gnode .gstatus { position: absolute; right: 7px; top: 7px; }
+  .gnode .gstatus .st { width: 20px; height: 20px; }
+  .gnode .gstatus .st svg { width: 18px; height: 18px; }
+  .gnode.is-done { background: var(--green-soft); border-color: color-mix(in srgb, var(--green) 35%, transparent); }
+  .gnode.is-run { background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
+  .gnode.is-block { background: var(--amber-soft); border-color: color-mix(in srgb, var(--amber) 45%, transparent); }
 
+  .inspector { width: 300px; flex: none; border-left: 1px solid var(--line); background: var(--panel); padding: 14px; overflow: auto; }
+  .inspector h3 { margin: 0 0 3px; font-size: 13px; font-weight: 650; }
+  .inspector .hint { color: var(--faint); font-size: 11px; line-height: 1.5; }
+  .field { margin-top: 12px; }
+  .field label { display: block; color: var(--faint); font-size: 10.5px; margin-bottom: 5px; }
+  .field input, .field textarea, .field select { width: 100%; border: 1px solid var(--line); border-radius: 7px; background: var(--panel-2); padding: 7px 8px; font-size: 12px; outline: none; }
+  .field input:focus, .field textarea:focus, .field select:focus { border-color: var(--accent); }
+  .field textarea { min-height: 86px; resize: vertical; line-height: 1.5; }
+  .tray { height: 92px; flex: none; border-top: 1px solid var(--line); background: var(--panel); padding: 9px 14px; display: flex; align-items: center; gap: 10px; overflow-x: auto; }
+  .tray-label { color: var(--faint); font-size: 10.5px; letter-spacing: .06em; flex: none; }
+  .tray-agent { display: flex; align-items: center; gap: 7px; height: 46px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-2); flex: none; cursor: grab; user-select: none; }
+  .tray-agent:hover { border-color: var(--accent); }
+  .tray-agent .av { width: 22px; height: 22px; }
+  .tray-agent .av svg { width: 22px; height: 22px; }
+  .tray-agent .n { font-size: 11.5px; font-weight: 600; }
+  .tray-agent .s { color: var(--faint); font-size: 10px; }
+  .tray-hint { color: var(--faint); font-size: 10.5px; margin-left: auto; flex: none; }
+
+  /* ── 抽屉 ───────────────────────── */
   .backdrop { position: fixed; inset: 0; background: rgba(10,12,16,.24); opacity: 0; pointer-events: none; transition: opacity .18s ease; z-index: 20; }
   .backdrop.show { opacity: 1; pointer-events: auto; }
   .drawer { position: fixed; top: 0; right: 0; bottom: 0; width: 392px; max-width: 92vw; background: var(--panel); border-left: 1px solid var(--line); z-index: 30; transform: translateX(102%); transition: transform .22s cubic-bezier(.2,.7,.2,1); display: flex; flex-direction: column; box-shadow: -12px 0 40px rgba(10,12,16,.12); }
@@ -201,115 +246,40 @@
   .event.block .dot { background: var(--amber); }
   .event .t { color: var(--faint); margin-left: auto; font-size: 11px; white-space: nowrap; }
   .drawer-actions { padding: 12px 16px; border-top: 1px solid var(--line); display: flex; gap: 8px; flex-wrap: wrap; }
-  .btn { height: 30px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--line-strong); background: var(--panel); color: var(--text); }
-  .btn:hover { border-color: var(--faint); }
-  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
-  .btn.primary:hover { filter: brightness(1.05); }
-  .btn.ghost { color: var(--muted); }
 
   .toast { position: fixed; left: 50%; bottom: 26px; transform: translate(-50%, 12px); background: #111827; color: #fff; padding: 9px 14px; border-radius: 9px; font-size: 12.5px; opacity: 0; pointer-events: none; transition: all .18s ease; z-index: 50; max-width: 80vw; }
   [data-theme="dark"] .toast { background: #e7e9ec; color: #111827; }
   .toast.show { opacity: 1; transform: translate(-50%, 0); }
   .hidden { display: none !important; }
   .proto-note { margin-top: 8px; color: var(--faint); font-size: 10.5px; text-align: right; }
-  @media (max-width: 1100px) { .search { width: 140px; } .title-block p { display: none; } }
+  .legend { display: flex; gap: 14px; color: var(--faint); font-size: 11px; align-items: center; flex-wrap: wrap; }
+  .legend .st { width: 18px; height: 18px; }
+  .legend .st svg { width: 16px; height: 16px; }
+  @media (max-width: 1100px) { .search { width: 150px; } .brand-sub { display: none; } }
 </style>
 </head>
 <body>
 <div class="app">
-  <aside class="rail">
+  <header class="topbar">
     <div class="brand">
-      <div class="brand-row">
-        <span class="brand-mark">P</span>
-        <div>
-          <div class="brand-title">流水线</div>
-          <div class="brand-sub">DSH Pipeline · 本地插件</div>
-        </div>
+      <span class="brand-mark">P</span>
+      <div>
+        <div class="brand-name">PiLine</div>
+        <div class="brand-sub">DSH · 本地任务图</div>
       </div>
     </div>
-    <div class="workspace">
-      <span class="ws-dot"></span>
-      <div style="min-width:0">
-        <div class="ws-name">piline</div>
-        <div class="ws-path">~ / CodeProjects / piline</div>
-      </div>
-    </div>
-    <div class="rail-section">流水线</div>
-    <nav class="pipe-list">
-      <button class="pipe active" data-pipeline="dev">
-        <span class="pipe-icon">◧</span>
-        <span class="pipe-name">开发流水线</span>
-        <span class="pipe-count">3</span>
-      </button>
-      <button class="pipe soon" data-pipeline="bug"><span class="pipe-icon">◨</span><span class="pipe-name">缺陷修复</span><span class="pipe-count">规划中</span></button>
-      <button class="pipe soon" data-pipeline="release"><span class="pipe-icon">◩</span><span class="pipe-name">发布收口</span><span class="pipe-count">规划中</span></button>
+    <nav class="tabs" id="tabs">
+      <button data-tab="tasks" class="on">任务</button>
+      <button data-tab="graphs">工作流</button>
+      <button data-tab="agents">Agent</button>
     </nav>
-    <div class="rail-foot">
-      <button class="ghost-btn" id="newPipelineBtn"><span>＋</span> 新建流水线</button>
-      <button class="ghost-btn" id="newTaskBtn"><span>＋</span> 从会话创建任务</button>
+    <div class="top-right">
+      <span class="ws"><i></i>piline</span>
+      <button class="icon-btn" id="bellBtn" title="提醒">🔔<span class="dot" id="bellDot"></span></button>
+      <button class="icon-btn" id="themeBtn" title="切换主题">◐</button>
     </div>
-  </aside>
-
-  <main class="main">
-    <header class="topbar">
-      <div class="title-block">
-        <h1>开发流水线</h1>
-        <p>3 个任务 · 7 个标准环节 · 1 个人工确认待处理</p>
-      </div>
-      <div class="top-tools">
-        <label class="search">
-          <span class="faint">⌕</span>
-          <input id="search" placeholder="搜索任务、编号、环节" autocomplete="off">
-        </label>
-        <div class="seg" id="filterSeg">
-          <button data-filter="all" class="on">全部</button>
-          <button data-filter="run">进行中</button>
-          <button data-filter="gate">待我确认</button>
-          <button data-filter="block">被阻塞</button>
-          <button data-filter="done">已完成</button>
-        </div>
-        <button class="icon-btn" id="bellBtn" title="提醒">🔔<span class="dot" id="bellDot"></span></button>
-        <button class="icon-btn" id="themeBtn" title="切换主题">◐</button>
-      </div>
-    </header>
-
-    <div class="banner" id="banner">
-      <span>⚠</span>
-      <div><span class="banner-title">1 个任务在等你确认</span><span class="banner-desc"> · T02「DAG 循环与调度」停在人工评审</span></div>
-      <button class="mini primary" id="bannerAction">去处理</button>
-    </div>
-
-    <div class="content">
-      <div class="table-card" id="tableCard">
-        <div class="table-scroll">
-          <table>
-            <thead>
-              <tr>
-                <th style="width:58%">任务 / 环节</th>
-                <th style="width:14%">状态</th>
-                <th style="width:18%">负责人</th>
-                <th style="width:10%">更新时间</th>
-              </tr>
-            </thead>
-            <tbody id="tbody"></tbody>
-          </table>
-        </div>
-        <div class="proto-note">同一流水线下，每个任务的环节名字与顺序完全一致；点「工作流」看该任务的 DAG。&nbsp;&nbsp;v0.2 · 2026-12-06</div>
-      </div>
-
-      <div class="graph-card hidden" id="graphCard">
-        <div class="graph-head">
-          <button class="back-btn" id="backBtn">← 列表</button>
-          <span class="graph-title" style="font-size:12px;color:var(--muted);font-weight:500">工作流</span>
-          <select id="graphTask" class="back-btn" style="height:28px;margin-left:4px"></select>
-          <div class="legend">
-            <span><i class="done"></i>完成</span><span><i class="run"></i>进行中</span><span><i class="blk"></i>阻塞</span><span><i class="not"></i>未开始</span><span><i class="dash"></i>返工（环）</span>
-          </div>
-        </div>
-        <div class="graph-body" id="graphBody"></div>
-      </div>
-    </div>
-  </main>
+  </header>
+  <main id="view" class="view"></main>
 </div>
 
 <div class="backdrop" id="backdrop"></div>
@@ -328,300 +298,488 @@
 (() => {
   "use strict";
 
-  // 流水线的 7 个标准环节：所有任务共用同一套名字与顺序
-  const pipeline = [
-    { key: "n1", name: "筛选与澄清" },
-    { key: "n2", name: "方案" },
-    { key: "n3", name: "人工评审", kind: "human" },
-    { key: "n4", name: "定义与验收" },
-    { key: "n5", name: "开发" },
-    { key: "n6", name: "验收与合并" },
-    { key: "n7", name: "人工验收", kind: "human" }
+  /* ── 数据 ───────────────────────── */
+  const AGENTS = [
+    { id: "aud-01", name: "aud-01", role: "统筹 / 验收", color: "#2563eb", human: false,
+      base: "你是这张任务卡的负责人：拆图、派工、验收，并向发起会话汇报。", skills: ["card-schema", "sprint-s5-defining", "sprint-s8-verifying"] },
+    { id: "dev-01", name: "dev-01", role: "开发执行", color: "#6366f1", human: false,
+      base: "你是开发执行者：只改业务代码，按节点提示词施工，完成后向卡负责人汇报。", skills: ["sprint-s6-building", "test-suite"] },
+    { id: "dev-02", name: "dev-02", role: "开发执行（备用）", color: "#0d9488", human: false,
+      base: "你是第二开发执行者，按分配节点施工。", skills: ["sprint-s6-building"] },
+    { id: "res-01", name: "res-01", role: "调研 / 资料", color: "#7c3aed", human: false,
+      base: "你是调研角色：收集证据、给结论，不写业务代码。", skills: ["knowledge-distillation", "openviking-memory"] },
+    { id: "Geeson", name: "Geeson", role: "真人", color: "#475569", human: true, base: "", skills: [] }
   ];
-
-  const tasks = [
-    {
-      id: "T01", title: "侧边栏流水线面板", status: "进行中", owner: "aud-01", updated: "00:41", expanded: true,
-      nodes: [
-        { key: "n1", status: "已完成", owner: "dev-01a", updated: "23:40" },
-        { key: "n2", status: "已完成", owner: "dev-01b", updated: "23:52" },
-        { key: "n3", status: "已完成", owner: "Geeson", updated: "00:02" },
-        { key: "n4", status: "已完成", owner: "aud-01", updated: "00:20" },
-        { key: "n5", status: "进行中", owner: "dev-01c", updated: "00:41" },
-        { key: "n6", status: "未开始", owner: null, updated: "—" },
-        { key: "n7", status: "未开始", owner: null, updated: "—" }
-      ]
-    },
-    {
-      id: "T02", title: "DAG 循环与调度", status: "被阻塞", owner: "aud-02", updated: "00:22", expanded: true,
-      nodes: [
-        { key: "n1", status: "已完成", owner: "dev-02a", updated: "23:20" },
-        { key: "n2", status: "已完成", owner: "dev-02b", updated: "23:48" },
-        { key: "n3", status: "被阻塞", owner: "Geeson", updated: "00:22", reason: "human" },
-        { key: "n4", status: "未开始", owner: null, updated: "—" },
-        { key: "n5", status: "未开始", owner: null, updated: "—" },
-        { key: "n6", status: "未开始", owner: null, updated: "—" },
-        { key: "n7", status: "未开始", owner: null, updated: "—" }
-      ]
-    },
-    {
-      id: "T03", title: "数据表模型", status: "进行中", owner: "aud-03", updated: "00:35", expanded: false,
-      nodes: [
-        { key: "n1", status: "进行中", owner: "aud-03", updated: "00:35" },
-        { key: "n2", status: "未开始", owner: null, updated: "—" },
-        { key: "n3", status: "未开始", owner: null, updated: "—" },
-        { key: "n4", status: "未开始", owner: null, updated: "—" },
-        { key: "n5", status: "未开始", owner: null, updated: "—" },
-        { key: "n6", status: "未开始", owner: null, updated: "—" },
-        { key: "n7", status: "未开始", owner: null, updated: "—" }
-      ]
-    }
-  ];
-
-  const taskById = new Map(tasks.map(t => [t.id, t]));
-  const state = {
-    filter: "all", query: "", theme: "light",
-    expanded: new Set(["T01", "T02"]),
-    selection: null,          // { type: 'task' | 'node', taskId, nodeKey? }
-    workflowTask: null
+  const AG = new Map(AGENTS.map(a => [a.id, a]));
+  const SKILL_SOURCE = {
+    "card-schema": "~/.agents/skills", "sprint-s5-defining": "~/.dsh/skills",
+    "sprint-s8-verifying": "~/.dsh/skills", "sprint-s6-building": "~/.dsh/skills",
+    "test-suite": "~/.agents/skills", "knowledge-distillation": "~/.agents/skills",
+    "openviking-memory": "~/.agents/skills"
   };
 
-  const $ = (sel, el = document) => el.querySelector(sel);
-  const $$ = (sel, el = document) => Array.from(el.querySelectorAll(sel));
+  const GRAPHS = [
+    { id: "G1", name: "开发", version: 3, status: "published", updated: "00:41",
+      desc: "从澄清到人工验收的标准开发图。",
+      nodes: [
+        { key: "n1", name: "筛选与澄清", x: 40, y: 80, agent: "aud-01", kind: "task", prompt: "把任务边界、验收口径问清楚。" },
+        { key: "n2", name: "方案", x: 190, y: 80, agent: "aud-01", kind: "task", prompt: "给方案与决策点，不写实现。" },
+        { key: "n3", name: "人工评审", x: 340, y: 80, agent: "Geeson", kind: "human", prompt: "请人确认方案是否放行。" },
+        { key: "n4", name: "定义与验收", x: 490, y: 80, agent: "aud-01", kind: "task", prompt: "写验收条目与前置 case。" },
+        { key: "n5", name: "开发", x: 640, y: 80, agent: "dev-01", kind: "task", prompt: "按定义施工，内环自测。" },
+        { key: "n6", name: "验收与合并", x: 790, y: 80, agent: "aud-01", kind: "task", prompt: "实跑验收，通过后合入。" },
+        { key: "n7", name: "人工验收", x: 940, y: 80, agent: "Geeson", kind: "human", prompt: "请人做最终验收。" }
+      ],
+      edges: [
+        { from: "n1", to: "n2" }, { from: "n2", to: "n3" }, { from: "n3", to: "n4" },
+        { from: "n4", to: "n5" }, { from: "n5", to: "n6" }, { from: "n6", to: "n7" },
+        { from: "n6", to: "n5", kind: "rework", label: "返工 · 最多 2 次" }
+      ] },
+    { id: "G2", name: "调研", version: 1, status: "published", updated: "23:50",
+      desc: "先问清问题，再收资料，最后给人确认。",
+      nodes: [
+        { key: "n1", name: "明确问题", x: 40, y: 100, agent: "res-01", kind: "task", prompt: "把要回答的问题写到可验证。" },
+        { key: "n2", name: "资料搜集", x: 220, y: 100, agent: "res-01", kind: "task", prompt: "找一手资料，标来源。" },
+        { key: "n3", name: "结论", x: 400, y: 100, agent: "res-01", kind: "task", prompt: "给结论、证据与不确定性。" },
+        { key: "n4", name: "人工确认", x: 580, y: 100, agent: "Geeson", kind: "human", prompt: "请人确认结论可用。" }
+      ],
+      edges: [{ from: "n1", to: "n2" }, { from: "n2", to: "n3" }, { from: "n3", to: "n4" }] }
+  ];
+  const GM = new Map(GRAPHS.map(g => [g.id, g]));
+
+  function cloneNodes(g, overrides) {
+    return g.nodes.map(n => ({ key: n.key, name: n.name, kind: n.kind, prompt: n.prompt, status: "未开始", owner: null, updated: "—", reason: null, ...overrides[n.key] }));
+  }
+  function layoutOf(g) { return g.nodes.map(n => ({ key: n.key, x: n.x, y: n.y })); }
+
+  const TASKS = [
+    { id: "T01", graphId: "G1", graphVersion: 3, title: "侧边栏流水线面板", status: "进行中", owner: "aud-01", updated: "00:41", expanded: true,
+      layout: layoutOf(GM.get("G1")), edges: GM.get("G1").edges,
+      nodes: cloneNodes(GM.get("G1"), {
+        n1: { status: "已完成", owner: "aud-01", updated: "23:40" },
+        n2: { status: "已完成", owner: "aud-01", updated: "23:52" },
+        n3: { status: "已完成", owner: "Geeson", updated: "00:02" },
+        n4: { status: "已完成", owner: "aud-01", updated: "00:20" },
+        n5: { status: "进行中", owner: "dev-01", updated: "00:41" }
+      }) },
+    { id: "T02", graphId: "G1", graphVersion: 3, title: "DAG 循环与调度", status: "被阻塞", owner: "aud-01", updated: "00:22", expanded: true,
+      layout: layoutOf(GM.get("G1")), edges: GM.get("G1").edges,
+      nodes: cloneNodes(GM.get("G1"), {
+        n1: { status: "已完成", owner: "aud-01", updated: "23:20" },
+        n2: { status: "已完成", owner: "aud-01", updated: "23:48" },
+        n3: { status: "被阻塞", owner: "Geeson", updated: "00:22", reason: "human" }
+      }) },
+    { id: "T03", graphId: "G1", graphVersion: 3, title: "数据表模型", status: "进行中", owner: "aud-01", updated: "00:35", expanded: false,
+      layout: layoutOf(GM.get("G1")), edges: GM.get("G1").edges,
+      nodes: cloneNodes(GM.get("G1"), { n1: { status: "进行中", owner: "aud-01", updated: "00:35" } }) },
+    { id: "T04", graphId: "G2", graphVersion: 1, title: "调研 DSH 插件边界", status: "进行中", owner: "res-01", updated: "00:12", expanded: false,
+      layout: layoutOf(GM.get("G2")), edges: GM.get("G2").edges,
+      nodes: cloneNodes(GM.get("G2"), {
+        n1: { status: "已完成", owner: "res-01", updated: "23:58" },
+        n2: { status: "进行中", owner: "res-01", updated: "00:12" }
+      }) }
+  ];
+  const TM = new Map(TASKS.map(t => [t.id, t]));
+
+  const state = {
+    tab: "tasks", theme: "light",
+    taskGraph: "all", taskStatus: "all", taskQuery: "",
+    expanded: new Set(["T01", "T02"]),
+    taskWorkflow: null,
+    selection: null,
+    graphView: "gallery", editingGraph: null, selectedNode: null,
+    agentView: "grid", agentEdit: null
+  };
+
+  /* ── 小工具 ─────────────────────── */
+  const $ = (s, el = document) => el.querySelector(s);
+  const $$ = (s, el = document) => Array.from(el.querySelectorAll(s));
   const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-  const nodeMeta = key => pipeline.find(p => p.key === key) || { name: key };
-  const nodeOf = (task, key) => task.nodes.find(n => n.key === key);
+  const graphOf = t => GM.get(t.graphId);
+  const nodeOf = (t, key) => t.nodes.find(n => n.key === key);
   const isDone = n => n.status === "已完成";
-  const activeNode = task => task.nodes.find(n => n.status === "进行中" || n.status === "被阻塞") || task.nodes.find(n => !isDone(n));
-  const doneCount = task => task.nodes.filter(isDone).length;
+  const doneCount = t => t.nodes.filter(isDone).length;
+  const activeNode = t => t.nodes.find(n => n.status === "进行中" || n.status === "被阻塞") || t.nodes.find(n => !isDone(n));
+  const agentName = id => id ? (AG.get(id) ? AG.get(id).name : id) : "—";
+
+  function avatar(id, size = 18) {
+    const a = AG.get(id);
+    const human = !a || a.human;
+    const color = a ? a.color : "#475569";
+    if (human) {
+      return `<span class="av" style="width:${size}px;height:${size}px;color:${color}" title="${esc(agentName(id))}">
+        <svg viewBox="0 0 20 20" style="width:${size}px;height:${size}px">
+          <circle cx="10" cy="6.2" r="3.4" fill="currentColor"/>
+          <path d="M3.6 17.2c0-3.5 2.9-6.3 6.4-6.3s6.4 2.8 6.4 6.3" fill="currentColor"/>
+        </svg></span>`;
+    }
+    return `<span class="av" style="width:${size}px;height:${size}px;color:${color}" title="${esc(a.name)}">
+      <svg viewBox="0 0 20 20" style="width:${size}px;height:${size}px">
+        <rect x="3.2" y="5.4" width="13.6" height="10.4" rx="4" fill="none" stroke="currentColor" stroke-width="1.6"/>
+        <line x1="10" y1="5.4" x2="10" y2="2.4" stroke="currentColor" stroke-width="1.6"/>
+        <circle cx="10" cy="1.9" r="1.3" fill="currentColor"/>
+        <circle cx="7.4" cy="10.2" r="1.25" fill="currentColor"/>
+        <circle cx="12.6" cy="10.2" r="1.25" fill="currentColor"/>
+        <path d="M7.7 13.2h4.6" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>
+      </svg></span>`;
+  }
+
+  function statusIcon(status) {
+    if (status === "已完成") return `<span class="st done" title="已完成" aria-label="已完成"><svg viewBox="0 0 22 22"><circle cx="11" cy="11" r="9"/><path d="M6.6 11.4l3.1 3.1 6-7"/></svg></span>`;
+    if (status === "进行中") return `<span class="st run" title="进行中" aria-label="进行中"><svg viewBox="0 0 22 22"><circle class="ring" cx="11" cy="11" r="8"/><circle class="arc" cx="11" cy="11" r="8"/><circle class="dot" cx="11" cy="11" r="2.6"/></svg></span>`;
+    if (status === "被阻塞") return `<span class="st block" title="被阻塞" aria-label="被阻塞"><svg viewBox="0 0 22 22"><circle class="ring" cx="11" cy="11" r="8"/><rect x="8.2" y="7" width="2.4" height="8" rx="1.2"/><rect x="11.4" y="7" width="2.4" height="8" rx="1.2"/></svg></span>`;
+    return `<span class="st not" title="未开始" aria-label="未开始"><svg viewBox="0 0 22 22"><circle class="ring" cx="11" cy="11" r="8"/></svg></span>`;
+  }
 
   function statusPill(status) {
     const cls = status === "已完成" ? "done" : status === "进行中" ? "run" : status === "被阻塞" ? "block" : "not";
-    return `<span class="pill ${cls}">${status}</span>`;
-  }
-  function ownerHtml(owner, human) {
-    if (!owner) return `<span class="dash">—</span>`;
-    if (human || owner === "Geeson") return `<span class="owner"><span class="avatar human">G</span><span>${esc(owner)}</span></span>`;
-    return `<span class="owner"><span class="avatar agent">${owner.startsWith("aud") ? "A" : "D"}</span><span class="mono">${esc(owner)}</span></span>`;
-  }
-  function stepper(task) {
-    const bars = task.nodes.map(n => {
-      if (n.status === "已完成") return `<i class="done"></i>`;
-      if (n.status === "被阻塞") return `<i class="blk"></i>`;
-      if (n.status === "进行中") return `<i class="cur"></i>`;
-      return `<i></i>`;
-    }).join("");
-    return `<span class="stepper">${bars}<span class="count">${doneCount(task)}/7</span></span>`;
+    return `<span class="badge ${cls === "run" ? "" : ""}" style="color:${status === "已完成" ? "var(--green)" : status === "进行中" ? "var(--accent)" : status === "被阻塞" ? "var(--amber)" : "var(--muted)"}">${status}</span>`;
   }
 
+  function ownerCell(id) {
+    if (!id) return `<span class="dash">—</span>`;
+    return `<span class="owner">${avatar(id, 18)}<span class="${AG.get(id) && !AG.get(id).human ? "mono" : ""}">${esc(agentName(id))}</span></span>`;
+  }
+
+  function stepper(t) {
+    const bars = t.nodes.map(n => isDone(n) ? `<i class="done"></i>` : n.status === "被阻塞" ? `<i class="blk"></i>` : n.status === "进行中" ? `<i class="cur"></i>` : `<i></i>`).join("");
+    return `<span class="stepper">${bars}<span class="count">${doneCount(t)}/${t.nodes.length}</span></span>`;
+  }
+
+  /* ── 任务视图 ───────────────────── */
   function taskMatches(t) {
-    if (state.filter === "gate") return t.nodes.some(n => n.reason === "human");
-    if (state.filter === "run") return t.status === "进行中";
-    if (state.filter === "block") return t.status === "被阻塞";
-    if (state.filter === "done") return t.status === "已完成";
+    if (state.taskGraph !== "all" && t.graphId !== state.taskGraph) return false;
+    if (state.taskStatus === "gate") return t.nodes.some(n => n.reason === "human");
+    if (state.taskStatus === "run") return t.status === "进行中";
+    if (state.taskStatus === "block") return t.status === "被阻塞";
+    if (state.taskStatus === "done") return t.status === "已完成";
     return true;
   }
   function taskSearch(t) {
-    if (!state.query) return true;
-    const q = state.query.toLowerCase();
-    return t.id.toLowerCase().includes(q) || t.title.toLowerCase().includes(q) || t.nodes.some(n => nodeMeta(n.key).name.toLowerCase().includes(q)) || (t.owner || "").toLowerCase().includes(q);
+    if (!state.taskQuery) return true;
+    const q = state.taskQuery.toLowerCase();
+    return t.id.toLowerCase().includes(q) || t.title.toLowerCase().includes(q) || t.nodes.some(n => n.name.toLowerCase().includes(q)) || (t.owner || "").toLowerCase().includes(q);
   }
-  function visibleTasks() { return tasks.filter(t => taskMatches(t) && taskSearch(t)); }
+  function visibleTasks() { return TASKS.filter(t => taskMatches(t) && taskSearch(t)); }
 
   function groupRow(t) {
+    const g = graphOf(t);
     const expanded = state.expanded.has(t.id);
-    const sel = state.selection && state.selection.type === "task" && state.selection.taskId === t.id;
-    return `<tr class="group ${sel ? "selected" : ""}" data-task="${t.id}">
-      <td>
-        <div class="group-cell">
-          <button class="chev" data-toggle="${t.id}">${expanded ? "▼" : "▶"}</button>
-          <span class="tid-badge">${t.id}</span>
-          <span class="group-title">${esc(t.title)}</span>
-          ${stepper(t)}
-          <button class="workflow-btn" data-workflow="${t.id}">工作流 →</button>
-        </div>
-      </td>
-      <td>${statusPill(t.status)}</td>
-      <td>${ownerHtml(t.owner, false)}</td>
+    return `<tr class="group" data-task="${t.id}">
+      <td><div class="group-cell">
+        <button class="chev" data-toggle-task="${t.id}">${expanded ? "▼" : "▶"}</button>
+        <span class="tid-badge">${t.id}</span>
+        <span class="group-title">${esc(t.title)}</span>
+        <span class="graph-chip">${esc(g.name)} · v${t.graphVersion}</span>
+        ${stepper(t)}
+        <button class="workflow-btn" data-task-workflow="${t.id}">任务工作流 →</button>
+      </div></td>
+      <td>${ownerCell(t.owner)}</td>
       <td class="faint mono">${t.updated}</td>
+      <td class="status-cell">${statusIcon(t.status)}</td>
     </tr>`;
   }
-
-  function nodeRow(t, n) {
-    const meta = nodeMeta(n.key);
-    const idx = pipeline.findIndex(p => p.key === n.key);
-    const cls = n.status === "已完成" ? "done" : n.status === "进行中" ? "active" : n.status === "被阻塞" ? "blocked" : "";
-    const sel = state.selection && state.selection.type === "node" && state.selection.taskId === t.id && state.selection.nodeKey === n.key;
-    const noCls = n.status === "已完成" ? "done" : n.status === "进行中" ? "cur" : n.status === "被阻塞" ? "blk" : "";
-    const gate = n.reason === "human" ? `<button class="mini primary" data-approve="${t.id}:${n.key}">确认</button>` : "";
-    return `<tr class="node ${cls} ${sel ? "selected" : ""}" data-node="${t.id}:${n.key}">
-      <td>
-        <div class="node-cell">
-          <span class="node-no ${noCls}">${idx + 1}</span>
-          <span class="node-name">${esc(meta.name)}</span>
-          ${meta.kind === "human" ? `<span class="node-hint">人工</span>` : ""}
-        </div>
-      </td>
-      <td><span class="cell-actions">${statusPill(n.status)}${gate}</span></td>
-      <td>${ownerHtml(n.owner, meta.kind === "human")}</td>
+  function nodeRow(t, n, idx) {
+    const cls = isDone(n) ? "done" : n.status === "进行中" ? "active" : n.status === "被阻塞" ? "blocked" : "";
+    const noCls = isDone(n) ? "done" : n.status === "进行中" ? "cur" : n.status === "被阻塞" ? "blk" : "";
+    const gate = n.reason === "human" ? `<button class="btn small primary" data-approve="${t.id}:${n.key}">确认</button>` : "";
+    return `<tr class="node ${cls}" data-node="${t.id}:${n.key}">
+      <td><div class="node-cell"><span class="node-no ${noCls}">${idx + 1}</span><span class="node-name">${esc(n.name)}</span>${n.kind === "human" ? `<span class="node-hint">人工</span>` : ""}</div></td>
+      <td><span class="cell-actions">${ownerCell(n.owner)}${gate}</span></td>
       <td class="faint mono">${n.updated}</td>
+      <td class="status-cell">${statusIcon(n.status)}</td>
     </tr>`;
   }
 
-  function renderTable() {
+  function renderTasks() {
     const list = visibleTasks();
-    const tbody = $("#tbody");
-    if (!list.length) {
-      tbody.innerHTML = `<tr><td colspan="4" style="height:180px;text-align:center;color:var(--faint);cursor:default">没有匹配的任务</td></tr>`;
-      return;
-    }
-    tbody.innerHTML = list.map(t => {
+    const tbody = list.length ? list.map(t => {
       let html = groupRow(t);
-      if (state.expanded.has(t.id)) html += t.nodes.map(n => nodeRow(t, n)).join("");
+      if (state.expanded.has(t.id)) html += t.nodes.map((n, i) => nodeRow(t, n, i)).join("");
       return html;
-    }).join("");
+    }).join("") : `<tr><td colspan="4" style="height:180px;text-align:center;color:var(--faint)">没有匹配的任务</td></tr>`;
+    const gates = TASKS.filter(t => t.nodes.some(n => n.reason === "human"));
+    const banner = gates.length ? `<div class="banner"><span>⚠</span><div><span class="banner-title">${gates.length} 个任务在等你确认</span><span class="banner-desc"> · ${gates[0].id}「${esc(gates[0].title)}」停在人工评审</span></div><button class="btn small primary" data-goto-gate="${gates[0].id}">去处理</button></div>` : "";
+    $("#view").className = "view";
+    $("#view").innerHTML = `
+      ${banner}
+      <div class="subbar">
+        <div class="chips">
+          <button class="chip-btn ${state.taskGraph === "all" ? "on" : ""}" data-graph-filter="all">全部</button>
+          ${GRAPHS.map(g => `<button class="chip-btn ${state.taskGraph === g.id ? "on" : ""}" data-graph-filter="${g.id}">${esc(g.name)}</button>`).join("")}
+        </div>
+        <div class="seg">
+          ${[["all","全部"],["run","进行中"],["gate","待我确认"],["block","被阻塞"],["done","已完成"]].map(([k, l]) => `<button data-status-filter="${k}" class="${state.taskStatus === k ? "on" : ""}">${l}</button>`).join("")}
+        </div>
+        <label class="search"><span class="faint">⌕</span><input id="taskSearch" placeholder="搜索任务、编号、环节" value="${esc(state.taskQuery)}"></label>
+        <div class="spacer"></div>
+        <button class="btn primary" data-new-task>从会话创建</button>
+      </div>
+      <div class="table-card">
+        <table>
+          <thead><tr><th style="width:60%">任务 / 环节</th><th style="width:17%">负责人</th><th style="width:11%">更新时间</th><th class="status" style="width:12%">状态</th></tr></thead>
+          <tbody>${tbody}</tbody>
+        </table>
+        <div class="proto-note">状态列在最右侧；已完成是绿圈打勾。点组头看任务，点「任务工作流」看实例图。</div>
+      </div>`;
   }
 
-  function renderBanner() {
-    const gateTasks = tasks.filter(t => t.nodes.some(n => n.reason === "human"));
-    const n = gateTasks.length;
-    $("#bellDot").style.display = n ? "block" : "none";
-    const banner = $("#banner");
-    if (!n) { banner.classList.add("hidden"); return; }
-    const t = gateTasks[0];
-    banner.classList.remove("hidden");
-    banner.innerHTML = `<span>⚠</span><div><span class="banner-title">${n} 个任务在等你确认</span><span class="banner-desc"> · ${t.id}「${esc(t.title)}」停在人工评审</span></div><button class="mini primary" id="bannerAction">去处理</button>`;
-    $("#bannerAction").addEventListener("click", () => openDrawer(t.id, "n3"));
+  /* ── 任务工作流（实例） ─────────── */
+  function renderTaskWorkflow() {
+    const t = TM.get(state.taskWorkflow);
+    if (!t) { state.taskWorkflow = null; return renderTasks(); }
+    const g = graphOf(t);
+    $("#view").className = "view";
+    $("#view").innerHTML = `
+      <div class="subbar">
+        <button class="btn small" data-back-tasks>← 任务</button>
+        <span class="tid-badge">${t.id}</span>
+        <strong>${esc(t.title)}</strong>
+        <span class="graph-chip">${esc(g.name)} · v${t.graphVersion}</span>
+        <span class="badge">实例快照 · 不随模板变化</span>
+        <div class="spacer"></div>
+        <div class="legend">${statusIcon("已完成")}完成 ${statusIcon("进行中")}进行中 ${statusIcon("被阻塞")}阻塞 ${statusIcon("未开始")}未开始</div>
+      </div>
+      <div class="table-card" style="overflow:hidden">
+        <div class="canvas-wrap" style="min-height:420px">
+          ${canvasHtml(t, t.layout, t.edges, { instance: true, taskId: t.id })}
+        </div>
+      </div>
+      <div class="proto-note">这是 ${t.id} 创建时钉住的 ${g.name} v${t.graphVersion}；模板后来改版不会影响它。</div>`;
   }
 
-  /* ── 工作流视图（每个任务一张） ───────────── */
-  function renderWorkflow() {
-    const id = state.workflowTask || "T01";
-    const t = taskById.get(id) || tasks[0];
-    state.workflowTask = t.id;
-    const select = $("#graphTask");
-    select.innerHTML = tasks.map(x => `<option value="${x.id}" ${x.id === t.id ? "selected" : ""}>${x.id} · ${esc(x.title)}</option>`).join("");
-
-    const W = 122, H = 54, GAP = 26;
-    const width = 40 + 7 * W + 6 * GAP + 40;
-    const height = 400;
-    const y = 150;
-    const pos = t.nodes.map((n, i) => ({ x: 40 + i * (W + GAP), y, n }));
-    const statusIcon = n => n.status === "已完成" ? "✓" : n.status === "进行中" ? "▶" : n.status === "被阻塞" ? "!" : "·";
-    const nodeCls = n => n.status === "已完成" ? "done" : n.status === "进行中" ? "run" : n.status === "被阻塞" ? "block" : "not";
-    let edges = "";
-    for (let i = 0; i < pos.length - 1; i++) {
-      const a = pos[i], b = pos[i + 1];
-      edges += `<path class="gedge" marker-end="url(#arrow)" d="M${a.x + W},${a.y + H / 2} L${b.x},${b.y + H / 2}"/>`;
+  /* ── 画布 ───────────────────────── */
+  function edgePath(a, b, kind) {
+    const aw = 120, ah = 68;
+    if (kind === "rework") {
+      const x1 = a.x + aw / 2, y1 = a.y + ah, x2 = b.x + aw / 2, y2 = b.y + ah;
+      const mid = y1 + 52;
+      return { d: `M${x1},${y1} C${x1},${mid} ${x2},${mid} ${x2},${y2}`, labelX: (x1 + x2) / 2, labelY: mid };
     }
-    // 返工环：验收与合并（n6）→ 开发（n5），虚线；真实模型里这是带条件的环边
-    const a = pos[5], b = pos[4];
-    const lx = a.x + W / 2, rx = b.x + W / 2;
-    edges += `<path class="gedge loop" marker-end="url(#arrowLoop)" d="M${lx},${a.y + H} C${lx},${a.y + H + 80} ${rx},${a.y + H + 80} ${rx},${b.y + H}"/>`;
-    edges += `<text class="glabel" x="${(lx + rx) / 2}" y="${a.y + H + 96}" text-anchor="middle">返工 · 最多 2 次</text>`;
-
-    const gnodes = pos.map(({ x, y, n }, i) => {
-      const sel = state.selection && state.selection.type === "node" && state.selection.taskId === t.id && state.selection.nodeKey === n.key;
-      const meta = nodeMeta(n.key);
-      return `<g class="gnode ${nodeCls(n)} ${sel ? "sel" : ""}" data-gnode="${t.id}:${n.key}" transform="translate(${x},${y})">
-        <rect width="${W}" height="${H}" rx="8"/>
-        <circle cx="15" cy="27" r="8" fill="${n.status === "已完成" ? "var(--green)" : n.status === "进行中" ? "var(--accent)" : n.status === "被阻塞" ? "var(--amber)" : "transparent"}" stroke="${n.status === "未开始" ? "var(--line-strong)" : "none"}"/>
-        <text x="15" y="30" text-anchor="middle" fill="${n.status === "未开始" ? "var(--faint)" : "#fff"}" class="badge">${statusIcon(n)}</text>
-        <text x="30" y="18" class="gid">N${i + 1}</text>
-        <text x="30" y="36">${esc(meta.name)}</text>
-      </g>`;
+    return { d: `M${a.x + aw},${a.y + ah / 2} L${b.x},${b.y + ah / 2}`, labelX: 0, labelY: 0 };
+  }
+  function canvasHtml(taskOrGraph, layout, edges, opts = {}) {
+    const pos = new Map(layout.map(p => [p.key, p]));
+    const nodes = opts.instance ? taskOrGraph.nodes : taskOrGraph.nodes;
+    const nodeMap = new Map(nodes.map(n => [n.key, n]));
+    let paths = "", labels = "";
+    edges.forEach(e => {
+      const a = pos.get(e.from), b = pos.get(e.to);
+      if (!a || !b) return;
+      const p = edgePath(a, b, e.kind);
+      paths += `<path class="gedge ${e.kind === "rework" ? "loop" : ""}" marker-end="url(#arrow${e.kind === "rework" ? "Loop" : ""})" d="${p.d}"/>`;
+      if (e.label) labels += `<text class="glabel" x="${p.labelX}" y="${p.labelY + 12}" text-anchor="middle">${esc(e.label)}</text>`;
+    });
+    const cards = nodes.map((n, i) => {
+      const p = pos.get(n.key) || { x: 40 + i * 150, y: 80 };
+      const agentId = opts.instance ? n.owner : n.agent;
+      const statusCls = opts.instance ? (isDone(n) ? "is-done" : n.status === "进行中" ? "is-run" : n.status === "被阻塞" ? "is-block" : "") : "";
+      const sel = opts.selected === n.key ? "sel" : "";
+      const drop = opts.editable ? `data-drop-node="${n.key}"` : "";
+      const status = opts.instance ? `<span class="gstatus">${statusIcon(n.status)}</span>` : "";
+      const prompt = (opts.instance ? n.prompt : n.prompt) || "未写提示词";
+      return `<div class="gnode ${statusCls} ${sel}" ${drop} data-node-key="${n.key}" style="left:${p.x}px;top:${p.y}px">
+        ${status}
+        <div class="gname">${esc(n.name)} ${n.kind === "human" ? `<span class="kind">人工</span>` : ""}</div>
+        <div class="gagent">${agentId ? avatar(agentId, 16) + `<span>${esc(agentName(agentId))}</span>` : `<span class="dash">未指定 Agent</span>`}</div>
+        ${opts.editable ? `<div class="gprompt">${esc(prompt)}</div>` : ""}
+      </div>`;
     }).join("");
-
-    $("#graphBody").innerHTML = `<svg class="workflow" viewBox="0 0 ${width} ${height}" preserveAspectRatio="xMidYMid meet">
-      <defs>
-        <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="var(--muted)"></path></marker>
-        <marker id="arrowLoop" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="var(--amber)"></path></marker>
-      </defs>
-      ${edges}${gnodes}
-    </svg>`;
-    $$("#graphBody .gnode").forEach(g => g.addEventListener("click", () => {
-      const [taskId, key] = g.dataset.gnode.split(":");
-      openDrawer(taskId, key);
-    }));
+    return `<div class="canvas" style="width:${opts.width || 1100}px;height:${opts.height || 380}px">
+      <svg class="edges" viewBox="0 0 1100 380" preserveAspectRatio="none">
+        <defs>
+          <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="var(--muted)"/></marker>
+          <marker id="arrowLoop" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="var(--amber)"/></marker>
+        </defs>
+        ${paths}${labels}
+      </svg>
+      ${cards}
+    </div>`;
   }
 
-  function openWorkflow(id) {
-    state.workflowTask = id;
-    $("#tableCard").classList.add("hidden");
-    $("#graphCard").classList.remove("hidden");
-    renderWorkflow();
-  }
-  function closeWorkflow() {
-    state.workflowTask = null;
-    $("#graphCard").classList.add("hidden");
-    $("#tableCard").classList.remove("hidden");
-    renderTable();
+  /* ── 工作流图库 / 编辑器 ────────── */
+  function renderGraphs() {
+    if (state.graphView === "editor" && state.editingGraph) return renderEditor();
+    $("#view").className = "view";
+    $("#view").innerHTML = `
+      <div class="section-head">
+        <div><h2>工作流</h2><p>Graph 是模板；任务在创建时钉住版本，模板后续改版不影响运行中的任务。</p></div>
+        <div class="right"><button class="btn primary" data-new-graph>通过对话新建</button></div>
+      </div>
+      <div class="gallery">
+        ${GRAPHS.map(g => {
+          const used = TASKS.filter(t => t.graphId === g.id).length;
+          const pinned = TASKS.filter(t => t.graphId === g.id && t.graphVersion !== g.version).length;
+          return `<div class="gcard" data-edit-graph="${g.id}">
+            <div class="top"><h3>${esc(g.name)}</h3><span class="badge ${g.status === "published" ? "ok" : "draft"}">${g.status === "published" ? "已发布" : "草稿"}</span><span class="meta" style="margin-left:auto">v${g.version}</span></div>
+            <div class="desc">${esc(g.desc)}</div>
+            <div class="meta">${g.nodes.length} 个节点 · ${g.edges.filter(e => e.kind === "rework").length} 条返工边 · 更新 ${g.updated}</div>
+            <div class="foot"><span class="meta">${used} 个任务${pinned ? ` · ${pinned} 个仍钉旧版` : ""}</span><span class="spacer"></span><button class="btn small" data-edit-graph="${g.id}">编辑</button></div>
+          </div>`;
+        }).join("")}
+        <div class="gcard dashed" data-new-graph>
+          <div style="font-size:24px;line-height:1">＋</div>
+          <div><strong>通过对话新建</strong></div>
+          <div class="meta">和 Agent 说清流程，先生成草稿，再局部编辑</div>
+        </div>
+      </div>`;
   }
 
-  /* ── 抽屉 ─────────────────────────────── */
-  function openDrawer(taskId, nodeKey) {
-    const t = taskById.get(taskId);
+  function renderEditor() {
+    const g = GM.get(state.editingGraph);
+    if (!g) { state.graphView = "gallery"; return renderGraphs(); }
+    const sel = state.selectedNode ? g.nodes.find(n => n.key === state.selectedNode) : null;
+    $("#view").className = "view editor-view";
+    $("#view").innerHTML = `
+      <div class="editor-head">
+        <button class="btn small" data-back-gallery>← 工作流</button>
+        <div class="editor-title">${esc(g.name)}<span class="ver">v${g.version}</span></div>
+        <span class="badge ${g.status === "published" ? "ok" : "draft"}">${g.status === "published" ? "已发布" : "草稿"}</span>
+        <span class="badge" id="dirtyBadge" style="display:none">草稿未保存</span>
+        <div class="spacer"></div>
+        <button class="btn small" data-undo>撤销</button>
+        <button class="btn small" data-redo>重做</button>
+        <button class="btn small" data-save-graph>保存草稿</button>
+        <button class="btn small primary" data-publish-graph>发布 v${g.version + 1}</button>
+      </div>
+      <div class="editor-body">
+        <div class="canvas-wrap">
+          ${canvasHtml(g, g.nodes, g.edges, { editable: true, selected: state.selectedNode, width: 1100, height: 380 })}
+        </div>
+        <aside class="inspector">
+          ${sel ? `
+            <h3>节点属性</h3>
+            <div class="hint">${esc(sel.name)} · ${sel.kind === "human" ? "人工节点" : "普通节点"}</div>
+            <div class="field"><label>名称</label><input id="nodeName" value="${esc(sel.name)}"></div>
+            <div class="field"><label>Agent</label>
+              <select id="nodeAgent">${AGENTS.map(a => `<option value="${a.id}" ${sel.agent === a.id ? "selected" : ""}>${a.human ? "👤" : "🤖"} ${esc(a.name)} · ${esc(a.role)}</option>`).join("")}</select>
+            </div>
+            <div class="field"><label>任务启动时给 subagent 的提示词</label><textarea id="nodePrompt">${esc(sel.prompt || "")}</textarea></div>
+            <div class="field"><label>类型</label><select id="nodeKind"><option value="task" ${sel.kind === "task" ? "selected" : ""}>普通</option><option value="human" ${sel.kind === "human" ? "selected" : ""}>人工</option></select></div>
+            <div style="margin-top:12px;display:flex;gap:8px"><button class="btn small primary" data-apply-node>应用</button><button class="btn small" data-close-inspector>取消</button></div>
+          ` : `
+            <h3>节点属性</h3>
+            <div class="hint">点一个节点看属性；或从底部把 Agent 人头拖到节点上直接指派。</div>
+            <div class="section-label" style="margin-top:18px">校验</div>
+            <div class="hint">✓ 所有节点都有 Agent<br>✓ 环有上限（示例：返工 ≤2）<br>✓ 必填提示词已写</div>
+          `}
+        </aside>
+      </div>
+      <div class="tray">
+        <span class="tray-label">AGENT 池</span>
+        ${AGENTS.map(a => `<div class="tray-agent" draggable="true" data-drag-agent="${a.id}">${avatar(a.id, 22)}<div><div class="n">${esc(a.name)}</div><div class="s">${a.human ? "真人" : a.role}</div></div></div>`).join("")}
+        <span class="tray-hint">拖人头到节点上 · 一个 Agent 可指多个节点 · 一个节点只指一个</span>
+      </div>`;
+  }
+
+  /* ── Agent 配置 ─────────────────── */
+  function nodeUsage(agentId) {
+    const out = [];
+    GRAPHS.forEach(g => g.nodes.forEach(n => { if (n.agent === agentId) out.push(`${g.name} / ${n.name}`); }));
+    return out;
+  }
+  function renderAgents() {
+    if (state.agentView === "detail" && state.agentEdit) return renderAgentDetail();
+    $("#view").className = "view";
+    $("#view").innerHTML = `
+      <div class="section-head">
+        <div><h2>Agent</h2><p>虚拟角色，不是真实会话；L1 在任务实例化时按角色配置派生 L2 subagent。一个 Agent 可负责同一任务里的多个环节。</p></div>
+        <div class="right"><button class="btn primary" data-new-agent>新建虚拟 Agent</button></div>
+      </div>
+      <div class="agent-grid">
+        ${AGENTS.map(a => {
+          const used = nodeUsage(a.id).length;
+          return `<div class="acard ${a.human ? "readonly" : ""}" data-agent-detail="${a.id}">
+            <span class="big">${avatar(a.id, 30)}</span>
+            <div style="min-width:0">
+              <h3>${esc(a.name)}</h3>
+              <div class="role">${esc(a.role)}</div>
+              <div class="meta"><span>${a.human ? "真人" : a.skills.length + " 个 Skill"}</span><span>${used} 个节点使用</span></div>
+            </div>
+          </div>`;
+        }).join("")}
+      </div>
+      <div class="proto-note">Skills 从 ~/.agents/skills、~/.dsh/skills、工作区 .agents/skills 扫描后选择；缺失会被标红并阻止发布。</div>`;
+  }
+  function renderAgentDetail() {
+    const a = AG.get(state.agentEdit);
+    if (!a) { state.agentView = "grid"; return renderAgents(); }
+    const used = nodeUsage(a.id);
+    $("#view").className = "view";
+    $("#view").innerHTML = `
+      <div class="section-head">
+        <button class="btn small" data-back-agents>← Agent</button>
+        <div><h2>${esc(a.name)}</h2><p>${esc(a.role)}${a.human ? " · 真人不可配置 Skills" : ""}</p></div>
+        <div class="right">${a.human ? "" : `<button class="btn primary" data-save-agent>保存</button>`}</div>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 320px;gap:14px;align-items:start">
+        <div class="table-card" style="padding:16px">
+          <div style="display:flex;align-items:center;gap:12px;margin-bottom:14px">${avatar(a.id, 42)}<div><div style="font-weight:650;font-size:15px">${esc(a.name)}</div><div class="muted" style="font-size:11.5px">${esc(a.role)}</div></div></div>
+          <div class="field"><label>基础提示词（角色设定）</label><textarea id="agentBase" ${a.human ? "disabled" : ""}>${esc(a.base)}</textarea></div>
+          ${a.human ? "" : `
+          <div class="section-label">默认必须加载的 Skills</div>
+          <div class="rel-row">${a.skills.map(s => `<span class="chip">${esc(s)}<span class="faint" style="margin-left:5px">${esc(SKILL_SOURCE[s] || "工作区")}</span></span>`).join("")}</div>
+          <div class="hint" style="margin-top:8px">发布 Graph 时校验存在性；缺失则节点不能启动。</div>`}
+        </div>
+        <div class="table-card" style="padding:16px">
+          <div class="section-head" style="margin:0 0 8px"><h2 style="font-size:13px">被这些节点使用</h2></div>
+          <div class="rel-row">${used.length ? used.map(u => `<span class="chip">${esc(u)}</span>`).join("") : `<span class="faint">还未被任何节点使用</span>`}</div>
+          <div class="section-label">运行语义</div>
+          <div class="hint">这是角色配置，不是常驻会话。L1 在任务实例化时按它派生 L2 subagent；同一个 L2 可以负责同一任务里的多个环节。</div>
+        </div>
+      </div>`;
+  }
+
+  /* ── 抽屉 ───────────────────────── */
+  function openDrawer(kind, taskId, nodeKey) {
+    const t = TM.get(taskId);
     if (!t) return;
-    state.selection = nodeKey ? { type: "node", taskId, nodeKey } : { type: "task", taskId };
-    renderTable();
-    if (state.workflowTask) renderWorkflow();
-    const node = nodeKey ? nodeOf(t, nodeKey) : null;
-    const meta = node ? nodeMeta(node.key) : null;
-    const idx = node ? pipeline.findIndex(p => p.key === node.key) : -1;
-    $("#drawerKicker").innerHTML = node
-      ? `<span class="mono">${t.id} / N${idx + 1}</span><span>·</span><span>${esc(meta.name)}</span>`
+    state.selection = { kind, taskId, nodeKey };
+    const n = nodeKey ? nodeOf(t, nodeKey) : null;
+    const g = graphOf(t);
+    const idx = n ? t.nodes.findIndex(x => x.key === n.key) : -1;
+    $("#drawerKicker").innerHTML = n
+      ? `<span class="mono">${t.id} / N${idx + 1}</span><span>·</span><span>${esc(n.name)}</span>`
       : `<span class="mono">${t.id}</span><span>·</span><span>任务</span>`;
-    $("#drawerTitle").textContent = node ? meta.name : t.title;
-
-    if (node) {
-      const prev = idx > 0 ? nodeMeta(pipeline[idx - 1].key).name : null;
-      const events = [];
-      if (node.status === "被阻塞") {
-        events.push({ cls: "block", text: "等待人工确认", time: node.updated });
-        events.push({ cls: "done", text: "进入人工评审", time: "00:20" });
-      } else if (node.status === "已完成") {
-        events.push({ cls: "done", text: "完成", time: node.updated });
-        events.push({ cls: "run", text: "开始执行", time: "23:46" });
-      } else if (node.status === "进行中") {
-        events.push({ cls: "run", text: "开始执行", time: node.updated });
-      } else {
-        events.push({ cls: "done", text: "等待前序环节完成", time: "—" });
-      }
+    $("#drawerTitle").textContent = n ? n.name : t.title;
+    if (n) {
+      const events = n.status === "被阻塞"
+        ? [{ cls: "block", text: "等待人工确认", time: n.updated }, { cls: "done", text: "进入人工评审", time: "00:20" }]
+        : n.status === "已完成"
+          ? [{ cls: "done", text: "完成", time: n.updated }, { cls: "run", text: "开始执行", time: "23:46" }]
+          : n.status === "进行中"
+            ? [{ cls: "run", text: "开始执行", time: n.updated }]
+            : [{ cls: "done", text: "等待前序环节完成", time: "—" }];
       $("#drawerBody").innerHTML = `
         <dl class="kv">
           <dt>所属任务</dt><dd><span class="tid-badge" style="height:19px;font-size:10.5px">${t.id}</span> ${esc(t.title)}</dd>
-          <dt>环节</dt><dd>${idx + 1} / 7 · ${esc(meta.name)}</dd>
-          <dt>状态</dt><dd>${statusPill(node.status)}</dd>
-          <dt>负责人</dt><dd>${node.owner ? esc(node.owner) : "—"}</dd>
-          <dt>前序环节</dt><dd>${prev ? esc(prev) : "—（起点）"}</dd>
-          <dt>更新时间</dt><dd class="mono">${node.updated}</dd>
+          <dt>环节</dt><dd>${idx + 1} / ${t.nodes.length} · ${esc(n.name)}</dd>
+          <dt>状态</dt><dd>${statusIcon(n.status)} ${esc(n.status)}</dd>
+          <dt>负责人</dt><dd>${n.owner ? ownerCell(n.owner) : "—"}</dd>
+          <dt>启动提示词</dt><dd class="muted" style="white-space:normal">${esc(n.prompt || "—")}</dd>
+          <dt>更新时间</dt><dd class="mono">${n.updated}</dd>
         </dl>
         <div class="section-label">事件</div>
         <div class="timeline">${events.map(e => `<div class="event ${e.cls}"><span class="dot"></span><span>${e.text}</span><span class="t mono">${e.time}</span></div>`).join("")}</div>`;
       const actions = [];
-      if (node.reason === "human") actions.push(`<button class="btn primary" data-approve="${t.id}:${node.key}">确认通过</button>`);
+      if (n.reason === "human") actions.push(`<button class="btn primary" data-approve="${t.id}:${n.key}">确认通过</button>`);
       actions.push(`<button class="btn" data-open-session="${t.id}">打开会话</button>`);
       actions.push(`<button class="btn ghost" data-nudge="${t.id}">催办</button>`);
       $("#drawerActions").innerHTML = actions.join("");
     } else {
-      const current = activeNode(t);
-      const events = [
-        { cls: "done", text: "任务创建", time: "23:12" },
-        { cls: "run", text: `进入 ${current ? nodeMeta(current.key).name : "—"}`, time: t.updated }
-      ];
+      const cur = activeNode(t);
       $("#drawerBody").innerHTML = `
         <dl class="kv">
-          <dt>状态</dt><dd>${statusPill(t.status)}</dd>
-          <dt>负责人</dt><dd>${t.owner ? esc(t.owner) : "—"}</dd>
-          <dt>当前环节</dt><dd>${current ? esc(nodeMeta(current.key).name) : "—"}</dd>
-          <dt>完成进度</dt><dd><span class="mono">${doneCount(t)}/7</span></dd>
+          <dt>状态</dt><dd>${statusIcon(t.status)} ${esc(t.status)}</dd>
+          <dt>负责人</dt><dd>${ownerCell(t.owner)}</dd>
+          <dt>Graph</dt><dd>${esc(g.name)} · v${t.graphVersion}（钉住）</dd>
+          <dt>当前环节</dt><dd>${cur ? esc(cur.name) : "—"}</dd>
+          <dt>完成进度</dt><dd class="mono">${doneCount(t)}/${t.nodes.length}</dd>
           <dt>更新时间</dt><dd class="mono">${t.updated}</dd>
         </dl>
         <div class="section-label">环节</div>
-        <div class="rel-row">${t.nodes.map((n, i) => `<span class="chip ${isDone(n) ? "ok" : n.status === "被阻塞" ? "wait" : ""}">${i + 1} ${esc(nodeMeta(n.key).name)} · ${n.status}</span>`).join("")}</div>
-        <div class="section-label">事件</div>
-        <div class="timeline">${events.map(e => `<div class="event ${e.cls}"><span class="dot"></span><span>${e.text}</span><span class="t mono">${e.time}</span></div>`).join("")}</div>`;
-      $("#drawerActions").innerHTML = `<button class="btn primary" data-open-workflow="${t.id}">工作流视图</button><button class="btn" data-open-session="${t.id}">打开 L1 会话</button>`;
+        <div class="rel-row">${t.nodes.map((n, i) => `<span class="chip ${isDone(n) ? "ok" : n.status === "被阻塞" ? "wait" : ""}">${i + 1} ${esc(n.name)} · ${n.status}</span>`).join("")}</div>`;
+      $("#drawerActions").innerHTML = `<button class="btn primary" data-open-task-workflow="${t.id}">任务工作流</button><button class="btn" data-open-session="${t.id}">打开 L1 会话</button>`;
     }
     $("#drawer").classList.add("open");
     $("#drawer").setAttribute("aria-hidden", "false");
@@ -632,11 +790,9 @@
     $("#drawer").classList.remove("open");
     $("#drawer").setAttribute("aria-hidden", "true");
     $("#backdrop").classList.remove("show");
-    renderTable();
-    if (state.workflowTask) renderWorkflow();
   }
 
-  /* ── 动作 ─────────────────────────────── */
+  /* ── 动作 ───────────────────────── */
   const toastEl = $("#toast");
   let toastTimer = null;
   function toast(msg) {
@@ -646,96 +802,194 @@
     toastTimer = setTimeout(() => toastEl.classList.remove("show"), 2200);
   }
   function approve(taskId, key) {
-    const t = taskById.get(taskId);
-    const n = nodeOf(t, key);
+    const t = TM.get(taskId), n = nodeOf(t, key);
     if (!n || n.reason !== "human") return;
-    n.status = "已完成";
-    n.reason = null;
-    n.updated = "01:50";
-    t.status = "进行中";
-    t.updated = "01:50";
-    const idx = pipeline.findIndex(p => p.key === key);
+    n.status = "已完成"; n.reason = null; n.updated = "09:45";
+    t.status = "进行中"; t.updated = "09:45";
+    const idx = t.nodes.findIndex(x => x.key === key);
     const next = t.nodes[idx + 1];
-    if (next && next.status === "未开始") { next.status = "进行中"; next.owner = t.owner; next.updated = "01:50"; }
-    toast(`已通过人工评审 · ${taskId} 进入「${next ? nodeMeta(next.key).name : "完成"}」`);
-    renderAll();
-    openDrawer(taskId, key);
+    if (next && next.status === "未开始") { next.status = "进行中"; next.owner = t.owner; next.updated = "09:45"; }
+    toast(`已确认 ${t.id} / ${n.name}`);
+    render();
+    openDrawer("node", taskId, key);
   }
 
-  function renderAll() {
-    renderTable();
-    renderBanner();
-    if (state.workflowTask) renderWorkflow();
+  function render() {
+    $("#tabs").querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.tab === state.tab));
+    const gates = TASKS.some(t => t.nodes.some(n => n.reason === "human"));
+    $("#bellDot").style.display = gates ? "block" : "none";
+    if (state.tab === "tasks") {
+      if (state.taskWorkflow) renderTaskWorkflow(); else renderTasks();
+    } else if (state.tab === "graphs") {
+      renderGraphs();
+    } else {
+      renderAgents();
+    }
+    if (state.selection) { /* keep drawer open; content refreshed by caller */ }
   }
 
-  /* ── 事件 ─────────────────────────────── */
-  document.addEventListener("click", e => {
-    const wf = e.target.closest("[data-workflow]");
-    if (wf) { e.stopPropagation(); closeDrawer(); openWorkflow(wf.dataset.workflow); return; }
-    const openWf = e.target.closest("[data-open-workflow]");
-    if (openWf) { e.stopPropagation(); openWorkflow(openWf.dataset.openWorkflow); closeDrawer(); return; }
-    const toggle = e.target.closest("[data-toggle]");
-    if (toggle) {
-      e.stopPropagation();
-      const id = toggle.dataset.toggle;
-      if (state.expanded.has(id)) state.expanded.delete(id); else state.expanded.add(id);
-      renderTable();
-      return;
-    }
-    const approveBtn = e.target.closest("[data-approve]");
-    if (approveBtn) {
-      e.stopPropagation();
-      const [taskId, key] = approveBtn.dataset.approve.split(":");
-      approve(taskId, key);
-      return;
-    }
-    const nudge = e.target.closest("[data-nudge]");
-    if (nudge) { e.stopPropagation(); toast("已催办 · " + nudge.dataset.nudge); return; }
-    const openSession = e.target.closest("[data-open-session]");
-    if (openSession) { e.stopPropagation(); toast("原型示意：打开 " + openSession.dataset.openSession + " 的负责人会话"); return; }
-    const nodeRowEl = e.target.closest("tr[data-node]");
-    if (nodeRowEl) {
-      const [taskId, key] = nodeRowEl.dataset.node.split(":");
-      openDrawer(taskId, key);
-      return;
-    }
-    const groupRowEl = e.target.closest("tr[data-task]");
-    if (groupRowEl) { openDrawer(groupRowEl.dataset.task); return; }
-  });
-
-  $("#filterSeg").addEventListener("click", e => {
-    const b = e.target.closest("[data-filter]");
+  /* ── 事件 ───────────────────────── */
+  $("#tabs").addEventListener("click", e => {
+    const b = e.target.closest("[data-tab]");
     if (!b) return;
-    state.filter = b.dataset.filter;
-    $$("#filterSeg button").forEach(x => x.classList.toggle("on", x === b));
-    renderTable();
+    state.tab = b.dataset.tab;
+    state.taskWorkflow = null;
+    if (state.tab !== "graphs") { state.graphView = "gallery"; state.selectedNode = null; }
+    if (state.tab !== "agents") state.agentView = "grid";
+    closeDrawer();
+    render();
   });
-  $("#search").addEventListener("input", e => { state.query = e.target.value.trim(); renderTable(); });
-  $("#graphTask").addEventListener("change", e => { state.workflowTask = e.target.value; renderWorkflow(); });
-  $("#backBtn").addEventListener("click", closeWorkflow);
   $("#themeBtn").addEventListener("click", () => {
     state.theme = state.theme === "light" ? "dark" : "light";
     document.documentElement.dataset.theme = state.theme;
-    if (state.workflowTask) renderWorkflow();
+    render();
   });
+  $("#bellBtn").addEventListener("click", () => {
+    const t = TASKS.find(x => x.nodes.some(n => n.reason === "human"));
+    if (t) { state.tab = "tasks"; state.taskWorkflow = null; render(); openDrawer("node", t.id, "n3"); }
+    else toast("没有待确认的环节");
+  });
+
+  document.addEventListener("click", e => {
+    const tabBtn = e.target.closest("[data-tab]");
+    if (tabBtn) return;
+    const gf = e.target.closest("[data-graph-filter]");
+    if (gf) { state.taskGraph = gf.dataset.graphFilter; render(); return; }
+    const sf = e.target.closest("[data-status-filter]");
+    if (sf) { state.taskStatus = sf.dataset.statusFilter; render(); return; }
+    const newTask = e.target.closest("[data-new-task]");
+    if (newTask) { toast("原型示意：在会话里说清工作，由 Agent 调工具建任务"); return; }
+    const toggle = e.target.closest("[data-toggle-task]");
+    if (toggle) { e.stopPropagation(); const id = toggle.dataset.toggleTask; if (state.expanded.has(id)) state.expanded.delete(id); else state.expanded.add(id); render(); return; }
+    const tw = e.target.closest("[data-task-workflow]");
+    if (tw) { e.stopPropagation(); state.taskWorkflow = tw.dataset.taskWorkflow; state.tab = "tasks"; closeDrawer(); render(); return; }
+    const backTasks = e.target.closest("[data-back-tasks]");
+    if (backTasks) { state.taskWorkflow = null; render(); return; }
+    const gate = e.target.closest("[data-goto-gate]");
+    if (gate) { openDrawer("node", gate.dataset.gotoGate, "n3"); return; }
+    const approveBtn = e.target.closest("[data-approve]");
+    if (approveBtn) { e.stopPropagation(); const [tid, key] = approveBtn.dataset.approve.split(":"); approve(tid, key); return; }
+    const openTw = e.target.closest("[data-open-task-workflow]");
+    if (openTw) { e.stopPropagation(); state.taskWorkflow = openTw.dataset.openTaskWorkflow; state.tab = "tasks"; closeDrawer(); render(); return; }
+    const openSession = e.target.closest("[data-open-session]");
+    if (openSession) { e.stopPropagation(); toast("原型示意：打开 " + openSession.dataset.openSession + " 的负责人会话"); return; }
+    const nudge = e.target.closest("[data-nudge]");
+    if (nudge) { e.stopPropagation(); toast("已催办 · " + nudge.dataset.nudge); return; }
+    const nodeRowEl = e.target.closest("tr[data-node]");
+    if (nodeRowEl) { const [tid, key] = nodeRowEl.dataset.node.split(":"); openDrawer("node", tid, key); return; }
+    const groupRowEl = e.target.closest("tr[data-task]");
+    if (groupRowEl) { openDrawer("task", groupRowEl.dataset.task); return; }
+
+    // graphs
+    const editG = e.target.closest("[data-edit-graph]");
+    if (editG) { e.stopPropagation(); state.editingGraph = editG.dataset.editGraph; state.graphView = "editor"; state.selectedNode = null; state.tab = "graphs"; render(); return; }
+    const backG = e.target.closest("[data-back-gallery]");
+    if (backG) { state.graphView = "gallery"; state.editingGraph = null; state.selectedNode = null; render(); return; }
+    const newNode = e.target.closest("[data-new-graph]");
+    if (newNode) { toast("原型示意：通过对话生成 Graph 草稿"); return; }
+    const selNode = e.target.closest("[data-node-key]");
+    if (selNode) {
+      if (state.tab === "tasks" && state.taskWorkflow) openDrawer("node", state.taskWorkflow, selNode.dataset.nodeKey);
+      else { state.selectedNode = selNode.dataset.nodeKey; render(); }
+      return;
+    }
+    const closeIns = e.target.closest("[data-close-inspector]");
+    if (closeIns) { state.selectedNode = null; render(); return; }
+    const applyNode = e.target.closest("[data-apply-node]");
+    if (applyNode) {
+      const g = GM.get(state.editingGraph), n = g.nodes.find(x => x.key === state.selectedNode);
+      if (n) {
+        n.name = $("#nodeName").value.trim() || n.name;
+        n.agent = $("#nodeAgent").value;
+        n.prompt = $("#nodePrompt").value;
+        n.kind = $("#nodeKind").value;
+        g.status = "draft";
+        toast("节点已更新 · 记得发布");
+        render();
+      }
+      return;
+    }
+    const saveG = e.target.closest("[data-save-graph]");
+    if (saveG) { toast("草稿已保存（原型示意）"); return; }
+    const pubG = e.target.closest("[data-publish-graph]");
+    if (pubG) {
+      const g = GM.get(state.editingGraph);
+      g.version += 1; g.status = "published"; g.updated = "09:50";
+      toast(`已发布 ${g.name} v${g.version}；已有任务仍钉旧版本`);
+      render();
+      return;
+    }
+    const undo = e.target.closest("[data-undo]");
+    if (undo) { toast("原型示意：撤销"); return; }
+    const redo = e.target.closest("[data-redo]");
+    if (redo) { toast("原型示意：重做"); return; }
+
+    // agents
+    const ad = e.target.closest("[data-agent-detail]");
+    if (ad) { state.agentEdit = ad.dataset.agentDetail; state.agentView = "detail"; state.tab = "agents"; render(); return; }
+    const backA = e.target.closest("[data-back-agents]");
+    if (backA) { state.agentView = "grid"; state.agentEdit = null; render(); return; }
+    const newA = e.target.closest("[data-new-agent]");
+    if (newA) { toast("原型示意：新建虚拟 Agent"); return; }
+    const saveA = e.target.closest("[data-save-agent]");
+    if (saveA) { const a = AG.get(state.agentEdit); if (a) a.base = $("#agentBase").value; toast("Agent 已保存"); return; }
+  });
+
+  // 搜索
+  document.addEventListener("input", e => {
+    if (e.target.id === "taskSearch") {
+      state.taskQuery = e.target.value.trim();
+      renderTasks();
+      const inp = $("#taskSearch");
+      if (inp) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }
+    }
+  });
+
+  // 拖拽 Agent → 节点
+  document.addEventListener("dragstart", e => {
+    const el = e.target.closest("[data-drag-agent]");
+    if (!el) return;
+    e.dataTransfer.setData("text/plain", el.dataset.dragAgent);
+    e.dataTransfer.effectAllowed = "copy";
+  });
+  document.addEventListener("dragover", e => {
+    const node = e.target.closest("[data-drop-node]");
+    if (!node) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "copy";
+    $$(".gnode.drop").forEach(x => x.classList.remove("drop"));
+    node.classList.add("drop");
+  });
+  document.addEventListener("dragleave", e => {
+    const node = e.target.closest("[data-drop-node]");
+    if (node) node.classList.remove("drop");
+  });
+  document.addEventListener("drop", e => {
+    const node = e.target.closest("[data-drop-node]");
+    if (!node) return;
+    e.preventDefault();
+    const agentId = e.dataTransfer.getData("text/plain");
+    const g = GM.get(state.editingGraph);
+    const n = g && g.nodes.find(x => x.key === node.dataset.dropNode);
+    if (!n || !AG.has(agentId)) return;
+    n.agent = agentId;
+    g.status = "draft";
+    toast(`已把 ${agentName(agentId)} 指派给「${n.name}」`);
+    render();
+  });
+
   $("#drawerClose").addEventListener("click", closeDrawer);
   $("#backdrop").addEventListener("click", closeDrawer);
   document.addEventListener("keydown", e => { if (e.key === "Escape") closeDrawer(); });
-  $("#bellBtn").addEventListener("click", () => {
-    const t = tasks.find(x => x.nodes.some(n => n.reason === "human"));
-    if (t) openDrawer(t.id, "n3"); else toast("没有待确认的环节");
-  });
-  $("#newPipelineBtn").addEventListener("click", () => toast("原型示意：流水线由模板定义，后续支持新建"));
-  $("#newTaskBtn").addEventListener("click", () => toast("从会话创建：在对话里说清工作，由 Agent 调工具建任务"));
-  $$(".pipe").forEach(p => p.addEventListener("click", () => {
-    if (p.dataset.pipeline !== "dev") { toast("原型只演示「开发流水线」"); return; }
-    $$(".pipe").forEach(x => x.classList.toggle("active", x === p));
-  }));
 
   const qs = new URLSearchParams(location.search);
   if (qs.get("theme") === "dark") { state.theme = "dark"; document.documentElement.dataset.theme = "dark"; }
-  renderAll();
-  if (qs.get("workflow")) openWorkflow(qs.get("workflow"));
+  if (qs.get("tab") === "graphs") state.tab = "graphs";
+  if (qs.get("tab") === "agents") state.tab = "agents";
+  if (qs.get("edit")) { state.tab = "graphs"; state.graphView = "editor"; state.editingGraph = qs.get("edit"); }
+  if (qs.get("agent")) { state.tab = "agents"; state.agentView = "detail"; state.agentEdit = qs.get("agent"); }
+  if (qs.get("taskworkflow")) { state.tab = "tasks"; state.taskWorkflow = qs.get("taskworkflow"); }
+  render();
 })();
 </script>
 </body>
