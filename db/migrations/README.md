@@ -1,7 +1,7 @@
 # Migrations
 
-- `schema.sql` is the v1 baseline. Do not create `001_initial.sql`.
-- New changes: `002_<short_name>.sql`, `003_...`; each is applied in one explicit `BEGIN IMMEDIATE` and bumps `meta.schema_version` in the same transaction.
-- Back up before upgrading; the host keeps the last 5 backups under `.piline/backup/`.
-- SQLite cannot change a `CHECK` in place; use the 12-step table rebuild for value-domain changes.
-- `apply.mjs` only creates/inspects the v1 baseline; a future host migration runner applies numbered files.
+- v1 基线拆为 `global/schema.sql`（global_meta/global_settings）与 `workspace/schema.sql`（workspace_meta + 16 领域表）。
+- 未来迁移分目录：`global/002_*.sql`、`workspace/002_*.sql`；各自在 `BEGIN IMMEDIATE` 内执行并更新对应 `schema_version`。
+- 两库各自备份；不要用一个迁移脚本同时改两库。
+- SQLite 不能原地改 CHECK；值域变更用 12 步重建。
+- 旧单库 `db/schema.sql` 已废弃，不复用。

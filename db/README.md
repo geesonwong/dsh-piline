@@ -1,72 +1,49 @@
-# PiLine SQLite (v1 single-DB prototype — deprecated)
+# PiLine SQLite v0.8
 
-> **DEPRECATED**：这是 v1 单库原型，把全局 `meta`/`settings` 与工作区表混在同一库。v0.8 已改为「全局库 + 每 workspace 独立库」；运行时请按 [storage-layout-v0.8.md](../docs/storage-layout-v0.8.md) 重构后的双库方案，勿直接使用本目录的 `schema.sql`。
+两个库，职责分离：
 
+| 库 | 路径 | 内容 |
+|---|---|---|
+| global | `$DSH_PROFILE_DIR/dsh-piline/global.db` | `global_meta`、`global_settings`（2 表） |
+| workspace | `<canonical workspace>/.dsh/dsh-piline/piline.db` | `workspace_meta` + 16 张领域表（17 表） |
 
-## Files
+Host 运行时解析 profile 目录用 `ctx.profileContext?.dir`，再回退 `process.env.DSH_PROFILE_DIR`（CLI/子进程）、`DSH_HOME`、`~/.dsh`；不要因为 Host `process.env.DSH_PROFILE_DIR` 为空而拒绝启动。`ctx.profileContext.dir` 来自 `@deepseek-ai/dsh-app-boot` 的正式 `ProfileContext`。
 
-- `schema.sql` — v1 baseline: 18 tables, checks, indexes, triggers.
-- `seed.sql` — abstract Agent roles (`auditor`, `architect`, `developer`, `designer`, `researcher`) + `Geeson`; requires `meta(id=1)`.
-- `apply.mjs` — create/inspect one workspace DB with the correct PRAGMAs and one explicit transaction.
-- `verify.mjs` — in-memory schema/seed verification plus positive/negative probes.
-- `migrations/` — v2+ incremental migrations; v1 is `schema.sql`, do not duplicate it as `001`.
+## 文件
 
-## Where the DB lives
+- `global/schema.sql`：2 张全局表。
+- `workspace/schema.sql`：`workspace_meta` + 16 张领域表、38 索引、25 触发器。
+- `workspace/seed.sql`：6 个抽象 Agent/真人；依赖 `workspace_meta`。
+- `apply-global.mjs` / `apply-workspace.mjs`：各自建库、PRAGMA、事务、seed；workspace 首次创建时写 `.dsh/dsh-piline/.gitignore`（内容 `*`）。
+- `verify.mjs`：同时打开 global 与 workspace 两个内存库，跑隔离与正反向探针。
+- `schema.sql`、`seed.sql`、`apply.mjs`：v1 单库原型，**已废弃**，只作历史对照。
 
-v1 原型使用 `<canonical workspace>/.piline/piline.db`，这是**错误的历史路径**；v0.8 目标为 `<workspace>/.dsh/dsh-piline/piline.db`，全局库为 `$DSH_PROFILE_DIR/dsh-piline/global.db`。Normalize worktrees with `git rev-parse --git-common-dir` and use the workspace registry's canonical root; never create a DB under `.worktrees/slot-*`.
-
-## Connection rules
-
-Every `new DatabaseSync(path)` must run these **outside a transaction**:
-
-```sql
-PRAGMA journal_mode = WAL;
-PRAGMA synchronous = NORMAL;
-PRAGMA foreign_keys = ON;
-PRAGMA busy_timeout = 5000;
-```
-
-`foreign_keys` is per-connection; forgetting it makes CASCADE/RESTRICT/deferred checks silently ineffective.
-
-Wrap writes in one explicit transaction:
-
-```js
-db.exec('BEGIN IMMEDIATE');
-try {
-  // ...
-  db.exec('COMMIT');
-} catch (e) {
-  try { db.exec('ROLLBACK'); } catch {}
-  throw e;
-}
-```
-
-`node:sqlite` does not roll back automatically when JS throws. The `tasks` ↔ `agent_instances` / `nodes` circular FKs are `DEFERRABLE INITIALLY DEFERRED` and are only checked at `COMMIT`; keep `task → L1 instance → UPDATE tasks` in the same transaction.
-
-## First create
+## 首次创建
 
 ```bash
-ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" dsh-plugin/db/apply.mjs \
-  --db /path/to/workspace/.piline/piline.db \
-  --workspace-id piline \
-  --workspace-path /path/to/workspace \
-  --instance-id local-1
+ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" dsh-plugin/db/apply-global.mjs \
+  --db "$DSH_PROFILE_DIR/dsh-piline/global.db" --instance-id local-1
+
+ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" dsh-plugin/db/apply-workspace.mjs \
+  --db "/path/to/workspace/.dsh/dsh-piline/piline.db" \
+  --workspace-id piline --workspace-path "/path/to/workspace"
 ```
 
-`apply.mjs` creates `meta(id=1, schema_version=1, next_task_seq=1)`, then applies `seed.sql`. It refuses to create a second schema over an existing DB; it prints the existing `schema_version` instead.
+- CLI 脚本可以读 `$DSH_PROFILE_DIR`；Host 代码不要把它当唯一来源。
+- 两个库各自 `schema_version=1`；升级前分别备份，保留 5 份。
+- 两库无跨库外键；不复制 DSH workspace registry；worktree 归一到主仓库根。
 
-## Verify
+## 验证
 
 ```bash
 ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" dsh-plugin/db/verify.mjs
 ```
 
-The verifier checks: 18 tables, 6 seed agents, 25 triggers, 38 indexes; draft/published graph behavior; published immutability; composite-FK cascades; human/Agent node/assignment mismatch rejection; second running run rejection; `blocked_reason`/`is_ready` checks; cross-task node edge rejection; and `PRAGMA foreign_key_check` / `integrity_check`.
+覆盖：global 2 表 / workspace 17 表、6 seed agents、25 触发器、38 索引；global 无 graphs、workspace 无 global_settings/legacy meta；draft/published、复合外键、级联、类型拒绝、跨 Task 边、`blocked_reason`/`is_ready`；两库 `foreign_key_check` 与 `integrity_check`。
 
-## Migrations
+## 迁移
 
-- v1 is `schema.sql`; `schema_version=1`.
-- Future changes are `migrations/002_<name>.sql`, `003_...`, applied in one `BEGIN IMMEDIATE`, with `meta.schema_version` updated in the same commit.
-- Back up the DB before any migration; keep the last 5 backups.
-- SQLite cannot alter a `CHECK` in place; use the standard 12-step table rebuild for value-domain changes (e.g. if an experimental DB still has `kind='task'`).
-- Never edit published `schema.sql` for a new version; add a migration.
+- v1 基线现在是 `global/schema.sql` + `workspace/schema.sql`，不再用一个混合库。
+- 未来：`migrations/global/002_*.sql` 与 `migrations/workspace/002_*.sql` 分别迁移，各自更新 `schema_version`。
+- SQLite 不能原地改 CHECK；值域变更用 12 步重建。
+- 旧 v1 单库数据不迁移；无生产数据。

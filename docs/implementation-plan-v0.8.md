@@ -18,7 +18,9 @@
 - `references/plugin-development.md` 的 **Profile facts**：`DSH_PROFILE_DIR` 是 profile 目录，profile 安装的 bundle 与 `cordis.patch.yml` 都在该 profile 内。
 - `references/configuration.md`：插件配置通过当前 profile 的 `configEditor` 持久化，不是机器级共享文件。
 - `dsh-credentials-local` 等使用 `$DSH_HOME` 存跨 profile 的凭据/附件；这正说明 `$DSH_HOME` 是机器级，不应拿来放插件级 settings。
-- 结论：**Profile 隔离**符合 DSH 的插件配置与 bundle 惯例；全局库放 `$DSH_PROFILE_DIR/dsh-piline/global.db`。仅当没有 profile 环境变量时回退 `$DSH_HOME`，并在 UI/日志明确提示。
+- Host 运行时通过 `ctx.profileContext?.dir` 取 profile 目录（`dsh-app-boot/src/profile-context.ts` 的正式 `dir` 属性）；`process.env.DSH_PROFILE_DIR` 只保证在 CLI/子进程 shell 中存在，Host `process.env` 不保证。
+- 解析优先级：`ctx.profileContext?.dir` → `process.env.DSH_PROFILE_DIR`（CLI）→ `process.env.DSH_HOME` → `path.join(os.homedir(), '.dsh')`；不因环境变量缺失而拒绝启动。
+- 结论：**Profile 隔离**符合 DSH 的插件配置与 bundle 惯例；全局库放 `$DSH_PROFILE_DIR/dsh-piline/global.db`。
 - 工作区库 `<workspace>/.dsh/dsh-piline/piline.db` 是产品自定义契约；不依赖 DSH 内部存储路径，便于他人安装。
 
 ## 3. 数据隔离
@@ -40,7 +42,7 @@
 
 | 阶段 | 任务 | 依赖 | 完成判据 |
 |---|---|---|---|
-| M1 存储 | `storage-split`、`storage-path`、`db-runtime` | — | 双库 schema/seed/apply/verify 通过；隔离探针证明 workspace 数据不在 global；无硬编码路径 |
+| M1 存储 | `storage-split`、`storage-path`、`db-runtime` | — | 双库 schema/seed/apply/verify 通过；verify 同时打开 global（2 表）与 workspace（17 表）跑全量触发器/索引；隔离探针证明 workspace 数据不在 global；无硬编码路径 |
 | M2 骨架 | `bundle-skeleton`、`rpc-wire`、`ui-shell` | M1 | `plugin_manager` 可安装；Host/Client 起；Remote 往返 |
 | M3 图 | `engine-graph` | M1 | 草稿/发布/克隆/校验/版本不可变 |
 | M4 任务 | `engine-task`、`engine-agent`、`engine-reconcile` | M3 | task_create/start/complete/rework/terminate；重启恢复 |
@@ -52,7 +54,9 @@
 
 - 格式：`format: "piline.workflow"`、`formatVersion: 1`。
 - 内容：Graph 元数据 + 选中版本 + nodes/edges/assignments + 引用 Agent 快照；不含 Task/run/event/message/session/workspace ID。
-- Agent 快照：name/displayName/role/tier/kind/model/avatarColor/avatarSeed/basePrompt/skills。
+- Agent 快照集合 = assignments 引用的 Agent ∪ `{ default_l1_agent_id }`；顶层带 `defaultL1Agent`，否则导入缺 default L1。
+- Agent 快照：name/displayName/role/tier/kind/model/avatarColor/avatarSeed/basePrompt/skills；skills 只带 `skillKey/required`，不带本机绝对路径。
+- 导入时 `kind='human'` 的 assignment 绑定目标库已有唯一 human 行，不新建第二个真人。
 - 导入：按 name 复用/创建 Agent；同名不同配置让用户选；Graph key 冲突新建后缀；导入为草稿 v1。
 - UI：图库导出/导入；结果列出 Agent 新建/复用、key、警告。
 

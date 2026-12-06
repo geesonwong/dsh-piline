@@ -34,18 +34,19 @@
 
 - 两个库各有独立 `schema_version`，互不依赖。
 - 初始化顺序：
-  1. 解析 `DSH_PROFILE_DIR`，创建全局目录；全局库不存在则建 `global_meta`/`global_settings`。
+  1. Host 用 `ctx.profileContext.dir`（CLI 用 `DSH_PROFILE_DIR`）解析全局目录；全局库不存在则建 `global_meta`/`global_settings`。
   2. 解析当前 canonical workspace；创建 `<ws>/.dsh/dsh-piline/`；工作区库不存在则建 17 张表（含 `workspace_meta`）并 seed Agent。
   3. 写入 `workspace_meta.workspace_id/path`；写入全局 `plugin_version`。
 - 迁移前分别备份到各自 `backup/`；失败回滚并保留备份。
 - 迁移锁：全局库与工作区库分别 `BEGIN IMMEDIATE`；Host 进程内按 realpath 单例 `DatabaseSync`；多 worktree 共库只认主仓库根。
-- `.dsh/dsh-piline/` 应被 Git 忽略；优先写 `.dsh/dsh-piline/.gitignore`，不修改用户根 `.gitignore`。
+- `.dsh/dsh-piline/` 应被 Git 忽略；首次创建目录时写入 `.dsh/dsh-piline/.gitignore`，内容为 `*`（忽略 `piline.db`、`-wal`、`-shm`、`backup/`、`logs/`），不修改用户根 `.gitignore` 或 `.git/info/exclude`。
 
 ## 4. 插件可安装性
 
 - 不硬编码 `/Volumes/...`、用户名或固定 profile 路径。
-- 通过 `DSH_PROFILE_DIR`/`DSH_HOME` 解析全局目录；通过 DSH workspace registry 解析工作区。
-- 缺失环境变量时给出清晰错误，不静默写到当前目录。
+- **Host 运行时**：`const baseDir = ctx.profileContext?.dir ?? process.env.DSH_PROFILE_DIR ?? process.env.DSH_HOME ?? path.join(os.homedir(), '.dsh')`。`ctx.profileContext.dir` 是 DSH app-boot 的正式 profile 属性（`dsh-app-boot/src/profile-context.ts`）；`process.env.DSH_PROFILE_DIR` 只在 CLI 脚本/子进程可用，Host 的 `process.env` 不保证有它。
+- 不因 `process.env.DSH_PROFILE_DIR` 为空而抛错；按上述 fallback 继续，并记录实际使用的目录。
+- 通过 DSH workspace registry 解析工作区；不硬编码。
 - bundle 安装后首次打开任一 workspace 自动建库/seed；他人安装同包即可用。
 - 导出/导入不依赖对方 workspace 目录结构。
 
@@ -56,7 +57,9 @@
 - 入口：工作流图库的「导出」。
 - 格式：单文件 JSON，`format: "piline.workflow"`、`formatVersion: 1`。
 - 内容：Graph 元数据 + 一个选中版本（默认最新已发布）+ 节点/边/assignment + 该图引用的 Agent 配置快照。
+- Agent 快照集合 = `node_assignments` 引用的 Agent ∪ `{ graph_version.default_l1_agent_id }`；顶层必须带 `defaultL1Agent: "<agent.name>"`，否则导入 `graph_versions.default_l1_agent_id` 会撞 NOT NULL/FK。
 - Agent 快照：`name`、`displayName`、`role`、`tier`、`kind`、`model`、`avatarColor`、`avatarSeed`、`basePrompt`、`skills`。
+- `skills` 只导 `{ skillKey, required }`，不导 `source_root`/`path` 等本机绝对路径；导入后由目标 workspace 的 `ctx.skills.list({cwd})` 重新校验。
 - **不导出**：task/nodes 实例、run、event、message、session/workspace ID、任何 secret。
 - 节点/边用稳定 key；不导本地数据库 ID。
 
@@ -64,17 +67,18 @@
 
 - 入口：工作流图库的「导入」。
 - 校验格式/版本、恰好一个 Start/End、Agent 节点 assignment 合法、rework 有 guard/max、agent 快照完整。
-- Agent 解析：按 `name` 匹配本工作区；缺失则创建；同名不同配置时给用户选择「用现有/新建副本/覆盖」，默认用现有并警告。
+- Agent 解析：按 `name` 匹配本工作区；缺失则创建；同名不同配置时给用户选择「用现有/新建副本/覆盖」，默认用现有并警告。`kind='human'` 的 assignment 直接绑定目标库已有的唯一 human 行，不按名字新建第二个真人。
 - Graph key 冲突：默认新建带后缀的 key，不覆盖现有图。
 - 导入为 **草稿 v1**，在编辑器预览后由人发布；不直接进运行态。
 - 导入结果给出 Agent 新建/复用、图 key、校验警告。
 
-## 6. 现有 DDL 处置
+## 6. DDL 落地状态
 
-- `dsh-plugin/db/schema.sql`、`seed.sql`、`apply.mjs`、`verify.mjs` 是 v1 单库原型，**不作为运行时**。
-- 重构为：
-  - `db/global/schema.sql` + `db/workspace/schema.sql`
-  - `db/global/seed.sql` + `db/workspace/seed.sql`
-  - `db/apply-global.mjs` + `db/apply-workspace.mjs`（或一个 `apply` 双库模式）
-  - `db/verify.mjs` 双内存库验证
-- 历史 `/tmp/piline-db-test/piline.db` 只是测试，可删除。
+- 已拆分并验证：
+  - `db/global/schema.sql`（2 表）
+  - `db/workspace/schema.sql`（`workspace_meta` + 16 领域表；38 索引 / 25 触发器）
+  - `db/workspace/seed.sql`（6 个抽象 Agent/真人）
+  - `db/apply-global.mjs` + `db/apply-workspace.mjs`
+  - `db/verify.mjs`（双内存库；ALL PASS）
+- `dsh-plugin/db/schema.sql`、`seed.sql`、`apply.mjs` 是 v1 单库原型，已标 deprecated，只作历史对照。
+- 历史 `/tmp/piline-db-test/piline.db`、`/tmp/piline-split-test` 只是测试，可删除。

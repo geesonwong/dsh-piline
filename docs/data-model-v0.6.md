@@ -1,7 +1,7 @@
 # PiLine 数据模型 v0.6（SQLite）
 
 > 状态：评审修订稿；取代 v0.5 的对应设计。
-> 对应 PRD：v0.7（D1 C 单 End；D2 A 完整编辑器；v0.7 交互修订：任务页三级分组、竖向图、左侧 Agent 池、Agent/人工节点约束）。
+> 对应 PRD：v0.8（D1 C 单 End；D2 A 完整编辑器；v0.8 存储拆分 + 交互修订：任务页三级分组、竖向图、左侧 Agent 池、Agent/人工节点约束）。
 > 目标库：`<workspace>/.piline/piline.db`，SQLite 3（WAL）。
 
 ## 0. v0.6 修订摘要

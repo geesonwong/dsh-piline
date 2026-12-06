@@ -3,14 +3,23 @@ import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
-const schema = readFileSync(`${here}schema.sql`, 'utf8');
-const seed = readFileSync(`${here}seed.sql`, 'utf8');
-const db = new DatabaseSync(':memory:');
-db.exec('PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000');
-db.exec(schema);
-db.prepare('INSERT INTO meta (id,schema_version,workspace_id,workspace_path,instance_id) VALUES (1,1,?,?,?)')
-  .run('piline', '/tmp/piline-verify', 'verify-instance');
-db.exec(seed);
+const globalSchema = readFileSync(`${here}global/schema.sql`, 'utf8');
+const workspaceSchema = readFileSync(`${here}workspace/schema.sql`, 'utf8');
+const workspaceSeed = readFileSync(`${here}workspace/seed.sql`, 'utf8');
+
+const gdb = new DatabaseSync(':memory:');
+gdb.exec('PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000');
+gdb.exec(globalSchema);
+gdb.prepare('INSERT INTO global_meta (id,schema_version,instance_id,plugin_version) VALUES (1,1,?,?)')
+  .run('verify-instance', '0.8.0');
+
+const wdb = new DatabaseSync(':memory:');
+wdb.exec('PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000');
+wdb.exec(workspaceSchema);
+wdb.prepare('INSERT INTO workspace_meta (id,schema_version,workspace_id,workspace_path,next_task_seq) VALUES (1,1,?,?,1)')
+  .run('piline', '/tmp/piline-verify');
+wdb.exec(workspaceSeed);
+const db = wdb;
 
 const assert = (cond, label) => { if (!cond) throw new Error(`assert failed: ${label}`); };
 const one = (sql, ...args) => db.prepare(sql).get(...args);
@@ -21,7 +30,13 @@ const reject = (label, sql, ...args) => {
   throw new Error(`expected reject: ${label}`);
 };
 
-assert(one("SELECT count(*) n FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").n === 18, '18 tables');
+assert(one("SELECT count(*) n FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").n === 17, '17 workspace tables');
+assert(one("SELECT count(*) n FROM workspace_meta").n === 1, 'workspace_meta');
+assert(gdb.prepare("SELECT count(*) n FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").get().n === 2, '2 global tables');
+assert(gdb.prepare("SELECT count(*) n FROM global_meta").get().n === 1, 'global_meta');
+assert(gdb.prepare("SELECT count(*) n FROM sqlite_master WHERE type='table' AND name='graphs'").get().n === 0, 'global has no workspace tables');
+assert(one("SELECT count(*) n FROM sqlite_master WHERE type='table' AND name='global_settings'").n === 0, 'workspace has no global settings');
+assert(one("SELECT count(*) n FROM sqlite_master WHERE type='table' AND name='meta'").n === 0, 'workspace has no legacy meta');
 assert(one("SELECT count(*) n FROM agents").n === 6, 'seed 6 agents');
 assert(one("SELECT count(*) n FROM sqlite_master WHERE type='trigger'").n === 25, '25 triggers');
 assert(one("SELECT count(*) n FROM sqlite_master WHERE type='index' AND name NOT LIKE 'sqlite_%'").n === 38, '38 indexes');
@@ -92,6 +107,8 @@ assert(one("SELECT count(*) n FROM graph_edges WHERE id='ge2a'").n === 0, 'edge 
 assert(one("SELECT count(*) n FROM node_assignments WHERE id='na2a'").n === 0, 'assignment cascade');
 console.log('PASS node delete cascade');
 
-assert(db.prepare('PRAGMA foreign_key_check').all().length === 0, 'foreign_key_check');
-assert(one('PRAGMA integrity_check').integrity_check === 'ok', 'integrity_check');
+assert(db.prepare('PRAGMA foreign_key_check').all().length === 0, 'workspace foreign_key_check');
+assert(gdb.prepare('PRAGMA foreign_key_check').all().length === 0, 'global foreign_key_check');
+assert(one('PRAGMA integrity_check').integrity_check === 'ok', 'workspace integrity_check');
+assert(gdb.prepare('PRAGMA integrity_check').get().integrity_check === 'ok', 'global integrity_check');
 console.log('ALL PASS');
