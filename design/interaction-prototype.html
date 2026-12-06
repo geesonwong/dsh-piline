@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>PiLine · 交互稿 v0.3</title>
+<title>PiLine · 交互稿 v0.4</title>
 <style>
   :root {
     --bg: #f4f5f7; --panel: #ffffff; --panel-2: #fafbfc; --text: #1f2328;
@@ -256,6 +256,29 @@
   .legend .st { width: 18px; height: 18px; }
   .legend .st svg { width: 16px; height: 16px; }
   @media (max-width: 1100px) { .search { width: 150px; } .brand-sub { display: none; } }
+
+  /* v0.4: Start/End + L1 */
+  .tier-chip { display: inline-flex; align-items: center; height: 16px; padding: 0 5px; border-radius: 4px; border: 1px solid var(--line); color: var(--muted); background: var(--panel-2); font-size: 9.5px; font-weight: 600; letter-spacing: .04em; vertical-align: 1px; }
+  .tier-chip.L1 { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 28%, transparent); background: var(--accent-soft); }
+  .tier-chip.L2 { color: var(--violet); border-color: color-mix(in srgb, var(--violet) 26%, transparent); background: color-mix(in srgb, var(--violet) 8%, var(--panel)); }
+  .tier-chip.human { color: var(--faint); }
+  .tier-mini { display: inline-flex; align-items: center; height: 14px; padding: 0 4px; border-radius: 3px; background: var(--accent-soft); color: var(--accent); font-size: 9px; font-weight: 700; letter-spacing: .04em; }
+  .node-no.marker-no { width: 22px; border-radius: 5px; color: var(--teal); border-color: color-mix(in srgb, var(--teal) 40%, transparent); background: color-mix(in srgb, var(--teal) 9%, var(--panel)); font-weight: 700; }
+  .node-hint.role { color: var(--teal); }
+  .gnode.marker { width: 44px; min-height: 44px; padding: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; border-radius: 22px; }
+  .gnode.marker .marker-icon { font-size: 10px; line-height: 1; color: var(--teal); }
+  .gnode.marker .marker-label { font-size: 8.5px; line-height: 1; color: var(--muted); }
+  .gnode.marker.start { border-color: color-mix(in srgb, var(--teal) 45%, transparent); background: color-mix(in srgb, var(--teal) 7%, var(--panel)); }
+  .gnode.marker.end { border-color: color-mix(in srgb, var(--teal) 35%, transparent); background: var(--panel); }
+  .gnode.marker.is-done { background: var(--green-soft); border-color: color-mix(in srgb, var(--green) 40%, transparent); }
+  .gnode.marker.is-done .marker-icon { color: var(--green); }
+  .gnode.marker .gstatus { top: 1px; right: 1px; }
+  .gnode.marker .gstatus .st { width: 14px; height: 14px; }
+  .gnode.marker .gstatus .st svg { width: 13px; height: 13px; }
+  .tray-agent .tier-chip { margin-left: 3px; }
+  .acard h3 .tier-chip { margin-left: 4px; }
+  table tr.marker-row td { background: color-mix(in srgb, var(--teal) 3%, var(--panel)); }
+  table tr.marker-row:hover td { background: color-mix(in srgb, var(--teal) 7%, var(--panel)); }
 </style>
 </head>
 <body>
@@ -300,15 +323,17 @@
 
   /* ── 数据 ───────────────────────── */
   const AGENTS = [
-    { id: "aud-01", name: "aud-01", role: "统筹 / 验收", color: "#2563eb", human: false,
-      base: "你是这张任务卡的负责人：拆图、派工、验收，并向发起会话汇报。", skills: ["card-schema", "sprint-s5-defining", "sprint-s8-verifying"] },
-    { id: "dev-01", name: "dev-01", role: "开发执行", color: "#6366f1", human: false,
+    { id: "aud-01", name: "aud-01", role: "卡负责人 / 统筹", tier: "L1", color: "#2563eb", human: false,
+      base: "你是这张任务卡的 L1 负责人：拆图、派工、验收，并向发起会话汇报。", skills: ["card-schema", "sprint-s5-defining", "sprint-s8-verifying"] },
+    { id: "arch-01", name: "arch-01", role: "架构师", tier: "L1", color: "#0891b2", human: false,
+      base: "你是 L1 架构师：审架构、给约束、回答 L2 的问题，不写业务代码。", skills: ["card-schema"] },
+    { id: "dev-01", name: "dev-01", role: "开发执行", tier: "L2", color: "#6366f1", human: false,
       base: "你是开发执行者：只改业务代码，按节点提示词施工，完成后向卡负责人汇报。", skills: ["sprint-s6-building", "test-suite"] },
-    { id: "dev-02", name: "dev-02", role: "开发执行（备用）", color: "#0d9488", human: false,
+    { id: "dev-02", name: "dev-02", role: "开发执行（备用）", tier: "L2", color: "#0d9488", human: false,
       base: "你是第二开发执行者，按分配节点施工。", skills: ["sprint-s6-building"] },
-    { id: "res-01", name: "res-01", role: "调研 / 资料", color: "#7c3aed", human: false,
+    { id: "res-01", name: "res-01", role: "调研 / 资料", tier: "L2", color: "#7c3aed", human: false,
       base: "你是调研角色：收集证据、给结论，不写业务代码。", skills: ["knowledge-distillation", "openviking-memory"] },
-    { id: "Geeson", name: "Geeson", role: "真人", color: "#475569", human: true, base: "", skills: [] }
+    { id: "Geeson", name: "Geeson", role: "真人", tier: "human", color: "#475569", human: true, base: "", skills: [] }
   ];
   const AG = new Map(AGENTS.map(a => [a.id, a]));
   const SKILL_SOURCE = {
@@ -322,35 +347,44 @@
     { id: "G1", name: "开发", version: 3, status: "published", updated: "00:41",
       desc: "从澄清到人工验收的标准开发图。",
       nodes: [
-        { key: "n1", name: "筛选与澄清", x: 40, y: 80, agent: "aud-01", kind: "task", prompt: "把任务边界、验收口径问清楚。" },
-        { key: "n2", name: "方案", x: 190, y: 80, agent: "aud-01", kind: "task", prompt: "给方案与决策点，不写实现。" },
-        { key: "n3", name: "人工评审", x: 340, y: 80, agent: "Geeson", kind: "human", prompt: "请人确认方案是否放行。" },
-        { key: "n4", name: "定义与验收", x: 490, y: 80, agent: "aud-01", kind: "task", prompt: "写验收条目与前置 case。" },
-        { key: "n5", name: "开发", x: 640, y: 80, agent: "dev-01", kind: "task", prompt: "按定义施工，内环自测。" },
-        { key: "n6", name: "验收与合并", x: 790, y: 80, agent: "aud-01", kind: "task", prompt: "实跑验收，通过后合入。" },
-        { key: "n7", name: "人工验收", x: 940, y: 80, agent: "Geeson", kind: "human", prompt: "请人做最终验收。" }
+        { key: "s", name: "开始", x: 20, y: 92, role: "start", kind: "marker", agent: null, prompt: "" },
+        { key: "n1", name: "筛选与澄清", x: 90, y: 80, role: "normal", agent: "aud-01", kind: "task", prompt: "把任务边界、验收口径问清楚。" },
+        { key: "n2", name: "方案", x: 215, y: 80, role: "normal", agent: "@L1", kind: "task", prompt: "给方案与决策点，不写实现。" },
+        { key: "n3", name: "架构评审", x: 340, y: 80, role: "normal", agent: "arch-01", kind: "task", prompt: "审架构约束，回答 L2 的问题。" },
+        { key: "n4", name: "人工评审", x: 465, y: 80, role: "normal", agent: "Geeson", kind: "human", prompt: "请人确认方案是否放行。" },
+        { key: "n5", name: "定义与验收", x: 590, y: 80, role: "normal", agent: "aud-01", kind: "task", prompt: "写验收条目与前置 case。" },
+        { key: "n6", name: "开发", x: 715, y: 80, role: "normal", agent: "dev-01", kind: "task", prompt: "按定义施工，内环自测。" },
+        { key: "n7", name: "验收与合并", x: 840, y: 80, role: "normal", agent: "aud-01", kind: "task", prompt: "实跑验收，通过后合入。" },
+        { key: "n8", name: "人工验收", x: 965, y: 80, role: "normal", agent: "Geeson", kind: "human", prompt: "请人做最终验收。" },
+        { key: "e", name: "完成", x: 1095, y: 92, role: "end", kind: "marker", agent: null, prompt: "" }
       ],
       edges: [
-        { from: "n1", to: "n2" }, { from: "n2", to: "n3" }, { from: "n3", to: "n4" },
-        { from: "n4", to: "n5" }, { from: "n5", to: "n6" }, { from: "n6", to: "n7" },
-        { from: "n6", to: "n5", kind: "rework", label: "返工 · 最多 2 次" }
+        { from: "s", to: "n1" }, { from: "n1", to: "n2" }, { from: "n2", to: "n3" },
+        { from: "n3", to: "n4" }, { from: "n4", to: "n5" }, { from: "n5", to: "n6" },
+        { from: "n6", to: "n7" }, { from: "n7", to: "n8" }, { from: "n8", to: "e" },
+        { from: "n7", to: "n6", kind: "rework", label: "返工 · 最多 2 次" }
       ] },
     { id: "G2", name: "调研", version: 1, status: "published", updated: "23:50",
       desc: "先问清问题，再收资料，最后给人确认。",
       nodes: [
-        { key: "n1", name: "明确问题", x: 40, y: 100, agent: "res-01", kind: "task", prompt: "把要回答的问题写到可验证。" },
-        { key: "n2", name: "资料搜集", x: 220, y: 100, agent: "res-01", kind: "task", prompt: "找一手资料，标来源。" },
-        { key: "n3", name: "结论", x: 400, y: 100, agent: "res-01", kind: "task", prompt: "给结论、证据与不确定性。" },
-        { key: "n4", name: "人工确认", x: 580, y: 100, agent: "Geeson", kind: "human", prompt: "请人确认结论可用。" }
+        { key: "s", name: "开始", x: 20, y: 112, role: "start", kind: "marker", agent: null, prompt: "" },
+        { key: "n1", name: "明确问题", x: 90, y: 100, role: "normal", agent: "res-01", kind: "task", prompt: "把要回答的问题写到可验证。" },
+        { key: "n2", name: "资料搜集", x: 215, y: 100, role: "normal", agent: "res-01", kind: "task", prompt: "找一手资料，标来源。" },
+        { key: "n3", name: "结论", x: 340, y: 100, role: "normal", agent: "res-01", kind: "task", prompt: "给结论、证据与不确定性。" },
+        { key: "n4", name: "人工确认", x: 465, y: 100, role: "normal", agent: "Geeson", kind: "human", prompt: "请人确认结论可用。" },
+        { key: "e", name: "完成", x: 590, y: 112, role: "end", kind: "marker", agent: null, prompt: "" }
       ],
-      edges: [{ from: "n1", to: "n2" }, { from: "n2", to: "n3" }, { from: "n3", to: "n4" }] }
+      edges: [{ from: "s", to: "n1" }, { from: "n1", to: "n2" }, { from: "n2", to: "n3" }, { from: "n3", to: "n4" }, { from: "n4", to: "e" }] }
   ];
   const GM = new Map(GRAPHS.map(g => [g.id, g]));
 
-  function cloneNodes(g, overrides) {
-    return g.nodes.map(n => ({ key: n.key, name: n.name, kind: n.kind, prompt: n.prompt, status: "未开始", owner: null, updated: "—", reason: null, ...overrides[n.key] }));
+  function cloneNodes(g, overrides = {}) {
+    return g.nodes.map(n => {
+      const base = { key: n.key, name: n.name, kind: n.kind, role: n.role || "normal", prompt: n.prompt, plannedAgent: n.agent || null, status: n.role === "start" ? "已完成" : "未开始", owner: null, updated: "—", reason: null };
+      return { ...base, ...(overrides[n.key] || {}) };
+    });
   }
-  function layoutOf(g) { return g.nodes.map(n => ({ key: n.key, x: n.x, y: n.y })); }
+  function layoutOf(g) { return g.nodes.map(n => ({ key: n.key, x: n.x, y: n.y, role: n.role || "normal" })); }
 
   const TASKS = [
     { id: "T01", graphId: "G1", graphVersion: 3, title: "PiLine 任务面板", status: "进行中", owner: "aud-01", updated: "00:41", expanded: true,
@@ -358,21 +392,23 @@
       nodes: cloneNodes(GM.get("G1"), {
         n1: { status: "已完成", owner: "aud-01", updated: "23:40" },
         n2: { status: "已完成", owner: "aud-01", updated: "23:52" },
-        n3: { status: "已完成", owner: "Geeson", updated: "00:02" },
-        n4: { status: "已完成", owner: "aud-01", updated: "00:20" },
-        n5: { status: "进行中", owner: "dev-01", updated: "00:41" }
+        n3: { status: "已完成", owner: "arch-01", updated: "00:01" },
+        n4: { status: "已完成", owner: "Geeson", updated: "00:02" },
+        n5: { status: "已完成", owner: "aud-01", updated: "00:20" },
+        n6: { status: "进行中", owner: "dev-01", updated: "00:41" }
       }) },
     { id: "T02", graphId: "G1", graphVersion: 3, title: "DAG 循环与调度", status: "被阻塞", owner: "aud-01", updated: "00:22", expanded: true,
       layout: layoutOf(GM.get("G1")), edges: GM.get("G1").edges,
       nodes: cloneNodes(GM.get("G1"), {
         n1: { status: "已完成", owner: "aud-01", updated: "23:20" },
         n2: { status: "已完成", owner: "aud-01", updated: "23:48" },
-        n3: { status: "被阻塞", owner: "Geeson", updated: "00:22", reason: "human" }
+        n3: { status: "已完成", owner: "arch-01", updated: "23:55" },
+        n4: { status: "被阻塞", owner: "Geeson", updated: "00:22", reason: "human" }
       }) },
     { id: "T03", graphId: "G1", graphVersion: 3, title: "数据表模型", status: "进行中", owner: "aud-01", updated: "00:35", expanded: false,
       layout: layoutOf(GM.get("G1")), edges: GM.get("G1").edges,
       nodes: cloneNodes(GM.get("G1"), { n1: { status: "进行中", owner: "aud-01", updated: "00:35" } }) },
-    { id: "T04", graphId: "G2", graphVersion: 1, title: "调研 DSH 插件边界", status: "进行中", owner: "res-01", updated: "00:12", expanded: false,
+    { id: "T04", graphId: "G2", graphVersion: 1, title: "调研 DSH 插件边界", status: "进行中", owner: "aud-01", updated: "00:12", expanded: false,
       layout: layoutOf(GM.get("G2")), edges: GM.get("G2").edges,
       nodes: cloneNodes(GM.get("G2"), {
         n1: { status: "已完成", owner: "res-01", updated: "23:58" },
@@ -400,9 +436,19 @@
   const isDone = n => n.status === "已完成";
   const doneCount = t => t.nodes.filter(isDone).length;
   const activeNode = t => t.nodes.find(n => n.status === "进行中" || n.status === "被阻塞") || t.nodes.find(n => !isDone(n));
-  const agentName = id => id ? (AG.get(id) ? AG.get(id).name : id) : "—";
+  const isMarker = n => n && (n.role === "start" || n.role === "end");
+  const agentName = id => id === "@L1" ? "L1 负责人" : id ? (AG.get(id) ? AG.get(id).name : id) : "—";
 
   function avatar(id, size = 18) {
+    if (id === "@L1") {
+      return `<span class="av" style="width:${size}px;height:${size}px;color:#0f766e" title="任务 L1 负责人">
+        <svg viewBox="0 0 20 20" style="width:${size}px;height:${size}px">
+          <rect x="3" y="5.2" width="14" height="10.8" rx="4" fill="none" stroke="currentColor" stroke-width="1.5"/>
+          <line x1="10" y1="5.2" x2="10" y2="2.4" stroke="currentColor" stroke-width="1.5"/>
+          <circle cx="10" cy="1.9" r="1.2" fill="currentColor"/>
+          <text x="10" y="13.1" text-anchor="middle" font-size="6.2" font-weight="700" fill="currentColor" font-family="ui-monospace, Menlo, monospace">L1</text>
+        </svg></span>`;
+    }
     const a = AG.get(id);
     const human = !a || a.human;
     const color = a ? a.color : "#475569";
@@ -438,7 +484,9 @@
 
   function ownerCell(id) {
     if (!id) return `<span class="dash">—</span>`;
-    return `<span class="owner">${avatar(id, 18)}<span class="${AG.get(id) && !AG.get(id).human ? "mono" : ""}">${esc(agentName(id))}</span></span>`;
+    const a = AG.get(id);
+    const tier = id === "@L1" || (a && a.tier === "L1") ? "L1" : "";
+    return `<span class="owner">${avatar(id, 18)}<span class="${a && !a.human ? "mono" : ""}">${esc(agentName(id))}</span>${tier ? `<span class="tier-mini">${tier}</span>` : ""}</span>`;
   }
 
   function stepper(t) {
@@ -480,12 +528,18 @@
     </tr>`;
   }
   function nodeRow(t, n, idx) {
+    const marker = isMarker(n);
+    const normalIdx = t.nodes.filter(x => (x.role || "normal") === "normal").indexOf(n) + 1;
     const cls = isDone(n) ? "done" : n.status === "进行中" ? "active" : n.status === "被阻塞" ? "blocked" : "";
     const noCls = isDone(n) ? "done" : n.status === "进行中" ? "cur" : n.status === "被阻塞" ? "blk" : "";
+    const no = n.role === "start" ? "S" : n.role === "end" ? "E" : normalIdx;
     const gate = n.reason === "human" ? `<button class="btn small primary" data-approve="${t.id}:${n.key}">确认</button>` : "";
-    return `<tr class="node ${cls}" data-node="${t.id}:${n.key}">
-      <td><div class="node-cell"><span class="node-no ${noCls}">${idx + 1}</span><span class="node-name">${esc(n.name)}</span>${n.kind === "human" ? `<span class="node-hint">人工</span>` : ""}</div></td>
-      <td><span class="cell-actions">${ownerCell(n.owner)}${gate}</span></td>
+    const tag = marker
+      ? `<span class="node-hint role">${n.role === "start" ? "起点" : "终点"}</span>`
+      : n.kind === "human" ? `<span class="node-hint">人工</span>` : "";
+    return `<tr class="node ${cls} ${marker ? "marker-row" : ""}" data-node="${t.id}:${n.key}">
+      <td><div class="node-cell"><span class="node-no ${noCls} ${marker ? "marker-no" : ""}">${no}</span><span class="node-name">${esc(n.name)}</span>${tag}</div></td>
+      <td><span class="cell-actions">${marker ? `<span class="dash">—</span>` : ownerCell(n.owner)}${gate}</span></td>
       <td class="faint mono">${n.updated}</td>
       <td class="status-cell">${statusIcon(n.status)}</td>
     </tr>`;
@@ -549,19 +603,20 @@
   }
 
   /* ── 画布 ───────────────────────── */
+  function sizeOf(role) { return (role === "start" || role === "end") ? { w: 44, h: 44 } : { w: 120, h: 68 }; }
   function edgePath(a, b, kind) {
-    const aw = 120, ah = 68;
+    const sa = sizeOf(a.role), sb = sizeOf(b.role);
     if (kind === "rework") {
-      const x1 = a.x + aw / 2, y1 = a.y + ah, x2 = b.x + aw / 2, y2 = b.y + ah;
+      const x1 = a.x + sa.w / 2, y1 = a.y + sa.h, x2 = b.x + sb.w / 2, y2 = b.y + sb.h;
       const mid = y1 + 52;
       return { d: `M${x1},${y1} C${x1},${mid} ${x2},${mid} ${x2},${y2}`, labelX: (x1 + x2) / 2, labelY: mid };
     }
-    return { d: `M${a.x + aw},${a.y + ah / 2} L${b.x},${b.y + ah / 2}`, labelX: 0, labelY: 0 };
+    return { d: `M${a.x + sa.w},${a.y + sa.h / 2} L${b.x},${b.y + sb.h / 2}`, labelX: 0, labelY: 0 };
   }
   function canvasHtml(taskOrGraph, layout, edges, opts = {}) {
     const pos = new Map(layout.map(p => [p.key, p]));
-    const nodes = opts.instance ? taskOrGraph.nodes : taskOrGraph.nodes;
-    const nodeMap = new Map(nodes.map(n => [n.key, n]));
+    const nodes = taskOrGraph.nodes;
+    const w = opts.width || 1160, h = opts.height || 380;
     let paths = "", labels = "";
     edges.forEach(e => {
       const a = pos.get(e.from), b = pos.get(e.to);
@@ -571,13 +626,22 @@
       if (e.label) labels += `<text class="glabel" x="${p.labelX}" y="${p.labelY + 12}" text-anchor="middle">${esc(e.label)}</text>`;
     });
     const cards = nodes.map((n, i) => {
-      const p = pos.get(n.key) || { x: 40 + i * 150, y: 80 };
-      const agentId = opts.instance ? n.owner : n.agent;
+      const p = pos.get(n.key) || { x: 40 + i * 150, y: 80, role: n.role || "normal" };
+      const marker = isMarker(n);
+      if (marker) {
+        const done = opts.instance && isDone(n);
+        return `<div class="gnode marker ${n.role} ${done ? "is-done" : ""}" data-node-key="${n.key}" data-marker="1" style="left:${p.x}px;top:${p.y}px">
+          <div class="marker-icon">${n.role === "start" ? "▶" : "■"}</div>
+          <div class="marker-label">${esc(n.name)}</div>
+          ${opts.instance ? `<span class="gstatus">${statusIcon(n.status)}</span>` : ""}
+        </div>`;
+      }
+      const agentId = opts.instance ? (n.owner || n.plannedAgent) : n.agent;
       const statusCls = opts.instance ? (isDone(n) ? "is-done" : n.status === "进行中" ? "is-run" : n.status === "被阻塞" ? "is-block" : "") : "";
       const sel = opts.selected === n.key ? "sel" : "";
       const drop = opts.editable ? `data-drop-node="${n.key}"` : "";
       const status = opts.instance ? `<span class="gstatus">${statusIcon(n.status)}</span>` : "";
-      const prompt = (opts.instance ? n.prompt : n.prompt) || "未写提示词";
+      const prompt = n.prompt || "未写提示词";
       return `<div class="gnode ${statusCls} ${sel}" ${drop} data-node-key="${n.key}" style="left:${p.x}px;top:${p.y}px">
         ${status}
         <div class="gname">${esc(n.name)} ${n.kind === "human" ? `<span class="kind">人工</span>` : ""}</div>
@@ -585,8 +649,8 @@
         ${opts.editable ? `<div class="gprompt">${esc(prompt)}</div>` : ""}
       </div>`;
     }).join("");
-    return `<div class="canvas" style="width:${opts.width || 1100}px;height:${opts.height || 380}px">
-      <svg class="edges" viewBox="0 0 1100 380" preserveAspectRatio="none">
+    return `<div class="canvas" style="width:${w}px;height:${h}px">
+      <svg class="edges" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none">
         <defs>
           <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="var(--muted)"/></marker>
           <marker id="arrowLoop" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="var(--amber)"/></marker>
@@ -628,7 +692,11 @@
   function renderEditor() {
     const g = GM.get(state.editingGraph);
     if (!g) { state.graphView = "gallery"; return renderGraphs(); }
-    const sel = state.selectedNode ? g.nodes.find(n => n.key === state.selectedNode) : null;
+    const selRaw = state.selectedNode ? g.nodes.find(n => n.key === state.selectedNode) : null;
+    const sel = selRaw && !isMarker(selRaw) ? selRaw : null;
+    const starts = g.nodes.filter(n => n.role === "start").length;
+    const ends = g.nodes.filter(n => n.role === "end").length;
+    const w = Math.max(...g.nodes.map(n => n.x + (isMarker(n) ? 44 : 120))) + 40;
     $("#view").className = "view editor-view";
     $("#view").innerHTML = `
       <div class="editor-head">
@@ -644,7 +712,7 @@
       </div>
       <div class="editor-body">
         <div class="canvas-wrap">
-          ${canvasHtml(g, g.nodes, g.edges, { editable: true, selected: state.selectedNode, width: 1100, height: 380 })}
+          ${canvasHtml(g, g.nodes, g.edges, { editable: true, selected: state.selectedNode, width: w, height: 380 })}
         </div>
         <aside class="inspector">
           ${sel ? `
@@ -652,30 +720,36 @@
             <div class="hint">${esc(sel.name)} · ${sel.kind === "human" ? "人工节点" : "普通节点"}</div>
             <div class="field"><label>名称</label><input id="nodeName" value="${esc(sel.name)}"></div>
             <div class="field"><label>Agent</label>
-              <select id="nodeAgent">${AGENTS.map(a => `<option value="${a.id}" ${sel.agent === a.id ? "selected" : ""}>${a.human ? "👤" : "🤖"} ${esc(a.name)} · ${esc(a.role)}</option>`).join("")}</select>
+              <select id="nodeAgent">
+                <option value="@L1" ${sel.agent === "@L1" ? "selected" : ""}>L1 负责人 · 任务负责人</option>
+                ${AGENTS.map(a => `<option value="${a.id}" ${sel.agent === a.id ? "selected" : ""}>${a.human ? "👤" : "🤖"} ${esc(a.name)} · ${esc(a.role)}${a.human ? "" : ` · ${a.tier}`}</option>`).join("")}
+              </select>
             </div>
             <div class="field"><label>任务启动时给 subagent 的提示词</label><textarea id="nodePrompt">${esc(sel.prompt || "")}</textarea></div>
             <div class="field"><label>类型</label><select id="nodeKind"><option value="task" ${sel.kind === "task" ? "selected" : ""}>普通</option><option value="human" ${sel.kind === "human" ? "selected" : ""}>人工</option></select></div>
             <div style="margin-top:12px;display:flex;gap:8px"><button class="btn small primary" data-apply-node>应用</button><button class="btn small" data-close-inspector>取消</button></div>
           ` : `
             <h3>节点属性</h3>
-            <div class="hint">点一个节点看属性；或从底部把 Agent 人头拖到节点上直接指派。</div>
+            <div class="hint">点一个普通节点看属性；Start / End 是特殊节点，不配 Agent。也可从底部把 Agent 拖到节点上指派。</div>
             <div class="section-label" style="margin-top:18px">校验</div>
-            <div class="hint">✓ 所有节点都有 Agent<br>✓ 环有上限（示例：返工 ≤2）<br>✓ 必填提示词已写</div>
+            <div class="hint">✓ Start ${starts} 个（必须 1 个）<br>✓ End ${ends} 个（至少 1 个）<br>✓ 环有上限（示例：返工 ≤2）<br>✓ 必填提示词已写</div>
           `}
         </aside>
       </div>
       <div class="tray">
         <span class="tray-label">AGENT 池</span>
-        ${AGENTS.map(a => `<div class="tray-agent" draggable="true" data-drag-agent="${a.id}">${avatar(a.id, 22)}<div><div class="n">${esc(a.name)}</div><div class="s">${a.human ? "真人" : a.role}</div></div></div>`).join("")}
-        <span class="tray-hint">拖人头到节点上 · 一个 Agent 可指多个节点 · 一个节点只指一个</span>
+        <div class="tray-agent" draggable="true" data-drag-agent="@L1">${avatar("@L1", 22)}<div><div class="n">L1 负责人</div><div class="s">任务负责人</div></div><span class="tier-chip">L1</span></div>
+        ${AGENTS.map(a => `<div class="tray-agent" draggable="true" data-drag-agent="${a.id}">${avatar(a.id, 22)}<div><div class="n">${esc(a.name)}</div><div class="s">${a.human ? "真人" : esc(a.role)}</div></div><span class="tier-chip ${a.human ? "human" : a.tier}">${a.human ? "真人" : a.tier}</span></div>`).join("")}
+        <span class="tray-hint">拖 Agent 到节点 · 一个可指多个节点</span>
       </div>`;
   }
 
   /* ── Agent 配置 ─────────────────── */
   function nodeUsage(agentId) {
     const out = [];
-    GRAPHS.forEach(g => g.nodes.forEach(n => { if (n.agent === agentId) out.push(`${g.name} / ${n.name}`); }));
+    GRAPHS.forEach(g => g.nodes.forEach(n => {
+      if (n.agent === agentId || (agentId === "aud-01" && n.agent === "@L1")) out.push(`${g.name} / ${n.name}${n.agent === "@L1" ? "（L1 负责人）" : ""}`);
+    }));
     return out;
   }
   function renderAgents() {
@@ -683,7 +757,7 @@
     $("#view").className = "view";
     $("#view").innerHTML = `
       <div class="section-head">
-        <div><h2>Agent</h2><p>虚拟角色，不是真实会话；L1 在任务实例化时按角色配置派生 L2 subagent。一个 Agent 可负责同一任务里的多个环节。</p></div>
+        <div><h2>Agent</h2><p>虚拟角色，分 L1 / L2；L1 负责人/架构师也能做节点，L2 由 L1 在任务内派生。一个 Agent 可负责同一任务里的多个环节。</p></div>
         <div class="right"><button class="btn primary" data-new-agent>新建虚拟 Agent</button></div>
       </div>
       <div class="agent-grid">
@@ -692,7 +766,7 @@
           return `<div class="acard ${a.human ? "readonly" : ""}" data-agent-detail="${a.id}">
             <span class="big">${avatar(a.id, 30)}</span>
             <div style="min-width:0">
-              <h3>${esc(a.name)}</h3>
+              <h3>${esc(a.name)} <span class="tier-chip ${a.human ? "human" : a.tier}">${a.human ? "真人" : a.tier}</span></h3>
               <div class="role">${esc(a.role)}</div>
               <div class="meta"><span>${a.human ? "真人" : a.skills.length + " 个 Skill"}</span><span>${used} 个节点使用</span></div>
             </div>
@@ -709,7 +783,7 @@
     $("#view").innerHTML = `
       <div class="section-head">
         <button class="btn small" data-back-agents>← Agent</button>
-        <div><h2>${esc(a.name)}</h2><p>${esc(a.role)}${a.human ? " · 真人不可配置 Skills" : ""}</p></div>
+        <div><h2>${esc(a.name)} <span class="tier-chip ${a.human ? "human" : a.tier}">${a.human ? "真人" : a.tier}</span></h2><p>${esc(a.role)}${a.human ? " · 真人不可配置 Skills" : ""}</p></div>
         <div class="right">${a.human ? "" : `<button class="btn primary" data-save-agent>保存</button>`}</div>
       </div>
       <div style="display:grid;grid-template-columns:1fr 320px;gap:14px;align-items:start">
@@ -725,7 +799,7 @@
           <div class="section-head" style="margin:0 0 8px"><h2 style="font-size:13px">被这些节点使用</h2></div>
           <div class="rel-row">${used.length ? used.map(u => `<span class="chip">${esc(u)}</span>`).join("") : `<span class="faint">还未被任何节点使用</span>`}</div>
           <div class="section-label">运行语义</div>
-          <div class="hint">这是角色配置，不是常驻会话。L1 在任务实例化时按它派生 L2 subagent；同一个 L2 可以负责同一任务里的多个环节。</div>
+          <div class="hint">这是角色配置，不是常驻会话。${a.tier === "L1" ? "L1 可作为任务负责人或专家（如架构师）；" : "L2 由 L1 在任务内派生；"}同一个实例可以负责同一任务的多个节点。</div>
         </div>
       </div>`;
   }
@@ -737,37 +811,53 @@
     state.selection = { kind, taskId, nodeKey };
     const n = nodeKey ? nodeOf(t, nodeKey) : null;
     const g = graphOf(t);
-    const idx = n ? t.nodes.findIndex(x => x.key === n.key) : -1;
+    const marker = n ? isMarker(n) : false;
+    const normalIdx = n ? t.nodes.filter(x => (x.role || "normal") === "normal").indexOf(n) + 1 : -1;
+    const noLabel = n ? (n.role === "start" ? "S" : n.role === "end" ? "E" : `N${normalIdx}`) : "";
     $("#drawerKicker").innerHTML = n
-      ? `<span class="mono">${t.id} / N${idx + 1}</span><span>·</span><span>${esc(n.name)}</span>`
+      ? `<span class="mono">${t.id} / ${noLabel}</span><span>·</span><span>${esc(n.name)}</span>`
       : `<span class="mono">${t.id}</span><span>·</span><span>任务</span>`;
     $("#drawerTitle").textContent = n ? n.name : t.title;
     if (n) {
-      const events = n.status === "被阻塞"
-        ? [{ cls: "block", text: "等待人工确认", time: n.updated }, { cls: "done", text: "进入人工评审", time: "00:20" }]
-        : n.status === "已完成"
-          ? [{ cls: "done", text: "完成", time: n.updated }, { cls: "run", text: "开始执行", time: "23:46" }]
-          : n.status === "进行中"
-            ? [{ cls: "run", text: "开始执行", time: n.updated }]
-            : [{ cls: "done", text: "等待前序环节完成", time: "—" }];
-      $("#drawerBody").innerHTML = `
-        <dl class="kv">
-          <dt>所属任务</dt><dd><span class="tid-badge" style="height:19px;font-size:10.5px">${t.id}</span> ${esc(t.title)}</dd>
-          <dt>环节</dt><dd>${idx + 1} / ${t.nodes.length} · ${esc(n.name)}</dd>
-          <dt>状态</dt><dd>${statusIcon(n.status)} ${esc(n.status)}</dd>
-          <dt>负责人</dt><dd>${n.owner ? ownerCell(n.owner) : "—"}</dd>
-          <dt>启动提示词</dt><dd class="muted" style="white-space:normal">${esc(n.prompt || "—")}</dd>
-          <dt>更新时间</dt><dd class="mono">${n.updated}</dd>
-        </dl>
-        <div class="section-label">事件</div>
-        <div class="timeline">${events.map(e => `<div class="event ${e.cls}"><span class="dot"></span><span>${e.text}</span><span class="t mono">${e.time}</span></div>`).join("")}</div>`;
-      const actions = [];
-      if (n.reason === "human") actions.push(`<button class="btn primary" data-approve="${t.id}:${n.key}">确认通过</button>`);
-      actions.push(`<button class="btn" data-open-session="${t.id}">打开会话</button>`);
-      actions.push(`<button class="btn ghost" data-nudge="${t.id}">催办</button>`);
-      $("#drawerActions").innerHTML = actions.join("");
+      if (marker) {
+        $("#drawerBody").innerHTML = `
+          <dl class="kv">
+            <dt>所属任务</dt><dd><span class="tid-badge" style="height:19px;font-size:10.5px">${t.id}</span> ${esc(t.title)}</dd>
+            <dt>节点</dt><dd>${n.role === "start" ? "Start · 起点" : "End · 终点"} · ${esc(n.name)}</dd>
+            <dt>状态</dt><dd>${statusIcon(n.status)} ${esc(n.status)}</dd>
+            <dt>负责人</dt><dd>—</dd>
+            <dt>说明</dt><dd class="muted" style="white-space:normal">${n.role === "start" ? "全图唯一的 Start；实例化时自动完成，指向首批节点。" : "End 可多个；任一 End 完成且无活跃 run，Task 完成。"}</dd>
+            <dt>更新时间</dt><dd class="mono">${n.updated}</dd>
+          </dl>`;
+        $("#drawerActions").innerHTML = `<button class="btn" data-open-task-workflow="${t.id}">任务工作流</button>`;
+      } else {
+        const events = n.status === "被阻塞"
+          ? [{ cls: "block", text: "等待人工确认", time: n.updated }, { cls: "done", text: "进入人工评审", time: "00:20" }]
+          : n.status === "已完成"
+            ? [{ cls: "done", text: "完成", time: n.updated }, { cls: "run", text: "开始执行", time: "23:46" }]
+            : n.status === "进行中"
+              ? [{ cls: "run", text: "开始执行", time: n.updated }]
+              : [{ cls: "done", text: "等待前序环节完成", time: "—" }];
+        $("#drawerBody").innerHTML = `
+          <dl class="kv">
+            <dt>所属任务</dt><dd><span class="tid-badge" style="height:19px;font-size:10.5px">${t.id}</span> ${esc(t.title)}</dd>
+            <dt>环节</dt><dd>${normalIdx} / ${t.nodes.filter(x => (x.role || "normal") === "normal").length} · ${esc(n.name)}</dd>
+            <dt>状态</dt><dd>${statusIcon(n.status)} ${esc(n.status)}</dd>
+            <dt>负责人</dt><dd>${n.owner ? ownerCell(n.owner) : "—"}</dd>
+            <dt>启动提示词</dt><dd class="muted" style="white-space:normal">${esc(n.prompt || "—")}</dd>
+            <dt>更新时间</dt><dd class="mono">${n.updated}</dd>
+          </dl>
+          <div class="section-label">事件</div>
+          <div class="timeline">${events.map(e => `<div class="event ${e.cls}"><span class="dot"></span><span>${e.text}</span><span class="t mono">${e.time}</span></div>`).join("")}</div>`;
+        const actions = [];
+        if (n.reason === "human") actions.push(`<button class="btn primary" data-approve="${t.id}:${n.key}">确认通过</button>`);
+        actions.push(`<button class="btn" data-open-session="${t.id}">打开会话</button>`);
+        actions.push(`<button class="btn ghost" data-nudge="${t.id}">催办</button>`);
+        $("#drawerActions").innerHTML = actions.join("");
+      }
     } else {
       const cur = activeNode(t);
+      const work = t.nodes.filter(x => (x.role || "normal") === "normal");
       $("#drawerBody").innerHTML = `
         <dl class="kv">
           <dt>状态</dt><dd>${statusIcon(t.status)} ${esc(t.status)}</dd>
@@ -778,7 +868,7 @@
           <dt>更新时间</dt><dd class="mono">${t.updated}</dd>
         </dl>
         <div class="section-label">环节</div>
-        <div class="rel-row">${t.nodes.map((n, i) => `<span class="chip ${isDone(n) ? "ok" : n.status === "被阻塞" ? "wait" : ""}">${i + 1} ${esc(n.name)} · ${n.status}</span>`).join("")}</div>`;
+        <div class="rel-row">${t.nodes.map((n, i) => `<span class="chip ${isDone(n) ? "ok" : n.status === "被阻塞" ? "wait" : ""}">${isMarker(n) ? (n.role === "start" ? "S" : "E") : t.nodes.filter(x => (x.role || "normal") === "normal").indexOf(n) + 1} ${esc(n.name)} · ${n.status}</span>`).join("")}</div>`;
       $("#drawerActions").innerHTML = `<button class="btn primary" data-open-task-workflow="${t.id}">任务工作流</button><button class="btn" data-open-session="${t.id}">打开 L1 会话</button>`;
     }
     $("#drawer").classList.add("open");
@@ -805,10 +895,19 @@
     const t = TM.get(taskId), n = nodeOf(t, key);
     if (!n || n.reason !== "human") return;
     n.status = "已完成"; n.reason = null; n.updated = "09:45";
-    t.status = "进行中"; t.updated = "09:45";
     const idx = t.nodes.findIndex(x => x.key === key);
     const next = t.nodes[idx + 1];
-    if (next && next.status === "未开始") { next.status = "进行中"; next.owner = t.owner; next.updated = "09:45"; }
+    if (next && next.role === "end") {
+      next.status = "已完成"; next.updated = "09:45";
+      t.status = "已完成"; t.updated = "09:45";
+    } else if (next && next.status === "未开始") {
+      next.status = "进行中";
+      next.owner = next.agent === "@L1" ? t.owner : (next.agent || t.owner);
+      next.updated = "09:45";
+      t.status = "进行中"; t.updated = "09:45";
+    } else {
+      t.status = "进行中"; t.updated = "09:45";
+    }
     toast(`已确认 ${t.id} / ${n.name}`);
     render();
     openDrawer("node", taskId, key);
@@ -846,7 +945,8 @@
   });
   $("#bellBtn").addEventListener("click", () => {
     const t = TASKS.find(x => x.nodes.some(n => n.reason === "human"));
-    if (t) { state.tab = "tasks"; state.taskWorkflow = null; render(); openDrawer("node", t.id, "n3"); }
+    const gate = t && t.nodes.find(n => n.reason === "human");
+    if (t && gate) { state.tab = "tasks"; state.taskWorkflow = null; render(); openDrawer("node", t.id, gate.key); }
     else toast("没有待确认的环节");
   });
 
@@ -866,7 +966,12 @@
     const backTasks = e.target.closest("[data-back-tasks]");
     if (backTasks) { state.taskWorkflow = null; render(); return; }
     const gate = e.target.closest("[data-goto-gate]");
-    if (gate) { openDrawer("node", gate.dataset.gotoGate, "n3"); return; }
+    if (gate) {
+      const t = TM.get(gate.dataset.gotoGate);
+      const n = t && t.nodes.find(x => x.reason === "human");
+      if (t && n) openDrawer("node", t.id, n.key);
+      return;
+    }
     const approveBtn = e.target.closest("[data-approve]");
     if (approveBtn) { e.stopPropagation(); const [tid, key] = approveBtn.dataset.approve.split(":"); approve(tid, key); return; }
     const openTw = e.target.closest("[data-open-task-workflow]");
@@ -890,6 +995,7 @@
     const selNode = e.target.closest("[data-node-key]");
     if (selNode) {
       if (state.tab === "tasks" && state.taskWorkflow) openDrawer("node", state.taskWorkflow, selNode.dataset.nodeKey);
+      else if (selNode.dataset.marker === "1") toast("Start / End 是特殊节点，不配 Agent");
       else { state.selectedNode = selNode.dataset.nodeKey; render(); }
       return;
     }
@@ -971,7 +1077,7 @@
     const agentId = e.dataTransfer.getData("text/plain");
     const g = GM.get(state.editingGraph);
     const n = g && g.nodes.find(x => x.key === node.dataset.dropNode);
-    if (!n || !AG.has(agentId)) return;
+    if (!n || (agentId !== "@L1" && !AG.has(agentId))) return;
     n.agent = agentId;
     g.status = "draft";
     toast(`已把 ${agentName(agentId)} 指派给「${n.name}」`);
