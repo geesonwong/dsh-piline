@@ -116,12 +116,13 @@ export class PilineService {
       LEFT JOIN agents ag ON ag.id=t.l1_agent_id
       ORDER BY t.created_at DESC, t.display_id DESC`).all();
     for (const t of tasks) {
-      t.statusLabel = statusOf(t.status);
+      t.status = statusOf(t.status);
+      t.statusLabel = t.status;
       t.nodes = db.prepare(`SELECT n.id,n.display_id displayId,n.template_node_key templateKey,n.name,n.kind,n.node_role nodeRole,
           n.status,n.is_ready isReady,n.assignee_agent_id assigneeAgentId,n.blocked_reason blockedReason,
           n.layout_x x,n.layout_y y,n.updated_at updatedAt,ag.display_name assigneeName,ag.kind assigneeKind
         FROM nodes n LEFT JOIN agents ag ON ag.id=n.assignee_agent_id
-        WHERE n.task_id=? ORDER BY n.created_at`).all(t.id).map(n => ({ ...n, statusLabel: statusOf(n.status) }));
+        WHERE n.task_id=? ORDER BY n.created_at`).all(t.id).map(n => ({ ...n, status: statusOf(n.status), statusLabel: statusOf(n.status) }));
       t.edges = db.prepare('SELECT id,from_node_id fromId,to_node_id toId,kind,label,current_iterations currentIterations,max_iterations maxIterations FROM node_edges WHERE task_id=? ORDER BY created_at').all(t.id);
     }
     return {
