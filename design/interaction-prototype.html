@@ -353,7 +353,7 @@
   function layoutOf(g) { return g.nodes.map(n => ({ key: n.key, x: n.x, y: n.y })); }
 
   const TASKS = [
-    { id: "T01", graphId: "G1", graphVersion: 3, title: "侧边栏流水线面板", status: "进行中", owner: "aud-01", updated: "00:41", expanded: true,
+    { id: "T01", graphId: "G1", graphVersion: 3, title: "PiLine 任务面板", status: "进行中", owner: "aud-01", updated: "00:41", expanded: true,
       layout: layoutOf(GM.get("G1")), edges: GM.get("G1").edges,
       nodes: cloneNodes(GM.get("G1"), {
         n1: { status: "已完成", owner: "aud-01", updated: "23:40" },
