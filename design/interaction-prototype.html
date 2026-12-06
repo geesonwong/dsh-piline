@@ -276,9 +276,18 @@
   .gnode.marker .gstatus .st { width: 14px; height: 14px; }
   .gnode.marker .gstatus .st svg { width: 13px; height: 13px; }
   .tray-agent .tier-chip { margin-left: 3px; }
+  .edge-list { display: grid; gap: 4px; }
+  .edge-row { text-align: left; border: 1px solid var(--line); background: var(--panel-2); border-radius: 6px; padding: 5px 7px; font-size: 10.5px; color: var(--muted); }
+  .edge-row:hover { border-color: var(--accent); color: var(--accent); }
   .acard h3 .tier-chip { margin-left: 4px; }
   table tr.marker-row td { background: color-mix(in srgb, var(--teal) 3%, var(--panel)); }
   table tr.marker-row:hover td { background: color-mix(in srgb, var(--teal) 7%, var(--panel)); }
+  .ws-select { height: 28px; padding: 0 8px; border: 1px solid var(--line); border-radius: 7px; color: var(--muted); background: var(--panel); font-size: 11.5px; outline: none; }
+  .l0-chip { display: inline-flex; align-items: center; height: 18px; padding: 0 6px; border-radius: 5px; background: var(--panel); border: 1px dashed var(--line-strong); color: var(--faint); font-size: 9.5px; font-family: ui-monospace, Menlo, monospace; }
+  .l0-select { height: 30px; padding: 0 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--muted); font-size: 11.5px; outline: none; }
+  .st.term .ring { fill: none; stroke: var(--faint); stroke-width: 2; }
+  .st.term rect { fill: var(--faint); }
+  .node-no.term { color: var(--faint); border-color: var(--line-strong); background: var(--panel-2); }
 </style>
 </head>
 <body>
@@ -297,7 +306,7 @@
       <button data-tab="agents">Agent</button>
     </nav>
     <div class="top-right">
-      <span class="ws"><i></i>piline</span>
+      <select class="ws-select" id="wsSelect" title="工作区"><option value="piline">piline</option><option value="piline-lab">piline-lab</option></select>
       <button class="icon-btn" id="bellBtn" title="提醒">🔔<span class="dot" id="bellDot"></span></button>
       <button class="icon-btn" id="themeBtn" title="切换主题">◐</button>
     </div>
@@ -344,7 +353,7 @@
   };
 
   const GRAPHS = [
-    { id: "G1", name: "开发", version: 3, status: "published", updated: "00:41",
+    { id: "G1", name: "开发", version: 3, status: "published", l1Agent: "aud-01", updated: "00:41",
       desc: "从澄清到人工验收的标准开发图。",
       nodes: [
         { key: "s", name: "开始", x: 20, y: 92, role: "start", kind: "marker", agent: null, prompt: "" },
@@ -362,9 +371,9 @@
         { from: "s", to: "n1" }, { from: "n1", to: "n2" }, { from: "n2", to: "n3" },
         { from: "n3", to: "n4" }, { from: "n4", to: "n5" }, { from: "n5", to: "n6" },
         { from: "n6", to: "n7" }, { from: "n7", to: "n8" }, { from: "n8", to: "e" },
-        { from: "n7", to: "n6", kind: "rework", label: "返工 · 最多 2 次" }
+        { from: "n7", to: "n6", kind: "rework", guard: "验收不通过", max: 2, label: "返工 · 最多 2 次" }
       ] },
-    { id: "G2", name: "调研", version: 1, status: "published", updated: "23:50",
+    { id: "G2", name: "调研", version: 1, status: "published", l1Agent: "aud-01", updated: "23:50",
       desc: "先问清问题，再收资料，最后给人确认。",
       nodes: [
         { key: "s", name: "开始", x: 20, y: 112, role: "start", kind: "marker", agent: null, prompt: "" },
@@ -387,7 +396,7 @@
   function layoutOf(g) { return g.nodes.map(n => ({ key: n.key, x: n.x, y: n.y, role: n.role || "normal" })); }
 
   const TASKS = [
-    { id: "T01", graphId: "G1", graphVersion: 3, title: "PiLine 任务面板", status: "进行中", owner: "aud-01", updated: "00:41", expanded: true,
+    { id: "T01", graphId: "G1", graphVersion: 3, rootSession: "L0#main", sourceSession: "main", title: "PiLine 任务面板", status: "进行中", owner: "aud-01", updated: "00:41", expanded: true,
       layout: layoutOf(GM.get("G1")), edges: GM.get("G1").edges,
       nodes: cloneNodes(GM.get("G1"), {
         n1: { status: "已完成", owner: "aud-01", updated: "23:40" },
@@ -397,7 +406,7 @@
         n5: { status: "已完成", owner: "aud-01", updated: "00:20" },
         n6: { status: "进行中", owner: "dev-01", updated: "00:41" }
       }) },
-    { id: "T02", graphId: "G1", graphVersion: 3, title: "DAG 循环与调度", status: "被阻塞", owner: "aud-01", updated: "00:22", expanded: true,
+    { id: "T02", graphId: "G1", graphVersion: 3, rootSession: "L0#main", sourceSession: "main", title: "DAG 循环与调度", status: "被阻塞", owner: "aud-01", updated: "00:22", expanded: true,
       layout: layoutOf(GM.get("G1")), edges: GM.get("G1").edges,
       nodes: cloneNodes(GM.get("G1"), {
         n1: { status: "已完成", owner: "aud-01", updated: "23:20" },
@@ -405,10 +414,10 @@
         n3: { status: "已完成", owner: "arch-01", updated: "23:55" },
         n4: { status: "被阻塞", owner: "Geeson", updated: "00:22", reason: "human" }
       }) },
-    { id: "T03", graphId: "G1", graphVersion: 3, title: "数据表模型", status: "进行中", owner: "aud-01", updated: "00:35", expanded: false,
+    { id: "T03", graphId: "G1", graphVersion: 3, rootSession: "L0#main", sourceSession: "main", title: "数据表模型", status: "进行中", owner: "aud-01", updated: "00:35", expanded: false,
       layout: layoutOf(GM.get("G1")), edges: GM.get("G1").edges,
       nodes: cloneNodes(GM.get("G1"), { n1: { status: "进行中", owner: "aud-01", updated: "00:35" } }) },
-    { id: "T04", graphId: "G2", graphVersion: 1, title: "调研 DSH 插件边界", status: "进行中", owner: "aud-01", updated: "00:12", expanded: false,
+    { id: "T04", graphId: "G2", graphVersion: 1, rootSession: "L0#research", sourceSession: "research", title: "调研 DSH 插件边界", status: "进行中", owner: "aud-01", updated: "00:12", expanded: false,
       layout: layoutOf(GM.get("G2")), edges: GM.get("G2").edges,
       nodes: cloneNodes(GM.get("G2"), {
         n1: { status: "已完成", owner: "res-01", updated: "23:58" },
@@ -419,11 +428,11 @@
 
   const state = {
     tab: "tasks", theme: "light",
-    taskGraph: "all", taskStatus: "all", taskQuery: "",
+    taskGraph: "all", taskStatus: "all", l0Filter: "all", taskQuery: "",
     expanded: new Set(["T01", "T02"]),
     taskWorkflow: null,
     selection: null,
-    graphView: "gallery", editingGraph: null, selectedNode: null,
+    graphView: "gallery", editingGraph: null, selectedNode: null, selectedEdge: null,
     agentView: "grid", agentEdit: null
   };
 
@@ -471,6 +480,7 @@
   }
 
   function statusIcon(status) {
+    if (status === "已终止") return `<span class="st term" title="已终止" aria-label="已终止"><svg viewBox="0 0 22 22"><circle class="ring" cx="11" cy="11" r="8"/><rect x="7.2" y="9.8" width="7.6" height="2.4" rx="1.2"/></svg></span>`;
     if (status === "已完成") return `<span class="st done" title="已完成" aria-label="已完成"><svg viewBox="0 0 22 22"><circle cx="11" cy="11" r="9"/><path d="M6.6 11.4l3.1 3.1 6-7"/></svg></span>`;
     if (status === "进行中") return `<span class="st run" title="进行中" aria-label="进行中"><svg viewBox="0 0 22 22"><circle class="ring" cx="11" cy="11" r="8"/><circle class="arc" cx="11" cy="11" r="8"/><circle class="dot" cx="11" cy="11" r="2.6"/></svg></span>`;
     if (status === "被阻塞") return `<span class="st block" title="被阻塞" aria-label="被阻塞"><svg viewBox="0 0 22 22"><circle class="ring" cx="11" cy="11" r="8"/><rect x="8.2" y="7" width="2.4" height="8" rx="1.2"/><rect x="11.4" y="7" width="2.4" height="8" rx="1.2"/></svg></span>`;
@@ -489,15 +499,19 @@
     return `<span class="owner">${avatar(id, 18)}<span class="${a && !a.human ? "mono" : ""}">${esc(agentName(id))}</span>${tier ? `<span class="tier-mini">${tier}</span>` : ""}</span>`;
   }
 
+  const workNodes = t => t.nodes.filter(n => (n.role || "normal") === "normal");
+  const workDone = t => workNodes(t).filter(isDone).length;
   function stepper(t) {
-    const bars = t.nodes.map(n => isDone(n) ? `<i class="done"></i>` : n.status === "被阻塞" ? `<i class="blk"></i>` : n.status === "进行中" ? `<i class="cur"></i>` : `<i></i>`).join("");
-    return `<span class="stepper">${bars}<span class="count">${doneCount(t)}/${t.nodes.length}</span></span>`;
+    const bars = workNodes(t).map(n => isDone(n) ? `<i class="done"></i>` : n.status === "被阻塞" ? `<i class="blk"></i>` : n.status === "进行中" ? `<i class="cur"></i>` : `<i></i>`).join("");
+    return `<span class="stepper">${bars}<span class="count">${workDone(t)}/${workNodes(t).length}</span></span>`;
   }
 
   /* ── 任务视图 ───────────────────── */
   function taskMatches(t) {
     if (state.taskGraph !== "all" && t.graphId !== state.taskGraph) return false;
+    if (state.l0Filter !== "all" && t.rootSession !== state.l0Filter) return false;
     if (state.taskStatus === "gate") return t.nodes.some(n => n.reason === "human");
+    if (state.taskStatus === "term") return t.status === "已终止";
     if (state.taskStatus === "run") return t.status === "进行中";
     if (state.taskStatus === "block") return t.status === "被阻塞";
     if (state.taskStatus === "done") return t.status === "已完成";
@@ -519,6 +533,7 @@
         <span class="tid-badge">${t.id}</span>
         <span class="group-title">${esc(t.title)}</span>
         <span class="graph-chip">${esc(g.name)} · v${t.graphVersion}</span>
+        <span class="l0-chip">${esc(t.rootSession)}</span>
         ${stepper(t)}
         <button class="workflow-btn" data-task-workflow="${t.id}">任务工作流 →</button>
       </div></td>
@@ -561,9 +576,14 @@
         <div class="chips">
           <button class="chip-btn ${state.taskGraph === "all" ? "on" : ""}" data-graph-filter="all">全部</button>
           ${GRAPHS.map(g => `<button class="chip-btn ${state.taskGraph === g.id ? "on" : ""}" data-graph-filter="${g.id}">${esc(g.name)}</button>`).join("")}
+          <select class="l0-select" id="l0Filter">
+            <option value="all" ${state.l0Filter === "all" ? "selected" : ""}>全部 L0</option>
+            <option value="L0#main" ${state.l0Filter === "L0#main" ? "selected" : ""}>L0#main</option>
+            <option value="L0#research" ${state.l0Filter === "L0#research" ? "selected" : ""}>L0#research</option>
+          </select>
         </div>
         <div class="seg">
-          ${[["all","全部"],["run","进行中"],["gate","待我确认"],["block","被阻塞"],["done","已完成"]].map(([k, l]) => `<button data-status-filter="${k}" class="${state.taskStatus === k ? "on" : ""}">${l}</button>`).join("")}
+          ${[["all","全部"],["run","进行中"],["gate","待我确认"],["block","被阻塞"],["done","已完成"],["term","已终止"]].map(([k, l]) => `<button data-status-filter="${k}" class="${state.taskStatus === k ? "on" : ""}">${l}</button>`).join("")}
         </div>
         <label class="search"><span class="faint">⌕</span><input id="taskSearch" placeholder="搜索任务、编号、环节" value="${esc(state.taskQuery)}"></label>
         <div class="spacer"></div>
@@ -675,9 +695,9 @@
           const used = TASKS.filter(t => t.graphId === g.id).length;
           const pinned = TASKS.filter(t => t.graphId === g.id && t.graphVersion !== g.version).length;
           return `<div class="gcard" data-edit-graph="${g.id}">
-            <div class="top"><h3>${esc(g.name)}</h3><span class="badge ${g.status === "published" ? "ok" : "draft"}">${g.status === "published" ? "已发布" : "草稿"}</span><span class="meta" style="margin-left:auto">v${g.version}</span></div>
+            <div class="top"><h3>${esc(g.name)}</h3><span class="badge ${g.status === "published" ? "ok" : "draft"}">${g.status === "published" ? "已发布" : `草稿 · 基于 v${g.basedOn || "—"}`}</span><span class="meta" style="margin-left:auto">v${g.version}</span></div>
             <div class="desc">${esc(g.desc)}</div>
-            <div class="meta">${g.nodes.length} 个节点 · ${g.edges.filter(e => e.kind === "rework").length} 条返工边 · 更新 ${g.updated}</div>
+            <div class="meta">${g.nodes.length} 个节点 · ${g.edges.filter(e => e.kind === "rework").length} 条返工边 · 默认 L1 ${esc(agentName(g.l1Agent))} · 更新 ${g.updated}</div>
             <div class="foot"><span class="meta">${used} 个任务${pinned ? ` · ${pinned} 个仍钉旧版` : ""}</span><span class="spacer"></span><button class="btn small" data-edit-graph="${g.id}">编辑</button></div>
           </div>`;
         }).join("")}
@@ -689,52 +709,109 @@
       </div>`;
   }
 
+  function edgeKey(e) { return `${e.from}>${e.to}>${e.kind || "flow"}`; }
+  function openEditor(id) {
+    const base = GM.get(id);
+    if (!base) return;
+    let g = base;
+    if (g.status === "published") {
+      g = JSON.parse(JSON.stringify(base));
+      g.version = base.version + 1;
+      g.status = "draft";
+      g.basedOn = base.version;
+      g.l1Agent = base.l1Agent || "aud-01";
+      GM.set(id, g);
+    }
+    state.editingGraph = id;
+    state.graphView = "editor";
+    state.selectedNode = null;
+    state.selectedEdge = null;
+    state.tab = "graphs";
+    render();
+  }
+  function agentOptions(selected) {
+    return `<option value="@L1" ${selected === "@L1" ? "selected" : ""}>L1 负责人 · 任务负责人</option>` +
+      AGENTS.map(a => `<option value="${a.id}" ${selected === a.id ? "selected" : ""}>${a.human ? "👤" : "🤖"} ${esc(a.name)} · ${esc(a.role)}${a.human ? "" : ` · ${a.tier}`}</option>`).join("");
+  }
+  function nodeInspector(g, sel) {
+    const outs = g.edges.filter(e => e.from === sel.key);
+    const targets = g.nodes.filter(n => n.key !== sel.key && n.role !== "start");
+    return `
+      <h3>节点属性</h3>
+      <div class="hint">${esc(sel.name)} · ${sel.kind === "human" ? "人工" : "普通"} · ${sel.role || "normal"}</div>
+      <div class="field"><label>名称</label><input id="nodeName" value="${esc(sel.name)}"></div>
+      <div class="field"><label>Agent</label><select id="nodeAgent">${agentOptions(sel.agent)}</select></div>
+      <div class="field"><label>启动提示词</label><textarea id="nodePrompt">${esc(sel.prompt || "")}</textarea></div>
+      <div class="field"><label>类型</label><select id="nodeKind"><option value="task" ${sel.kind === "task" ? "selected" : ""}>普通</option><option value="human" ${sel.kind === "human" ? "selected" : ""}>人工</option></select></div>
+      <div class="field" style="display:flex;gap:6px">
+        <div style="flex:1"><label>X</label><input id="nodeX" type="number" value="${sel.x}"></div>
+        <div style="flex:1"><label>Y</label><input id="nodeY" type="number" value="${sel.y}"></div>
+      </div>
+      <div class="section-label">出边</div>
+      <div class="edge-list">${outs.length ? outs.map(e => `<button class="edge-row" data-select-edge="${edgeKey(e)}">→ ${esc(e.to)} · ${e.kind || "flow"}${e.label ? " · " + esc(e.label) : ""}</button>`).join("") : `<span class="hint">还没有出边</span>`}</div>
+      <div class="field"><label>添加出边</label><div style="display:flex;gap:6px"><select id="edgeTarget">${targets.map(n => `<option value="${n.key}">${esc(n.name)}${n.role === "end" ? "（End）" : ""}</option>`).join("")}</select><button class="btn small" data-add-edge>添加</button></div></div>
+      <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn small primary" data-apply-node>应用</button><button class="btn small" data-delete-node>删除节点</button><button class="btn small" data-close-inspector>取消</button></div>`;
+  }
+  function endInspector(g, end) {
+    return `
+      <h3>End 节点</h3>
+      <div class="hint">全图唯一；不配 Agent；所有 flow 入边完成后自动完成。</div>
+      <div class="field"><label>名称</label><input id="endName" value="${esc(end.name)}"></div>
+      <div class="field"><label>outcome</label><select id="endOutcome"><option value="success" ${end.outcome === "success" ? "selected" : ""}>success</option><option value="cancel" ${end.outcome === "cancel" ? "selected" : ""}>cancel</option><option value="abort" ${end.outcome === "abort" ? "selected" : ""}>abort</option></select></div>
+      <div style="margin-top:12px;display:flex;gap:8px"><button class="btn small primary" data-apply-end>应用</button><button class="btn small" data-close-inspector>取消</button></div>`;
+  }
+  function edgeInspector(g, e) {
+    return `
+      <h3>边属性</h3>
+      <div class="hint mono">${esc(e.from)} → ${esc(e.to)}</div>
+      <div class="field"><label>类型</label><select id="edgeKind"><option value="flow" ${(e.kind || "flow") === "flow" ? "selected" : ""}>flow</option><option value="rework" ${e.kind === "rework" ? "selected" : ""}>rework</option></select></div>
+      <div class="field"><label>guard（rework 必填）</label><textarea id="edgeGuard">${esc(e.guard || "")}</textarea></div>
+      <div class="field"><label>max_iterations（rework 必填）</label><input id="edgeMax" type="number" min="1" value="${e.max || 2}"></div>
+      <div class="field"><label>label</label><input id="edgeLabel" value="${esc(e.label || "")}"></div>
+      <div style="margin-top:12px;display:flex;gap:8px"><button class="btn small primary" data-apply-edge>应用</button><button class="btn small" data-delete-edge>删除边</button><button class="btn small" data-close-inspector>取消</button></div>`;
+  }
+  function defaultInspector(g) {
+    const starts = g.nodes.filter(n => n.role === "start").length;
+    const ends = g.nodes.filter(n => n.role === "end").length;
+    return `
+      <h3>节点属性</h3>
+      <div class="hint">点普通节点、End 或边查看属性；从底部拖 Agent 到节点也可指派。</div>
+      <div class="field"><label>本图默认 L1 负责人</label><select id="graphL1">${AGENTS.filter(a => a.tier === "L1").map(a => `<option value="${a.id}" ${g.l1Agent === a.id ? "selected" : ""}>${esc(a.name)} · ${esc(a.role)}</option>`).join("")}</select></div>
+      <div style="margin-top:8px"><button class="btn small" data-apply-l1>应用默认 L1</button></div>
+      <div class="section-label">校验</div>
+      <div class="hint">✓ Start ${starts} / End ${ends}（各 1）<br>✓ 环有上限（返工 ≤2）<br>✓ 普通节点有 Agent<br>✓ 必填提示词已写</div>
+      <div style="margin-top:12px"><button class="btn small primary" data-add-node>+ 普通环节</button></div>`;
+  }
   function renderEditor() {
     const g = GM.get(state.editingGraph);
     if (!g) { state.graphView = "gallery"; return renderGraphs(); }
-    const selRaw = state.selectedNode ? g.nodes.find(n => n.key === state.selectedNode) : null;
-    const sel = selRaw && !isMarker(selRaw) ? selRaw : null;
-    const starts = g.nodes.filter(n => n.role === "start").length;
-    const ends = g.nodes.filter(n => n.role === "end").length;
+    const raw = state.selectedNode ? g.nodes.find(n => n.key === state.selectedNode) : null;
+    const selNode = raw && !isMarker(raw) ? raw : null;
+    const selEnd = raw && raw.role === "end" ? raw : null;
+    const selEdge = state.selectedEdge ? g.edges.find(e => edgeKey(e) === state.selectedEdge) : null;
     const w = Math.max(...g.nodes.map(n => n.x + (isMarker(n) ? 44 : 120))) + 40;
+    const badge = g.status === "published"
+      ? `<span class="badge ok">已发布</span>`
+      : `<span class="badge draft">草稿 · 基于 v${g.basedOn || "—"}</span>`;
+    const inspector = selEdge ? edgeInspector(g, selEdge) : selEnd ? endInspector(g, selEnd) : selNode ? nodeInspector(g, selNode) : defaultInspector(g);
     $("#view").className = "view editor-view";
     $("#view").innerHTML = `
       <div class="editor-head">
         <button class="btn small" data-back-gallery>← 工作流</button>
         <div class="editor-title">${esc(g.name)}<span class="ver">v${g.version}</span></div>
-        <span class="badge ${g.status === "published" ? "ok" : "draft"}">${g.status === "published" ? "已发布" : "草稿"}</span>
-        <span class="badge" id="dirtyBadge" style="display:none">草稿未保存</span>
+        ${badge}
         <div class="spacer"></div>
+        <button class="btn small" data-add-node>+ 环节</button>
         <button class="btn small" data-undo>撤销</button>
         <button class="btn small" data-redo>重做</button>
         <button class="btn small" data-save-graph>保存草稿</button>
-        <button class="btn small primary" data-publish-graph>发布 v${g.version + 1}</button>
+        <button class="btn small primary" data-publish-graph>发布 v${g.status === "draft" ? g.version : g.version + 1}</button>
       </div>
       <div class="editor-body">
         <div class="canvas-wrap">
           ${canvasHtml(g, g.nodes, g.edges, { editable: true, selected: state.selectedNode, width: w, height: 380 })}
         </div>
-        <aside class="inspector">
-          ${sel ? `
-            <h3>节点属性</h3>
-            <div class="hint">${esc(sel.name)} · ${sel.kind === "human" ? "人工节点" : "普通节点"}</div>
-            <div class="field"><label>名称</label><input id="nodeName" value="${esc(sel.name)}"></div>
-            <div class="field"><label>Agent</label>
-              <select id="nodeAgent">
-                <option value="@L1" ${sel.agent === "@L1" ? "selected" : ""}>L1 负责人 · 任务负责人</option>
-                ${AGENTS.map(a => `<option value="${a.id}" ${sel.agent === a.id ? "selected" : ""}>${a.human ? "👤" : "🤖"} ${esc(a.name)} · ${esc(a.role)}${a.human ? "" : ` · ${a.tier}`}</option>`).join("")}
-              </select>
-            </div>
-            <div class="field"><label>任务启动时给 subagent 的提示词</label><textarea id="nodePrompt">${esc(sel.prompt || "")}</textarea></div>
-            <div class="field"><label>类型</label><select id="nodeKind"><option value="task" ${sel.kind === "task" ? "selected" : ""}>普通</option><option value="human" ${sel.kind === "human" ? "selected" : ""}>人工</option></select></div>
-            <div style="margin-top:12px;display:flex;gap:8px"><button class="btn small primary" data-apply-node>应用</button><button class="btn small" data-close-inspector>取消</button></div>
-          ` : `
-            <h3>节点属性</h3>
-            <div class="hint">点一个普通节点看属性；Start / End 是特殊节点，不配 Agent。也可从底部把 Agent 拖到节点上指派。</div>
-            <div class="section-label" style="margin-top:18px">校验</div>
-            <div class="hint">✓ Start ${starts} 个（必须 1 个）<br>✓ End ${ends} 个（至少 1 个）<br>✓ 环有上限（示例：返工 ≤2）<br>✓ 必填提示词已写</div>
-          `}
-        </aside>
+        <aside class="inspector">${inspector}</aside>
       </div>
       <div class="tray">
         <span class="tray-label">AGENT 池</span>
@@ -748,7 +825,7 @@
   function nodeUsage(agentId) {
     const out = [];
     GRAPHS.forEach(g => g.nodes.forEach(n => {
-      if (n.agent === agentId || (agentId === "aud-01" && n.agent === "@L1")) out.push(`${g.name} / ${n.name}${n.agent === "@L1" ? "（L1 负责人）" : ""}`);
+      if (n.agent === agentId || (agentId === g.l1Agent && n.agent === "@L1")) out.push(`${g.name} / ${n.name}${n.agent === "@L1" ? "（L1 负责人）" : ""}`);
     }));
     return out;
   }
@@ -863,13 +940,15 @@
           <dt>状态</dt><dd>${statusIcon(t.status)} ${esc(t.status)}</dd>
           <dt>负责人</dt><dd>${ownerCell(t.owner)}</dd>
           <dt>Graph</dt><dd>${esc(g.name)} · v${t.graphVersion}（钉住）</dd>
+          <dt>Root Session</dt><dd class="mono">${esc(t.rootSession || "—")}</dd>
+          <dt>来源会话</dt><dd class="mono">${esc(t.sourceSession || "—")}</dd>
           <dt>当前环节</dt><dd>${cur ? esc(cur.name) : "—"}</dd>
-          <dt>完成进度</dt><dd class="mono">${doneCount(t)}/${t.nodes.length}</dd>
+          <dt>完成进度</dt><dd class="mono">${workDone(t)}/${workNodes(t).length} 环节</dd>
           <dt>更新时间</dt><dd class="mono">${t.updated}</dd>
         </dl>
         <div class="section-label">环节</div>
         <div class="rel-row">${t.nodes.map((n, i) => `<span class="chip ${isDone(n) ? "ok" : n.status === "被阻塞" ? "wait" : ""}">${isMarker(n) ? (n.role === "start" ? "S" : "E") : t.nodes.filter(x => (x.role || "normal") === "normal").indexOf(n) + 1} ${esc(n.name)} · ${n.status}</span>`).join("")}</div>`;
-      $("#drawerActions").innerHTML = `<button class="btn primary" data-open-task-workflow="${t.id}">任务工作流</button><button class="btn" data-open-session="${t.id}">打开 L1 会话</button>`;
+      $("#drawerActions").innerHTML = `<button class="btn primary" data-open-task-workflow="${t.id}">任务工作流</button><button class="btn" data-open-session="${t.id}">打开 L1 会话</button><button class="btn ghost" data-terminate="${t.id}">终止任务</button>`;
     }
     $("#drawer").classList.add("open");
     $("#drawer").setAttribute("aria-hidden", "false");
@@ -891,23 +970,42 @@
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => toastEl.classList.remove("show"), 2200);
   }
+  function flowIncoming(t, key) {
+    return t.edges.filter(e => e.to === key && (e.kind || "flow") === "flow");
+  }
+  function allIncomingDone(t, key) {
+    return flowIncoming(t, key).every(e => {
+      const src = nodeOf(t, e.from);
+      return src && isDone(src);
+    });
+  }
+  function ownerFor(t, n) {
+    return n.plannedAgent === "@L1" ? t.owner : (n.plannedAgent || t.owner);
+  }
+  function advanceFrom(t, fromKey) {
+    const outs = t.edges.filter(e => e.from === fromKey && (e.kind || "flow") === "flow").map(e => e.to);
+    outs.forEach(k => {
+      const n = nodeOf(t, k);
+      if (!n) return;
+      if (n.role === "end") {
+        if (allIncomingDone(t, k)) {
+          n.status = "已完成"; n.updated = "09:45";
+          t.status = "已完成"; t.outcome = n.outcome || "success"; t.updated = "09:45";
+        }
+        return;
+      }
+      if (n.status === "未开始" && allIncomingDone(t, k)) {
+        n.status = "进行中"; n.owner = ownerFor(t, n); n.updated = "09:45";
+      }
+    });
+    if (t.status !== "已完成") t.status = "进行中";
+    t.updated = "09:45";
+  }
   function approve(taskId, key) {
     const t = TM.get(taskId), n = nodeOf(t, key);
     if (!n || n.reason !== "human") return;
     n.status = "已完成"; n.reason = null; n.updated = "09:45";
-    const idx = t.nodes.findIndex(x => x.key === key);
-    const next = t.nodes[idx + 1];
-    if (next && next.role === "end") {
-      next.status = "已完成"; next.updated = "09:45";
-      t.status = "已完成"; t.updated = "09:45";
-    } else if (next && next.status === "未开始") {
-      next.status = "进行中";
-      next.owner = next.agent === "@L1" ? t.owner : (next.agent || t.owner);
-      next.updated = "09:45";
-      t.status = "进行中"; t.updated = "09:45";
-    } else {
-      t.status = "进行中"; t.updated = "09:45";
-    }
+    advanceFrom(t, n.key);
     toast(`已确认 ${t.id} / ${n.name}`);
     render();
     openDrawer("node", taskId, key);
@@ -980,6 +1078,12 @@
     if (openSession) { e.stopPropagation(); toast("原型示意：打开 " + openSession.dataset.openSession + " 的负责人会话"); return; }
     const nudge = e.target.closest("[data-nudge]");
     if (nudge) { e.stopPropagation(); toast("已催办 · " + nudge.dataset.nudge); return; }
+    const term = e.target.closest("[data-terminate]");
+    if (term) {
+      const t = TM.get(term.dataset.terminate);
+      if (t) { t.status = "已终止"; t.updated = "09:46"; closeDrawer(); render(); toast(`已终止 ${t.id}`); }
+      return;
+    }
     const nodeRowEl = e.target.closest("tr[data-node]");
     if (nodeRowEl) { const [tid, key] = nodeRowEl.dataset.node.split(":"); openDrawer("node", tid, key); return; }
     const groupRowEl = e.target.closest("tr[data-task]");
@@ -987,20 +1091,35 @@
 
     // graphs
     const editG = e.target.closest("[data-edit-graph]");
-    if (editG) { e.stopPropagation(); state.editingGraph = editG.dataset.editGraph; state.graphView = "editor"; state.selectedNode = null; state.tab = "graphs"; render(); return; }
+    if (editG) { e.stopPropagation(); openEditor(editG.dataset.editGraph); return; }
     const backG = e.target.closest("[data-back-gallery]");
-    if (backG) { state.graphView = "gallery"; state.editingGraph = null; state.selectedNode = null; render(); return; }
+    if (backG) { state.graphView = "gallery"; state.editingGraph = null; state.selectedNode = null; state.selectedEdge = null; render(); return; }
     const newNode = e.target.closest("[data-new-graph]");
     if (newNode) { toast("原型示意：通过对话生成 Graph 草稿"); return; }
+    const addNode = e.target.closest("[data-add-node]");
+    if (addNode) {
+      const g = GM.get(state.editingGraph);
+      const key = "n" + Date.now();
+      g.nodes.push({ key, name: "新环节", x: 40, y: 200, role: "normal", agent: "@L1", kind: "task", prompt: "" });
+      g.status = "draft";
+      state.selectedNode = key; state.selectedEdge = null;
+      toast("已添加普通环节 · 可用 X/Y 移动");
+      render();
+      return;
+    }
     const selNode = e.target.closest("[data-node-key]");
     if (selNode) {
       if (state.tab === "tasks" && state.taskWorkflow) openDrawer("node", state.taskWorkflow, selNode.dataset.nodeKey);
-      else if (selNode.dataset.marker === "1") toast("Start / End 是特殊节点，不配 Agent");
-      else { state.selectedNode = selNode.dataset.nodeKey; render(); }
+      else {
+        const g = GM.get(state.editingGraph);
+        const n = g && g.nodes.find(x => x.key === selNode.dataset.nodeKey);
+        if (n && n.role === "start") toast("Start 是固定起点，不配 Agent");
+        else { state.selectedNode = selNode.dataset.nodeKey; state.selectedEdge = null; render(); }
+      }
       return;
     }
     const closeIns = e.target.closest("[data-close-inspector]");
-    if (closeIns) { state.selectedNode = null; render(); return; }
+    if (closeIns) { state.selectedNode = null; state.selectedEdge = null; render(); return; }
     const applyNode = e.target.closest("[data-apply-node]");
     if (applyNode) {
       const g = GM.get(state.editingGraph), n = g.nodes.find(x => x.key === state.selectedNode);
@@ -1009,10 +1128,89 @@
         n.agent = $("#nodeAgent").value;
         n.prompt = $("#nodePrompt").value;
         n.kind = $("#nodeKind").value;
+        n.x = Number($("#nodeX").value) || n.x;
+        n.y = Number($("#nodeY").value) || n.y;
         g.status = "draft";
         toast("节点已更新 · 记得发布");
         render();
       }
+      return;
+    }
+    const deleteNode = e.target.closest("[data-delete-node]");
+    if (deleteNode) {
+      const g = GM.get(state.editingGraph), n = g.nodes.find(x => x.key === state.selectedNode);
+      if (!n || isMarker(n)) { toast("Start / End 不可删除"); return; }
+      g.nodes = g.nodes.filter(x => x.key !== n.key);
+      g.edges = g.edges.filter(e => e.from !== n.key && e.to !== n.key);
+      g.status = "draft"; state.selectedNode = null; state.selectedEdge = null;
+      toast("节点与其边已删除");
+      render();
+      return;
+    }
+    const applyL1 = e.target.closest("[data-apply-l1]");
+    if (applyL1) {
+      const g = GM.get(state.editingGraph);
+      g.l1Agent = $("#graphL1").value;
+      g.status = "draft";
+      toast("默认 L1 已改为 " + agentName(g.l1Agent));
+      render();
+      return;
+    }
+    const selectEdge = e.target.closest("[data-select-edge]");
+    if (selectEdge) {
+      e.stopPropagation();
+      state.selectedEdge = selectEdge.dataset.selectEdge;
+      state.selectedNode = null;
+      render();
+      return;
+    }
+    const addEdge = e.target.closest("[data-add-edge]");
+    if (addEdge) {
+      const g = GM.get(state.editingGraph);
+      const from = state.selectedNode, to = $("#edgeTarget").value;
+      const fromNode = g.nodes.find(n => n.key === from);
+      if (!fromNode || fromNode.role === "end") { toast("End 不能有出边"); return; }
+      if (from === to || g.edges.some(e => e.from === from && e.to === to && (e.kind || "flow") === "flow")) { toast("这条边已存在"); return; }
+      g.edges.push({ from, to, kind: "flow" });
+      g.status = "draft";
+      state.selectedEdge = `${from}>${to}>flow`;
+      toast("已添加 flow 边");
+      render();
+      return;
+    }
+    const applyEdge = e.target.closest("[data-apply-edge]");
+    if (applyEdge) {
+      const g = GM.get(state.editingGraph);
+      const edge = g.edges.find(x => edgeKey(x) === state.selectedEdge);
+      if (!edge) return;
+      edge.kind = $("#edgeKind").value;
+      edge.guard = $("#edgeGuard").value.trim() || null;
+      edge.max = edge.kind === "rework" ? Number($("#edgeMax").value) || 0 : null;
+      edge.label = $("#edgeLabel").value.trim() || null;
+      if (edge.kind === "rework" && (!edge.guard || !edge.max)) { toast("rework 需要 guard 与 max_iterations"); return; }
+      g.status = "draft";
+      toast("边已更新");
+      render();
+      return;
+    }
+    const deleteEdge = e.target.closest("[data-delete-edge]");
+    if (deleteEdge) {
+      const g = GM.get(state.editingGraph);
+      g.edges = g.edges.filter(x => edgeKey(x) !== state.selectedEdge);
+      g.status = "draft"; state.selectedEdge = null;
+      toast("边已删除");
+      render();
+      return;
+    }
+    const applyEnd = e.target.closest("[data-apply-end]");
+    if (applyEnd) {
+      const g = GM.get(state.editingGraph), end = g.nodes.find(n => n.key === state.selectedNode);
+      if (!end || end.role !== "end") return;
+      end.name = $("#endName").value.trim() || end.name;
+      end.outcome = $("#endOutcome").value;
+      g.status = "draft";
+      toast("End 已更新");
+      render();
       return;
     }
     const saveG = e.target.closest("[data-save-graph]");
@@ -1020,8 +1218,11 @@
     const pubG = e.target.closest("[data-publish-graph]");
     if (pubG) {
       const g = GM.get(state.editingGraph);
-      g.version += 1; g.status = "published"; g.updated = "09:50";
+      if (g.status !== "draft") { g.version += 1; }
+      g.status = "published"; g.updated = "09:50";
       toast(`已发布 ${g.name} v${g.version}；已有任务仍钉旧版本`);
+      state.graphView = "gallery"; state.editingGraph = null;
+      state.selectedNode = null; state.selectedEdge = null;
       render();
       return;
     }
@@ -1042,6 +1243,11 @@
   });
 
   // 搜索
+  document.addEventListener("change", e => {
+    if (e.target.id === "l0Filter") { state.l0Filter = e.target.value; render(); return; }
+    if (e.target.id === "wsSelect") { toast("原型示意：切换到工作区 " + e.target.value); return; }
+  });
+
   document.addEventListener("input", e => {
     if (e.target.id === "taskSearch") {
       state.taskQuery = e.target.value.trim();
@@ -1092,7 +1298,7 @@
   if (qs.get("theme") === "dark") { state.theme = "dark"; document.documentElement.dataset.theme = "dark"; }
   if (qs.get("tab") === "graphs") state.tab = "graphs";
   if (qs.get("tab") === "agents") state.tab = "agents";
-  if (qs.get("edit")) { state.tab = "graphs"; state.graphView = "editor"; state.editingGraph = qs.get("edit"); }
+  if (qs.get("edit")) { openEditor(qs.get("edit")); }
   if (qs.get("agent")) { state.tab = "agents"; state.agentView = "detail"; state.agentEdit = qs.get("agent"); }
   if (qs.get("taskworkflow")) { state.tab = "tasks"; state.taskWorkflow = qs.get("taskworkflow"); }
   render();

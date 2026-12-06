@@ -1,5 +1,7 @@
 # PiLine 数据模型（v0.5 · SQLite）
 
+> **已被 `data-model-v0.6.md` 取代**（2026-12-06 评审修订；v0.6 修 P0/P1，单 End、L1 默认、外键、通信表等）。本文件仅留历史。
+
 > 状态：设计草案，待独立评审后落 DDL。
 > 对应 PRD：`business/产品/PiLine插件-PRD.md` v0.5。
 > 对应交互稿：`dsh-plugin/design/interaction-prototype.html` v0.4。
