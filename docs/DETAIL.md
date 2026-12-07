@@ -1,19 +1,36 @@
-# PiLine
+# PiLine（DSH 插件）
 
-PiLine adds a task/workflow panel to the DeepSeek Harness. It binds to the first workspace the Host exposes and keeps its data inside that workspace:
+PiLine 在 DSH 里提供任务、工作流和 Agent 的本地管理。v0.9 是可用骨架，不是最终视觉稿。
 
-- workspace database: `<workspace>/.dsh/dsh-piline/piline.db`
-- profile settings: `<DSH_PROFILE_DIR>/dsh-piline/global.db`
+## 入口
 
-## What it does
+- 左侧边栏 **PiLine**：全局管理；管理全局共享工作流 / Agent。
+- 对话顶部 **PiLine** 标签：当前工作区视图。
+- 对话右侧 **Sidebar → PiLine**：当前工作区紧凑视图。
 
-- Tasks grouped by workflow → task → execution node.
-- Focus filters execution nodes to the ones that need attention; expand/collapse are separate batch actions.
-- Workflow snapshots can be exported as a self-contained JSON file and imported as a draft.
-- Agent cards show the abstract L1/L2 roles; human gates stay human.
+## 作用域
 
-## Limits
+- 全局定义：`$DSH_PROFILE_DIR/dsh-piline/global.db`，所有工作区可见。
+- 工作区定义：`<workspace>/.dsh/dsh-piline/piline.db`，只属于该工作区。
+- 工作区引用全局定义时只读；可复制为本地定义后编辑。
+- 工作区可直接用全局工作流创建任务；任务钉住创建时的版本快照。
 
-- The panel uses the first workspace currently registered in this DSH profile. Multi-workspace switching stays with DSH itself.
-- The visual layer uses DSH theme tokens and is intentionally restrained; a dedicated visual spec can replace it later without changing the data contracts.
-- First run seeds one small demo workflow/task so the panel is not empty. Remove it from the workspace DB when real work begins.
+## 页面
+
+- 任务：按工作流分组，展开到任务和环节；Focus 只显示正在推进/阻塞/可开始的环节。
+- 工作流：列表、草稿编辑、保存、发布；节点支持 Agent / 真人和 Start / End；边支持 flow / rework。
+- Agent：L1 / L2 / both / 真人；编辑名称、角色、模型、头像、基础提示词和 Skills。
+- 任务详情抽屉：状态、负责人、进度、环节、事件；可开始任务、确认人工闸门、完成任务、终止任务。
+- 工作流导入/导出：自包含 JSON；导入为草稿。
+
+## 数据与版本
+
+- 工作流版本发布后不可改；改版会创建新草稿版本。
+- 任务钉住版本；已创建任务不受模板后续改版影响。
+- 全局定义在工作区只读；复制动作产生工作区自己的草稿/Agent 副本。
+
+## 未完成
+
+- 真实 DSH Agent 运行时：L1/L2 实际 session、`send_message`、自动推进和 L1-X。
+- Remote RPC、真实多机同步。
+- 视觉打磨、暗色细节、移动端/窄宽细节。

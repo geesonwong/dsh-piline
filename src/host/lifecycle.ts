@@ -3,9 +3,9 @@
 import { existsSync, readFileSync, readdirSync, unlinkSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { backupDatabase, openDatabase, readSchemaVersion, withImmediateTx } from './db.mjs';
+import { backupDatabase, openDatabase, readSchemaVersion, withImmediateTx } from './db.js';
 
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 
 export function pruneBackups(backupDir, keep = 5) {
   if (!existsSync(backupDir)) return [];
@@ -32,8 +32,8 @@ function metaTable(kind) { return kind === 'global' ? 'global_meta' : 'workspace
 
 export function ensureDatabase(dbPath, {
   kind, schemaPath, seedPath, migrationsDir, instanceId, workspaceId, workspacePath,
-  pluginVersion = '0.8.0', keepBackups = 5,
-} = {}) {
+  pluginVersion = '0.9.0', keepBackups = 5,
+}: any = {}) {
   if (kind !== 'global' && kind !== 'workspace') throw new Error('kind must be global or workspace');
   if (!schemaPath) throw new Error('schemaPath is required');
   const db = openDatabase(dbPath);
@@ -68,14 +68,14 @@ export function ensureDatabase(dbPath, {
   return { db, created: false, schemaVersion: SCHEMA_VERSION };
 }
 
-export function openGlobalLifecycle(ctx, schemaPath, opts = {}) {
+export function openGlobalLifecycle(ctx, schemaPath, opts: any = {}) {
   const { resolveGlobalDataDir, resolveGlobalDbPath } = opts.paths || {};
   if (!resolveGlobalDbPath) throw new Error('paths.resolveGlobalDbPath is required');
   const dbPath = resolveGlobalDbPath(ctx);
   return ensureDatabase(dbPath, { ...opts, kind: 'global', schemaPath });
 }
 
-export function openWorkspaceLifecycle(workspaceRoot, schemaPath, seedPath, opts = {}) {
+export function openWorkspaceLifecycle(workspaceRoot, schemaPath, seedPath, opts: any = {}) {
   const { resolveWorkspaceDbPath } = opts.paths || {};
   if (!resolveWorkspaceDbPath) throw new Error('paths.resolveWorkspaceDbPath is required');
   const dbPath = resolveWorkspaceDbPath(workspaceRoot);

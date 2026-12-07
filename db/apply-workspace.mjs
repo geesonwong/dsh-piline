@@ -40,11 +40,11 @@ try {
     db.exec('BEGIN IMMEDIATE');
     try {
       db.exec(schema);
-      db.prepare('INSERT INTO workspace_meta (id,schema_version,workspace_id,workspace_path,next_task_seq) VALUES (1,1,?,?,1)')
+      db.prepare('INSERT INTO workspace_meta (id,schema_version,workspace_id,workspace_path,next_task_seq) VALUES (1,2,?,?,1)')
         .run(opt['workspace-id'], workspacePath);
       db.exec(seed);
       db.exec('COMMIT');
-      console.log(`created ${dbPath} (workspace schema_version=1)`);
+      console.log(`created ${dbPath} (workspace schema_version=2)`);
     } catch (e) {
       try { db.exec('ROLLBACK'); } catch {}
       throw e;

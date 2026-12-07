@@ -1,7 +1,8 @@
 // Small first-run sample so the panel has something to show. It is ordinary
 // workspace data, not a second data source; deleting the workspace DB removes it.
 
-import { withImmediateTx } from './db.mjs';
+import { withImmediateTx } from './db.js';
+import { ensureTaskDir } from './tasks.js';
 
 export function seedDemo(db) {
   const has = db.prepare('SELECT count(*) n FROM graphs').get().n;
@@ -35,9 +36,12 @@ export function seedDemo(db) {
     tx.prepare("UPDATE graph_versions SET status='published', published_at=?, published_by='seed' WHERE id='demo-graph-v1'").run(now);
 
     tx.prepare(`INSERT INTO tasks
-      (id,workspace_id,display_id,root_session_id,source_session_id,graph_id,graph_version_id,title,description,l1_agent_id,status)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?)`).run('demo-task', workspaceId, 'T01', 'demo', '', 'demo-graph', 'demo-graph-v1',
-      'PiLine 任务面板', '把任务、工作流和 Agent 放进 DSH 面板。', 'auditor', 'running');
+      (id,workspace_id,display_id,root_session_id,source_session_id,graph_id,graph_version_id,title,description,l1_agent_id,status,priority,cycle,temp_dir,revision)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run('demo-task', workspaceId, 'T01', 'demo', '', 'demo-graph', 'demo-graph-v1',
+      'PiLine 任务面板', '把任务、工作流和 Agent 放进 DSH 面板。', 'auditor', 'running', 2, '', '', 1);
+    const wsPath = tx.prepare('SELECT workspace_path FROM workspace_meta WHERE id=1').get()?.workspace_path;
+    const demoDir = wsPath ? ensureTaskDir(wsPath, { id: 'demo-task', display_id: 'T01', title: 'PiLine 任务面板', graph_version_id: 'demo-graph-v1', temp_dir: null }) : '';
+    tx.prepare('UPDATE tasks SET temp_dir=? WHERE id=?').run(demoDir, 'demo-task');
     const taskNode = tx.prepare(`INSERT INTO nodes
       (id,task_id,display_id,template_node_key,name,kind,node_role,status,is_ready,assignee_agent_id,layout_x,layout_y,prompt)
       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`);

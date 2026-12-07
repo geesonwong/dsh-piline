@@ -5,7 +5,7 @@
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { ensureWorkspaceDataDir, resolveGlobalDbPath, resolveWorkspaceDbPath } from './paths.mjs';
+import { ensureWorkspaceDataDir, resolveGlobalDbPath, resolveWorkspaceDbPath } from './paths.js';
 
 export function openDatabase(dbPath, { readOnly = false } = {}) {
   if (typeof dbPath !== 'string' || dbPath.trim() === '') throw new Error('dbPath is required');

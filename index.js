@@ -1,2 +1,4 @@
-/** Host half of PiLine: opens the workspace DB and serves the panel's local API. */
-export { inject, apply } from './src/host/plugin.mjs';
+/** Package-root entry shim: some loader paths resolve a package root to
+    `index.js` instead of `exports['.']`. The real Host entry is the build
+    output in `lib/`. */
+export { inject, apply } from './lib/index.js';

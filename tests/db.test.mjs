@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import {
   openDatabase, withImmediateTx, readSchemaVersion, backupDatabase,
   openWorkspaceDatabase,
-} from '../src/host/db.mjs';
+} from '../lib/host/db.js';
 
 function tmp() { return mkdtempSync(join(tmpdir(), 'piline-db-')); }
 

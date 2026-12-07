@@ -1,7 +1,9 @@
--- PiLine SQLite workspace schema v1
+-- PiLine SQLite workspace schema v2
 -- One file per canonical workspace at <workspace>/.dsh/dsh-piline/piline.db.
 -- Global meta/settings live in the separate $DSH_PROFILE_DIR/dsh-piline/global.db.
 -- Apply inside one explicit write transaction after PRAGMA foreign_keys=ON and WAL.
+-- v2 (automation protocol): tasks gains priority/cycle/temp_dir/revision/archived_at;
+-- new control-plane tables agent_sessions/node_leases/dispatches/task_revisions/agent_tool_audit.
 
 CREATE TABLE workspace_meta (
   id             INTEGER PRIMARY KEY CHECK (id = 1),
@@ -151,6 +153,11 @@ CREATE TABLE tasks (
   created_at             INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER) * 1000),
   updated_at             INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER) * 1000),
   closed_at              INTEGER,
+  priority               INTEGER NOT NULL DEFAULT 2 CHECK (priority BETWEEN 0 AND 4),
+  cycle                  TEXT NOT NULL DEFAULT '',
+  temp_dir               TEXT NOT NULL DEFAULT '',
+  revision               INTEGER NOT NULL DEFAULT 1 CHECK (revision >= 1),
+  archived_at            INTEGER,
   UNIQUE (workspace_id, display_id),
   FOREIGN KEY (graph_id) REFERENCES graphs(id) ON DELETE RESTRICT,
   FOREIGN KEY (graph_version_id) REFERENCES graph_versions(id) ON DELETE RESTRICT,
@@ -324,6 +331,78 @@ CREATE TABLE agent_messages (
   CHECK ((to_kind = 'agent_instance' AND to_agent_instance_id IS NOT NULL AND to_session_id IS NULL AND to_agent_id IS NULL) OR (to_kind = 'l0' AND to_session_id IS NOT NULL AND to_agent_instance_id IS NULL AND to_agent_id IS NULL) OR (to_kind = 'human' AND to_agent_id IS NOT NULL AND to_agent_instance_id IS NULL AND to_session_id IS NULL))
 ) STRICT;
 
+-- ===== Automation control plane (v2) =====
+CREATE TABLE agent_sessions (
+  id                TEXT PRIMARY KEY NOT NULL,
+  workspace_id      TEXT NOT NULL CHECK (length(trim(workspace_id)) > 0),
+  task_id           TEXT,
+  node_id           TEXT,
+  role              TEXT NOT NULL CHECK (role IN ('L0','L1','L2')),
+  session_id        TEXT NOT NULL UNIQUE CHECK (length(trim(session_id)) > 0),
+  parent_session_id TEXT,
+  agent_id          TEXT,
+  agent_instance_id TEXT,
+  status            TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','idle','closed','failed','completed')),
+  bound_at          INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER) * 1000),
+  updated_at        INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER) * 1000),
+  FOREIGN KEY (task_id) REFERENCES tasks(id) ON DELETE CASCADE,
+  FOREIGN KEY (node_id) REFERENCES nodes(id) ON DELETE SET NULL,
+  FOREIGN KEY (agent_id) REFERENCES agents(id) ON DELETE SET NULL,
+  FOREIGN KEY (agent_instance_id) REFERENCES agent_instances(id) ON DELETE SET NULL
+) STRICT;
+
+CREATE TABLE node_leases (
+  id          TEXT PRIMARY KEY NOT NULL,
+  task_id     TEXT NOT NULL,
+  node_id     TEXT NOT NULL UNIQUE,
+  session_id  TEXT NOT NULL CHECK (length(trim(session_id)) > 0),
+  acquired_at INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER) * 1000),
+  expires_at  INTEGER NOT NULL,
+  FOREIGN KEY (task_id) REFERENCES tasks(id) ON DELETE CASCADE,
+  FOREIGN KEY (node_id) REFERENCES nodes(id) ON DELETE CASCADE
+) STRICT;
+
+CREATE TABLE dispatches (
+  id                TEXT PRIMARY KEY NOT NULL,
+  task_id           TEXT NOT NULL,
+  node_id           TEXT,
+  target_session_id TEXT NOT NULL CHECK (length(trim(target_session_id)) > 0),
+  target_role       TEXT NOT NULL CHECK (target_role IN ('L0','L1','L2')),
+  type              TEXT NOT NULL CHECK (length(trim(type)) > 0),
+  payload_json      TEXT NOT NULL DEFAULT '{}',
+  dedupe_key        TEXT NOT NULL UNIQUE,
+  state             TEXT NOT NULL DEFAULT 'pending' CHECK (state IN ('pending','sent','acked','dead')),
+  attempts          INTEGER NOT NULL DEFAULT 0 CHECK (attempts >= 0),
+  next_at           INTEGER NOT NULL DEFAULT 0,
+  sent_at           INTEGER,
+  last_error        TEXT NOT NULL DEFAULT '',
+  created_at        INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER) * 1000),
+  updated_at        INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER) * 1000),
+  FOREIGN KEY (task_id) REFERENCES tasks(id) ON DELETE CASCADE,
+  FOREIGN KEY (node_id) REFERENCES nodes(id) ON DELETE SET NULL
+) STRICT;
+
+CREATE TABLE task_revisions (
+  id           TEXT PRIMARY KEY NOT NULL,
+  task_id      TEXT NOT NULL,
+  revision     INTEGER NOT NULL CHECK (revision >= 1),
+  event_type   TEXT NOT NULL CHECK (length(trim(event_type)) > 0),
+  payload_json TEXT NOT NULL DEFAULT '{}',
+  created_at   INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER) * 1000),
+  FOREIGN KEY (task_id) REFERENCES tasks(id) ON DELETE CASCADE
+) STRICT;
+
+CREATE TABLE agent_tool_audit (
+  id         TEXT PRIMARY KEY NOT NULL,
+  session_id TEXT NOT NULL DEFAULT '',
+  role       TEXT NOT NULL DEFAULT '',
+  tool       TEXT NOT NULL CHECK (length(trim(tool)) > 0),
+  args_json  TEXT NOT NULL DEFAULT '{}',
+  ok         INTEGER NOT NULL CHECK (ok IN (0,1)),
+  error      TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER) * 1000)
+) STRICT;
+
 -- ===== Indexes =====
 CREATE UNIQUE INDEX ux_graphs_key ON graphs(workspace_id, key);
 CREATE UNIQUE INDEX ux_gv ON graph_versions(graph_id, version);
@@ -363,6 +442,11 @@ CREATE INDEX ix_messages_task ON agent_messages(task_id, created_at);
 CREATE INDEX ix_messages_root ON agent_messages(root_session_id, created_at);
 CREATE INDEX ix_messages_from ON agent_messages(from_agent_instance_id) WHERE from_agent_instance_id IS NOT NULL;
 CREATE INDEX ix_messages_to ON agent_messages(to_agent_instance_id) WHERE to_agent_instance_id IS NOT NULL;
+CREATE INDEX ix_agent_sessions_task ON agent_sessions(task_id, role);
+CREATE INDEX ix_agent_sessions_parent ON agent_sessions(parent_session_id);
+CREATE INDEX ix_dispatches_due ON dispatches(state, next_at);
+CREATE INDEX ix_task_revisions ON task_revisions(task_id, revision);
+CREATE INDEX ix_audit_time ON agent_tool_audit(created_at);
 
 -- ===== Cross-table triggers =====
 CREATE TRIGGER trg_na_agent_kind_ins

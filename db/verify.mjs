@@ -16,7 +16,7 @@ gdb.prepare('INSERT INTO global_meta (id,schema_version,instance_id,plugin_versi
 const wdb = new DatabaseSync(':memory:');
 wdb.exec('PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000');
 wdb.exec(workspaceSchema);
-wdb.prepare('INSERT INTO workspace_meta (id,schema_version,workspace_id,workspace_path,next_task_seq) VALUES (1,1,?,?,1)')
+wdb.prepare('INSERT INTO workspace_meta (id,schema_version,workspace_id,workspace_path,next_task_seq) VALUES (1,2,?,?,1)')
   .run('piline', '/tmp/piline-verify');
 wdb.exec(workspaceSeed);
 const db = wdb;
@@ -30,7 +30,7 @@ const reject = (label, sql, ...args) => {
   throw new Error(`expected reject: ${label}`);
 };
 
-assert(one("SELECT count(*) n FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").n === 17, '17 workspace tables');
+assert(one("SELECT count(*) n FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").n === 22, '22 workspace tables');
 assert(one("SELECT count(*) n FROM workspace_meta").n === 1, 'workspace_meta');
 assert(gdb.prepare("SELECT count(*) n FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").get().n === 2, '2 global tables');
 assert(gdb.prepare("SELECT count(*) n FROM global_meta").get().n === 1, 'global_meta');
@@ -39,7 +39,8 @@ assert(one("SELECT count(*) n FROM sqlite_master WHERE type='table' AND name='gl
 assert(one("SELECT count(*) n FROM sqlite_master WHERE type='table' AND name='meta'").n === 0, 'workspace has no legacy meta');
 assert(one("SELECT count(*) n FROM agents").n === 6, 'seed 6 agents');
 assert(one("SELECT count(*) n FROM sqlite_master WHERE type='trigger'").n === 25, '25 triggers');
-assert(one("SELECT count(*) n FROM sqlite_master WHERE type='index' AND name NOT LIKE 'sqlite_%'").n === 38, '38 indexes');
+assert(one("SELECT count(*) n FROM sqlite_master WHERE type='index' AND name NOT LIKE 'sqlite_%'").n === 43, '43 indexes');
+assert(one("SELECT count(*) n FROM sqlite_master WHERE type='table' AND name IN ('agent_sessions','node_leases','dispatches','task_revisions','agent_tool_audit')").n === 5, '5 control-plane tables');
 console.log('PASS schema/seed shape');
 
 run("INSERT INTO graphs (id,workspace_id,key,name) VALUES ('g1','piline','dev','开发')");
@@ -75,6 +76,10 @@ for (const [label, sql] of [
 console.log('PASS published immutability');
 
 run("INSERT INTO tasks (id,workspace_id,display_id,root_session_id,graph_id,graph_version_id,title,l1_agent_id) VALUES ('t1','piline','T01','root-1','g1','gv1','测试任务','auditor')");
+assert(one("SELECT priority, cycle, revision FROM tasks WHERE id='t1'").priority === 2, 'task priority defaults to 2 (P2)');
+assert(one("SELECT cycle FROM tasks WHERE id='t1'").cycle === '', 'task cycle defaults to empty');
+assert(one("SELECT revision FROM tasks WHERE id='t1'").revision === 1, 'task revision defaults to 1');
+reject('task priority out of range', "INSERT INTO tasks (id,workspace_id,display_id,root_session_id,graph_id,graph_version_id,title,l1_agent_id,priority) VALUES ('t_bad2','piline','T98','root-1','g1','gv1','坏','auditor',9)");
 run("INSERT INTO nodes (id,task_id,display_id,template_node_key,name,kind,node_role,status,is_ready) VALUES ('ns','t1','S','s','开始','marker','start','not_started',0)");
 run("INSERT INTO nodes (id,task_id,display_id,template_node_key,name,kind,node_role,status,is_ready,assignee_agent_id,prompt) VALUES ('nn1','t1','1','n1','筛选','agent','normal','not_started',1,'auditor','问清楚')");
 run("INSERT INTO nodes (id,task_id,display_id,template_node_key,name,kind,node_role,status,is_ready,assignee_agent_id,prompt) VALUES ('nn2','t1','2','n2','验收','human','normal','not_started',0,'Geeson','人看')");
@@ -106,6 +111,31 @@ run("DELETE FROM graph_nodes WHERE id='a2'");
 assert(one("SELECT count(*) n FROM graph_edges WHERE id='ge2a'").n === 0, 'edge cascade');
 assert(one("SELECT count(*) n FROM node_assignments WHERE id='na2a'").n === 0, 'assignment cascade');
 console.log('PASS node delete cascade');
+
+// ===== Automation control plane (v2) =====
+run("INSERT INTO agent_sessions (id,workspace_id,task_id,role,session_id) VALUES ('as1','piline','t1','L1','sess-1')");
+run("INSERT INTO agent_sessions (id,workspace_id,task_id,role,session_id,parent_session_id,agent_id) VALUES ('as2','piline','t1','L2','sess-2','sess-1','developer')");
+assert(one("SELECT role FROM agent_sessions WHERE session_id='sess-2'").role === 'L2', 'agent_sessions insert');
+reject('agent_sessions duplicate session', "INSERT INTO agent_sessions (id,workspace_id,task_id,role,session_id) VALUES ('as3','piline','t1','L0','sess-1')");
+reject('agent_sessions bad role', "INSERT INTO agent_sessions (id,workspace_id,task_id,role,session_id) VALUES ('as4','piline','t1','L9','sess-9')");
+
+run("INSERT INTO node_leases (id,task_id,node_id,session_id,expires_at) VALUES ('nl1','t1','nn1','sess-1',9999999999999)");
+assert(one("SELECT session_id FROM node_leases WHERE node_id='nn1'").session_id === 'sess-1', 'node lease insert');
+reject('second lease on same node', "INSERT INTO node_leases (id,task_id,node_id,session_id,expires_at) VALUES ('nl2','t1','nn1','sess-2',9999999999999)");
+
+run("INSERT INTO dispatches (id,task_id,node_id,target_session_id,target_role,type,dedupe_key) VALUES ('d1','t1','nn1','sess-1','L1','node.ready','t1:nn1:node.ready:sess-1')");
+run("INSERT OR IGNORE INTO dispatches (id,task_id,node_id,target_session_id,target_role,type,dedupe_key) VALUES ('d2','t1','nn1','sess-1','L1','node.ready','t1:nn1:node.ready:sess-1')");
+assert(one("SELECT count(*) n FROM dispatches WHERE dedupe_key='t1:nn1:node.ready:sess-1'").n === 1, 'dispatch dedupe keeps one row');
+reject('dispatch bad state', "UPDATE dispatches SET state='bogus' WHERE id='d1'");
+run("UPDATE dispatches SET state='sent', attempts=1, sent_at=1 WHERE id='d1'");
+assert(one("SELECT state FROM dispatches WHERE id='d1'").state === 'sent', 'dispatch state machine');
+
+run("INSERT INTO task_revisions (id,task_id,revision,event_type) VALUES ('tr1','t1',1,'node.completed:1')");
+run("UPDATE tasks SET revision=2 WHERE id='t1'");
+assert(one("SELECT revision FROM tasks WHERE id='t1'").revision === 2, 'task revision bump');
+run("INSERT INTO agent_tool_audit (id,session_id,role,tool,ok) VALUES ('au1','sess-1','L1','piline_node_complete',1)");
+assert(one("SELECT count(*) n FROM agent_tool_audit").n === 1, 'audit insert');
+console.log('PASS control-plane tables');
 
 assert(db.prepare('PRAGMA foreign_key_check').all().length === 0, 'workspace foreign_key_check');
 assert(gdb.prepare('PRAGMA foreign_key_check').all().length === 0, 'global foreign_key_check');

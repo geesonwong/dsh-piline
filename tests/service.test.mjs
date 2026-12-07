@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { PilineService } from '../src/host/service.mjs';
+import { PilineService } from '../lib/host/service.js';
 
 function make() {
   const root = mkdtempSync(join(tmpdir(), 'piline-svc-'));
@@ -18,13 +18,17 @@ test('first open seeds demo and completes the demo task to End', () => {
   try {
     const s0 = svc.state();
     assert.equal(s0.tasks.length, 1);
-    assert.equal(s0.agents.length, 6);
+    assert.equal(s0.agents.length, 12);
+    assert.ok(s0.agents.some(a => a.scope === 'global' && a.id.startsWith('shared:agent:')));
+    assert.ok(s0.graphs.some(g => g.scope === 'global' && g.id.startsWith('shared:graph:')));
     assert.equal(s0.tasks[0].displayId, 'T01');
     const t = s0.tasks[0];
     const n1 = t.nodes.find(n => n.displayId === '1');
     const n2 = t.nodes.find(n => n.displayId === '2');
     const s1 = svc.action({ type: 'task.complete', payload: { taskId: t.id, nodeId: n1.id } });
-    assert.equal(s1.tasks[0].nodes.find(n => n.displayId === '2').isReady, 1);
+    const gate = s1.tasks[0].nodes.find(n => n.displayId === '2');
+    assert.equal(gate.status, 'blocked');
+    assert.equal(gate.isReady, 0);
     const s2 = svc.action({ type: 'task.complete', payload: { taskId: t.id, nodeId: n2.id } });
     assert.equal(s2.tasks[0].status, 'done');
     assert.equal(s2.tasks[0].outcome, 'success');
@@ -35,7 +39,7 @@ test('create/start/terminate a new task from a published graph', () => {
   const { root, ctx } = make(); const svc = new PilineService(ctx, {});
   try {
     const s0 = svc.state(); const graph = s0.graphs[0];
-    const s1 = svc.action({ type: 'task.create', payload: { graphId: graph.id, title: '新任务' } });
+    const s1 = svc.action({ type: 'task.create', payload: { graphId: graph.id, title: '新任务', description: '面板创建' } });
     assert.equal(s1.tasks.length, 2);
     const created = s1.tasks.find(t => t.title === '新任务');
     assert.equal(created.nodes.length, 4);
@@ -70,6 +74,14 @@ test('graph create/publish and avatar seed update', () => {
     const s0 = svc.action({ type: 'graph.create', payload: { name: '新流程' } });
     const g = s0.graphs.find(x => x.name === '新流程');
     assert.equal(g.versionStatus, 'draft');
+    svc.action({ type: 'graph.save', payload: {
+      versionId: g.versionId,
+      nodes: [
+        { key: 'start', name: '开始', nodeRole: 'start', x: 180, y: 0 },
+        { key: 'end', name: '完成', nodeRole: 'end', x: 180, y: 180 },
+      ],
+      edges: [{ fromKey: 'start', toKey: 'end' }],
+    } });
     const s1 = svc.action({ type: 'graph.publish', payload: { versionId: g.versionId } });
     assert.equal(s1.graphs.find(x => x.id === g.id).versionStatus, 'published');
     const s2 = svc.action({ type: 'agent.avatar', payload: { agentId: 'auditor', seed: 'new-seed' } });
@@ -96,7 +108,7 @@ test('draft editor save replaces nodes/edges and can publish', () => {
     const s2 = svc.action({ type: 'graph.publish', payload: { versionId: g.versionId } });
     assert.equal(s2.graphs.find(x => x.id === g.id).versionStatus, 'published');
     assert.throws(() => svc.action({ type: 'graph.save', payload: { versionId: g.versionId, nodes, edges } }), /immutable|Published/);
-    const s3 = svc.action({ type: 'task.create', payload: { graphId: g.id, title: '从编辑器创建' } });
+    const s3 = svc.action({ type: 'task.create', payload: { graphId: g.id, title: '从编辑器创建', description: '编辑器保存后创建' } });
     assert.ok(s3.instances.some(i => i.kind === 'L1' && i.agentName === 'auditor'));
     assert.ok(s3.instances.some(i => i.kind === 'L2' && i.agentName === 'researcher'));
     assert.equal(s3.instances.filter(i => i.kind === 'L1').length, 1);
@@ -112,7 +124,7 @@ test('reconcile on reopen completes a task whose End sources are all done', () =
     svc.action({ type: 'task.complete', payload: { taskId: t.id, nodeId: n1.id } });
     // Simulate a crash after the second owner completed, but before End advanced.
     const tx = svc.db;
-    tx.prepare("UPDATE nodes SET status='completed', is_ready=0 WHERE id=?").run(n2.id);
+    tx.prepare("UPDATE nodes SET status='completed', is_ready=0, blocked_reason=NULL WHERE id=?").run(n2.id);
     tx.prepare("UPDATE nodes SET status='not_started' WHERE task_id=? AND node_role='end'").run(t.id);
     svc.close();
     const svc2 = new PilineService(ctx, {});
@@ -122,4 +134,20 @@ test('reconcile on reopen completes a task whose End sources are all done', () =
       assert.equal(s.tasks.find(x => x.id === t.id).outcome, 'success');
     } finally { close(svc2, root); }
   } finally { try { svc.close(); } catch {} rmSync(root, { recursive: true, force: true }); }
+});
+
+test('a request without sessionId does not reuse a previous workspace', () => {
+  const root = mkdtempSync(join(tmpdir(), 'piline-multi-'));
+  const ws1 = join(root, 'ws1'), ws2 = join(root, 'ws2');
+  mkdirSync(ws1, { recursive: true }); mkdirSync(ws2, { recursive: true });
+  const ctx = { profileContext: { dir: join(root, 'profile') }, workspaceRegistry: { list: () => [
+    { id: 'w1', path: ws1, sessionIds: ['s1'] }, { id: 'w2', path: ws2, sessionIds: ['s2'] },
+  ] } };
+  const svc = new PilineService(ctx, {});
+  try {
+    assert.equal(svc.state('s2').workspace.path, ws2);
+    assert.equal(svc.state().workspace.path, ws1);
+    assert.equal(svc.state('s1').workspace.path, ws1);
+    assert.throws(() => svc.state('unknown'), /not attached to a workspace/);
+  } finally { close(svc, root); }
 });

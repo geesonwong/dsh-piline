@@ -1,35 +1,55 @@
 {
   "name": "@local/piline",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "private": true,
   "type": "module",
+  "main": "./lib/index.js",
   "description": "PiLine task and workflow panel for the DeepSeek Harness",
   "exports": {
-    ".": "./index.js",
-    "./client": "./client.js",
+    ".": "./lib/index.js",
+    "./client": "./lib/client.js",
     "./locale/*.json": "./locale/*.json",
     "./icon": "./icon.svg"
   },
   "files": [
-    "index.js",
-    "client.js",
+    "lib",
     "cordis.patch.yml",
-    "src",
     "db",
     "locale/*.json",
     "docs/DETAIL.md",
-    "icon.svg"
+    "icon.svg",
+    "docs/visual-spec.md",
+    "docs/global-shared.md",
+    "docs/implementation-report-v0.9.md",
+    "docs/code-review-gemini-v0.9.md",
+    "docs/automation-protocol.md"
   ],
-  "engines": { "dsh": "^0.2.3-alpha.2" },
+  "engines": {
+    "dsh": "^0.2.3-alpha.2"
+  },
   "dsh": {
-    "bundle": { "patch": "./cordis.patch.yml" },
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
     "client": {
       "platform": "web",
       "immediately": true,
       "inject": [
         "@deepseek-ai/dsh-client-ui-layout",
-        "@deepseek-ai/dsh-client-ui-sidebar"
+        "@deepseek-ai/dsh-client-ui-sidebar",
+        "@deepseek-ai/dsh-client-ui-conversation",
+        "@deepseek-ai/dsh-client-ui-sidebar-right"
       ]
     }
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "typescript": "~5.9.3"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "bash -c 'ELECTRON_RUN_AS_NODE=1 \"$DSH_NODE_EXECUTABLE\" --test tests/*.test.mjs'",
+    "verify": "bash -c 'ELECTRON_RUN_AS_NODE=1 \"$DSH_NODE_EXECUTABLE\" db/verify.mjs'"
   }
 }
