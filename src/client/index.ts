@@ -323,8 +323,13 @@ export function pilineClientFactory(require) {
 .pl-tree-row[role=button]{cursor:pointer;border-radius:7px;padding:5px 6px}
 .pl-tree-row[role=button]:hover{background:var(--dsw-alias-bg-layer-2)}
 @media(max-width:900px){.pl-task-layout{flex-direction:column}.pl-task-rail{width:100%;position:static}}
-.pl-root.compact .pl-canvas-split{flex-direction:column}
-.pl-root.compact .pl-inspector{width:100%;border-left:0;border-top:1px solid var(--dsw-alias-border-l1);border-radius:0 0 12px 12px}
+.pl-root.compact .pl-canvas-split{flex-direction:column;min-height:0}
+/* compact 编辑器重排（与任务页同标准）：画布优先且限高 46vh，Inspector 紧随其后
+   （点选节点后属性面板一眼可达，不必翻过整幅画布），Agent 池沉底限高 180px。 */
+.pl-root.compact .pl-canvas-main{order:1;flex:none;max-height:46vh}
+.pl-root.compact .pl-canvas-main .pl-canvas-wrap{min-height:0}
+.pl-root.compact .pl-inspector{order:2;width:100%;max-height:40vh;border-left:0;border-top:1px solid var(--dsw-alias-border-l1);border-radius:0}
+.pl-root.compact .pl-agent-pool{order:3;width:100%;max-height:180px}
 /* agents tier sections + in-page detail (spec §6), human-gate bell (spec §8) */
 .pl-bell{height:26px;padding:0 9px;border:1px solid color-mix(in srgb,var(--dsw-alias-state-error-primary) 40%,var(--dsw-alias-border-l1));border-radius:var(--pl-radius-2);background:color-mix(in srgb,var(--dsw-alias-state-error-primary) 8%,var(--dsw-alias-bg-layer-1));color:var(--dsw-alias-state-error-primary);font-family:inherit;font-size:var(--pl-font-xs);cursor:pointer;display:inline-flex;align-items:center;gap:6px}
 .pl-bell:hover{border-color:var(--dsw-alias-state-error-primary)}
@@ -949,7 +954,7 @@ export function pilineClientFactory(require) {
           h('div', { className: 'gname' }, n.displayId ? `${n.displayId} ` : '', n.name, n.kind === 'human' ? h('span', { className: 'kind' }, '人工') : null),
           h('div', { className: 'gagent' },
             agent ? [h(Avatar, { agent, key: 'a' }), h('span', { key: 'n' }, agent.displayName || agent.name)] : h('span', null, instance ? '未指定' : (n.assigneeKind === 'l1_owner' ? 'L1 负责人' : '未指定 Agent'))),
-          editable ? h('div', { className: 'gprompt' }, n.prompt || '未写提示词') : null,
+          editable ? h('div', { className: 'gprompt', title: n.prompt || undefined }, n.prompt || '未写提示词') : null,
           editable ? h('div', { className: 'gxy' }, `x ${Math.round(p.x)} · y ${Math.round(p.y)}`) : null);
       });
       return h('div', {
@@ -1787,7 +1792,7 @@ export function pilineClientFactory(require) {
           h('button', { className: 'pl-button primary', disabled: busy, onClick: saveAndPublish }, `发布 v${graph.version}`)),
         h('div', { className: 'pl-canvas-split' },
           agentPool,
-          h('div', { style: { flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' } },
+          h('div', { className: 'pl-canvas-main', style: { flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' } },
             h(Canvas, {
               nodes: draft.nodes || [],
               edges: draft.edges || [],
@@ -2160,8 +2165,8 @@ export function pilineClientFactory(require) {
           h('div', { className: 'pl-spacer' }),
           h(LiveBadge, { updatedAt: design.updatedAt || updatedAt }),
           h(ThemeSeg, { theme }),
-          h('span', { className: 'pl-workspace', title: g.profileDir }, g.profileDir || 'profile'),
-          h('button', { className: 'pl-button ghost', onClick: () => { reload(); load('globalDesign'); } }, '刷新')),
+          /* 与工作区头部同口径：路径 pill 与常驻「刷新」移除；SSE 离线或出错态才给手动同步。 */
+          (error || sseState.phase !== 'open') ? h('button', { className: 'pl-button ghost', onClick: () => { reload(); load('globalDesign'); } }, '刷新') : null),
         dataMoved ? h('div', { className: 'pl-fresh' }, h('span', null, '数据在其他来源有更新'), h('button', { className: 'pl-mini', onClick: () => { reload(); load('globalDesign'); } }, '查看最新')) : null,
         h('div', { className: 'pl-global-grid' },
           h('div', { className: 'pl-card pl-global-card' },
