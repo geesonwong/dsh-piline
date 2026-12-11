@@ -3,7 +3,6 @@
 export type DiffKind = 'equal' | 'add' | 'del';
 export interface DiffLine { text: string; kind: DiffKind; }
 export interface LineDiff { left: DiffLine[]; right: DiffLine[]; added: number; removed: number; coarse: boolean; }
-
 export const DIFF_MAX_LINES = 2000;
 
 export function diffLines(aText: any, bText: any): LineDiff {
@@ -30,11 +29,11 @@ export function diffLines(aText: any, bText: any): LineDiff {
       }
     }
     let i = 0, j = 0;
-    while (i < n && j < m) {
-      if (midA[i] === midB[j]) {
+    while (i < n || j < m) {
+      if (i < n && j < m && midA[i] === midB[j]) {
         left.push({ text: midA[i++], kind: 'equal' });
         right.push({ text: midB[j++], kind: 'equal' });
-      } else if (dp[i + 1][j] >= dp[i][j + 1]) {
+      } else if (i < n && (j >= m || dp[i + 1][j] >= dp[i][j + 1])) {
         left.push({ text: midA[i++], kind: 'del' });
         removed++;
       } else {
@@ -42,8 +41,6 @@ export function diffLines(aText: any, bText: any): LineDiff {
         added++;
       }
     }
-    while (i < n) { left.push({ text: midA[i++], kind: 'del' }); removed++; }
-    while (j < m) { right.push({ text: midB[j++], kind: 'add' }); added++; }
   } else if (n > 0 || m > 0) {
     coarse = n + m > DIFF_MAX_LINES;
     for (const text of midA) { left.push({ text, kind: 'del' }); removed++; }

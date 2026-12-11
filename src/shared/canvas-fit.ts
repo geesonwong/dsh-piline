@@ -1,4 +1,4 @@
-// Task drawer canvas fit & layered auto-layout (reuses wfFlowLevels).
+// Task drawer canvas fit & layered auto-layout.
 
 import { wfFlowLevels, wfSizeOf } from './wf-coords.js';
 
@@ -17,8 +17,7 @@ export function fitCenter(containerW: number, containerH: number, contentW: numb
 export function taskFlowLayout(nodes: any[], edges: any[], opts: any = {}) {
   const list = Array.isArray(nodes) ? nodes : [];
   const level = wfFlowLevels(list, edges, false);
-  let maxLv = 0;
-  for (const v of level.values()) if (v != null && v > maxLv) maxLv = v;
+  const maxLv = Math.max(0, ...[...level.values()].filter((v): v is number => v != null));
   const tail = list.filter(n => level.get(n.key) == null);
   for (const n of tail) level.set(n.key, tail.length ? maxLv + 1 : 0);
 
@@ -27,7 +26,7 @@ export function taskFlowLayout(nodes: any[], edges: any[], opts: any = {}) {
     const lv = Number(level.get(n.key)) || 0;
     (columns[lv] = columns[lv] || []).push(n);
   }
-  for (let i = 0; i < columns.length; i++) if (!columns[i]) columns[i] = [];
+  for (let i = 0; i < columns.length; i++) columns[i] = columns[i] || [];
 
   const COL_GAP = 56, ROW_GAP = 44, PAD = 24;
   const colW = Math.max(...list.map(n => wfSizeOf(n.nodeRole).w), 46);
@@ -35,7 +34,6 @@ export function taskFlowLayout(nodes: any[], edges: any[], opts: any = {}) {
   let width = 0, height = 0;
 
   if (opts?.vertical === true) {
-    const V_GAP = 40;
     let y = PAD;
     for (const col of columns) {
       const levelH = Math.max(...col.map(n => wfSizeOf(n.nodeRole).h), 24);
@@ -46,9 +44,9 @@ export function taskFlowLayout(nodes: any[], edges: any[], opts: any = {}) {
         x += s.w + ROW_GAP;
       }
       width = Math.max(width, x - ROW_GAP + PAD);
-      y += levelH + V_GAP;
+      y += levelH + 40;
     }
-    height = Math.max(height, y - V_GAP + PAD);
+    height = Math.max(height, y - 40 + PAD);
   } else {
     columns.forEach((col, lv) => {
       const x = PAD + lv * (colW + COL_GAP);

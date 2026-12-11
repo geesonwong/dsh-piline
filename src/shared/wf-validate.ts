@@ -14,15 +14,12 @@ export const parseNodeList = (raw: any): any[] => {
 
 function dedupeStrings(items: any[], limit: number): string[] {
   const seen = new Set<string>();
-  const out: string[] = [];
   for (const item of items) {
     const v = String(item ?? '').trim().slice(0, NODE_ITEM_MAX);
-    if (!v || seen.has(v)) continue;
-    seen.add(v);
-    out.push(v);
-    if (out.length >= limit) break;
+    if (v) seen.add(v);
+    if (seen.size >= limit) break;
   }
-  return out;
+  return [...seen];
 }
 
 export const sanitizeNodeList = (input: any): string[] => dedupeStrings(parseNodeList(input), 50);
@@ -69,11 +66,8 @@ export function graphConfigWarnings(input: any = {}): string[] {
 
 function bfsReach(adj: Map<string, string[]>, root: string): Set<string> {
   const seen = new Set<string>([root]);
-  const q = [root];
-  while (q.length) {
-    for (const next of adj.get(q.shift()!) || []) {
-      if (!seen.has(next)) { seen.add(next); q.push(next); }
-    }
+  for (const cur of seen) {
+    for (const next of adj.get(cur) || []) seen.add(next);
   }
   return seen;
 }
@@ -94,10 +88,7 @@ export function validateGraphDefinition(input: any = {}): string[] {
   const seen = new Set<string>();
   for (const e of edges) {
     const kind = e.kind || 'flow';
-    if (!byKey.has(e.fromKey) || !byKey.has(e.toKey)) {
-      errors.push(`Edge ${e.fromKey} → ${e.toKey} points at a missing node.`);
-      continue;
-    }
+    if (!byKey.has(e.fromKey) || !byKey.has(e.toKey)) { errors.push(`Edge ${e.fromKey} → ${e.toKey} points at a missing node.`); continue; }
     if (e.fromKey === e.toKey) errors.push(`Edge ${e.fromKey} → ${e.toKey} is a self-loop.`);
     const sig = `${e.fromKey}>${e.toKey}>${kind}`;
     if (seen.has(sig)) errors.push(`Duplicate ${kind} edge ${e.fromKey} → ${e.toKey}.`);
@@ -105,35 +96,37 @@ export function validateGraphDefinition(input: any = {}): string[] {
     reachOut.get(e.fromKey)!.push(e.toKey);
     reachIn.get(e.toKey)!.push(e.fromKey);
     if (kind === 'flow') flowOut.get(e.fromKey)!.push(e.toKey);
+    else {
+      if (byKey.get(e.toKey)?.nodeRole !== 'normal') errors.push(`Rework edge ${e.fromKey} → ${e.toKey} must target a normal node.`);
+      if (!String(e.guardJson || '').trim()) errors.push(`Rework edge ${e.fromKey} → ${e.toKey} needs a trigger condition.`);
+      if (!(Number(e.maxIterations) >= 1)) errors.push(`Rework edge ${e.fromKey} → ${e.toKey} needs max iterations ≥ 1.`);
+    }
   }
 
-  const start = starts[0];
-  const end = ends[0];
+  const [start] = starts;
+  const [end] = ends;
   if (start && edges.some(e => e.toKey === start.key)) errors.push('Start must not have incoming edges.');
   if (end && edges.some(e => e.fromKey === end.key)) errors.push('End must not have outgoing edges.');
   if (start) {
-    const fromStart = bfsReach(reachOut, start.key);
-    for (const n of nodes) if (!fromStart.has(n.key)) errors.push(`Node ${n.key} is not reachable from Start.`);
+    const reach = bfsReach(reachOut, start.key);
+    for (const n of nodes) if (!reach.has(n.key)) errors.push(`Node ${n.key} is not reachable from Start.`);
   }
   if (end) {
-    const toEnd = bfsReach(reachIn, end.key);
-    for (const n of nodes) if (!toEnd.has(n.key)) errors.push(`Node ${n.key} cannot reach End.`);
+    const reach = bfsReach(reachIn, end.key);
+    for (const n of nodes) if (!reach.has(n.key)) errors.push(`Node ${n.key} cannot reach End.`);
   }
 
-  // Acyclic check on flow edges (Kahn's algorithm)
   const indeg = new Map<string, number>(nodes.map(n => [n.key, 0]));
-  for (const n of nodes) for (const to of flowOut.get(n.key) || []) indeg.set(to, (indeg.get(to) || 0) + 1);
+  for (const n of nodes) for (const to of flowOut.get(n.key) || []) indeg.set(to, indeg.get(to)! + 1);
   const q = nodes.filter(n => indeg.get(n.key) === 0).map(n => n.key);
-  let visited = 0;
-  while (q.length) {
-    visited++;
-    for (const to of flowOut.get(q.shift()!) || []) {
+  for (let i = 0; i < q.length; i++) {
+    for (const to of flowOut.get(q[i]) || []) {
       const next = indeg.get(to)! - 1;
       indeg.set(to, next);
       if (next === 0) q.push(to);
     }
   }
-  if (nodes.length && visited !== nodes.length) errors.push('Flow edges must not form a cycle.');
+  if (nodes.length && q.length !== nodes.length) errors.push('Flow edges must not form a cycle.');
 
   for (const n of nodes) {
     if (n.nodeRole !== 'normal') continue;
@@ -152,13 +145,6 @@ export function validateGraphDefinition(input: any = {}): string[] {
   }
   if (input.defaultL1Kind !== 'agent') errors.push('Default L1 must be an Agent.');
 
-  for (const e of edges) {
-    if ((e.kind || 'flow') !== 'rework') continue;
-    if (byKey.get(e.toKey)?.nodeRole !== 'normal') errors.push(`Rework edge ${e.fromKey} → ${e.toKey} must target a normal node.`);
-    if (!String(e.guardJson || '').trim()) errors.push(`Rework edge ${e.fromKey} → ${e.toKey} needs a trigger condition.`);
-    if (!(Number(e.maxIterations) >= 1)) errors.push(`Rework edge ${e.fromKey} → ${e.toKey} needs max iterations ≥ 1.`);
-  }
-
   const reservedNames = Array.isArray(input.reservedSkillNames) ? input.reservedSkillNames : [];
   const owners: Array<{ label: string; raw: any }> = nodes.map(n => ({ label: `节点 ${n.key}`, raw: n.ownedSkillsJson ?? n.ownedSkills }));
   const seenAgents = new Set<string>();
@@ -173,7 +159,7 @@ export function validateGraphDefinition(input: any = {}): string[] {
   const validateOwner = input.ownedSkillsRefs ? validateOwnedSkillRefs : validateOwnedSkills;
   const present: Array<{ label: string; skills: any[] }> = [];
   for (const o of owners) {
-    if (o.raw === undefined || o.raw === null) continue;
+    if (o.raw == null) continue;
     const res = validateOwner(o.raw, { reservedNames, label: o.label });
     errors.push(...res.errors);
     if (res.skills.length) present.push({ label: o.label, skills: res.skills });

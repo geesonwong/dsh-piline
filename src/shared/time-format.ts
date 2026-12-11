@@ -1,31 +1,21 @@
 // Friendly (relative) and absolute timestamp formatting shared by Host & Client.
 
 export type FriendlyKind = 'just_now' | 'minutes' | 'hours' | 'yesterday' | 'days' | 'absolute';
+export interface FriendlyTime { kind: FriendlyKind; amount?: number; absolute: string; clock?: string; }
 
-export interface FriendlyTime {
-  kind: FriendlyKind;
-  amount?: number;
-  absolute: string;
-  clock?: string;
-}
-
-const MINUTE = 60_000;
-const HOUR = 60 * MINUTE;
-const DAY = 24 * HOUR;
+const MINUTE = 60_000, HOUR = 3_600_000, DAY = 86_400_000;
 const pad = (n: number) => (n < 10 ? `0${n}` : String(n));
-
-function parts(ms: number) {
+const parts = (ms: number) => {
   const d = new Date(ms);
   return { y: d.getFullYear(), mo: d.getMonth() + 1, d: d.getDate(), h: d.getHours(), mi: d.getMinutes(), s: d.getSeconds() };
-}
+};
 
 function formatDate(ms: number, now: number, mode: 'date' | 'hm' | 'hms'): string {
   if (!Number.isFinite(ms)) return '—';
   const t = parts(ms);
   const dateStr = t.y === parts(now).y ? `${pad(t.mo)}-${pad(t.d)}` : `${t.y}-${pad(t.mo)}-${pad(t.d)}`;
   if (mode === 'date') return dateStr;
-  const clock = mode === 'hms' ? `${pad(t.h)}:${pad(t.mi)}:${pad(t.s)}` : `${pad(t.h)}:${pad(t.mi)}`;
-  return `${dateStr} ${clock}`;
+  return `${dateStr} ${pad(t.h)}:${pad(t.mi)}${mode === 'hms' ? `:${pad(t.s)}` : ''}`;
 }
 
 export function absoluteTime(ms: number, now = Date.now()): string { return formatDate(ms, now, 'hm'); }
