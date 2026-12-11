@@ -20,6 +20,8 @@ import { diffLines } from '../shared/diff-lines';
 import {
   parseOwnedSkills, validateOwnedSkills, skillFromUpload, skillDescriptionOf, skillFilePathError,
   mergeSkillSelection, RESERVED_SKILL_SOURCES, resolveSkillsStats,
+  skillKindOf, skillMatchesType, searchSkillEntries, filterSkillSources,
+  sortSkillEntries, groupSkillRefs, countSkillTypes,
 } from '../shared/owned-skills';
 
 export function pilineClientFactory(require) {
@@ -1102,18 +1104,26 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
 /* ---------- skills stats pages（阶段 3，只读）：SS 系统技能 / WS 工作区技能 ---------- */
 .pl-skills-note{font-size:var(--pl-font-sm);color:var(--dsw-alias-label-secondary);background:var(--dsw-alias-bg-layer-2);border:1px solid var(--dsw-alias-border-l1);border-radius:8px;padding:8px 12px;margin:10px 0 0;word-break:break-all}
 .pl-skills-note.warn{color:var(--dsw-alias-state-warn-primary)}
-.pl-skill-list{display:flex;flex-direction:column}
-.pl-skill-row{border:1px solid var(--dsw-alias-border-l1);border-radius:10px;background:var(--dsw-alias-bg-layer-1);padding:8px 12px;margin-bottom:8px;min-width:0}
-.pl-skill-line{display:flex;align-items:baseline;gap:8px;min-width:0}
-.pl-skill-name{font-weight:650;font-size:var(--pl-font-sm);font-family:ui-monospace,Menlo,monospace}
-.pl-skill-tag{flex:none;font-size:var(--pl-font-micro);padding:1px 7px;border-radius:8px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary)}
-.pl-skill-tag.warn{background:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 14%,transparent);color:var(--dsw-alias-state-warn-primary)}
-.pl-skill-desc{flex:1;min-width:0;font-size:var(--pl-font-sm);color:var(--dsw-alias-label-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.pl-skill-detail{margin-top:6px;padding-top:6px;border-top:1px dashed var(--dsw-alias-border-l1);font-size:var(--pl-font-sm)}
-.pl-skill-refs{margin:0;padding-left:18px;color:var(--dsw-alias-label-secondary)}
-.pl-skill-owners{margin-top:4px;display:flex;flex-wrap:wrap;gap:6px}
-.pl-skill-owner{font-size:var(--pl-font-xs);color:var(--dsw-alias-label-secondary);background:var(--dsw-alias-bg-layer-2);border-radius:6px;padding:1px 7px}
-.pl-skill-owner.warn{color:var(--dsw-alias-state-warn-primary)}
+/* 技能统计页（SS/WS）卡片网格：质感与 Agents 页 .pl-agent-card 一致，颜色间距全走既有令牌。 */
+.pl-skill-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:10px;align-items:start;min-width:0}
+.pl-skill-card{display:flex;flex-direction:column;gap:6px;border:1px solid var(--dsw-alias-border-l1);border-radius:10px;background:var(--dsw-alias-bg-layer-1);padding:10px 12px;min-width:0;cursor:pointer;transition:border-color .12s,background .12s}
+.pl-skill-card:hover{border-color:color-mix(in srgb,var(--dsw-alias-brand-primary) 38%,var(--dsw-alias-border-l1));background:var(--dsw-alias-bg-layer-2)}
+.pl-skill-card:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}
+.pl-skill-card .head{display:flex;align-items:flex-start;gap:8px;flex-wrap:wrap}
+.pl-skill-card .name{font-family:ui-monospace,Menlo,monospace;font-size:var(--pl-font-md);font-weight:650;word-break:break-all;min-width:0;flex:1 1 auto}
+.pl-skill-card .badges{display:inline-flex;flex-wrap:wrap;gap:4px;flex:none}
+.pl-skill-card .desc{font-size:var(--pl-font-sm);color:var(--dsw-alias-label-secondary);line-height:1.5;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.pl-skill-card.open .desc{display:block}
+.pl-skill-card .foot{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin-top:auto}
+.pl-skill-card .foot .pl-mini{flex:none}
+.pl-skill-owner{font-size:var(--pl-font-xs);color:var(--dsw-alias-label-secondary);background:var(--dsw-alias-bg-layer-2);border:1px solid var(--dsw-alias-border-l1);border-radius:6px;padding:1px 8px;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pl-skill-owner.warn{color:var(--dsw-alias-state-warn-primary);word-break:break-all;white-space:normal;max-width:none}
+.pl-seg .cnt{opacity:.7;font-size:var(--pl-font-micro);margin-left:4px}
+.pl-skill-card .detail{display:flex;flex-direction:column;gap:6px;border-top:1px dashed var(--dsw-alias-border-l1);padding-top:6px;cursor:default}
+.pl-skill-card .detail .full-desc{margin:0;font-size:var(--pl-font-sm);color:var(--dsw-alias-label-primary);line-height:1.55;word-break:break-word}
+.pl-skill-card .ref-group{display:flex;flex-direction:column;gap:2px}
+.pl-skill-card .ref-scope{font-size:var(--pl-font-micro);font-weight:650;color:var(--dsw-alias-label-secondary);letter-spacing:.04em}
+.pl-skill-card .pl-skill-refs{margin:0;padding-left:18px;color:var(--dsw-alias-label-secondary);font-size:var(--pl-font-sm);line-height:1.5}
 /* R22 B3 A1/D11A：Agent 卡单行压缩（≤56px）：头像(24) + 名称 + 短 id + 右侧弱化胶囊（模型 / 技能数 / 被引用数）。
    Own/Global 降级为卡 title 与行尾微标签；同名 Agent 以 id 后 6 位等宽短 id 区分（A2）。 */
 .pl-agent-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,320px));justify-content:start;gap:8px;min-width:0;align-items:stretch}
@@ -1463,8 +1473,8 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
     "excluded": "品牌名 PiLine、DSH、Start/End/flow/rework 等协议词保留原文不设键；动态数据（Agent 名、任务标题、工作流名、模型名、Skill 名、工作区名、Cycle 名）不翻译",
     "combos": "组合行由键以 “ · ” 拼接，不单设键：工作流元信息「{n} 节点 · {n} 返工边 · {n} 个任务 · 更新 {age}」= workflows.nodeCount + workflows.reworkCount + workflows.taskCount + common.updatedAge；出边行「{target} · {kind}」= workflows.inspector.outEdgeItem；共享后缀 = common.sharedSuffix",
     "totals": {
-      "zh": 818,
-      "en": 818
+      "zh": 843,
+      "en": 843
     }
   },
   "zh": {
@@ -2269,6 +2279,31 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
     "skills.missingPath": "磁盘上没有这个技能目录：{path}",
     "skills.emptySystem": "系统技能目录里还没有技能",
     "skills.emptyWorkspace": "本工作区还没有归属技能",
+    "skills.typeFilterLabel": "按类型筛选",
+    "skills.sortLabel": "排序",
+    "skills.sourceLabel": "来源",
+    "skills.typeAll": "全部",
+    "skills.typeAgent": "Agent 技能",
+    "skills.typeNode": "工作流技能",
+    "skills.typeUnowned": "无主",
+    "skills.typeBase": "底座技能",
+    "skills.typeRefGlobal": "被全局引用",
+    "skills.typeRefWorkspace": "被工作区引用",
+    "skills.typeUnreferenced": "未被引用",
+    "skills.sortName": "按名字",
+    "skills.sortRefs": "按引用数",
+    "skills.sourceAgents": "~/.agents/skills",
+    "skills.sourceDsh": "~/.dsh/skills",
+    "skills.ownerChip": "属于 {who}",
+    "skills.emptySearch": "没有匹配「{q}」的技能",
+    "skills.emptyFiltered": "没有符合当前筛选条件的技能",
+    "skills.emptyTypeAgent": "没有归属给 Agent 的技能",
+    "skills.emptyTypeNode": "没有归属给工作流节点的技能",
+    "skills.emptyTypeUnowned": "没有无主技能",
+    "skills.emptyTypeBaseWs": "没有被本工作区引用的底座技能",
+    "skills.emptyTypeRefGlobal": "没有被全局引用的底座技能",
+    "skills.emptyTypeRefWorkspace": "没有被工作区引用的底座技能",
+    "skills.emptyTypeUnreferenced": "没有未被引用的底座技能",
     "workflows.templateGroup": "模板",
     "workflows.templateTag": "模板",
     "workflows.templateNote": "全局定义都是模板：不能直接建任务或指派，先复制到工作区再使用。",
@@ -3089,6 +3124,31 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
     "skills.missingPath": "No skill directory on disk: {path}",
     "skills.emptySystem": "No skills in the system skill directories yet",
     "skills.emptyWorkspace": "No workspace skills yet",
+    "skills.typeFilterLabel": "Filter by type",
+    "skills.sortLabel": "Sort",
+    "skills.sourceLabel": "Source",
+    "skills.typeAll": "All",
+    "skills.typeAgent": "Agent skills",
+    "skills.typeNode": "Workflow skills",
+    "skills.typeUnowned": "Unowned",
+    "skills.typeBase": "Base skills",
+    "skills.typeRefGlobal": "Referenced globally",
+    "skills.typeRefWorkspace": "Referenced by workspace",
+    "skills.typeUnreferenced": "Unreferenced",
+    "skills.sortName": "By name",
+    "skills.sortRefs": "By references",
+    "skills.sourceAgents": "~/.agents/skills",
+    "skills.sourceDsh": "~/.dsh/skills",
+    "skills.ownerChip": "Owned by {who}",
+    "skills.emptySearch": "No skills matching “{q}”",
+    "skills.emptyFiltered": "No skills match the current filters",
+    "skills.emptyTypeAgent": "No skills owned by agents",
+    "skills.emptyTypeNode": "No skills owned by workflow nodes",
+    "skills.emptyTypeUnowned": "No unowned skills",
+    "skills.emptyTypeBaseWs": "No base skills referenced by this workspace",
+    "skills.emptyTypeRefGlobal": "No base skills referenced globally",
+    "skills.emptyTypeRefWorkspace": "No base skills referenced by workspaces",
+    "skills.emptyTypeUnreferenced": "No unreferenced base skills",
     "workflows.templateGroup": "Templates",
     "workflows.templateTag": "Template",
     "workflows.templateNote": "Global definitions are templates: copy one to a workspace before creating tasks or assigning.",
@@ -3107,7 +3167,8 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
     "skills.confirmDeleteOwn": "Confirm delete (also removed from this owner)",
     "skills.workspaceRefsFallback": "Workspace references are temporarily unavailable; showing global references only."
   }
-}`;
+}
+`;
     const I18N = JSON.parse(I18N_SOURCE) as { meta: any; zh: Record<string, string>; en: Record<string, string> };
     /* 中文源串 → key：只为「同一中文、同一英文」的键建反查（正本内 6 组同值键英文也相同）。 */
     const I18N_ZH_KEY: Record<string, string> = {};
@@ -8140,16 +8201,21 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
         }) : null);
     }
 
-    /* ===== 技能统计页（阶段 3，只读）=====
+    /* ===== 技能统计页（阶段 3，只读；UI 重做）=====
        全局面板＝系统技能页（SS）；工作区面板＝工作区技能页（WS）。数据来自宿主的
        skills.stats：有绑定会话走工作区路由（含工作区引用与无主/缺失标记），否则走
-       全局路由（只回系统技能与全局引用）。两页都没有上传、编辑、删除入口。 */
+       全局路由（只回系统技能与全局引用）。两页都没有上传、编辑、删除入口。
+       WS 页把「被本工作区引用的系统技能」并入卡片清单（底座徽标）；
+       类型判定/筛选/排序/引用分组全部走 src/shared/owned-skills.ts 的纯函数。 */
     function SkillsPage({ scope, sessionId = undefined }) {
       useLang();
       const [data, setData] = useState(null);
       const [error, setError] = useState(null);
       const [loading, setLoading] = useState(true);
       const [query, setQuery] = useState('');
+      const [type, setType] = useState('all');
+      const [sources, setSources] = useState([]);
+      const [sortMode, setSortMode] = useState('name');
       const [openKey, setOpenKey] = useState(null);
       /* 缺陷一：全局作用域下绑定会话被宿主拒绝时退回全局路由；workspaceFallback=true
          表示这次数据只含系统技能与全局引用，页面给一句不刺眼的提示，不显示报错。 */
@@ -8176,20 +8242,56 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
       }, [scope, sessionId]);
       useEffect(() => { load(); }, [load]);
       const ws = data && data.workspace;
-      const entries = scope === 'workspace' ? ((ws && ws.skills) || []) : ((data && data.system) || []);
-      const q = query.trim().toLowerCase();
-      const filtered = q ? entries.filter(s => `${s.name} ${s.description || ''}`.toLowerCase().includes(q)) : entries;
-      const ownerLabel = o => o.kind === 'agent'
-        ? `Agent ${o.displayName || o.name}`
+      const system = (data && data.system) || [];
+      /* WS：工作区技能 ∪ 被本工作区引用的系统技能；SS：系统技能页全部。 */
+      const entries = scope === 'workspace'
+        ? [...((ws && ws.skills) || []), ...system.filter(s => (s.refs || []).some(r => r && r.scope === 'workspace'))]
+        : system;
+      const counts = countSkillTypes(entries, scope);
+      const typeOptions = scope === 'workspace'
+        ? [['all', 'skills.typeAll'], ['agent', 'skills.typeAgent'], ['node', 'skills.typeNode'], ['unowned', 'skills.typeUnowned'], ['base', 'skills.typeBase']]
+        : [['all', 'skills.typeAll'], ['base', 'skills.typeBase'], ['ref-global', 'skills.typeRefGlobal'], ['ref-workspace', 'skills.typeRefWorkspace'], ['unreferenced', 'skills.typeUnreferenced']];
+      const sourceOptions = [['user-agents', 'skills.sourceAgents'], ['user-dsh', 'skills.sourceDsh'], ['bundled', 'skills.sourceBundled']];
+      const filtered = sortSkillEntries(filterSkillSources(searchSkillEntries(
+        entries.filter(s => skillMatchesType(s, type, scope)), query), sources), sortMode);
+      const kindBadge = k => k === 'agent' ? ['L1', tr('skills.typeAgent')]
+        : k === 'node' ? ['L2', tr('skills.typeNode')]
+        : k === 'unowned' ? ['', tr('skills.typeUnowned')]
+        : k === 'missing' ? ['both', tr('skills.statusMissing')]
+        : ['', tr('skills.typeBase')];
+      const sourceLabel = s => s === 'bundled' ? tr('skills.sourceBundled') : s === 'user-agents' ? tr('skills.sourceAgents') : s === 'user-dsh' ? tr('skills.sourceDsh') : s;
+      const whoLabel = o => o.kind === 'agent'
+        ? (o.displayName || o.name)
         : tr('skills.refNode', { graph: o.graphName, node: o.nodeName || o.nodeKey });
       const scopeLabel = v => v === 'global' ? tr('skills.scopeGlobal') : tr('skills.scopeWorkspace');
+      const emptyKey = filtered.length || !entries.length
+        ? (scope === 'workspace' ? 'skills.emptyWorkspace' : 'skills.emptySystem')
+        : query.trim() ? 'skills.emptySearch'
+        : type === 'agent' ? 'skills.emptyTypeAgent'
+        : type === 'node' ? 'skills.emptyTypeNode'
+        : type === 'unowned' ? 'skills.emptyTypeUnowned'
+        : (type === 'base' && scope === 'workspace') ? 'skills.emptyTypeBaseWs'
+        : type === 'ref-global' ? 'skills.emptyTypeRefGlobal'
+        : type === 'ref-workspace' ? 'skills.emptyTypeRefWorkspace'
+        : type === 'unreferenced' ? 'skills.emptyTypeUnreferenced'
+        : 'skills.emptyFiltered';
+      const toggleSource = s => setSources(prev => prev.includes(s) ? prev.filter(x => x !== s) : [...prev, s]);
       const title = scope === 'workspace' ? tr('skills.pageWorkspaceTitle') : tr('skills.pageSystemTitle');
       return h('div', { className: 'pl-agent-page pl-skills-page' },
         h('div', { className: 'pl-agent-toolbar' },
           h('input', { className: 'pl-agent-search', value: query, placeholder: tr('workflows.palette.searchPlaceholder'), 'aria-label': tr('workflows.palette.searchPlaceholder'), onChange: e => setQuery(e.target.value) }),
+          h('div', { className: 'pl-seg', role: 'group', 'aria-label': tr('skills.typeFilterLabel') },
+            typeOptions.map(([key, i18n]) => h('button', { key, className: type === key ? 'on' : '', 'aria-pressed': type === key, onClick: () => setType(key) },
+              tr(i18n), h('span', { className: 'cnt' }, counts[key] || 0)))),
+          h('div', { className: 'pl-seg', role: 'group', 'aria-label': tr('skills.sortLabel') },
+            [['name', 'skills.sortName'], ['refs', 'skills.sortRefs']].map(([key, i18n]) => h('button', { key, className: sortMode === key ? 'on' : '', 'aria-pressed': sortMode === key, onClick: () => setSortMode(key) }, tr(i18n)))),
           h('div', { className: 'pl-spacer' }),
           h('span', { className: 'pl-agent-count' }, tr('skills.count', { n: filtered.length })),
           h('button', { className: 'pl-button', disabled: loading, onClick: load }, tr('common.refresh'))),
+        scope === 'global' ? h('div', { className: 'pl-toolbar', style: { marginBottom: 4 } },
+          h('span', { className: 'pl-muted', style: { fontSize: 'var(--pl-font-xs)' } }, tr('skills.sourceLabel')),
+          h('div', { className: 'pl-seg', role: 'group', 'aria-label': tr('skills.sourceLabel') },
+            sourceOptions.map(([key, i18n]) => h('button', { key, className: sources.includes(key) ? 'on' : '', 'aria-pressed': sources.includes(key), onClick: () => toggleSource(key) }, tr(i18n))))) : null,
         scope === 'global' ? h('div', { className: 'pl-skills-note' }, tr('skills.systemNote')) : null,
         scope === 'workspace' && ws && !ws.projectRootFound ? h('div', { className: 'pl-skills-note warn' }, tr('skills.wsRootHint', { path: ws.projectRoot })) : null,
         error ? h('div', { className: 'pl-skills-note warn' }, tr('skills.loadError', { error })) : null,
@@ -8197,24 +8299,34 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
         !error && !loading && fallback ? h('div', { className: 'pl-skills-note' }, tr('skills.workspaceRefsFallback')) : null,
         h('section', { className: 'pl-agent-section' },
           h('div', { className: 'pl-agent-section-head' }, h('h3', null, title), h('span', { className: 'count' }, filtered.length)),
-          filtered.length ? h('div', { className: 'pl-skill-list' }, filtered.map(s => {
+          filtered.length ? h('div', { className: 'pl-skill-grid' }, filtered.map(s => {
             const refs = s.refs || [];
+            const kinds = skillKindOf(s, scope);
+            const groups = groupSkillRefs(refs);
+            const owners = (s.owners || []);
             const open = openKey === `${scope}:${s.name}`;
-            return h('div', { className: 'pl-skill-row', key: s.name },
-              h('div', { className: 'pl-skill-line' },
-                h('span', { className: 'pl-skill-name' }, s.name),
-                scope === 'global' ? h('span', { className: 'pl-skill-tag' }, s.source === 'bundled' ? tr('skills.sourceBundled') : s.source) : null,
-                scope === 'workspace' && !s.onDisk ? h('span', { className: 'pl-skill-tag warn' }, tr('skills.statusMissing')) : null,
-                scope === 'workspace' && s.unowned ? h('span', { className: 'pl-skill-tag warn' }, tr('skills.ownerUnowned')) : null,
-                h('span', { className: 'pl-skill-desc', title: s.description || '' }, s.description || '—'),
-                h('button', { className: 'pl-mini', onClick: () => setOpenKey(open ? null : `${scope}:${s.name}`) },
-                  refs.length ? tr('skills.refsCount', { n: refs.length }) : tr('skills.refsNone'))),
-              open ? h('div', { className: 'pl-skill-detail' },
-                refs.length ? h('ul', { className: 'pl-skill-refs' }, refs.map((r, i) => h('li', { key: `${r.scope}:${r.kind}:${i}` }, `${scopeLabel(r.scope)} · ${ownerLabel(r)}`))) : h('div', { className: 'pl-muted' }, tr('skills.refsNone')),
-                scope === 'workspace' ? h('div', { className: 'pl-skill-owners' },
-                  (s.owners && s.owners.length ? s.owners : []).map((o, i) => h('span', { key: `o-${i}`, className: 'pl-skill-owner' }, ownerLabel(o))),
-                  !s.onDisk ? h('span', { className: 'pl-skill-owner warn' }, tr('skills.missingPath', { path: s.path })) : null) : null) : null);
-          })) : h('div', { className: 'pl-empty', style: { padding: '18px 0' } }, loading ? tr('common.loading') : (scope === 'workspace' ? tr('skills.emptyWorkspace') : tr('skills.emptySystem')))));
+            return h('div', { className: open ? 'pl-skill-card open' : 'pl-skill-card', key: `${scope}:${s.name}`,
+              role: 'button', tabIndex: 0, 'aria-expanded': open, title: s.description || '',
+              onClick: () => setOpenKey(open ? null : `${scope}:${s.name}`),
+              onKeyDown: e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setOpenKey(open ? null : `${scope}:${s.name}`); } } },
+              h('div', { className: 'head' },
+                h('span', { className: 'name' }, s.name),
+                h('span', { className: 'badges' },
+                  kinds.map(k => { const [cls, label] = kindBadge(k); return h('span', { key: k, className: `pl-badge ${cls}`.trim() }, label); }),
+                  scope === 'global' ? h('span', { className: 'pl-badge' }, sourceLabel(s.source)) : null)),
+              s.description ? h('div', { className: 'desc' }, s.description) : null,
+              h('div', { className: 'foot' },
+                h('button', { className: 'pl-mini', onClick: e => { e.stopPropagation(); setOpenKey(open ? null : `${scope}:${s.name}`); } },
+                  refs.length ? tr('skills.refsCount', { n: refs.length }) : tr('skills.refsNone')),
+                scope === 'workspace' && owners.length ? owners.map((o, i) => h('span', { key: `o-${i}`, className: 'pl-skill-owner' }, tr('skills.ownerChip', { who: whoLabel(o) }))) : null,
+                scope === 'workspace' && !s.onDisk ? h('span', { className: 'pl-skill-owner warn' }, tr('skills.missingPath', { path: s.path })) : null),
+              open ? h('div', { className: 'detail', onClick: e => e.stopPropagation() },
+                s.description ? h('p', { className: 'full-desc' }, s.description) : null,
+                refs.length ? ([['global', groups.global], ['workspace', groups.workspace]] as const).map(([sk, list]) => list.length ? h('div', { key: sk, className: 'ref-group' },
+                  h('span', { className: 'ref-scope' }, scopeLabel(sk)),
+                  h('ul', { className: 'pl-skill-refs' }, list.map((r, i) => h('li', { key: `${r.kind}:${i}` }, whoLabel(r))))) : null)
+                : h('div', { className: 'pl-muted' }, tr('skills.refsNone'))) : null);
+          })) : h('div', { className: 'pl-empty', style: { padding: '18px 0' } }, loading ? tr('common.loading') : tr(emptyKey))));
     }
 
     function AgentPage({ scope, agents, graphs, act, busy, copyAgent, sessionId }) {

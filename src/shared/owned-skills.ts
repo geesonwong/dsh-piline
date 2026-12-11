@@ -372,6 +372,116 @@ export function mergeSkillSelection(input: {
   return [...new Set([...keep, ...(input.selectedBase || []), ...(input.ownedNames || [])].map(name => String(name || '').trim()).filter(Boolean))];
 }
 
+/* ===== 技能统计页（SS/WS）纯逻辑 =====
+   数据形状来自宿主 skillsStats：系统技能 { name, description, source, refs }，
+   工作区技能 { name, description, onDisk, path, owners, refs, unowned }。
+   引用者/归属者条目形如 { scope, kind, name, displayName, graphName, nodeName, nodeKey }。
+   客户端只负责渲染；类型判定、筛选、排序、计数、引用分组都在这里，可直接用 node:test 测。 */
+
+export interface SkillStatsRef {
+  scope: string;
+  kind: string;
+  name?: string;
+  displayName?: string;
+  graphName?: string;
+  nodeName?: string;
+  nodeKey?: string;
+}
+
+/* 类型徽标：base=底座技能（SS 页全部；WS 页＝被本工作区引用的系统技能），
+   agent=归属给 Agent 的技能，node=归属给工作流节点的技能（两者可同时成立），
+   unowned=磁盘上有目录但没有任何归属者，missing=被认领/被引用但磁盘上没有目录。 */
+export type SkillKind = 'base' | 'agent' | 'node' | 'unowned' | 'missing';
+
+export function skillKindOf(entry: any, scope: string): SkillKind[] {
+  if (scope !== 'workspace') return ['base'];
+  /* 系统技能条目带 source 字段；工作区技能条目没有。WS 页把被引用的系统技能
+     混进同一份卡片清单，靠这个字段判「底座」。 */
+  if (typeof entry?.source === 'string') return ['base'];
+  const kinds: SkillKind[] = [];
+  const owners: SkillStatsRef[] = Array.isArray(entry?.owners) ? entry.owners : [];
+  if (owners.some(o => o && o.kind === 'agent')) kinds.push('agent');
+  if (owners.some(o => o && o.kind === 'node')) kinds.push('node');
+  if (entry?.onDisk === false) kinds.push('missing');
+  else if (!owners.length) kinds.push('unowned');
+  return kinds;
+}
+
+export type SkillTypeFilter =
+  | 'all' | 'base' | 'agent' | 'node' | 'unowned'
+  | 'ref-global' | 'ref-workspace' | 'unreferenced';
+
+/* 类型筛选判定。SS 页（scope!=='workspace'）：base=本页全部底座技能，
+   ref-global/ref-workspace=refs 里有对应作用域的引用者，unreferenced=零引用。
+   WS 页：base=被本工作区引用的系统技能，其余按 skillKindOf。 */
+export function skillMatchesType(entry: any, type: SkillTypeFilter, scope: string): boolean {
+  if (type === 'all') return true;
+  const refs: SkillStatsRef[] = Array.isArray(entry?.refs) ? entry.refs : [];
+  if (scope !== 'workspace') {
+    if (type === 'base') return true;
+    if (type === 'ref-global') return refs.some(r => r && r.scope === 'global');
+    if (type === 'ref-workspace') return refs.some(r => r && r.scope === 'workspace');
+    if (type === 'unreferenced') return refs.length === 0;
+    return false;
+  }
+  if (type === 'ref-global') return refs.some(r => r && r.scope === 'global');
+  if (type === 'ref-workspace') return refs.some(r => r && r.scope === 'workspace');
+  if (type === 'unreferenced') return refs.length === 0;
+  /* WS 页的「底座技能」＝被本工作区引用的系统技能；只被全局引用的不算。 */
+  if (type === 'base') return typeof entry?.source === 'string' && refs.some(r => r && r.scope === 'workspace');
+  return skillKindOf(entry, scope).includes(type as SkillKind);
+}
+
+/** 搜索：按名字与简介，大小写不敏感；空串＝全部。 */
+export function searchSkillEntries(entries: any[], query: string): any[] {
+  const needle = String(query || '').trim().toLowerCase();
+  if (!needle) return [...(Array.isArray(entries) ? entries : [])];
+  return (Array.isArray(entries) ? entries : []).filter(entry =>
+    `${String(entry?.name || '')} ${String(entry?.description || '')}`.toLowerCase().includes(needle));
+}
+
+/** 来源筛选（SS 页）：空列表＝全部来源；命中按 entry.source 精确匹配。 */
+export function filterSkillSources(entries: any[], sources: string[]): any[] {
+  const wanted = (Array.isArray(sources) ? sources : []).filter(Boolean);
+  if (!wanted.length) return [...(Array.isArray(entries) ? entries : [])];
+  const set = new Set(wanted);
+  return (Array.isArray(entries) ? entries : []).filter(entry => set.has(String(entry?.source || '')));
+}
+
+/** 排序：mode='refs' 按引用数多到少（同数按名字），否则按名字 localeCompare。 */
+export function sortSkillEntries(entries: any[], mode: string): any[] {
+  const list = [...(Array.isArray(entries) ? entries : [])];
+  if (mode === 'refs') {
+    list.sort((a, b) => ((Array.isArray(b?.refs) ? b.refs.length : 0) - (Array.isArray(a?.refs) ? a.refs.length : 0))
+      || String(a?.name || '').localeCompare(String(b?.name || '')));
+    return list;
+  }
+  list.sort((a, b) => String(a?.name || '').localeCompare(String(b?.name || '')));
+  return list;
+}
+
+/** 引用者按「全局」「工作区」分组，保持宿主给的原顺序。 */
+export function groupSkillRefs(refs: any[]): { global: SkillStatsRef[]; workspace: SkillStatsRef[] } {
+  const out = { global: [] as SkillStatsRef[], workspace: [] as SkillStatsRef[] };
+  for (const ref of (Array.isArray(refs) ? refs : [])) {
+    if (!ref || typeof ref !== 'object') continue;
+    if (ref.scope === 'global') out.global.push(ref);
+    else if (ref.scope === 'workspace') out.workspace.push(ref);
+  }
+  return out;
+}
+
+/** 各类型筛选项的计数（分段按钮上显示），'all'＝总数。 */
+export function countSkillTypes(entries: any[], scope: string): Record<string, number> {
+  const list = Array.isArray(entries) ? entries : [];
+  const types: SkillTypeFilter[] = scope === 'workspace'
+    ? ['all', 'agent', 'node', 'unowned', 'base']
+    : ['all', 'base', 'ref-global', 'ref-workspace', 'unreferenced'];
+  const out: Record<string, number> = {};
+  for (const type of types) out[type] = type === 'all' ? list.length : list.filter(e => skillMatchesType(e, type, scope)).length;
+  return out;
+}
+
 /* 技能统计页的数据装载（缺陷一加固）：全局作用域下优先走绑定会话的工作区路由
    （含工作区引用与无主/缺失标记）；宿主拒绝（如会话尚未挂到工作区）时自动退回
    全局路由并给出 workspaceFallback 标记，前端据此显示「仅显示全局引用」的提示。

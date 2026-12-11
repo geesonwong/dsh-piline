@@ -55,3 +55,14 @@ test('client bundle: 技能统计页（SS/WS）进了产物', () => {
   assert.ok(src.includes('resolveSkillsStats'), 'global skills page must route through the shared fallback resolver');
   assert.ok(src.includes('skills.workspaceRefsFallback'), 'fallback note i18n key must be embedded');
 });
+
+test('client bundle: 技能统计页重做（筛选、卡片、展开引用者）都进了产物', () => {
+  assert.ok(src.includes('pl-skill-grid') && src.includes('pl-skill-card'), 'card grid styles must be in the bundle');
+  assert.ok(src.includes('skillMatchesType') && src.includes('groupSkillRefs') && src.includes('countSkillTypes'), 'shared filter/group logic must be bundled');
+  assert.ok(src.includes('skills.typeAgent') && src.includes('skills.typeNode') && src.includes('skills.typeBase')
+    && src.includes('skills.typeUnowned') && src.includes('skills.typeRefGlobal') && src.includes('skills.typeUnreferenced'),
+    'type filter i18n keys must be embedded');
+  assert.ok(src.includes('skills.sortRefs') && src.includes('skills.sourceAgents') && src.includes('skills.sourceDsh'),
+    'sort and source filter i18n keys must be embedded');
+  assert.ok(src.includes('skills.ownerChip'), 'owner chip label must be embedded');
+});
