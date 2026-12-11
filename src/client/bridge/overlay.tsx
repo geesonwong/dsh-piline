@@ -38,8 +38,16 @@ const overlayScopeVars = (anchorRef: any): Record<string, string> => {
   return r ? { '--pl-ov-l': r.left + 'px', '--pl-ov-t': r.top + 'px', '--pl-ov-w': r.width + 'px', '--pl-ov-h': r.height + 'px' } : {};
 };
 
+function hasVisibleChild(node: any): boolean {
+  if (node == null || typeof node === 'boolean') return false;
+  if (Array.isArray(node)) return node.some(hasVisibleChild);
+  if (typeof node === 'object' && node.type === React.Fragment) return hasVisibleChild(node.props?.children);
+  return true;
+}
+
 export function OverlaySlot({ id, children }: { id: string; children?: any }) {
   const anchorRef = React.useRef<HTMLSpanElement | null>(null), [scope, bump] = React.useState(0);
+  const active = hasVisibleChild(children);
   React.useEffect(() => {
     const onResize = () => bump((x: number) => x + 1);
     window.addEventListener('resize', onResize); return () => window.removeEventListener('resize', onResize);
@@ -47,10 +55,10 @@ export function OverlaySlot({ id, children }: { id: string; children?: any }) {
   const sentinel = h('span', { ref: anchorRef, 'aria-hidden': true, style: { display: 'none' } });
   React.useEffect(() => {
     if (!overlayLive) return;
-    const scoped = children ? h('div', { className: 'pl-ov-scope', style: overlayScopeVars(anchorRef) as any }, children) : null;
+    const scoped = active ? h('div', { className: 'pl-ov-scope', style: overlayScopeVars(anchorRef) as any }, children) : null;
     setOverlay(id, scoped);
   }, [id, children, scope]);
   React.useEffect(() => () => { if (overlayLive) setOverlay(id, null); }, [id]);
   if (overlayLive) return sentinel;
-  return children ? h('div', { className: 'pl-ov-scope', style: overlayScopeVars(anchorRef) as any }, sentinel, children) : null;
+  return active ? h('div', { className: 'pl-ov-scope', style: overlayScopeVars(anchorRef) as any }, sentinel, children) : null;
 }

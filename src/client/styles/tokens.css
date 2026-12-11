@@ -23,7 +23,7 @@
 .pl-root{position:relative;height:100%;display:flex;flex-direction:column;overflow:hidden;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font:var(--pl-font-sm)/var(--pl-line-height) -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB",sans-serif;padding:var(--pl-space-5) 26px 44px;box-sizing:border-box}
 .pl-overlay-host{position:fixed;inset:0;z-index:80;pointer-events:none;font:var(--pl-font-sm)/var(--pl-line-height) -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB",sans-serif;color:var(--dsw-alias-label-primary)}
 .pl-ov-scope{position:fixed;left:var(--pl-ov-l,0);top:var(--pl-ov-t,0);width:var(--pl-ov-w,100vw);height:var(--pl-ov-h,100vh);z-index:81;pointer-events:none}
-.pl-overlay-host > *,.pl-ov-scope > *{pointer-events:auto} .pl-root *,.pl-overlay-host *,.pl-dp-panel,.pl-dp-panel *{box-sizing:border-box}
+.pl-overlay-host > :not(.pl-ov-scope),.pl-ov-scope > *{pointer-events:auto} .pl-root *,.pl-overlay-host *,.pl-dp-panel,.pl-dp-panel *{box-sizing:border-box}
 .pl-root.narrow,.pl-wf-maincol-scroll,.pl-agent-body{overflow:auto} .pl-root.narrow .pl-page,.pl-root.narrow .pl-wf-libcol,.pl-root.narrow .pl-wf-maincol-scroll{flex:none;overflow:visible}
 .pl-root button,.pl-root input,.pl-root select,.pl-root textarea,.pl-overlay-host button,.pl-overlay-host input,.pl-overlay-host select,.pl-overlay-host textarea{font:inherit;font-size:var(--pl-font-sm);color:inherit}
 .pl-root button,.pl-root [role=button]{transition:background var(--pl-dur-1),border-color var(--pl-dur-1),color var(--pl-dur-1),box-shadow var(--pl-dur-1),filter var(--pl-dur-1)}

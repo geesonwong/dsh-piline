@@ -45,7 +45,7 @@ export function GlobalPanel({ ctx }: any) {
     updatedAt={design.updatedAt || updatedAt} hasState={Boolean(state)} error={error} errorMessage={tr('toast.loadErrorGlobal', { error })} onReload={reload} draftOpen={Boolean(dialog)} dataMovedText={tr('common.dataMoved')} onRefreshData={refreshAll}
     extraToolsBefore={boundSid ? <button className="pl-button ghost" title={boundSid} onClick={() => openAgentSession(ctx, boundSid)}>{tr('nav.backSession')}</button> : null}
     extraToolsAfter={(error || sseState.phase !== 'open') ? <button className="pl-button ghost" onClick={refreshAll}>{tr('common.refresh')}</button> : null}
-    toast={toast} setToast={setToast} overlays={<>{dialog ? <PromptDialog {...dialog} busy={busy} onClose={() => setDialog(null)} /> : null}{copyModal}</>}>
+    toast={toast} setToast={setToast} overlays={(dialog || copyModal) ? <>{dialog ? <PromptDialog {...dialog} busy={busy} onClose={() => setDialog(null)} /> : null}{copyModal}</> : null}>
     {tab === 'workflows' ? <div className="pl-page pl-page-workflows">{design.state ? <WorkflowWorkspace scope="global" graphs={graphs} agents={agents} act={act} busy={busy} setToast={setToast} setDialog={setDialog} selectedId={selectedGraph} onSelect={setSelectedGraph} copyToWorkspace={copyToWorkspace} ctx={ctx} surface="main" /> : <Skel label={tr('common.loadingWorkflow')} />}</div>
       : tab === 'agents' ? <div className="pl-page pl-page-agents"><AgentPage scope="global" agents={agents} graphs={graphs} act={act} busy={busy} sessionId={boundSid} copyAgent={(a: any) => copyToWorkspace('agent.instantiate', { agentId: a.sourceId || a.id })} /></div>
       : tab === 'skills' ? <div className="pl-page pl-page-skills"><SkillsPage scope="global" /></div>

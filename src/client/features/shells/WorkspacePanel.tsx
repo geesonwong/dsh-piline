@@ -49,7 +49,7 @@ export function WorkspacePanel({ sessionId, compact = false, ctx }: any) {
   return (<PanelShell className={'pl-root' + (compact ? ' compact' : '')} subtitle={tr('nav.pageTasks')} tabsAriaLabel={tr('nav.viewPiLine')}
     tabsContent={TABS.map(key => <TabButton key={key} on={tab === key} onClick={() => switchTab(key)}>{key === 'tasks' ? <>{tr('nav.tabTasks')}{decisionCount ? <span className="pl-tab-badge">{decisionCount > 99 ? '99+' : decisionCount}</span> : null}</> : tr(TAB_I18N[key])}</TabButton>)}
     updatedAt={updatedAt} hasState={Boolean(state)} error={error} errorMessage={tr('toast.loadErrorTasks', { error })} onReload={reload} draftOpen={Boolean(dialog || editTask || newTaskOpen)} dataMovedText={tr('common.dataMovedGuard')}
-    collapsibleTools topSlot={state ? <DecisionPanel state={state} sessionId={sessionId} /> : null} toast={toast} setToast={setToast} overlays={<>
+    collapsibleTools topSlot={state ? <DecisionPanel state={state} sessionId={sessionId} /> : null} toast={toast} setToast={setToast} overlays={(editTask || newTaskOpen || dialog) ? <>
       {editTask ? <PromptDialog heading={tr('tasks.editTitle', { id: editTask.displayId })} confirmText={tr('common.save')} busy={busy} onClose={() => setEditTask(null)} onSubmit={saveTaskEdit}
         fields={[
           { key: 'title', label: tr('tasks.titleField'), type: 'text', required: true, value: editTask.title },
@@ -58,7 +58,7 @@ export function WorkspacePanel({ sessionId, compact = false, ctx }: any) {
           { key: 'description', label: tr('tasks.descLabel'), type: 'textarea', value: editTask.description || '' },
         ]} /> : null}
       {newTaskOpen ? <NewTaskDialog published={publishedGraphs} busy={busy} onClose={() => setNewTaskOpen(false)} onCreate={submitNewTask} onGoWorkflows={() => { setNewTaskOpen(false); setSelectedGraph(state?.graphs?.[0]?.id || null); setTab('workflows'); }} /> : null}
-      {dialog ? <PromptDialog {...dialog} busy={busy} onClose={() => setDialog(null)} /> : null}</>}>
+      {dialog ? <PromptDialog {...dialog} busy={busy} onClose={() => setDialog(null)} /> : null}</> : null}>
     {tab === 'tasks' && state ? <div className="pl-page pl-page-tasks"><TaskWorkspace state={state} agents={agents} act={act} busy={busy} openTask={setDetail} setToast={setToast} sessionId={sessionId} openWorkflow={(id: string) => { setSelectedGraph(id); setTab('workflows'); }} createTask={() => setNewTaskOpen(true)} runTask={startTask} canvasTaskId={canvasTaskId} setCanvasTaskId={setCanvasTaskId} canvasTask={canvasTask} ctx={ctx} treeW={treeW} setTreeW={setTreeW} /></div> : null}
     {tab === 'workflows' && state ? <div className="pl-page pl-page-workflows"><WorkflowWorkspace scope="workspace" graphs={state.graphs || []} agents={state.agents || []} sessionId={sessionId} act={act} busy={busy} setToast={setToast} setDialog={setDialog} selectedId={selectedGraph} onSelect={setSelectedGraph} ctx={ctx} surface="sidebar" /></div> : null}
     {tab === 'agents' && state ? <div className="pl-page pl-page-agents"><AgentPage scope="workspace" agents={state.agents || []} graphs={state.graphs || []} act={act} busy={busy} sessionId={sessionId} copyAgent={(a: any) => act('agent.instantiate', { agentId: a.sourceId || String(a.id).slice('shared:agent:'.length) }, tr('toast.copiedWorkspace'))} /></div> : null}

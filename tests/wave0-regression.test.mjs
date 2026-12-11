@@ -510,4 +510,10 @@ test('P0-4c & client hygiene: readonly postAction skips state mutation, notify p
   assert.match(src, /'task\.rework': 'gate\.reworked'/, 'EVENT_LABEL maps task.rework');
   assert.match(src, /setOverlay\(id, scoped\);\s*\}, \[id, children, scope\]\);/, 'OverlaySlot useEffect specifies [id, children, scope]');
   assert.ok(!src.includes("catch { setToast({ text: tr('ws.toastCopied'), kind: 'error' }); }"), 'copyPreview catch must not show success toast');
+  /* Overlay click-through guard: .pl-ov-scope must NEVER be overridden to pointer-events:auto by .pl-overlay-host > *,
+     and OverlaySlot must ignore empty React Fragments so idle panels mount zero overlay wrapper. */
+  const css = readClientCss();
+  assert.ok(!/\.pl-ov-scope\{[^}]*pointer-events:none\}[\s\S]*\.pl-overlay-host\s*>\s*\*/.test(css), '.pl-overlay-host > * must never override .pl-ov-scope pointer-events:none');
+  assert.match(css, /\.pl-overlay-host\s*>\s*:not\(\.pl-ov-scope\)/, '.pl-overlay-host direct-child pointer-events excludes .pl-ov-scope');
+  assert.match(src, /function hasVisibleChild\(/, 'OverlaySlot unwraps empty Fragments before mounting .pl-ov-scope');
 });
