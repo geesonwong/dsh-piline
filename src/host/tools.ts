@@ -224,7 +224,7 @@ export function registerAutomation(ctx, service) {
 
     /* ---- L0: run / lifecycle / admin ---- */
     tool('piline_run', 'PiLine 一键启动：创建 Task（需 title+description）、启动流程，并从当前会话派生可继续的 L1 subagent 并绑定 task_id+session_id+role=L1。返回 taskId 与 L1 sessionId。', obj({
-      graphId: str('工作流 graphId（shared:graph: 前缀会自动克隆）'),
+      graphId: str('本工作区的工作流 graphId（全局工作流是模板，不能直接建任务：请先在面板复制到工作区）'),
       title: str('任务标题'),
       description: str('任务描述（必填）'),
       priority: { type: 'integer', description: '优先级 P0..P4 -> 0..4，默认 2' },

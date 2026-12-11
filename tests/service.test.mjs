@@ -47,7 +47,7 @@ test('demo fixture: a task with an agent node and a human gate completes to End'
   } finally { close(svc, root); }
 });
 
-test('create/start/terminate a new task from a published graph', () => {
+test('create/start/terminate a new task from a published graph', async () => {
   const { root, ctx } = make(); const svc = newTestService(ctx, {});
   try {
     const s0 = openDemo(svc); const graph = s0.graphs[0];
@@ -55,7 +55,7 @@ test('create/start/terminate a new task from a published graph', () => {
     assert.equal(s1.tasks.length, 2);
     const created = s1.tasks.find(t => t.title === '新任务');
     assert.equal(created.nodes.length, 4);
-    const s2 = svc.action({ type: 'task.start', payload: { taskId: created.id } });
+    const s2 = await svc.action({ type: 'task.start', payload: { taskId: created.id } });
     assert.equal(s2.tasks.find(t => t.id === created.id).status, 'running');
     const s3 = svc.action({ type: 'task.terminate', payload: { taskId: created.id } });
     assert.equal(s3.tasks.find(t => t.id === created.id).status, 'terminated');

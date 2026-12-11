@@ -1457,15 +1457,15 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
     "name": "piline-i18n-dictionary",
     "version": "v1",
     "structure": "{ meta, zh: {key}, en: {key} }；zh/en 键集合必须一致；占位符形如 {n}，切换时由 t(key, vars) 替换",
-    "placeholder": "{n} {t} {age} {name} {id} {field} {first} {reason} {message} {error} {v} {m} {s} {d} {pri} {mode} {label} {decision} {done} {total} {target} {kind}",
+    "placeholder": "{n} {t} {age} {name} {id} {field} {first} {reason} {message} {error} {v} {m} {s} {d} {pri} {mode} {label} {decision} {done} {total} {target} {kind} {agents} {skills} {skipped}",
     "source": "src/client/index.ts inventory snapshot @ 2026-12-07 20:29 + docs/workflow-spec-v1.md (confirmed) + docs/interaction-spec-v1.md",
     "extraction": "脚本提取全部含 CJK 的字符串字面量（过滤注释行），人工归并到命名空间；排除注释、内部变量、Host 原始错误码、动态数据示例",
     "inventoryStatus": "inventory snapshot / 待 workflow 合并：workflow-build 正在改 src/client/index.ts（工作流页），合并后须复核 workflows.* 与 toast.* 键与最终实现一致",
     "excluded": "品牌名 PiLine、DSH、Start/End/flow/rework 等协议词保留原文不设键；动态数据（Agent 名、任务标题、工作流名、模型名、Skill 名、工作区名、Cycle 名）不翻译",
     "combos": "组合行由键以 “ · ” 拼接，不单设键：工作流元信息「{n} 节点 · {n} 返工边 · {n} 个任务 · 更新 {age}」= workflows.nodeCount + workflows.reworkCount + workflows.taskCount + common.updatedAge；出边行「{target} · {kind}」= workflows.inspector.outEdgeItem；共享后缀 = common.sharedSuffix",
     "totals": {
-      "zh": 786,
-      "en": 786
+      "zh": 800,
+      "en": 800
     }
   },
   "zh": {
@@ -1973,7 +1973,7 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
     "tasks.actionStart": "开始",
     "tasks.actionComplete": "完成当前环节",
     "tasks.titleRequired": "任务标题（必填）",
-    "tasks.newTaskBlocked": "先发布一个工作流",
+    "tasks.newTaskBlocked": "还没有可用的已发布工作流：到全局面板把模板复制到工作区，或新建并发布一条工作流。",
     "tasks.goWorkflows": "去工作流页",
     "tasks.clearFilter": "清除筛选",
     "workflows.previewTitle": "预览",
@@ -2254,7 +2254,21 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
     "skills.ownerUnowned": "无主",
     "skills.missingPath": "磁盘上没有这个技能目录：{path}",
     "skills.emptySystem": "系统技能目录里还没有技能",
-    "skills.emptyWorkspace": "本工作区还没有归属技能"
+    "skills.emptyWorkspace": "本工作区还没有归属技能",
+    "workflows.templateGroup": "模板",
+    "workflows.templateTag": "模板",
+    "workflows.templateNote": "全局定义都是模板：不能直接建任务或指派，先复制到工作区再使用。",
+    "workflows.templateNeedWorkspace": "先在一个项目工作区里打开 PiLine，再复制模板。",
+    "instantiate.titleWorkflow": "已复制工作流模板到工作区",
+    "instantiate.titleAgent": "已复制 Agent 模板到工作区",
+    "instantiate.workflowCreated": "新工作流",
+    "instantiate.agentCreated": "新建 Agent",
+    "instantiate.agentReused": "复用已有 Agent",
+    "instantiate.skills": "写入技能",
+    "instantiate.skipped": "跳过（同名已存在）",
+    "instantiate.warnings": "警告",
+    "instantiate.open": "打开工作区",
+    "toast.instantiateDone": "已复制到工作区：工作流 1 · Agent {agents} · 技能 {skills}（跳过 {skipped}）"
   },
   "en": {
     "prompt.diffSummary": "+{added} / -{removed} lines",
@@ -2761,7 +2775,7 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
     "tasks.actionStart": "Start",
     "tasks.actionComplete": "Complete current node",
     "tasks.titleRequired": "Task title (required)",
-    "tasks.newTaskBlocked": "Publish a workflow first",
+    "tasks.newTaskBlocked": "No published workflow available: copy a template from the global panel into this workspace, or create and publish one.",
     "tasks.goWorkflows": "Go to workflows",
     "tasks.clearFilter": "Clear filters",
     "workflows.previewTitle": "Preview",
@@ -3042,7 +3056,21 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
     "skills.ownerUnowned": "Unowned",
     "skills.missingPath": "No skill directory on disk: {path}",
     "skills.emptySystem": "No skills in the system skill directories yet",
-    "skills.emptyWorkspace": "No workspace skills yet"
+    "skills.emptyWorkspace": "No workspace skills yet",
+    "workflows.templateGroup": "Templates",
+    "workflows.templateTag": "Template",
+    "workflows.templateNote": "Global definitions are templates: copy one to a workspace before creating tasks or assigning.",
+    "workflows.templateNeedWorkspace": "Open PiLine in a project workspace first, then copy the template.",
+    "instantiate.titleWorkflow": "Workflow template copied to workspace",
+    "instantiate.titleAgent": "Agent template copied to workspace",
+    "instantiate.workflowCreated": "New workflow",
+    "instantiate.agentCreated": "New agent",
+    "instantiate.agentReused": "Reused agent",
+    "instantiate.skills": "Skills written",
+    "instantiate.skipped": "Skipped (same name already exists)",
+    "instantiate.warnings": "Warnings",
+    "instantiate.open": "Open workspace",
+    "toast.instantiateDone": "Copied to workspace: 1 workflow · {agents} agents · {skills} skills ({skipped} skipped)"
   }
 }
 `;
@@ -3370,6 +3398,12 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
       return m;
     }
     const isShared = id => String(id || '').startsWith('shared:');
+    /* 复制模板到工作区的结果摘要（WW 面板 toast 用；SW 全局面板出完整结果弹框）。 */
+    const instantiateSummary = (result, tr) => tr('toast.instantiateDone', {
+      agents: (result?.agents || []).length,
+      skills: (result?.skills || []).length,
+      skipped: (result?.skipped || []).length,
+    });
     /* 「L1 总负责人」节点显示成真实的人：图的默认 L1 由 shared/l1-owner 解析（剥 shared:
        前缀再匹配），画布、Inspector 与库预览共用同一份结果。 */
     const randomSeed = () => Array.from({ length: 8 }, () => 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789'[Math.floor(Math.random() * 62)]).join('');
@@ -4852,7 +4886,7 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
           act,
           busy,
           sessionId,
-          copyAgent: a => act('agent.copyGlobal', { agentId: a.sourceId || String(a.id).slice('shared:agent:'.length) }, tr('toast.copiedWorkspace')),
+          copyAgent: a => act('agent.instantiate', { agentId: a.sourceId || String(a.id).slice('shared:agent:'.length) }, tr('toast.copiedWorkspace')),
         })) : null,
         tab === 'skills' ? h('div', { className: 'pl-page pl-page-skills' }, h(SkillsPage, { scope: 'workspace', sessionId })) : null,
         tab === 'settings' ? h('div', { className: 'pl-page pl-page-settings' }, h(WorkspaceSettingsPage, { state, act, busy, setToast, ctx })) : null,
@@ -4988,11 +5022,11 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
     }
     const taskMatches = (t, q) => !q || [t.title, t.displayId, t.graphName].some(v => String(v || '').toLowerCase().includes(q));
 
-    /* §6.7 新建任务：标题必填、工作流按独有/全局分组、无已发布版本走阻断态。 */
+    /* §6.7 新建任务：标题必填、工作流只列本工作区的（全局即模板，阶段 4）；
+       工作区没有任何已发布工作流时走阻断态（提示去全局面板复制模板）。 */
     function NewTaskDialog({ published, busy, onClose, onCreate, onGoWorkflows }) {
       const own = (published || []).filter(g => !isShared(g.id));
-      const shared = (published || []).filter(g => isShared(g.id));
-      const first = own[0] || shared[0] || null;
+      const first = own[0] || null;
       const [graphId, setGraphId] = useState(first ? first.id : '');
       const [title, setTitle] = useState('');
       const [description, setDescription] = useState('');
@@ -5008,7 +5042,7 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
       const options = list => list.map(g => h('option', { key: g.id, value: g.id }, g.version ? `${g.name} v${g.version}` : g.name));
       return h(Modal, { onClose, label: tr('tasks.newTask') },
         h('h2', null, tr('tasks.newTask')),
-        !published || !published.length
+        !own.length
           ? h(React.Fragment, null,
               h('div', { className: 'pl-newtask-note' }, tr('tasks.newTaskBlocked')),
               h('div', { className: 'pl-newtask-actions' },
@@ -5017,8 +5051,7 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
           : h(React.Fragment, null,
               h(Field, { id: 'pl-newtask-graph', label: tr('tasks.workflowField') },
                 h('select', { id: 'pl-newtask-graph', className: 'pl-select', value: graphId, onChange: e => setGraphId(e.target.value) },
-                  own.length ? h('optgroup', { label: tr('workflows.srcOwn') }, options(own)) : null,
-                  shared.length ? h('optgroup', { label: tr('workflows.srcGlobal') }, options(shared)) : null)),
+                  h('optgroup', { label: tr('workflows.srcOwn') }, options(own)))),
               h(Field, { id: 'pl-newtask-title', label: tr('tasks.titleRequired') },
                 h('input', { id: 'pl-newtask-title', className: 'pl-input', value: title, placeholder: tr('tasks.titlePlaceholder'), 'aria-required': 'true', onChange: e => setTitle(e.target.value) })),
               h(Field, { id: 'pl-newtask-priority', label: tr('tasks.priorityField') },
@@ -6737,7 +6770,8 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
     function AgentPicker({ title, scope, agents, mode, currentL1, currentKey, onPick, onClose }) {
       const [q, setQ] = useState('');
       const needle = q.trim().toLowerCase();
-      const pool = (agents || []).filter(a => mode === 'human' ? a.kind === 'human' : a.kind !== 'human');
+      /* 全局即模板（阶段 4）：指派候选只列本工作区的 Agent/真人，全局共享条目不出现。 */
+      const pool = (agents || []).filter(a => !isShared(a.id) && (mode === 'human' ? a.kind === 'human' : a.kind !== 'human'));
       const list = !needle ? pool : pool.filter(a => [a.displayName, a.name, a.role].join(' ').toLowerCase().includes(needle));
       const nameOf = a => a.displayName || a.name || '?';
       const roleOf = a => String(a.role || '').trim() || tr('workflows.inspector.noRole');
@@ -6911,7 +6945,8 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
       const nodeName = key => (draft.nodes.find(n => n.key === key) || {}).name || key;
       const addNode = kind => {
         const key = 'n' + Date.now().toString(36) + Math.floor(Math.random() * 90 + 10);
-        const pool = (agents || []).filter(a => kind === 'human' ? a.kind === 'human' : a.kind !== 'human');
+        /* 新建节点的默认指派兜底同样不抓全局 Agent（全局即模板，阶段 4）。 */
+        const pool = (agents || []).filter(a => !isShared(a.id) && (kind === 'human' ? a.kind === 'human' : a.kind !== 'human'));
         const a = pool[0];
         const maxY = draftRef.current.nodes.reduce((m, n) => Math.max(m, Number(n.y) || 0), 0);
         const endNode = draftRef.current.nodes.find(n => n.nodeRole === 'end');
@@ -7420,13 +7455,21 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
         }
         setEditorGraph(target);
       };
+      /* 复制模板到工作区（阶段 4）：两个 scope 都走 workflow.instantiate（旧的
+         graph.copyGlobal 自动克隆已删）。全局面板没有绑定工作区会话时，按钮层置灰，
+         这里再拦一道。 */
       const copyGraph = async g => {
-        if (scope === 'global') { copyToWorkspace && copyToWorkspace('graph.copyGlobal', { globalId: g.sourceId || g.id }); return; }
+        const id = g.sourceId || String(g.id).replace(/^shared:graph:/, '');
+        if (scope === 'global') {
+          if (copyToWorkspace) await copyToWorkspace('workflow.instantiate', { graphId: id });
+          return;
+        }
         const before = new Set(freshGraphs().map(x => x.id));
-        const r = await act('graph.copyGlobal', { globalId: g.sourceId || String(g.id).replace(/^shared:graph:/, '') }, false);
+        const r = await act('workflow.instantiate', { graphId: id }, false);
         if (!r.ok) return;
         const fresh = freshGraphs().find(x => !before.has(x.id));
-        if (fresh) { setActiveId(fresh.id); onSelect && onSelect(fresh.id); setToast({ text: tr('toast.copiedEditable') }); }
+        if (fresh) { setActiveId(fresh.id); onSelect && onSelect(fresh.id); }
+        setToast({ text: instantiateSummary(r.data && r.data.result, tr) });
       };
       const createWorkflow = () => setDialog({
         heading: scope === 'global' ? tr('workflows.newShared') : tr('workflows.new'), confirmText: tr('common.create'),
@@ -7490,7 +7533,8 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
           }),
         },
           h('div', { className: 'row' },
-            h('span', { className: 'name', title: g.name }, g.name)),
+            h('span', { className: 'name', title: g.name }, g.name),
+            globalCard ? h('span', { className: 'pl-badge shared' }, tr('workflows.templateTag')) : null),
           g.description ? h('div', { className: 'desc' }, g.description) : null,
           h('div', { className: 'meta' }, wfMetaLine(g, scope)));
       };
@@ -7512,7 +7556,7 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
           h('span', null, tr('empty.workflowsGlobalHint')));
       };
       const groups = scope === 'global'
-        ? [{ key: 'global', title: tr('workflows.srcGlobal'), list: filtered }]
+        ? [{ key: 'global', title: tr('workflows.templateGroup'), list: filtered }]
         : [{ key: 'own', title: tr('workflows.groupOwn'), list: own }, { key: 'global', title: tr('workflows.srcGlobal'), list: shared }];
       const groupsNode = filtering && !filtered.length
         ? h('div', { className: 'pl-wf-empty' },
@@ -7568,7 +7612,7 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
           h('div', { className: 'pl-wf-preview-head' },
             h('div', { className: 'pl-wf-actions' },
               primary,
-              scope === 'global' && !sharedRow ? h('button', { className: 'pl-button', disabled: busy, onClick: () => copyGraph(active) }, tr('workflows.copyToWorkspace')) : null,
+              scope === 'global' && !sharedRow ? h('button', { className: 'pl-button', disabled: busy || !latestWorkspaceSessionId(), title: latestWorkspaceSessionId() ? tr('workflows.copyToWorkspace') : tr('workflows.templateNeedWorkspace'), onClick: () => copyGraph(active) }, tr('workflows.copyToWorkspace')) : null,
               h('button', { className: 'pl-button', disabled: busy, onClick: () => exportGraph(active) }, tr('common.export')),
               (scope === 'workspace' && !sharedRow) ? h('button', {
                 className: 'pl-button danger', disabled: busy || (Number(active.taskCount) || 0) > 0,
@@ -7608,7 +7652,9 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
           })
         : h(React.Fragment, null, toolbar,
             h('div', { className: 'pl-wfws-body' },
-              h('div', { className: 'pl-wf-libcol', ref: libColRef }, onlyGlobalNotice, groupsNode),
+              h('div', { className: 'pl-wf-libcol', ref: libColRef },
+                scope === 'global' ? h('div', { className: 'pl-wf-notice' }, tr('workflows.templateNote')) : null,
+                onlyGlobalNotice, groupsNode),
               h('div', { className: 'pl-wf-maincol' },
                 h('div', { className: 'pl-agent-section-head' }, h('h3', null, tr('workflows.previewTitle'))),
                 h('div', { className: 'pl-wf-maincol-scroll' }, previewNode)))));
@@ -7794,6 +7840,10 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
       const shared = scope !== 'global' && isShared(agent.id);
       const globalScope = shared || scope === 'global';
       const source = globalScope ? tr('workflows.srcGlobal') : tr('workflows.srcOwn');
+      /* 全局即模板（阶段 4）：SA 页的 Agent 模板卡也有「复制到工作区」；真人不是模板，
+         全局直接可用，不出复制按钮。没有绑定工作区会话时按钮置灰。 */
+      const canCopy = scope === 'global' ? !human : shared;
+      const noSession = scope === 'global' && !latestWorkspaceSessionId();
       const modelLabel = v => {
         const s = String(v || '');
         const i = s.indexOf(':');
@@ -7830,7 +7880,7 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
             : h('span', { className: 'nomodel', title: tr('agents.noModel') }, tr('agents.noModel'))),
           human ? null : h('span', { className: 'pill' }, pluralText((agent.skills || []).length, tr('plural.skillOne'), tr('plural.skill'))),
           h('span', { className: 'pill', title: tr('agents.usedByHint') }, pluralText(usage, tr('plural.usedByOne'), tr('plural.usedBy'))),
-          shared ? h('button', { className: 'pl-mini copy', disabled: busy, title: tr('workflows.copyToWorkspace'), onClick: e => { e.stopPropagation(); onCopy && onCopy(agent); } }, tr('workflows.copyToWorkspace')) : null));
+          canCopy ? h('button', { className: 'pl-mini copy', disabled: busy || noSession, title: noSession ? tr('workflows.templateNeedWorkspace') : tr('workflows.copyToWorkspace'), onClick: e => { e.stopPropagation(); onCopy && onCopy(agent); } }, tr('workflows.copyToWorkspace')) : null));
     }
 
     function AgentCombo({ value, onChange, options, placeholder, onPick, ariaLabel }) {
@@ -7963,7 +8013,9 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
          右侧动作只有三种 —— 复制到工作区（仅只读共享卡）/ 删除（仅工作区独有、非新建，
          两段式确认，被引用时 disabled）/ 保存或创建（只读时不渲染）。底部 footer 已删除。 */
       const canDelete = !isNew && !readOnly && scope === 'workspace';
-      const canCopy = readOnly;
+      /* 全局即模板（阶段 4）：SA（全局）里的 Agent 模板与工作区只读共享投影都能复制；
+         真人不是模板，不提供复制。 */
+      const canCopy = (readOnly || scope === 'global') && !human;
       const canSave = !readOnly;
       return h('div', { className: 'pl-agent-detail' },
         h('div', { className: 'pl-agent-detail-head' },
@@ -7974,7 +8026,7 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
             human ? h('span', { className: 'pl-badge human' }, tr('agents.kindHuman')) : h('span', { className: 'pl-badge agent' }, 'Agent'),
             h('span', { className: 'pl-badge shared' }, source)),
           h('div', { className: 'pl-spacer' }),
-          canCopy ? h('button', { className: 'pl-button', disabled: busy, onClick: () => onCopy && onCopy(agent) }, tr('workflows.copyToWorkspace')) : null,
+          canCopy ? h('button', { className: 'pl-button', disabled: busy || (scope === 'global' && !latestWorkspaceSessionId()), title: scope === 'global' && !latestWorkspaceSessionId() ? tr('workflows.templateNeedWorkspace') : tr('workflows.copyToWorkspace'), onClick: () => onCopy && onCopy(agent) }, tr('workflows.copyToWorkspace')) : null,
           canDelete ? h('button', { className: 'pl-button danger', disabled: busy || usage.length > 0, title: usage.length ? tr('agents.deleteBlocked', { n: usage.length }) : tr('agents.softDeleteHint'), onClick: remove }, confirmDel ? tr('agents.deleteConfirm') : tr('common.delete')) : null,
           canSave ? h('button', { className: 'pl-button primary', disabled: busy, onClick: save }, isNew ? tr('common.create') : tr('common.save')) : null),
         leave ? h('div', { className: 'pl-agent-leave' },
@@ -8136,7 +8188,7 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
       if (detail) return h(AgentProfile, { agent: detail.agent, isNew: detail.isNew, initialKind: detail.initialKind, scope, graphs, act, busy, catalog, sessionId, onClose: () => setDetail(null), onCopy });
       const total = local.length + global.length;
       const groups = scope === 'global'
-        ? [{ key: 'global', title: tr('workflows.srcGlobal'), list: globalList }]
+        ? [{ key: 'global', title: tr('workflows.templateGroup'), list: globalList }]
         : [{ key: 'local', title: tr('workflows.groupOwn'), list: localList }, { key: 'global', title: tr('workflows.srcGlobal'), list: globalList }];
       const empty = g => h('div', { className: 'pl-agent-empty' },
         h('strong', null, g.key === 'local' ? tr('empty.agentsOwn') : (scope === 'global' ? tr('empty.agentsShared') : tr('empty.agentsGlobal'))),
@@ -8156,6 +8208,7 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
         return h(React.Fragment, null, cardGrid(agents), h('div', { className: 'pl-agent-human-sep', role: 'presentation' }), cardGrid(humans));
       };
       return h('div', { className: 'pl-agent-page' },
+        scope === 'global' ? h('div', { className: 'pl-skills-note' }, tr('workflows.templateNote')) : null,
         h('div', { className: 'pl-agent-toolbar' },
           h('input', { className: 'pl-agent-search', value: query, placeholder: tr('workflows.palette.searchPlaceholder'), 'aria-label': tr('workflows.palette.searchPlaceholder'), onChange: e => setQuery(e.target.value) }),
           h('div', { className: 'pl-spacer' }),
@@ -8177,6 +8230,9 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
       const [toast, setToast] = useState(null);
       const [selectedGraph, setSelectedGraph] = useState(null);
       const [dialog, setDialog] = useState(null);
+      /* 复制模板到工作区的结果弹框（阶段 4）：列出新建/复用、写入与跳过的技能、警告，
+         并给「打开工作区」入口跳到绑定的 WW／WA。 */
+      const [copyResult, setCopyResult] = useState(null);
       const overlayKeyRef = useRef(null);
       if (!overlayKeyRef.current) overlayKeyRef.current = nextOverlayKey();
       const tick = useStoreTick();
@@ -8194,13 +8250,18 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
         setToast({ text: errText(result.error, result.code), kind: 'error' });
         return result;
       }, []);
-      /* Copy a shared definition into the workspace bound to this page; falls
-         back to the first workspace when no session is attached. */
+      /* Copy a template into the workspace bound to this page (phase 4: templates
+         are instantiated, not auto-cloned). No bound workspace session → refuse
+         with a hint instead of posting into the void. */
       const copyToWorkspace = async (type, payload) => {
+        if (!latestWorkspaceSessionId()) {
+          setToast({ text: tr('workflows.templateNeedWorkspace'), kind: 'error' });
+          return { ok: false };
+        }
         setBusy(true);
         const result = await postAction('workspace', type, payload, latestWorkspaceSessionId());
         setBusy(false);
-        if (result.ok) { setToast({ text: tr('toast.copiedWorkspacePanel') }); return { ok: true }; }
+        if (result.ok) { setCopyResult({ type, result: (result.data && result.data.result) || {} }); return { ok: true }; }
         setToast({ text: errText(result.error, result.code), kind: 'error' });
         return result;
       };
@@ -8243,7 +8304,7 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
               act,
               busy,
               sessionId: latestWorkspaceSessionId(),
-              copyAgent: a => copyToWorkspace('agent.copyGlobal', { agentId: a.sourceId || a.id }),
+              copyAgent: a => copyToWorkspace('agent.instantiate', { agentId: a.sourceId || a.id }),
             }))
           : tab === 'skills' ? h('div', { className: 'pl-page pl-page-skills' }, h(SkillsPage, { scope: 'global' }))
           : h('div', { className: 'pl-page pl-page-settings' },
@@ -8264,7 +8325,27 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
                   h('span', { className: 'pl-muted' }, tr('settings.sessionCount', { n: w.sessions })))) : h('div', { className: 'pl-empty', style: { padding: '18px 0' } }, tr('empty.workspaces')))),
             h('div', { className: 'pl-global-note' }, tr('settings.workspaceHint'))),
         h(OverlaySlot, { id: overlayKeyRef.current },
-          dialog ? h(Prompt, { ...dialog, busy, onClose: () => setDialog(null) }) : null),
+          dialog ? h(Prompt, { ...dialog, busy, onClose: () => setDialog(null) }) : null,
+          copyResult ? (() => {
+            const r = copyResult.result;
+            const agents = r.agents || [];
+            const skills = r.skills || [];
+            const skipped = r.skipped || [];
+            const warnings = r.warnings || [];
+            const line = (label, names) => h('div', { className: 'pl-kv' },
+              h('span', null, label), h('strong', null, names));
+            return h(Modal, { onClose: () => setCopyResult(null), label: copyResult.type === 'agent.instantiate' ? tr('instantiate.titleAgent') : tr('instantiate.titleWorkflow') },
+              h('h2', null, copyResult.type === 'agent.instantiate' ? tr('instantiate.titleAgent') : tr('instantiate.titleWorkflow')),
+              r.graphName ? line(tr('instantiate.workflowCreated'), r.graphName) : null,
+              agents.map((a, i) => line(a.reused ? tr('instantiate.agentReused') : tr('instantiate.agentCreated'), a.name || a.agentId)),
+              skills.length ? line(tr('instantiate.skills'), skills.join('、')) : null,
+              skipped.length ? line(tr('instantiate.skipped'), skipped.join('、')) : null,
+              warnings.length ? warnings.map((w, i) => h('div', { key: `w-${i}`, className: 'pl-kv' },
+                h('span', null, tr('instantiate.warnings')), h('strong', null, w))) : null,
+              h('div', { className: 'pl-newtask-actions' },
+                h('button', { className: 'pl-button', onClick: () => setCopyResult(null) }, tr('common.close')),
+                h('button', { className: 'pl-button primary', onClick: () => { setCopyResult(null); try { ctx?.uiWorkspace?.openSession?.(latestWorkspaceSessionId()); } catch {} } }, tr('instantiate.open'))));
+          })() : null),
         toast ? h(Toast, { text: toast.text ?? toast, kind: toast.kind }) : null);
     }
 

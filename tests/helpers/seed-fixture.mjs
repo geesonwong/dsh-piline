@@ -70,8 +70,31 @@ export function seedSharedTestWorkflow(globalDb) {
   return { graphId: gid, versionId: vid };
 }
 
-/* 建 service 并装夹具。opts.agents 缺省 = [test-lead, test-dev]；传 [] 一个都不装
-   （用来测「没有任何 Agent」的报错路径）。 */
+/* 全局即模板（v17 阶段 4）：建任务只能用本工作区的工作流。给用例一张最小已发布
+   工作区图（开始 → 执行 Agent → 完成），幂等。 */
+export function seedLocalTestWorkflow(db) {
+  const workspaceId = db.prepare('SELECT workspace_id FROM workspace_meta WHERE id=1').get()?.workspace_id;
+  const gid = 'local-test-flow';
+  const has = db.prepare('SELECT count(*) n FROM graphs WHERE id=?').get(gid).n;
+  if (!workspaceId || has) return gid;
+  withImmediateTx(db, tx => {
+    tx.prepare('INSERT INTO graphs (id,workspace_id,key,name,description) VALUES (?,?,?,?,?)').run(gid, workspaceId, gid, '本地测试流程', '测试夹具：开始 → 执行 → 完成。');
+    tx.prepare(`INSERT INTO graph_versions (id,graph_id,version,status,default_l1_agent_id,published_by)
+      VALUES (?,?,1,'draft',?, 'test-fixture')`).run(`${gid}-v1`, gid, TEST_LEAD);
+    const node = tx.prepare(`INSERT INTO graph_nodes (id,graph_version_id,key,name,kind,node_role,layout_x,layout_y,prompt,sort_order) VALUES (?,?,?,?,?,?,?,?,?,?)`);
+    node.run(`${gid}-s`, `${gid}-v1`, 'start', '开始', 'marker', 'start', 180, 0, '', 0);
+    node.run(`${gid}-n1`, `${gid}-v1`, 'n1', '执行', 'agent', 'normal', 120, 136, '按测试流程完成并汇报。', 1);
+    node.run(`${gid}-e`, `${gid}-v1`, 'end', '完成', 'marker', 'end', 180, 272, '', 2);
+    tx.prepare(`INSERT INTO node_assignments (id,graph_version_id,node_key,node_kind,assignee_kind,agent_id,agent_snapshot_json)
+      VALUES (?,?, 'n1','agent','agent',?,?)`).run(`${gid}-a1`, `${gid}-v1`, TEST_DEV, JSON.stringify({ name: TEST_DEV }));
+    const edge = tx.prepare(`INSERT INTO graph_edges (id,graph_version_id,from_key,to_key,kind) VALUES (?,?,?,?,'flow')`);
+    edge.run(`${gid}-e1`, `${gid}-v1`, 'start', 'n1');
+    edge.run(`${gid}-e2`, `${gid}-v1`, 'n1', 'end');
+    tx.prepare("UPDATE graph_versions SET status='published', published_at=? WHERE id=?").run(Date.now(), `${gid}-v1`);
+  });
+  return gid;
+}
+
 export function newTestService(ctx, config = {}, opts = {}) {
   const svc = new PilineService(ctx, config);
   const agents = opts.agents === undefined ? [TEST_LEAD, TEST_DEV] : opts.agents;

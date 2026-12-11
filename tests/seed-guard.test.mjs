@@ -1,8 +1,8 @@
 /* 种子清理守卫（2026-12-11 Geeson 拍板：首发前清掉旧看板体系的种子）。
    ① 种子文本：两库种子不得出现旧体系的词；Agent 只有真人 Boss。
    ② v1 单库原型文件已删除。
-   ③ 默认负责人兜底：取第一个可用 Agent（本工作区优先，其次全局共享的克隆）；
-      一个都没有时，建工作流 / 建任务报中文错误，不静默塞一个不存在的名字。
+   ③ 默认负责人兜底：取本工作区第一个可用 Agent（全局 Agent 是模板，不进兜底）；
+      一个都没有时，建工作流 / 建任务报中文错误（提示先复制模板），不静默塞名字。
    反向探针：往种子副本里塞回一行旧 Agent 或旧图，①必须红（见最后一个用例）。 */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -117,20 +117,16 @@ test('默认负责人兜底：本工作区自己的 Agent 优先于全局共享�
   } finally { close(svc, root); }
 });
 
-test('默认负责人兜底：本工作区一个机器 Agent 都没有时，克隆第一个全局共享 Agent', () => {
+test('默认负责人兜底：本工作区一个机器 Agent 都没有时，不再回落全局模板（拒绝并提示先复制）', () => {
   const { root, ctx } = make(); const svc = newTestService(ctx, {}, { agents: [] });
   try {
     svc.ensureGlobal();
     const shared = svc.global.prepare("SELECT id, name FROM global_agents WHERE deleted_at IS NULL AND kind='agent' ORDER BY created_at, rowid").get();
     assert.ok(shared, '全局库有共享机器 Agent（内置示例的 pilot）');
     svc.ensure('main-1');
-    svc.action({ type: 'graph.create', payload: { name: '回落共享' } });
-    const id = defaultL1Of(svc, '回落共享');
-    assert.equal(id, `clone:agent:${shared.id}`);
-    const clone = svc.db.prepare('SELECT * FROM agents WHERE id=?').get(id);
-    assert.equal(clone.kind, 'agent');
-    assert.equal(clone.display_name, svc.global.prepare('SELECT display_name FROM global_agents WHERE id=?').get(shared.id).display_name, '克隆件带共享 Agent 的显示名');
-    assert.ok(!id.includes('auditor'), '不会静默塞一个不存在的旧名字');
+    /* 全局即模板（阶段 4）：没有工作区 Agent 时不再克隆全局的，直接报错并提示先复制。 */
+    assert.throws(() => svc.action({ type: 'graph.create', payload: { name: '回落共享' } }), /复制到工作区/);
+    assert.equal(svc.db.prepare("SELECT count(*) n FROM agents WHERE id LIKE 'clone:agent:%'").get().n, 0, '不再产生克隆件');
   } finally { close(svc, root); }
 });
 

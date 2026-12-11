@@ -784,8 +784,10 @@ export class PilineService {
     } catch { return ''; }
   }
 
-  /* 校验一个默认负责人候选：必须存在、未删除且 kind='agent'。失败抛 400。 */
+  /* 校验一个默认负责人候选：必须是本工作区的 Agent（全局 Agent 是模板，拒绝）、
+     存在、未删除且 kind='agent'。失败抛 400。 */
   assertDefaultL1Agent(id: any, db: any = null) {
+    this.assertWorkspaceAgentId(id);
     const store = db || this.db;
     const row = store.prepare("SELECT kind FROM agents WHERE id=? AND deleted_at IS NULL AND kind='agent'").get(String(id));
     if (!row) throw new PilineError('workspace.defaultL1Agent/invalid', `默认任务负责人必须是本工作区未删除的机器 Agent：${id}`, 400);
@@ -833,15 +835,13 @@ export class PilineService {
   }
 
   /* 新建工作流草稿的默认 L1 取值（阶段 3b，§6.30.6 D4，生效范围仅 graph.create）：
-     ① 显式传 defaultL1AgentId（含 shared:agent: 克隆）→ 校验后以显式为准；
+     ① 显式传 defaultL1AgentId → 必须是本工作区的 Agent（全局 Agent 是模板，拒绝）；
      ② 未显式传且工作区设置 default_l1_agent 有效 → 用设置值；
      ③ 其余（未设置/设置值已失效）→ 第一个可用 Agent（firstAvailableAgent）。 */
   resolveCreateGraphDefaultL1(tx: any, p: any = {}) {
     const explicit = p.defaultL1AgentId !== undefined && String(p.defaultL1AgentId ?? '').trim() !== '';
     if (explicit) {
-      let id: any = String(p.defaultL1AgentId).trim();
-      if (String(id).startsWith('shared:agent:')) id = this.ensureCloneAgent(tx, String(id).slice('shared:agent:'.length))?.id || '';
-      return this.assertDefaultL1Agent(id, tx);
+      return this.assertDefaultL1Agent(this.assertWorkspaceAgentId(p.defaultL1AgentId), tx);
     }
     const stored = String(this.defaultL1Agent() || '').trim();
     if (stored) {
@@ -851,19 +851,14 @@ export class PilineService {
     return this.firstAvailableAgent(tx);
   }
 
-  /* 默认任务负责人兜底：取第一个可用的机器 Agent——本工作区自己的优先，其次全局共享的
-     （克隆进本工作区后用克隆件）。一个都没有时抛 400 中文错误，不静默塞一个不存在的名字。 */
+  /* 默认任务负责人兜底：取本工作区第一个可用的机器 Agent（全局 Agent 是模板，不进
+     兜底；clone:agent: 遗留副本也不算工作区自有 Agent）。一个都没有时抛 400 中文
+     错误，不静默塞一个不存在的名字。 */
   firstAvailableAgent(tx: any = null) {
     const store = tx || this.db;
-    const own = store.prepare("SELECT id FROM agents WHERE deleted_at IS NULL AND kind='agent' ORDER BY created_at, rowid").get();
+    const own = store.prepare("SELECT id FROM agents WHERE deleted_at IS NULL AND kind='agent' AND id NOT LIKE 'clone:%' ORDER BY created_at, rowid").get();
     if (own) return own.id;
-    if (!this.global) { try { this.ensureGlobal(); } catch { /* 全局库打不开＝没有共享 Agent 可用 */ } }
-    const shared = this.global?.prepare("SELECT id FROM global_agents WHERE deleted_at IS NULL AND kind='agent' ORDER BY created_at, rowid").get();
-    if (shared) {
-      const clone = this.ensureCloneAgent(tx, shared.id);
-      if (clone) return clone.id;
-    }
-    throw new PilineError('agent/none-available', '没有可用的 Agent：请先在 Agent 页新建一个 Agent，再新建工作流或任务。', 400);
+    throw new PilineError('agent/none-available', '没有可用的 Agent：请先在 Agent 页新建一个 Agent，或从全局面板把模板复制到工作区，再新建工作流或任务。', 400);
   }
 
   /* ===== WS 设置页（阶段 3a）=====
@@ -1122,6 +1117,8 @@ export class PilineService {
   instantiateGlobalAgent(tx, globalAgentId) {
     const a = this.global.prepare('SELECT * FROM global_agents WHERE id=? AND deleted_at IS NULL').get(globalAgentId);
     if (!a) throw new PilineError('agent/not-found', `共享 Agent 不存在：${globalAgentId}`, 404);
+    /* 真人不是模板：真人本来就在工作区里直接可用，不需要也不允许「复制」。 */
+    if (a.kind === 'human') throw new PilineError('agent/human-template', `真人「${a.display_name || a.name}」不是模板，工作区里直接指派即可，不需要复制。`, 400);
     const ownedNames = ownedSkillNames(a.owned_skills_json);
     const existing = tx.prepare('SELECT * FROM agents WHERE workspace_id=? AND name=? AND deleted_at IS NULL').get(this.workspaceId, a.name);
     if (existing && existing.kind === a.kind) {
@@ -1206,7 +1203,8 @@ export class PilineService {
     return {
       graphId: clone.graphId,
       versionId: clone.versionId,
-      agents: [...copied.entries()].map(([templateId, result]) => ({ templateId, agentId: result.agent.id, reused: result.reused })),
+      graphName: (this.db.prepare('SELECT name FROM graphs WHERE id=?').get(clone.graphId) || {}).name || '',
+      agents: [...copied.entries()].map(([templateId, result]) => ({ templateId, agentId: result.agent.id, reused: result.reused, name: result.agent.display_name || result.agent.name })),
       skills: written.written,
       skipped: written.skipped,
       warnings,
@@ -1229,7 +1227,8 @@ export class PilineService {
     const written = writeOwnedSkills(target.root, validated);
     return {
       agentId: result.agent.id,
-      agents: [{ templateId: globalId, agentId: result.agent.id, reused: result.reused }],
+      agentName: result.agent.display_name || result.agent.name,
+      agents: [{ templateId: globalId, agentId: result.agent.id, reused: result.reused, name: result.agent.display_name || result.agent.name }],
       skills: written.written,
       skipped: written.skipped,
       warnings,
@@ -1439,43 +1438,12 @@ export class PilineService {
     return result.skills;
   }
 
-  ensureCloneAgent(tx, globalAgentId) {
-    if (!globalAgentId) return null;
-    const id = `clone:agent:${globalAgentId}`;
-    const a = this.global.prepare('SELECT * FROM global_agents WHERE id=? AND deleted_at IS NULL').get(globalAgentId);
-    if (!a) return null;
-    const models = agentModels(a);
-    /* 工作区副本只记名字：ownedSkills 内容以项目 `.agents/skills/<name>/` 为准。 */
-    const ownedNames = ownedSkillNames(a.owned_skills_json);
-    const ownedJson = JSON.stringify(ownedNames.map(name => ({ name })));
-    const skillKeys = () => {
-      const keys = new Set(this.global.prepare('SELECT skill_key FROM global_agent_skills WHERE agent_id=?').all(globalAgentId).map(sk => sk.skill_key));
-      for (const name of ownedNames) keys.add(name);
-      return [...keys];
-    };
-    const existing = tx.prepare('SELECT * FROM agents WHERE id=?').get(id);
-    if (existing) {
-      tx.prepare(`UPDATE agents SET display_name=?,role=?,model=?,models_json=?,avatar_color=?,avatar_seed=?,base_prompt=?,owned_skills_json=?,updated_at=CAST(strftime('%s','now') AS INTEGER)*1000 WHERE id=?`)
-        .run(a.display_name || a.name, a.role || '', models[0] || a.model || '', JSON.stringify(models), a.avatar_color || '#64748b', a.avatar_seed || a.name, a.base_prompt || '', ownedJson, id);
-      tx.prepare('DELETE FROM agent_skills WHERE agent_id=?').run(id);
-      for (const key of skillKeys()) {
-        tx.prepare('INSERT INTO agent_skills (id,agent_id,skill_key) VALUES (?,?,?)').run(randomUUID(), id, key);
-      }
-      return tx.prepare('SELECT * FROM agents WHERE id=?').get(id);
-    }
-    const localName = `shared-${globalAgentId}`;
-    tx.prepare(`INSERT INTO agents (id,workspace_id,kind,name,display_name,role,avatar_color,avatar_seed,base_prompt,model,models_json,owned_skills_json)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`).run(id, this.workspaceId, a.kind, localName, a.display_name || a.name, a.role || '',
-      a.avatar_color || '#64748b', a.avatar_seed || a.name, a.base_prompt || '', models[0] || a.model || '', JSON.stringify(models), ownedJson);
-    for (const key of skillKeys()) {
-      tx.prepare('INSERT INTO agent_skills (id,agent_id,skill_key) VALUES (?,?,?)').run(randomUUID(), id, key);
-    }
-    return tx.prepare('SELECT * FROM agents WHERE id=?').get(id);
-  }
-
+  /* 全局工作流模板整套克隆进工作区（阶段 4：唯一调用方是 instantiateWorkflow；
+     指派 Agent 一律经 opts.agentFor 解析成工作区 Agent，不再有自动克隆兜底）。 */
   cloneGlobalGraph(globalGraphId, visible = false, opts: any = {}) {
     this.ensureGlobal();
-    const agentFor = typeof opts?.agentFor === 'function' ? opts.agentFor : (tx, gid) => this.ensureCloneAgent(tx, gid);
+    const agentFor = opts?.agentFor;
+    if (typeof agentFor !== 'function') throw new PilineError('graph/clone', 'cloneGlobalGraph 需要 agentFor（全局 Agent 是模板，必须复制成本工作区 Agent）。', 500);
     const g = this.global.prepare('SELECT * FROM global_graphs WHERE id=? AND archived_at IS NULL').get(globalGraphId);
     if (!g) throw new PilineError('graph/not-found', 'Shared workflow not found.', 404);
     const v = this.global.prepare("SELECT * FROM global_graph_versions WHERE graph_id=? AND status='published' ORDER BY version DESC LIMIT 1").get(g.id);
@@ -1825,6 +1793,13 @@ export class PilineService {
       if (v.status !== 'published') {
         const reserved = Array.isArray(p.reservedSkillNames) ? p.reservedSkillNames : this.reservedSkillNames();
         assertGraphPublishable(globalGraphDefinition(this.global, v, reserved));
+        /* 发布前技能存在性校验（全局模板没有工作区目录，skills.list 不带 cwd）：
+           要核对的技能为空时保持同步；否则异步核验，缺技能或拿不到清单都拒绝。 */
+        const check = this.publishSkillsCheck(v.id, 'global');
+        if (check) return check.then(() => {
+          this.global.prepare("UPDATE global_graph_versions SET status='published', published_at=CAST(strftime('%s','now') AS INTEGER)*1000, published_by='global' WHERE id=?").run(v.id);
+          return this.globalDesignState();
+        });
         this.global.prepare("UPDATE global_graph_versions SET status='published', published_at=CAST(strftime('%s','now') AS INTEGER)*1000, published_by='global' WHERE id=?").run(v.id);
       }
       return this.globalDesignState();
@@ -1873,6 +1848,30 @@ export class PilineService {
       throw new PilineError('scope/invalid', `scope 只能是 workspace 或 global（省略＝workspace），收到「${raw}」`, 400);
     }
     return s;
+  }
+
+  /* ===== 全局即模板（v17 阶段 4）=====
+     全局工作流与全局 Agent 只是模板：建任务与指派一律拒绝，提示先复制到工作区。
+     真人不是模板（工作区真人直接可用；全局真人不存在复制一说）。 */
+  templateGuardError(kind, raw) {
+    const label = kind === 'graph' ? '全局工作流' : '全局 Agent';
+    throw new PilineError('template/global', `${label} 是模板，不能直接使用：请先在全局面板点「复制到工作区」。（收到：${raw}）`, 400);
+  }
+
+  /* 建任务等工作区写路径的工作流 id 守卫：shared:graph: 前缀直接拒绝；
+     裸全局 id（工作区查不到、全局库里有）同样拒绝并提示先复制。 */
+  assertWorkspaceGraphId(raw) {
+    const id = String(raw ?? '').trim();
+    if (id.startsWith('shared:graph:')) this.templateGuardError('graph', id);
+    return id;
+  }
+
+  /* 指派类入参的 Agent id 守卫：shared:agent:（全局投影）与 clone:agent:（旧自动克隆
+     的遗留形态）都不是工作区自有 Agent，一律拒绝并提示先复制。 */
+  assertWorkspaceAgentId(raw) {
+    const id = String(raw ?? '').trim();
+    if (id.startsWith('shared:agent:') || id.startsWith('clone:agent:')) this.templateGuardError('agent', id);
+    return id;
   }
 
   /* 全局 id 兼容：接受 `shared:agent:<id>` / `shared:graph:<id>` / `shared:version:<id>`
@@ -1996,7 +1995,9 @@ export class PilineService {
           return designGraphs();
         }
         this.ensure(sid);
-        return { graphs: this.publishGraph(p || {}, reserved).graphs };
+        const result = this.publishGraph(p || {}, reserved);
+        if (result && typeof (result as any).then === 'function') return { graphs: (await (result as any)).graphs };
+        return { graphs: (result as any).graphs };
       },
       archive: p => {
         if (!global) this.ensure(sid);
@@ -2212,9 +2213,6 @@ export class PilineService {
       || null;
   }
 
-  /* 派生会话之前的存在性校验（v17）：本次任务要用的技能（节点引用的 + 所指派
-     Agent 引用的 + 任务负责人自己的）必须都能在宿主技能清单里找到；缺失则任务
-     不启动，并点名缺哪几个。拿不到宿主清单时跳过（不让测试环境误红）。 */
   skillCatalogService() {
     try {
       const service = this.ctx.get?.('skills') || this.ctx.skills;
@@ -2222,11 +2220,26 @@ export class PilineService {
     } catch { return null; }
   }
 
-  async assertTaskSkillsAvailable(taskId) {
+  /* 拿宿主技能清单（fail-closed，阶段 4 Lead 复核修正）：技能服务缺失或 list()
+     抛错都不放行，原始原因写进错误消息；绝不吞掉。 */
+  async requireSkillCatalog(purpose, args) {
     const skillsService = this.skillCatalogService();
-    if (!skillsService) return;
+    if (!skillsService) {
+      throw new PilineError('skills/catalog-unavailable', `${purpose}：无法取得宿主技能清单（宿主技能服务缺失），不能继续。请重启宿主或检查插件状态后重试。`, 503);
+    }
+    let list: any[] = [];
+    try { list = await skillsService.list(args); } catch (error: any) {
+      throw new PilineError('skills/catalog-unavailable', `${purpose}：无法取得宿主技能清单（${error?.message || error}），不能继续。`, 503);
+    }
+    return new Set((Array.isArray(list) ? list : []).map(entry => String(entry?.name || '')).filter(Boolean));
+  }
+
+  /* 同步汇总一次启动要核对的技能名（空＝无需核对宿主清单，保持同步路径）。
+     与 assertTaskSkillsAvailable 共用口径：节点引用的 + 所指派 Agent 引用的 +
+     任务负责人自己的，减去保留技能（插件协议技能 + 系统技能目录）。 */
+  taskPendingSkills(taskId) {
     const task = this.db.prepare('SELECT * FROM tasks WHERE id=?').get(String(taskId));
-    if (!task) return;
+    if (!task) return [];
     const wanted = new Set<string>();
     for (const node of this.db.prepare('SELECT * FROM nodes WHERE task_id=?').all(task.id)) {
       if (node.kind === 'human') continue;
@@ -2234,14 +2247,74 @@ export class PilineService {
       for (const name of runtime.skills) wanted.add(name);
     }
     for (const name of this.agentRuntimeRow(this.db, task.l1_agent_id).skills) wanted.add(name);
-    if (!wanted.size) return;
-    let list: any[] = [];
-    try { list = await skillsService.list({ cwd: this.workspaceObj.path }); } catch { return; }
-    const available = new Set((Array.isArray(list) ? list : []).map(entry => String(entry?.name || '')).filter(Boolean));
-    const missing = [...wanted].filter(name => !available.has(name));
+    const reserved = new Set(this.reservedSkillNames());
+    return [...wanted].filter(name => !reserved.has(name));
+  }
+
+  /* 派生会话之前的存在性校验（v17）：本次任务要用的技能（节点引用的 + 所指派
+     Agent 引用的 + 任务负责人自己的）必须都能在宿主技能清单里找到；缺失则任务
+     不启动，并点名缺哪几个。fail-closed：清单拿不到就不许启动（要用的技能为空、
+     或全是插件自带/系统目录里的保留技能时除外——这些不依赖宿主清单也查得到）。 */
+  async assertTaskSkillsAvailable(taskId) {
+    const pending = this.taskPendingSkills(taskId);
+    if (!pending.length) return;
+    const available = await this.requireSkillCatalog('任务不能启动', { cwd: this.workspaceObj.path });
+    const missing = pending.filter(name => !available.has(name));
     if (missing.length) {
       throw new PilineError('skills/missing', `任务不能启动：宿主技能清单里找不到以下技能：${missing.join('、')}。请先补齐技能，或修正节点/Agent 的技能配置。`, 400);
     }
+  }
+
+  /* ===== 发布前技能存在性校验（阶段 4 补，Geeson：Skill 在配置和 Graph 发布时校验）=====
+     汇总一个工作流版本要用的技能名：节点 skills、节点归属技能、节点指派 Agent 与
+     默认 L1 的 Agent skills（含归属技能名），对照宿主清单；缺了拒绝发布并点名。
+     同一平台运行两条入口（工作区 graph.publish 与全局模板发布）。 */
+
+  /* 同步汇总版本要用的技能名（脏 JSON 交给结构校验管，这里不抛）。 */
+  publishWantedSkills(versionId, rawScope = 'workspace') {
+    const global = this.normalizeScope(rawScope) === 'global';
+    const db = global ? this.global : this.db;
+    if (!db) return new Set<string>();
+    const v = db.prepare(`SELECT * FROM ${global ? 'global_graph_versions' : 'graph_versions'} WHERE id=?`).get(String(versionId));
+    if (!v) return new Set<string>();
+    const wanted = new Set<string>();
+    const addJson = json => { try { for (const n of JSON.parse(json || '[]')) if (n) wanted.add(String(n)); } catch { /* 脏数据交给结构校验 */ } };
+    for (const n of db.prepare(`SELECT skills_json, owned_skills_json FROM ${global ? 'global_graph_nodes' : 'graph_nodes'} WHERE graph_version_id=?`).all(v.id)) {
+      addJson(n.skills_json);
+      for (const s of ownedSkillNames(n.owned_skills_json)) wanted.add(s);
+    }
+    const agentTable = global ? 'global_agents' : 'agents';
+    const skillTable = global ? 'global_agent_skills' : 'agent_skills';
+    const assignTable = global ? 'global_node_assignments' : 'node_assignments';
+    const agentIds = new Set<string>(v.default_l1_agent_id ? [v.default_l1_agent_id] : []);
+    for (const a of db.prepare(`SELECT agent_id FROM ${assignTable} WHERE graph_version_id=? AND agent_id IS NOT NULL`).all(v.id)) agentIds.add(a.agent_id);
+    for (const id of agentIds) {
+      const row = db.prepare(`SELECT owned_skills_json FROM ${agentTable} WHERE id=? AND deleted_at IS NULL`).get(id);
+      if (!row) continue;
+      for (const s of ownedSkillNames(row.owned_skills_json)) wanted.add(s);
+      for (const r of db.prepare(`SELECT skill_key FROM ${skillTable} WHERE agent_id=?`).all(id)) if (r.skill_key) wanted.add(String(r.skill_key));
+    }
+    return wanted;
+  }
+
+  /* 发布技能校验的异步部分：需要核对宿主清单时返回 Promise（缺技能拒绝、清单
+     拿不到也拒绝）；要用的技能为空、或全部是保留技能（插件协议技能 + 系统技能
+     目录，不依赖宿主清单也查得到）时返回 null，发布保持同步。 */
+  publishSkillsCheck(versionId, rawScope = 'workspace') {
+    const wanted = this.publishWantedSkills(versionId, rawScope);
+    if (!wanted.size) return null;
+    const reserved = new Set(this.reservedSkillNames());
+    const pending = [...wanted].filter(name => !reserved.has(name));
+    if (!pending.length) return null;
+    const global = this.normalizeScope(rawScope) === 'global';
+    const purpose = global ? '共享工作流不能发布' : '工作流不能发布';
+    return (async () => {
+      const available = await this.requireSkillCatalog(purpose, global ? {} : { cwd: this.workspaceObj.path });
+      const missing = pending.filter(name => !available.has(name));
+      if (missing.length) {
+        throw new PilineError('skills/missing', `${purpose}：宿主技能清单里找不到以下技能：${missing.join('、')}。请先补齐技能，或修正节点/Agent 的技能配置。`, 400);
+      }
+    })();
   }
 
   /* One-click run: create (or reuse) a task, start it, bind the calling L0
@@ -2259,7 +2332,8 @@ export class PilineService {
     }
     const t = p.taskId ? this.taskById(p.taskId) : this.createTaskRow(p);
     /* 没有 skills 服务时保持原来的同步推进（测试夹具与老宿主都不提供该服务）。 */
-    if (this.skillCatalogService()) await this.assertTaskSkillsAvailable(t.id);
+    /* fail-closed：启动前校验不再「拿不到清单就放行」。 */
+    await this.assertTaskSkillsAvailable(t.id);
     this.bindTaskSession({ taskId: t.id, role: 'L0', sessionId: callerAgent?.id || this.currentSessionId || null, agentId: null });
     this.startTask({ taskId: t.id });
     const task = this.taskById(t.id);
@@ -3143,22 +3217,16 @@ export class PilineService {
           FROM graphs g JOIN graph_versions gv ON gv.graph_id=g.id AND gv.status='published'
           WHERE g.archived_at IS NULL AND (g.name=? OR g.key=?) ORDER BY gv.version DESC LIMIT 1`).get(graphName, graphName);
         if (local) { graphId = local.graphId; l1AgentId = local.l1; }
-        else {
-          const shared = this.global?.prepare(`SELECT gg.id gid, gv.default_l1_agent_id l1
-            FROM global_graphs gg JOIN global_graph_versions gv ON gv.graph_id=gg.id AND gv.status='published'
-            WHERE gg.archived_at IS NULL AND gg.name=? ORDER BY gv.version DESC LIMIT 1`).get(graphName);
-          if (shared) { graphId = 'shared:graph:' + shared.gid; l1AgentId = shared.l1; }
+        else if (this.global?.prepare(`SELECT gg.id gid FROM global_graphs gg JOIN global_graph_versions gv ON gv.graph_id=gg.id AND gv.status='published'
+            WHERE gg.archived_at IS NULL AND gg.name=? ORDER BY gv.version DESC LIMIT 1`).get(graphName)) {
+          /* 全局即模板（阶段 4）：按名字命中的是全局模板时不再自动克隆，直接提示先复制。 */
+          errors.push(`工作流「${graphName}」是全局模板：请先在全局面板点「复制到工作区」，再用本工作区的工作流发起任务。`);
         }
-        if (!graphId) errors.push(`工作流「${graphName}」不存在或没有已发布版本。`);
+        if (!graphId && !errors.length) errors.push(`工作流「${graphName}」不存在或没有已发布版本。`);
       }
       if (l1AgentId) {
         const l1a = this.db.prepare('SELECT id,kind,deleted_at FROM agents WHERE id=?').get(l1AgentId);
-        if (l1a) {
-          if (l1a.kind !== 'agent' || l1a.deleted_at) errors.push(`默认 L1 Agent 缺失或不可用：${l1AgentId}`);
-        } else {
-          const shared = this.global?.prepare('SELECT id FROM global_agents WHERE id=? AND deleted_at IS NULL AND kind=?').get(l1AgentId, 'agent');
-          if (!shared) errors.push(`默认 L1 Agent 缺失或不可用：${l1AgentId}`);
-        }
+        if (!l1a || l1a.kind !== 'agent' || l1a.deleted_at) errors.push(`默认 L1 Agent 缺失或不可用：${l1AgentId}`);
       }
       const sub = this.runtime?.subagents;
       if (sub?.capacityOf && agent?.id) {
@@ -3435,7 +3503,16 @@ export class PilineService {
         return { ...state, run };
       })();
     }
-    if (type === 'task.start') return this.startTask(p);
+    if (type === 'task.start') {
+      /* 阶段 4 补口：面板的同步启动与 piline_run 共用同一处启动前技能存在性校验
+         （assertTaskSkillsAvailable），缺技能不能启动并点名；无需核对宿主清单时
+         保持同步路径，不改变既有同步语义。 */
+      if (!this.taskPendingSkills(p.taskId).length) return this.startTask(p);
+      return (async () => {
+        await this.assertTaskSkillsAvailable(p.taskId);
+        return this.startTask(p);
+      })();
+    }
     if (type === 'task.update') return this.updateTaskUI(p);
     if (type === 'task.dir') return this.taskDirListing(p);
     if (type === 'task.note.get') return this.taskNoteGet(p);
@@ -3467,39 +3544,35 @@ export class PilineService {
     if (type === 'task.rework') return this.reworkTask(p);
     if (type === 'agent.avatar') return this.setAvatar(p);
     if (type === 'graph.create') return this.createGraph(p);
-    if (type === 'graph.publish') return this.publishGraph(p);
+    if (type === 'graph.publish') {
+      /* 发布前技能存在性校验：要核对的技能为空时保持同步路径；否则异步核验，
+         缺技能或拿不到宿主清单都拒绝发布。 */
+      const check = this.publishSkillsCheck(p.versionId, 'workspace');
+      if (!check) return this.publishGraph(p);
+      return check.then(() => this.publishGraph(p));
+    }
     if (type === 'graph.save') return this.saveGraph(p);
     if (type === 'graph.newDraft') return this.newDraft(p);
     if (type === 'graph.archive') return this.archiveGraph(p);
-    if (type === 'graph.copyGlobal') {
-      const source = String(p.globalId || p.graphId || '').replace(/^shared:graph:/, '');
-      this.cloneGlobalGraph(source, true);
-      return this.state(this.currentSessionId);
+    /* 全局即模板（阶段 4）：复制到工作区走 instantiate（Agent 也复制成工作区
+       Agent、归属技能落盘），返回 state + result 供面板出结果提示。 */
+    if (type === 'workflow.instantiate') {
+      return (async () => {
+        const result = await this.instantiateWorkflow(p.graphId ?? p.globalId, this.currentSessionId);
+        this.noteChange();
+        return { ...this.state(this.currentSessionId), result };
+      })();
+    }
+    if (type === 'agent.instantiate') {
+      return (async () => {
+        const result = await this.instantiateAgent(p.agentId ?? p.globalId, this.currentSessionId);
+        this.noteChange();
+        return { ...this.state(this.currentSessionId), result };
+      })();
     }
     if (type === 'agent.save') return this.setAgent(p);
     if (type === 'agent.create') return this.createAgent(p);
     if (type === 'agent.delete') return this.deleteAgent(p);
-    if (type === 'agent.copyGlobal') {
-      const source = String(p.globalId || p.agentId || '').replace(/^shared:agent:/, '');
-      const a = this.global.prepare('SELECT * FROM global_agents WHERE id=? AND deleted_at IS NULL').get(source);
-      if (!a) throw new PilineError('agent/not-found', 'Shared agent not found.', 404);
-      const id = randomUUID();
-      let name = a.name;
-      let n = 2;
-      while (this.db.prepare('SELECT 1 FROM agents WHERE workspace_id=? AND name=? AND deleted_at IS NULL').get(this.workspaceId, name)) name = `${a.name}-copy${n++}`;
-      const models = agentModels(a);
-      const ownedNames = ownedSkillNames(a.owned_skills_json);
-      this.db.prepare(`INSERT INTO agents (id,workspace_id,kind,name,display_name,role,avatar_color,avatar_seed,base_prompt,model,models_json,owned_skills_json)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`).run(id, this.workspaceId, a.kind, name, a.display_name || name, a.role || '',
-        a.avatar_color || '#64748b', a.avatar_seed || name, a.base_prompt || '', models[0] || a.model || '', JSON.stringify(models),
-        JSON.stringify(ownedNames.map(ownedName => ({ name: ownedName }))));
-      const skillKeys = new Set(this.global.prepare('SELECT skill_key FROM global_agent_skills WHERE agent_id=?').all(source).map(sk => sk.skill_key));
-      for (const ownedName of ownedNames) skillKeys.add(ownedName);
-      for (const skillKey of skillKeys) {
-        this.db.prepare('INSERT INTO agent_skills (id,agent_id,skill_key) VALUES (?,?,?)').run(randomUUID(), id, skillKey);
-      }
-      return this.state(this.currentSessionId);
-    }
     throw new PilineError('action/unknown', `Unknown action: ${type}`);
   }
 
@@ -4099,8 +4172,14 @@ export class PilineService {
     let graphId = p.graphId;
     const title = String(p.title || '').trim();
     if (!graphId || !title) throw new PilineError('task/invalid', 'Graph and title are required.');
-    if (String(graphId).startsWith('shared:graph:')) {
-      graphId = this.cloneGlobalGraph(String(graphId).slice('shared:graph:'.length)).graphId;
+    /* 全局即模板（阶段 4）：建任务只能用本工作区的工作流；shared:graph: 前缀或
+       裸全局 id 一律拒绝并提示先复制到工作区（旧的「传全局 id 自动克隆」已删）。 */
+    this.assertWorkspaceGraphId(graphId);
+    if (!db.prepare('SELECT 1 FROM graphs WHERE id=?').get(graphId)) {
+      try { this.ensureGlobal(); } catch { /* 全局库打不开＝按不存在处理 */ }
+      if (this.global?.prepare('SELECT 1 FROM global_graphs WHERE id=? AND archived_at IS NULL').get(graphId)) {
+        this.templateGuardError('graph', graphId);
+      }
     }
     const version = db.prepare(`SELECT * FROM graph_versions WHERE graph_id=? AND status='published' ORDER BY version DESC LIMIT 1`).get(graphId);
     if (!version) throw new PilineError('graph/unpublished', 'Publish a workflow version before creating a task.');
@@ -4470,10 +4549,8 @@ export class PilineService {
         if (role === 'normal') {
           const assigneeKind = n.assigneeKind || (kind === 'human' ? 'human' : 'agent');
           let agentId = assigneeKind === 'l1_owner' ? null : (n.agentId || null);
-          if (assigneeKind !== 'l1_owner' && String(agentId || '').startsWith('shared:agent:')) {
-            const cloned = this.ensureCloneAgent(tx, String(agentId).slice('shared:agent:'.length));
-            agentId = cloned?.id || null;
-          }
+          /* 全局即模板（阶段 4）：节点指派只收本工作区的 Agent/真人，全局 id 拒绝。 */
+          if (assigneeKind !== 'l1_owner' && agentId) agentId = this.assertWorkspaceAgentId(agentId);
           /* Storage requires an assignee (DB CHECK); a half-finished draft is
              allowed to miss prompts/edges/connectivity, not the assignee slot. */
           if (assigneeKind !== 'l1_owner' && !agentId) throw new PilineError('graph/assignment', `Node ${n.key} needs an agent.`);
@@ -4496,8 +4573,7 @@ export class PilineService {
         tx.prepare("UPDATE graphs SET name=COALESCE(?,name), description=COALESCE(?,description), updated_at=CAST(strftime('%s','now') AS INTEGER)*1000 WHERE id=?").run(p.name || null, p.description ?? null, v.graph_id);
       }
       if (p.defaultL1AgentId) {
-        let defaultId = p.defaultL1AgentId;
-        if (String(defaultId).startsWith('shared:agent:')) defaultId = this.ensureCloneAgent(tx, String(defaultId).slice('shared:agent:'.length))?.id;
+        const defaultId = this.assertWorkspaceAgentId(p.defaultL1AgentId);
         const defAgent = defaultId ? tx.prepare('SELECT kind FROM agents WHERE id=?').get(defaultId) : null;
         if (!defAgent || defAgent.kind !== 'agent') throw new PilineError('graph/l1', 'Default L1 must be an Agent.');
         tx.prepare('UPDATE graph_versions SET default_l1_agent_id=? WHERE id=?').run(defaultId, v.id);

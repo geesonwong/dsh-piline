@@ -20,6 +20,8 @@ function make() {
   const root = mkdtempSync(join(tmpdir(), 'piline-lifecycle-'));
   const ws = join(root, 'ws'); mkdirSync(ws, { recursive: true });
   const ctx = { profileContext: { dir: join(root, 'profile') }, workspaceRegistry: { list: () => [{ id: 'ws-1', path: ws, sessionIds: ['main-1'] }] } };
+  /* 发布前技能校验需要宿主清单：给一个包含本文件引用技能的桩。 */
+  ctx.skills = { list: async () => ['piline-lifecycle', 'kit-mail'].map(name => ({ name, source: 'user-agents' })) };
   return { root, ctx };
 }
 
@@ -45,7 +47,7 @@ function fakeRuntime() {
 }
 
 /* 建一个只有一条业务节点的流：开始 → n1 → 结束；开始与结束都带 prompt + skills。 */
-function publishGraphWithLifecycle(svc) {
+async function publishGraphWithLifecycle(svc) {
   const created = svc.action({ type: 'graph.create', payload: { name: '生命周期流' } });
   const graph = created.graphs.find(g => g.name === '生命周期流');
   svc.action({ type: 'graph.save', payload: {
@@ -59,7 +61,7 @@ function publishGraphWithLifecycle(svc) {
     ],
     edges: [{ fromKey: 'start', toKey: 'n1' }, { fromKey: 'n1', toKey: 'end' }],
   } });
-  svc.action({ type: 'graph.publish', payload: { versionId: graph.versionId } });
+  await svc.action({ type: 'graph.publish', payload: { versionId: graph.versionId } });
   return svc.state().graphs.find(g => g.id === graph.id);
 }
 
@@ -67,7 +69,7 @@ test('start/end carry prompt and skills through graph → task snapshot (field n
   const { root, ctx } = make(); const svc = newTestService(ctx, {});
   svc.attachRuntime(fakeRuntime());
   try {
-    const graph = publishGraphWithLifecycle(svc);
+    const graph = await publishGraphWithLifecycle(svc);
     const gs = svc.db.prepare("SELECT key,prompt,skills_json FROM graph_nodes WHERE graph_version_id=? AND key IN ('start','end') ORDER BY key").all(graph.versionId);
     assert.equal(gs.length, 2, 'both markers stored');
     assert.match(gs.find(g => g.key === 'start').prompt, /启动/);
@@ -90,7 +92,7 @@ test('start node is dispatched to the L1 (not auto-completed) and blocks the fir
   const { root, ctx } = make(); const svc = newTestService(ctx, {});
   svc.attachRuntime(fakeRuntime());
   try {
-    const graph = publishGraphWithLifecycle(svc);
+    const graph = await publishGraphWithLifecycle(svc);
     const run = await svc.runTask({ graphId: graph.id, title: '开始节点任务', description: '开始节点由 L1 执行' }, { id: 'main-1' });
     const start = svc.db.prepare("SELECT * FROM nodes WHERE task_id=? AND node_role='start'").get(run.taskId);
     const n1 = svc.db.prepare("SELECT * FROM nodes WHERE task_id=? AND template_node_key='n1'").get(run.taskId);
@@ -117,7 +119,7 @@ test('end node is dispatched to the L1 and the task closes only when the L1 comp
   const { root, ctx } = make(); const svc = newTestService(ctx, {});
   svc.attachRuntime(fakeRuntime());
   try {
-    const graph = publishGraphWithLifecycle(svc);
+    const graph = await publishGraphWithLifecycle(svc);
     const run = await svc.runTask({ graphId: graph.id, title: '结束节点任务', description: '结束节点由 L1 执行' }, { id: 'main-1' });
     const l1 = run.l1SessionId;
     const start = svc.db.prepare("SELECT * FROM nodes WHERE task_id=? AND node_role='start'").get(run.taskId);
@@ -151,7 +153,7 @@ test('only the L1 may claim start/end; an L2 is refused', async () => {
   const { root, ctx } = make(); const svc = newTestService(ctx, {});
   svc.attachRuntime(fakeRuntime());
   try {
-    const graph = publishGraphWithLifecycle(svc);
+    const graph = await publishGraphWithLifecycle(svc);
     const run = await svc.runTask({ graphId: graph.id, title: '权限任务', description: 'S/E 只给 L1' }, { id: 'main-1' });
     const start = svc.db.prepare("SELECT * FROM nodes WHERE task_id=? AND node_role='start'").get(run.taskId);
     svc.bindTaskSession({ taskId: run.taskId, role: 'L2', sessionId: 'dev-x', parentSessionId: run.l1SessionId, nodeId: start.id });

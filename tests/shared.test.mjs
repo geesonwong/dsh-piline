@@ -30,17 +30,18 @@ test('global design state exposes shared agents and a published shared workflow'
   } finally { close(svc, root); }
 });
 
-test('workspace can create a task from a shared graph and gets a pinned local snapshot', () => {
+test('全局即模板：建任务传共享工作流 id（前缀或裸全局 id）被拒并提示先复制到工作区', () => {
   const { root, ctx } = make(); const svc = newTestService(ctx, {}, SHARED);
   try {
     const s0 = openDemo(svc, 's1');
     const shared = s0.graphs.find(g => g.id === 'shared:graph:g-test-flow');
-    const s1 = svc.action({ sessionId: 's1', type: 'task.create', payload: { graphId: shared.id, title: '共享任务', description: '共享克隆快照' } });
-    const t = s1.tasks.find(x => x.title === '共享任务');
-    assert.ok(t);
-    assert.equal(t.graphId, 'shared:graph:g-test-flow');
-    assert.ok(t.nodes.length >= 3);
-    assert.ok(s1.instances.some(i => i.taskId === t.id));
+    assert.throws(
+      () => svc.action({ sessionId: 's1', type: 'task.create', payload: { graphId: shared.id, title: '共享任务', description: '共享克隆快照' } }),
+      /复制到工作区/, 'shared:graph: 前缀被拒');
+    assert.throws(
+      () => svc.action({ sessionId: 's1', type: 'task.create', payload: { graphId: 'g-test-flow', title: '共享任务', description: '裸全局 id' } }),
+      /复制到工作区/, '裸全局 id 同样被拒');
+    assert.equal(svc.state('s1').tasks.some(x => x.title === '共享任务'), false, '没有任务被创建');
   } finally { close(svc, root); }
 });
 
@@ -76,19 +77,21 @@ test('global agent edits persist in the shared profile', () => {
   } finally { close(svc, root); }
 });
 
-test('agents keep an ordered model list; the first model stays the legacy primary', () => {
+test('agents keep an ordered model list; the first model stays the legacy primary', async () => {
   const { root, ctx } = make(); const svc = newTestService(ctx, {}, SHARED);
   try {
+    /* 阶段 4：夹具工作区已有同名 test-dev（会走复用），这里用没有同名工作区
+       Agent 的 test-arch 来证明「复制保留模型」。 */
     const g = svc.globalAction({ type: 'agent.save', payload: {
-      agentId: 'test-dev',
+      agentId: 'test-arch',
       models: ['glm-5.3-flash', 'deepseek-v4.1-flash', 'glm-5.3-flash'],
     } });
-    const shared = g.agents.find(x => x.id === 'test-dev');
+    const shared = g.agents.find(x => x.id === 'test-arch');
     assert.deepEqual(shared.models, ['glm-5.3-flash', 'deepseek-v4.1-flash'], 'trimmed, deduped, ordered');
     assert.equal(shared.model, 'glm-5.3-flash');
 
-    const copied = svc.action({ sessionId: 's1', type: 'agent.copyGlobal', payload: { agentId: 'shared:agent:test-dev' } });
-    const local = copied.agents.find(x => x.name.startsWith('test-dev-copy'));
+    const copied = await svc.action({ sessionId: 's1', type: 'agent.instantiate', payload: { agentId: 'shared:agent:test-arch' } });
+    const local = copied.agents.find(x => x.name === 'test-arch' && !x.id.startsWith('shared:'));
     assert.deepEqual(local.models, ['glm-5.3-flash', 'deepseek-v4.1-flash'], 'copy keeps models');
     assert.equal(local.model, 'glm-5.3-flash');
 
@@ -101,17 +104,21 @@ test('agents keep an ordered model list; the first model stays the legacy primar
   } finally { close(svc, root); }
 });
 
-test('copying a shared graph or agent creates an editable workspace definition', () => {
+test('复制模板到工作区（workflow/agent.instantiate）产生可编辑的工作区定义', async () => {
   const { root, ctx } = make(); const svc = newTestService(ctx, {}, SHARED);
   try {
     const s0 = openDemo(svc, 's1');
     const sharedGraph = s0.graphs.find(g => g.id === 'shared:graph:g-test-flow');
-    const s1 = svc.action({ sessionId: 's1', type: 'graph.copyGlobal', payload: { globalId: sharedGraph.id } });
-    const copy = s1.graphs.find(g => g.key.startsWith('shared-test-flow-copy') || g.name.includes('工作区副本'));
+    const s1 = await svc.action({ sessionId: 's1', type: 'workflow.instantiate', payload: { graphId: sharedGraph.id } });
+    const copy = s1.graphs.find(g => g.id === s1.result.graphId);
     assert.ok(copy, 'visible graph copy');
     assert.equal(copy.versionStatus, 'draft');
-    const s2 = svc.action({ sessionId: 's1', type: 'agent.copyGlobal', payload: { agentId: 'shared:agent:test-dev' } });
-    assert.ok(s2.agents.some(a => a.name.startsWith('test-dev-copy') && !a.id.startsWith('shared:')));
+    assert.ok(s1.result.agents.length >= 2, '模板里的 Agent（默认 L1 + 节点指派）都有对应');
+    for (const a of s1.result.agents) assert.ok(!/^(shared|clone):/.test(a.agentId), '对应的是工作区自己的 Agent');
+    assert.ok(s1.result.agents.some(a => a.reused === true), '同名工作区 Agent 走复用并记录在结果里');
+    const s2 = await svc.action({ sessionId: 's1', type: 'agent.instantiate', payload: { agentId: 'shared:agent:test-dev' } });
+    assert.ok(s2.agents.some(a => a.name === 'test-dev' && !a.id.startsWith('shared:')), '再次复制复用同名工作区 Agent');
+    assert.equal(s2.result.agents[0].reused, true, '复用记在结果里');
   } finally { close(svc, root); }
 });
 
@@ -146,37 +153,51 @@ test('shared workflow export is self-contained and imports into a workspace draf
   } finally { close(svc, root); }
 });
 
-test('a workspace workflow can assign shared agents and use a shared default L1', () => {
+test('全局即模板：节点指派与默认 L1 传全局 Agent id 被拒并提示先复制到工作区', () => {
   const { root, ctx } = make(); const svc = newTestService(ctx, {}, SHARED);
   try {
     const created = svc.action({ sessionId: 's1', type: 'graph.create', payload: { name: '本地用共享 Agent' } });
     const g = created.graphs.find(x => x.name === '本地用共享 Agent');
-    const saved = svc.action({ sessionId: 's1', type: 'graph.save', payload: {
-      versionId: g.versionId, name: g.name, defaultL1AgentId: 'shared:agent:test-lead',
-      nodes: [
-        { key: 'start', name: '开始', nodeRole: 'start', kind: 'marker' },
-        { key: 'n1', name: '共享开发', nodeRole: 'normal', kind: 'agent', assigneeKind: 'agent', agentId: 'shared:agent:test-dev', prompt: '完成开发' },
-        { key: 'end', name: '完成', nodeRole: 'end', kind: 'marker' },
-      ],
-      edges: [{ fromKey: 'start', toKey: 'n1' }, { fromKey: 'n1', toKey: 'end' }],
-    } });
-    const savedGraph = saved.graphs.find(x => x.id === g.id);
-    assert.equal(savedGraph.versionStatus, 'draft');
-    const published = svc.action({ sessionId: 's1', type: 'graph.publish', payload: { versionId: savedGraph.versionId } });
-    const task = svc.action({ sessionId: 's1', type: 'task.create', payload: { graphId: g.id, title: '用共享 Agent 的任务', description: '本地指派' } });
-    assert.ok(task.tasks.some(t => t.title === '用共享 Agent 的任务'));
-    assert.ok(published.graphs.some(x => x.id === g.id && x.versionStatus === 'published'));
+    const nodes = [
+      { key: 'start', name: '开始', nodeRole: 'start', kind: 'marker' },
+      { key: 'n1', name: '共享开发', nodeRole: 'normal', kind: 'agent', assigneeKind: 'agent', agentId: 'shared:agent:test-dev', prompt: '完成开发' },
+      { key: 'end', name: '完成', nodeRole: 'end', kind: 'marker' },
+    ];
+    assert.throws(
+      () => svc.action({ sessionId: 's1', type: 'graph.save', payload: {
+        versionId: g.versionId, name: g.name, defaultL1AgentId: 'test-dev',
+        nodes, edges: [{ fromKey: 'start', toKey: 'n1' }, { fromKey: 'n1', toKey: 'end' }],
+      } }),
+      /复制到工作区/, '节点指派全局 Agent 被拒');
+    assert.throws(
+      () => svc.action({ sessionId: 's1', type: 'graph.save', payload: {
+        versionId: g.versionId, name: g.name, defaultL1AgentId: 'shared:agent:test-lead',
+        nodes: [
+          { key: 'start', name: '开始', nodeRole: 'start', kind: 'marker' },
+          { key: 'n1', name: '本地开发', nodeRole: 'normal', kind: 'agent', assigneeKind: 'agent', agentId: 'test-dev', prompt: '完成开发' },
+          { key: 'end', name: '完成', nodeRole: 'end', kind: 'marker' },
+        ],
+        edges: [{ fromKey: 'start', toKey: 'n1' }, { fromKey: 'n1', toKey: 'end' }],
+      } }),
+      /复制到工作区/, '默认 L1 全局 Agent 被拒');
+    assert.throws(
+      () => svc.action({ sessionId: 's1', type: 'workspace.defaultL1Agent.set', payload: { agentId: 'shared:agent:test-lead' } }),
+      /复制到工作区/, '设置默认任务负责人为全局 Agent 被拒');
   } finally { close(svc, root); }
 });
 
-test('a task cloned from a shared graph can start and complete to End', () => {
+test('复制到工作区后的模板工作流可以建任务并走到 End（阶段 4 主路径）', async () => {
   const { root, ctx } = make(); const svc = newTestService(ctx, {}, SHARED);
   try {
     const s0 = openDemo(svc, 's1');
     const shared = s0.graphs.find(g => g.id === 'shared:graph:g-test-flow');
-    const s1 = svc.action({ sessionId: 's1', type: 'task.create', payload: { graphId: shared.id, title: '共享闭环', description: '端到端闭环' } });
+    const inst = await svc.action({ sessionId: 's1', type: 'workflow.instantiate', payload: { graphId: shared.id } });
+    await svc.action({ sessionId: 's1', type: 'graph.publish', payload: { versionId: inst.result.versionId } });
+    const s1 = svc.action({ sessionId: 's1', type: 'task.create', payload: { graphId: inst.result.graphId, title: '共享闭环', description: '端到端闭环' } });
     const t = s1.tasks.find(x => x.title === '共享闭环');
-    const started = svc.action({ sessionId: 's1', type: 'task.start', payload: { taskId: t.id } });
+    assert.ok(t.nodes.length >= 3);
+    assert.ok(s1.instances.some(i => i.taskId === t.id));
+    const started = await svc.action({ sessionId: 's1', type: 'task.start', payload: { taskId: t.id } });
     const running = started.tasks.find(x => x.id === t.id);
     const work = running.nodes.find(n => n.nodeRole === 'normal');
     assert.ok(work.isReady || work.status === 'running' || work.status === 'todo');
@@ -190,29 +211,33 @@ test('a task cloned from a shared graph can start and complete to End', () => {
   } finally { close(svc, root); }
 });
 
-test('a newer shared version is used by later tasks without changing existing tasks', () => {
+test('任务钉住创建时的工作区工作流版本：新版本只影响之后的任务（阶段 4 主路径）', async () => {
   const { root, ctx } = make(); const svc = newTestService(ctx, {}, SHARED);
   try {
-    const g0 = svc.state('s1').graphs.find(g => g.id === 'shared:graph:g-test-flow');
-    const t1 = svc.action({ sessionId: 's1', type: 'task.create', payload: { graphId: g0.id, title: '共享 v1 任务', description: 'v1 快照' } }).tasks.find(t => t.title === '共享 v1 任务');
-    svc.globalAction({ type: 'graph.newDraft', payload: { graphId: 'g-test-flow' } });
-    const draft = svc.globalDesignState().graphs.find(g => g.id === 'g-test-flow');
-    svc.globalAction({ type: 'graph.save', payload: {
+    const shared = svc.state('s1').graphs.find(g => g.id === 'shared:graph:g-test-flow');
+    const inst = await svc.action({ sessionId: 's1', type: 'workflow.instantiate', payload: { graphId: shared.id } });
+    await svc.action({ sessionId: 's1', type: 'graph.publish', payload: { versionId: inst.result.versionId } });
+    const t1 = svc.action({ sessionId: 's1', type: 'task.create', payload: { graphId: inst.result.graphId, title: 'v1 任务', description: 'v1 快照' } }).tasks.find(t => t.title === 'v1 任务');
+    assert.equal(t1.graphVersion, 1);
+    /* 同一条工作区工作流开新草稿改 v2，再发布；v1 任务不变。 */
+    const drafted = await svc.action({ sessionId: 's1', type: 'graph.newDraft', payload: { graphId: inst.result.graphId } });
+    const draft = drafted.graphs.find(g => g.id === inst.result.graphId);
+    const devCopy = inst.result.agents.find(a => a.templateId === 'test-dev');
+    await svc.action({ sessionId: 's1', type: 'graph.save', payload: {
       versionId: draft.versionId, name: draft.name,
       nodes: [
         { key: 'start', name: '开始', nodeRole: 'start', kind: 'marker' },
-        { key: 'n1', name: 'v2 开发', nodeRole: 'normal', kind: 'agent', assigneeKind: 'agent', agentId: 'test-dev', prompt: '完成 v2 开发' },
+        { key: 'n1', name: 'v2 开发', nodeRole: 'normal', kind: 'agent', assigneeKind: 'agent', agentId: devCopy.agentId, prompt: '完成 v2 开发' },
         { key: 'end', name: '完成', nodeRole: 'end', kind: 'marker' },
       ],
       edges: [{ fromKey: 'start', toKey: 'n1' }, { fromKey: 'n1', toKey: 'end' }],
     } });
-    svc.globalAction({ type: 'graph.publish', payload: { versionId: draft.versionId } });
-    const g2 = svc.state('s1').graphs.find(g => g.id === 'shared:graph:g-test-flow');
-    assert.equal(g2.version, 2);
-    const t2 = svc.action({ sessionId: 's1', type: 'task.create', payload: { graphId: g2.id, title: '共享 v2 任务', description: 'v2 快照' } }).tasks.find(t => t.title === '共享 v2 任务');
-    assert.equal(t1.graphVersion, 1);
+    await svc.action({ sessionId: 's1', type: 'graph.publish', payload: { versionId: draft.versionId } });
+    const t2 = svc.action({ sessionId: 's1', type: 'task.create', payload: { graphId: inst.result.graphId, title: 'v2 任务', description: 'v2 快照' } }).tasks.find(t => t.title === 'v2 任务');
+    assert.equal(t1.graphVersion, 1, '旧任务钉在 v1');
     assert.equal(t2.graphVersion, 2);
     assert.ok(t2.nodes.some(n => n.name === 'v2 开发'));
+    assert.ok(t1.nodes.some(n => n.name !== 'v2 开发'), '旧任务的节点不跟新版本');
   } finally { close(svc, root); }
 });
 

@@ -3,15 +3,15 @@
     "name": "piline-i18n-dictionary",
     "version": "v1",
     "structure": "{ meta, zh: {key}, en: {key} }；zh/en 键集合必须一致；占位符形如 {n}，切换时由 t(key, vars) 替换",
-    "placeholder": "{n} {t} {age} {name} {id} {field} {first} {reason} {message} {error} {v} {m} {s} {d} {pri} {mode} {label} {decision} {done} {total} {target} {kind}",
+    "placeholder": "{n} {t} {age} {name} {id} {field} {first} {reason} {message} {error} {v} {m} {s} {d} {pri} {mode} {label} {decision} {done} {total} {target} {kind} {agents} {skills} {skipped}",
     "source": "src/client/index.ts inventory snapshot @ 2026-12-07 20:29 + docs/workflow-spec-v1.md (confirmed) + docs/interaction-spec-v1.md",
     "extraction": "脚本提取全部含 CJK 的字符串字面量（过滤注释行），人工归并到命名空间；排除注释、内部变量、Host 原始错误码、动态数据示例",
     "inventoryStatus": "inventory snapshot / 待 workflow 合并：workflow-build 正在改 src/client/index.ts（工作流页），合并后须复核 workflows.* 与 toast.* 键与最终实现一致",
     "excluded": "品牌名 PiLine、DSH、Start/End/flow/rework 等协议词保留原文不设键；动态数据（Agent 名、任务标题、工作流名、模型名、Skill 名、工作区名、Cycle 名）不翻译",
     "combos": "组合行由键以 “ · ” 拼接，不单设键：工作流元信息「{n} 节点 · {n} 返工边 · {n} 个任务 · 更新 {age}」= workflows.nodeCount + workflows.reworkCount + workflows.taskCount + common.updatedAge；出边行「{target} · {kind}」= workflows.inspector.outEdgeItem；共享后缀 = common.sharedSuffix",
     "totals": {
-      "zh": 786,
-      "en": 786
+      "zh": 800,
+      "en": 800
     }
   },
   "zh": {
@@ -519,7 +519,7 @@
     "tasks.actionStart": "开始",
     "tasks.actionComplete": "完成当前环节",
     "tasks.titleRequired": "任务标题（必填）",
-    "tasks.newTaskBlocked": "先发布一个工作流",
+    "tasks.newTaskBlocked": "还没有可用的已发布工作流：到全局面板把模板复制到工作区，或新建并发布一条工作流。",
     "tasks.goWorkflows": "去工作流页",
     "tasks.clearFilter": "清除筛选",
     "workflows.previewTitle": "预览",
@@ -800,7 +800,21 @@
     "skills.ownerUnowned": "无主",
     "skills.missingPath": "磁盘上没有这个技能目录：{path}",
     "skills.emptySystem": "系统技能目录里还没有技能",
-    "skills.emptyWorkspace": "本工作区还没有归属技能"
+    "skills.emptyWorkspace": "本工作区还没有归属技能",
+    "workflows.templateGroup": "模板",
+    "workflows.templateTag": "模板",
+    "workflows.templateNote": "全局定义都是模板：不能直接建任务或指派，先复制到工作区再使用。",
+    "workflows.templateNeedWorkspace": "先在一个项目工作区里打开 PiLine，再复制模板。",
+    "instantiate.titleWorkflow": "已复制工作流模板到工作区",
+    "instantiate.titleAgent": "已复制 Agent 模板到工作区",
+    "instantiate.workflowCreated": "新工作流",
+    "instantiate.agentCreated": "新建 Agent",
+    "instantiate.agentReused": "复用已有 Agent",
+    "instantiate.skills": "写入技能",
+    "instantiate.skipped": "跳过（同名已存在）",
+    "instantiate.warnings": "警告",
+    "instantiate.open": "打开工作区",
+    "toast.instantiateDone": "已复制到工作区：工作流 1 · Agent {agents} · 技能 {skills}（跳过 {skipped}）"
   },
   "en": {
     "prompt.diffSummary": "+{added} / -{removed} lines",
@@ -1307,7 +1321,7 @@
     "tasks.actionStart": "Start",
     "tasks.actionComplete": "Complete current node",
     "tasks.titleRequired": "Task title (required)",
-    "tasks.newTaskBlocked": "Publish a workflow first",
+    "tasks.newTaskBlocked": "No published workflow available: copy a template from the global panel into this workspace, or create and publish one.",
     "tasks.goWorkflows": "Go to workflows",
     "tasks.clearFilter": "Clear filters",
     "workflows.previewTitle": "Preview",
@@ -1588,6 +1602,20 @@
     "skills.ownerUnowned": "Unowned",
     "skills.missingPath": "No skill directory on disk: {path}",
     "skills.emptySystem": "No skills in the system skill directories yet",
-    "skills.emptyWorkspace": "No workspace skills yet"
+    "skills.emptyWorkspace": "No workspace skills yet",
+    "workflows.templateGroup": "Templates",
+    "workflows.templateTag": "Template",
+    "workflows.templateNote": "Global definitions are templates: copy one to a workspace before creating tasks or assigning.",
+    "workflows.templateNeedWorkspace": "Open PiLine in a project workspace first, then copy the template.",
+    "instantiate.titleWorkflow": "Workflow template copied to workspace",
+    "instantiate.titleAgent": "Agent template copied to workspace",
+    "instantiate.workflowCreated": "New workflow",
+    "instantiate.agentCreated": "New agent",
+    "instantiate.agentReused": "Reused agent",
+    "instantiate.skills": "Skills written",
+    "instantiate.skipped": "Skipped (same name already exists)",
+    "instantiate.warnings": "Warnings",
+    "instantiate.open": "Open workspace",
+    "toast.instantiateDone": "Copied to workspace: 1 workflow · {agents} agents · {skills} skills ({skipped} skipped)"
   }
 }

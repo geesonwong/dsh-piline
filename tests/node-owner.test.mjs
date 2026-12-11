@@ -18,27 +18,26 @@ function make() {
 }
 function close(svc, root) { try { svc.close(); } finally { rmSync(root, { recursive: true, force: true }); } }
 
-test('task from a shared workflow: nodes name the workspace copy, and the list resolves to it', () => {
+test('workflow.instantiate: nodes name the workspace copy, and the list resolves to it', async () => {
   const { root, ctx } = make(); const svc = newTestService(ctx, {}, { sharedGraph: true });
   try {
     openDemo(svc, 's1');
     const shared = svc.state('s1').graphs.find(g => g.id === 'shared:graph:g-test-flow');
-    const task = svc.action({ sessionId: 's1', type: 'task.create', payload: { graphId: shared.id, title: '共享图任务', description: '验证头像归属' } }).tasks.find(t => t.title === '共享图任务');
+    const r = await svc.action({ sessionId: 's1', type: 'workflow.instantiate', payload: { graphId: shared.id } });
+    await svc.action({ sessionId: 's1', type: 'graph.publish', payload: { versionId: r.result.versionId } });
+    const task = svc.action({ sessionId: 's1', type: 'task.create', payload: { graphId: r.result.graphId, title: '模板任务', description: '验证头像归属' } }).tasks.find(t => t.title === '模板任务');
     const work = svc.state('s1').tasks.find(t => t.id === task.id).nodes.find(n => n.nodeRole === 'normal' && n.kind === 'agent');
-    assert.ok(work.assigneeAgentId.startsWith('clone:agent:'), '节点指向共享 Agent 的工作区副本');
+    assert.ok(work.assigneeAgentId && !/^(shared|clone):/.test(work.assigneeAgentId), '节点指向工作区自己的 Agent 副本');
     /* The copy's own avatar travels on the node row, so the page never has to
      * invent one from the display name. */
     const copy = svc.db.prepare('SELECT avatar_seed, avatar_color FROM agents WHERE id=?').get(work.assigneeAgentId);
     assert.ok(copy.avatar_seed, '副本有头像种子');
     assert.equal(work.assigneeAvatarSeed, copy.avatar_seed);
     assert.equal(work.assigneeAvatarColor, copy.avatar_color);
-    /* …and the agent list carries the shared entry the client aliases the copy
-     * id to: shared:agent:<global id>, with sourceId. */
-    const globalId = work.assigneeAgentId.slice('clone:agent:'.length);
-    const entry = svc.state('s1').agents.find(a => a.id === `shared:agent:${globalId}`);
-    assert.ok(entry, '列表里有对应的共享条目');
-    assert.equal(entry.sourceId, globalId);
-    assert.equal(entry.avatarSeed, copy.avatar_seed, '共享条目与副本头像一致');
+    /* …and the agent list carries the workspace copy itself (a plain uuid row). */
+    const entry = svc.state('s1').agents.find(a => a.id === work.assigneeAgentId);
+    assert.ok(entry, '列表里有这个工作区 Agent 副本');
+    assert.equal(entry.avatarSeed, copy.avatar_seed, '列表条目与副本头像一致');
   } finally { close(svc, root); }
 });
 

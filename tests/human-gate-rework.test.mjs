@@ -8,7 +8,7 @@ import { mkdtempSync, mkdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PilineService } from '../lib/host/service.js';
-import { newTestService } from './helpers/seed-fixture.mjs';
+import { newTestService, seedLocalTestWorkflow } from './helpers/seed-fixture.mjs';
 import { passStartNode } from './helpers/lifecycle.mjs';
 
 function make() {
@@ -105,8 +105,10 @@ test('任务收口时关闭该任务的 Agent 实例；任务被重新打开时�
   const { root, ctx } = make(); const svc = newTestService(ctx, {});
   try {
     svc.attachRuntime(fakeRuntime());
+    svc.state();
+    seedLocalTestWorkflow(svc.db);
     const s0 = svc.state();
-    const graph = s0.graphs[0];
+    const graph = s0.graphs.find(g => g.id === 'local-test-flow');
     const run = await svc.runTask({ graphId: graph.id, title: '实例收口', description: 'x' }, { id: 'main-1' });
     const statusOf = () => svc.db.prepare('SELECT status FROM agent_instances WHERE task_id=? ORDER BY kind, seq').all(run.taskId).map(r => r.status);
     assert.ok(statusOf().length >= 1 && statusOf().every(x => x === 'active'), 'instances are active while the task runs');

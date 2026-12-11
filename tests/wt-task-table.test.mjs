@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { PilineService } from '../lib/host/service.js';
-import { newTestService } from './helpers/seed-fixture.mjs';
+import { newTestService, seedLocalTestWorkflow } from './helpers/seed-fixture.mjs';
 import { openDemo, seedDemo } from './helpers/demo-fixture.mjs';
 import { ensureDatabase, SCHEMA_VERSION } from '../lib/host/lifecycle.js';
 import { registerAutomation } from '../lib/host/tools.js';
@@ -130,7 +130,9 @@ test('piline_run stores the optional module', async () => {
   const { root, ctx } = make(); const svc = newTestService(ctx, {});
   try {
     svc.attachRuntime(fakeRuntime());
-    const graph = svc.state().graphs[0];
+    svc.state();
+    seedLocalTestWorkflow(svc.db);
+    const graph = svc.state().graphs.find(g => g.id === 'local-test-flow');
     const run = await svc.runTask({ graphId: graph.id, title: '带模块的任务', description: '带模块正文', module: ' 发布 ' }, { id: 'main-1' });
     assert.equal(svc.state().tasks.find(t => t.id === run.taskId).module, '发布');
   } finally { close(svc, root); }
@@ -189,7 +191,9 @@ test('node rows carry the executing instance session id (state and scoped detail
   const { root, ctx } = make(); const svc = newTestService(ctx, {});
   try {
     svc.attachRuntime(fakeRuntime());
-    const graph = svc.state().graphs[0];
+    svc.state();
+    seedLocalTestWorkflow(svc.db);
+    const graph = svc.state().graphs.find(g => g.id === 'local-test-flow');
     const run = await svc.runTask({ graphId: graph.id, title: '会话任务', description: '会话正文' }, { id: 'main-1' });
     const task = svc.state().tasks.find(t => t.id === run.taskId);
     const assigned = task.nodes.filter(n => n.assigneeAgentInstanceId);
@@ -225,7 +229,9 @@ test('piline_run / piline_task_update accept module through the registered tool 
   const dispose = registerAutomation(ctx, svc);
   try {
     svc.attachRuntime(fakeRuntime());
-    const graph = svc.state().graphs[0];
+    svc.state();
+    seedLocalTestWorkflow(svc.db);
+    const graph = svc.state().graphs.find(g => g.id === 'local-test-flow');
     const runTool = registered.get('piline_run');
     assert.ok(runTool, 'piline_run is registered');
     assert.ok(runTool.parameters.properties.module, 'piline_run schema exposes module');

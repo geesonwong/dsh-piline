@@ -4,14 +4,16 @@ import { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PilineService } from '../lib/host/service.js';
-import { newTestService } from './helpers/seed-fixture.mjs';
+import { newTestService, seedLocalTestWorkflow } from './helpers/seed-fixture.mjs';
 
 function make() {
   const root = mkdtempSync(join(tmpdir(), 'piline-taskdir-'));
   const ws = join(root, 'ws'); mkdirSync(ws, { recursive: true });
   const ctx = { profileContext: { dir: join(root, 'profile') }, workspaceRegistry: { list: () => [{ id: 'ws-1', path: ws }] } };
   const svc = newTestService(ctx, {});
-  const graph = svc.state().graphs[0];
+  svc.state();
+  seedLocalTestWorkflow(svc.db);
+  const graph = svc.state().graphs.find(g => g.id === 'local-test-flow');
   const s1 = svc.action({ type: 'task.create', payload: { graphId: graph.id, title: '目录树测试', description: 'task.dir' } });
   const task = s1.tasks.find(t => t.title === '目录树测试');
   return { root, ws, svc, task };

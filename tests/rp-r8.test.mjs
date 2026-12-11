@@ -283,7 +283,7 @@ test('collab: publishable with an Agent assignee, rejected without, and it stops
 });
 
 /* RP §15.2：任务编号三位制——显示补零；按编号解析同时接受 T06 与 T006。 */
-test('task numbers: three-digit display and dual-format ref resolution', () => {
+test('task numbers: three-digit display and dual-format ref resolution', async () => {
   const { root, ctx } = make();
   const svc = newTestService(ctx, {});
   try {
@@ -299,8 +299,7 @@ test('task numbers: three-digit display and dual-format ref resolution', () => {
       edges: [{ fromKey: 'start', toKey: 'n1' }, { fromKey: 'n1', toKey: 'end' }],
     } });
     svc.action({ type: 'graph.publish', payload: { versionId: graph.versionId } });
-    const run = svc.runTask({ graphId: graph.id, title: '编号任务', description: '三位编号' }, { id: 'main-1' });
-    void run;
+    await svc.runTask({ graphId: graph.id, title: '编号任务', description: '三位编号' }, { id: 'main-1' });
     const st = svc.state();
     const t = st.tasks.find(x => x.title === '编号任务');
     assert.match(t.displayId, /^T\d{3}$/, `displayId is three digits: ${t.displayId}`);

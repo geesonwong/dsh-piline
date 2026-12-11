@@ -19,6 +19,9 @@ function make() {
   const root = mkdtempSync(join(tmpdir(), 'piline-node-'));
   const ws = join(root, 'ws'); mkdirSync(ws, { recursive: true });
   const ctx = { profileContext: { dir: join(root, 'profile') }, workspaceRegistry: { list: () => [{ id: 'ws-1', path: ws, sessionIds: ['main-1'] }] } };
+  /* 发布前技能校验需要宿主清单：给一个覆盖本文件引用技能的桩。 */
+  ctx.skills = { list: async () => ['piline-lifecycle', 'kit-mail', 'kit-report', 'skill-a', 'skill-b', 'skill-c', 'node-skill', 'agent-skill']
+    .map(name => ({ name, source: 'user-agents' })) };
   return { root, ws, ctx };
 }
 function close(svc, root) { try { svc.close(); } finally { rmSync(root, { recursive: true, force: true }); } }
@@ -46,11 +49,11 @@ function fakeRuntime() {
   return fake;
 }
 
-function publishGraph(svc, name, nodes, edges) {
+async function publishGraph(svc, name, nodes, edges) {
   const created = svc.action({ type: 'graph.create', payload: { name } });
   const graph = created.graphs.find(g => g.name === name);
   svc.action({ type: 'graph.save', payload: { versionId: graph.versionId, nodes, edges } });
-  svc.action({ type: 'graph.publish', payload: { versionId: graph.versionId } });
+  await svc.action({ type: 'graph.publish', payload: { versionId: graph.versionId } });
   return svc.state().graphs.find(g => g.id === graph.id);
 }
 
@@ -88,10 +91,10 @@ test('nodeSkills/nodeModels read the node list columns and tolerate broken data'
   assert.equal('skillsJson' in view, false, 'raw list columns do not leak to the panel');
 });
 
-test('graph nodes persist skills/models and state exposes them as arrays', () => {
+test('graph nodes persist skills/models and state exposes them as arrays', async () => {
   const { root, ctx } = make(); const svc = newTestService(ctx, {});
   try {
-    const graph = publishGraph(svc, '持久化流', [
+    const graph = await publishGraph(svc, '持久化流', [
       { key: 'start', name: '开始', nodeRole: 'start', kind: 'marker' },
       { key: 'n1', name: '开发', nodeRole: 'normal', kind: 'agent', assigneeKind: 'agent', agentId: 'test-dev', prompt: '实现', skills: ['kit-mail', 'kit-report', 'kit-mail'], models: ['zai/glm-5.3-flash'] },
       { key: 'end', name: '完成', nodeRole: 'end', kind: 'marker' },
@@ -107,11 +110,11 @@ test('graph nodes persist skills/models and state exposes them as arrays', () =>
   } finally { close(svc, root); }
 });
 
-test('effective Skills are the union of the Agent Skills and the node Skills', () => {
+test('effective Skills are the union of the Agent Skills and the node Skills', async () => {
   const { root, ctx } = make(); const svc = newTestService(ctx, {});
   try {
     setAgentRuntime(svc, 'test-dev', { skills: ['skill-a', 'skill-b'], models: ['zai/glm-5.3-flash'] });
-    const graph = publishGraph(svc, '求并集流', [
+    const graph = await publishGraph(svc, '求并集流', [
       { key: 'start', name: '开始', nodeRole: 'start', kind: 'marker' },
       { key: 'n1', name: '开发', nodeRole: 'normal', kind: 'agent', assigneeKind: 'agent', agentId: 'test-dev', prompt: '实现', skills: ['skill-b', 'skill-c'] },
       { key: 'end', name: '完成', nodeRole: 'end', kind: 'marker' },
@@ -125,11 +128,11 @@ test('effective Skills are the union of the Agent Skills and the node Skills', (
   } finally { close(svc, root); }
 });
 
-test('effective model: node models[0] wins, otherwise the Agent models[0]', () => {
+test('effective model: node models[0] wins, otherwise the Agent models[0]', async () => {
   const { root, ctx } = make(); const svc = newTestService(ctx, {});
   try {
     setAgentRuntime(svc, 'test-dev', { skills: [], models: ['zai/glm-5.3-flash', 'bailian/qwen-max'] });
-    const graph = publishGraph(svc, '模型优先流', [
+    const graph = await publishGraph(svc, '模型优先流', [
       { key: 'start', name: '开始', nodeRole: 'start', kind: 'marker' },
       { key: 'withModel', name: '带模型', nodeRole: 'normal', kind: 'agent', assigneeKind: 'agent', agentId: 'test-dev', prompt: '实现', models: ['bailian/qwen-plus'] },
       { key: 'withoutModel', name: '无模型', nodeRole: 'normal', kind: 'agent', assigneeKind: 'agent', agentId: 'test-dev', prompt: '实现' },
@@ -150,7 +153,7 @@ test('dispatch payload carries the effective skills and model plus the raw node 
   const fake = fakeRuntime(); svc.attachRuntime(fake);
   try {
     setAgentRuntime(svc, 'test-lead', { skills: ['skill-a', 'skill-b'], models: ['zai/glm-5.3-flash'] });
-    const graph = publishGraph(svc, '派发载荷流', [
+    const graph = await publishGraph(svc, '派发载荷流', [
       { key: 'start', name: '开始', nodeRole: 'start', kind: 'marker' },
       { key: 'n1', name: '澄清', nodeRole: 'normal', kind: 'agent', assigneeKind: 'l1_owner', prompt: '澄清需求', skills: ['node-skill'], models: ['bailian/qwen-plus'] },
       { key: 'end', name: '完成', nodeRole: 'end', kind: 'marker' },
@@ -175,7 +178,7 @@ test('L1 startActivation gets agentOptions.model only for a usable provider/mode
   const { root, ctx } = make(); const svc = newTestService(ctx, {});
   const fake = fakeRuntime(); svc.attachRuntime(fake);
   try {
-    const graph = publishGraph(svc, 'L1模型流', [
+    const graph = await publishGraph(svc, 'L1模型流', [
       { key: 'start', name: '开始', nodeRole: 'start', kind: 'marker' },
       { key: 'n1', name: '澄清', nodeRole: 'normal', kind: 'agent', assigneeKind: 'l1_owner', prompt: '澄清需求' },
       { key: 'end', name: '完成', nodeRole: 'end', kind: 'marker' },
@@ -194,7 +197,7 @@ test('L1 startActivation gets agentOptions.model only for a usable provider/mode
   } finally { close(svc, root); }
 });
 
-test('copying a shared graph into the workspace keeps each node skills/models', () => {
+test('workflow.instantiate keeps each node skills/models in the workspace copy', async () => {
   const { root, ctx } = make(); const svc = newTestService(ctx, {}, { globalAgents: true });
   try {
     const created = svc.globalAction({ type: 'graph.create', payload: { name: '带节点配置的共享流' } });
@@ -208,9 +211,9 @@ test('copying a shared graph into the workspace keeps each node skills/models', 
       ],
       edges: [{ fromKey: 'start', toKey: 'n1' }, { fromKey: 'n1', toKey: 'end' }],
     } });
-    svc.globalAction({ type: 'graph.publish', payload: { versionId: graph.versionId } });
+    await svc.globalAction({ type: 'graph.publish', payload: { versionId: graph.versionId } });
 
-    const state = svc.action({ type: 'graph.copyGlobal', payload: { globalId: graph.id } });
+    const state = await svc.action({ type: 'workflow.instantiate', payload: { graphId: graph.id } });
     const copy = state.graphs.find(g => g.scope !== 'global' && g.name === '带节点配置的共享流（工作区副本）');
     assert.ok(copy, 'the workspace copy exists');
     const n1 = copy.nodes.find(n => n.key === 'n1');
