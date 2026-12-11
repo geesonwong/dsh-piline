@@ -16,7 +16,9 @@ import {
 import { basename, dirname, join, resolve, sep } from 'node:path';
 import { homedir } from 'node:os';
 import { PILINE_SKILLS } from './skills.js';
-import { OwnedSkill, SKILL_NAME_RE, parseSkillFrontmatter, skillFilePathError } from '../shared/owned-skills.js';
+import {
+  OwnedSkill, SKILL_NAME_RE, BINARY_EXTENSIONS, parseSkillFrontmatter, skillFilePathError,
+} from '../shared/owned-skills.js';
 
 export * from '../shared/owned-skills.js';
 
@@ -64,8 +66,8 @@ export function discoverSystemSkillNames(dirs: Iterable<string> = defaultSystemS
 export function discoverSystemSkills(dirs: Array<{ path: string; source: string }> = defaultSystemSkillDirs().map(path => ({
   path,
   source: path === join(homedir(), '.agents', 'skills') ? 'agents' : path === join(homedir(), '.dsh', 'skills') ? 'dsh' : 'bundled',
-}))): Array<{ name: string; description: string; source: string }> {
-  const byName = new Map<string, { name: string; description: string; source: string }>();
+}))): Array<{ name: string; description: string; source: string; path: string }> {
+  const byName = new Map<string, { name: string; description: string; source: string; path: string }>();
   const addFrom = (skillDir: string, source: string, fallback: string) => {
     const skillFile = join(skillDir, 'SKILL.md');
     if (!existsSync(skillFile)) return;
@@ -78,7 +80,7 @@ export function discoverSystemSkills(dirs: Array<{ path: string; source: string 
     } catch { /* 读不了就只记目录名 */ }
     const key = name || fallback;
     if (!key || byName.has(key)) return;
-    byName.set(key, { name: key, description, source });
+    byName.set(key, { name: key, description, source, path: skillDir });
   };
   for (const { path, source } of dirs) {
     if (!path || !source) continue;
@@ -245,22 +247,97 @@ export function readWorkspaceSkill(projectRoot: string, name: string): OwnedSkil
   return { name: headerName || clean, files };
 }
 
-/* 工作区磁盘上的归属技能清单（名字取文件头，简介取 description），供弹框显示。 */
-export function discoverWorkspaceSkills(projectRoot: string): Array<{ name: string; description: string }> {
-  const base = workspaceSkillDir(projectRoot);
-  let entries: any[] = [];
-  try { entries = readdirSync(base, { withFileTypes: true }); } catch { return []; }
-  const out: Array<{ name: string; description: string }> = [];
-  for (const entry of entries) {
-    if (!entry.isDirectory() || entry.name.startsWith('.')) continue;
-    const skillFile = join(base, entry.name, 'SKILL.md');
-    if (!existsSync(skillFile)) continue;
-    let text = '';
-    try { text = readFileSync(skillFile, 'utf8'); } catch { continue; }
-    const header = parseSkillFrontmatter(text);
-    const name = String(header?.name || entry.name).trim();
-    if (!name) continue;
-    out.push({ name, description: String(header?.description || '').trim() });
+/* 工作区归属技能的两个磁盘来源（四来源模型的 B）：.agents 优先（同名盖掉 .dsh）。 */
+export function workspaceSkillDirs(projectRoot: string): string[] {
+  return [workspaceSkillDir(projectRoot), join(projectRoot, '.dsh', 'skills')];
+}
+
+/* 在系统技能目录里找一个技能的磁盘目录；找不到返回 null。名字必须是合法技能名
+   （含路径穿越段的名字在这里就被拒掉）。 */
+export function findSystemSkillDir(dirs: Iterable<string>, name: string): string | null {
+  const clean = String(name || '').trim();
+  if (!SKILL_NAME_RE.test(clean)) return null;
+  for (const base of dirs) {
+    if (!base) continue;
+    try { if (!statSync(base).isDirectory()) continue; } catch { continue; }
+    const candidate = join(base, clean);
+    if (existsSync(join(candidate, 'SKILL.md'))) return candidate;
   }
-  return out.sort((a, b) => a.name.localeCompare(b.name));
+  return null;
+}
+
+/* 在工作区的两个归属技能目录里找一个技能的磁盘目录；.agents 优先。 */
+export function findWorkspaceSkillDir(projectRoot: string, name: string): string | null {
+  const clean = String(name || '').trim();
+  if (!SKILL_NAME_RE.test(clean)) return null;
+  for (const base of workspaceSkillDirs(projectRoot)) {
+    const candidate = join(base, clean);
+    if (existsSync(join(candidate, 'SKILL.md'))) return candidate;
+  }
+  return null;
+}
+
+/* 只读读取一个技能目录（技能页预览用）：文本文件按相对路径收进 files，
+   二进制文件只记名字（binaries），不读内容。目录必须落在 baseDir 之内；
+   找不到或不是目录返回 null。隐藏系统垃圾文件跳过；符号链接不跟进。 */
+export function readSkillDirContents(baseDir: string, name: string): {
+  name: string;
+  description: string;
+  files: Record<string, string>;
+  binaries: string[];
+} | null {
+  const resolvedBase = resolve(baseDir);
+  const clean = String(name || '').trim();
+  if (!SKILL_NAME_RE.test(clean)) return null;
+  const dir = join(resolvedBase, clean);
+  if (dir === resolvedBase || !dir.startsWith(resolvedBase + sep)) return null;
+  if (!existsSync(dir) || !statSync(dir).isDirectory()) return null;
+  const files: Record<string, string> = {};
+  const binaries: string[] = [];
+  const walk = (abs: string, prefix: string) => {
+    let entries: any[] = [];
+    try { entries = readdirSync(abs, { withFileTypes: true }); } catch { return; }
+    for (const entry of entries) {
+      if (entry.name === '.DS_Store' || entry.name === 'Thumbs.db') continue;
+      const childAbs = join(abs, entry.name);
+      const relative = prefix ? `${prefix}/${entry.name}` : entry.name;
+      if (entry.isDirectory()) { walk(childAbs, relative); continue; }
+      if (!entry.isFile()) continue;
+      let raw: any;
+      try { raw = readFileSync(childAbs); } catch { continue; }
+      const ext = String(entry.name.split('.').pop() || '').toLowerCase();
+      if (raw.includes(0) || BINARY_EXTENSIONS.has(ext)) { binaries.push(relative); continue; }
+      files[relative] = raw.toString('utf8');
+    }
+  };
+  walk(dir, '');
+  const headerName = String(parseSkillFrontmatter(files['SKILL.md'] || '')?.name || clean).trim();
+  return {
+    name: headerName || clean,
+    description: String(parseSkillFrontmatter(files['SKILL.md'] || '')?.description || '').trim(),
+    files,
+    binaries,
+  };
+}
+
+/* 工作区磁盘上的归属技能清单（名字取文件头，简介取 description，带磁盘路径），
+   供弹框与技能页显示；.agents 与 .dsh 两个目录都扫，同名 .agents 优先。 */
+export function discoverWorkspaceSkills(projectRoot: string): Array<{ name: string; description: string; path: string }> {
+  const byName = new Map<string, { name: string; description: string; path: string }>();
+  for (const base of workspaceSkillDirs(projectRoot)) {
+    let entries: any[] = [];
+    try { entries = readdirSync(base, { withFileTypes: true }); } catch { continue; }
+    for (const entry of entries) {
+      if (!entry.isDirectory() || entry.name.startsWith('.')) continue;
+      const skillFile = join(base, entry.name, 'SKILL.md');
+      if (!existsSync(skillFile)) continue;
+      let text = '';
+      try { text = readFileSync(skillFile, 'utf8'); } catch { continue; }
+      const header = parseSkillFrontmatter(text);
+      const name = String(header?.name || entry.name).trim();
+      if (!name || byName.has(name)) continue;
+      byName.set(name, { name, description: String(header?.description || '').trim(), path: join(base, entry.name) });
+    }
+  }
+  return [...byName.values()].sort((a, b) => a.name.localeCompare(b.name));
 }

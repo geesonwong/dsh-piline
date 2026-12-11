@@ -494,7 +494,7 @@ test('writeWorkspaceSkill：同名覆盖（删掉旧版本多余文件），成�
     assert.equal(existsSync(join(dir, 'references', 'old.md')), false, '覆盖后旧文件不残留');
     assert.equal(existsSync(join(dir, 'stale.md')), false, '覆盖后旧文件不残留');
     assert.deepEqual(readdirSync(join(root, '.agents', 'skills')), ['mine-skill'], '没有 .tmp/.old 残留');
-    assert.deepEqual(discoverWorkspaceSkills(root), [{ name: 'mine-skill', description: 'fixture' }]);
+    assert.deepEqual(discoverWorkspaceSkills(root).map(({ path, ...rest }) => rest), [{ name: 'mine-skill', description: 'fixture' }], 'discoverWorkspaceSkills 现在还带磁盘路径 path');
     const read = readWorkspaceSkill(root, 'mine-skill');
     assert.deepEqual(read.files, { 'SKILL.md': skillFile('mine-skill'), 'references/new.md': 'new' });
   } finally { rmSync(root, { recursive: true, force: true }); }
@@ -525,7 +525,7 @@ test('piline_skill_save：文件名以 SKILL.md 文件头为准，写盘并出�
     assert.equal(readFileSync(join(h.root, '.agents', 'skills', 'workspace-skill', 'SKILL.md'), 'utf8'), skillFile('workspace-skill', '工作区技能'));
     assert.equal(readFileSync(join(h.root, '.agents', 'skills', 'workspace-skill', 'references', 'x.md'), 'utf8'), 'x');
     const catalog = await h.svc.catalog(SESSION);
-    assert.deepEqual(catalog.ownedSkills, [{ name: 'workspace-skill', description: '工作区技能' }]);
+    assert.deepEqual(catalog.ownedSkills.map(({ path, ...rest }) => rest), [{ name: 'workspace-skill', description: '工作区技能' }]);
   } finally { h.teardown(); }
 });
 
@@ -617,7 +617,7 @@ test('piline_skill_delete：引用者只有当前主人自己时放行并把主�
   } finally { h.teardown(); }
 });
 
-test('取消归属：主人字段清掉后磁盘目录保留，WS 统计页标为无主', async () => {
+test('取消归属：主人字段清掉后磁盘目录保留，WS 统计页仍按 B（工作区目录）列出', async () => {
   const h = makeHarness();
   try {
     await h.call('piline_skill_save', { files: { 'SKILL.md': skillFile('disowned-skill', '将被取消归属') } });
@@ -630,8 +630,9 @@ test('取消归属：主人字段清掉后磁盘目录保留，WS 统计页标�
     const stats = h.svc.action({ sessionId: SESSION, type: 'skills.stats', payload: {} });
     const row = (stats.workspace.skills || []).find(s => s.name === 'disowned-skill');
     assert.ok(row, 'WS 统计页仍列出该技能');
-    assert.equal(row.unowned, true, '标记为无主');
-    assert.equal(row.onDisk, true, '磁盘上有目录');
+    assert.deepEqual(row.sources, ['B'], '没有归属者后只剩工作区目录来源');
+    assert.equal(row.owners.length, 0, '主人字段清掉后没有归属者');
+    assert.ok(row.path.endsWith(join('.agents', 'skills', 'disowned-skill')), '磁盘上有目录');
   } finally { h.teardown(); }
 });
 
@@ -684,7 +685,7 @@ test('面板 action：skill.save / skill.get / skill.get 读编辑内容 / skill
     const saved = await h.svc.action({ sessionId: SESSION, type: 'skill.save', payload: { files: { 'SKILL.md': skillFile('panel-skill', '面板技能'), 'references/x.md': 'X' } } });
     assert.equal(saved.skill.name, 'panel-skill');
     assert.equal(saved.skill.description, '面板技能');
-    assert.deepEqual(saved.skills, [{ name: 'panel-skill', description: '面板技能' }]);
+    assert.deepEqual(saved.skills.map(({ path, ...rest }) => rest), [{ name: 'panel-skill', description: '面板技能' }]);
 
     const got = await h.svc.action({ sessionId: SESSION, type: 'skill.get', payload: { name: 'panel-skill' } });
     assert.deepEqual(got.skill.files, { 'SKILL.md': skillFile('panel-skill', '面板技能'), 'references/x.md': 'X' });

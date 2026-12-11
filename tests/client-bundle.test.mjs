@@ -51,18 +51,31 @@ test('client bundle: 技能统计页（SS/WS）进了产物', () => {
   assert.ok(/\[['"]tasks['"],\s*['"]workflows['"],\s*['"]agents['"],\s*['"]skills['"],\s*['"]settings['"]\]/.test(src)
     && /\[['"]workflows['"],\s*tr\(['"]nav\.tabWorkflows['"]\)\],\s*\[['"]agents['"],\s*tr\(['"]nav\.tabAgents['"]\)\],\s*\[['"]skills['"],\s*tr\(['"]nav\.tabSkills['"]\)\]/.test(src)
     && src.includes('nav.tabSkills'), 'skills tab must be present in both panels');
-  assert.ok(src.includes('skills.ownerUnowned') && src.includes('skills.statusMissing'), 'stats i18n keys must be embedded');
+  assert.ok(src.includes('skills.statusMissing') && src.includes('skills.missingPath'), 'missing-entry i18n keys must be embedded');
   assert.ok(src.includes('resolveSkillsStats'), 'global skills page must route through the shared fallback resolver');
   assert.ok(src.includes('skills.workspaceRefsFallback'), 'fallback note i18n key must be embedded');
 });
 
-test('client bundle: 技能统计页重做（筛选、卡片、展开引用者）都进了产物', () => {
-  assert.ok(src.includes('pl-skill-grid') && src.includes('pl-skill-card'), 'card grid styles must be in the bundle');
-  assert.ok(src.includes('skillMatchesType') && src.includes('groupSkillRefs') && src.includes('countSkillTypes'), 'shared filter/group logic must be bundled');
-  assert.ok(src.includes('skills.typeAgent') && src.includes('skills.typeNode') && src.includes('skills.typeBase')
-    && src.includes('skills.typeUnowned') && src.includes('skills.typeRefGlobal') && src.includes('skills.typeUnreferenced'),
-    'type filter i18n keys must be embedded');
-  assert.ok(src.includes('skills.sortRefs') && src.includes('skills.sourceAgents') && src.includes('skills.sourceDsh'),
-    'sort and source filter i18n keys must be embedded');
+test('client bundle: 技能统计页重做（四来源筛选、左清单、预览侧栏）都进了产物', () => {
+  assert.ok(src.includes('pl-sk-list') && src.includes('pl-sk-row'), 'left list styles must be in the bundle');
+  assert.ok(src.includes('pl-sk-preview'), 'preview sidebar style must be in the bundle');
+  assert.ok(src.includes('skillMatchesSource') && src.includes('groupSkillRefs') && src.includes('groupSkillOwners') && src.includes('countSkillSources'),
+    'shared source filter/group logic must be bundled');
+  assert.ok(src.includes('skills.typeSystem') && src.includes('skills.typeWorkspace') && src.includes('skills.typeNode') && src.includes('skills.typeAgent'),
+    'source filter i18n keys must be embedded');
+  assert.ok(src.includes('skills.previewEmpty') && src.includes('skills.ownersTitle') && src.includes('skills.filesTitle') && src.includes('skills.binariesNote'),
+    'preview sidebar i18n keys must be embedded');
+  assert.ok(src.includes('skills.shadowedByWorkspace') && src.includes('skills.shadowedBySystem'),
+    'shadow notes i18n keys must be embedded');
   assert.ok(src.includes('skills.ownerChip'), 'owner chip label must be embedded');
+});
+
+test('client bundle: skill.read 只读动作接线，旧版被删筛选的文案键不再出现', () => {
+  assert.ok(/type:\s*['"]skill\.read['"]/.test(src), 'skill.read action must be wired');
+  const deleted = ['skills.typeUnowned', 'skills.typeBase', 'skills.typeRefGlobal', 'skills.typeRefWorkspace',
+    'skills.typeUnreferenced', 'skills.emptyTypeAgent', 'skills.emptyTypeNode', 'skills.emptyTypeUnowned',
+    'skills.emptyTypeBaseWs', 'skills.emptyTypeRefGlobal', 'skills.emptyTypeRefWorkspace', 'skills.emptyTypeUnreferenced',
+    'skills.ownerUnowned', 'skills.sourceLabel', 'skills.sourceAgents', 'skills.sourceDsh', 'skills.sourceBundled'];
+  const problems = deleted.filter(key => src.includes(`"${key}"`) || src.includes(`'${key}'`));
+  assert.deepEqual(problems, [], `deleted filter keys must not appear in the bundle: ${problems.join(', ')}`);
 });

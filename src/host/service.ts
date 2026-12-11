@@ -6,18 +6,19 @@ import { randomUUID } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { basename, isAbsolute, join } from 'node:path';
+import { basename, dirname, isAbsolute, join } from 'node:path';
 import { readSchemaVersion, withImmediateTx } from './db.js';
 import { acquireLock } from './lock.js';
 import { ensureDatabase } from './lifecycle.js';
 import { enqueueDispatch, recordRevision } from './dispatch.js';
 import { buildAgentTree } from './tree.js';
 import {
-  ownedSkillNames, ownedSkillsConflictErrors, parseOwnedSkills, RESERVED_SKILL_SOURCES,
+  ownedSkillNames, ownedSkillsConflictErrors, parseOwnedSkills, RESERVED_SKILL_SOURCES, looksBinary,
   fallbackReservedSkillNames, findProjectRoot, validateOwnedSkills, writeOwnedSkills,
   validateOwnedSkillRefs, compactOwnedSkills, skillDescriptionOf, discoverWorkspaceSkills,
   writeWorkspaceSkill, removeWorkspaceSkill, readWorkspaceSkill, SKILL_NAME_RE,
-  discoverSystemSkills, protocolSkillNames, workspaceSkillDir,
+  discoverSystemSkills, protocolSkillNames, workspaceSkillDir, workspaceSkillDirs,
+  defaultSystemSkillDirs, findSystemSkillDir, findWorkspaceSkillDir, readSkillDirContents,
 } from './owned-skills.js';
 import {
   ensureTaskDir, assertInsideTaskDir, normalizePriority, normalizeCycle, normalizeDescription, normalizeModule, padDisplayId,
@@ -1288,12 +1289,15 @@ export class PilineService {
     return this.workspaceSkillReferenceEntries(name).map(entry => entry.label);
   }
 
-  /* ===== 技能统计（阶段 3，只读）=====
-     SS 页：系统技能目录里的底座技能（不含 4 个协议技能、不含本工作区归属技能）。
-     WS 页：本工作区归属技能——磁盘目录 ∪ 主人（Agent/节点的 ownedSkills）认领的名字，
-     磁盘上有目录但没人认领的标无主，认领了但目录不存在的标缺失。
-     引用者全局与工作区分开：Agent 的 skills 字段与 ownedSkills 名字都算引用。
-     withWorkspace=false（全局页路由）只回系统技能与全局引用，不碰任何工作区库。 */
+  /* ===== 技能统计（四来源模型，只读）=====
+     A 系统全局：系统技能目录（~/.agents/skills、~/.dsh/skills、随包）；
+     B 工作区：<项目根>/.agents/skills、.dsh/skills 的磁盘目录；
+     C 节点技能 / D Agent 技能：工作流节点与 Agent 的 ownedSkills。
+     一个技能可带多个来源标签：归属落到已有目录条目上时 B 与 C/D 叠加；
+     同名同时存在于 A 与 B 时两条都列，各带「同名覆盖」提示；
+     认领了但磁盘上没有目录的仍是 C/D 条目并标 missing（带应有路径）。
+     四个协议技能照旧不列。withWorkspace=false（SS 页全局路由）回 A ＋ 全局模板的 C/D；
+     withWorkspace=true（WS 页工作区路由）回 A ＋ B ＋ 本工作区的 C/D ＋ 全局模板的 C/D（SS 页共用）。 */
   skillsStats(withWorkspace: boolean, systemDirs?: Array<{ path: string; source: string }>) {
     this.ensureGlobal();
     const protocol = new Set(protocolSkillNames());
@@ -1306,10 +1310,32 @@ export class PilineService {
       if (!list.some(x => x.key === key)) list.push({ ...ref, key });
       refs.set(name, list);
     };
+    /* 归属者（ownedSkills 的主人）：全局与工作区各一张表。 */
+    const addOwner = (map: Map<string, Array<any>>, name: string, owner: any) => {
+      if (!name) return;
+      const key = `${owner.scope}:${owner.kind}:${owner.kind === 'agent' ? owner.name : `${owner.graphName}/${owner.nodeKey}`}`;
+      const list = map.get(name) || [];
+      if (!list.some(x => x.key === key)) list.push({ ...owner, key });
+      map.set(name, list);
+    };
+    const stripKeys = (list: Array<any>) => (list || []).map(({ key, ...rest }: any) => rest);
+    const sourcesOfOwners = (owners: Array<any>) => {
+      const set = new Set<string>();
+      for (const o of owners || []) set.add(o.kind === 'node' ? 'C' : 'D');
+      return ['A', 'B', 'C', 'D'].filter(s => s === 'C' || s === 'D' ? set.has(s) : false);
+    };
+
+    const gOwners = new Map<string, Array<any>>();
     for (const a of this.global.prepare('SELECT id,name,display_name,owned_skills_json FROM global_agents WHERE deleted_at IS NULL ORDER BY name').all()) {
+      /* 归属（C/D）只算 ownedSkills；skills 字段是引用，不算归属。 */
+      for (const name of ownedSkillNames(a.owned_skills_json)) {
+        addOwner(gOwners, name, { scope: 'global', kind: 'agent', name: a.name, displayName: a.display_name || '' });
+      }
       const names = new Set(ownedSkillNames(a.owned_skills_json));
       for (const row of this.global.prepare('SELECT skill_key FROM global_agent_skills WHERE agent_id=?').all(a.id)) names.add(String(row.skill_key));
-      for (const name of names) addRef(name, { scope: 'global', kind: 'agent', name: a.name, displayName: a.display_name || '' });
+      for (const name of names) {
+        addRef(name, { scope: 'global', kind: 'agent', name: a.name, displayName: a.display_name || '' });
+      }
     }
     const gNodes = this.global.prepare(`SELECT g.name graphName,n.key nodeKey,n.name nodeName,n.skills_json,n.owned_skills_json
       FROM global_graph_nodes n JOIN global_graph_versions v ON v.id=n.graph_version_id JOIN global_graphs g ON g.id=v.graph_id
@@ -1317,12 +1343,36 @@ export class PilineService {
     for (const node of gNodes) {
       const names = new Set([...sanitizeNodeList(node.skills_json), ...ownedSkillNames(node.owned_skills_json)]);
       for (const name of names) addRef(name, { scope: 'global', kind: 'node', graphName: node.graphName, nodeName: node.nodeName || '', nodeKey: node.nodeKey });
+      for (const name of ownedSkillNames(node.owned_skills_json)) {
+        addOwner(gOwners, name, { scope: 'global', kind: 'node', graphName: node.graphName, nodeName: node.nodeName || '', nodeKey: node.nodeKey });
+      }
     }
     const refsOf = (name: string) => (refs.get(name) || []).map(({ key, ...ref }) => ref);
 
+    /* 全局模板里的归属技能（内容嵌在定义里、不在磁盘上）：SS 页的 C/D 条目。
+       简介取嵌在 owned_skills_json 里的 SKILL.md 文件头。 */
+    const globalOwned = [...gOwners.keys()].sort((a, b) => a.localeCompare(b)).filter(name => !protocol.has(name)).map(name => {
+      const owners = stripKeys(gOwners.get(name));
+      let description = '';
+      for (const a of this.global.prepare('SELECT owned_skills_json FROM global_agents WHERE deleted_at IS NULL').all()) {
+        const hit = parseOwnedSkills(a.owned_skills_json).find(s => s.name === name);
+        if (hit) { description = skillDescriptionOf(hit.files); break; }
+      }
+      return {
+        name,
+        description,
+        sources: sourcesOfOwners(owners),
+        owners,
+        refs: refsOf(name).filter(r => r.scope === 'global'),
+      };
+    });
+
+    const systemList = discoverSystemSkills(systemDirs).filter(s => !protocol.has(s.name));
+
     if (!withWorkspace) {
       return {
-        system: discoverSystemSkills(systemDirs).filter(s => !protocol.has(s.name)).map(s => ({ ...s, refs: refsOf(s.name) })),
+        system: systemList.map(s => ({ ...s, sources: ['A'], refs: refsOf(s.name) })),
+        globalOwned,
         workspace: null,
       };
     }
@@ -1330,21 +1380,16 @@ export class PilineService {
     const target = this.workspaceSkillRoot();
     const dir = workspaceSkillDir(target.root);
     const onDisk = discoverWorkspaceSkills(target.root);
-    const diskDesc = new Map(onDisk.map(s => [s.name, s.description]));
+    const diskByPath = new Map(onDisk.map(s => [s.name, s]));
 
     /* 工作区主人与引用者：Agent（ownedSkills 归属；skills ∪ owned 名字算引用）+
        未归档工作流各版本节点。 */
-    const owners = new Map<string, Array<any>>();
-    const addOwner = (name: string, owner: any) => {
-      const key = `${owner.kind}:${owner.kind === 'agent' ? owner.name : `${owner.graphName}/${owner.nodeKey}`}`;
-      const list = owners.get(name) || [];
-      if (!list.some(x => x.key === key)) list.push({ ...owner, key });
-      owners.set(name, list);
-    };
+    const wOwners = new Map<string, Array<any>>();
+    const addWsOwner = (name: string, owner: any) => addOwner(wOwners, name, owner);
     const wAgents = this.db.prepare('SELECT id,name,display_name,owned_skills_json FROM agents WHERE workspace_id=? AND deleted_at IS NULL ORDER BY name').all(this.workspaceId);
     for (const agent of wAgents) {
       for (const name of ownedSkillNames(agent.owned_skills_json)) {
-        addOwner(name, { kind: 'agent', name: agent.name, displayName: agent.display_name || '' });
+        addWsOwner(name, { scope: 'workspace', kind: 'agent', name: agent.name, displayName: agent.display_name || '' });
         addRef(name, { scope: 'workspace', kind: 'agent', name: agent.name, displayName: agent.display_name || '' });
       }
       for (const row of this.db.prepare('SELECT skill_key FROM agent_skills WHERE agent_id=?').all(agent.id)) {
@@ -1357,29 +1402,41 @@ export class PilineService {
     for (const node of wNodes) {
       const nodeRef = { scope: 'workspace', kind: 'node', graphName: node.graphName, nodeName: node.nodeName || '', nodeKey: node.nodeKey };
       for (const name of ownedSkillNames(node.owned_skills_json)) {
-        addOwner(name, { kind: 'node', graphName: node.graphName, nodeName: node.nodeName || '', nodeKey: node.nodeKey });
+        addWsOwner(name, { scope: 'workspace', kind: 'node', graphName: node.graphName, nodeName: node.nodeName || '', nodeKey: node.nodeKey });
         addRef(name, nodeRef);
       }
       for (const name of sanitizeNodeList(node.skills_json)) addRef(name, nodeRef);
     }
 
-    /* 本工作区磁盘上存在的归属技能名字，从系统技能清单里扣掉（SS 页不列工作区技能）。 */
-    const workspaceNames = new Set(diskDesc.keys());
-    const system = discoverSystemSkills(systemDirs).filter(s => !protocol.has(s.name) && !workspaceNames.has(s.name))
-      .map(s => ({ ...s, refs: refsOf(s.name) }));
-
-    const names = [...new Set([...diskDesc.keys(), ...owners.keys()])].sort((a, b) => a.localeCompare(b));
-    const skills = names.map(name => ({
-      name,
-      description: diskDesc.get(name) || '',
-      onDisk: diskDesc.has(name),
-      path: join(dir, name),
-      owners: (owners.get(name) || []).map(({ key, ...owner }) => owner),
-      refs: refsOf(name),
-      unowned: !owners.has(name),
+    /* B 条目（磁盘目录）∪ 本工作区归属条目（C/D）。同名同时存在于 A 与 B：两条都列，
+       各带同名覆盖提示；认领了但目录不在的仍是 C/D 条目并标 missing。 */
+    const systemNames = new Set(systemList.map(s => s.name));
+    const wsNames = [...new Set([...diskByPath.keys(), ...wOwners.keys()])].sort((a, b) => a.localeCompare(b));
+    const skills = wsNames.map(name => {
+      const disk = diskByPath.get(name);
+      const owners = stripKeys(wOwners.get(name));
+      const sources = [...(disk ? ['B'] : []), ...sourcesOfOwners(owners)];
+      return {
+        name,
+        description: disk ? disk.description : '',
+        sources,
+        path: disk ? disk.path : join(dir, name),
+        owners,
+        refs: refsOf(name),
+        ...(disk && systemNames.has(name) ? { shadowed: 'by-system' } : {}),
+        ...(disk ? {} : owners.length ? { missing: true } : {}),
+      };
+    });
+    /* A 条目在这里才组装：全局与工作区引用者都已收齐。 */
+    const system = systemList.map(s => ({
+      ...s,
+      sources: ['A'],
+      refs: refsOf(s.name),
+      ...(diskByPath.has(s.name) ? { shadowed: 'by-workspace' } : {}),
     }));
     return {
       system,
+      globalOwned,
       workspace: {
         projectRoot: target.root,
         projectRootFound: target.found,
@@ -1387,6 +1444,117 @@ export class PilineService {
         skills,
       },
     };
+  }
+
+  /* 技能页预览读取（只读 action skill.read）：按来源 A/B/C/D 取内容。
+     A：只在系统技能目录（~/.agents/skills、~/.dsh/skills、随包）之下读；
+     B：只在 <项目根>/.agents/skills、.dsh/skills 之下读；
+     C/D：工作区的磁盘有目录就从磁盘读，没有则 missing:true；
+     全局模板（SS 页）走 globalSkillRead，从库里的 owned_skills_json 取。
+     二进制文件不进内容只记名字；路径穿越一律拒绝。 */
+  skillRead(p: any = {}, systemDirs?: Array<{ path: string; source: string }>) {
+    this.ensure(this.currentSessionId);
+    const name = String(p?.name || '').trim();
+    const source = String(p?.source || '').trim().toUpperCase();
+    if (!SKILL_NAME_RE.test(name)) throw new PilineError('skills/not-found', `技能名「${name}」不合法或不存在。`, 404);
+    const target = this.workspaceSkillRoot();
+    const dirs: string[] = (systemDirs || defaultSystemSkillDirs()).map(d => typeof d === 'string' ? d : d.path);
+
+    if (source === 'A') {
+      const dir = findSystemSkillDir(dirs, name);
+      if (!dir) throw new PilineError('skills/not-found', `系统技能目录里没有「${name}」。`, 404);
+      const content = readSkillDirContents(dirname(dir), basename(dir));
+      return content ? { ...content, path: dir } : (() => { throw new PilineError('skills/not-found', `技能「${name}」不可读。`, 404); })();
+    }
+    if (source === 'B') {
+      for (const base of workspaceSkillDirs(target.root)) {
+        const content = readSkillDirContents(base, name);
+        if (content) return { ...content, path: join(base, name) };
+      }
+      throw new PilineError('skills/not-found', `工作区里没有「${name}」的技能目录。`, 404);
+    }
+    if (source === 'C' || source === 'D') {
+      const owners = this.workspaceSkillOwnerEntries(name);
+      const dir = findWorkspaceSkillDir(target.root, name);
+      if (dir) {
+        const content = readSkillDirContents(dirname(dir), basename(dir));
+        if (content) return { ...content, path: dir, owners };
+      }
+      if (!owners.length) throw new PilineError('skills/not-found', `工作区里没有「${name}」的技能目录，也没有主人认领它。`, 404);
+      return { name, description: '', files: {}, binaries: [], owners, missing: true, path: join(workspaceSkillDir(target.root), name) };
+    }
+    throw new PilineError('skills/source', `skill.read 的 source 必须是 A/B/C/D。`, 400);
+  }
+
+  /* 本工作区里归属某个技能的主人（C/D 条目预览用）。 */
+  workspaceSkillOwnerEntries(name: string) {
+    const needle = String(name || '').trim();
+    const owners: Array<any> = [];
+    const agents = this.db.prepare('SELECT name,display_name,owned_skills_json FROM agents WHERE workspace_id=? AND deleted_at IS NULL ORDER BY name').all(this.workspaceId);
+    for (const agent of agents) {
+      if (ownedSkillNames(agent.owned_skills_json).includes(needle)) {
+        owners.push({ scope: 'workspace', kind: 'agent', name: agent.name, displayName: agent.display_name || '' });
+      }
+    }
+    const nodes = this.db.prepare(`SELECT g.name graphName,n.key nodeKey,n.name nodeName,n.owned_skills_json
+      FROM graph_nodes n JOIN graph_versions v ON v.id=n.graph_version_id JOIN graphs g ON g.id=v.graph_id
+      WHERE g.workspace_id=? AND g.archived_at IS NULL ORDER BY g.name, n.sort_order, n.id`).all(this.workspaceId);
+    for (const node of nodes) {
+      if (ownedSkillNames(node.owned_skills_json).includes(needle)) {
+        owners.push({ scope: 'workspace', kind: 'node', graphName: node.graphName, nodeName: node.nodeName || '', nodeKey: node.nodeKey });
+      }
+    }
+    return owners;
+  }
+
+  /* SS 页的 skill.read：A 走系统技能目录；C/D 从全局模板的 owned_skills_json 取内容。
+     owner 参数用于同一技能有多个主人时定位内容；不给就取第一个主人。 */
+  globalSkillRead(p: any = {}, systemDirs?: Array<{ path: string; source: string }>) {
+    this.ensureGlobal();
+    const name = String(p?.name || '').trim();
+    const source = String(p?.source || '').trim().toUpperCase();
+    if (!SKILL_NAME_RE.test(name)) throw new PilineError('skills/not-found', `技能名「${name}」不合法或不存在。`, 404);
+    if (source === 'A') {
+      const dir = findSystemSkillDir((systemDirs || defaultSystemSkillDirs()).map(d => typeof d === 'string' ? d : d.path), name);
+      if (!dir) throw new PilineError('skills/not-found', `系统技能目录里没有「${name}」。`, 404);
+      const content = readSkillDirContents(dirname(dir), basename(dir));
+      if (!content) throw new PilineError('skills/not-found', `技能「${name}」不可读。`, 404);
+      return { ...content, path: dir };
+    }
+    if (source === 'C' || source === 'D') {
+      const owners: Array<any> = [];
+      const buckets: Array<{ kind: string; rows: Array<any> }> = [
+        { kind: 'agent', rows: this.global.prepare('SELECT name,display_name,owned_skills_json FROM global_agents WHERE deleted_at IS NULL ORDER BY name').all() },
+        { kind: 'node', rows: this.global.prepare(`SELECT g.name graphName,n.key nodeKey,n.name nodeName,n.owned_skills_json
+          FROM global_graph_nodes n JOIN global_graph_versions v ON v.id=n.graph_version_id JOIN global_graphs g ON g.id=v.graph_id
+          WHERE g.archived_at IS NULL ORDER BY g.name`).all() },
+      ];
+      const declared: Array<{ owner: any; skill: any }> = [];
+      for (const bucket of buckets) {
+        for (const row of bucket.rows) {
+          const skill = parseOwnedSkills(row.owned_skills_json).find(s => s.name === name);
+          if (!skill) continue;
+          const owner = bucket.kind === 'agent'
+            ? { scope: 'global', kind: 'agent', name: row.name, displayName: row.display_name || '' }
+            : { scope: 'global', kind: 'node', graphName: row.graphName, nodeName: row.nodeName || '', nodeKey: row.nodeKey };
+          owners.push(owner);
+          declared.push({ owner, skill });
+        }
+      }
+      const wanted = p?.owner && typeof p.owner === 'object' ? p.owner : null;
+      const match = (wanted && declared.find(d => d.owner.kind === wanted.kind
+        && (wanted.kind === 'agent' ? d.owner.name === wanted.name : d.owner.graphName === wanted.graphName && d.owner.nodeKey === wanted.nodeKey)))
+        || declared[0];
+      if (!match) throw new PilineError('skills/not-found', `全局模板里没有技能「${name}」。`, 404);
+      const files: Record<string, string> = {};
+      const binaries: string[] = [];
+      for (const [relative, content] of Object.entries(match.skill.files)) {
+        if (looksBinary(relative, String(content))) binaries.push(relative);
+        else files[relative] = String(content);
+      }
+      return { name, description: skillDescriptionOf(match.skill.files), owners, files, binaries };
+    }
+    throw new PilineError('skills/source', `skill.read 的 source 必须是 A/C/D。`, 400);
   }
 
   /* 面板与工具共用：校验文件名以 SKILL.md 文件头为准 + 与宿主系统技能/协议技能撞名。 */
@@ -2030,8 +2198,10 @@ export class PilineService {
     const type = body?.type;
     const p = body?.payload || {};
     if (!type) throw new PilineError('action/missing', 'Missing action type.');
-    /* 技能统计（阶段 3，只读）：全局页只回系统技能与全局引用，不碰工作区库。 */
+    /* 技能页（只读）：skills.stats 回 SS 页数据（A ＋ 全局模板 C/D），不碰工作区库；
+       skill.read 按来源 A/C/D 读技能内容（B 是工作区来源，全局路由不提供）。 */
     if (type === 'skills.stats') return this.skillsStats(false);
+    if (type === 'skill.read') return this.globalSkillRead(p);
     if (type === 'agent.avatar') {
       const a = this.global.prepare('SELECT * FROM global_agents WHERE id=?').get(p.agentId);
       if (!a) throw new PilineError('agent/not-found', 'Shared agent not found.', 404);
@@ -3916,6 +4086,7 @@ export class PilineService {
     if (type === 'config.import') return this.configImportAll(p);
     if (type === 'skills.stats') return this.skillsStats(true);
     if (type === 'skill.get') return this.readWorkspaceSkill(p);
+    if (type === 'skill.read') return this.skillRead(p);
     if (type === 'workspace.defaultL1Agent.set') return this.setDefaultL1Agent(p);
     if (type === 'workspace.taskDirs.get') return this.taskDirsView();
     if (type === 'task.archive') return this.archiveTaskUI(p);
