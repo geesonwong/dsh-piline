@@ -69,6 +69,9 @@ test('client bundle: 技能统计页重做（四来源筛选、左卡片网格�
     'shadow notes i18n keys must be embedded');
   assert.ok(src.includes('skills.ownerChip'), 'owner chip label must be embedded');
   assert.ok(src.includes('skills.previewTitle'), 'preview pane title key must be embedded');
+  assert.ok(src.includes('skills.searchPlaceholder')
+    && /"skills\.searchPlaceholder":\s*"搜索 Skill"/.test(src),
+    'skills page must use its own search placeholder key with the zh value 「搜索 Skill」');
 });
 
 test('client bundle: 页签栏与工具条固定的弹性布局样式进了产物', () => {
