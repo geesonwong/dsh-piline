@@ -13,6 +13,10 @@ import { ensureDatabase } from './lifecycle.js';
 import { enqueueDispatch, recordRevision } from './dispatch.js';
 import { buildAgentTree } from './tree.js';
 import {
+  ownedSkillNames, ownedSkillsConflictErrors, parseOwnedSkills, RESERVED_SKILL_SOURCES,
+  fallbackReservedSkillNames, findProjectRoot, validateOwnedSkills, writeOwnedSkills,
+} from './owned-skills.js';
+import {
   ensureTaskDir, assertInsideTaskDir, normalizePriority, normalizeCycle, normalizeDescription, normalizeModule, padDisplayId,
   pickTaskPatch, taskTempPrompt, l1ProtocolLines, l2HandoffLines, layeredPrompt, promptLayers, PROMPT_LAYER_NODE_TITLE,
   DEFAULT_TASK_COLUMNS, TASK_COLUMN_IDS, TASK_REQUIRED_COLUMNS, normalizeTaskColumns, taskDirRoot,
@@ -165,17 +169,26 @@ export function mergeSkills(agentSkills: any, nodeSkillList: any): string[] {
   }
   return out;
 }
-/* Export view of a graph node: Skills/models travel as arrays (raw JSON list
-   columns are internal). */
+/* Export view of a graph node: Skills/models/ownedSkills travel as arrays (raw
+   JSON list columns are internal). */
 export function nodeExportView(row: any) {
-  const { skillsJson, modelsJson, skills_json, models_json, ...rest } = row || {};
-  return { ...rest, skills: sanitizeNodeList(skillsJson ?? skills_json), models: sanitizeNodeList(modelsJson ?? models_json) };
+  const { skillsJson, modelsJson, ownedSkillsJson, skills_json, models_json, owned_skills_json, ...rest } = row || {};
+  return {
+    ...rest, skills: sanitizeNodeList(skillsJson ?? skills_json),
+    models: sanitizeNodeList(modelsJson ?? models_json),
+    ownedSkills: parseOwnedSkills(ownedSkillsJson ?? owned_skills_json),
+  };
 }
 /* Panel view of a graph node row: Skills/models become arrays, the raw JSON
-   columns never leave the Host. */
+   columns never leave the Host. ownedSkills 同理转成数组（模板里含全文）。 */
 export function nodeView(row: any) {
-  const { skillsJson, modelsJson, skills_json, models_json, ...rest } = row || {};
-  return { ...rest, role: row?.nodeRole, skills: sanitizeNodeList(skillsJson ?? skills_json), models: sanitizeNodeList(modelsJson ?? models_json) };
+  const { skillsJson, modelsJson, skills_json, models_json, ownedSkillsJson, owned_skills_json, ...rest } = row || {};
+  return {
+    ...rest, role: row?.nodeRole,
+    skills: sanitizeNodeList(skillsJson ?? skills_json),
+    models: sanitizeNodeList(modelsJson ?? models_json),
+    ownedSkills: parseOwnedSkills(ownedSkillsJson ?? owned_skills_json),
+  };
 }
 /* A model the Host may hand to startActivation as agentOptions.model must be a
    `provider/model` pair: exactly two non-empty segments, no spaces. */
@@ -379,29 +392,64 @@ function validateGraphDefinition(input: any = {}) {
     if (!String(e.guardJson || '').trim()) errors.push(`Rework edge ${e.fromKey} → ${e.toKey} needs a trigger condition.`);
     if (!(Number(e.maxIterations) >= 1)) errors.push(`Rework edge ${e.fromKey} → ${e.toKey} needs max iterations ≥ 1.`);
   }
+  /* v17 归属技能：节点自己的、节点所指派 Agent 的、默认 L1 的，逐主人跑同一套校验
+     （名字以 SKILL.md 文件头为准；与宿主已有技能同名一律拒绝）。同一次发布里两个
+     主人声明同名且内容不同也算错——复制到工作区写盘会撞目录。 */
+  const reservedNames = Array.isArray(input.reservedSkillNames) ? input.reservedSkillNames : [];
+  const owners: Array<{ label: string; raw: any; skills?: any[] }> = [];
+  for (const n of nodes) {
+    owners.push({ label: `节点 ${n.key}`, raw: n.ownedSkillsJson ?? n.ownedSkills });
+  }
+  const seenAgents = new Set();
+  for (const n of nodes) {
+    if (!n.agentId || seenAgents.has(n.agentId)) continue;
+    seenAgents.add(n.agentId);
+    owners.push({ label: `Agent ${n.agentName || n.agentId}`, raw: n.agentOwnedSkillsJson });
+  }
+  if (input.defaultL1OwnedSkillsJson !== undefined) {
+    owners.push({ label: `默认 L1 Agent ${input.defaultL1Name || input.defaultL1AgentId || ''}`.trim(), raw: input.defaultL1OwnedSkillsJson });
+  }
+  const present: Array<{ label: string; skills: any[] }> = [];
+  for (const owner of owners) {
+    if (owner.raw === undefined || owner.raw === null) continue;
+    const result = validateOwnedSkills(owner.raw, { reservedNames, label: owner.label });
+    errors.push(...result.errors);
+    if (result.skills.length) present.push({ label: owner.label, skills: result.skills });
+  }
+  errors.push(...ownedSkillsConflictErrors(present));
   return errors;
 }
 
-function workspaceGraphDefinition(db, version) {
+function workspaceGraphDefinition(db, version, reservedSkillNames: string[] = []) {
   const nodes = db.prepare(`SELECT n.key,n.name,n.kind,n.node_role nodeRole,n.prompt,n.skills_json skillsJson,n.models_json modelsJson,
-      a.assignee_kind assigneeKind,a.agent_id agentId,ag.kind agentKind
+      n.owned_skills_json ownedSkillsJson,
+      a.assignee_kind assigneeKind,a.agent_id agentId,ag.kind agentKind,ag.display_name agentName,ag.owned_skills_json agentOwnedSkillsJson
     FROM graph_nodes n LEFT JOIN node_assignments a ON a.graph_version_id=n.graph_version_id AND a.node_key=n.key
     LEFT JOIN agents ag ON ag.id=a.agent_id
     WHERE n.graph_version_id=? ORDER BY n.sort_order, n.id`).all(version.id);
   const edges = db.prepare('SELECT from_key fromKey,to_key toKey,kind,guard_json guardJson,max_iterations maxIterations FROM graph_edges WHERE graph_version_id=?').all(version.id);
-  const defaultL1 = db.prepare('SELECT kind FROM agents WHERE id=?').get(version.default_l1_agent_id);
-  return { nodes, edges, defaultL1Kind: defaultL1 ? defaultL1.kind : null };
+  const defaultL1 = db.prepare('SELECT kind,name,owned_skills_json ownedSkillsJson FROM agents WHERE id=?').get(version.default_l1_agent_id);
+  return {
+    nodes, edges, defaultL1Kind: defaultL1 ? defaultL1.kind : null,
+    defaultL1AgentId: version.default_l1_agent_id, defaultL1Name: defaultL1?.name || '',
+    defaultL1OwnedSkillsJson: defaultL1?.ownedSkillsJson, reservedSkillNames,
+  };
 }
 
-function globalGraphDefinition(db, version) {
+function globalGraphDefinition(db, version, reservedSkillNames: string[] = []) {
   const nodes = db.prepare(`SELECT n.key,n.name,n.kind,n.node_role nodeRole,n.prompt,n.skills_json skillsJson,n.models_json modelsJson,
-      a.assignee_kind assigneeKind,a.agent_id agentId,ag.kind agentKind
+      n.owned_skills_json ownedSkillsJson,
+      a.assignee_kind assigneeKind,a.agent_id agentId,ag.kind agentKind,ag.display_name agentName,ag.owned_skills_json agentOwnedSkillsJson
     FROM global_graph_nodes n LEFT JOIN global_node_assignments a ON a.graph_version_id=n.graph_version_id AND a.node_key=n.key
     LEFT JOIN global_agents ag ON ag.id=a.agent_id
     WHERE n.graph_version_id=? ORDER BY n.sort_order, n.id`).all(version.id);
   const edges = db.prepare('SELECT from_key fromKey,to_key toKey,kind,guard_json guardJson,max_iterations maxIterations FROM global_graph_edges WHERE graph_version_id=?').all(version.id);
-  const defaultL1 = db.prepare('SELECT kind FROM global_agents WHERE id=?').get(version.default_l1_agent_id);
-  return { nodes, edges, defaultL1Kind: defaultL1 ? defaultL1.kind : null };
+  const defaultL1 = db.prepare('SELECT kind,name,owned_skills_json ownedSkillsJson FROM global_agents WHERE id=?').get(version.default_l1_agent_id);
+  return {
+    nodes, edges, defaultL1Kind: defaultL1 ? defaultL1.kind : null,
+    defaultL1AgentId: version.default_l1_agent_id, defaultL1Name: defaultL1?.name || '',
+    defaultL1OwnedSkillsJson: defaultL1?.ownedSkillsJson, reservedSkillNames,
+  };
 }
 
 function assertGraphPublishable(def) {
@@ -915,15 +963,74 @@ export class PilineService {
     return { providers, skills: skillList };
   }
 
+  /* ===== 归属技能（v17）=====
+     同步写路径（Agent/工作流保存、发布）用目录扫描兜底：~/.agents/skills、
+     ~/.dsh/skills（跳过 .system）、$DSH_BUNDLED_SKILL_DIR，外加四个协议技能名。
+     能异步拿到 ctx.skills.list 的路径（复制到工作区、任务启动前校验）额外用宿主
+     清单比对：同名的 user-agents / user-dsh / bundled / runtime 一律拒绝。 */
+  reservedSkillNames() { return fallbackReservedSkillNames(); }
+
+  async hostReservedSkillNames(cwd) {
+    const fallback = fallbackReservedSkillNames();
+    let skills: any = null;
+    try { skills = this.ctx.get?.('skills') || this.ctx.skills; } catch { skills = null; }
+    if (!skills || typeof skills.list !== 'function') return fallback;
+    try {
+      const list = await skills.list({ cwd });
+      const names = new Set(fallback);
+      for (const entry of Array.isArray(list) ? list : []) {
+        const source = String(entry?.source || '');
+        if (!RESERVED_SKILL_SOURCES.includes(source)) continue;
+        const name = String(entry?.name || '').trim();
+        if (name) names.add(name);
+      }
+      return [...names].sort();
+    } catch { return fallback; }
+  }
+
+  validateOwnedSkillList(input, label) {
+    const result = validateOwnedSkills(input, { reservedNames: this.reservedSkillNames(), label });
+    if (!result.ok) throw new PilineError('skills/invalid', result.errors.join('；'), 400);
+    return result.skills;
+  }
+
+  async validateOwnedSkillListAsync(input, label, cwd) {
+    const result = validateOwnedSkills(input, { reservedNames: await this.hostReservedSkillNames(cwd), label });
+    if (!result.ok) throw new PilineError('skills/invalid', result.errors.join('；'), 400);
+    return result.skills;
+  }
+
+  safeWorkspacePath(sessionId) {
+    try { return this.workspace(sessionId)?.path || ''; } catch { return ''; }
+  }
+
+  /* 工具层写路径：能拿宿主清单时用它校验，并把技能名归一到文件头 name 再落库。 */
+  async normalizeOwnedSkillsForPayload(payload, label, sessionId) {
+    if (!payload || payload.ownedSkills === undefined) return payload;
+    const skills = await this.validateOwnedSkillListAsync(payload.ownedSkills, label, this.safeWorkspacePath(sessionId));
+    return { ...payload, ownedSkills: skills };
+  }
+
+  async normalizeNodeOwnedSkills(nodes, sessionId) {
+    if (!Array.isArray(nodes)) return nodes;
+    if (!nodes.some(node => node && node.ownedSkills !== undefined)) return nodes;
+    return Promise.all(nodes.map(async node => {
+      if (!node || node.ownedSkills === undefined) return node;
+      const skills = await this.validateOwnedSkillListAsync(node.ownedSkills, `节点 ${node.key}`, this.safeWorkspacePath(sessionId));
+      return { ...node, ownedSkills: skills };
+    }));
+  }
+
   globalAgentsRaw() {
     this.ensureGlobal();
-    return this.global.prepare(`SELECT id,name,display_name,role,kind,avatar_color,avatar_seed,base_prompt,model,models_json modelsJson,created_at createdAt
+    return this.global.prepare(`SELECT id,name,display_name,role,kind,avatar_color,avatar_seed,base_prompt,model,models_json modelsJson,owned_skills_json ownedSkillsJson,created_at createdAt
       FROM global_agents WHERE deleted_at IS NULL ORDER BY created_at DESC, name`).all().map(a => {
       const models = agentModels(a);
       return {
         id: a.id, name: a.name, displayName: a.display_name, role: a.role, kind: a.kind,
         avatarColor: a.avatar_color, avatarSeed: a.avatar_seed, basePrompt: a.base_prompt,
         model: models[0] || a.model, models, createdAt: iso(a.createdAt),
+        ownedSkills: parseOwnedSkills(a.ownedSkillsJson),
         skills: this.global.prepare('SELECT skill_key FROM global_agent_skills WHERE agent_id=? ORDER BY skill_key').all(a.id).map(x => x.skill_key),
         scope: 'global', shared: true,
       };
@@ -945,7 +1052,7 @@ export class PilineService {
       /* Global usage is cross-workspace by design and not counted here; the
          panel renders an em dash for taskCount. */
       g.taskCount = null;
-      g.nodes = g.versionId ? this.global.prepare(`SELECT n.id,n.key,n.name,n.kind,n.node_role nodeRole,n.layout_x x,n.layout_y y,n.prompt,n.outcome,n.config_json configJson,n.skills_json skillsJson,n.models_json modelsJson,
+      g.nodes = g.versionId ? this.global.prepare(`SELECT n.id,n.key,n.name,n.kind,n.node_role nodeRole,n.layout_x x,n.layout_y y,n.prompt,n.outcome,n.config_json configJson,n.skills_json skillsJson,n.models_json modelsJson,n.owned_skills_json ownedSkillsJson,
           a.assignee_kind assigneeKind,a.agent_id agentId, ag.display_name agentName
         FROM global_graph_nodes n LEFT JOIN global_node_assignments a ON a.graph_version_id=n.graph_version_id AND a.node_key=n.key
         LEFT JOIN global_agents ag ON ag.id=a.agent_id
@@ -986,34 +1093,167 @@ export class PilineService {
     }));
   }
 
+  /* ===== 模板复制（v17）=====
+     全局 Agent / 工作流只是模板：复制到工作区时，Agent 字段照搬（名字、显示名、角色、
+     头像、提示词、技能），归属技能写到 <项目根>/.agents/skills/<name>/；工作区副本里
+     ownedSkills 只记名字，内容以磁盘目录为准，同时把名字并进原有的 skills 字段。 */
+
+  /* 把全局 Agent 复制成工作区 Agent；同名同 kind 已存在时复用（不覆盖），只把本次
+     模板的技能名并进去。返回 { agent, reused }。 */
+  instantiateGlobalAgent(tx, globalAgentId) {
+    const a = this.global.prepare('SELECT * FROM global_agents WHERE id=? AND deleted_at IS NULL').get(globalAgentId);
+    if (!a) throw new PilineError('agent/not-found', `共享 Agent 不存在：${globalAgentId}`, 404);
+    const ownedNames = ownedSkillNames(a.owned_skills_json);
+    const existing = tx.prepare('SELECT * FROM agents WHERE workspace_id=? AND name=? AND deleted_at IS NULL').get(this.workspaceId, a.name);
+    if (existing && existing.kind === a.kind) {
+      const merged = [...new Set([...ownedSkillNames(existing.owned_skills_json), ...ownedNames])];
+      tx.prepare('UPDATE agents SET owned_skills_json=?, updated_at=CAST(strftime(\'%s\',\'now\') AS INTEGER)*1000 WHERE id=?')
+        .run(JSON.stringify(merged.map(name => ({ name }))), existing.id);
+      for (const name of ownedNames) {
+        tx.prepare('INSERT OR IGNORE INTO agent_skills (id,agent_id,skill_key) VALUES (?,?,?)').run(randomUUID(), existing.id, name);
+      }
+      for (const skill of this.global.prepare('SELECT skill_key FROM global_agent_skills WHERE agent_id=?').all(a.id)) {
+        tx.prepare('INSERT OR IGNORE INTO agent_skills (id,agent_id,skill_key) VALUES (?,?,?)').run(randomUUID(), existing.id, skill.skill_key);
+      }
+      return { agent: tx.prepare('SELECT * FROM agents WHERE id=?').get(existing.id), reused: true };
+    }
+    let name = a.name;
+    let n = 2;
+    while (tx.prepare('SELECT 1 FROM agents WHERE workspace_id=? AND name=? AND deleted_at IS NULL').get(this.workspaceId, name)) name = `${a.name}-copy${n++}`;
+    const id = randomUUID();
+    const models = agentModels(a);
+    tx.prepare(`INSERT INTO agents (id,workspace_id,kind,name,display_name,role,avatar_color,avatar_seed,base_prompt,model,models_json,owned_skills_json)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`).run(id, this.workspaceId, a.kind, name, a.display_name || name, a.role || '',
+      a.avatar_color || '#64748b', a.avatar_seed || name, a.base_prompt || '', models[0] || a.model || '', JSON.stringify(models),
+      JSON.stringify(ownedNames.map(ownedName => ({ name: ownedName }))));
+    const skillKeys = new Set(this.global.prepare('SELECT skill_key FROM global_agent_skills WHERE agent_id=?').all(a.id).map(sk => sk.skill_key));
+    for (const ownedName of ownedNames) skillKeys.add(ownedName);
+    for (const skillKey of skillKeys) {
+      tx.prepare('INSERT INTO agent_skills (id,agent_id,skill_key) VALUES (?,?,?)').run(randomUUID(), id, skillKey);
+    }
+    return { agent: tx.prepare('SELECT * FROM agents WHERE id=?').get(id), reused: false };
+  }
+
+  /* 模板里所有归属技能：逐主人校验（名字以 SKILL.md 文件头为准 + 宿主清单撞名检查），
+     再查同一次复制里的同名内容冲突。返回去重后的技能与校验过的主人列表。 */
+  async templateOwnedSkills(versionId, agentIds, cwd) {
+    const nodes = this.global.prepare('SELECT key,owned_skills_json FROM global_graph_nodes WHERE graph_version_id=? ORDER BY sort_order, id').all(versionId);
+    const owners = [];
+    for (const node of nodes) owners.push({ label: `节点 ${node.key}`, raw: node.owned_skills_json });
+    for (const agentId of agentIds) {
+      const agent = this.global.prepare('SELECT id,name,owned_skills_json FROM global_agents WHERE id=? AND deleted_at IS NULL').get(agentId);
+      if (agent) owners.push({ label: `Agent ${agent.name}`, raw: agent.owned_skills_json });
+    }
+    const validated = [];
+    for (const owner of owners) {
+      const skills = await this.validateOwnedSkillListAsync(owner.raw, owner.label, cwd);
+      if (skills.length) validated.push({ label: owner.label, skills, raw: owner.raw });
+    }
+    const conflicts = ownedSkillsConflictErrors(validated);
+    if (conflicts.length) throw new PilineError('skills/conflict', conflicts.join('；'), 400);
+    const merged = new Map();
+    for (const owner of validated) for (const skill of owner.skills) if (!merged.has(skill.name)) merged.set(skill.name, skill);
+    return { skills: [...merged.values()], owners: validated };
+  }
+
+  /* 复制工作流模板到当前工作区：最新已发布版本 → 可编辑草稿；被指派的全局 Agent
+     （含默认 L1）→ 工作区 Agent；归属技能写到项目根的 .agents/skills/。 */
+  async instantiateWorkflow(rawGraphId, sessionId) {
+    this.ensure(sessionId);
+    this.ensureGlobal();
+    const globalId = this.globalBareId(rawGraphId, 'shared:graph:');
+    const graph = this.global.prepare('SELECT * FROM global_graphs WHERE id=? AND archived_at IS NULL').get(globalId);
+    if (!graph) throw new PilineError('graph/not-found', '共享工作流不存在。', 404);
+    const version = this.global.prepare("SELECT * FROM global_graph_versions WHERE graph_id=? AND status='published' ORDER BY version DESC LIMIT 1").get(globalId);
+    if (!version) throw new PilineError('graph/unpublished', '共享工作流还没有已发布版本，不能复制。', 409);
+    const agentIds = [version.default_l1_agent_id];
+    for (const assignment of this.global.prepare('SELECT assignee_kind,agent_id FROM global_node_assignments WHERE graph_version_id=?').all(version.id)) {
+      if (assignment.assignee_kind !== 'l1_owner' && assignment.agent_id) agentIds.push(assignment.agent_id);
+    }
+    const uniqueAgents = [...new Set(agentIds.filter(Boolean))];
+    const { skills } = await this.templateOwnedSkills(version.id, uniqueAgents, this.workspaceObj.path);
+    const copied: any = new Map();
+    const clone = this.cloneGlobalGraph(globalId, true, {
+      agentFor: (tx, gid) => {
+        const result = this.instantiateGlobalAgent(tx, gid);
+        if (!copied.has(gid)) copied.set(gid, result);
+        return result.agent;
+      },
+    });
+    const target = findProjectRoot(this.workspaceObj.path);
+    const warnings = [];
+    if (!target.found) warnings.push(`未找到含 .git 的项目根，归属技能改用工作区路径落盘：${target.root}`);
+    const written = writeOwnedSkills(target.root, skills);
+    return {
+      graphId: clone.graphId,
+      versionId: clone.versionId,
+      agents: [...copied.entries()].map(([templateId, result]) => ({ templateId, agentId: result.agent.id, reused: result.reused })),
+      skills: written.written,
+      skipped: written.skipped,
+      warnings,
+    };
+  }
+
+  /* 只复制单个全局 Agent 模板（Agent 页的「复制到工作区」）。 */
+  async instantiateAgent(rawAgentId, sessionId) {
+    this.ensure(sessionId);
+    this.ensureGlobal();
+    const globalId = this.globalBareId(rawAgentId, 'shared:agent:');
+    const agent = this.global.prepare('SELECT * FROM global_agents WHERE id=? AND deleted_at IS NULL').get(globalId);
+    if (!agent) throw new PilineError('agent/not-found', '共享 Agent 不存在。', 404);
+    const validated = await this.validateOwnedSkillListAsync(agent.owned_skills_json, `Agent ${agent.name}`, this.workspaceObj.path);
+    let result;
+    withImmediateTx(this.db, tx => { result = this.instantiateGlobalAgent(tx, globalId); });
+    const target = findProjectRoot(this.workspaceObj.path);
+    const warnings = [];
+    if (!target.found) warnings.push(`未找到含 .git 的项目根，归属技能改用工作区路径落盘：${target.root}`);
+    const written = writeOwnedSkills(target.root, validated);
+    return {
+      agentId: result.agent.id,
+      agents: [{ templateId: globalId, agentId: result.agent.id, reused: result.reused }],
+      skills: written.written,
+      skipped: written.skipped,
+      warnings,
+    };
+  }
+
   ensureCloneAgent(tx, globalAgentId) {
     if (!globalAgentId) return null;
     const id = `clone:agent:${globalAgentId}`;
     const a = this.global.prepare('SELECT * FROM global_agents WHERE id=? AND deleted_at IS NULL').get(globalAgentId);
     if (!a) return null;
     const models = agentModels(a);
+    /* 工作区副本只记名字：ownedSkills 内容以项目 `.agents/skills/<name>/` 为准。 */
+    const ownedNames = ownedSkillNames(a.owned_skills_json);
+    const ownedJson = JSON.stringify(ownedNames.map(name => ({ name })));
+    const skillKeys = () => {
+      const keys = new Set(this.global.prepare('SELECT skill_key FROM global_agent_skills WHERE agent_id=?').all(globalAgentId).map(sk => sk.skill_key));
+      for (const name of ownedNames) keys.add(name);
+      return [...keys];
+    };
     const existing = tx.prepare('SELECT * FROM agents WHERE id=?').get(id);
     if (existing) {
-      tx.prepare(`UPDATE agents SET display_name=?,role=?,model=?,models_json=?,avatar_color=?,avatar_seed=?,base_prompt=?,updated_at=CAST(strftime('%s','now') AS INTEGER)*1000 WHERE id=?`)
-        .run(a.display_name || a.name, a.role || '', models[0] || a.model || '', JSON.stringify(models), a.avatar_color || '#64748b', a.avatar_seed || a.name, a.base_prompt || '', id);
+      tx.prepare(`UPDATE agents SET display_name=?,role=?,model=?,models_json=?,avatar_color=?,avatar_seed=?,base_prompt=?,owned_skills_json=?,updated_at=CAST(strftime('%s','now') AS INTEGER)*1000 WHERE id=?`)
+        .run(a.display_name || a.name, a.role || '', models[0] || a.model || '', JSON.stringify(models), a.avatar_color || '#64748b', a.avatar_seed || a.name, a.base_prompt || '', ownedJson, id);
       tx.prepare('DELETE FROM agent_skills WHERE agent_id=?').run(id);
-      for (const sk of this.global.prepare('SELECT skill_key FROM global_agent_skills WHERE agent_id=?').all(globalAgentId)) {
-        tx.prepare('INSERT INTO agent_skills (id,agent_id,skill_key) VALUES (?,?,?)').run(randomUUID(), id, sk.skill_key);
+      for (const key of skillKeys()) {
+        tx.prepare('INSERT INTO agent_skills (id,agent_id,skill_key) VALUES (?,?,?)').run(randomUUID(), id, key);
       }
       return tx.prepare('SELECT * FROM agents WHERE id=?').get(id);
     }
     const localName = `shared-${globalAgentId}`;
-    tx.prepare(`INSERT INTO agents (id,workspace_id,kind,name,display_name,role,avatar_color,avatar_seed,base_prompt,model,models_json)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?)`).run(id, this.workspaceId, a.kind, localName, a.display_name || a.name, a.role || '',
-      a.avatar_color || '#64748b', a.avatar_seed || a.name, a.base_prompt || '', models[0] || a.model || '', JSON.stringify(models));
-    for (const sk of this.global.prepare('SELECT skill_key FROM global_agent_skills WHERE agent_id=?').all(globalAgentId)) {
-      tx.prepare('INSERT INTO agent_skills (id,agent_id,skill_key) VALUES (?,?,?)').run(randomUUID(), id, sk.skill_key);
+    tx.prepare(`INSERT INTO agents (id,workspace_id,kind,name,display_name,role,avatar_color,avatar_seed,base_prompt,model,models_json,owned_skills_json)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`).run(id, this.workspaceId, a.kind, localName, a.display_name || a.name, a.role || '',
+      a.avatar_color || '#64748b', a.avatar_seed || a.name, a.base_prompt || '', models[0] || a.model || '', JSON.stringify(models), ownedJson);
+    for (const key of skillKeys()) {
+      tx.prepare('INSERT INTO agent_skills (id,agent_id,skill_key) VALUES (?,?,?)').run(randomUUID(), id, key);
     }
     return tx.prepare('SELECT * FROM agents WHERE id=?').get(id);
   }
 
-  cloneGlobalGraph(globalGraphId, visible = false) {
+  cloneGlobalGraph(globalGraphId, visible = false, opts: any = {}) {
     this.ensureGlobal();
+    const agentFor = typeof opts?.agentFor === 'function' ? opts.agentFor : (tx, gid) => this.ensureCloneAgent(tx, gid);
     const g = this.global.prepare('SELECT * FROM global_graphs WHERE id=? AND archived_at IS NULL').get(globalGraphId);
     if (!g) throw new PilineError('graph/not-found', 'Shared workflow not found.', 404);
     const v = this.global.prepare("SELECT * FROM global_graph_versions WHERE graph_id=? AND status='published' ORDER BY version DESC LIMIT 1").get(g.id);
@@ -1025,7 +1265,7 @@ export class PilineService {
       const same = this.db.prepare('SELECT * FROM graph_versions WHERE graph_id=? AND version=?').get(localGraphId, v.version);
       if (same) return { graphId: localGraphId, versionId: same.id };
       return withImmediateTx(this.db, tx => {
-        const defaultAgent = this.ensureCloneAgent(tx, v.default_l1_agent_id);
+        const defaultAgent = agentFor(tx, v.default_l1_agent_id);
         if (!defaultAgent) throw new PilineError('agent/not-found', 'Shared default L1 agent is missing.');
         tx.prepare("UPDATE graphs SET name=?,description=?,updated_at=CAST(strftime('%s','now') AS INTEGER)*1000 WHERE id=?").run(g.name, g.description || '', localGraphId);
         tx.prepare('INSERT INTO graph_versions (id,graph_id,version,status,default_l1_agent_id) VALUES (?,?,?,?,?)').run(localVersionId, localGraphId, v.version, 'draft', defaultAgent.id);
@@ -1034,11 +1274,12 @@ export class PilineService {
         for (const node of nodes) {
           const a = assigns.get(node.key);
           let localAgent = null;
-          if (node.node_role === 'normal' && a && a.assignee_kind !== 'l1_owner') localAgent = this.ensureCloneAgent(tx, a.agent_id);
-          tx.prepare(`INSERT INTO graph_nodes (id,graph_version_id,key,name,kind,node_role,layout_x,layout_y,prompt,outcome,config_json,skills_json,models_json,sort_order)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(randomUUID(), localVersionId, node.key, node.name, node.kind, node.node_role,
+          if (node.node_role === 'normal' && a && a.assignee_kind !== 'l1_owner') localAgent = agentFor(tx, a.agent_id);
+          tx.prepare(`INSERT INTO graph_nodes (id,graph_version_id,key,name,kind,node_role,layout_x,layout_y,prompt,outcome,config_json,skills_json,models_json,owned_skills_json,sort_order)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(randomUUID(), localVersionId, node.key, node.name, node.kind, node.node_role,
             node.layout_x || 0, node.layout_y || 0, node.prompt || '', node.outcome || null, node.config_json || '{}',
-            nodeListJson(node.skills_json), nodeListJson(node.models_json), node.sort_order || 0);
+            nodeListJson(mergeSkills(nodeSkills(node), ownedSkillNames(node.owned_skills_json))), nodeListJson(node.models_json),
+            JSON.stringify(ownedSkillNames(node.owned_skills_json).map(name => ({ name }))), node.sort_order || 0);
           if (node.node_role === 'normal' && a) {
             const assigneeKind = a.assignee_kind === 'l1_owner' ? 'l1_owner' : (localAgent?.kind === 'human' ? 'human' : 'agent');
             tx.prepare(`INSERT INTO node_assignments (id,graph_version_id,node_key,node_kind,assignee_kind,agent_id,agent_snapshot_json)
@@ -1055,7 +1296,7 @@ export class PilineService {
       });
     }
     return withImmediateTx(this.db, tx => {
-      const defaultAgent = this.ensureCloneAgent(tx, v.default_l1_agent_id);
+      const defaultAgent = agentFor(tx, v.default_l1_agent_id);
       if (!defaultAgent) throw new PilineError('agent/not-found', 'Shared default L1 agent is missing.');
       let key = visible ? `shared-${g.key}-copy` : `shared-${g.key}`;
       let n = 2;
@@ -1071,11 +1312,12 @@ export class PilineService {
         const id = randomUUID(); ids.set(node.key, id);
         const a = assigns.get(node.key);
         let localAgent = null;
-        if (node.node_role === 'normal' && a && a.assignee_kind !== 'l1_owner') localAgent = this.ensureCloneAgent(tx, a.agent_id);
-        tx.prepare(`INSERT INTO graph_nodes (id,graph_version_id,key,name,kind,node_role,layout_x,layout_y,prompt,outcome,config_json,skills_json,models_json,sort_order)
-          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(id, localVersionId, node.key, node.name, node.kind, node.node_role,
+        if (node.node_role === 'normal' && a && a.assignee_kind !== 'l1_owner') localAgent = agentFor(tx, a.agent_id);
+        tx.prepare(`INSERT INTO graph_nodes (id,graph_version_id,key,name,kind,node_role,layout_x,layout_y,prompt,outcome,config_json,skills_json,models_json,owned_skills_json,sort_order)
+          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(id, localVersionId, node.key, node.name, node.kind, node.node_role,
           node.layout_x || 0, node.layout_y || 0, node.prompt || '', node.outcome || null, node.config_json || '{}',
-          nodeListJson(node.skills_json), nodeListJson(node.models_json), node.sort_order || 0);
+          nodeListJson(mergeSkills(nodeSkills(node), ownedSkillNames(node.owned_skills_json))), nodeListJson(node.models_json),
+          JSON.stringify(ownedSkillNames(node.owned_skills_json).map(name => ({ name }))), node.sort_order || 0);
         if (node.node_role === 'normal' && a) {
           const assigneeKind = a.assignee_kind === 'l1_owner' ? 'l1_owner' : (localAgent?.kind === 'human' ? 'human' : 'agent');
           tx.prepare(`INSERT INTO node_assignments (id,graph_version_id,node_key,node_kind,assignee_kind,agent_id,agent_snapshot_json)
@@ -1106,9 +1348,9 @@ export class PilineService {
       tx.prepare(`INSERT INTO global_graph_versions (id,graph_id,version,status,based_on_version_id,default_l1_agent_id)
         VALUES (?,?,?, 'draft', ?, ?)`).run(id, gid, version, current.id, current.default_l1_agent_id);
       for (const n of tx.prepare('SELECT * FROM global_graph_nodes WHERE graph_version_id=? ORDER BY sort_order, id').all(current.id)) {
-        tx.prepare(`INSERT INTO global_graph_nodes (id,graph_version_id,key,name,kind,node_role,layout_x,layout_y,prompt,outcome,config_json,skills_json,models_json,sort_order)
-          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(randomUUID(), id, n.key, n.name, n.kind, n.node_role, n.layout_x, n.layout_y, n.prompt, n.outcome, n.config_json,
-          nodeListJson(n.skills_json), nodeListJson(n.models_json), n.sort_order || 0);
+        tx.prepare(`INSERT INTO global_graph_nodes (id,graph_version_id,key,name,kind,node_role,layout_x,layout_y,prompt,outcome,config_json,skills_json,models_json,owned_skills_json,sort_order)
+          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(randomUUID(), id, n.key, n.name, n.kind, n.node_role, n.layout_x, n.layout_y, n.prompt, n.outcome, n.config_json,
+          nodeListJson(n.skills_json), nodeListJson(n.models_json), n.owned_skills_json || '[]', n.sort_order || 0);
       }
       for (const a of tx.prepare('SELECT * FROM global_node_assignments WHERE graph_version_id=?').all(current.id)) {
         tx.prepare(`INSERT INTO global_node_assignments (id,graph_version_id,node_key,node_kind,assignee_kind,agent_id,agent_snapshot_json)
@@ -1129,7 +1371,7 @@ export class PilineService {
     const v = this.global.prepare("SELECT * FROM global_graph_versions WHERE graph_id=? AND status='published' ORDER BY version DESC LIMIT 1").get(g.id)
       || this.global.prepare('SELECT * FROM global_graph_versions WHERE graph_id=? ORDER BY version DESC LIMIT 1').get(g.id);
     if (!v) throw new PilineError('version/not-found', 'No shared workflow version.');
-    const nodes = this.global.prepare('SELECT key,name,kind,node_role nodeRole,layout_x x,layout_y y,prompt,outcome,config_json configJson,skills_json skillsJson,models_json modelsJson FROM global_graph_nodes WHERE graph_version_id=? ORDER BY sort_order, id').all(v.id)
+    const nodes = this.global.prepare('SELECT key,name,kind,node_role nodeRole,layout_x x,layout_y y,prompt,outcome,config_json configJson,skills_json skillsJson,models_json modelsJson,owned_skills_json ownedSkillsJson FROM global_graph_nodes WHERE graph_version_id=? ORDER BY sort_order, id').all(v.id)
       .map(nodeExportView);
     const edges = this.global.prepare('SELECT from_key fromKey,to_key toKey,kind,guard_json guardJson,max_iterations maxIterations,label FROM global_graph_edges WHERE graph_version_id=? ORDER BY created_at').all(v.id);
     const assignments = this.global.prepare(`SELECT a.node_key nodeKey,a.node_kind nodeKind,a.assignee_kind assigneeKind,a.agent_id agentId,ag.name agentName
@@ -1142,6 +1384,7 @@ export class PilineService {
       model: agentModels(a)[0] || a.model, models: agentModels(a),
       avatarColor: a.avatar_color, avatarSeed: a.avatar_seed, basePrompt: a.base_prompt,
       skills: this.global.prepare('SELECT skill_key skillKey, required FROM global_agent_skills WHERE agent_id=? ORDER BY skill_key').all(a.id),
+      ownedSkills: parseOwnedSkills(a.owned_skills_json),
     }));
     const defaultL1 = defaultL1Name;
     return {
@@ -1174,9 +1417,10 @@ export class PilineService {
       const kind = snap.kind === 'human' ? 'human' : 'agent';
       const name = snap.name || `shared-agent-${id.slice(-6)}`;
       const models = kind === 'human' ? [] : sanitizeModels(snap.models ?? (snap.model ? [snap.model] : []));
-      this.global.prepare(`INSERT INTO global_agents (id,kind,name,display_name,role,avatar_color,avatar_seed,base_prompt,model,models_json)
-        VALUES (?,?,?,?,?,?,?,?,?,?)`).run(id, kind, name, snap.displayName || name, snap.role || '',
-        snap.avatarColor || '#64748b', snap.avatarSeed || name, snap.basePrompt || '', models[0] || '', JSON.stringify(models));
+      this.global.prepare(`INSERT INTO global_agents (id,kind,name,display_name,role,avatar_color,avatar_seed,base_prompt,model,models_json,owned_skills_json)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?)`).run(id, kind, name, snap.displayName || name, snap.role || '',
+        snap.avatarColor || '#64748b', snap.avatarSeed || name, snap.basePrompt || '', models[0] || '', JSON.stringify(models),
+        JSON.stringify(parseOwnedSkills(snap.ownedSkills)));
       const a = this.global.prepare('SELECT * FROM global_agents WHERE id=?').get(id);
       byName.set(name, a);
       return a;
@@ -1190,10 +1434,10 @@ export class PilineService {
       tx.prepare('INSERT INTO global_graphs (id,key,name,description) VALUES (?,?,?,?)').run(graphId, key, data.graph?.name || '导入的共享工作流', data.graph?.description || '');
       tx.prepare('INSERT INTO global_graph_versions (id,graph_id,version,status,default_l1_agent_id) VALUES (?,?,?,?,?)').run(versionId, graphId, 1, 'draft', defaultAgent.id);
       for (const [i, n] of data.nodes.entries()) {
-        tx.prepare(`INSERT INTO global_graph_nodes (id,graph_version_id,key,name,kind,node_role,layout_x,layout_y,prompt,outcome,config_json,skills_json,models_json,sort_order)
-          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(randomUUID(), versionId, n.key, n.name || n.key, n.kind || (n.nodeRole === 'normal' ? 'agent' : 'marker'),
+        tx.prepare(`INSERT INTO global_graph_nodes (id,graph_version_id,key,name,kind,node_role,layout_x,layout_y,prompt,outcome,config_json,skills_json,models_json,owned_skills_json,sort_order)
+          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(randomUUID(), versionId, n.key, n.name || n.key, n.kind || (n.nodeRole === 'normal' ? 'agent' : 'marker'),
           n.nodeRole || 'normal', n.x || 0, n.y || 0, n.prompt || '', n.outcome || null, n.configJson || '{}',
-          nodeListJson(n.skills), nodeListJson(n.models), i);
+          nodeListJson(n.skills), nodeListJson(n.models), JSON.stringify(parseOwnedSkills(n.ownedSkills)), i);
       }
       for (const a of data.assignments || []) {
         const snap = data.agents?.find(x => x.name === a.agentName) || (a.agentName ? { name: a.agentName, kind: a.nodeKind } : null);
@@ -1230,9 +1474,10 @@ export class PilineService {
       const models = a.kind === 'human' ? []
         : (Array.isArray(p.models) ? sanitizeModels(p.models)
           : (p.model !== undefined ? sanitizeModels([p.model]) : agentModels(a)));
-      this.global.prepare(`UPDATE global_agents SET name=?,display_name=?,role=?,model=?,models_json=?,avatar_color=?,avatar_seed=?,base_prompt=?,updated_at=CAST(strftime('%s','now') AS INTEGER)*1000 WHERE id=?`)
+      const ownedJson = p.ownedSkills !== undefined ? JSON.stringify(this.validateOwnedSkillList(p.ownedSkills, `Agent ${name}`)) : null;
+      this.global.prepare(`UPDATE global_agents SET name=?,display_name=?,role=?,model=?,models_json=?,avatar_color=?,avatar_seed=?,base_prompt=?,owned_skills_json=COALESCE(?,owned_skills_json),updated_at=CAST(strftime('%s','now') AS INTEGER)*1000 WHERE id=?`)
         .run(name, p.displayName || name, p.role ?? a.role, models[0] || '', JSON.stringify(models), p.avatarColor || a.avatar_color,
-        p.avatarSeed || a.avatar_seed, p.basePrompt ?? a.base_prompt, a.id);
+        p.avatarSeed || a.avatar_seed, p.basePrompt ?? a.base_prompt, ownedJson, a.id);
       if (Array.isArray(p.skills)) {
         this.global.prepare('DELETE FROM global_agent_skills WHERE agent_id=?').run(a.id);
         for (const key of p.skills) if (String(key || '').trim()) this.global.prepare('INSERT INTO global_agent_skills (id,agent_id,skill_key) VALUES (?,?,?)').run(randomUUID(), a.id, String(key).trim());
@@ -1244,8 +1489,9 @@ export class PilineService {
       if (!name) throw new PilineError('agent/name', 'Agent name is required.');
       const kind = p.kind === 'human' ? 'human' : 'agent';
       const models = kind === 'human' ? [] : sanitizeModels(p.models ?? (p.model ? [p.model] : []));
-      this.global.prepare(`INSERT INTO global_agents (id,kind,name,display_name,role,avatar_color,avatar_seed,base_prompt,model,models_json)
-        VALUES (?,?,?,?,?,?,?,?,?,?)`).run(randomUUID(), kind, name, p.displayName || name, p.role || '', p.avatarColor || '#64748b', p.avatarSeed || name, p.basePrompt || '', models[0] || '', JSON.stringify(models));
+      const owned = this.validateOwnedSkillList(p.ownedSkills, `Agent ${name}`);
+      this.global.prepare(`INSERT INTO global_agents (id,kind,name,display_name,role,avatar_color,avatar_seed,base_prompt,model,models_json,owned_skills_json)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?)`).run(randomUUID(), kind, name, p.displayName || name, p.role || '', p.avatarColor || '#64748b', p.avatarSeed || name, p.basePrompt || '', models[0] || '', JSON.stringify(models), JSON.stringify(owned));
       return this.globalDesignState();
     }
     if (type === 'graph.create') {
@@ -1270,13 +1516,14 @@ export class PilineService {
       if (!v) throw new PilineError('version/not-found', 'Shared version not found.', 404);
       if (v.status !== 'draft') throw new PilineError('version/published', 'Published shared versions are immutable; create a new draft.');
       /* 未提供的数组保持原样：只在真缺省时回读库内现状，避免「只传 nodes」把边清空。 */
-      const storedNodes = () => this.global.prepare(`SELECT n.key,n.name,n.kind,n.node_role,n.layout_x,n.layout_y,n.prompt,n.outcome,n.config_json,n.skills_json,n.models_json,
+      const storedNodes = () => this.global.prepare(`SELECT n.key,n.name,n.kind,n.node_role,n.layout_x,n.layout_y,n.prompt,n.outcome,n.config_json,n.skills_json,n.models_json,n.owned_skills_json,
           a.assignee_kind,a.agent_id FROM global_graph_nodes n
           LEFT JOIN global_node_assignments a ON a.graph_version_id=n.graph_version_id AND a.node_key=n.key
           WHERE n.graph_version_id=? ORDER BY n.sort_order, n.id`).all(v.id).map(n => ({
             key: n.key, name: n.name, kind: n.kind, nodeRole: n.node_role, x: n.layout_x, y: n.layout_y,
             prompt: n.prompt || '', outcome: n.outcome ?? undefined, configJson: n.config_json || '{}',
             skills: sanitizeNodeList(n.skills_json), models: sanitizeNodeList(n.models_json),
+            ownedSkills: parseOwnedSkills(n.owned_skills_json),
             assigneeKind: n.assignee_kind ?? undefined, agentId: n.agent_id ?? undefined,
           }));
       const storedEdges = () => this.global.prepare('SELECT from_key,to_key,kind,guard_json,max_iterations,label FROM global_graph_edges WHERE graph_version_id=?').all(v.id)
@@ -1289,9 +1536,11 @@ export class PilineService {
       if (nodes.filter(n => n.nodeRole === 'start').length !== 1 || nodes.filter(n => n.nodeRole === 'end').length !== 1) throw new PilineError('graph/endpoints', 'Exactly one Start and one End are required.');
       const keys = new Set();
       const keyRe = /^[A-Za-z0-9_-]{1,64}$/;
+      const ownedByKey: any = new Map();
       for (const n of nodes) {
         if (!n.key || !keyRe.test(String(n.key)) || keys.has(n.key)) throw new PilineError('graph/key', 'Node keys must be unique 1-64 safe characters.');
         keys.add(n.key);
+        if (n.ownedSkills !== undefined) ownedByKey.set(n.key, this.validateOwnedSkillList(n.ownedSkills, `节点 ${n.key}`));
       }
       for (const e of edges) {
         if (!keyRe.test(String(e.fromKey)) || !keyRe.test(String(e.toKey)) || !keys.has(e.fromKey) || !keys.has(e.toKey) || e.fromKey === e.toKey) throw new PilineError('graph/edge', 'Edge endpoints must be distinct safe existing nodes.');
@@ -1323,9 +1572,9 @@ export class PilineService {
         for (const [i, n] of nodes.entries()) {
           const role = n.nodeRole || 'normal';
           const kind = role === 'normal' ? n.kind : 'marker';
-          tx.prepare(`INSERT INTO global_graph_nodes (id,graph_version_id,key,name,kind,node_role,layout_x,layout_y,prompt,outcome,config_json,skills_json,models_json,sort_order)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(randomUUID(), v.id, n.key, n.name || n.key, kind, role, Number(n.x) || 0, Number(n.y) || 0, n.prompt || '', n.outcome || null, n.configJson || '{}',
-            nodeListJson(n.skills), nodeListJson(n.models), i);
+          tx.prepare(`INSERT INTO global_graph_nodes (id,graph_version_id,key,name,kind,node_role,layout_x,layout_y,prompt,outcome,config_json,skills_json,models_json,owned_skills_json,sort_order)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(randomUUID(), v.id, n.key, n.name || n.key, kind, role, Number(n.x) || 0, Number(n.y) || 0, n.prompt || '', n.outcome || null, n.configJson || '{}',
+            nodeListJson(n.skills), nodeListJson(n.models), JSON.stringify(ownedByKey.get(n.key) || []), i);
           if (role === 'normal') {
             const assigneeKind = n.assigneeKind || (kind === 'human' ? 'human' : 'agent');
             const agentId = assigneeKind === 'l1_owner' ? null : (n.agentId || null);
@@ -1350,7 +1599,8 @@ export class PilineService {
       const v = this.global.prepare('SELECT * FROM global_graph_versions WHERE id=?').get(p.versionId);
       if (!v) throw new PilineError('version/not-found', 'Shared version not found.', 404);
       if (v.status !== 'published') {
-        assertGraphPublishable(globalGraphDefinition(this.global, v));
+        const reserved = Array.isArray(p.reservedSkillNames) ? p.reservedSkillNames : this.reservedSkillNames();
+        assertGraphPublishable(globalGraphDefinition(this.global, v, reserved));
         this.global.prepare("UPDATE global_graph_versions SET status='published', published_at=CAST(strftime('%s','now') AS INTEGER)*1000, published_by='global' WHERE id=?").run(v.id);
       }
       return this.globalDesignState();
@@ -1429,17 +1679,20 @@ export class PilineService {
         const id = bare(p?.agentId);
         return { agent: all().find(a => a.id === id || a.name === id || (!global && a.sourceId === id)) || null };
       },
-      create: p => {
-        if (global) { this.globalAction({ type: 'agent.create', payload: p || {} }); this.noteChange(); return { agents: all() }; }
-        return { agents: this.action({ sessionId: sid, type: 'agent.create', payload: p || {} }).agents };
+      create: async p => {
+        const payload = await this.normalizeOwnedSkillsForPayload(p || {}, `Agent ${p?.name || ''}`, sid);
+        if (global) { this.globalAction({ type: 'agent.create', payload }); this.noteChange(); return { agents: all() }; }
+        return { agents: this.action({ sessionId: sid, type: 'agent.create', payload }).agents };
       },
-      update: p => {
+      update: async p => {
+        const label = `Agent ${p?.name || p?.agentId || ''}`;
+        const payload = await this.normalizeOwnedSkillsForPayload(p || {}, label, sid);
         if (global) {
-          this.globalAction({ type: 'agent.save', payload: { ...(p || {}), agentId: bare(p?.agentId) } });
+          this.globalAction({ type: 'agent.save', payload: { ...payload, agentId: bare(p?.agentId) } });
           this.noteChange();
           return { agents: all() };
         }
-        return { agents: this.action({ sessionId: sid, type: 'agent.save', payload: p || {} }).agents };
+        return { agents: this.action({ sessionId: sid, type: 'agent.save', payload }).agents };
       },
       remove: p => {
         if (global) {
@@ -1492,13 +1745,15 @@ export class PilineService {
         if (global) { this.globalAction({ type: 'graph.create', payload: p || {} }); this.noteChange(); return designGraphs(); }
         return { graphs: this.action({ sessionId: sid, type: 'graph.create', payload: p || {} }).graphs };
       },
-      update: p => {
+      update: async p => {
+        const nodes = await this.normalizeNodeOwnedSkills(p?.nodes, sid);
+        const payload = nodes === p?.nodes ? (p || {}) : { ...(p || {}), nodes };
         if (global) {
-          this.globalAction({ type: 'graph.save', payload: { ...(p || {}), versionId: versionId(p?.versionId) } });
+          this.globalAction({ type: 'graph.save', payload: { ...payload, versionId: versionId(p?.versionId) } });
           this.noteChange();
           return designGraphs();
         }
-        return { graphs: this.action({ sessionId: sid, type: 'graph.save', payload: p || {} }).graphs };
+        return { graphs: this.action({ sessionId: sid, type: 'graph.save', payload }).graphs };
       },
       /* 已发布版本不可变：改图前先开草稿（基于最新版本的副本，含节点/边/指派）。 */
       draft: p => {
@@ -1509,13 +1764,15 @@ export class PilineService {
         }
         return { graphs: this.action({ sessionId: sid, type: 'graph.newDraft', payload: { ...(p || {}), graphId: graphId(p?.graphId) } }).graphs };
       },
-      publish: p => {
+      publish: async p => {
+        const reserved = await this.hostReservedSkillNames(this.safeWorkspacePath(sid));
         if (global) {
-          this.globalAction({ type: 'graph.publish', payload: { ...(p || {}), versionId: versionId(p?.versionId) } });
+          this.globalAction({ type: 'graph.publish', payload: { ...(p || {}), versionId: versionId(p?.versionId), reservedSkillNames: reserved } });
           this.noteChange();
           return designGraphs();
         }
-        return { graphs: this.action({ sessionId: sid, type: 'graph.publish', payload: p || {} }).graphs };
+        this.ensure(sid);
+        return { graphs: this.publishGraph(p || {}, reserved).graphs };
       },
       archive: p => {
         if (!global) this.ensure(sid);
@@ -1543,9 +1800,10 @@ export class PilineService {
       export: p => (global
         ? this.exportGlobalWorkflow({ graphId: graphId(p?.graphId) })
         : this.exportWorkflow({ graphId: p?.graphId, sessionId: sid })),
-      validate: p => {
+      validate: async p => {
         if (!global) this.ensure(sid);
-        return this.validateGraph(versionId(p?.versionId), scope);
+        const reserved = await this.hostReservedSkillNames(this.safeWorkspacePath(sid));
+        return this.validateGraph(versionId(p?.versionId), scope, reserved);
       },
     };
   }
@@ -1682,7 +1940,7 @@ export class PilineService {
 
   /* Publish dry-run for piline_workflow_validate: same graph checks as
      publishGraph without mutating anything. */
-  validateGraph(versionId, rawScope = 'workspace') {
+  validateGraph(versionId, rawScope = 'workspace', reservedSkillNames = null) {
     /* 双作用域（2026-12-10）：global 走同名的 global_* 表与 globalGraphDefinition，
        校验规则、错误/告警结构完全共用，不复制判定逻辑。省略 scope＝workspace，
        既有调用方零改动。 */
@@ -1693,7 +1951,8 @@ export class PilineService {
     const id = global ? this.globalBareId(versionId, 'shared:version:') : String(versionId);
     const v = db.prepare(`SELECT * FROM ${global ? 'global_graph_versions' : 'graph_versions'} WHERE id=?`).get(id);
     if (!v) throw new PilineError('version/not-found', global ? 'Shared version not found.' : 'Version not found.', 404);
-    const definition = global ? globalGraphDefinition(db, v) : workspaceGraphDefinition(db, v);
+    const reserved = Array.isArray(reservedSkillNames) ? reservedSkillNames : this.reservedSkillNames();
+    const definition = global ? globalGraphDefinition(db, v, reserved) : workspaceGraphDefinition(db, v, reserved);
     const errors = validateGraphDefinition(definition);
     /* Node Skills/models only report warnings: they never block a publish. */
     const warnings = graphConfigWarnings(definition);
@@ -1729,6 +1988,38 @@ export class PilineService {
       || null;
   }
 
+  /* 派生会话之前的存在性校验（v17）：本次任务要用的技能（节点引用的 + 所指派
+     Agent 引用的 + 任务负责人自己的）必须都能在宿主技能清单里找到；缺失则任务
+     不启动，并点名缺哪几个。拿不到宿主清单时跳过（不让测试环境误红）。 */
+  skillCatalogService() {
+    try {
+      const service = this.ctx.get?.('skills') || this.ctx.skills;
+      return service && typeof service.list === 'function' ? service : null;
+    } catch { return null; }
+  }
+
+  async assertTaskSkillsAvailable(taskId) {
+    const skillsService = this.skillCatalogService();
+    if (!skillsService) return;
+    const task = this.db.prepare('SELECT * FROM tasks WHERE id=?').get(String(taskId));
+    if (!task) return;
+    const wanted = new Set<string>();
+    for (const node of this.db.prepare('SELECT * FROM nodes WHERE task_id=?').all(task.id)) {
+      if (node.kind === 'human') continue;
+      const runtime = this.effectiveNodeRuntime(this.db, task.id, node);
+      for (const name of runtime.skills) wanted.add(name);
+    }
+    for (const name of this.agentRuntimeRow(this.db, task.l1_agent_id).skills) wanted.add(name);
+    if (!wanted.size) return;
+    let list: any[] = [];
+    try { list = await skillsService.list({ cwd: this.workspaceObj.path }); } catch { return; }
+    const available = new Set((Array.isArray(list) ? list : []).map(entry => String(entry?.name || '')).filter(Boolean));
+    const missing = [...wanted].filter(name => !available.has(name));
+    if (missing.length) {
+      throw new PilineError('skills/missing', `任务不能启动：宿主技能清单里找不到以下技能：${missing.join('、')}。请先补齐技能，或修正节点/Agent 的技能配置。`, 400);
+    }
+  }
+
   /* One-click run: create (or reuse) a task, start it, bind the calling L0
      session, then spawn a continuable L1 subagent under the caller and bind
      childId + role=L1. Honest degradation: when no continuable subagent
@@ -1742,7 +2033,10 @@ export class PilineService {
         throw new PilineError('actor/role', 'piline_run requires the L0/main session; L1/L2 cannot start tasks.', 403);
       }
     }
-    const t = p.taskId ? this.taskById(p.taskId) : this.createTaskRow(p);    this.bindTaskSession({ taskId: t.id, role: 'L0', sessionId: callerAgent?.id || this.currentSessionId || null, agentId: null });
+    const t = p.taskId ? this.taskById(p.taskId) : this.createTaskRow(p);
+    /* 没有 skills 服务时保持原来的同步推进（测试夹具与老宿主都不提供该服务）。 */
+    if (this.skillCatalogService()) await this.assertTaskSkillsAvailable(t.id);
+    this.bindTaskSession({ taskId: t.id, role: 'L0', sessionId: callerAgent?.id || this.currentSessionId || null, agentId: null });
     this.startTask({ taskId: t.id });
     const task = this.taskById(t.id);
     const l1Instance = task.l1_agent_instance_id
@@ -2781,13 +3075,14 @@ export class PilineService {
   state(sessionId) {
     this.ensure(sessionId);
     const db = this.db;
-    const localAgents = db.prepare(`SELECT id,name,display_name,role,kind,avatar_color,avatar_seed,base_prompt,model,models_json modelsJson,created_at createdAt
+    const localAgents = db.prepare(`SELECT id,name,display_name,role,kind,avatar_color,avatar_seed,base_prompt,model,models_json modelsJson,owned_skills_json ownedSkillsJson,created_at createdAt
       FROM agents WHERE deleted_at IS NULL AND id NOT LIKE 'clone:%' ORDER BY created_at DESC, name`).all().map(a => {
       const models = agentModels(a);
       return {
         id: a.id, name: a.name, displayName: a.display_name, role: a.role, kind: a.kind,
         avatarColor: a.avatar_color, avatarSeed: a.avatar_seed, basePrompt: a.base_prompt,
         model: models[0] || a.model, models, createdAt: iso(a.createdAt),
+        ownedSkills: parseOwnedSkills(a.ownedSkillsJson),
         skills: db.prepare('SELECT skill_key FROM agent_skills WHERE agent_id=? ORDER BY skill_key').all(a.id).map(x => x.skill_key),
       };
     });
@@ -2801,7 +3096,7 @@ export class PilineService {
       WHERE g.archived_at IS NULL AND g.id NOT LIKE 'clone:%' ORDER BY g.created_at, g.key`).all();
     for (const g of localGraphs) {
       g.updatedAt = iso(g.updatedAt);
-      g.nodes = db.prepare(`SELECT n.id,n.key,n.name,n.kind,n.node_role nodeRole,n.layout_x x,n.layout_y y,n.prompt,n.outcome,n.config_json configJson,n.skills_json skillsJson,n.models_json modelsJson,
+      g.nodes = db.prepare(`SELECT n.id,n.key,n.name,n.kind,n.node_role nodeRole,n.layout_x x,n.layout_y y,n.prompt,n.outcome,n.config_json configJson,n.skills_json skillsJson,n.models_json modelsJson,n.owned_skills_json ownedSkillsJson,
           a.assignee_kind assigneeKind,a.agent_id agentId, ag.display_name agentName
         FROM graph_nodes n LEFT JOIN node_assignments a ON a.graph_version_id=n.graph_version_id AND a.node_key=n.key
         LEFT JOIN agents ag ON ag.id=a.agent_id
@@ -2963,11 +3258,15 @@ export class PilineService {
       let n = 2;
       while (this.db.prepare('SELECT 1 FROM agents WHERE workspace_id=? AND name=? AND deleted_at IS NULL').get(this.workspaceId, name)) name = `${a.name}-copy${n++}`;
       const models = agentModels(a);
-      this.db.prepare(`INSERT INTO agents (id,workspace_id,kind,name,display_name,role,avatar_color,avatar_seed,base_prompt,model,models_json)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?)`).run(id, this.workspaceId, a.kind, name, a.display_name || name, a.role || '',
-        a.avatar_color || '#64748b', a.avatar_seed || name, a.base_prompt || '', models[0] || a.model || '', JSON.stringify(models));
-      for (const sk of this.global.prepare('SELECT skill_key FROM global_agent_skills WHERE agent_id=?').all(source)) {
-        this.db.prepare('INSERT INTO agent_skills (id,agent_id,skill_key) VALUES (?,?,?)').run(randomUUID(), id, sk.skill_key);
+      const ownedNames = ownedSkillNames(a.owned_skills_json);
+      this.db.prepare(`INSERT INTO agents (id,workspace_id,kind,name,display_name,role,avatar_color,avatar_seed,base_prompt,model,models_json,owned_skills_json)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`).run(id, this.workspaceId, a.kind, name, a.display_name || name, a.role || '',
+        a.avatar_color || '#64748b', a.avatar_seed || name, a.base_prompt || '', models[0] || a.model || '', JSON.stringify(models),
+        JSON.stringify(ownedNames.map(ownedName => ({ name: ownedName }))));
+      const skillKeys = new Set(this.global.prepare('SELECT skill_key FROM global_agent_skills WHERE agent_id=?').all(source).map(sk => sk.skill_key));
+      for (const ownedName of ownedNames) skillKeys.add(ownedName);
+      for (const skillKey of skillKeys) {
+        this.db.prepare('INSERT INTO agent_skills (id,agent_id,skill_key) VALUES (?,?,?)').run(randomUUID(), id, skillKey);
       }
       return this.state(this.currentSessionId);
     }
@@ -3807,11 +4106,12 @@ export class PilineService {
     if (String(a.id).startsWith('clone:')) throw new PilineError('agent/shared', 'Shared agents are read-only; copy them into the workspace first.', 409);
     const name = String(p.name || a.name).trim();
     if (!name) throw new PilineError('agent/name', 'Agent name is required.');
+    const ownedJson = p.ownedSkills !== undefined ? JSON.stringify(this.validateOwnedSkillList(p.ownedSkills, `Agent ${name}`)) : null;
     const models = a.kind === 'human' ? []
       : (Array.isArray(p.models) ? sanitizeModels(p.models)
         : (p.model !== undefined ? sanitizeModels([p.model]) : agentModels(a)));
-    db.prepare(`UPDATE agents SET name=?,display_name=?,role=?,model=?,models_json=?,avatar_color=?,avatar_seed=?,base_prompt=?,updated_at=CAST(strftime('%s','now') AS INTEGER)*1000 WHERE id=?`)
-      .run(name, p.displayName || name, p.role ?? a.role, models[0] || '', JSON.stringify(models), p.avatarColor || a.avatar_color, p.avatarSeed || a.avatar_seed, p.basePrompt ?? a.base_prompt, a.id);
+    db.prepare(`UPDATE agents SET name=?,display_name=?,role=?,model=?,models_json=?,avatar_color=?,avatar_seed=?,base_prompt=?,owned_skills_json=COALESCE(?,owned_skills_json),updated_at=CAST(strftime('%s','now') AS INTEGER)*1000 WHERE id=?`)
+      .run(name, p.displayName || name, p.role ?? a.role, models[0] || '', JSON.stringify(models), p.avatarColor || a.avatar_color, p.avatarSeed || a.avatar_seed, p.basePrompt ?? a.base_prompt, ownedJson, a.id);
     if (Array.isArray(p.skills)) {
       db.prepare('DELETE FROM agent_skills WHERE agent_id=?').run(a.id);
       for (const key of p.skills) if (String(key || '').trim()) db.prepare('INSERT INTO agent_skills (id,agent_id,skill_key) VALUES (?,?,?)').run(randomUUID(), a.id, String(key).trim());
@@ -3833,9 +4133,9 @@ export class PilineService {
       tx.prepare(`INSERT INTO graph_versions (id,graph_id,version,status,based_on_version_id,default_l1_agent_id)
         VALUES (?,?,?, 'draft', ?, ?)`).run(id, gid, version, current.id, current.default_l1_agent_id);
       for (const n of tx.prepare('SELECT * FROM graph_nodes WHERE graph_version_id=? ORDER BY sort_order, id').all(current.id)) {
-        tx.prepare(`INSERT INTO graph_nodes (id,graph_version_id,key,name,kind,node_role,layout_x,layout_y,prompt,outcome,config_json,skills_json,models_json,sort_order)
-          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(randomUUID(), id, n.key, n.name, n.kind, n.node_role, n.layout_x, n.layout_y, n.prompt, n.outcome, n.config_json,
-          nodeListJson(n.skills_json), nodeListJson(n.models_json), n.sort_order || 0);
+        tx.prepare(`INSERT INTO graph_nodes (id,graph_version_id,key,name,kind,node_role,layout_x,layout_y,prompt,outcome,config_json,skills_json,models_json,owned_skills_json,sort_order)
+          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(randomUUID(), id, n.key, n.name, n.kind, n.node_role, n.layout_x, n.layout_y, n.prompt, n.outcome, n.config_json,
+          nodeListJson(n.skills_json), nodeListJson(n.models_json), n.owned_skills_json || '[]', n.sort_order || 0);
       }
       for (const a of tx.prepare('SELECT * FROM node_assignments WHERE graph_version_id=?').all(current.id)) {
         tx.prepare(`INSERT INTO node_assignments (id,graph_version_id,node_key,node_kind,assignee_kind,agent_id,agent_snapshot_json)
@@ -3854,8 +4154,9 @@ export class PilineService {
     if (!name) throw new PilineError('agent/name', 'Agent name is required.');
     const kind = p.kind === 'human' ? 'human' : 'agent';
     const models = kind === 'human' ? [] : sanitizeModels(p.models ?? (p.model ? [p.model] : []));
-    this.db.prepare(`INSERT INTO agents (id,workspace_id,kind,name,display_name,role,avatar_color,avatar_seed,base_prompt,model,models_json)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?)`).run(randomUUID(), this.workspaceId, kind, name, p.displayName || name, p.role || '', p.avatarColor || '#64748b', p.avatarSeed || name, p.basePrompt || '', models[0] || '', JSON.stringify(models));
+    const owned = this.validateOwnedSkillList(p.ownedSkills, `Agent ${name}`);
+    this.db.prepare(`INSERT INTO agents (id,workspace_id,kind,name,display_name,role,avatar_color,avatar_seed,base_prompt,model,models_json,owned_skills_json)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`).run(randomUUID(), this.workspaceId, kind, name, p.displayName || name, p.role || '', p.avatarColor || '#64748b', p.avatarSeed || name, p.basePrompt || '', models[0] || '', JSON.stringify(models), JSON.stringify(owned));
     return this.state(this.currentSessionId);
   }
 
@@ -3882,13 +4183,14 @@ export class PilineService {
     if (!v) throw new PilineError('version/not-found', 'Version not found.', 404);
     if (v.status !== 'draft') throw new PilineError('version/published', 'Published versions are immutable; create a new draft.');
     /* 未提供的数组保持原样：只在真缺省时回读库内现状，避免「只传 nodes」把边清空。 */
-    const storedNodes = () => db.prepare(`SELECT n.key,n.name,n.kind,n.node_role,n.layout_x,n.layout_y,n.prompt,n.outcome,n.config_json,n.skills_json,n.models_json,
+    const storedNodes = () => db.prepare(`SELECT n.key,n.name,n.kind,n.node_role,n.layout_x,n.layout_y,n.prompt,n.outcome,n.config_json,n.skills_json,n.models_json,n.owned_skills_json,
         a.assignee_kind,a.agent_id FROM graph_nodes n
         LEFT JOIN node_assignments a ON a.graph_version_id=n.graph_version_id AND a.node_key=n.key
         WHERE n.graph_version_id=? ORDER BY n.sort_order, n.id`).all(v.id).map(n => ({
           key: n.key, name: n.name, kind: n.kind, nodeRole: n.node_role, x: n.layout_x, y: n.layout_y,
           prompt: n.prompt || '', outcome: n.outcome ?? undefined, configJson: n.config_json || '{}',
           skills: sanitizeNodeList(n.skills_json), models: sanitizeNodeList(n.models_json),
+          ownedSkills: parseOwnedSkills(n.owned_skills_json),
           assigneeKind: n.assignee_kind ?? undefined, agentId: n.agent_id ?? undefined,
         }));
     const storedEdges = () => db.prepare('SELECT from_key,to_key,kind,guard_json,max_iterations,label FROM graph_edges WHERE graph_version_id=?').all(v.id)
@@ -3898,10 +4200,12 @@ export class PilineService {
     if (nodes.filter(n => n.nodeRole === 'start').length !== 1 || nodes.filter(n => n.nodeRole === 'end').length !== 1) throw new PilineError('graph/endpoints', 'Exactly one Start and one End are required.');
     const keys = new Set();
     const keyRe = /^[A-Za-z0-9_-]{1,64}$/;
+    const ownedByKey: any = new Map();
     for (const n of nodes) {
       if (!n.key || !keyRe.test(String(n.key)) || keys.has(n.key)) throw new PilineError('graph/key', 'Node keys must be unique 1-64 safe characters.');
       keys.add(n.key);
       if (n.nodeRole === 'normal' && !['agent', 'human', 'collab'].includes(n.kind)) throw new PilineError('graph/kind', 'Normal nodes must be agent, human or collab.');
+      if (n.ownedSkills !== undefined) ownedByKey.set(n.key, this.validateOwnedSkillList(n.ownedSkills, `节点 ${n.key}`));
     }
     for (const e of edges) {
       if (!keyRe.test(String(e.fromKey)) || !keyRe.test(String(e.toKey)) || !keys.has(e.fromKey) || !keys.has(e.toKey) || e.fromKey === e.toKey) throw new PilineError('graph/edge', 'Edge endpoints must be distinct safe existing nodes.');
@@ -3919,9 +4223,9 @@ export class PilineService {
       for (const [i, n] of nodes.entries()) {
         const role = n.nodeRole || 'normal';
         const kind = role === 'normal' ? n.kind : 'marker';
-        tx.prepare(`INSERT INTO graph_nodes (id,graph_version_id,key,name,kind,node_role,layout_x,layout_y,prompt,outcome,config_json,skills_json,models_json,sort_order)
-          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(randomUUID(), v.id, n.key, n.name || n.key, kind, role, Number(n.x) || 0, Number(n.y) || 0, n.prompt || '', n.outcome || null, n.configJson || '{}',
-          nodeListJson(n.skills), nodeListJson(n.models), i);
+        tx.prepare(`INSERT INTO graph_nodes (id,graph_version_id,key,name,kind,node_role,layout_x,layout_y,prompt,outcome,config_json,skills_json,models_json,owned_skills_json,sort_order)
+          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(randomUUID(), v.id, n.key, n.name || n.key, kind, role, Number(n.x) || 0, Number(n.y) || 0, n.prompt || '', n.outcome || null, n.configJson || '{}',
+          nodeListJson(n.skills), nodeListJson(n.models), JSON.stringify(ownedByKey.get(n.key) || []), i);
         if (role === 'normal') {
           const assigneeKind = n.assigneeKind || (kind === 'human' ? 'human' : 'agent');
           let agentId = assigneeKind === 'l1_owner' ? null : (n.agentId || null);
@@ -3961,12 +4265,13 @@ export class PilineService {
     });
   }
 
-  publishGraph(p) {
+  publishGraph(p, reservedSkillNames = null) {
     const db = this.db;
     const v = db.prepare('SELECT * FROM graph_versions WHERE id=?').get(p.versionId);
     if (!v) throw new PilineError('version/not-found', 'Version not found.', 404);
     if (v.status === 'published') return this.state(this.currentSessionId);
-    assertGraphPublishable(workspaceGraphDefinition(db, v));
+    const reserved = Array.isArray(reservedSkillNames) ? reservedSkillNames : this.reservedSkillNames();
+    assertGraphPublishable(workspaceGraphDefinition(db, v, reserved));
     return withImmediateTx(db, tx => {
       tx.prepare("UPDATE graph_versions SET status='published', published_at=CAST(strftime('%s','now') AS INTEGER)*1000, published_by='panel' WHERE id=?").run(v.id);
       return this.state(this.currentSessionId);
@@ -3982,7 +4287,7 @@ export class PilineService {
     const v = db.prepare("SELECT * FROM graph_versions WHERE graph_id=? AND status='published' ORDER BY version DESC LIMIT 1").get(g.id)
       || db.prepare('SELECT * FROM graph_versions WHERE graph_id=? ORDER BY version DESC LIMIT 1').get(g.id);
     if (!v) throw new PilineError('version/not-found', 'No workflow version.');
-    const nodes = db.prepare('SELECT key,name,kind,node_role nodeRole,layout_x x,layout_y y,prompt,outcome,config_json configJson,skills_json skillsJson,models_json modelsJson FROM graph_nodes WHERE graph_version_id=? ORDER BY sort_order, id').all(v.id)
+    const nodes = db.prepare('SELECT key,name,kind,node_role nodeRole,layout_x x,layout_y y,prompt,outcome,config_json configJson,skills_json skillsJson,models_json modelsJson,owned_skills_json ownedSkillsJson FROM graph_nodes WHERE graph_version_id=? ORDER BY sort_order, id').all(v.id)
       .map(nodeExportView);
     const edges = db.prepare('SELECT from_key fromKey,to_key toKey,kind,guard_json guardJson,max_iterations maxIterations,label FROM graph_edges WHERE graph_version_id=? ORDER BY created_at').all(v.id);
     const assignments = db.prepare(`SELECT a.node_key nodeKey,a.node_kind nodeKind,a.assignee_kind assigneeKind,a.agent_id agentId,ag.name agentName
@@ -3994,6 +4299,7 @@ export class PilineService {
       name: a.name, displayName: a.display_name, role: a.role, kind: a.kind, model: a.model,
       avatarColor: a.avatar_color, avatarSeed: a.avatar_seed, basePrompt: a.base_prompt,
       skills: db.prepare('SELECT skill_key skillKey, required FROM agent_skills WHERE agent_id=? ORDER BY skill_key').all(a.id),
+      ownedSkills: parseOwnedSkills(a.owned_skills_json),
     }));
     const defaultL1 = defaultL1Name;
     return {
@@ -4031,9 +4337,10 @@ export class PilineService {
       const id = `import-${randomUUID()}`;
       const kind = snap.kind === 'human' ? 'human' : (fallbackKind === 'human' ? 'human' : 'agent');
       const name = snap.name || `agent-${id.slice(-6)}`;
-      db.prepare(`INSERT INTO agents (id,workspace_id,kind,name,display_name,role,avatar_color,avatar_seed,base_prompt,model)
-        VALUES (?,?,?,?,?,?,?,?,?,?)`).run(id, this.workspaceId, kind, name, snap.displayName || name,
-        snap.role || '', snap.avatarColor || '#64748b', snap.avatarSeed || name, snap.basePrompt || '', snap.model || '');
+      db.prepare(`INSERT INTO agents (id,workspace_id,kind,name,display_name,role,avatar_color,avatar_seed,base_prompt,model,owned_skills_json)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?)`).run(id, this.workspaceId, kind, name, snap.displayName || name,
+        snap.role || '', snap.avatarColor || '#64748b', snap.avatarSeed || name, snap.basePrompt || '', snap.model || '',
+        JSON.stringify(parseOwnedSkills(snap.ownedSkills)));
       const a = db.prepare('SELECT * FROM agents WHERE id=?').get(id);
       agentByName.set(name, a);
       return a;
@@ -4049,10 +4356,10 @@ export class PilineService {
       tx.prepare(`INSERT INTO graph_versions (id,graph_id,version,status,default_l1_agent_id) VALUES (?,?,?,?,?)`)
         .run(versionId, graphId, 1, 'draft', defaultAgent.id);
       for (const [i, n] of data.nodes.entries()) {
-        tx.prepare(`INSERT INTO graph_nodes (id,graph_version_id,key,name,kind,node_role,layout_x,layout_y,prompt,outcome,config_json,skills_json,models_json,sort_order)
-          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(randomUUID(), versionId, n.key, n.name || n.key, n.kind || (n.nodeRole === 'normal' ? 'agent' : 'marker'),
+        tx.prepare(`INSERT INTO graph_nodes (id,graph_version_id,key,name,kind,node_role,layout_x,layout_y,prompt,outcome,config_json,skills_json,models_json,owned_skills_json,sort_order)
+          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(randomUUID(), versionId, n.key, n.name || n.key, n.kind || (n.nodeRole === 'normal' ? 'agent' : 'marker'),
           n.nodeRole || 'normal', n.x || 0, n.y || 0, n.prompt || '', n.outcome || null, n.configJson || '{}',
-          nodeListJson(n.skills), nodeListJson(n.models), i);
+          nodeListJson(n.skills), nodeListJson(n.models), JSON.stringify(parseOwnedSkills(n.ownedSkills)), i);
       }
       for (const a of data.assignments || []) {
         const snap = data.agents?.find(x => x.name === a.agentName) || (a.agentName ? { name: a.agentName, kind: a.nodeKind } : null);

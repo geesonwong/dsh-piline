@@ -86,6 +86,8 @@ test('migration v15 -> v16 backfills sort_order on a published legacy graph', ()
     /* 种子不再带机器 Agent：老图的默认负责人 test-lead 由夹具显式建。 */
     seedTestAgents(fresh.db);
     fresh.db.exec('ALTER TABLE graph_nodes DROP COLUMN sort_order');
+    fresh.db.exec('ALTER TABLE agents DROP COLUMN owned_skills_json');
+    fresh.db.exec('ALTER TABLE graph_nodes DROP COLUMN owned_skills_json');
     fresh.db.prepare('UPDATE workspace_meta SET schema_version=15 WHERE id=1').run();
     fresh.db.prepare("INSERT INTO graphs (id,workspace_id,key,name) VALUES ('g-legacy','ws-1','legacy','老图')").run();
     fresh.db.prepare("INSERT INTO graph_versions (id,graph_id,version,status,default_l1_agent_id) VALUES ('gv-legacy','g-legacy',1,'draft','test-lead')").run();

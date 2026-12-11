@@ -14,7 +14,7 @@ await build({
   outdir: 'lib',
   outbase: 'src',
   entryNames: '[dir]/[name]',
-  entryPoints: ['src/shared/wf-coords.ts', 'src/shared/canvas-fit.ts', 'src/shared/ui-format.ts', 'src/shared/time-format.ts', 'src/shared/diff-lines.ts', 'src/shared/l1-owner.ts', 'src/host/db.ts', 'src/host/skills.ts', 'src/host/dispatch.ts', 'src/host/lifecycle.ts', 'src/host/lock.ts', 'src/host/paths.ts', 'src/host/plugin.ts', 'src/host/prompt-section.ts', 'src/host/routes.ts', 'src/host/service.ts', 'src/host/tasks.ts', 'src/host/tools.ts', 'src/host/tree.ts'],
+  entryPoints: ['src/shared/wf-coords.ts', 'src/shared/canvas-fit.ts', 'src/shared/ui-format.ts', 'src/shared/time-format.ts', 'src/shared/diff-lines.ts', 'src/shared/l1-owner.ts', 'src/host/db.ts', 'src/host/skills.ts', 'src/host/owned-skills.ts', 'src/host/dispatch.ts', 'src/host/lifecycle.ts', 'src/host/lock.ts', 'src/host/paths.ts', 'src/host/plugin.ts', 'src/host/prompt-section.ts', 'src/host/routes.ts', 'src/host/service.ts', 'src/host/tasks.ts', 'src/host/tools.ts', 'src/host/tree.ts'],
   format: 'esm',
   target: 'es2022',
   bundle: false,

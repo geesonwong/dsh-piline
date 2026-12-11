@@ -13,6 +13,18 @@ const output = { schema: OUT, render };
 
 const obj = (properties, required = []) => ({ type: 'object', properties, required, additionalProperties: false });
 const str = (description, extra = {}) => ({ type: 'string', description, ...extra });
+/* 归属技能（v17）：[{ name, files: { 'SKILL.md': '<文本>', 'references/x.md': '<文本>' } }]。
+   技能名以 SKILL.md 文件头的 name 为准；文件名必须是相对路径。 */
+const ownedSkillsArg = (description) => ({
+  type: 'array', description,
+  items: {
+    type: 'object', additionalProperties: false, required: ['name', 'files'],
+    properties: {
+      name: { type: 'string', description: '技能名（目录名以 SKILL.md 文件头的 name 为准）' },
+      files: { type: 'object', description: '相对路径 → 文本内容；必须含 SKILL.md', additionalProperties: { type: 'string' } },
+    },
+  },
+});
 
 export function registerAutomation(ctx, service) {
   const disposers = [];
@@ -448,6 +460,7 @@ export function registerAutomation(ctx, service) {
         prompt: str('环节提示词'), outcome: str('结果键'),
         configJson: str('节点配置（JSON 字符串）'), skills: { type: 'array', description: '技能名', items: { type: 'string' } },
         models: { type: 'array', description: '模型', items: { type: 'string' } },
+        ownedSkills: ownedSkillsArg('节点自己的归属技能（模板里含 SKILL.md 全文；工作区副本旁边只记名字）'),
         assigneeKind: str('agent|human|l1_owner'), agentId: str('指派的 Agent'),
       }, required: ['key'] } },
       edges: { type: 'array', description: '边数组', items: { type: 'object', properties: {
@@ -495,6 +508,14 @@ export function registerAutomation(ctx, service) {
     }, ['graphId']), ['L0'],
       (args, _exec, sessionId) => service.graphStore(args.scope, sessionId).export(restArgs(args)), ['L0'], { write: false });
 
+    tool('piline_workflow_instantiate', '把全局工作流模板（最新已发布版本）整套复制到当前工作区：生成可编辑草稿；被指派的全局 Agent（含默认 L1）复制成工作区 Agent（名字、显示名、角色、头像、提示词、技能照搬）；模板的归属技能写到项目根 .agents/skills/<name>/（已存在同名目录跳过不覆盖）。工作区副本里 ownedSkills 只记名字，内容以磁盘为准。返回 graphId/versionId、模板 Agent 与副本的对应、写入的技能目录、跳过的技能、警告。', obj({
+      graphId: str('全局工作流模板的 graphId（接受 shared:graph:<id>）'),
+    }, ['graphId']), ['L0'], (args, _exec, sessionId) => service.instantiateWorkflow(args.graphId, sessionId));
+
+    tool('piline_agent_instantiate', '把单个全局 Agent 模板复制到当前工作区（名字、显示名、角色、头像、提示词、技能照搬；同名同类型已存在时复用），并把它的归属技能写到项目根 .agents/skills/<name>/（已存在同名目录跳过不覆盖）。返回副本 agentId、对应关系、写入目录、跳过的技能、警告。', obj({
+      agentId: str('全局 Agent 模板的 id（接受 shared:agent:<id>）'),
+    }, ['agentId']), ['L0'], (args, _exec, sessionId) => service.instantiateAgent(args.agentId, sessionId));
+
     tool('piline_agent_list', '列出 Agent（含 role/model/models/skills）。scope=global 列全局共享 Agent（返回带 scope/shared 标记）。', obj({
       scope: scopeArg('Agent', 'shared:agent:', '工作区列表含 shared:agent:* 只读投影。'),
     }), ['L0'],
@@ -510,6 +531,7 @@ export function registerAutomation(ctx, service) {
       model: str('模型'), models: { type: 'array', items: { type: 'string' }, description: '模型列表（首个为默认）' },
       basePrompt: str('基础提示词'), avatarColor: str('头像色'), avatarSeed: str('头像 seed'),
       skills: { type: 'array', items: { type: 'string' }, description: 'skill keys' },
+      ownedSkills: ownedSkillsArg('归属技能（模板里含 SKILL.md 全文）'),
       scope: scopeArg('Agent', 'shared:agent:', '全局 Agent 跨工作区共享。'),
     }, ['name']), ['L0'], (args, _exec, sessionId) => service.agentStore(args.scope, sessionId).create(restArgs(args)));
 
@@ -518,6 +540,7 @@ export function registerAutomation(ctx, service) {
       model: str('模型'), models: { type: 'array', items: { type: 'string' }, description: '模型列表（首个为默认）' },
       basePrompt: str('提示词'), avatarColor: str('头像色'), avatarSeed: str('seed'),
       skills: { type: 'array', items: { type: 'string' } },
+      ownedSkills: ownedSkillsArg('归属技能（模板里含 SKILL.md 全文；不传＝保持原样）'),
       scope: scopeArg('Agent', 'shared:agent:', '工作区语义下全局 Agent 只读。'),
     }, ['agentId']), ['L0'], (args, _exec, sessionId) => service.agentStore(args.scope, sessionId).update(restArgs(args)));
 

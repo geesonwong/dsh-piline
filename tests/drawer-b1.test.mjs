@@ -66,6 +66,8 @@ const rejects = async (fn, match) => {
       old.exec('ALTER TABLE tasks DROP COLUMN note');
       old.exec('ALTER TABLE nodes DROP COLUMN skills_json');
       old.exec('ALTER TABLE graph_nodes DROP COLUMN sort_order');
+      old.exec('ALTER TABLE agents DROP COLUMN owned_skills_json');
+      old.exec('ALTER TABLE graph_nodes DROP COLUMN owned_skills_json');
       old.prepare("INSERT INTO workspace_meta (id,schema_version,workspace_id,workspace_path,next_task_seq) VALUES (1,11,?,?,1)").run('ws-b', join(root, 'b'));
       old.close();
     }

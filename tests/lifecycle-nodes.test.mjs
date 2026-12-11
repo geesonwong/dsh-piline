@@ -166,7 +166,7 @@ test('migration v13 adds nodes.skills_json and keeps old rows at []', () => {
     mkdirSync(join(root, '.piline'), { recursive: true });
     const up = ensureDatabase(dbPath, { kind: 'workspace', schemaPath: workspaceSchema, workspaceId: 'ws-1', workspacePath: root });
     assert.equal(up.schemaVersion, SCHEMA_VERSION);
-    assert.equal(SCHEMA_VERSION, 16, 'schema bumped to 16');
+    assert.equal(SCHEMA_VERSION, 17, 'schema bumped to 17');
     const col = up.db.prepare("SELECT * FROM pragma_table_info('nodes') WHERE name='skills_json'").get();
     assert.ok(col, 'nodes.skills_json exists');
     assert.equal(col.dflt_value, "'[]'");
@@ -179,6 +179,8 @@ test('migration v13 adds nodes.skills_json and keeps old rows at []', () => {
     legacy.exec(readFileSync(workspaceSchema, 'utf8').replace("  skills_json              TEXT NOT NULL DEFAULT '[]',\n", ''));
     /* v12 也没有 v16 的 graph_nodes.sort_order（模拟真实老库，否则迁移会撞重复列）。 */
     legacy.exec('ALTER TABLE graph_nodes DROP COLUMN sort_order');
+    legacy.exec('ALTER TABLE agents DROP COLUMN owned_skills_json');
+    legacy.exec('ALTER TABLE graph_nodes DROP COLUMN owned_skills_json');
     legacy.prepare("INSERT INTO workspace_meta (id,schema_version,workspace_id,workspace_path,next_task_seq) VALUES (1,12,?,?,1)").run('ws-old', join(root, 'old'));
     legacy.close();
     const upgraded = ensureDatabase(oldPath, { kind: 'workspace', schemaPath: workspaceSchema, workspaceId: 'ws-old', workspacePath: join(root, 'old') });

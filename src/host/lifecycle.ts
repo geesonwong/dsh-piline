@@ -6,7 +6,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { backupDatabase, openDatabase, readSchemaVersion, withImmediateTx } from './db.js';
 import { prepareGlobalDbPath, prepareWorkspaceDbPath } from './paths.js';
 
-export const SCHEMA_VERSION = 16;
+export const SCHEMA_VERSION = 17;
 
 export function pruneBackups(backupDir, keep = 5) {
   if (!existsSync(backupDir)) return [];

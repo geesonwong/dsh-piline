@@ -25,12 +25,12 @@ function make() {
   return { root, ws, ctx };
 }
 
-test('fresh database includes workspace_settings (v14) and SCHEMA_VERSION is 16', () => {
+test('fresh database includes workspace_settings (v14) and SCHEMA_VERSION is 17', () => {
   const { root, ws } = make();
   try {
     const up = ensureDatabase(join(ws, '.piline', 'piline.db'), { kind: 'workspace', schemaPath: workspaceSchemaPath, workspaceId: 'ws-1', workspacePath: ws });
     assert.equal(up.schemaVersion, SCHEMA_VERSION);
-    assert.equal(SCHEMA_VERSION, 16, 'schema bumped to 16 (graph_nodes.sort_order)');
+    assert.equal(SCHEMA_VERSION, 17, 'schema bumped to 17 (owned_skills_json)');
     const db = up.db;
     const cols = db.prepare("SELECT name,type,\"notnull\",pk FROM pragma_table_info('workspace_settings') ORDER BY name").all();
     assert.deepEqual(cols.map(c => c.name), ['key', 'updated_at', 'value']);
@@ -51,6 +51,8 @@ test('migration v13 -> v14 creates workspace_settings', () => {
     /* 回到 v13 形态：去掉 v14 的表与 v16 的列，并把版本号拨回去。 */
     old.exec('DROP TABLE workspace_settings');
     old.exec('ALTER TABLE graph_nodes DROP COLUMN sort_order');
+    old.exec('ALTER TABLE agents DROP COLUMN owned_skills_json');
+    old.exec('ALTER TABLE graph_nodes DROP COLUMN owned_skills_json');
     old.prepare("INSERT INTO workspace_meta (id,schema_version,workspace_id,workspace_path,next_task_seq) VALUES (1,13,?,?,1)").run('ws-1', ws);
     old.close();
     const up = ensureDatabase(dbPath, { kind: 'workspace', schemaPath: workspaceSchemaPath, workspaceId: 'ws-1', workspacePath: ws });

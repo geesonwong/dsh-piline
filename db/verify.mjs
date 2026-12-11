@@ -19,6 +19,10 @@ gdb.prepare('INSERT INTO global_meta (id,schema_version,instance_id,plugin_versi
 assert(gdb.prepare("SELECT count(*) n FROM global_meta").get().n === 1, 'global_meta');
 gdb.exec(globalDesign);
 gdb.exec(globalSeed);
+/* v17：归属技能列（全局 Agent / 全局工作流节点）。 */
+assert(gdb.prepare("SELECT count(*) n FROM pragma_table_info('global_agents') WHERE name='owned_skills_json'").get().n === 1, 'global_agents.owned_skills_json exists');
+assert(gdb.prepare("SELECT count(*) n FROM pragma_table_info('global_graph_nodes') WHERE name='owned_skills_json'").get().n === 1, 'global_graph_nodes.owned_skills_json exists');
+assert(String(gdb.prepare("SELECT dflt_value d FROM pragma_table_info('global_agents') WHERE name='owned_skills_json'").get().d) === "'[]'", 'global_agents.owned_skills_json defaults to an empty list');
 
 const wdb = new DatabaseSync(':memory:');
 wdb.exec('PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000');
@@ -103,6 +107,19 @@ assert(JSON.stringify(JSON.parse(runtimeNode.m)) === JSON.stringify(['zai/glm-5.
 assert(JSON.parse(one("SELECT skills_json s FROM graph_nodes WHERE id='n2'").s).length === 0, 'node skills default to an empty list');
 assert(JSON.parse(one("SELECT models_json m FROM graph_nodes WHERE id='n2'").m).length === 0, 'node models default to an empty list');
 console.log('PASS node skills/models columns round-trip');
+
+/* v17：归属技能列（Agent / 工作流节点）。空默认、JSON 数组往返、坏值不写。 */
+for (const table of ['agents', 'graph_nodes']) {
+  const col = db.prepare(`SELECT name,type,"notnull",dflt_value FROM pragma_table_info('${table}') WHERE name='owned_skills_json'`).get();
+  assert(col && col.type === 'TEXT' && col.notnull === 1, `${table}.owned_skills_json TEXT NOT NULL`);
+  assert(String(col.dflt_value) === "'[]'", `${table}.owned_skills_json defaults to '[]'`);
+}
+const ownedFixture = JSON.stringify([{ name: 'kit-v17', files: { 'SKILL.md': '---\nname: kit-v17\ndescription: v17 fixture\n---\nbody' } }]);
+run("UPDATE agents SET owned_skills_json=? WHERE id='test-lead'", ownedFixture);
+run("UPDATE graph_nodes SET owned_skills_json=? WHERE id='n1'", ownedFixture);
+assert(one("SELECT owned_skills_json o FROM agents WHERE id='test-lead'").o === ownedFixture, 'agents.owned_skills_json round-trip');
+assert(one("SELECT owned_skills_json o FROM graph_nodes WHERE id='n1'").o === ownedFixture, 'graph_nodes.owned_skills_json round-trip');
+console.log('PASS owned skills columns (v17)');
 
 /* 2026-12-08 v13：任务实例节点也有 skills_json（开始/结束与业务节点对齐）。 */
 const taskCols = db.prepare("SELECT name FROM pragma_table_info('nodes')").all().map(r => r.name);

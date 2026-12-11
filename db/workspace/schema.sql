@@ -9,6 +9,7 @@
 -- v14 (项目提示词 阶段1): new workspace_settings (工作区设置 KV, key/value TEXT, STRICT);
 --      键 project_prompt 存项目提示词原文，空串/缺行 = 未配置（服务层语义）。
 -- v15: events.subject_kind CHECK gains 'workspace' (工作区级事件, 如 workspace.prompt.save).
+-- v17: agents / graph_nodes gain owned_skills_json (归属技能; JSON 数组, 模板存全文, 工作区副本只记名字).
 
 CREATE TABLE workspace_meta (
   id             INTEGER PRIMARY KEY CHECK (id = 1),
@@ -38,6 +39,8 @@ CREATE TABLE agents (
   base_prompt  TEXT NOT NULL DEFAULT '',
   model        TEXT NOT NULL DEFAULT '',
   models_json  TEXT NOT NULL DEFAULT '[]',
+  -- v17: 归属技能（模板里含 SKILL.md 全文；工作区副本只记名字）。
+  owned_skills_json TEXT NOT NULL DEFAULT '[]',
   deleted_at   INTEGER,
   created_at   INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER) * 1000),
   updated_at   INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER) * 1000)
@@ -102,6 +105,8 @@ CREATE TABLE graph_nodes (
   config_json      TEXT NOT NULL DEFAULT '{}',
   skills_json      TEXT NOT NULL DEFAULT '[]',
   models_json      TEXT NOT NULL DEFAULT '[]',
+  -- v17: 节点自己的归属技能（模板里含 SKILL.md 全文；工作区副本只记名字）。
+  owned_skills_json TEXT NOT NULL DEFAULT '[]',
   created_at       INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER) * 1000),
   updated_at       INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER) * 1000),
   /* 显式节点顺序：保存时按提交数组下标写入，读取一律 ORDER BY sort_order, id。

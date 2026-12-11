@@ -12,6 +12,7 @@ CREATE TABLE IF NOT EXISTS global_agents (
   base_prompt  TEXT NOT NULL DEFAULT '',
   model        TEXT NOT NULL DEFAULT '',
   models_json  TEXT NOT NULL DEFAULT '[]',
+  owned_skills_json TEXT NOT NULL DEFAULT '[]',
   deleted_at   INTEGER,
   created_at   INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER) * 1000),
   updated_at   INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER) * 1000)
@@ -67,6 +68,7 @@ CREATE TABLE IF NOT EXISTS global_graph_nodes (
   config_json      TEXT NOT NULL DEFAULT '{}',
   skills_json      TEXT NOT NULL DEFAULT '[]',
   models_json      TEXT NOT NULL DEFAULT '[]',
+  owned_skills_json TEXT NOT NULL DEFAULT '[]',
   created_at       INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER) * 1000),
   updated_at       INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER) * 1000),
   /* 显式节点顺序：保存时按提交数组下标写入，读取一律 ORDER BY sort_order, id。 */
