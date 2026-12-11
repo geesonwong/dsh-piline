@@ -3,9 +3,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { readClientSource } from './helpers/client-source.mjs';
 
 const here = new URL('..', import.meta.url).pathname;
-const src = readFileSync(`${here}src/client/index.ts`, 'utf8');
+const src = readClientSource();
 const dict = JSON.parse(readFileSync(`${here}docs/i18n-dictionary-v1.json`, 'utf8'));
 
 /* ① 时间渲染（D5 口径更正）：显示走友好相对文案（kind/amount → i18n + pluralText），title 走绝对时间 */

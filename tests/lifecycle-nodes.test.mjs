@@ -12,6 +12,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { PilineService } from '../lib/host/service.js';
 import { newTestService } from './helpers/seed-fixture.mjs';
 import { ensureDatabase, SCHEMA_VERSION } from '../lib/host/lifecycle.js';
+import { readClientSource } from './helpers/client-source.mjs';
 
 const ROOT = new URL('..', import.meta.url).pathname;
 const workspaceSchema = new URL('../db/workspace/schema.sql', import.meta.url).pathname;
@@ -195,7 +196,7 @@ test('migration v13 adds nodes.skills_json and keeps old rows at []', () => {
 /* 编辑器侧：开始/结束节点的属性面板与业务节点同形（Skills、模型、系统提示词），
    且保存载荷不再按 nodeRole 过滤 skills/models。 */
 test('editor exposes prompt + skills for start/end and serializes them', () => {
-  const src = readFileSync(new URL('../src/client/index.ts', import.meta.url), 'utf8');
+  const src = readClientSource();
   const from = src.indexOf('const nodeProps = selectedNode');
   const inspector = src.slice(from, from + 4000);
   assert.match(inspector, /marker \? h\(React\.Fragment, null,\s*nodeAssets\(n\)/, 'marker inspector renders nodeAssets (skills/models)');

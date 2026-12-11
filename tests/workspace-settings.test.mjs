@@ -12,6 +12,7 @@ import { PilineService, agentBasePrompt } from '../lib/host/service.js';
 import { newTestService } from './helpers/seed-fixture.mjs';
 import { promptLayers, PROMPT_LAYER_PROJECT_TITLE, PROMPT_LAYER_AGENT_TITLE, PROMPT_LAYER_NODE_TITLE } from '../lib/host/tasks.js';
 import { SCHEMA_VERSION } from '../lib/host/lifecycle.js';
+import { readClientSource } from './helpers/client-source.mjs';
 
 const here = new URL('..', import.meta.url).pathname;
 
@@ -122,7 +123,7 @@ test('workspace.prompt.preview: 非法输入报 400', () => {
 });
 
 test('客户端源码级断言：WS 页签、页面接线与预览 action 均存在', () => {
-  const src = readFileSync(join(here, 'src/client/index.ts'), 'utf8');
+  const src = readClientSource();
   assert.ok(src.includes("['tasks', 'workflows', 'agents', 'skills', 'settings']"), 'workspace tab list gains skills and keeps settings');
   assert.ok(src.includes("tr('nav.tabSettings')"), 'settings tab uses nav.tabSettings');
   assert.ok(src.includes("tab === 'settings' ? h('div', { className: 'pl-page pl-page-settings' }, h(WorkspaceSettingsPage,"), 'WS page rendered');

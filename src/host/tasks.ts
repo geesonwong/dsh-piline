@@ -4,8 +4,14 @@
 // and injected into the L1/L2 system prompt as the only collaboration root.
 
 import { existsSync, mkdirSync, writeFileSync, appendFileSync, readFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { join, resolve, sep } from 'node:path';
 import { randomBytes } from 'node:crypto';
+import { ensureWorkspaceDataDir } from './paths.js';
+import {
+  TASK_COLUMN_IDS as SHARED_TASK_COLUMN_IDS,
+  TASK_REQUIRED_COLUMNS as SHARED_TASK_REQUIRED_COLUMNS,
+  DEFAULT_TASK_COLUMNS as SHARED_DEFAULT_TASK_COLUMNS,
+} from '../shared/contracts.js';
 
 const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
 
@@ -21,19 +27,27 @@ export function taskDirRoot(workspaceRoot) {
   return join(resolve(workspaceRoot), '.piline', 'tasks');
 }
 
-/* Keeps the visible <workspace>/.piline/ tree out of version control without
-   touching tracked content: an in-directory ignore plus one root line. */
+/* Keeps runtime data (<workspace>/.piline/db/ and .piline/tasks/) out of Git
+   without blocking .piline/config/ (which is tracked via .piline/.gitignore's
+   `!config/` whitelist). Writing bare `.piline/` to the repo root .gitignore
+   would stop Git from descending into .piline/ and nullify `!config/`. */
 export function ensureTaskDirIgnored(workspaceRoot) {
+  ensureWorkspaceDataDir(workspaceRoot);
   const root = taskDirRoot(workspaceRoot);
   mkdirSync(root, { recursive: true });
   const inner = join(root, '.gitignore');
-  if (!existsSync(inner)) writeFileSync(inner, '*\n!.gitignore\n!binding.json\n');
+  if (!existsSync(inner)) writeFileSync(inner, '*\n!.gitignore\n');
   const gitignore = join(resolve(workspaceRoot), '.gitignore');
   try {
-    let lines = [];
-    if (existsSync(gitignore)) lines = readFileSync(gitignore, 'utf8').split('\n');
-    if (!lines.some(l => l.trim() === '.piline/' || l.trim() === '/.piline/')) {
-      appendFileSync(gitignore, lines.length && lines[lines.length - 1].trim() !== '' ? '\n.piline/\n' : '.piline/\n');
+    const raw = existsSync(gitignore) ? readFileSync(gitignore, 'utf8') : '';
+    const lines = raw ? raw.split(/\r?\n/) : [];
+    const existing = new Set(lines.map(l => l.trim()));
+    const missing = ['.piline/db/', '.piline/tasks/'].filter(
+      entry => !existing.has(entry) && !existing.has('/' + entry),
+    );
+    if (missing.length) {
+      const prefix = raw.length > 0 && !raw.endsWith('\n') ? '\n' : '';
+      appendFileSync(gitignore, `${prefix}${missing.join('\n')}\n`);
     }
   } catch { /* read-only workspace: the inner ignore still applies */ }
   return root;
@@ -47,10 +61,11 @@ export function ensureTaskDirIgnored(workspaceRoot) {
 export function ensureTaskDir(workspaceRoot, task) {
   if (!task?.id) throw new Error('task.id is required');
   const root = ensureTaskDirIgnored(workspaceRoot);
+  const rootWithSep = root.endsWith(sep) ? root : root + sep;
   let dir = task.temp_dir && String(task.temp_dir).trim();
   if (dir) {
     const abs = resolve(String(dir));
-    if (!abs.startsWith(root)) dir = null; // legacy or foreign value: regenerate inside the root
+    if (!abs.startsWith(rootWithSep)) dir = null; // legacy or foreign value: regenerate inside the root
   }
   if (!dir) {
     /* 北京时间（UTC+8）取年月日：任务创建日。 */
@@ -81,8 +96,9 @@ export function padDisplayId(d) {
 /* Content safety: paths offered by callers must stay inside the task dir. */
 export function assertInsideTaskDir(taskDir, candidate) {
   const base = resolve(String(taskDir));
+  const baseWithSep = base.endsWith(sep) ? base : base + sep;
   const target = resolve(base, String(candidate || ''));
-  if (target !== base && !target.startsWith(base + '/')) {
+  if (target !== base && !target.startsWith(baseWithSep)) {
     throw new Error('path escapes the task temp dir');
   }
   return target;
@@ -113,15 +129,12 @@ export function normalizeModule(value) {
   return s;
 }
 
-/* WT 任务表列配置（第 15 轮）：列 id 是跨端唯一契约（Host 归一化 + 客户端渲染器
-   按 id 取）。折叠图标是行首固定控件，不参与列配置。
-   默认顺序按 Geeson 口径（§6.10 R1）：折叠图标（固定）→ 编号 → 任务名 → 优先级
-   → 模块 → 当前环节 → 负责人 → 进度 → 更新时间 → 状态；状态列在最右，只渲染
-   图标（文字只给 hover 与无障碍名称）。 */
-export const TASK_COLUMN_IDS = ['id', 'title', 'priority', 'module', 'stage', 'owner', 'progress', 'updated', 'status'];
+/* WT 任务表列配置（第 15 轮）：唯一契约定义在 src/shared/contracts.ts，此处
+   原样重导出供 Host 与测试使用。折叠图标是行首固定控件，不参与列配置。 */
+export const TASK_COLUMN_IDS: string[] = [...SHARED_TASK_COLUMN_IDS];
 /* 四个必显列：可以拖位置，但不可隐藏、不可重复。 */
-export const TASK_REQUIRED_COLUMNS = ['id', 'title', 'stage', 'status'];
-export const DEFAULT_TASK_COLUMNS = TASK_COLUMN_IDS.slice();
+export const TASK_REQUIRED_COLUMNS: string[] = [...SHARED_TASK_REQUIRED_COLUMNS];
+export const DEFAULT_TASK_COLUMNS: string[] = [...SHARED_DEFAULT_TASK_COLUMNS];
 
 /* 归一化并校验列配置。返回去掉首尾空格后的列 id 数组（保持传入顺序）；
    Host 与客户端展示都以此为准，非法输入一律抛错，不做静默修补。 */

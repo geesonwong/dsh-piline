@@ -4,8 +4,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { readClientSource } from './helpers/client-source.mjs';
 
-const src = () => readFileSync(new URL('../src/client/index.ts', import.meta.url), 'utf8');
+const src = () => readClientSource();
 const dict = JSON.parse(readFileSync(new URL('../docs/i18n-dictionary-v1.json', import.meta.url), 'utf8'));
 
 test('D16: start prefills the composer before falling back to HTTP', () => {

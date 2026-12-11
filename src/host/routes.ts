@@ -5,8 +5,13 @@
 // No credentials are accepted from the body.
 
 import { PilineError } from './service.js';
+import { isReadonlyAction } from '../shared/contracts.js';
 
 const JSON_HEADERS = { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' };
+
+function ok(data) {
+  return Response.json({ ok: true, data }, { headers: JSON_HEADERS });
+}
 
 function fail(error) {
   const status = error instanceof PilineError ? error.status : 500;
@@ -69,8 +74,11 @@ function registerRoutesInner(ctx, service, register, disposers) {
   register({
     path: '/api/piline/global/action', methods: ['POST'], requestBody: 'buffered',
     fetch: async request => {
-      try { return writeOk(service, await service.globalAction(await readJson(request))); }
-      catch (error) { return fail(error); }
+      try {
+        const body = await readJson(request);
+        const data = await service.globalAction(body);
+        return isReadonlyAction('global', body?.type, body?.payload) ? ok(data) : writeOk(service, data);
+      } catch (error) { return fail(error); }
     },
   });
   register({
@@ -78,7 +86,7 @@ function registerRoutesInner(ctx, service, register, disposers) {
     fetch: async request => {
       try {
         const graphId = new URL(request.url).searchParams.get('graphId');
-        return Response.json({ ok: true, data: service.exportGlobalWorkflow({ graphId }) }, { headers: JSON_HEADERS });
+        return ok(service.exportGlobalWorkflow({ graphId }));
       } catch (error) { return fail(error); }
     },
   });
@@ -92,7 +100,7 @@ function registerRoutesInner(ctx, service, register, disposers) {
   register({
     path: '/api/piline/global', methods: ['GET'], requestBody: 'buffered',
     fetch: async () => {
-      try { return Response.json({ ok: true, data: service.globalState() }, { headers: JSON_HEADERS }); }
+      try { return ok(service.globalState()); }
       catch (error) { return fail(error); }
     },
   });
@@ -100,8 +108,9 @@ function registerRoutesInner(ctx, service, register, disposers) {
     path: '/api/piline/action', methods: ['POST'], requestBody: 'buffered',
     fetch: async request => {
       try {
-        const data = await service.action(await readJson(request));
-        return writeOk(service, data);
+        const body = await readJson(request);
+        const data = await service.action(body);
+        return isReadonlyAction('workspace', body?.type, body?.payload) ? ok(data) : writeOk(service, data);
       } catch (error) { return fail(error); }
     },
   });
@@ -112,7 +121,7 @@ function registerRoutesInner(ctx, service, register, disposers) {
         const query = new URL(request.url).searchParams;
         const graphId = query.get('graphId');
         const sessionId = query.get('sessionId') || undefined;
-        return Response.json({ ok: true, data: service.exportWorkflow({ graphId, sessionId }) }, { headers: JSON_HEADERS });
+        return ok(service.exportWorkflow({ graphId, sessionId }));
       } catch (error) { return fail(error); }
     },
   });
@@ -131,13 +140,22 @@ function registerRoutesInner(ctx, service, register, disposers) {
      state once per unseen revision. The heartbeat is a real data frame
      ({"t":"heartbeat","rev":N}) rather than a `: comment`, so the client can
      see liveness and run a watchdog; older clients drop it on the existing
-     "rev is not a number" guard. Peer scope ends and socket closes both
-     dispose the subscription. */
+     "rev is not a number" guard. Peer scope ends, socket closes, and plugin
+     shutdown (service.close) all dispose the subscription and timer. */
   const webServer = ctx.get ? ctx.get('webServer') : undefined;
   if (webServer && typeof webServer.register === 'function') {
     disposers.push(webServer.register({
       kind: 'exact', path: '/api/piline/events/v2', auth: 'required',
       handler: (req, res, peer) => {
+        if (req?.method && String(req.method).toUpperCase() !== 'GET') {
+          res.writeHead(405, { ...JSON_HEADERS, allow: 'GET' });
+          try { res.end(JSON.stringify({ ok: false, error: { code: 'method/not-allowed', message: 'GET required.' } })); } catch {}
+          return;
+        }
+        if (peer?.signal?.aborted || service.closed) {
+          try { res.end(); } catch {}
+          return;
+        }
         let closed = false;
         const pingMs = Number(process.env.PILINE_SSE_PING_MS) > 0 ? Number(process.env.PILINE_SSE_PING_MS) : 15000;
         res.writeHead(200, {
@@ -150,19 +168,23 @@ function registerRoutesInner(ctx, service, register, disposers) {
           if (closed) return;
           try { res.write(`data: ${JSON.stringify({ rev: service.currentRevision() })}\n\n`); } catch { cleanup(); }
         };
-        const ping = setInterval(() => {
+        const ping: any = setInterval(() => {
           if (closed) return;
           try { res.write(`data: ${JSON.stringify({ t: 'heartbeat', rev: service.currentRevision() })}\n\n`); } catch { cleanup(); }
         }, pingMs);
-        const unsubscribe = service.subscribeChanges(send);
+        if (typeof ping?.unref === 'function') ping.unref();
+        const unsubscribe = service.subscribeChanges(send, cleanup);
         function cleanup() {
           if (closed) return;
           closed = true;
           clearInterval(ping);
+          peer?.signal?.removeEventListener?.('abort', cleanup);
+          res.off?.('close', cleanup);
+          res.off?.('error', cleanup);
           unsubscribe();
           try { res.end(); } catch {}
         }
-        peer?.signal?.addEventListener('abort', cleanup, { once: true });
+        peer?.signal?.addEventListener?.('abort', cleanup, { once: true });
         res.on('close', cleanup);
         res.on('error', cleanup);
         send();

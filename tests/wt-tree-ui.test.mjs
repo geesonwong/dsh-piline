@@ -6,10 +6,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { readClientSource } from './helpers/client-source.mjs';
 
-const clientPath = new URL('../src/client/index.ts', import.meta.url);
 const dictPath = new URL('../docs/i18n-dictionary-v1.json', import.meta.url);
-const src = readFileSync(clientPath, 'utf8');
+const src = readClientSource();
 const dict = JSON.parse(readFileSync(dictPath, 'utf8'));
 
 test('tree sidebar: no pin switch, one persisted open/closed state', () => {

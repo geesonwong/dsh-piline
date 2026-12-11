@@ -124,13 +124,23 @@ export function ensureGlobalDataDir(ctx, env = process.env, home = homedir()) {
   return dir;
 }
 
+export const WORKSPACE_GITIGNORE_CONTENT = '*\n!.gitignore\n!binding.json\n!config/\n!config/**\n';
+const LEGACY_WORKSPACE_GITIGNORES = new Set(['*', '*\n!.gitignore\n!binding.json']);
+
 export function ensureWorkspaceDataDir(workspaceRoot) {
   const dir = resolveWorkspaceDataDir(workspaceRoot);
   mkdirSync(dir, { recursive: true });
   const ignore = join(dir, '.gitignore');
   /* config/ 是工作区 Agent 与工作流定义的落盘正本（随项目进 Git），
-     必须从整目录忽略里重新放行；db/、tasks/ 等其余运行数据维持忽略。 */
-  if (!existsSync(ignore)) writeFileSync(ignore, '*\n!.gitignore\n!binding.json\n!config/\n!config/**\n');
+     必须从整目录忽略里重新放行；db/、tasks/ 等其余运行数据维持忽略。
+     若磁盘上是旧版自动生成的 .gitignore，则增量升级补齐 !config/ 放行；
+     用户自定义内容原样保留。 */
+  if (!existsSync(ignore)) {
+    writeFileSync(ignore, WORKSPACE_GITIGNORE_CONTENT);
+  } else {
+    const existing = readFileSync(ignore, 'utf8').replace(/\r\n/g, '\n').trim();
+    if (LEGACY_WORKSPACE_GITIGNORES.has(existing)) writeFileSync(ignore, WORKSPACE_GITIGNORE_CONTENT);
+  }
   return dir;
 }
 

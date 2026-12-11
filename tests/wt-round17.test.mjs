@@ -2,10 +2,9 @@
 // todo 颜色、负责人头像 22、更新列宽、折叠三角 SVG 化。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readClientSource } from './helpers/client-source.mjs';
 
-const here = new URL('..', import.meta.url).pathname;
-const src = readFileSync(`${here}src/client/index.ts`, 'utf8');
+const src = readClientSource();
 
 const cssWidth = name => {
   const m = src.match(new RegExp(`\\.pl-ttable col\\.pl-ttc-${name}\\{width:(\\d+)px\\}`));

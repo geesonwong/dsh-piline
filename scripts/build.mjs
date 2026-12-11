@@ -1,20 +1,44 @@
 /* Build script for dsh-piline.
-   Host: transform src/host/*.ts (plus src/entry.ts) -> lib/*.js per-file (no
-   bundling) so node --test can import individual modules.
+   Host: transform src/shared/**\/*.ts and src/host/**\/*.ts (plus src/entry.ts)
+   -> lib/*.js per-file (no bundling) so node --test can import individual modules.
    Client: bundle src/client/index.ts -> lib/client.js as CJS with react
    external, wrapped in the window.__ModuleLoader__.load(...) envelope the DSH
    web host expects (shape matches dsh-better-sidebar's lib/client.js). */
 import { build } from 'esbuild';
-import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { cpSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+function collectTsFiles(dir) {
+  const out = [];
+  const walk = cur => {
+    const entries = readdirSync(cur, { withFileTypes: true })
+      .sort((a, b) => a.name.localeCompare(b.name));
+    for (const entry of entries) {
+      const full = join(cur, entry.name);
+      if (entry.isDirectory()) {
+        walk(full);
+      } else if (entry.isFile() && entry.name.endsWith('.ts') && !entry.name.endsWith('.d.ts')) {
+        out.push(full);
+      }
+    }
+  };
+  walk(dir);
+  return out;
+}
 
 rmSync('lib', { recursive: true, force: true });
 mkdirSync('lib', { recursive: true });
+
+const hostEntryPoints = [
+  ...collectTsFiles('src/shared'),
+  ...collectTsFiles('src/host'),
+];
 
 await build({
   outdir: 'lib',
   outbase: 'src',
   entryNames: '[dir]/[name]',
-  entryPoints: ['src/shared/wf-coords.ts', 'src/shared/canvas-fit.ts', 'src/shared/ui-format.ts', 'src/shared/time-format.ts', 'src/shared/diff-lines.ts', 'src/shared/l1-owner.ts', 'src/shared/owned-skills.ts', 'src/host/db.ts', 'src/host/skills.ts', 'src/host/owned-skills.ts', 'src/host/dispatch.ts', 'src/host/lifecycle.ts', 'src/host/lock.ts', 'src/host/paths.ts', 'src/host/plugin.ts', 'src/host/prompt-section.ts', 'src/host/config-files.ts', 'src/host/routes.ts', 'src/host/service.ts', 'src/host/tasks.ts', 'src/host/tools.ts', 'src/host/tree.ts'],
+  entryPoints: hostEntryPoints,
   format: 'esm',
   target: 'es2022',
   bundle: false,
@@ -37,18 +61,10 @@ await build({
    The package.json sets "type": "module", so esbuild would parse the source as
    ESM; build from a shadow dir whose package.json says "commonjs". The output
    bytes are identical to building in place, only the parse mode differs. */
-import { cpSync, readdirSync } from 'node:fs';
 rmSync('.build-client', { recursive: true, force: true });
 mkdirSync('.build-client', { recursive: true });
-mkdirSync('.build-client/client', { recursive: true });
-/* Every file under src/client must travel: the client imports ./file-icons
-   (generated icon table) beside index.ts; copying index.ts alone leaves an
-   unresolvable relative import and the panel goes blank. */
-for (const f of readdirSync('src/client')) cpSync(`src/client/${f}`, `.build-client/client/${f}`);
-/* The client imports geometry helpers from src/shared; the shadow dir must
-   carry them too, otherwise esbuild leaves a relative require() that the
-   browser module loader cannot resolve and the whole panel goes blank. */
-for (const f of readdirSync('src/shared')) cpSync(`src/shared/${f}`, `.build-client/shared/${f}`);
+cpSync('src/client', '.build-client/client', { recursive: true });
+cpSync('src/shared', '.build-client/shared', { recursive: true });
 writeFileSync('.build-client/package.json', JSON.stringify({ type: 'commonjs' }));
 try {
   await build({

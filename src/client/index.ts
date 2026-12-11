@@ -23,6 +23,9 @@ import {
   normalizeSkillSources, skillMatchesSource, filterSkillEntriesBySource,
   searchSkillEntries, sortSkillEntries, skillRefsExceptOwners, countSkillSources,
 } from '../shared/owned-skills';
+import {
+  TASK_COLUMN_IDS, TASK_REQUIRED_COLUMNS, isReadonlyAction,
+} from '../shared/contracts';
 
 export function pilineClientFactory(require) {
     const React = require('react');
@@ -4050,7 +4053,7 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
       open(target) { const first = [...this.listeners][0]; if (first) first(target); },
       subscribe(fn) { this.listeners.add(fn); return () => this.listeners.delete(fn); },
     };
-    const EVENT_LABEL: any = { 'node.complete': 'gate.approve', 'node.rework': 'gate.reworked', 'task.terminate': 'gate.abort', 'task.terminated': 'gate.abort' };
+    const EVENT_LABEL: any = { 'node.complete': 'gate.approve', 'node.rework': 'gate.reworked', 'task.rework': 'gate.reworked', 'task.terminate': 'gate.abort', 'task.terminated': 'gate.abort' };
     const clockOf = ms => { const d = new Date(Number(ms)); return isNaN(d.getTime()) ? '' : d.toTimeString().slice(0, 5); };
     function DecisionPanel({ state, sessionId }) {
       useLang();
@@ -4115,8 +4118,9 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
               h('span', { className: 'pl-spacer' }),
               h('button', { className: 'pl-button ghost', onClick: close, 'aria-label': tr('dp.close') }, '✕'));
             const sec = t => h('div', { className: 'pl-dp-sec' }, t);
-            const flow = h('div', { className: 'pl-dp-flow' }, steps.map((s, i) => [i ? h('span', { key: 'l' + s.id, className: 'ln' + (s.status === 'completed' ? ' done' : '') }) : null,
-              h('span', { key: s.id, className: 'st' + (s.status === 'completed' ? ' done' : '') + (s.id === node?.id ? ' cur' : '') }, h('i'), s.name)]));
+            const isStepDone = st => st === 'done' || st === 'completed';
+            const flow = h('div', { className: 'pl-dp-flow' }, steps.map((s, i) => [i ? h('span', { key: 'l' + s.id, className: 'ln' + (isStepDone(s.status) ? ' done' : '') }) : null,
+              h('span', { key: s.id, className: 'st' + (isStepDone(s.status) ? ' done' : '') + (s.id === node?.id ? ' cur' : '') }, h('i'), s.name)]));
             const verdict = String(task?.note?.verdict || node?.prompt || '');
             const left = h('div', null,
               sec(tr('dp.verdict')),
@@ -4395,16 +4399,20 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
       /* /global/action returns the design snapshot (agents + graphs), not the
          /global config snapshot; install it where the design page reads it. */
       const target = scope === 'global' ? 'globalDesign' : scope;
+      const readonly = isReadonlyAction(scope === 'global' ? 'global' : 'workspace', type, payload);
       try {
         const res = await call(path, { method: 'POST', body: JSON.stringify({ type, payload, sessionId }) });
-        const c = cacheFor(target, target === 'workspace' ? sessionId : undefined);
-        /* 2026-12-08 Lead：动作响应不一定是完整快照——task.note.get/set、file.open
-           只回 {taskId, note} / {taskId, path, channels}。此前无条件 c.state = res.data，
-           保存笔记后 state 丢掉 tasks/graphs，面板随即被 ".find of undefined" 打成崩溃边界。
+        /* 只读查询动作返回局部 DTO（如 workspace.taskDirs.get 的 {root, tasks}、
+           workspace.prompt.preview、config.status），绝不能流进 normalizeState
+           污染 cache.state，也不触发 revision/notify/BroadcastChannel。 */
+        if (readonly) return { ok: true, data: res.data };
+        const sid = target === 'workspace' ? sessionId : undefined;
+        const c = cacheFor(target, sid);
+        /* 2026-12-08 Lead：动作响应不一定是完整快照——task.note.set 等写动作只回部分字段。
            统一走 normalizeState：缺字段沿用旧值，绝不让 state 变成半张快照。 */
         c.state = normalizeState(c.state, res.data, target); c.error = null;
         adoptRevision(res.rev);
-        notify(target);
+        notify(target, sid);
         announceChange();
         return { ok: true, data: res.data };
       } catch (e) {
@@ -4505,7 +4513,7 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
     }
     function OverlaySlot({ id, children }) {
       const anchorRef = useRef(null);
-      const [, bump] = useState(0);
+      const [scope, bump] = useState(0);
       useEffect(() => {
         const onResize = () => bump(x => x + 1);
         window.addEventListener('resize', onResize);
@@ -4518,8 +4526,8 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
           ? h('div', { className: 'pl-ov-scope', style: overlayScopeVars(anchorRef) as any }, children)
           : null;
         setOverlay(id, scoped);
-        return () => setOverlay(id, null);
-      });
+      }, [id, children, scope]);
+      useEffect(() => () => { if (overlayLive) setOverlay(id, null); }, [id]);
       if (overlayLive) return sentinel;
       return children
         ? h('div', { className: 'pl-ov-scope', style: overlayScopeVars(anchorRef) as any }, sentinel, children)
@@ -5180,10 +5188,10 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
     }
 
     /* ---------- §6.10 任务表列模型（第 15 轮） ---------- */
-    /* 与 Host src/host/tasks.ts 的 TASK_COLUMN_IDS 同序同集合；折叠图标是行首固定
-       控件、不参与列配置。tests/wt-task-table-client.test.mjs 做漂移守卫。 */
-    const TASK_COLUMNS = ['id', 'title', 'priority', 'module', 'stage', 'owner', 'progress', 'updated', 'status'];
-    const TASK_COLUMNS_REQUIRED = ['id', 'title', 'stage', 'status'];
+    /* 与 Host 共用 src/shared/contracts.ts 的唯一契约；折叠图标是行首固定控件、
+       不参与列配置。tests/wt-task-table-client.test.mjs 做漂移守卫。 */
+    const TASK_COLUMNS = TASK_COLUMN_IDS;
+    const TASK_COLUMNS_REQUIRED = TASK_REQUIRED_COLUMNS;
     const TASK_COLUMN_LABELS = {
       id: 'tasks.colId', title: 'tasks.colName', priority: 'tasks.colPriority', module: 'tasks.colModule',
       stage: 'tasks.colCurrent', owner: 'tasks.headOwner', progress: 'tasks.colProgress',
@@ -8724,7 +8732,7 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
           document.body.appendChild(ta); ta.select(); document.execCommand('copy'); document.body.removeChild(ta);
         }
         setToast({ text: tr('ws.toastCopied') });
-      } catch { setToast({ text: tr('ws.toastCopied'), kind: 'error' }); }
+      } catch { setToast({ text: tr('ws.taskDirsCopyFailed'), kind: 'error' }); }
     };
 
     /* 列配置：与任务表列配置共用同一份 state.taskColumns 真值与同一 action task.columns.set，

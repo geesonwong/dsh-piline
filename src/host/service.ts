@@ -471,7 +471,7 @@ function assertGraphPublishable(def) {
 export class PilineService {
   declare ctx: any; declare config: any; declare globalReady: any; declare closed: any;
   declare db: any; declare global: any; declare locks: any; declare stores: any;
-  declare currentSessionId: any; declare changeListeners: any; declare revision: any;
+  declare currentSessionId: any; declare changeListeners: any; declare closeListeners: any; declare revision: any;
   declare runtime: any; declare workspaceId: any;
   declare workspaceObj: any; declare dispatcher: any; declare dshChildren: any;
   declare dshTreeSnapshot: any; declare dshTreeRefreshedAt: number; declare dshTreeRefreshing: boolean; declare dshTreeSig: string;
@@ -490,6 +490,7 @@ export class PilineService {
     this.stores = new Map();
     this.currentSessionId = null;
     this.changeListeners = new Set();
+    this.closeListeners = new Set();
     this.revision = 0;
     this.runtime = null;            // injected DSH handles: { subagents, agents, userQuestions }
     this.dshChildren = new Map();   // parentSessionId -> [{ id, name, at }]
@@ -1355,13 +1356,13 @@ export class PilineService {
     /* 全局模板条目的简介：先扫节点嵌入内容、再扫 Agent 嵌入内容（任一命中即取
        SKILL.md 文件头的 description），两边都没有才是空串。 */
     const gDescription = new Map<string, string>();
-    const scanOwnedDescription = (json: any) => {
+    const scanOwnedDescription = (targetMap: Map<string, string>, json: any) => {
       for (const skill of parseOwnedSkills(json)) {
-        if (!gDescription.has(skill.name)) gDescription.set(skill.name, skillDescriptionOf(skill.files));
+        if (!targetMap.has(skill.name)) targetMap.set(skill.name, skillDescriptionOf(skill.files));
       }
     };
-    for (const node of gNodes) scanOwnedDescription(node.owned_skills_json);
-    for (const a of this.global.prepare('SELECT owned_skills_json FROM global_agents WHERE deleted_at IS NULL').all()) scanOwnedDescription((a as any).owned_skills_json);
+    for (const node of gNodes) scanOwnedDescription(gDescription, node.owned_skills_json);
+    for (const a of this.global.prepare('SELECT owned_skills_json FROM global_agents WHERE deleted_at IS NULL').all()) scanOwnedDescription(gDescription, (a as any).owned_skills_json);
 
     const globalOwned = [...gOwners.keys()].sort((a, b) => a.localeCompare(b)).filter(name => !protocol.has(name)).map(name => {
       const owners = stripKeys(gOwners.get(name));
@@ -1409,8 +1410,8 @@ export class PilineService {
     /* 工作区条目的简介兜底：磁盘目录不在时，从节点/Agent 嵌入的 owned_skills_json 取
        文件头 description（同样先节点后 Agent）；工作区副本只记名字时仍为空串。 */
     const wsDescription = new Map<string, string>();
-    for (const node of wNodes) scanOwnedDescription(node.owned_skills_json);
-    for (const agent of wAgents) scanOwnedDescription(agent.owned_skills_json);
+    for (const node of wNodes) scanOwnedDescription(wsDescription, node.owned_skills_json);
+    for (const agent of wAgents) scanOwnedDescription(wsDescription, agent.owned_skills_json);
     for (const node of wNodes) {
       const nodeRef = { scope: 'workspace', kind: 'node', graphName: node.graphName, nodeName: node.nodeName || '', nodeKey: node.nodeKey };
       for (const name of ownedSkillNames(node.owned_skills_json)) {
@@ -2279,8 +2280,20 @@ export class PilineService {
       const kind = p.kind === 'human' ? 'human' : 'agent';
       const models = kind === 'human' ? [] : sanitizeModels(p.models ?? (p.model ? [p.model] : []));
       const owned = this.validateOwnedSkillList(p.ownedSkills, `Agent ${name}`);
-      this.global.prepare(`INSERT INTO global_agents (id,kind,name,display_name,role,avatar_color,avatar_seed,base_prompt,model,models_json,owned_skills_json)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?)`).run(randomUUID(), kind, name, p.displayName || name, p.role || '', p.avatarColor || '#64748b', p.avatarSeed || name, p.basePrompt || '', models[0] || '', JSON.stringify(models), JSON.stringify(owned));
+      const id = randomUUID();
+      withImmediateTx(this.global, tx => {
+        tx.prepare(`INSERT INTO global_agents (id,kind,name,display_name,role,avatar_color,avatar_seed,base_prompt,model,models_json,owned_skills_json)
+          VALUES (?,?,?,?,?,?,?,?,?,?,?)`).run(id, kind, name, p.displayName || name, p.role || '', p.avatarColor || '#64748b', p.avatarSeed || name, p.basePrompt || '', models[0] || '', JSON.stringify(models), JSON.stringify(owned));
+        if (Array.isArray(p.skills)) {
+          const seen = new Set<string>();
+          for (const rawKey of p.skills) {
+            const key = String(rawKey || '').trim();
+            if (!key || seen.has(key)) continue;
+            seen.add(key);
+            tx.prepare('INSERT INTO global_agent_skills (id,agent_id,skill_key) VALUES (?,?,?)').run(randomUUID(), id, key);
+          }
+        }
+      });
       return this.globalDesignState();
     }
     if (type === 'graph.create') {
@@ -2592,6 +2605,8 @@ export class PilineService {
           return designGraphs();
         }
         this.ensure(sid);
+        const check = this.publishSkillsCheck(p?.versionId, 'workspace');
+        if (check) await check;
         const result = this.publishGraph(p || {}, reserved);
         if (result && typeof (result as any).then === 'function') return { graphs: (await (result as any)).graphs };
         return { graphs: (result as any).graphs };
@@ -2803,10 +2818,10 @@ export class PilineService {
     return t;
   }
 
-  l1SessionOf(taskId) {
-    return this.db.prepare(`SELECT ai.session_id FROM agent_instances ai JOIN tasks t ON t.l1_agent_instance_id=ai.id
+  l1SessionOf(taskId, db = this.db) {
+    return db.prepare(`SELECT ai.session_id FROM agent_instances ai JOIN tasks t ON t.l1_agent_instance_id=ai.id
       WHERE t.id=? AND ai.session_id IS NOT NULL`).get(taskId)?.session_id
-      || this.db.prepare("SELECT session_id FROM agent_sessions WHERE task_id=? AND role='L1' AND status='active' ORDER BY bound_at LIMIT 1").get(taskId)?.session_id
+      || db.prepare("SELECT session_id FROM agent_sessions WHERE task_id=? AND role='L1' AND status='active' ORDER BY bound_at LIMIT 1").get(taskId)?.session_id
       || null;
   }
 
@@ -2942,14 +2957,17 @@ export class PilineService {
 
   /* 发布技能校验的异步部分：需要核对宿主清单时返回 Promise（缺技能拒绝、清单
      拿不到也拒绝）；要用的技能为空、或全部是保留技能（插件协议技能 + 系统技能
-     目录，不依赖宿主清单也查得到）时返回 null，发布保持同步。 */
+     目录 + 工作区项目磁盘目录，不依赖宿主清单也查得到）时返回 null，发布保持同步。 */
   publishSkillsCheck(versionId, rawScope = 'workspace') {
     const wanted = this.publishWantedSkills(versionId, rawScope);
     if (!wanted.size) return null;
     const reserved = new Set(this.reservedSkillNames());
+    const global = this.normalizeScope(rawScope) === 'global';
+    if (!global && this.workspaceObj?.path) {
+      for (const s of discoverWorkspaceSkills(this.workspaceSkillRoot().root)) reserved.add(s.name);
+    }
     const pending = [...wanted].filter(name => !reserved.has(name));
     if (!pending.length) return null;
-    const global = this.normalizeScope(rawScope) === 'global';
     const purpose = global ? '共享工作流不能发布' : '工作流不能发布';
     return (async () => {
       const available = await this.requireSkillCatalog(purpose, global ? {} : { cwd: this.workspaceObj.path });
@@ -3439,14 +3457,14 @@ export class PilineService {
       throw new PilineError('node/block-reason', 'reason must be external | failed; human gates belong to the user.', 400);
     }
     if (n.kind === 'human') throw new PilineError('node/human-gate', 'Human gates cannot be blocked by agents.', 403);
-    return withImmediateTx(this.db, tx => {
+    withImmediateTx(this.db, tx => {
       tx.prepare("UPDATE nodes SET status='blocked', is_ready=0, blocked_reason=?, updated_at=CAST(strftime('%s','now') AS INTEGER)*1000 WHERE id=?").run(reason, n.id);
       tx.prepare('DELETE FROM node_leases WHERE node_id=?').run(n.id);
       recordRevision(tx, { taskId: t.id, eventType: `node.blocked:${n.display_id}`, payload: { nodeId: n.id, reason, note: String(p.note || '').slice(0, 300) } });
       this.event(tx, { taskId: t.id, nodeId: n.id, type: 'node.block', from: n.status, to: 'blocked', note: reason });
+      const l1 = this.l1SessionOf(t.id, tx);
+      if (l1) enqueueDispatch(tx, { taskId: t.id, nodeId: n.id, targetSessionId: l1, targetRole: 'L1', type: 'node.blocked', payload: { nodeName: n.name, reason } });
     });
-    const l1 = this.l1SessionOf(t.id);
-    if (l1) enqueueDispatch(this.db, { taskId: t.id, nodeId: n.id, targetSessionId: l1, targetRole: 'L1', type: 'node.blocked', payload: { nodeName: n.name, reason } });
     this.noteChange();
     return this.scopedState(t.id);
   }
@@ -3785,7 +3803,9 @@ export class PilineService {
     this.closed = true;
     if (this.statusPushTimer) { clearTimeout(this.statusPushTimer); this.statusPushTimer = null; }
     try { this.dispatcher?.stop(); } catch {}
-    for (const fn of this.changeListeners) { try { fn(this.revision); } catch {} }
+    for (const onClose of [...this.closeListeners]) { try { onClose(); } catch {} }
+    this.closeListeners.clear();
+    for (const fn of [...this.changeListeners]) { try { fn(this.revision); } catch {} }
     this.changeListeners.clear();
     for (const store of this.stores.values()) { try { store.db.close(); } catch {} }
     this.stores.clear();
@@ -3805,9 +3825,13 @@ export class PilineService {
     for (const fn of [...this.changeListeners]) { try { fn(this.revision); } catch {} }
     return this.revision;
   }
-  subscribeChanges(fn) {
+  subscribeChanges(fn, onClose?) {
     this.changeListeners.add(fn);
-    return () => this.changeListeners.delete(fn);
+    if (typeof onClose === 'function') this.closeListeners.add(onClose);
+    return () => {
+      this.changeListeners.delete(fn);
+      if (typeof onClose === 'function') this.closeListeners.delete(onClose);
+    };
   }
 
   /* RP R4 §10 / D10=B: flattened top-level slash commands. Each action is
@@ -4087,7 +4111,7 @@ export class PilineService {
       /* 2026-12-10：人做过的裁决单独给（最近 8 条），供决策面板的「决策记录」使用；
          动态区只留最近 5 条事件，会把早先的人工裁决挤掉。 */
       t.decisions = db.prepare(`SELECT type,note,created_at createdAt FROM events
-        WHERE task_id=? AND actor_kind='human' AND type IN ('node.complete','node.rework','task.terminate') ORDER BY created_at DESC, rowid DESC LIMIT 8`).all(t.id).reverse();
+        WHERE task_id=? AND actor_kind='human' AND type IN ('node.complete','task.rework','task.terminate') ORDER BY created_at DESC, rowid DESC LIMIT 8`).all(t.id).reverse();
       if (String(t.graphId).startsWith('clone:graph:')) t.graphId = `shared:graph:${String(t.graphId).slice('clone:graph:'.length)}`;
     }
     /* Local usage count: tasks in THIS workspace pinned to each graph. Global
@@ -4113,7 +4137,16 @@ export class PilineService {
       LEFT JOIN agents ag ON ag.id=ai.agent_id
       WHERE m.kind='ask' AND m.status IN ('pending','expired')
       ORDER BY m.created_at DESC LIMIT 50`).all()
-      .map(m => ({ ...m, options: m.optionsJson ? JSON.parse(m.optionsJson) : [], multi: !!m.multi }));
+      .map(m => {
+        let options: any[] = [];
+        if (m.optionsJson) {
+          try {
+            const parsed = JSON.parse(m.optionsJson);
+            if (Array.isArray(parsed)) options = parsed;
+          } catch { options = []; }
+        }
+        return { ...m, options, multi: !!m.multi };
+      });
     return {
       asks,
       instances,
@@ -4936,6 +4969,7 @@ export class PilineService {
       /* 结束节点由 L1 执行：L1 完成 E 才真正收口任务。 */
       const finishingEnd = n.node_role === 'end';
       tx.prepare("UPDATE nodes SET status='completed', is_ready=0, blocked_reason=NULL, updated_at=CAST(strftime('%s','now') AS INTEGER)*1000 WHERE id=?").run(n.id);
+      tx.prepare('DELETE FROM node_leases WHERE node_id=?').run(n.id);
       this.event(tx, { taskId: t.id, nodeId: n.id, type: 'node.complete', from: n.status, to: 'completed', actorSession: p.actorSession ?? null, actorKind: p.actorKind ?? null });
       const outs = tx.prepare("SELECT e.to_node_id toId, n.* FROM node_edges e JOIN nodes n ON n.id=e.to_node_id WHERE e.task_id=? AND e.from_node_id=? AND e.kind='flow'").all(t.id, n.id);
       const advanced = [];
@@ -4976,15 +5010,18 @@ export class PilineService {
     const actorSession = p.actorSession || this.currentSessionId || null;
     const actorKind = p.actorKind || null;
     const wasOpen = !['completed', 'terminated'].includes(t.status);
-    return withImmediateTx(db, tx => {
+    let sessionsToStop: string[] = [];
+    const nextState = withImmediateTx(db, tx => {
       tx.prepare("UPDATE tasks SET status='terminated', outcome='cancel', status_reason=NULL, closed_at=CAST(strftime('%s','now') AS INTEGER)*1000, updated_at=CAST(strftime('%s','now') AS INTEGER)*1000 WHERE id=?").run(t.id);
       /* E2E-7: no node of a terminated task stays ready. */
       tx.prepare("UPDATE nodes SET is_ready=0 WHERE task_id=? AND status NOT IN ('completed')").run(t.id);
       tx.prepare("UPDATE nodes SET status='not_started', blocked_reason=NULL WHERE task_id=? AND status IN ('running','blocked')").run(t.id);
+      tx.prepare('DELETE FROM node_leases WHERE node_id IN (SELECT id FROM nodes WHERE task_id=?)').run(t.id);
       /* E2E-6: close live instances so counts stay honest (session ids kept).
-         Capture the live list BEFORE closing - the termination notices below
-         are addressed to exactly these sessions. */
+         Capture the live list BEFORE closing - the termination notices and
+         post-commit interrupts below are addressed to exactly these sessions. */
       const liveInstances = tx.prepare("SELECT id,kind,session_id FROM agent_instances WHERE task_id=? AND status='active' AND session_id IS NOT NULL").all(t.id);
+      sessionsToStop = liveInstances.map(inst => String(inst.session_id)).filter(Boolean);
       tx.prepare("UPDATE agent_instances SET status='closed' WHERE task_id=? AND status='active'").run(t.id);
       tx.prepare("UPDATE dispatches SET state='dead', last_error='task terminated', updated_at=CAST(strftime('%s','now') AS INTEGER)*1000 WHERE task_id=? AND state='pending'").run(t.id);
       recordRevision(tx, { taskId: t.id, eventType: 'task.terminate', payload: {} });
@@ -5007,13 +5044,13 @@ export class PilineService {
     /* RP R4: after commit, actually stop the closed instances' live runs.
        Manual termination is user authority by definition. Runs OUTSIDE the tx
        (an interrupt here would nest a transaction). */
-    const toStop = db.prepare("SELECT session_id FROM agent_instances WHERE task_id=? AND status='closed' AND session_id IS NOT NULL").all(t.id);
     const interrupt = this.runtime?.subagents?.interrupt;
-    if (interrupt) {
-      for (const row of toStop) {
-        try { interrupt(row.session_id, { kind: 'user' }); } catch { /* the notice already went out */ }
+    if (interrupt && sessionsToStop.length) {
+      for (const sid of sessionsToStop) {
+        try { interrupt(sid, { kind: 'user' }); } catch { /* the notice already went out */ }
       }
     }
+    return nextState;
   }
 
   reworkTask(p) {

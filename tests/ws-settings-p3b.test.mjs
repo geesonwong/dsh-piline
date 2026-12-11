@@ -15,6 +15,7 @@ import { join } from 'node:path';
 import { PilineService } from '../lib/host/service.js';
 import { newTestService, ALL_TEST_AGENTS } from './helpers/seed-fixture.mjs';
 import { assertLosslessJson } from './helpers/lossless-json.mjs';
+import { readClientSource } from './helpers/client-source.mjs';
 
 const here = new URL('..', import.meta.url).pathname;
 
@@ -133,7 +134,7 @@ test('workspace.taskDirs.get: root, temp_dir parity and real-fs exists flags (re
 });
 
 test('client source: all four blocks are wired into WorkspaceSettingsPage with shared persistence', () => {
-  const src = readFileSync(join(here, 'src/client/index.ts'), 'utf8');
+  const src = readClientSource();
   const pageAt = src.indexOf('function WorkspaceSettingsPage');
   assert.ok(pageAt > 0);
   const page = src.slice(pageAt, src.indexOf('/* ---------- slot-facing components ---------- */', pageAt));

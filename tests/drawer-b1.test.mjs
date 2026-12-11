@@ -17,6 +17,7 @@ import { newTestService } from './helpers/seed-fixture.mjs';
 import { openDemo, seedDemo } from './helpers/demo-fixture.mjs';
 import { ensureDatabase, SCHEMA_VERSION } from '../lib/host/lifecycle.js';
 import { fitCenter, taskFlowLayout, FIT_MIN_SCALE } from '../lib/shared/canvas-fit.js';
+import { readClientSource } from './helpers/client-source.mjs';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 const workspaceSchema = readFileSync(`${here}../db/workspace/schema.sql`, 'utf8');
@@ -206,7 +207,7 @@ const rejects = async (fn, match) => {
 });
 
 /* #209 */ test('#209 copy-relative-path uses the workspace root as its base (U10)', () => {
-  const src = readFileSync(`${here}../src/client/index.ts`, 'utf8');
+  const src = readClientSource();
   /* 客户端必须用 workspacePath 切片算工作区相对路径 */
   assert.ok(src.includes("const relWs = base && abs.startsWith(base + '/') ? abs.slice(base.length + 1) : abs;"), 'workspace-relative slicing missing');
   /* 纯算法断言：给定 workspacePath 与任务目录下文件，相对路径以 .piline/tasks/<任务目录>/ 开头 */

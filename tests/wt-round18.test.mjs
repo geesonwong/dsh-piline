@@ -2,9 +2,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { readClientSource } from './helpers/client-source.mjs';
 
 const here = new URL('..', import.meta.url).pathname;
-const src = readFileSync(`${here}src/client/index.ts`, 'utf8');
+const src = readClientSource();
 const dict = JSON.parse(readFileSync(`${here}docs/i18n-dictionary-v1.json`, 'utf8'));
 
 test('sidebar tab stays mounted so entering a child session never drops it', () => {

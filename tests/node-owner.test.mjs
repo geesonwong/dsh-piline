@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { PilineService } from '../lib/host/service.js';
 import { newTestService } from './helpers/seed-fixture.mjs';
 import { openDemo } from './helpers/demo-fixture.mjs';
+import { readClientSource } from './helpers/client-source.mjs';
 
 function make() {
   const root = mkdtempSync(join(tmpdir(), 'piline-owner-'));
@@ -89,7 +90,7 @@ test('a node opens a conversation only for work bound to it; a human node never 
 });
 
 test('client: agent lookup aliases a workspace copy to its shared entry, and no page rebuilds the map by hand', () => {
-  const src = readFileSync(new URL('../src/client/index.ts', import.meta.url), 'utf8');
+  const src = readClientSource();
   assert.match(src, /if \(String\(a\.id\)\.startsWith\('shared:agent:'\) && a\.sourceId\) m\.set\(`clone:agent:\$\{a\.sourceId\}`, a\);/, '副本 id 别名到共享条目');
   /* The id-keyed map is built in exactly one place (agentById); a second
    * hand-built one would silently lose the alias. */

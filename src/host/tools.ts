@@ -6,6 +6,7 @@
 import { PilineError } from './service.js';
 import { PILINE_SKILLS } from './skills.js';
 import { createDispatcher } from './dispatch.js';
+import type { ActorRole } from '../shared/contracts.js';
 
 const OUT = { type: 'object' };
 const render = (_args, value) => [{ type: 'text', text: JSON.stringify(value ?? {}) }];
@@ -39,14 +40,14 @@ export function registerAutomation(ctx, service) {
      therefore declared dependency injection (`ctx.inject([name], …)`), which
      runs the callback whenever the service is provided; test fakes without
      `inject` fall back to a snapshot with a single warn instead of silence. */
-  const withService = (name, cb) => {
+  const withService = (name, cb, { optional = false } = {}) => {
     if (typeof ctx.inject === 'function') {
       ctx.inject([name], scope => cb(scope[name], scope));
       return;
     }
     const svc = ctx.get?.(name) || ctx[name] || null;
     if (svc && typeof svc.register === 'function') { cb(svc, null); return; }
-    warnOnce(`[piline] ${name} service unavailable; piline ${name} registrations skipped (routes/hooks/dispatch still active)`);
+    if (!optional) warnOnce(`[piline] ${name} service unavailable; piline ${name} registrations skipped (routes/hooks/dispatch still active)`);
   };
 
   // Runtime handles: real DSH services here; a test fake via attachRuntime.
@@ -173,8 +174,16 @@ export function registerAutomation(ctx, service) {
       try { return roles.includes(service.roleOf(context.agent.id).role); } catch { return false; }
     };
 
-    const tool = (name, description, parameters, roles, handler, { write = true, when: whenOverride }: any = {}, ..._legacy: any[]) => {
+    const tool = (
+      name: string,
+      description: string,
+      parameters: any,
+      roles: ActorRole[],
+      handler: (args: any, exec: any, sessionId: string | undefined) => any,
+      options: { write?: boolean; when?: (context: any) => boolean } = {},
+    ) => {
       if (!toolsService || typeof toolsService.register !== 'function') return;
+      const { write = true, when: whenOverride } = options;
       let dispose;
       try {
         dispose = toolsService.register({
@@ -185,12 +194,14 @@ export function registerAutomation(ctx, service) {
               /* RP R4: L0 tools carry no `when` (conditional registrations are
                  excluded on paths without a resolved tool set, tools.md), so the
                  role boundary is enforced here: unresolvable callers default to
-                 L0 (the main session); bound L1/L2 are rejected. */
+                 L0 (the main session); callers whose role is not in `roles` are
+                 rejected (so ['L0', 'L1'] tools allow both L0 and L1). */
               if (roles.includes('L0')) {
-                let role = 'L0';
+                let role: ActorRole = 'L0';
                 try { role = service.roleOf(sessionId).role; } catch { /* unresolvable caller = the main session */ }
-                if (role !== 'L0') {
-                  throw new PilineError('actor/role', '此工具仅限主会话（L0）使用；当前角色 ' + role + '。', 403);
+                if (!roles.includes(role)) {
+                  const allowed = roles.join('/');
+                  throw new PilineError('actor/role', `此工具仅限 ${allowed} 会话使用；当前角色 ${role}。`, 403);
                 }
               }
               const value = await handler(args || {}, exec, sessionId);
@@ -245,7 +256,7 @@ export function registerAutomation(ctx, service) {
     }, { write: false });
 
     tool('piline_agent_tree', '读取当前工作区 Agent 树（L0→L1→L2 全树，含 sessionId/name/role/parentSessionId/taskId/nodeId/status）。', obj({}), ['L0', 'L1'],
-      (_args, _exec, sessionId) => ({ agentTree: service.state(sessionId).agentTree }), ['L0', 'L1'], { write: false });
+      (_args, _exec, sessionId) => ({ agentTree: service.state(sessionId).agentTree }), { write: false });
 
     const lifecycle = (name, description, fn) => tool(name, description, obj({ taskId: str('Task id') }, ['taskId']), ['L0'],
       async (args, exec) => ({ state: await Promise.resolve(fn(args, exec)) }));
@@ -269,7 +280,7 @@ export function registerAutomation(ctx, service) {
         nodes: nodes.map(n => ({ id: n.id, displayId: n.display_id, name: n.name, kind: n.kind, status: n.status, isReady: !!n.is_ready, blockedReason: n.blocked_reason, assigneeName: n.assigneeName })),
         artifacts, boundRole: actor.role, sessionId: actor.sessionId,
       };
-    }, ['L1', 'L2'], { write: false });
+    }, { write: false });
 
     tool('piline_task_update', '修改 Task 内容字段（title/description/priority/cycle/module）；带 baseRevision 乐观锁。status/outcome 等不可改。', obj({
       title: str('新标题'),
@@ -440,12 +451,12 @@ export function registerAutomation(ctx, service) {
     tool('piline_workflow_list', '列出工作流（含最新版本号、状态、节点数）。存在未发布草稿时状态显示为 draft，此时该工作流可能同时有已发布的旧版本——要确认已发布版本请看版本列表。scope=global 列全局共享工作流。', obj({
       scope: scopeArg('工作流', 'shared:graph:', '全局列表只报摘要，详情用 piline_workflow_get。'),
     }), ['L0'],
-      (args, _exec, sessionId) => service.graphStore(args.scope, sessionId).list(), ['L0'], { write: false });
+      (args, _exec, sessionId) => service.graphStore(args.scope, sessionId).list(), { write: false });
 
     tool('piline_workflow_get', '读取工作流详情：节点、边、指派。存在未发布草稿时返回的是草稿而不是已发布版本，返回里的 status 与 version 标明是哪一个；不要据此判断「没有已发布版本」。节点的 id 与边的 id 每次保存草稿都会重新生成，对照请按 key 与 from/to。', obj({
       graphId: str('graphId'), scope: scopeArg('工作流', 'shared:graph:', '也可传工作流 key。'),
     }, ['graphId']), ['L0'],
-      (args, _exec, sessionId) => service.graphStore(args.scope, sessionId).get(restArgs(args)), ['L0'], { write: false });
+      (args, _exec, sessionId) => service.graphStore(args.scope, sessionId).get(restArgs(args)), { write: false });
 
     tool('piline_workflow_create', '新建工作流草稿（Start+End）。scope=global 建全局共享工作流。', obj({
       name: str('名称'), description: str('描述'), scope: scopeArg('工作流', 'shared:graph:', '全局草稿同样从 Start+End 起。'),
@@ -485,7 +496,7 @@ export function registerAutomation(ctx, service) {
     tool('piline_workflow_validate', '发布预检：连通性、Start/End、指派、默认 L1；不落任何写。scope=global 预检全局共享版本。', obj({
       versionId: str('版本 id'), scope: scopeArg('工作流', 'shared:graph:', '只做校验，不落写。'),
     }, ['versionId']), ['L0'],
-      (args, _exec, sessionId) => service.graphStore(args.scope, sessionId).validate(restArgs(args)), ['L0'], { write: false });
+      (args, _exec, sessionId) => service.graphStore(args.scope, sessionId).validate(restArgs(args)), { write: false });
 
     tool('piline_workflow_delete', '归档工作流（软删，永不硬删）；返回被引用 Task 数。必须带 confirm:true（先向用户确认）。scope=global 归档全局共享工作流。', obj({
       graphId: str('graphId'), confirm: { type: 'boolean', description: '用户确认后置 true' },
@@ -506,7 +517,7 @@ export function registerAutomation(ctx, service) {
     tool('piline_workflow_export', '导出 piline.workflow JSON（自包含，无内部 id）。scope=global 导出全局共享工作流。', obj({
       graphId: str('graphId'), scope: scopeArg('工作流', 'shared:graph:', '导出的 sourceScope 标出作用域。'),
     }, ['graphId']), ['L0'],
-      (args, _exec, sessionId) => service.graphStore(args.scope, sessionId).export(restArgs(args)), ['L0'], { write: false });
+      (args, _exec, sessionId) => service.graphStore(args.scope, sessionId).export(restArgs(args)), { write: false });
 
     tool('piline_workflow_instantiate', '把全局工作流模板（最新已发布版本）整套复制到当前工作区：生成可编辑草稿；被指派的全局 Agent（含默认 L1）复制成工作区 Agent（名字、显示名、角色、头像、提示词、技能照搬）；模板的归属技能写到项目根 .agents/skills/<name>/（已存在同名目录跳过不覆盖）。工作区副本里 ownedSkills 只记名字，内容以磁盘为准。返回 graphId/versionId、模板 Agent 与副本的对应、写入的技能目录、跳过的技能、警告。', obj({
       graphId: str('全局工作流模板的 graphId（接受 shared:graph:<id>）'),
@@ -519,12 +530,12 @@ export function registerAutomation(ctx, service) {
     tool('piline_agent_list', '列出 Agent（含 role/model/models/skills）。scope=global 列全局共享 Agent（返回带 scope/shared 标记）。', obj({
       scope: scopeArg('Agent', 'shared:agent:', '工作区列表含 shared:agent:* 只读投影。'),
     }), ['L0'],
-      (args, _exec, sessionId) => service.agentStore(args.scope, sessionId).list(), ['L0'], { write: false });
+      (args, _exec, sessionId) => service.agentStore(args.scope, sessionId).list(), { write: false });
 
     tool('piline_agent_get', '读取单个 Agent。scope=global 读全局共享 Agent（接受 shared:agent:<id> 或裸 id）。', obj({
       agentId: str('agentId'), scope: scopeArg('Agent', 'shared:agent:', '也可传 agent name。'),
     }, ['agentId']), ['L0'],
-      (args, _exec, sessionId) => service.agentStore(args.scope, sessionId).get(restArgs(args)), ['L0'], { write: false });
+      (args, _exec, sessionId) => service.agentStore(args.scope, sessionId).get(restArgs(args)), { write: false });
 
     tool('piline_agent_create', '新建 Agent（kind agent/human）。scope=global 新建全局共享 Agent。', obj({
       name: str('名称'), displayName: str('显示名'), role: str('角色说明'), kind: str('agent|human'),
@@ -552,7 +563,7 @@ export function registerAutomation(ctx, service) {
     tool('piline_agent_validate', '校验 Agent 名称/类型完整性。scope=global 校验全局共享 Agent。', obj({
       agentId: str('agentId'), scope: scopeArg('Agent', 'shared:agent:', '只读校验。'),
     }, ['agentId']), ['L0'],
-      (args, _exec, sessionId) => service.agentStore(args.scope, sessionId).validate(restArgs(args)), ['L0'], { write: false });
+      (args, _exec, sessionId) => service.agentStore(args.scope, sessionId).validate(restArgs(args)), { write: false });
 
     /* ---- L0: 工作区归属技能目录（只作用于工作区）----
        模板（全局）的归属技能随模板保存，内容存在库里；工作区的归属技能是项目
@@ -571,7 +582,7 @@ export function registerAutomation(ctx, service) {
       (_args, _exec, sessionId) => {
         service.ensure(sessionId);
         return { projectPrompt: service.projectPrompt() };
-      }, ['L0'], { write: false });
+      }, { write: false });
 
     tool('piline_workspace_prompt_update', '写入/清除本项目提示词（三层提示词的第一层；空串＝清除）。必须先向用户展示并确认再调用。参数 { prompt }：字符串，≤131072 字符（UTF-16 计长），纯空白视为空串，除纯空白外不 trim 内文。', obj({
       prompt: str('项目提示词原文；空串＝清除'),
@@ -584,8 +595,8 @@ export function registerAutomation(ctx, service) {
   };
   withService('tools', svc => registerTools(svc));
 
-  const actionCards = ctx.get?.('actionCards') || null;
-  if (actionCards && typeof actionCards.register === 'function') {
+  withService('actionCards', (actionCards, scope) => {
+    if (!actionCards || typeof actionCards.register !== 'function') return;
     try {
       const details = {
         safeParse(value) {
@@ -595,7 +606,7 @@ export function registerAutomation(ctx, service) {
           return ok ? { success: true, data: value } : { success: false, error: new Error('invalid piline_gate details') };
         },
       };
-      track(actionCards.register({
+      const register = () => actionCards.register({
         action: 'piline_gate',
         details,
         verbs: { approve: { writes: true }, rework: { writes: true }, abort: { writes: true } },
@@ -621,13 +632,15 @@ export function registerAutomation(ctx, service) {
           } catch (error) {
             return { status: 'refused', reason: String(error?.message || error).slice(0, 300) };
           }
-
         },
-      }));
+      });
+      const useScopeEffect = scope && typeof scope.effect === 'function';
+      const dispose = useScopeEffect ? scope.effect(register, 'piline: actionCard piline_gate') : register();
+      if (typeof dispose === 'function') track(dispose);
     } catch (error) {
       console.warn('[piline] actionCards register skipped:', error?.message || error);
     }
-  }
+  }, { optional: true });
 
   return () => {
     try { dispatcher.stop(); } catch {}

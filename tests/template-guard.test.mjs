@@ -11,6 +11,7 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { newTestService, TEST_LEAD, TEST_DEV } from './helpers/seed-fixture.mjs';
+import { readClientSource } from './helpers/client-source.mjs';
 
 function make() {
   const root = mkdtempSync(join(tmpdir(), 'piline-template-'));
@@ -180,7 +181,7 @@ test('task.run（piline_run 入口）拦缺技能；负责人自己的技能也�
 });
 
 test('客户端源码：候选只列工作区项，复制走 instantiate，模板文案在产物里', async () => {
-  const source = readFileSync(new URL('../src/client/index.ts', import.meta.url), 'utf8');
+  const source = readClientSource();
   /* 指派候选与新建节点兜底都不抓全局 Agent（两处 pool）。 */
   const pools = [...source.matchAll(/const pool = \(agents \|\| \[\]\)\.filter\(a => !isShared\(a\.id\)/g)];
   assert.equal(pools.length, 2, 'AgentPicker 与 addNode 的候选池都排除全局条目');

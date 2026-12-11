@@ -7,10 +7,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { transform } from 'esbuild';
+import { readClientSource } from './helpers/client-source.mjs';
 
 const here = new URL('..', import.meta.url).pathname;
 const sharedSrc = readFileSync(`${here}src/shared/task-view.ts`, 'utf8');
-const clientSrc = readFileSync(`${here}src/client/index.ts`, 'utf8');
+const clientSrc = readClientSource();
 const dict = JSON.parse(readFileSync(`${here}docs/i18n-dictionary-v1.json`, 'utf8'));
 
 async function loadShared() {

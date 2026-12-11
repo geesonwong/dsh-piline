@@ -5,21 +5,22 @@
 // ④ 客户端源码不得出现相对路径 require()（浏览器加载器解析不了，面板会空白）。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { TASK_COLUMN_IDS, TASK_REQUIRED_COLUMNS } from '../lib/host/tasks.js';
+import {
+  TASK_COLUMN_IDS as SHARED_TASK_COLUMN_IDS,
+  TASK_REQUIRED_COLUMNS as SHARED_TASK_REQUIRED_COLUMNS,
+} from '../lib/shared/contracts.js';
+import { readClientSource } from './helpers/client-source.mjs';
 
-const source = readFileSync(new URL('../src/client/index.ts', import.meta.url), 'utf8');
-const clientPath = 'src/client/index.ts';
-
-function arrayLiteral(name) {
-  const m = source.match(new RegExp(`const ${name} = \\[([^\\]]*)\\]`));
-  assert.ok(m, `${name} not found in ${clientPath}`);
-  return m[1].split(',').map(x => x.trim().replace(/^['"]|['"]$/g, '')).filter(Boolean);
-}
+const source = readClientSource();
 
 test('client column model matches the host contract (same ids, same order)', () => {
-  assert.deepEqual(arrayLiteral('TASK_COLUMNS'), TASK_COLUMN_IDS);
-  assert.deepEqual(arrayLiteral('TASK_COLUMNS_REQUIRED'), TASK_REQUIRED_COLUMNS);
+  /* Host 与 Client 共用 src/shared/contracts.ts 唯一源，不再维护双份数组字面量。 */
+  assert.deepEqual(TASK_COLUMN_IDS, [...SHARED_TASK_COLUMN_IDS]);
+  assert.deepEqual(TASK_REQUIRED_COLUMNS, [...SHARED_TASK_REQUIRED_COLUMNS]);
+  assert.match(source, /import\s*\{[^}]*\bTASK_COLUMN_IDS\b[^}]*\bTASK_REQUIRED_COLUMNS\b[^}]*\}\s*from\s*['"]\.\.\/shared\/contracts['"]/);
+  assert.match(source, /const TASK_COLUMNS = TASK_COLUMN_IDS;/);
+  assert.match(source, /const TASK_COLUMNS_REQUIRED = TASK_REQUIRED_COLUMNS;/);
   /* 四个必显列必须真的在列清单里，否则「不可隐藏」无从谈起。 */
   for (const id of TASK_REQUIRED_COLUMNS) assert.ok(TASK_COLUMN_IDS.includes(id), `${id} missing from TASK_COLUMN_IDS`);
 });
