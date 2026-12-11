@@ -1,13 +1,14 @@
 /* 技能统计页（SS/WS）纯逻辑守卫（src/shared/owned-skills.ts → lib/shared/owned-skills.js）。
    四来源模型：A 系统全局 / B 工作区 / C 节点技能 / D Agent 技能。
    覆盖：多标签归一（B+C+D）、来源筛选与搜索的「且」、按名字与按引用数排序、
-   引用者与归属者按全局／工作区分组、来源计数。上一版按类型筛选的用例改测同一行为的
-   四来源等价物（断言对象按 Geeson 定稿口径重定，用例不删）。 */
+   引用清单剔除主人（skillRefsExceptOwners，预览「引用」小节的取数口径）、来源计数。
+   原按「全局／工作区」分组的两条用例改为测同一数据上的主人剔除（断言对象按
+   Geeson 拍板的 D1 A 口径重定，用例不删）。 */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   normalizeSkillSources, skillMatchesSource, filterSkillEntriesBySource, searchSkillEntries,
-  sortSkillEntries, groupSkillRefs, groupSkillOwners, countSkillSources,
+  sortSkillEntries, skillRefsExceptOwners, skillRefIdentity, countSkillSources,
 } from '../lib/shared/owned-skills.js';
 
 const skill = (name, sources, over = {}) => ({ name, description: `desc of ${name}`, sources, refs: [], ...over });
@@ -63,29 +64,32 @@ test('skills page: 排序——按名字／按引用数（多到少，同数按�
   assert.deepEqual(sortSkillEntries(ties, 'refs').map(e => e.name), ['a', 'z'], '引用数相同按名字');
 });
 
-test('skills page: 引用者按全局／工作区分组，保持原顺序', () => {
+test('skills page: 引用清单剔除主人——主人同时出现在 refs 里时被剔除，其余保持原顺序', () => {
   const refs = [
-    { scope: 'workspace', kind: 'node', graphName: '迭代', nodeName: 'S3' },
+    { scope: 'workspace', kind: 'node', graphName: '迭代', nodeKey: 's3', nodeName: 'S3 里程碑施工' },
     { scope: 'global', kind: 'agent', name: 'Neo' },
     { scope: 'workspace', kind: 'agent', name: 'Larry' },
-    { scope: 'global', kind: 'node', graphName: '发布', nodeName: 'R1' },
+    { scope: 'global', kind: 'node', graphName: '发布', nodeKey: 'r1', nodeName: 'R1' },
   ];
-  const g = groupSkillRefs(refs);
-  assert.deepEqual(g.global.map(r => r.name || r.graphName), ['Neo', '发布']);
-  assert.deepEqual(g.workspace.map(r => r.name || r.graphName), ['迭代', 'Larry']);
-  assert.deepEqual(groupSkillRefs([]), { global: [], workspace: [] });
+  const owners = [
+    { scope: 'workspace', kind: 'node', graphName: '迭代', nodeKey: 's3' },
+    { scope: 'global', kind: 'agent', name: 'Neo' },
+  ];
+  const rest = skillRefsExceptOwners(refs, owners);
+  assert.deepEqual(rest.map(r => r.name || r.nodeName), ['Larry', 'R1'], '主人条目剔除，非主人条目原样保留');
+  assert.deepEqual(skillRefsExceptOwners(refs, []), refs, '没有主人时引用清单原样保留');
+  assert.deepEqual(skillRefsExceptOwners([], owners), [], 'refs 为空时清单为空');
 });
 
-test('skills page: 归属者按全局／工作区分组（一个技能多个主人都保留）', () => {
-  const owners = [
-    { scope: 'workspace', kind: 'node', graphName: '迭代', nodeName: 'S3' },
-    { scope: 'global', kind: 'agent', name: 'Neo' },
-    { scope: 'workspace', kind: 'agent', name: 'Larry' },
-  ];
-  const g = groupSkillOwners(owners);
-  assert.deepEqual(g.global.map(r => r.name || r.graphName), ['Neo']);
-  assert.deepEqual(g.workspace.map(r => r.name || r.graphName), ['迭代', 'Larry']);
-  assert.deepEqual(groupSkillOwners([]), { global: [], workspace: [] });
+test('skills page: 主人不在 refs 里时引用清单为空；多主人各剔除（同名不同身份不算主人）', () => {
+  const ownerNode = { scope: 'workspace', kind: 'node', graphName: '迭代', nodeKey: 's3' };
+  const ownerAgent = { scope: 'workspace', kind: 'agent', name: 'Larry' };
+  assert.deepEqual(skillRefsExceptOwners([ownerNode], [ownerNode]), [], 'refs 里只有主人时清单为空');
+  assert.deepEqual(skillRefsExceptOwners([ownerNode, ownerAgent], [ownerNode, ownerAgent]), [], '多主人逐条剔除');
+  assert.deepEqual(skillRefsExceptOwners([{ scope: 'global', kind: 'node', graphName: '迭代', nodeKey: 's3' }], [ownerNode]),
+    [{ scope: 'global', kind: 'node', graphName: '迭代', nodeKey: 's3' }], 'scope 不同不算同一主人');
+  assert.equal(skillRefIdentity(ownerNode), 'workspace:node:迭代/s3');
+  assert.equal(skillRefIdentity(ownerAgent), 'workspace:agent:Larry');
 });
 
 test('skills page: 来源计数——WS 页含 B，SS 页不含；all＝总数', () => {

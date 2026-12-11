@@ -59,19 +59,39 @@ test('client bundle: 技能统计页（SS/WS）进了产物', () => {
 test('client bundle: 技能统计页重做（四来源筛选、左卡片网格、固定预览侧栏）都进了产物', () => {
   assert.ok(src.includes('pl-skill-grid') && src.includes('pl-skill-card'), 'left card-grid styles must be in the bundle');
   assert.ok(src.includes('pl-sk-preview'), 'preview sidebar style must be in the bundle');
-  assert.ok(src.includes('skillMatchesSource') && src.includes('groupSkillRefs') && src.includes('groupSkillOwners') && src.includes('countSkillSources'),
-    'shared source filter/group logic must be bundled');
+  assert.ok(src.includes('skillMatchesSource') && src.includes('skillRefsExceptOwners') && src.includes('countSkillSources'),
+    'shared source filter/owner-exclusion logic must be bundled');
   assert.ok(src.includes('skills.typeSystem') && src.includes('skills.typeWorkspace') && src.includes('skills.typeNode') && src.includes('skills.typeAgent'),
     'source filter i18n keys must be embedded');
-  assert.ok(src.includes('skills.previewEmpty') && src.includes('skills.ownersTitle') && src.includes('skills.filesTitle') && src.includes('skills.binariesNote'),
+  assert.ok(src.includes('skills.previewEmpty') && src.includes('skills.fromTitle') && src.includes('skills.filesTitle') && src.includes('skills.binariesNote'),
     'preview sidebar i18n keys must be embedded');
   assert.ok(src.includes('skills.shadowedByWorkspace') && src.includes('skills.shadowedBySystem'),
     'shadow notes i18n keys must be embedded');
-  assert.ok(src.includes('skills.ownerChip'), 'owner chip label must be embedded');
+  assert.ok(src.includes('skills.fromOwner') && src.includes('skills.fromMore'), 'plain-text owner summary keys must be embedded');
   assert.ok(src.includes('skills.previewTitle'), 'preview pane title key must be embedded');
   assert.ok(src.includes('skills.searchPlaceholder')
     && /"skills\.searchPlaceholder":\s*"搜索 Skill"/.test(src),
     'skills page must use its own search placeholder key with the zh value 「搜索 Skill」');
+});
+
+test('client bundle: Skill 页改版样式进了产物（两行简介、纯文本归属、窗体外预览标题、固定 Skills 标题、平铺引用）', () => {
+  /* 2026-12-11 Geeson 反馈改版：卡片简介固定两行省略；归属一行普通小字（无框）；
+     「预览」标题在预览窗体外层（pl-agent-section-head）；正文面板标题固定「Skills」；
+     引用清单平铺（scope · 谁），不再有「全局／工作区」分组标题。 */
+  assert.ok(src.includes('"skills.pageTitle": "Skills"'), 'page title must be fixed to Skills');
+  assert.ok(!src.includes('skills.pageSystemTitle') && !src.includes('skills.pageWorkspaceTitle'),
+    'filter-dependent page titles must be gone');
+  assert.ok(src.includes('pl-skill-from'), 'plain-text owner line class must be in the bundle');
+  assert.ok(!src.includes('pl-skill-owner') && !src.includes('pl-sk-owner-list'),
+    'owner chip styles must be gone');
+  assert.ok(/pl-skill-card \.desc\{[^}]*-webkit-line-clamp:2/.test(src), 'card description must clamp to two lines');
+  assert.ok(/className: "pl-agent-section-head" \}, h\d?\("h3", null, tr\("skills\.previewTitle"\)\)/.test(src) && !/pl-wf-preview-head[\s\S]{0,400}skills\.previewTitle/.test(src),
+    '「预览」title must sit outside the preview card, same level as the left panel title');
+  assert.ok(src.includes('skills.refsOnlyNone') && src.includes('skills.fromTitle') && src.includes('skills.noneValue'),
+    'unified preview section keys must be embedded');
+  assert.ok(!src.includes('skills.refsNone') && !src.includes('skills.ownerChip') && !src.includes('skills.ownersTitle') && !src.includes('skills.pathLabel'),
+    'replaced keys must not remain in the bundle');
+  assert.ok(src.includes('skillRefsExceptOwners'), 'owner-exclusion helper must be bundled');
 });
 
 test('client bundle: 页签栏与工具条固定的弹性布局样式进了产物', () => {

@@ -21,7 +21,7 @@ import {
   parseOwnedSkills, validateOwnedSkills, skillFromUpload, skillDescriptionOf, skillFilePathError,
   mergeSkillSelection, RESERVED_SKILL_SOURCES, resolveSkillsStats,
   normalizeSkillSources, skillMatchesSource, filterSkillEntriesBySource,
-  searchSkillEntries, sortSkillEntries, groupSkillRefs, groupSkillOwners, countSkillSources,
+  searchSkillEntries, sortSkillEntries, skillRefsExceptOwners, countSkillSources,
 } from '../shared/owned-skills';
 
 export function pilineClientFactory(require) {
@@ -1120,20 +1120,19 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
 .pl-skill-card .badges{display:inline-flex;flex-wrap:wrap;gap:4px;flex:none}
 .pl-skill-card .desc{font-size:var(--pl-font-sm);color:var(--dsw-alias-label-secondary);line-height:1.5;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .pl-skill-card .foot{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin-top:auto}
+.pl-skill-from{font-size:var(--pl-font-xs);color:var(--dsw-alias-label-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pl-seg .cnt{opacity:.7;font-size:var(--pl-font-micro);margin-left:4px}
-.pl-skill-owner{font-size:var(--pl-font-xs);color:var(--dsw-alias-label-secondary);background:var(--dsw-alias-bg-layer-2);border:1px solid var(--dsw-alias-border-l1);border-radius:6px;padding:1px 8px;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.pl-skill-owner.warn{color:var(--dsw-alias-state-warn-primary);word-break:break-all;white-space:normal;max-width:none}
 .pl-sk-preview{gap:10px;flex:1 1 auto;min-height:0}
 .pl-sk-preview-body{flex:1 1 auto;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:10px}
 .pl-sk-subject{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0;font-size:var(--pl-font-lg);font-weight:700}
-.pl-sk-subject .t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pl-sk-subject .t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:ui-monospace,Menlo,monospace}
 .pl-sk-subject .badges{display:inline-flex;flex-wrap:wrap;gap:4px;flex:none}
 .pl-sk-preview .badges{display:inline-flex;flex-wrap:wrap;gap:4px;flex:none}
 .pl-sk-desc{margin:0;font-size:var(--pl-font-sm);color:var(--dsw-alias-label-primary);line-height:1.55;word-break:break-word}
 .pl-sk-sec{display:flex;flex-direction:column;gap:4px;min-width:0}
 .pl-sk-sec-label{font-size:var(--pl-font-micro);font-weight:650;color:var(--dsw-alias-label-secondary);letter-spacing:.04em}
 .pl-sk-refs{margin:0;padding-left:18px;color:var(--dsw-alias-label-secondary);font-size:var(--pl-font-sm);line-height:1.5}
-.pl-sk-owner-list{display:flex;flex-wrap:wrap;gap:6px}
+.pl-sk-from-list{margin:0;padding-left:18px;color:var(--dsw-alias-label-secondary);font-size:var(--pl-font-sm);line-height:1.5}
 .pl-sk-files{margin:0;padding-left:18px;color:var(--dsw-alias-label-secondary);font-size:var(--pl-font-sm);line-height:1.5;max-height:160px;overflow:auto}
 /* R22 B3 A1/D11A：Agent 卡单行压缩（≤56px）：头像(24) + 名称 + 短 id + 右侧弱化胶囊（模型 / 技能数 / 被引用数）。
    Own/Global 降级为卡 title 与行尾微标签；同名 Agent 以 id 后 6 位等宽短 id 区分（A2）。 */
@@ -1483,8 +1482,8 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
     "excluded": "品牌名 PiLine、DSH、Start/End/flow/rework 等协议词保留原文不设键；动态数据（Agent 名、任务标题、工作流名、模型名、Skill 名、工作区名、Cycle 名）不翻译",
     "combos": "组合行由键以 “ · ” 拼接，不单设键：工作流元信息「{n} 节点 · {n} 返工边 · {n} 个任务 · 更新 {age}」= workflows.nodeCount + workflows.reworkCount + workflows.taskCount + common.updatedAge；出边行「{target} · {kind}」= workflows.inspector.outEdgeItem；共享后缀 = common.sharedSuffix",
     "totals": {
-      "zh": 839,
-      "en": 839
+      "zh": 843,
+      "en": 843
     }
   },
   "zh": {
@@ -2271,19 +2270,16 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
     "skills.unavailable": "当前页面不能修改 Skill，请在工作区里操作。",
     "agents.skillField": "Skill",
     "nav.tabSkills": "Skills",
-    "skills.pageSystemTitle": "系统 Skills",
-    "skills.pageWorkspaceTitle": "工作区 Skills",
     "skills.wsRootHint": "没有找到含 .git 的项目根，以下路径按当前工作区解析：{path}",
     "skills.workspaceUnavailable": "当前没有绑定的工作区会话，只显示全局引用。",
     "skills.loadError": "Skill 统计读取失败：{error}",
     "skills.count": "{n} 项",
     "skills.refsCount": "{n} 处引用",
-    "skills.refsNone": "没有被引用",
     "skills.scopeGlobal": "全局",
     "skills.scopeWorkspace": "工作区",
-    "skills.refNode": "工作流 {graph} · 节点 {node}",
+    "skills.refNode": "{graph} · {node}",
     "skills.statusMissing": "目录不在",
-    "skills.missingPath": "磁盘上没有这个 Skill 目录：{path}",
+    "skills.missingPath": "目录不在：{path}",
     "skills.emptySystem": "系统 Skill 目录里还没有 Skill",
     "skills.emptyWorkspace": "本工作区还没有归属 Skill",
     "skills.sortLabel": "排序",
@@ -2292,7 +2288,6 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
     "skills.typeNode": "Pi 节点 Skills",
     "skills.sortName": "按名字",
     "skills.sortRefs": "按引用数",
-    "skills.ownerChip": "属于 {who}",
     "skills.emptySearch": "没有匹配「{q}」的 Skill",
     "skills.emptyFiltered": "没有符合当前筛选条件的 Skill",
     "skills.searchPlaceholder": "搜索 Skill",
@@ -2324,9 +2319,17 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
     "skills.previewTitle": "预览",
     "skills.filesTitle": "文件",
     "skills.binariesNote": "二进制文件只按文件名列出：{names}",
-    "skills.ownersTitle": "归属",
     "skills.refsTitle": "引用",
-    "skills.pathLabel": "路径"
+    "skills.pageTitle": "Skills",
+    "skills.fromTitle": "来自",
+    "skills.fromSystemPath": "系统目录 {path}",
+    "skills.fromProjectPath": "项目目录 {path}",
+    "skills.fromSystem": "来自 系统 Skill 目录",
+    "skills.fromProject": "来自 项目 .agents/skills",
+    "skills.fromOwner": "来自 {who}",
+    "skills.fromMore": "来自 {who} 等 {n} 处",
+    "skills.refsOnlyNone": "没有其它引用",
+    "skills.noneValue": "无"
   },
   "en": {
     "prompt.diffSummary": "+{added} / -{removed} lines",
@@ -3112,19 +3115,16 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
     "skills.unavailable": "Skills can only be changed in a workspace.",
     "agents.skillField": "Skills",
     "nav.tabSkills": "Skills",
-    "skills.pageSystemTitle": "System Skills",
-    "skills.pageWorkspaceTitle": "Workspace Skills",
     "skills.wsRootHint": "No project root containing .git was found; paths below resolve against the workspace: {path}",
     "skills.workspaceUnavailable": "No workspace session is bound; only global references are shown.",
     "skills.loadError": "Failed to load skill stats: {error}",
     "skills.count": "{n} items",
     "skills.refsCount": "{n} references",
-    "skills.refsNone": "Not referenced",
     "skills.scopeGlobal": "Global",
     "skills.scopeWorkspace": "Workspace",
-    "skills.refNode": "Workflow {graph} · Node {node}",
+    "skills.refNode": "{graph} · {node}",
     "skills.statusMissing": "Missing on disk",
-    "skills.missingPath": "No skill directory on disk: {path}",
+    "skills.missingPath": "Directory missing: {path}",
     "skills.emptySystem": "No skills in the system skill directories yet",
     "skills.emptyWorkspace": "No workspace skills yet",
     "skills.sortLabel": "Sort",
@@ -3133,7 +3133,6 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
     "skills.typeNode": "Pi Node Skills",
     "skills.sortName": "By name",
     "skills.sortRefs": "By references",
-    "skills.ownerChip": "Owned by {who}",
     "skills.emptySearch": "No skills matching “{q}”",
     "skills.emptyFiltered": "No skills match the current filters",
     "skills.searchPlaceholder": "Search Skills",
@@ -3165,9 +3164,17 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
     "skills.previewTitle": "Preview",
     "skills.filesTitle": "Files",
     "skills.binariesNote": "Binary files are listed by name only: {names}",
-    "skills.ownersTitle": "Owners",
     "skills.refsTitle": "References",
-    "skills.pathLabel": "Path"
+    "skills.pageTitle": "Skills",
+    "skills.fromTitle": "From",
+    "skills.fromSystemPath": "System directory {path}",
+    "skills.fromProjectPath": "Project directory {path}",
+    "skills.fromSystem": "From the system skill catalog",
+    "skills.fromProject": "From project .agents/skills",
+    "skills.fromOwner": "From {who}",
+    "skills.fromMore": "From {who} and {n} more places",
+    "skills.refsOnlyNone": "No other references",
+    "skills.noneValue": "None"
   }
 }`;
     const I18N = JSON.parse(I18N_SOURCE) as { meta: any; zh: Record<string, string>; en: Record<string, string> };
@@ -8293,51 +8300,62 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
         return () => { alive = false; };
       }, [previewKey]);
       const openKey = k => { setSelectedKey(selectedKey === k ? null : k); };
-      const title = scope === 'workspace' ? tr('skills.pageWorkspaceTitle') : tr('skills.pageSystemTitle');
+      const title = tr('skills.pageTitle');
       const emptyKey = filtered.length || !entries.length
         ? (scope === 'workspace' ? 'skills.emptyWorkspace' : 'skills.emptySystem')
         : query.trim() ? 'skills.emptySearch'
         : 'skills.emptyFiltered';
-      const refGroup = (sk, list) => list.length ? h('div', { key: sk, className: 'pl-sk-sec' },
-        h('span', { className: 'pl-sk-sec-label' }, scopeLabel(sk)),
-        h('ul', { className: 'pl-sk-refs' }, list.map((r, i) => h('li', { key: `${r.kind}:${i}` }, whoLabel(r))))) : null;
+      /* 预览「来自」小节的逐行清单：目录来源写实际路径，主人逐行列出；
+         目录不在与同名覆盖的提示也并进这一节。 */
+      const fromLines = s => {
+        const lines: string[] = [];
+        const sources = normalizeSkillSources(s.sources);
+        if (sources.includes('A')) lines.push(tr('skills.fromSystemPath', { path: s.path || '' }));
+        if (sources.includes('B')) lines.push(tr('skills.fromProjectPath', { path: s.path || `${((ws && ws.dir) || '')}/${s.name}` }));
+        for (const o of (s.owners || [])) lines.push(whoLabel(o));
+        if (s.missing) lines.push(tr('skills.missingPath', { path: s.path || '' }));
+        if (s.shadowed) lines.push(shadowLabel(s.shadowed));
+        return lines;
+      };
+      /* 预览小节：统一的小标题＋内容，每节都在，没有内容的写「无」。 */
+      const skSec = (label, body) => h('div', { className: 'pl-sk-sec' },
+        h('div', { className: 'pl-sk-sec-label' }, label), body);
       const previewBody = (() => {
-        /* 预览窗固定在右列不随页面滚动；标题「预览」常驻，内容过长时在预览窗内部滚动。 */
+        /* 预览窗固定在右列不随页面滚动；「预览」标题在窗体外层（与左侧「Skills」同级），
+           内容过长时在预览窗内部滚动；读取失败只写进「文件」小节，不整块报错。 */
         let inner;
         if (!selected) inner = h('div', { className: 'pl-wf-empty pl-wf-preview-empty' }, h('strong', null, tr('skills.previewEmpty')));
-        else if (previewState === 'error') inner = h('div', { className: 'pl-wf-empty pl-wf-preview-empty' }, h('span', null, tr('skills.previewError')));
         else {
-          const groups = groupSkillRefs(selected.refs || []);
-          const ownerGroups = groupSkillOwners(selected.owners || []);
-          const ownerList = [...ownerGroups.global, ...ownerGroups.workspace];
+          /* 引用清单剔除主人（D1 A）：主人已在「来自」列出，只列主人以外的使用者。 */
+          const refs = skillRefsExceptOwners(selected.refs || [], selected.owners || []);
+          const sources = normalizeSkillSources(selected.sources);
           const skillMd = preview && preview.files ? String(preview.files['SKILL.md'] || '') : '';
           const fileNames = preview && preview.files ? Object.keys(preview.files) : [];
           const binaries = preview && Array.isArray(preview.binaries) ? preview.binaries : [];
+          const filesBody = previewState === 'error'
+            ? h('span', { className: 'pl-skills-note warn' }, tr('skills.previewError'))
+            : h(React.Fragment, null,
+              fileNames.length ? h('ul', { className: 'pl-sk-files' }, fileNames.map(f => h('li', { key: f }, f)))
+                : h('span', { className: 'pl-muted' }, tr('skills.noneValue')),
+              binaries.length ? h('div', { className: 'pl-skills-note' }, tr('skills.binariesNote', { names: binaries.join('、') })) : null,
+              previewState === 'loading' ? h('div', { className: 'pl-muted', style: { padding: '8px 0' } }, tr('common.loading')) : null,
+              previewState === 'ok' && skillMd ? h('div', { className: 'pl-md pl-ws-preview-md pl-sk-body', dangerouslySetInnerHTML: { __html: renderMarkdown(skillMd) } }) : null);
+          const lines = fromLines(selected);
           inner = h(React.Fragment, null,
           h('div', { className: 'pl-sk-subject' },
             h('span', { className: 't' }, selected.name),
             h('span', { className: 'badges' },
-              normalizeSkillSources(selected.sources).map(s => h('span', { key: s, className: 'pl-badge' }, sourceBadge(s))))),
-          selected.shadowed ? h('div', { className: 'pl-skills-note' }, shadowLabel(selected.shadowed)) : null,
-          selected.missing ? h('div', { className: 'pl-skills-note warn' }, tr('skills.missingPath', { path: selected.path || '' })) : null,
-          selected.description ? h('p', { className: 'pl-sk-desc' }, selected.description) : null,
-          selected.path && (!selected.sources.length || selected.sources.includes('A') || selected.sources.includes('B'))
-            ? h('div', { className: 'pl-kv' }, h('span', null, tr('skills.pathLabel')), h('code', { className: 'pl-mono', title: selected.path }, selected.path)) : null,
-          ownerList.length ? h('div', { className: 'pl-sk-sec' },
-            h('span', { className: 'pl-sk-sec-label' }, tr('skills.ownersTitle')),
-            h('div', { className: 'pl-sk-owner-list' }, ownerList.map((o, i) => h('span', { key: `o-${i}`, className: 'pl-skill-owner' }, tr('skills.ownerChip', { who: whoLabel(o) }))))) : null,
-          (groups.global.length || groups.workspace.length) ? [['global', groups.global], ['workspace', groups.workspace]].map(([sk, list]) => refGroup(sk, list))
-            : h('div', { className: 'pl-sk-sec' }, h('span', { className: 'pl-sk-sec-label' }, tr('skills.refsTitle')), h('span', { className: 'pl-muted' }, tr('skills.refsNone'))),
-          fileNames.length ? h('div', { className: 'pl-sk-sec' },
-            h('span', { className: 'pl-sk-sec-label' }, tr('skills.filesTitle')),
-            h('ul', { className: 'pl-sk-files' }, fileNames.map(f => h('li', { key: f }, f))),
-            binaries.length ? h('div', { className: 'pl-skills-note' }, tr('skills.binariesNote', { names: binaries.join('、') })) : null) : null,
-          previewState === 'loading' ? h('div', { className: 'pl-muted', style: { padding: '8px 0' } }, tr('common.loading')) : null,
-          previewState === 'ok' && skillMd ? h('div', { className: 'pl-md pl-ws-preview-md pl-sk-body', dangerouslySetInnerHTML: { __html: renderMarkdown(skillMd) } }) : null);
+              sources.map(s => h('span', { key: s, className: 'pl-badge' }, sourceBadge(s))))),
+          h('p', { className: 'pl-sk-desc' }, selected.description || tr('skills.noneValue')),
+          skSec(tr('skills.fromTitle'), lines.length
+            ? h('ul', { className: 'pl-sk-from-list' }, lines.map((t, i) => h('li', { key: `f-${i}` }, t)))
+            : h('span', { className: 'pl-muted' }, tr('skills.noneValue'))),
+          skSec(tr('skills.refsTitle'), refs.length
+            ? h('ul', { className: 'pl-sk-refs' }, refs.map((r, i) => h('li', { key: `r-${i}` }, `${scopeLabel(r.scope)} · ${whoLabel(r)}`)))
+            : h('span', { className: 'pl-muted' }, tr('skills.refsOnlyNone'))),
+          skSec(tr('skills.filesTitle'), filesBody));
         }
         return h('div', { className: 'pl-wf-preview-card pl-sk-preview' },
-          h('div', { className: 'pl-wf-preview-head' },
-            h('div', { className: 'pl-wf-preview-title' }, h('span', { className: 't' }, tr('skills.previewTitle')))),
           h('div', { className: 'pl-sk-preview-body' }, inner));
       })();
       return h('div', { className: 'pl-agent-page pl-skills-page' },
@@ -8363,6 +8381,15 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
                 const key = `${scope}:${s.name}`;
                 const on = selectedKey === key;
                 /* 点卡片选中（再点一次取消/换卡切换）；选中态只换描边与底色，不展开简介全文，盒子尺寸不变。全文看右侧预览，悬停 title 显示全文。 */
+                /* 归属一行普通小字：多个主人写第一个并加「等 N 处」；无主人时按目录来源写。 */
+                const owners = s.owners || [];
+                const fromText = owners.length
+                  ? (owners.length > 1
+                    ? tr('skills.fromMore', { who: whoLabel(owners[0]), n: owners.length })
+                    : tr('skills.fromOwner', { who: whoLabel(owners[0]) }))
+                  : normalizeSkillSources(s.sources).includes('A') ? tr('skills.fromSystem')
+                  : normalizeSkillSources(s.sources).includes('B') ? tr('skills.fromProject')
+                  : null;
                 return h('div', {
                   className: (on ? 'pl-skill-card on' : 'pl-skill-card'), key, role: 'listitem', 'aria-selected': on, tabIndex: 0,
                   title: s.description || '',
@@ -8375,11 +8402,12 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
                       normalizeSkillSources(s.sources).map(x => h('span', { key: x, className: 'pl-badge' }, sourceBadge(x))),
                       s.missing ? h('span', { key: 'missing', className: 'pl-badge both' }, tr('skills.statusMissing')) : null,
                       s.shadowed ? h('span', { key: 'shadow', className: 'pl-badge' }, tr('skills.shadowedTag')) : null)),
-                  s.description ? h('div', { className: 'desc' }, s.description) : null,
-                  (s.owners || []).length ? h('div', { className: 'foot' },
-                    (s.owners || []).map((o, i) => h('span', { key: `o-${i}`, className: 'pl-skill-owner' }, tr('skills.ownerChip', { who: whoLabel(o) })))) : null);
-              })) : h('div', { className: 'pl-empty', style: { padding: '18px 0' } }, loading ? tr('common.loading') : tr(emptyKey)))),
-          h('div', { className: 'pl-wf-maincol' }, previewBody)));
+                  s.description ? h('div', { className: 'desc' }, s.description) : h('div', { className: 'desc' }, tr('skills.noneValue')),
+                  fromText ? h('div', { className: 'foot pl-skill-from' }, fromText) : null);
+              })) : h('div', { className: 'pl-empty', style: { padding: '18px 0' } }, loading ? tr('common.loading') : tr(emptyKey, emptyKey === 'skills.emptySearch' ? { q: query.trim() } : undefined)))),
+          h('div', { className: 'pl-wf-maincol' },
+            h('div', { className: 'pl-agent-section-head' }, h('h3', null, tr('skills.previewTitle'))),
+            previewBody)));
     }
 
     function AgentPage({ scope, agents, graphs, act, busy, copyAgent, sessionId }) {

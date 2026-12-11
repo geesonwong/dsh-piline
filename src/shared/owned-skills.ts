@@ -410,7 +410,7 @@ export function mergeSkillSelection(input: {
    一个条目可带多个来源标签：归属落到目录条目上时出现 B+C、B+D、B+C+D；
    同名 A 与 B 各成一条并带「同名覆盖」提示；认领了但目录不在的仍是 C/D 条目并带警示。
    引用者/归属者条目形如 { scope, kind, name, displayName, graphName, nodeName, nodeKey }。
-   客户端只负责渲染；来源判定、筛选、搜索、排序、分组、计数都在这里，可直接用 node:test 测。 */
+   客户端只负责渲染；来源判定、筛选、搜索、排序、计数、引用剔除主人（skillRefsExceptOwners）都在这里，可直接用 node:test 测。 */
 
 export interface SkillStatsRef {
   scope: string;
@@ -466,23 +466,20 @@ export function sortSkillEntries(entries: any[], mode: string): any[] {
   return list;
 }
 
-/* 引用者/归属者按「全局」「工作区」分组，保持宿主给的原顺序。 */
-function groupByScope(list: any[]): { global: SkillStatsRef[]; workspace: SkillStatsRef[] } {
-  const out = { global: [] as SkillStatsRef[], workspace: [] as SkillStatsRef[] };
-  for (const item of (Array.isArray(list) ? list : [])) {
-    if (!item || typeof item !== 'object') continue;
-    if (item.scope === 'global') out.global.push(item);
-    else if (item.scope === 'workspace') out.workspace.push(item);
-  }
-  return out;
+/** 主人身份键：scope + kind +（agent 用名字，节点用 graphName/nodeKey），与宿主统计去重口径一致。 */
+export function skillRefIdentity(ref: any): string {
+  const kind = String(ref?.kind || '');
+  const who = kind === 'agent'
+    ? String(ref?.name || '')
+    : `${String(ref?.graphName || '')}/${String(ref?.nodeKey || '')}`;
+  return `${String(ref?.scope || '')}:${kind}:${who}`;
 }
 
-export function groupSkillRefs(refs: any[]): { global: SkillStatsRef[]; workspace: SkillStatsRef[] } {
-  return groupByScope(refs);
-}
-
-export function groupSkillOwners(owners: any[]): { global: SkillStatsRef[]; workspace: SkillStatsRef[] } {
-  return groupByScope(owners);
+/** 引用清单剔除主人（Geeson 拍板 D1 A）：owners 里的条目已在「来自」列出，
+    refs 里 scope＋kind＋名字都相同的条目不再是引用，剔除后剩下的才进「引用」小节。 */
+export function skillRefsExceptOwners(refs: any[], owners: any[]): SkillStatsRef[] {
+  const ownerKeys = new Set((Array.isArray(owners) ? owners : []).map(item => skillRefIdentity(item)));
+  return (Array.isArray(refs) ? refs : []).filter(item => item && typeof item === 'object' && !ownerKeys.has(skillRefIdentity(item)));
 }
 
 /** 各来源筛选项的计数（分段按钮上显示），'all'＝总数；B 只在 WS 页提供筛选项。 */

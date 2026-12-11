@@ -21,6 +21,7 @@ import {
   parseOwnedSkills, validateOwnedSkills, writeOwnedSkills, writeWorkspaceSkill,
   readWorkspaceSkill, discoverWorkspaceSkills,
 } from '../lib/host/owned-skills.js';
+import { skillRefsExceptOwners } from '../lib/shared/owned-skills.js';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 const workspaceSchemaPath = join(here, '..', 'db', 'workspace', 'schema.sql');
@@ -788,4 +789,39 @@ test('readWorkspaceSkill：目录里有二进制文件时拒绝编辑，绝不�
     writeFileSync(join(dir, 'assets', 'logo.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00, 0x01]));
     assert.throws(() => readWorkspaceSkill(root, 'bin-skill'), /binary file not editable/);
   } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+/* 技能统计页预览「引用」小节的取数口径（Geeson 拍板 D1 A）：refs 里与 owners
+   scope＋kind＋名字都相同的条目是主人自己，不算引用。 */
+test('skillRefsExceptOwners: 主人同时出现在 refs 里时被剔除，其余使用者保留', () => {
+  const owners = [{ scope: 'global', kind: 'agent', name: 'Mike', displayName: 'Mike（Arch）' }];
+  const refs = [
+    { scope: 'global', kind: 'agent', name: 'Mike' },
+    { scope: 'global', kind: 'node', graphName: '迭代', nodeKey: 's3', nodeName: 'S3 里程碑施工' },
+  ];
+  const rest = skillRefsExceptOwners(refs, owners);
+  assert.equal(rest.length, 1);
+  assert.equal(rest[0].graphName, '迭代');
+});
+
+test('skillRefsExceptOwners: 主人不在 refs 里时引用清单为空', () => {
+  const owners = [{ scope: 'workspace', kind: 'node', graphName: '发布', nodeKey: 'r1' }];
+  assert.deepEqual(skillRefsExceptOwners([], owners), []);
+  assert.deepEqual(skillRefsExceptOwners([{ scope: 'workspace', kind: 'node', graphName: '发布', nodeKey: 'r1' }], owners), []);
+});
+
+test('skillRefsExceptOwners: 多主人各剔除；同名不同 scope/kind 不误伤', () => {
+  const owners = [
+    { scope: 'global', kind: 'agent', name: 'Mike' },
+    { scope: 'workspace', kind: 'agent', name: 'Larry' },
+  ];
+  const refs = [
+    { scope: 'global', kind: 'agent', name: 'Mike' },
+    { scope: 'workspace', kind: 'agent', name: 'Larry' },
+    { scope: 'workspace', kind: 'node', graphName: '迭代', nodeKey: 's3' },
+    { scope: 'global', kind: 'node', graphName: '迭代', nodeKey: 's3' },
+  ];
+  const rest = skillRefsExceptOwners(refs, owners);
+  assert.equal(rest.length, 2, '两个主人都被剔除，剩下两条节点引用');
+  assert.ok(rest.every(r => r.kind === 'node'));
 });
