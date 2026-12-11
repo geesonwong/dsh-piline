@@ -4,7 +4,7 @@
 -- (global_agents / global_graphs / ...), normalized skill_packages, and
 -- migration tracking (schema_migrations).
 
-CREATE TABLE global_meta (
+CREATE TABLE IF NOT EXISTS global_meta (
   id             INTEGER PRIMARY KEY CHECK (id = 1),
   schema_version INTEGER NOT NULL CHECK (schema_version >= 1),
   instance_id    TEXT NOT NULL CHECK (length(trim(instance_id)) > 0),
@@ -13,14 +13,14 @@ CREATE TABLE global_meta (
   updated_at     INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER) * 1000)
 ) STRICT;
 
-CREATE TABLE schema_migrations (
+CREATE TABLE IF NOT EXISTS schema_migrations (
   version    INTEGER PRIMARY KEY NOT NULL,
   name       TEXT NOT NULL,
   checksum   TEXT NOT NULL,
   applied_at INTEGER NOT NULL
 ) STRICT;
 
-CREATE TABLE global_settings (
+CREATE TABLE IF NOT EXISTS global_settings (
   key        TEXT PRIMARY KEY NOT NULL CHECK (length(trim(key)) > 0),
   value      TEXT NOT NULL,
   updated_at INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER) * 1000)

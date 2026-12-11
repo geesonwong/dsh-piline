@@ -1,20 +1,18 @@
-// Host SQLite runtime primitives: open with project PRAGMAs, explicit write
-// transactions, schema version inspection, online backup, and WAL-safe VACUUM
-// adoption of legacy database files. Zero business dependencies.
+// Host SQLite primitives: open, immediate tx, schema version, backup,
+// WAL-safe VACUUM adoption, and static-key row insertion. Zero business deps.
 
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, unlinkSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+
+const META_TABLES = new Set(['global_meta', 'workspace_meta']);
 
 export function openDatabase(dbPath: string, { readOnly = false }: { readOnly?: boolean } = {}) {
   if (typeof dbPath !== 'string' || dbPath.trim() === '') throw new Error('dbPath is required');
   if (!readOnly && dbPath !== ':memory:') mkdirSync(dirname(dbPath), { recursive: true });
   const db = new DatabaseSync(dbPath, { readOnly });
   db.exec('PRAGMA busy_timeout=5000');
-  if (!readOnly) {
-    db.exec('PRAGMA journal_mode=WAL');
-    db.exec('PRAGMA synchronous=NORMAL');
-  }
+  if (!readOnly) db.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL');
   db.exec('PRAGMA foreign_keys=ON');
   return db;
 }
@@ -27,12 +25,10 @@ export function withImmediateTx<T>(db: any, fn: (tx: any) => T): T {
     db.exec('COMMIT');
     return result;
   } catch (error) {
-    try { db.exec('ROLLBACK'); } catch { /* preserve the original error */ }
+    try { db.exec('ROLLBACK'); } catch {}
     throw error;
   }
 }
-
-const META_TABLES = new Set(['global_meta', 'workspace_meta']);
 
 export function readSchemaVersion(db: any, table = 'workspace_meta'): number | null {
   if (!META_TABLES.has(table)) throw new Error(`unsupported meta table: ${table}`);
@@ -47,6 +43,13 @@ export function backupDatabase(db: any, targetPath: string): string {
   return targetPath;
 }
 
+export function insertRow(tx: any, table: string, row: Record<string, any>, orIgnore = false) {
+  const keys = Object.keys(row).filter(k => row[k] !== undefined);
+  const verb = orIgnore ? 'INSERT OR IGNORE INTO' : 'INSERT INTO';
+  return tx.prepare(`${verb} ${table} (${keys.join(',')}) VALUES (${keys.map(() => '?').join(',')})`)
+    .run(...keys.map(k => row[k]));
+}
+
 function tryVacuumCopy(legacyPath: string, tmpPath: string): boolean {
   for (const readOnly of [false, true]) {
     let src: any = null;
@@ -58,11 +61,8 @@ function tryVacuumCopy(legacyPath: string, tmpPath: string): boolean {
       src = null;
       const check = new DatabaseSync(tmpPath, { readOnly: true });
       try {
-        const res = check.prepare('PRAGMA quick_check').get();
-        if (res?.quick_check === 'ok') return true;
-      } finally {
-        check.close();
-      }
+        if (check.prepare('PRAGMA quick_check').get()?.quick_check === 'ok') return true;
+      } finally { check.close(); }
       try { unlinkSync(tmpPath); } catch {}
     } catch {
       try { src?.close(); } catch {}
@@ -72,10 +72,6 @@ function tryVacuumCopy(legacyPath: string, tmpPath: string): boolean {
   return false;
 }
 
-/* Safely copy a legacy SQLite file into targetPath using VACUUM INTO so any
-   uncheckpointed -wal frames are folded into one self-contained database file.
-   Falls back to byte-verified file copy only when the source cannot be opened
-   as SQLite. Returns { ok, verified } without mutating the source. */
 export function safeVacuumAdopt(legacyPath: string, targetPath: string): { ok: boolean; verified: boolean; method: 'vacuum' | 'copy' | 'none' } {
   mkdirSync(dirname(targetPath), { recursive: true });
   const tmpPath = `${targetPath}.adopt-${process.pid}-${Date.now()}.tmp`;
@@ -85,11 +81,10 @@ export function safeVacuumAdopt(legacyPath: string, targetPath: string): { ok: b
       return { ok: true, verified: existsSync(targetPath), method: 'vacuum' };
     }
     copyFileSync(legacyPath, targetPath);
-    const siblings = ['-wal', '-shm'].filter(suffix => existsSync(legacyPath + suffix));
-    for (const suffix of siblings) copyFileSync(legacyPath + suffix, targetPath + suffix);
+    const siblings = ['-wal', '-shm'].filter(s => existsSync(legacyPath + s));
+    for (const s of siblings) copyFileSync(legacyPath + s, targetPath + s);
     const verified = [legacyPath, ...siblings.map(s => legacyPath + s)]
-      .every(src => existsSync(targetPath + src.slice(legacyPath.length))
-        && readFileSync(src).equals(readFileSync(targetPath + src.slice(legacyPath.length))));
+      .every(src => existsSync(targetPath + src.slice(legacyPath.length)) && readFileSync(src).equals(readFileSync(targetPath + src.slice(legacyPath.length))));
     return { ok: true, verified, method: 'copy' };
   } catch {
     try { if (existsSync(tmpPath)) unlinkSync(tmpPath); } catch {}
