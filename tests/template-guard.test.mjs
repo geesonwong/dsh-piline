@@ -183,10 +183,11 @@ test('task.run（piline_run 入口）拦缺技能；负责人自己的技能也�
 test('客户端源码：候选只列工作区项，复制走 instantiate，模板文案在产物里', async () => {
   const source = readClientSource();
   /* 指派候选与新建节点兜底都不抓全局 Agent（两处 pool）。 */
-  const pools = [...source.matchAll(/const pool = \(agents \|\| \[\]\)\.filter\(a => !isShared\(a\.id\)/g)];
+  const pools = [...source.matchAll(/const pool = \(agents \|\| \[\]\)\.filter\(\(a: any\) => !isShared\(a\.id\)/g)];
   assert.equal(pools.length, 2, 'AgentPicker 与 addNode 的候选池都排除全局条目');
   /* 建任务工作流候选只有本工作区分组，旧的全局分组已删。 */
-  assert.match(source, /const own = \(published \|\| \[\]\)\.filter\(g => !isShared\(g\.id\)\);/);
+  /* v0.2 模块化：弹框在 features/tasks/NewTaskDialog.tsx，判定改为 id 前缀 shared:（与 isShared 同一判据）。 */
+  assert.match(source, /const own = \(published \|\| \[\]\)\.filter\(\(g: any\) => !String\(g\?\.id \|\| ''\)\.startsWith\('shared:'\)\);/);
   assert.ok(!source.includes('options(shared)'), '建任务弹框不再渲染全局工作流分组');
   /* 复制走 instantiate，旧的自动克隆 action 已删。 */
   assert.match(source, /'workflow\.instantiate'/);

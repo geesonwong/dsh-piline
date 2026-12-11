@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { transform } from 'esbuild';
-import { readClientSource } from './helpers/client-source.mjs';
+import { readClientFile, readClientSource } from './helpers/client-source.mjs';
 
 const here = new URL('..', import.meta.url).pathname;
 const sharedSrc = readFileSync(`${here}src/shared/task-view.ts`, 'utf8');
@@ -62,10 +62,12 @@ test('priority badge tokens are defined in the token block and used through var(
 });
 
 test('status cell renders icon plus text; status icon has CSS motion (reduce exception per §6.13)', () => {
-  assert.match(clientSrc, /className: 'pl-tt-status ' \+ t\.status[\s\S]{0,160}statusText\(t\.status\)/,
-    'task status cell must render icon + statusText');
-  assert.match(clientSrc, /className: 'pl-tt-status ' \+ n\.status[\s\S]{0,160}statusText\(n\.status\)/,
-    'node status cell must render icon + statusText');
+  /* v0.2 模块化：状态单元抽成 StatusCell（图标 + 文字），任务行与环节行共用同一组件。 */
+  const tv = readClientFile('features/tasks/TasksView.tsx');
+  assert.match(tv, /const StatusCell = \(\{ row, size \}: any\) => <span className=\{'pl-tt-status ' \+ row\.status\}><StatusIcon status=\{row\.status\} size=\{size\} \/><span className="txt">\{statusText\(row\.status\)\}<\/span><\/span>;/,
+    'status cell must render icon + statusText');
+  assert.match(tv, /if \(id === 'status'\) return <StatusCell row=\{t\} /, 'task status cell must render icon + statusText');
+  assert.match(tv, /if \(id === 'status'\) return <StatusCell row=\{n\} /, 'node status cell must render icon + statusText');
   assert.ok(clientSrc.includes('@keyframes plspin') && clientSrc.includes('@keyframes plpulse') && clientSrc.includes('@keyframes plcheck'),
     'status motion keyframes must exist');
   /* 第 17 轮（§6.13 T5）起状态图标是 reduce 的唯一例外；其它动画仍在各自 reduce 块内停用。 */

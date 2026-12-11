@@ -15,7 +15,7 @@ import { join } from 'node:path';
 import { PilineService } from '../lib/host/service.js';
 import { newTestService, ALL_TEST_AGENTS } from './helpers/seed-fixture.mjs';
 import { assertLosslessJson } from './helpers/lossless-json.mjs';
-import { readClientSource } from './helpers/client-source.mjs';
+import { readClientFile, readClientSource } from './helpers/client-source.mjs';
 
 const here = new URL('..', import.meta.url).pathname;
 
@@ -134,12 +134,13 @@ test('workspace.taskDirs.get: root, temp_dir parity and real-fs exists flags (re
 });
 
 test('client source: all four blocks are wired into WorkspaceSettingsPage with shared persistence', () => {
+  /* v0.2 模块化：页面在 features/settings/WorkspaceSettingsPage.tsx（四个分区函数 + 页面外壳），只读动作走 store/api.tsx 的 queryAction。 */
   const src = readClientSource();
-  const pageAt = src.indexOf('function WorkspaceSettingsPage');
+  const page = readClientFile('features/settings/WorkspaceSettingsPage.tsx');
+  const pageAt = page.indexOf('function WorkspaceSettingsPage');
   assert.ok(pageAt > 0);
-  const page = src.slice(pageAt, src.indexOf('/* ---------- slot-facing components ---------- */', pageAt));
-  // ⑤ 列配置：内联 InlineColumnList，读写同一 action / 同一 state 字段
-  assert.match(page, /h\(InlineColumnList, \{ columns: wsServerColumns, onApply: wsApplyColumns/);
+  // ⑤ 列配置：内联列清单（inline 形态），读写同一 action / 同一 state 字段
+  assert.match(page, /<ColumnOrderList columns=\{serverColumns\} onApply=\{async next => \([\s\S]{0,80}?variant="inline" \/>/, 'inline column list is mounted inside the preferences panel');
   assert.match(page, /act\('task\.columns\.set', \{ columns: next \}/);
   assert.match(page, /state\?\.taskColumns/);
   // ⑥ 默认负责人：下拉 + 不设置 + 保存
@@ -147,16 +148,20 @@ test('client source: all four blocks are wired into WorkspaceSettingsPage with s
   assert.match(page, /state\?\.workspaceSettings\?\.defaultL1Agent/);
   assert.match(page, /tr\('ws\.defaultOwnerUnset'\)/);
   // ⑦ 任务目录：只读 action + 侧栏打开沿用 openResource 通道 + 不存在标注
-  assert.match(page, /act\('workspace\.taskDirs\.get'/);
-  assert.match(page, /openResource\(wsDshAddress\(dir\)\)/);
+  assert.match(page, /queryAction\('workspace', 'workspace\.taskDirs\.get', \{\}, sessionId\)/);
+  assert.match(page, /if \(openWorkspaceResource\(ctx, dir\)\) return;/);
+  const resource = readClientFile('bridge/resource.tsx');
+  assert.match(resource, /sidebar\.openResource\(dshFileUri\(absPath\)\)/);
+  assert.match(resource, /'dsh-resource:\/\/file\/absolute\/'/);
   assert.match(page, /tr\('ws\.taskDirsMissing'\)/);
   // ⑧ 外观：写同一 setPluginTheme / setLang（与顶部按钮同一持久化）
-  assert.match(page, /setPluginTheme\(mode\)/);
-  assert.match(page, /setLang\(l\)/);
+  assert.match(page, /<SegRow label=\{tr\('ws\.appearanceThemeLabel'\)\} active=\{theme\.mode\} onSelect=\{setPluginTheme\}/);
+  assert.match(page, /<SegRow label=\{tr\('ws\.appearanceLangLabel'\)\} active=\{lang\} onSelect=\{setLang\}/);
+  assert.match(page, /onClick=\{\(\) => onSelect\(v\)\}/, 'segmented buttons call the shared setter immediately');
   assert.match(page, /PL_THEME_MODES\.map/);
   assert.match(page, /PL_LANGS\.map/);
   // 页面 props 带 ctx（侧栏打开通道）
-  assert.match(src, /h\(WorkspaceSettingsPage, \{ state, act, busy, setToast, ctx \}\)/);
+  assert.match(src, /<WorkspaceSettingsPage state=\{state\} act=\{act\} busy=\{busy\} setToast=\{setToast\} ctx=\{ctx\} sessionId=\{sessionId\} \/>/);
 });
 
 test('i18n: the 16 new ws.* keys exist in zh and en with the same placeholder sets', () => {

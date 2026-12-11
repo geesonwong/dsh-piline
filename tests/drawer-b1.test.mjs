@@ -198,7 +198,11 @@ const rejects = async (fn, match) => {
 /* #209 */ test('#209 copy-relative-path uses the workspace root as its base (U10)', () => {
   const src = readClientSource();
   /* 客户端必须用 workspacePath 切片算工作区相对路径 */
-  assert.ok(src.includes("const relWs = base && abs.startsWith(base + '/') ? abs.slice(base.length + 1) : abs;"), 'workspace-relative slicing missing');
+  /* v0.2 模块化：切片函数改名 wsRel(base, abs)，逻辑逐字不变；base 的来源仍是抽屉传入的 workspacePath。 */
+  const wsFiles = src;
+  assert.ok(wsFiles.includes("const wsRel = (base: string, abs: string) => (base && abs.startsWith(base + '/') ? abs.slice(base.length + 1) : abs);"), 'workspace-relative slicing missing');
+  assert.ok(wsFiles.includes("workspacePath={state.workspace?.path || ''}") && wsFiles.includes("workspacePath={workspacePath}"), 'base must come from the workspace path passed into the drawer');
+  assert.ok(wsFiles.includes("rel: wsRel(base, abs)"), 'every row computes its relative path with the same slicer');
   /* 纯算法断言：给定 workspacePath 与任务目录下文件，相对路径以 .piline/tasks/<任务目录>/ 开头 */
   const workspacePath = '/Volumes/WorkSpace/demo';
   const abs = '/Volumes/WorkSpace/demo/.piline/tasks/iTYUedwS/_ego-skill.md';

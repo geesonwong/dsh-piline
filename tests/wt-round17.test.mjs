@@ -2,7 +2,7 @@
 // todo 颜色、负责人头像 22、更新列宽、折叠三角 SVG 化。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readClientSource } from './helpers/client-source.mjs';
+import { readClientFile, readClientSource } from './helpers/client-source.mjs';
 
 const src = readClientSource();
 
@@ -55,10 +55,12 @@ test('reduce block keeps page animations but excludes status icons (Geeson D2=B)
 });
 
 test('owner avatars: 22px in wide subrow and table row, 18px in the one-line compact subrow and narrow card meta (2026-12-10 D1/D2)', () => {
-  assert.ok(src.includes('h(Avatar, { agent: who, size: 22 })'), 'wide subrow avatars must use size: 22');
-  assert.ok(src.includes('h(Avatar, { agent, size: avatarSize })'), 'owner() must forward the avatar size');
-  assert.ok(src.includes('owner(lead, null, 18)'), 'narrow card meta uses 18 so the second line keeps one row height');
-  assert.ok(src.includes("h('span', { className: 'who', title: who.displayName || who.name }, h(Avatar, { agent: who, size: 18 })"), 'compact subrow is one 28px line: 18px avatar');
+  /* v0.2 模块化：环节行 → features/tasks/TasksView.tsx（TSX），owner() → lib/format.tsx。 */
+  const tv = readClientFile('features/tasks/TasksView.tsx'), fmt = readClientFile('lib/format.tsx');
+  assert.match(tv, /<button className="pl-tsub-agent"[^\n]*<Avatar agent=\{who\} size=\{22\} \/>/, 'wide subrow avatars must use size: 22');
+  assert.ok(fmt.includes('h(Avatar, { agent, size: avatarSize })'), 'owner() must forward the avatar size');
+  assert.ok(tv.includes('owner(lead, null, 18)'), 'narrow card meta uses 18 so the second line keeps one row height');
+  assert.match(tv, /<span className="who" title=\{label\}><Avatar agent=\{who\} size=\{18\} \/><span className="nm2">\{label\}<\/span>/, 'compact subrow is one 28px line: 18px avatar');
 });
 
 test('fold triangles are SVG and the hit areas stay 24×24', () => {
@@ -66,8 +68,8 @@ test('fold triangles are SVG and the hit areas stay 24×24', () => {
   assert.match(src, /\.pl-fold-ico\{[^}]*transition:transform/);
   assert.match(src, /\.pl-fold-ico\.open\{transform:rotate\(90deg\)\}/);
   assert.ok(!src.includes("open ? '▾' : '▸'"), 'text triangles must be replaced by FoldIcon');
-  assert.match(src, /h\(FoldIcon, \{ open, size: 14 \}\)/, 'task row must render a 14px triangle');
-  assert.match(src, /h\(FoldIcon, \{ open, size: 13 \}\)/, 'group row must render a 13px triangle');
+  assert.match(src, /const expBtn = [\s\S]{0,520}?<FoldIcon open=\{open\} size=\{14\} \/>/, 'task row must render a 14px triangle');
+  assert.match(src, /const groupHeadInner = [\s\S]{0,300}?<FoldIcon open=\{wfOpen\(grp\)\} size=\{13\} \/>/, 'group row must render a 13px triangle');
   assert.match(src, /\.pl-chev-btn\{[^}]*width:24px;height:24px/);
   assert.match(src, /\.pl-tt-exp\{[^}]*width:24px;height:24px/);
 });

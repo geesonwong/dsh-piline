@@ -11,9 +11,10 @@ const dict = JSON.parse(readFileSync(new URL('../docs/i18n-dictionary-v1.json', 
 
 test('D16: start prefills the composer before falling back to HTTP', () => {
   const s = src();
-  const at = s.indexOf('async function runTask(');
-  assert.ok(at > 0, 'runTask missing');
-  const body = s.slice(at, s.indexOf('\n    }', at));
+  const at = s.indexOf('async function runTaskFromPanel(');
+  const alt = at > 0 ? at : s.indexOf('async function runTask(');
+  assert.ok(alt > 0, 'runTaskFromPanel/runTask missing');
+  const body = s.slice(alt, s.indexOf('\n}', alt));
   assert.ok(body.includes('appendToComposer(ctx, sessionId, instruction)'), 'must prefill the composer first');
   assert.ok(body.indexOf('appendToComposer') < body.indexOf("act('task.run'"), 'prefill must precede the HTTP fallback');
   assert.ok(body.includes("tr('tasks.startInstruction'"), 'instruction text comes from the dictionary');
@@ -22,8 +23,8 @@ test('D16: start prefills the composer before falling back to HTTP', () => {
 
 test('D16: both start entry points pass ctx/sessionId/task', () => {
   const s = src();
-  assert.match(s, /runTask\(act, id, setToast, ctx, sessionId,/, 'list page must pass the session context');
-  assert.match(s, /runTask\(task\.id, ctx, sessionId, task\)/, 'drawer must pass the session context');
+  assert.match(s, /runTask(?:FromPanel)?\([^)]*ctx,\s*sessionId/, 'list page must pass the session context');
+  assert.match(s, /runTask(?:FromPanel)?\([^)]*task\.id[^)]*ctx,\s*sessionId,\s*task\)|onRunTask\([^)]*task\.id,\s*ctx,\s*sessionId,\s*task\)/, 'drawer must pass the session context');
 });
 
 test('D16: instruction tells the model to call piline_run with the taskId', () => {

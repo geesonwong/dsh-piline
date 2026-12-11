@@ -13,7 +13,7 @@ import { PilineService } from '../lib/host/service.js';
 import { newTestService } from './helpers/seed-fixture.mjs';
 import { ensureDatabase, SCHEMA_VERSION } from '../lib/host/lifecycle.js';
 import { createLegacyWorkspaceDb } from './helpers/legacy-db.mjs';
-import { readClientSource } from './helpers/client-source.mjs';
+import { readClientFile, readClientSource, sliceBetween } from './helpers/client-source.mjs';
 
 const ROOT = new URL('..', import.meta.url).pathname;
 const workspaceSchema = new URL('../db/workspace/schema.sql', import.meta.url).pathname;
@@ -192,15 +192,16 @@ test('migration v13 adds nodes.skills_json and keeps old rows at []', () => {
    且保存载荷不再按 nodeRole 过滤 skills/models。 */
 test('editor exposes prompt + skills for start/end and serializes them', () => {
   const src = readClientSource();
-  const from = src.indexOf('const nodeProps = selectedNode');
-  const inspector = src.slice(from, from + 4000);
-  assert.match(inspector, /marker \? h\(React\.Fragment, null,\s*nodeAssets\(n\)/, 'marker inspector renders nodeAssets (skills/models)');
+  /* v0.2 模块化：属性面板在 features/workflows/WorkflowInspector.tsx，节点渲染函数为 renderNode；保存在 useWorkflowDraft.tsx。 */
+  const inspector = sliceBetween(readClientFile('features/workflows/WorkflowInspector.tsx'), 'const renderNode = (n: any) =>', 'const ownerAgent = ');
+  assert.match(inspector, /\{marker \|\| n\.kind !== 'human' \? \([^\n]*\n\s*<AssetFields [^\n]*\n?\s*models=\{strListOf\(n\.models\)\} skills=\{strListOf\(n\.skills\)\}/, 'marker inspector renders nodeAssets (skills/models)');
   /* 2026-12-10：提示词输入统一改为 PromptField（内联 Markdown 预览 + 编辑弹框），
      判据对象随之改成「挂载 PromptField 且写回走 patchNode」——两条都在，比旧断言更严。 */
-  assert.match(inspector, /tr\('workflows\.inspector\.promptField'\)[\s\S]{0,300}?h\(PromptField,/, 'marker inspector mounts the prompt editor');
-  assert.match(inspector, /h\(PromptField, \{ value: n\.prompt \|\| '', height: 160, onChange: v => patchNode\(n\.key, \{ prompt: v \}\)/, 'prompt editor writes back through patchNode');
+  const labelAt = inspector.indexOf("const promptLabel = tr(!marker && n.kind === 'human' ? 'workflows.inspector.noteField' : 'workflows.inspector.promptField');");
+  assert.ok(labelAt > 0 && inspector.indexOf('<Fld label={promptLabel}><PromptField') > labelAt, 'marker inspector mounts the prompt editor');
+  assert.match(inspector, /<PromptField value=\{n\.prompt \|\| ''\} height=\{160\} onChange=\{\(v: string\) => patchNode\(n\.key, \{ prompt: v \}\)\}/, 'prompt editor writes back through patchNode');
   /* 保存载荷：skills/models 紧跟在一起且不再带 nodeRole 条件。 */
-  assert.match(src, /skills: strListOf\(n\.skills\),\s*\n\s*models: strListOf\(n\.models\),/, 'save payload keeps skills/models for every node');
+  assert.match(readClientFile('features/workflows/useWorkflowDraft.tsx'), /skills: strListOf\(n\.skills\), ?\s*models: strListOf\(n\.models\),/, 'save payload keeps skills/models for every node');
   assert.ok(!/skills: n\.nodeRole === 'normal' && n\.kind === 'agent'/.test(src), 'no role-based filtering of node skills on save');
 });
 

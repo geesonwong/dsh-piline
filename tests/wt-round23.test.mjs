@@ -7,24 +7,27 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { readClientSource } from './helpers/client-source.mjs';
+import { readClientFile, readClientSource, sliceBetween } from './helpers/client-source.mjs';
 
 const here = new URL('..', import.meta.url).pathname;
 const src = readClientSource();
 const dict = JSON.parse(readFileSync(`${here}docs/i18n-dictionary-v1.json`, 'utf8'));
 
-const wfCard = src.slice(src.indexOf('const cardOf = g => {'), src.indexOf('const actions = createLabel'));
-const preview = src.slice(src.indexOf('const previewNode = (() => {'), src.indexOf('const toolbar = h(\'div\', { className: \'pl-wfws-bar\''));
-const agentCard = src.slice(src.indexOf('function AgentCard({ agent, scope, usage'), src.indexOf('function AgentCombo('));
+/* v0.2 模块化：工作流页在 features/workflows/WorkflowWorkspace.tsx，Agent 卡在 features/agents/AgentCard.tsx，meta 行在 lib/format.tsx。 */
+const wfws = readClientFile('features/workflows/WorkflowWorkspace.tsx');
+const wfCard = sliceBetween(wfws, "className={'pl-wf-card' +", '</div>); })}');
+const preview = sliceBetween(wfws, 'const renderPreview = () => {', '\n  return (<div className="pl-wfws">');
+const agentCard = readClientFile('features/agents/AgentCard.tsx');
+const format = readClientFile('lib/format.tsx');
 
 test('S1/W1: workflow card face renders only the four elements, no badges or node stats', () => {
-  assert.ok(wfCard.includes("className: 'name'"), 'card renders name');
-  assert.ok(wfCard.includes("className: 'desc'"), 'card renders description');
+  assert.ok(wfCard.includes('className="name"'), 'card renders name');
+  assert.ok(wfCard.includes('className="desc"'), 'card renders description');
   assert.ok(wfCard.includes('wfMetaLine(g, scope)'), 'card renders meta via wfMetaLine');
   assert.ok(!/wfStatusBadge|pl-wf-src|pl-wf-badges/.test(wfCard), 'card must not render Own/Global or Draft/Published badges');
   assert.ok(!/workflows\.nodeCount|workflows\.reworkCount/.test(wfCard), 'card must not render node/rework stats');
   // 卡面 meta 正本只剩「N 个任务 + 更新时间」两段
-  const meta = src.slice(src.indexOf('function wfMetaLine(graph, scope)'), src.indexOf('function wfStatusBadge(graph)'));
+  const meta = sliceBetween(format, 'export function wfMetaLine(graph: any, scope: string)', 'export const usageOf = ');
   assert.match(meta, /pluralText\(n, tr\('plural\.taskOne'\), tr\('plural\.task'\)\)/, 'task count uses the shared plural templates');
   assert.match(meta, /common\.updatedAge/, 'meta keeps the last-updated time');
   assert.ok(!/workflows\.nodeCount|workflows\.reworkCount/.test(meta), 'meta drops node/rework counters');
@@ -55,12 +58,12 @@ test('W4: pluralText is the single plural source in both pages (0/1/2/5 asserted
 test('A2: agent card is a two-tier card with fixed top-left avatar and no random code', () => {
   /* 2026-12-08 Geeson 定稿：卡片保持两段式；头像是 grid 固定左上角单元（不随内容浮动）；
      名称放大、角色独立一行；**不再渲染 6 位随机码与「独有/全局」字眼**（退到 title）。 */
-  const card = src.slice(src.indexOf('function AgentCard('), src.indexOf('function AgentCombo('));
-  assert.match(card, /className: 'av' \}, h\(Avatar, \{ agent, size: 40 \}\)/, 'avatar sits in its own grid cell');
-  assert.match(card, /className: 'idn'/, 'identity column restored');
-  assert.match(card, /className: 'role'/, 'role is its own line under the name');
-  assert.ok(!/className: 'sid'/.test(card), 'random short id must not be rendered');
-  assert.ok(!/className: 'src-tag'/.test(card), 'own/global wording must not be rendered');
+  const card = agentCard;
+  assert.match(card, /<div className="av"><Avatar agent=\{agent\} size=\{40\} \/><\/div>/, 'avatar sits in its own grid cell');
+  assert.match(card, /className="idn"/, 'identity column restored');
+  assert.match(card, /className="role"/, 'role is its own line under the name');
+  assert.ok(!/className="sid"/.test(card), 'random short id must not be rendered');
+  assert.ok(!/className="src-tag"/.test(card), 'own/global wording must not be rendered');
   assert.ok(!/maxHeight: AGENT_CARD_HEIGHT/.test(card), 'card must not cap its height');
   assert.match(src, /\.pl-agent-card\{display:grid;grid-template-columns:40px/, 'grid keeps the avatar pinned top-left');
   assert.match(src, /\.pl-agent-card \.facts\{grid-column:1 \/ -1;grid-row:2/, 'facts span a full second row');
@@ -68,20 +71,20 @@ test('A2: agent card is a two-tier card with fixed top-left avatar and no random
 });
 
 test('A3: no-model is a weak hint, not a regular pill', () => {
-  assert.match(agentCard, /className: 'nomodel', title: tr\('agents\.noModel'\)/, 'no-model must not be a regular pill');
+  assert.match(agentCard, /<span className="nomodel" title=\{tr\('agents\.noModel'\)\}>/, 'no-model must not be a regular pill');
   // Own/Global 降级：行尾微标签 + 卡 title，不再是虚线胶囊
   /* 2026-12-08 Lead：来源标签已按 Geeson 要求整体移除（只在卡片 title 里保留来源）。 */
-  assert.ok(!/className: 'src-tag'/.test(agentCard), 'own/global tag removed from the card face');
-  assert.match(agentCard, /title: `\$\{agent\.displayName \|\| agent\.name\} · \$\{source\} · \$\{agent\.id\}`/, 'card title carries source and full id');
+  assert.ok(!/className="src-tag"/.test(agentCard), 'own/global tag removed from the card face');
+  assert.match(agentCard, /title=\{`\$\{agent\.displayName \|\| agent\.name\} · \$\{source\} · \$\{agent\.id\}`\}/, 'card title carries source and full id');
 });
 
 test('W3: preview node summary has no full prompt rendering', () => {
   assert.ok(!/n\.prompt/.test(preview), 'preview must not render node prompt text');
   assert.ok(!/excerpt\(/.test(preview), 'preview must not excerpt prompts');
   // 节点摘要 = 序号 + 名称 + 角色(AI/人工) + 一行状态
-  assert.match(preview, /className: 'idx' \}, String\(i \+ 1\)/, 'rows are numbered');
-  assert.match(preview, /h\(NodeKindIcon, \{ kind: human \? 'human' : 'agent' \}\)/, 'role badge AI/human');
-  assert.match(preview, /className: 'st', title: status \}, status/, 'one-line status');
+  assert.match(preview, /<span className="idx">\{String\(i \+ 1\)\}<\/span>/, 'rows are numbered');
+  assert.match(preview, /<NodeKindIcon kind=\{human \? 'human' : 'agent'\} \/>/, 'role badge AI/human');
+  assert.match(preview, /<span className="st" title=\{status\}>\{status\}<\/span>/, 'one-line status');
   // W2：预览不再重复卡面信息（无名称标题/徽标/统计 pill/描述/更新时间）
   assert.ok(!/pl-wf-preview-title|wfStatusBadge|active\.description|common\.updatedAge|workflows\.nodeCount|workflows\.reworkCount/.test(preview), 'preview drops duplicated name/badges/stats/description');
   assert.match(preview, /workflows\.defaultL1Line/, 'preview keeps default L1');
