@@ -418,3 +418,130 @@ test('publish enforces prompt/assignment/cycle/rework rules while save allows ha
       /normal node|Duplicate/i, 'rework must target a normal node and edges stay unique');
   } finally { close(svc, root); }
 });
+
+/* ===== 真人指派模板复制（缺陷修复：真人节点不再走 Agent 复制路径）===== *//* ===== 真人指派模板复制（缺陷修复：真人节点不再走 Agent 复制路径）===== */
+function seedGlobalHuman(globalDb, name) {
+  globalDb.prepare(`INSERT OR IGNORE INTO global_agents (id,kind,name,display_name,role,avatar_color,avatar_seed,base_prompt,model)
+    VALUES (?,'human',?,?,?,'人工裁决','#c92a2a','','')`).run(name, name, name, name);
+}
+function seedWorkspaceHuman(db, { id, name, displayName }) {
+  const ws = db.prepare('SELECT workspace_id FROM workspace_meta WHERE id=1').get()?.workspace_id;
+  db.prepare(`INSERT OR IGNORE INTO agents (id,workspace_id,kind,name,display_name,role,avatar_color,avatar_seed,base_prompt,model)
+    VALUES (?,?,'human',?,?,?,'人工裁决','human01','','')`).run(id, ws, name, displayName, name);
+}
+/* 一张已发布全局模板：n1 真人节点（指派全局真人）→ n2 Agent 节点（test-dev）。 */
+async function publishHumanTemplate(svc) {
+  seedGlobalHuman(svc.global, 'boss-human');
+  const g0 = svc.globalAction({ type: 'graph.create', payload: { name: '真人模板流' } });
+  const g = g0.graphs.find(x => x.name === '真人模板流');
+  svc.globalAction({ type: 'graph.save', payload: {
+    versionId: g.versionId, name: g.name,
+    nodes: [
+      { key: 'start', name: '开始', nodeRole: 'start', kind: 'marker' },
+      { key: 'n1', name: '人工拍板', nodeRole: 'normal', kind: 'human', assigneeKind: 'human', agentId: 'boss-human', prompt: '拍板' },
+      { key: 'n2', name: '施工', nodeRole: 'normal', kind: 'agent', assigneeKind: 'agent', agentId: 'test-dev', prompt: '施工' },
+      { key: 'end', name: '完成', nodeRole: 'end', kind: 'marker' },
+    ],
+    edges: [{ fromKey: 'start', toKey: 'n1' }, { fromKey: 'n1', toKey: 'n2' }, { fromKey: 'n2', toKey: 'end' }],
+  } });
+  await svc.globalAction({ type: 'graph.publish', payload: { versionId: g.versionId } });
+  return g;
+}
+function countGraphs(svc) { return svc.db.prepare('SELECT count(*) n FROM graphs').get().n; }
+function countAgents(svc) { return svc.db.prepare('SELECT count(*) n FROM agents').get().n; }
+
+test('真人指派节点复制模板：解析成工作区同名真人，不复制真人', async () => {
+  const { root, ctx } = make(); const svc = newTestService(ctx, {}, SHARED);
+  try {
+    const g = await publishHumanTemplate(svc);
+    openDemo(svc, 's1');
+    seedWorkspaceHuman(svc.db, { id: 'boss-human', name: 'boss-human', displayName: 'boss-human' });
+    const s1 = await svc.action({ sessionId: 's1', type: 'workflow.instantiate', payload: { graphId: `shared:graph:${g.id}` } });
+    assert.ok(s1.result.graphId, '复制成功');
+    assert.equal(s1.result.humans[0].agentId, 'boss-human');
+    assert.ok(s1.result.humans[0].agentId !== null && s1.result.humans[0].name, 'humans 里 agentId 恒非空');
+    const copy = s1.graphs.find(x => x.id === s1.result.graphId);
+    const nodes = svc.db.prepare('SELECT node_key,assignee_kind,agent_id,agent_snapshot_json FROM node_assignments WHERE graph_version_id=? ORDER BY node_key').all(copy.versionId);
+    const human = nodes.find(x => x.node_key === 'n1');
+    assert.equal(human.assignee_kind, 'human');
+    assert.equal(human.agent_id, 'boss-human', '真人节点指向工作区真人');
+    assert.deepEqual(JSON.parse(human.agent_snapshot_json), { name: 'boss-human' });
+    const agent = nodes.find(x => x.node_key === 'n2');
+    assert.equal(agent.assignee_kind, 'agent');
+    assert.notEqual(agent.agent_id, null, 'Agent 节点指向复制出的工作区 Agent');
+    assert.equal(svc.db.prepare("SELECT count(*) n FROM agents WHERE name='boss-human' AND kind='agent'").get().n, 0,
+      '工作区没有多出名为真人的 Agent 副本');
+  } finally { close(svc, root); }
+});
+
+test('旧克隆形态命中：工作区真人 id=clone:agent:<全局 id> 也能解析', async () => {
+  const { root, ctx } = make(); const svc = newTestService(ctx, {}, SHARED);
+  try {
+    const g = await publishHumanTemplate(svc);
+    openDemo(svc, 's1');
+    seedWorkspaceHuman(svc.db, { id: 'clone:agent:boss-human', name: 'shared-boss-human', displayName: 'boss-human' });
+    const s1 = await svc.action({ sessionId: 's1', type: 'workflow.instantiate', payload: { graphId: `shared:graph:${g.id}` } });
+    assert.ok(s1.result.graphId, '复制成功');
+    assert.equal(s1.result.humans[0].agentId, 'clone:agent:boss-human');
+    const copy = s1.graphs.find(x => x.id === s1.result.graphId);
+    const human = svc.db.prepare("SELECT assignee_kind,agent_id FROM node_assignments WHERE graph_version_id=? AND node_key='n1'").get(copy.versionId);
+    assert.equal(human.assignee_kind, 'human');
+    assert.equal(human.agent_id, 'clone:agent:boss-human');
+  } finally { close(svc, root); }
+});
+
+test('display_name 相同也命中（name 不同）', async () => {
+  const { root, ctx } = make(); const svc = newTestService(ctx, {}, SHARED);
+  try {
+    const g = await publishHumanTemplate(svc);
+    openDemo(svc, 's1');
+    seedWorkspaceHuman(svc.db, { id: 'human-x1', name: 'someone-else', displayName: 'boss-human' });
+    const s1 = await svc.action({ sessionId: 's1', type: 'workflow.instantiate', payload: { graphId: `shared:graph:${g.id}` } });
+    assert.equal(s1.result.humans[0].agentId, 'human-x1');
+  } finally { close(svc, root); }
+});
+
+test('工作区没有任何匹配真人：整单复制失败（agent/human-missing），零落库', async () => {
+  const { root, ctx } = make(); const svc = newTestService(ctx, {}, SHARED);
+  try {
+    const g = await publishHumanTemplate(svc);
+    openDemo(svc, 's1');
+    const graphsBefore = countGraphs(svc); const agentsBefore = countAgents(svc);
+    await assert.rejects(
+      () => svc.action({ sessionId: 's1', type: 'workflow.instantiate', payload: { graphId: `shared:graph:${g.id}` } }),
+      error => { assert.equal(error.code, 'agent/human-missing'); assert.match(error.message, /工作区里没有真人「boss-human」/); return true; });
+    assert.equal(countGraphs(svc), graphsBefore, '没有新增 graph');
+    assert.equal(countAgents(svc), agentsBefore, '没有新增 agent');
+    assert.equal(svc.db.prepare("SELECT count(*) n FROM agents WHERE kind='agent' AND name='boss-human'").get().n, 0, '没有复制出真人副本');
+  } finally { close(svc, root); }
+});
+
+test('端到端：真人命中后复制 → 建任务，任务节点指派该工作区真人', async () => {
+  const { root, ctx } = make(); const svc = newTestService(ctx, {}, SHARED);
+  try {
+    const g = await publishHumanTemplate(svc);
+    openDemo(svc, 's1');
+    seedWorkspaceHuman(svc.db, { id: 'boss-human', name: 'boss-human', displayName: 'boss-human' });
+    const s1 = await svc.action({ sessionId: 's1', type: 'workflow.instantiate', payload: { graphId: `shared:graph:${g.id}` } });
+    assert.ok(s1.result.graphId);
+    /* 复制出来的是 draft，建任务走已发布版本：先发布。 */
+    await svc.action({ sessionId: 's1', type: 'graph.publish', payload: { versionId: s1.result.versionId } });
+    const s2 = svc.action({ sessionId: 's1', type: 'task.create', payload: { graphId: s1.result.graphId, title: '真人端到端', description: '验证真人节点指派' } });
+    const task = s2.tasks.find(t => t.title === '真人端到端');
+    assert.ok(task, '任务创建成功');
+    const node = svc.db.prepare("SELECT assignee_agent_id FROM nodes WHERE task_id=? AND template_node_key='n1'").get(task.id);
+    assert.ok(node, '任务里有 n1 节点');
+    assert.equal(node.assignee_agent_id, 'boss-human', '任务节点指派工作区真人');
+  } finally { close(svc, root); }
+});
+
+test('回归：直接对全局真人调用 agent.instantiate 仍被拒（agent/human-template）', async () => {
+  const { root, ctx } = make(); const svc = newTestService(ctx, {}, SHARED);
+  try {
+    seedGlobalHuman(svc.global, 'boss-human');
+    openDemo(svc, 's1');
+    await assert.rejects(
+      () => svc.action({ sessionId: 's1', type: 'agent.instantiate', payload: { agentId: 'shared:agent:boss-human' } }),
+      error => { assert.equal(error.code, 'agent/human-template'); return true; });
+  } finally { close(svc, root); }
+});

@@ -1216,6 +1216,7 @@ export class PilineService {
       versionId: clone.versionId,
       graphName: (this.db.prepare('SELECT name FROM graphs WHERE id=?').get(clone.graphId) || {}).name || '',
       agents: [...copied.entries()].map(([templateId, result]) => ({ templateId, agentId: result.agent.id, reused: result.reused, name: result.agent.display_name || result.agent.name })),
+      humans: clone.humans || [],
       skills: written.written,
       skipped: written.skipped,
       warnings,
@@ -1999,6 +2000,41 @@ export class PilineService {
     return result.skills;
   }
 
+  /* 复制模板时的节点指派解析（两条克隆分支共用）：真人指派（全局 Agent 是真人，
+     或指派本身是 human）不复制——按顺序解析成工作区已有的真人：
+     ① id = clone:agent:<全局真人 id>（旧克隆形态）；② display_name 相同；③ name 相同。
+     三步都不命中 → 整单复制失败（事务回滚），不静默降级。
+     其余指派仍经 opts.agentFor 复制成工作区 Agent。 */
+  cloneResolveAssignment(tx, a: any, agentFor: (tx: any, gid: string) => any, humans: { name: string, agentId: string | null }[]) {
+    if (a.assignee_kind === 'l1_owner') return { assigneeKind: 'l1_owner', agentId: null, snapshotJson: '{}' };
+    const ga = a.agent_id
+      ? this.global.prepare('SELECT id,name,kind,display_name FROM global_agents WHERE id=? AND deleted_at IS NULL').get(a.agent_id)
+      : null;
+    if (ga?.kind === 'human' || a.assignee_kind === 'human') {
+      let gname: string = ga?.name || '';
+      if (!gname) { try { gname = JSON.parse(a.agent_snapshot_json || '{}').name || ''; } catch { gname = ''; } }
+      const displayName = ga?.display_name || gname;
+      const findHuman = (cond: string, ...args: any[]) =>
+        tx.prepare(`SELECT * FROM agents WHERE workspace_id=? AND kind='human' AND deleted_at IS NULL AND ${cond}`)
+          .get(this.workspaceId, ...args);
+      const local = (ga && findHuman('id=?', `clone:agent:${ga.id}`))
+        || (displayName ? findHuman('display_name=?', displayName) : null)
+        || (gname ? findHuman('name=?', gname) : null);
+      if (!local) {
+        throw new PilineError('agent/human-missing', `工作区里没有真人「${displayName || gname}」，请先在 Agent 页新建该真人，再复制工作流。`, 400);
+      }
+      humans.push({ name: local.name, agentId: local.id });
+      return { assigneeKind: 'human', agentId: local.id, snapshotJson: JSON.stringify({ name: local.name }) };
+    }
+    const localAgent = agentFor(tx, a.agent_id);
+    const assigneeKind = localAgent?.kind === 'human' ? 'human' : 'agent';
+    return {
+      assigneeKind,
+      agentId: localAgent?.id || null,
+      snapshotJson: JSON.stringify(localAgent ? { name: localAgent.name } : {}),
+    };
+  }
+
   /* 全局工作流模板整套克隆进工作区（阶段 4：唯一调用方是 instantiateWorkflow；
      指派 Agent 一律经 opts.agentFor 解析成工作区 Agent，不再有自动克隆兜底）。 */
   cloneGlobalGraph(globalGraphId, visible = false, opts: any = {}) {
@@ -2014,7 +2050,8 @@ export class PilineService {
     const exists = !visible && this.db.prepare('SELECT * FROM graphs WHERE id=?').get(localGraphId);
     if (exists) {
       const same = this.db.prepare('SELECT * FROM graph_versions WHERE graph_id=? AND version=?').get(localGraphId, v.version);
-      if (same) return { graphId: localGraphId, versionId: same.id };
+      if (same) return { graphId: localGraphId, versionId: same.id, humans: [] };
+      const humans: { name: string, agentId: string | null }[] = [];
       return withImmediateTx(this.db, tx => {
         const defaultAgent = agentFor(tx, v.default_l1_agent_id);
         if (!defaultAgent) throw new PilineError('agent/not-found', 'Shared default L1 agent is missing.');
@@ -2024,18 +2061,16 @@ export class PilineService {
         const assigns: any = new Map(this.global.prepare('SELECT * FROM global_node_assignments WHERE graph_version_id=?').all(v.id).map(a => [a.node_key, a]));
         for (const node of nodes) {
           const a = assigns.get(node.key);
-          let localAgent = null;
-          if (node.node_role === 'normal' && a && a.assignee_kind !== 'l1_owner') localAgent = agentFor(tx, a.agent_id);
           tx.prepare(`INSERT INTO graph_nodes (id,graph_version_id,key,name,kind,node_role,layout_x,layout_y,prompt,outcome,config_json,skills_json,models_json,owned_skills_json,sort_order)
             VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(randomUUID(), localVersionId, node.key, node.name, node.kind, node.node_role,
             node.layout_x || 0, node.layout_y || 0, node.prompt || '', node.outcome || null, node.config_json || '{}',
             nodeListJson(mergeSkills(nodeSkills(node), ownedSkillNames(node.owned_skills_json))), nodeListJson(node.models_json),
             JSON.stringify(ownedSkillNames(node.owned_skills_json).map(name => ({ name }))), node.sort_order || 0);
           if (node.node_role === 'normal' && a) {
-            const assigneeKind = a.assignee_kind === 'l1_owner' ? 'l1_owner' : (localAgent?.kind === 'human' ? 'human' : 'agent');
+            const r = this.cloneResolveAssignment(tx, a, agentFor, humans);
             tx.prepare(`INSERT INTO node_assignments (id,graph_version_id,node_key,node_kind,assignee_kind,agent_id,agent_snapshot_json)
-              VALUES (?,?,?,?,?,?,?)`).run(randomUUID(), localVersionId, node.key, node.kind, assigneeKind,
-              a.assignee_kind === 'l1_owner' ? null : localAgent?.id || null, JSON.stringify(localAgent ? { name: localAgent.name } : {}));
+              VALUES (?,?,?,?,?,?,?)`).run(randomUUID(), localVersionId, node.key, node.kind, r.assigneeKind,
+              r.agentId, r.snapshotJson);
           }
         }
         for (const e of this.global.prepare('SELECT * FROM global_graph_edges WHERE graph_version_id=?').all(v.id)) {
@@ -2043,9 +2078,10 @@ export class PilineService {
             VALUES (?,?,?,?,?,?,?,?)`).run(randomUUID(), localVersionId, e.from_key, e.to_key, e.kind, e.guard_json || null, e.max_iterations || null, e.label || '');
         }
         tx.prepare("UPDATE graph_versions SET status='published', published_at=CAST(strftime('%s','now') AS INTEGER)*1000, published_by='shared' WHERE id=?").run(localVersionId);
-        return { graphId: localGraphId, versionId: localVersionId };
+        return { graphId: localGraphId, versionId: localVersionId, humans };
       });
     }
+    const humans: { name: string, agentId: string | null }[] = [];
     return withImmediateTx(this.db, tx => {
       const defaultAgent = agentFor(tx, v.default_l1_agent_id);
       if (!defaultAgent) throw new PilineError('agent/not-found', 'Shared default L1 agent is missing.');
@@ -2062,18 +2098,16 @@ export class PilineService {
       for (const node of nodes) {
         const id = randomUUID(); ids.set(node.key, id);
         const a = assigns.get(node.key);
-        let localAgent = null;
-        if (node.node_role === 'normal' && a && a.assignee_kind !== 'l1_owner') localAgent = agentFor(tx, a.agent_id);
         tx.prepare(`INSERT INTO graph_nodes (id,graph_version_id,key,name,kind,node_role,layout_x,layout_y,prompt,outcome,config_json,skills_json,models_json,owned_skills_json,sort_order)
           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(id, localVersionId, node.key, node.name, node.kind, node.node_role,
           node.layout_x || 0, node.layout_y || 0, node.prompt || '', node.outcome || null, node.config_json || '{}',
           nodeListJson(mergeSkills(nodeSkills(node), ownedSkillNames(node.owned_skills_json))), nodeListJson(node.models_json),
           JSON.stringify(ownedSkillNames(node.owned_skills_json).map(name => ({ name }))), node.sort_order || 0);
         if (node.node_role === 'normal' && a) {
-          const assigneeKind = a.assignee_kind === 'l1_owner' ? 'l1_owner' : (localAgent?.kind === 'human' ? 'human' : 'agent');
+          const r = this.cloneResolveAssignment(tx, a, agentFor, humans);
           tx.prepare(`INSERT INTO node_assignments (id,graph_version_id,node_key,node_kind,assignee_kind,agent_id,agent_snapshot_json)
-            VALUES (?,?,?,?,?,?,?)`).run(randomUUID(), localVersionId, node.key, node.kind, assigneeKind,
-            a.assignee_kind === 'l1_owner' ? null : localAgent?.id || null, JSON.stringify(localAgent ? { name: localAgent.name } : {}));
+            VALUES (?,?,?,?,?,?,?)`).run(randomUUID(), localVersionId, node.key, node.kind, r.assigneeKind,
+            r.agentId, r.snapshotJson);
         }
       }
       for (const e of this.global.prepare('SELECT * FROM global_graph_edges WHERE graph_version_id=?').all(v.id)) {
@@ -2081,7 +2115,7 @@ export class PilineService {
           VALUES (?,?,?,?,?,?,?,?)`).run(randomUUID(), localVersionId, e.from_key, e.to_key, e.kind, e.guard_json || null, e.max_iterations || null, e.label || '');
       }
       if (!visible) tx.prepare("UPDATE graph_versions SET status='published', published_at=CAST(strftime('%s','now') AS INTEGER)*1000, published_by='shared' WHERE id=?").run(localVersionId);
-      return { graphId: localGraphId, versionId: localVersionId };
+      return { graphId: localGraphId, versionId: localVersionId, humans };
     });
   }
 
