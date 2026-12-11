@@ -220,3 +220,25 @@ test('skills.stats action 接线：工作区路由与全局路由都回四来源
     assert.equal(globalOnly.workspace, null);
   } finally { h.teardown(); }
 });
+
+test('skills.stats：全局模板节点自带的归属 Skill 也能从嵌入内容取到简介（宿主清单里没有它也不影响）', () => {
+  const h = makeHarness();
+  try {
+    const dirs = systemDirs(h.root);
+    const g = h.svc.global;
+    const vid = randomUUID();
+    g.prepare("INSERT INTO global_graphs (id,key,name) VALUES ('gg-node','gg-node','节点模板流程')").run();
+    g.prepare("INSERT INTO global_agents (id,kind,name,display_name,owned_skills_json) VALUES ('ga-n','agent','ga-n','占位','[]')").run();
+    g.prepare("INSERT INTO global_graph_versions (id,graph_id,version,status,default_l1_agent_id) VALUES (?,?,1,'draft','ga-n')").run(vid, 'gg-node');
+    /* 节点自带 Skill，全文嵌入，简介写在 SKILL.md 文件头；宿主技能清单里没有它。 */
+    const nodeJson = JSON.stringify([{ name: 'node-skill', files: { 'SKILL.md': skillMd('node-skill', '节点自带的技能') } }]);
+    g.prepare("INSERT INTO global_graph_nodes (id,graph_version_id,key,name,kind,node_role,sort_order,owned_skills_json,skills_json) VALUES (?,?,?,?,?,?,0,?,'[]')")
+      .run(randomUUID(), vid, 'n1', '施工', 'agent', 'normal', nodeJson);
+    const globalOnly = h.svc.skillsStats(false, dirs);
+    const entry = byName(globalOnly.globalOwned, 'node-skill');
+    assert.ok(entry, '节点自带的 C 条目进 globalOwned');
+    assert.deepEqual(entry.sources, ['C']);
+    assert.equal(entry.description, '节点自带的技能', '简介取节点嵌入 SKILL.md 文件头的 description');
+    assert.deepEqual(entry.owners.map(o => `${o.kind}:${o.nodeName}`), ['node:施工']);
+  } finally { h.teardown(); }
+});

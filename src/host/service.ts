@@ -1351,16 +1351,22 @@ export class PilineService {
 
     /* 全局模板里的归属技能（内容嵌在定义里、不在磁盘上）：SS 页的 C/D 条目。
        简介取嵌在 owned_skills_json 里的 SKILL.md 文件头。 */
+    /* 全局模板条目的简介：先扫节点嵌入内容、再扫 Agent 嵌入内容（任一命中即取
+       SKILL.md 文件头的 description），两边都没有才是空串。 */
+    const gDescription = new Map<string, string>();
+    const scanOwnedDescription = (json: any) => {
+      for (const skill of parseOwnedSkills(json)) {
+        if (!gDescription.has(skill.name)) gDescription.set(skill.name, skillDescriptionOf(skill.files));
+      }
+    };
+    for (const node of gNodes) scanOwnedDescription(node.owned_skills_json);
+    for (const a of this.global.prepare('SELECT owned_skills_json FROM global_agents WHERE deleted_at IS NULL').all()) scanOwnedDescription((a as any).owned_skills_json);
+
     const globalOwned = [...gOwners.keys()].sort((a, b) => a.localeCompare(b)).filter(name => !protocol.has(name)).map(name => {
       const owners = stripKeys(gOwners.get(name));
-      let description = '';
-      for (const a of this.global.prepare('SELECT owned_skills_json FROM global_agents WHERE deleted_at IS NULL').all()) {
-        const hit = parseOwnedSkills(a.owned_skills_json).find(s => s.name === name);
-        if (hit) { description = skillDescriptionOf(hit.files); break; }
-      }
       return {
         name,
-        description,
+        description: gDescription.get(name) || '',
         sources: sourcesOfOwners(owners),
         owners,
         refs: refsOf(name).filter(r => r.scope === 'global'),
@@ -1399,6 +1405,11 @@ export class PilineService {
     const wNodes = this.db.prepare(`SELECT g.name graphName,n.key nodeKey,n.name nodeName,n.skills_json,n.owned_skills_json
       FROM graph_nodes n JOIN graph_versions v ON v.id=n.graph_version_id JOIN graphs g ON g.id=v.graph_id
       WHERE g.workspace_id=? AND g.archived_at IS NULL`).all(this.workspaceId);
+    /* 工作区条目的简介兜底：磁盘目录不在时，从节点/Agent 嵌入的 owned_skills_json 取
+       文件头 description（同样先节点后 Agent）；工作区副本只记名字时仍为空串。 */
+    const wsDescription = new Map<string, string>();
+    for (const node of wNodes) scanOwnedDescription(node.owned_skills_json);
+    for (const agent of wAgents) scanOwnedDescription(agent.owned_skills_json);
     for (const node of wNodes) {
       const nodeRef = { scope: 'workspace', kind: 'node', graphName: node.graphName, nodeName: node.nodeName || '', nodeKey: node.nodeKey };
       for (const name of ownedSkillNames(node.owned_skills_json)) {
@@ -1418,7 +1429,7 @@ export class PilineService {
       const sources = [...(disk ? ['B'] : []), ...sourcesOfOwners(owners)];
       return {
         name,
-        description: disk ? disk.description : '',
+        description: disk ? disk.description : (wsDescription.get(name) || ''),
         sources,
         path: disk ? disk.path : join(dir, name),
         owners,
