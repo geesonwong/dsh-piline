@@ -61,6 +61,20 @@ Agent（`agents` / `global_agents`）与工作流节点（`graph_nodes` / `globa
 
 `piline_run` 派生 L1 会话之前，用 `ctx.skills.list({ cwd })` 核对本次任务要用的技能（节点引用的 ∪ 所指派 Agent 引用的 ∪ 任务负责人自己的）。缺失时任务不进入 `running`，错误里点名缺哪几个；拿不到宿主清单时跳过该校验。
 
+### 配置技能弹框（阶段 2）
+
+Agent 编辑页与工作流节点属性的「配置技能」打开同一个弹框，分两栏：
+
+- **引用底座技能**：来自宿主技能清单里 `source` 为 `user-agents` / `user-dsh` / `bundled` 的技能；勾选结果写进原有的 `skills` 字段。不列运行时协议技能，也不列本项目的归属技能。
+- **本主人的技能**：模板（全局）随主人保存 `ownedSkills` 全文；工作区把内容写到 `<项目根>/.agents/skills/<name>/` 目录，主人只记名字，并把名字并进 `skills`。支持上传整个技能目录（`SKILL.md` 的文件头 `name` 为准）、逐文件编辑、删除。每条都标「引用」或「自己的」。
+
+工作区的保存与删除由两个 L0 工具承担，面板走对应的主机 action（`skill.save` / `skill.delete`；读编辑内容走 `skill.get`，清单走 `skill.list`）：
+
+- `piline_skill_save { name?, files }`：原子写（临时目录 + 整体改名），同名覆盖；写前跑与模板相同的校验（文件头 name、必须含 `SKILL.md`、路径不得穿越、不得与系统技能或协议技能同名）。
+- `piline_skill_delete { name }`：删目录前检查本工作区所有 Agent（`ownedSkills` 与 `skills`）与未归档工作流各版本节点是否仍引用；有引用则拒绝并点名来源。
+
+客户端在上传与保存前用 `src/shared/owned-skills.ts` 的同一套纯函数做预校验（宿主与浏览器共用，不另抄规则）；复制模板时的 `writeOwnedSkills` 也改为原子写。
+
 ### 迁移
 
 `db/global/017_owned_skills.sql` 与 `db/workspace/017_owned_skills.sql` 各加两列，`SCHEMA_VERSION` 升到 17；老库升级时既有行取默认 `'[]'`。

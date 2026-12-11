@@ -15,6 +15,8 @@ import { buildAgentTree } from './tree.js';
 import {
   ownedSkillNames, ownedSkillsConflictErrors, parseOwnedSkills, RESERVED_SKILL_SOURCES,
   fallbackReservedSkillNames, findProjectRoot, validateOwnedSkills, writeOwnedSkills,
+  validateOwnedSkillRefs, compactOwnedSkills, skillDescriptionOf, discoverWorkspaceSkills,
+  writeWorkspaceSkill, removeWorkspaceSkill, readWorkspaceSkill, SKILL_NAME_RE,
 } from './owned-skills.js';
 import {
   ensureTaskDir, assertInsideTaskDir, normalizePriority, normalizeCycle, normalizeDescription, normalizeModule, padDisplayId,
@@ -410,9 +412,12 @@ function validateGraphDefinition(input: any = {}) {
     owners.push({ label: `默认 L1 Agent ${input.defaultL1Name || input.defaultL1AgentId || ''}`.trim(), raw: input.defaultL1OwnedSkillsJson });
   }
   const present: Array<{ label: string; skills: any[] }> = [];
+  /* 工作区副本只记名字（内容在磁盘目录），模板副本必须带全文：两条路径用不同的
+     校验器，模板的严格性不被工作区形态放宽。 */
+  const validateOwner = input.ownedSkillsRefs ? validateOwnedSkillRefs : validateOwnedSkills;
   for (const owner of owners) {
     if (owner.raw === undefined || owner.raw === null) continue;
-    const result = validateOwnedSkills(owner.raw, { reservedNames, label: owner.label });
+    const result = validateOwner(owner.raw, { reservedNames, label: owner.label });
     errors.push(...result.errors);
     if (result.skills.length) present.push({ label: owner.label, skills: result.skills });
   }
@@ -432,7 +437,7 @@ function workspaceGraphDefinition(db, version, reservedSkillNames: string[] = []
   return {
     nodes, edges, defaultL1Kind: defaultL1 ? defaultL1.kind : null,
     defaultL1AgentId: version.default_l1_agent_id, defaultL1Name: defaultL1?.name || '',
-    defaultL1OwnedSkillsJson: defaultL1?.ownedSkillsJson, reservedSkillNames,
+    defaultL1OwnedSkillsJson: defaultL1?.ownedSkillsJson, reservedSkillNames, ownedSkillsRefs: true,
   };
 }
 
@@ -448,7 +453,7 @@ function globalGraphDefinition(db, version, reservedSkillNames: string[] = []) {
   return {
     nodes, edges, defaultL1Kind: defaultL1 ? defaultL1.kind : null,
     defaultL1AgentId: version.default_l1_agent_id, defaultL1Name: defaultL1?.name || '',
-    defaultL1OwnedSkillsJson: defaultL1?.ownedSkillsJson, reservedSkillNames,
+    defaultL1OwnedSkillsJson: defaultL1?.ownedSkillsJson, reservedSkillNames, ownedSkillsRefs: false,
   };
 }
 
@@ -960,7 +965,14 @@ export class PilineService {
         }));
       } catch { skillList = []; }
     }
-    return { providers, skills: skillList };
+    /* 工作区归属技能目录（弹框「本主人的技能」一栏的简介来源）：目录是权威，
+       读盘比等宿主清单刷新更即时。 */
+    let ownedSkills: any[] = [];
+    try {
+      const workspacePath = this.workspace(sessionId)?.path || this.workspaceObj?.path || '';
+      if (workspacePath) ownedSkills = discoverWorkspaceSkills(findProjectRoot(workspacePath).root);
+    } catch { ownedSkills = []; }
+    return { providers, skills: skillList, ownedSkills };
   }
 
   /* ===== 归属技能（v17）=====
@@ -1005,18 +1017,24 @@ export class PilineService {
   }
 
   /* 工具层写路径：能拿宿主清单时用它校验，并把技能名归一到文件头 name 再落库。 */
-  async normalizeOwnedSkillsForPayload(payload, label, sessionId) {
+  async normalizeOwnedSkillsForPayload(payload, label, sessionId, scope = 'workspace') {
     if (!payload || payload.ownedSkills === undefined) return payload;
-    const skills = await this.validateOwnedSkillListAsync(payload.ownedSkills, label, this.safeWorkspacePath(sessionId));
+    const cwd = this.safeWorkspacePath(sessionId);
+    const skills = scope === 'global'
+      ? await this.validateOwnedSkillListAsync(payload.ownedSkills, label, cwd)
+      : await this.validateOwnedSkillRefsAsync(payload.ownedSkills, label, cwd);
     return { ...payload, ownedSkills: skills };
   }
 
-  async normalizeNodeOwnedSkills(nodes, sessionId) {
+  async normalizeNodeOwnedSkills(nodes, sessionId, scope = 'workspace') {
     if (!Array.isArray(nodes)) return nodes;
     if (!nodes.some(node => node && node.ownedSkills !== undefined)) return nodes;
     return Promise.all(nodes.map(async node => {
       if (!node || node.ownedSkills === undefined) return node;
-      const skills = await this.validateOwnedSkillListAsync(node.ownedSkills, `节点 ${node.key}`, this.safeWorkspacePath(sessionId));
+      const cwd = this.safeWorkspacePath(sessionId);
+      const skills = scope === 'global'
+        ? await this.validateOwnedSkillListAsync(node.ownedSkills, `节点 ${node.key}`, cwd)
+        : await this.validateOwnedSkillRefsAsync(node.ownedSkills, `节点 ${node.key}`, cwd);
       return { ...node, ownedSkills: skills };
     }));
   }
@@ -1215,6 +1233,108 @@ export class PilineService {
       skipped: written.skipped,
       warnings,
     };
+  }
+
+  /* ===== 工作区归属技能目录（v17 阶段 2）=====
+     工作区的归属技能是磁盘上的目录 `<项目根>/.agents/skills/<name>/`：主人身上只记
+     名字，内容以目录为准。保存/编辑一律原子写（临时目录 + 整体改名），同名覆盖；
+     删除前检查是否仍被本工作区的 Agent 或节点引用。 */
+
+  workspaceSkillRoot() {
+    const target = findProjectRoot(this.workspaceObj?.path || '.');
+    return target;
+  }
+
+  workspaceSkillList() {
+    return discoverWorkspaceSkills(this.workspaceSkillRoot().root);
+  }
+
+  /* 工作区归属技能被谁引用：Agent 的 ownedSkills / skills 字段 + 所有未归档工作流
+     各版本节点的 ownedSkills / skills。返回可直接展示的来源列表。 */
+  workspaceSkillReferences(name) {
+    const needle = String(name || '').trim();
+    if (!needle) return [];
+    const refs: string[] = [];
+    const agents = this.db.prepare('SELECT id,name,display_name,owned_skills_json FROM agents WHERE workspace_id=? AND deleted_at IS NULL ORDER BY name')
+      .all(this.workspaceId);
+    for (const agent of agents) {
+      const skills = new Set(ownedSkillNames(agent.owned_skills_json));
+      for (const row of this.db.prepare('SELECT skill_key FROM agent_skills WHERE agent_id=?').all(agent.id)) skills.add(String(row.skill_key));
+      if (skills.has(needle)) refs.push(`Agent ${agent.display_name || agent.name}`);
+    }
+    const nodes = this.db.prepare(`SELECT g.name graphName,n.key nodeKey,n.name nodeName,n.skills_json,n.owned_skills_json
+      FROM graph_nodes n JOIN graph_versions v ON v.id=n.graph_version_id JOIN graphs g ON g.id=v.graph_id
+      WHERE g.workspace_id=? AND g.archived_at IS NULL ORDER BY g.name, n.sort_order, n.id`).all(this.workspaceId);
+    for (const node of nodes) {
+      const skills = new Set([...sanitizeNodeList(node.skills_json), ...ownedSkillNames(node.owned_skills_json)]);
+      if (skills.has(needle)) refs.push(`工作流 ${node.graphName} / 节点 ${node.nodeName || node.nodeKey}`);
+    }
+    return [...new Set(refs)];
+  }
+
+  /* 面板与工具共用：校验文件名以 SKILL.md 文件头为准 + 与宿主系统技能/协议技能撞名。 */
+  async saveWorkspaceSkill(p: any = {}, sessionId = undefined) {
+    this.ensure(sessionId ?? this.currentSessionId);
+    const files = p?.files;
+    const reserved = await this.hostReservedSkillNames(this.workspaceObj.path);
+    const candidate = { name: String(p?.name || '').trim() || '__pending-name__', files };
+    const checked = validateOwnedSkills([candidate], { reservedNames: reserved, label: '技能' });
+    if (!checked.ok) throw new PilineError('skills/invalid', checked.errors.join('；'), 400);
+    const skill = checked.skills[0];
+    const target = this.workspaceSkillRoot();
+    const dir = writeWorkspaceSkill(target.root, skill);
+    const warnings = target.found ? [] : [`未找到含 .git 的项目根，技能写到工作区路径：${target.root}`];
+    this.noteChange();
+    return {
+      skill: { name: skill.name, description: skillDescriptionOf(skill.files) },
+      dir,
+      skills: discoverWorkspaceSkills(target.root),
+      warnings,
+    };
+  }
+
+  readWorkspaceSkill(p: any = {}) {
+    this.ensure(this.currentSessionId);
+    const name = String(p?.name || '').trim();
+    const target = this.workspaceSkillRoot();
+    try {
+      return { skill: readWorkspaceSkill(target.root, name) };
+    } catch (error) {
+      if (String(error?.message || '').includes('binary file not editable')) {
+        throw new PilineError('skills/binary', `技能「${name}」里有二进制文件，界面暂不支持编辑；请直接修改磁盘上的目录。`, 409);
+      }
+      throw new PilineError('skills/not-found', `技能「${name}」在工作区里不存在或不可读。`, 404);
+    }
+  }
+
+  deleteWorkspaceSkill(p: any = {}, sessionId = undefined) {
+    this.ensure(sessionId ?? this.currentSessionId);
+    const name = String(p?.name || '').trim();
+    if (!SKILL_NAME_RE.test(name)) throw new PilineError('skills/invalid', `技能名不合法：${name || '(空)'}。`, 400);
+    const refs = this.workspaceSkillReferences(name);
+    if (refs.length) throw new PilineError('skills/in-use', `技能「${name}」仍被引用，不能删除：${refs.join('；')}。`, 409);
+    const target = this.workspaceSkillRoot();
+    const removed = removeWorkspaceSkill(target.root, name);
+    if (!removed) throw new PilineError('skills/not-found', `技能「${name}」在工作区里不存在。`, 404);
+    this.noteChange();
+    return { deleted: name, skills: discoverWorkspaceSkills(target.root) };
+  }
+
+  /* 工作区 Agent / 节点的 ownedSkills 落库形态：只记名字时按名字校验；带全文的
+     （第 1 阶段旧形态）仍走完整校验。 */
+  validateWorkspaceOwnedSkills(input, label, reservedNames = undefined) {
+    /* 落库路径拿不到异步宿主清单时退回目录扫描 + 协议技能名；带全文的条目仍会撞名拦截。 */
+    const result = validateOwnedSkillRefs(input, { label, reservedNames: reservedNames ?? this.reservedSkillNames() });
+    if (!result.ok) throw new PilineError('skills/invalid', result.errors.join('；'), 400);
+    return result.skills;
+  }
+
+  /* 工具层的异步归一：工作区只记名字也算合法；带全文的条目仍按完整规则 + 宿主清单
+     撞名校验。全局（模板）保持第 1 阶段的全文校验。 */
+  async validateOwnedSkillRefsAsync(input, label, cwd) {
+    const result = validateOwnedSkillRefs(input, { label, reservedNames: await this.hostReservedSkillNames(cwd) });
+    if (!result.ok) throw new PilineError('skills/invalid', result.errors.join('；'), 400);
+    return result.skills;
   }
 
   ensureCloneAgent(tx, globalAgentId) {
@@ -1680,13 +1800,13 @@ export class PilineService {
         return { agent: all().find(a => a.id === id || a.name === id || (!global && a.sourceId === id)) || null };
       },
       create: async p => {
-        const payload = await this.normalizeOwnedSkillsForPayload(p || {}, `Agent ${p?.name || ''}`, sid);
+        const payload = await this.normalizeOwnedSkillsForPayload(p || {}, `Agent ${p?.name || ''}`, sid, scope);
         if (global) { this.globalAction({ type: 'agent.create', payload }); this.noteChange(); return { agents: all() }; }
         return { agents: this.action({ sessionId: sid, type: 'agent.create', payload }).agents };
       },
       update: async p => {
         const label = `Agent ${p?.name || p?.agentId || ''}`;
-        const payload = await this.normalizeOwnedSkillsForPayload(p || {}, label, sid);
+        const payload = await this.normalizeOwnedSkillsForPayload(p || {}, label, sid, scope);
         if (global) {
           this.globalAction({ type: 'agent.save', payload: { ...payload, agentId: bare(p?.agentId) } });
           this.noteChange();
@@ -1746,7 +1866,7 @@ export class PilineService {
         return { graphs: this.action({ sessionId: sid, type: 'graph.create', payload: p || {} }).graphs };
       },
       update: async p => {
-        const nodes = await this.normalizeNodeOwnedSkills(p?.nodes, sid);
+        const nodes = await this.normalizeNodeOwnedSkills(p?.nodes, sid, scope);
         const payload = nodes === p?.nodes ? (p || {}) : { ...(p || {}), nodes };
         if (global) {
           this.globalAction({ type: 'graph.save', payload: { ...payload, versionId: versionId(p?.versionId) } });
@@ -3221,6 +3341,11 @@ export class PilineService {
     if (type === 'task.columns.set') return this.setTaskColumns(p);
     if (type === 'workspace.prompt.save') return this.setProjectPrompt(p);
     if (type === 'workspace.prompt.preview') return this.previewProjectPrompt(p);
+    /* v17 阶段 2：工作区归属技能目录的保存 / 删除 / 清单（弹框与工具共用）。 */
+    if (type === 'skill.save') return this.saveWorkspaceSkill(p, body?.sessionId);
+    if (type === 'skill.delete') return this.deleteWorkspaceSkill(p, body?.sessionId);
+    if (type === 'skill.list') return { skills: this.workspaceSkillList() };
+    if (type === 'skill.get') return this.readWorkspaceSkill(p);
     if (type === 'workspace.defaultL1Agent.set') return this.setDefaultL1Agent(p);
     if (type === 'workspace.taskDirs.get') return this.taskDirsView();
     if (type === 'task.archive') return this.archiveTaskUI(p);
@@ -4106,15 +4231,20 @@ export class PilineService {
     if (String(a.id).startsWith('clone:')) throw new PilineError('agent/shared', 'Shared agents are read-only; copy them into the workspace first.', 409);
     const name = String(p.name || a.name).trim();
     if (!name) throw new PilineError('agent/name', 'Agent name is required.');
-    const ownedJson = p.ownedSkills !== undefined ? JSON.stringify(this.validateOwnedSkillList(p.ownedSkills, `Agent ${name}`)) : null;
+    /* 工作区的归属技能：只记名字（内容在项目 .agents/skills/），名字并进 skills。 */
+    const owned = p.ownedSkills !== undefined ? this.validateWorkspaceOwnedSkills(p.ownedSkills, `Agent ${name}`) : null;
+    const ownedJson = owned ? JSON.stringify(compactOwnedSkills(owned)) : null;
     const models = a.kind === 'human' ? []
       : (Array.isArray(p.models) ? sanitizeModels(p.models)
         : (p.model !== undefined ? sanitizeModels([p.model]) : agentModels(a)));
     db.prepare(`UPDATE agents SET name=?,display_name=?,role=?,model=?,models_json=?,avatar_color=?,avatar_seed=?,base_prompt=?,owned_skills_json=COALESCE(?,owned_skills_json),updated_at=CAST(strftime('%s','now') AS INTEGER)*1000 WHERE id=?`)
       .run(name, p.displayName || name, p.role ?? a.role, models[0] || '', JSON.stringify(models), p.avatarColor || a.avatar_color, p.avatarSeed || a.avatar_seed, p.basePrompt ?? a.base_prompt, ownedJson, a.id);
-    if (Array.isArray(p.skills)) {
+    if (Array.isArray(p.skills) || owned) {
+      const keys = new Set((Array.isArray(p.skills) ? p.skills : db.prepare('SELECT skill_key FROM agent_skills WHERE agent_id=?').all(a.id).map(row => row.skill_key))
+        .map(key => String(key || '').trim()).filter(Boolean));
+      for (const ownedName of ownedSkillNames(ownedJson ?? a.owned_skills_json)) keys.add(ownedName);
       db.prepare('DELETE FROM agent_skills WHERE agent_id=?').run(a.id);
-      for (const key of p.skills) if (String(key || '').trim()) db.prepare('INSERT INTO agent_skills (id,agent_id,skill_key) VALUES (?,?,?)').run(randomUUID(), a.id, String(key).trim());
+      for (const key of keys) db.prepare('INSERT INTO agent_skills (id,agent_id,skill_key) VALUES (?,?,?)').run(randomUUID(), a.id, key);
     }
     return this.state(this.currentSessionId);
   }
@@ -4154,9 +4284,12 @@ export class PilineService {
     if (!name) throw new PilineError('agent/name', 'Agent name is required.');
     const kind = p.kind === 'human' ? 'human' : 'agent';
     const models = kind === 'human' ? [] : sanitizeModels(p.models ?? (p.model ? [p.model] : []));
-    const owned = this.validateOwnedSkillList(p.ownedSkills, `Agent ${name}`);
+    const owned = this.validateWorkspaceOwnedSkills(p.ownedSkills, `Agent ${name}`);
+    const agentId = randomUUID();
     this.db.prepare(`INSERT INTO agents (id,workspace_id,kind,name,display_name,role,avatar_color,avatar_seed,base_prompt,model,models_json,owned_skills_json)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`).run(randomUUID(), this.workspaceId, kind, name, p.displayName || name, p.role || '', p.avatarColor || '#64748b', p.avatarSeed || name, p.basePrompt || '', models[0] || '', JSON.stringify(models), JSON.stringify(owned));
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`).run(agentId, this.workspaceId, kind, name, p.displayName || name, p.role || '', p.avatarColor || '#64748b', p.avatarSeed || name, p.basePrompt || '', models[0] || '', JSON.stringify(models), JSON.stringify(compactOwnedSkills(owned)));
+    const keys = new Set([...(Array.isArray(p.skills) ? p.skills : []).map(key => String(key || '').trim()).filter(Boolean), ...owned.map(skill => skill.name)]);
+    for (const key of keys) this.db.prepare('INSERT INTO agent_skills (id,agent_id,skill_key) VALUES (?,?,?)').run(randomUUID(), agentId, key);
     return this.state(this.currentSessionId);
   }
 
@@ -4205,7 +4338,7 @@ export class PilineService {
       if (!n.key || !keyRe.test(String(n.key)) || keys.has(n.key)) throw new PilineError('graph/key', 'Node keys must be unique 1-64 safe characters.');
       keys.add(n.key);
       if (n.nodeRole === 'normal' && !['agent', 'human', 'collab'].includes(n.kind)) throw new PilineError('graph/kind', 'Normal nodes must be agent, human or collab.');
-      if (n.ownedSkills !== undefined) ownedByKey.set(n.key, this.validateOwnedSkillList(n.ownedSkills, `节点 ${n.key}`));
+      if (n.ownedSkills !== undefined) ownedByKey.set(n.key, this.validateWorkspaceOwnedSkills(n.ownedSkills, `节点 ${n.key}`));
     }
     for (const e of edges) {
       if (!keyRe.test(String(e.fromKey)) || !keyRe.test(String(e.toKey)) || !keys.has(e.fromKey) || !keys.has(e.toKey) || e.fromKey === e.toKey) throw new PilineError('graph/edge', 'Edge endpoints must be distinct safe existing nodes.');
@@ -4223,9 +4356,12 @@ export class PilineService {
       for (const [i, n] of nodes.entries()) {
         const role = n.nodeRole || 'normal';
         const kind = role === 'normal' ? n.kind : 'marker';
+        /* 工作区节点的归属技能只记名字；名字并进节点 skills（与复制模板同口径）。 */
+        const ownedSkills = ownedByKey.get(n.key) || [];
+        const nodeSkills = [...new Set([...(Array.isArray(n.skills) ? n.skills : []), ...ownedSkills.map(skill => skill.name)])];
         tx.prepare(`INSERT INTO graph_nodes (id,graph_version_id,key,name,kind,node_role,layout_x,layout_y,prompt,outcome,config_json,skills_json,models_json,owned_skills_json,sort_order)
           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(randomUUID(), v.id, n.key, n.name || n.key, kind, role, Number(n.x) || 0, Number(n.y) || 0, n.prompt || '', n.outcome || null, n.configJson || '{}',
-          nodeListJson(n.skills), nodeListJson(n.models), JSON.stringify(ownedByKey.get(n.key) || []), i);
+          nodeListJson(nodeSkills), nodeListJson(n.models), JSON.stringify(compactOwnedSkills(ownedSkills)), i);
         if (role === 'normal') {
           const assigneeKind = n.assigneeKind || (kind === 'human' ? 'human' : 'agent');
           let agentId = assigneeKind === 'l1_owner' ? null : (n.agentId || null);

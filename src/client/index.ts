@@ -15,6 +15,12 @@ import { l1OwnerOf } from '../shared/l1-owner';
 import { fileIconSvg } from './file-icons';
 import { renderMarkdown } from './markdown';
 import { diffLines } from '../shared/diff-lines';
+/* 归属技能的纯规则与宿主共用同一份（src/shared/owned-skills.ts）：技能名校验、文件头解析、
+   上传拼装、路径规则都在这里，客户端不再抄一套。 */
+import {
+  parseOwnedSkills, validateOwnedSkills, skillFromUpload, skillDescriptionOf, skillFilePathError,
+  mergeSkillSelection, RESERVED_SKILL_SOURCES,
+} from '../shared/owned-skills';
 
 export function pilineClientFactory(require) {
     const React = require('react');
@@ -448,6 +454,38 @@ export function pilineClientFactory(require) {
 .pl-modal.pl-modal-scope{position:fixed;inset:auto;z-index:60}
 .pl-modal.pl-modal-scope .pl-modal-panel{width:min(440px,calc(100% - 32px));max-height:min(78%,560px);display:flex;flex-direction:column;overflow:hidden}
 .pl-modal.pl-modal-scope .pl-wf-agentsel-list{max-height:none;flex:1 1 auto;min-height:0}
+/* 配置技能弹框（Agent 编辑页与工作流节点属性共用）：两栏 ＋ 宽面板。 */
+.pl-modal.pl-modal-scope .pl-modal-panel.pl-modal-wide{width:min(920px,calc(100% - 24px));max-height:min(88%,760px)}
+.pl-modal-panel.pl-modal-wide{display:flex;flex-direction:column;overflow:hidden}
+.pl-field-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.pl-field-head label{margin:0}
+.pl-skill-cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:var(--pl-space-3);flex:1 1 auto;min-height:0;overflow:auto;margin-bottom:var(--pl-space-3)}
+.pl-skill-col{display:flex;flex-direction:column;gap:var(--pl-space-2);min-width:0;border:1px solid var(--dsw-alias-border-l1);border-radius:10px;padding:10px;background:var(--dsw-alias-bg-layer-2)}
+.pl-skill-col-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.pl-skill-col-head h3{margin:0;font-size:var(--pl-font-sm)}
+.pl-skill-col > .pl-muted{font-size:var(--pl-font-xs);line-height:1.5}
+.pl-skill-list{display:flex;flex-direction:column;gap:6px;overflow:auto;min-height:0}
+.pl-skill-row{display:flex;align-items:flex-start;gap:8px;padding:6px 8px;border-radius:8px;background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l1)}
+.pl-skill-row.own{align-items:center}
+.pl-skill-row-main{min-width:0;flex:1 1 auto}
+.pl-skill-name{display:flex;align-items:center;gap:6px;font-size:var(--pl-font-sm);font-weight:600;word-break:break-all}
+.pl-skill-desc{font-size:var(--pl-font-xs);color:var(--dsw-alias-label-secondary);line-height:1.45;margin-top:2px}
+.pl-skill-tag{font-size:var(--pl-font-micro);font-weight:600;border-radius:999px;padding:0 6px;line-height:16px;border:1px solid var(--dsw-alias-border-l1);color:var(--dsw-alias-label-secondary);flex:none}
+.pl-skill-tag.own{color:var(--dsw-alias-brand-primary);border-color:color-mix(in srgb,var(--dsw-alias-brand-primary) 45%,transparent)}
+.pl-skill-row-acts{display:flex;gap:4px;flex:none}
+.pl-skill-editor{display:flex;flex-direction:column;gap:8px;min-height:0}
+.pl-skill-editor-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.pl-skill-editor-head h3{margin:0;font-size:var(--pl-font-sm)}
+.pl-skill-meta{display:grid;gap:2px;font-size:var(--pl-font-xs)}
+.pl-skill-kv{display:flex;gap:8px}
+.pl-skill-kv span{color:var(--dsw-alias-label-secondary);flex:none}
+.pl-skill-files{display:flex;flex-direction:column;gap:8px;max-height:220px;overflow:auto}
+.pl-skill-file{border:1px solid var(--dsw-alias-border-l1);border-radius:8px;background:var(--dsw-alias-bg-layer-1);padding:6px}
+.pl-skill-file-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px}
+.pl-skill-file-head code{font-family:ui-monospace,Menlo,monospace;font-size:var(--pl-font-xs);word-break:break-all}
+.pl-skill-file-body{width:100%;min-height:96px;font-family:ui-monospace,Menlo,monospace;font-size:var(--pl-font-xs);resize:vertical}
+.pl-skill-addfile{display:flex;gap:6px;align-items:center}
+.pl-skill-addfile .pl-input{flex:1 1 auto}
 /* ---------- Markdown 渲染面（.pl-md）：全部走令牌，禁止硬编码色值 ---------- */
 .pl-md{font-size:var(--pl-font-sm);line-height:1.6;color:var(--dsw-alias-label-primary);white-space:normal;word-break:break-word;min-width:0}
 .pl-md > :first-child{margin-top:0}
@@ -1410,8 +1448,8 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
     "excluded": "品牌名 PiLine、DSH、Start/End/flow/rework 等协议词保留原文不设键；动态数据（Agent 名、任务标题、工作流名、模型名、Skill 名、工作区名、Cycle 名）不翻译",
     "combos": "组合行由键以 “ · ” 拼接，不单设键：工作流元信息「{n} 节点 · {n} 返工边 · {n} 个任务 · 更新 {age}」= workflows.nodeCount + workflows.reworkCount + workflows.taskCount + common.updatedAge；出边行「{target} · {kind}」= workflows.inspector.outEdgeItem；共享后缀 = common.sharedSuffix",
     "totals": {
-      "zh": 741,
-      "en": 741
+      "zh": 767,
+      "en": 767
     }
   },
   "zh": {
@@ -2155,7 +2193,33 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
     "agents.tree.noAgents": "本工作区还没有派生的 Agent；启动任务后 L1/L2 会挂在这里",
     "agents.tree.popRole": "角色",
     "agents.tree.popInstance": "实例号",
-    "agents.tree.st.planned": "未开始"
+    "agents.tree.st.planned": "未开始",
+    "skills.configTitle": "配置技能",
+    "skills.refTitle": "引用底座技能",
+    "skills.refHint": "系统技能目录里的技能，勾选即引用。",
+    "skills.ownTitle": "本主人的技能",
+    "skills.ownHintGlobal": "技能内容随模板保存；复制到工作区后随工作区保存。",
+    "skills.ownHintWorkspace": "技能内容保存在本工作区，供这里的 Agent 与节点使用。",
+    "skills.tagRef": "引用",
+    "skills.tagOwn": "自己的",
+    "skills.emptyRef": "系统里还没有可引用的技能",
+    "skills.emptyOwn": "还没有自己的技能",
+    "skills.upload": "上传技能",
+    "skills.uploadAria": "选择一个技能目录（需含 SKILL.md）",
+    "skills.editingNew": "上传技能",
+    "skills.editingExisting": "编辑技能",
+    "skills.nameLabel": "技能名",
+    "skills.descLabel": "简介",
+    "skills.fileAdd": "新增文件",
+    "skills.fileAddPlaceholder": "相对路径，如 references/x.md",
+    "skills.fileRemove": "删除文件",
+    "skills.fileExists": "这个文件已经存在",
+    "skills.save": "保存技能",
+    "skills.back": "返回列表",
+    "skills.confirmDelete": "确认删除",
+    "skills.ownNames": "自己的：{names}",
+    "skills.unavailable": "当前页面不能修改技能，请在工作区里操作。",
+    "agents.skillField": "技能"
   },
   "en": {
     "prompt.diffSummary": "+{added} / -{removed} lines",
@@ -2898,7 +2962,33 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
     "agents.tree.noAgents": "No agents in this workspace yet; L1/L2 appear here once a task starts",
     "agents.tree.popRole": "Role",
     "agents.tree.popInstance": "Instance",
-    "agents.tree.st.planned": "Not started"
+    "agents.tree.st.planned": "Not started",
+    "skills.configTitle": "Configure skills",
+    "skills.refTitle": "Referenced base skills",
+    "skills.refHint": "Skills from the system catalog; check to reference.",
+    "skills.ownTitle": "This owner's skills",
+    "skills.ownHintGlobal": "Skill content is saved with the template, then with the workspace after copying.",
+    "skills.ownHintWorkspace": "Skill content is saved in this workspace for its agents and nodes.",
+    "skills.tagRef": "Referenced",
+    "skills.tagOwn": "Owned",
+    "skills.emptyRef": "No base skills available yet",
+    "skills.emptyOwn": "No owned skills yet",
+    "skills.upload": "Upload skill",
+    "skills.uploadAria": "Choose a skill folder (must contain SKILL.md)",
+    "skills.editingNew": "Upload skill",
+    "skills.editingExisting": "Edit skill",
+    "skills.nameLabel": "Name",
+    "skills.descLabel": "Description",
+    "skills.fileAdd": "Add file",
+    "skills.fileAddPlaceholder": "Relative path, e.g. references/x.md",
+    "skills.fileRemove": "Remove file",
+    "skills.fileExists": "This file already exists",
+    "skills.save": "Save skill",
+    "skills.back": "Back to list",
+    "skills.confirmDelete": "Confirm delete",
+    "skills.ownNames": "Owned: {names}",
+    "skills.unavailable": "Skills can only be changed in a workspace.",
+    "agents.skillField": "Skills"
   }
 }`;
     const I18N = JSON.parse(I18N_SOURCE) as { meta: any; zh: Record<string, string>; en: Record<string, string> };
@@ -3295,7 +3385,7 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
       return r ? { left: r.left, top: r.top, width: r.width, height: r.height }
         : { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight };
     }
-    function Modal({ onClose, children, label, scope }) {
+    function Modal({ onClose, children, label, scope, wide }) {
       const panelRef = useRef(null);
       const modalRef = useRef(null);
       const [rect, setRect] = useState(null);
@@ -3320,7 +3410,7 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
       }, [scope, rect]);
       const style = scope ? { left: (rect ? rect.left : 0) + 'px', top: (rect ? rect.top : 0) + 'px', width: (rect ? rect.width : 0) + 'px', height: (rect ? rect.height : 0) + 'px', visibility: rect ? 'visible' : 'hidden' } : null;
       return h('div', { ref: modalRef, className: 'pl-modal' + (scope ? ' pl-modal-scope' : ''), style, onClick: onClose, role: 'presentation' },
-        h('div', { className: 'pl-modal-panel', ref: panelRef, onClick: e => e.stopPropagation(), role: 'dialog', 'aria-modal': true, 'aria-label': label }, children));
+        h('div', { className: 'pl-modal-panel' + (wide ? ' pl-modal-wide' : ''), ref: panelRef, onClick: e => e.stopPropagation(), role: 'dialog', 'aria-modal': true, 'aria-label': label }, children));
     }
 
     /* 提示词弹框的作用域矩形：全屏工作流编辑器取视口，否则取最近的面板矩形
@@ -3455,6 +3545,213 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
     }
 
     function Toast({ text, kind }) { return h('div', { className: 'pl-toast' + (kind === 'error' ? ' error' : ''), role: kind === 'error' ? 'alert' : 'status' }, text); }
+
+    /* ---------- 配置技能弹框（Agent 编辑页与工作流节点属性共用同一份） ----------
+       两栏：左＝引用系统技能目录里的底座技能（勾选写入 skills）；右＝本主人的归属技能
+       （模板随主人存全文；工作区写项目 .agents/skills/<name>/ 目录，主人只记名字）。
+       每一条都标「引用」或「自己的」。规则全部来自 src/shared/owned-skills.ts。 */
+    const SKILL_BASE_SOURCES = RESERVED_SKILL_SOURCES.filter(source => source !== 'runtime');
+
+    function skillBaseList(catalog) {
+      const seen = new Set();
+      const out = [];
+      for (const item of (catalog && catalog.skills) || []) {
+        const name = String((item && item.name) || '').trim();
+        const source = String((item && item.source) || '');
+        if (!name || seen.has(name) || !SKILL_BASE_SOURCES.includes(source)) continue;
+        seen.add(name);
+        out.push({ name, description: String(item.description || '').trim(), source });
+      }
+      return out.sort((a, b) => a.name.localeCompare(b.name));
+    }
+
+    function skillReservedNames(catalog) {
+      const names = [];
+      for (const item of (catalog && catalog.skills) || []) {
+        const name = String((item && item.name) || '').trim();
+        const source = String((item && item.source) || '');
+        if (name && RESERVED_SKILL_SOURCES.includes(source)) names.push(name);
+      }
+      return [...new Set(names)];
+    }
+
+    function SkillConfigDialog({ scope, skills, ownedSkills, catalog, getWorkspaceSkill, saveWorkspaceSkill, deleteWorkspaceSkill, onApply, onClose }) {
+      const baseSkills = useMemo(() => skillBaseList(catalog), [catalog]);
+      const baseNames = useMemo(() => baseSkills.map(item => item.name), [baseSkills]);
+      const reservedNames = useMemo(() => skillReservedNames(catalog), [catalog]);
+      const [refs, setRefs] = useState(() => new Set((skills || []).filter(name => baseNames.includes(name))));
+      const [workspaceIndex, setWorkspaceIndex] = useState(() => ((catalog && catalog.ownedSkills) || []).map(item => ({ name: String(item.name || ''), description: String(item.description || '') })));
+      const [owned, setOwned] = useState(() => parseOwnedSkills(ownedSkills)
+        .map(skill => (scope === 'global' ? { name: skill.name, files: { ...skill.files } } : { name: skill.name }))
+        .sort((a, b) => a.name.localeCompare(b.name)));
+      const [editing, setEditing] = useState(null);
+      const [filePath, setFilePath] = useState('');
+      const [confirmName, setConfirmName] = useState('');
+      const [error, setError] = useState(null);
+      const [busy, setBusy] = useState(false);
+      const dirRef = useRef(null);
+      const workspace = scope !== 'global';
+      const descriptionOf = (name, files) => {
+        if (files && files['SKILL.md']) return skillDescriptionOf(files);
+        const hit = workspaceIndex.find(item => item.name === name);
+        return hit ? hit.description : '';
+      };
+      const toggleRef = (name, on) => setRefs(prev => {
+        const next = new Set(prev);
+        if (on) next.add(name); else next.delete(name);
+        return next;
+      });
+      const openEditor = async name => {
+        setError(null);
+        const current = owned.find(skill => skill.name === name);
+        if (!current) return;
+        if (scope === 'global') { setEditing({ originalName: name, name, files: { ...(current.files || {}) } }); return; }
+        if (!getWorkspaceSkill) { setError(tr('skills.unavailable')); return; }
+        setBusy(true);
+        const result = await getWorkspaceSkill(name);
+        setBusy(false);
+        if (!result.ok) { setError(result.error); return; }
+        const skill = (result.data && result.data.skill) || {};
+        setEditing({ originalName: name, name: String(skill.name || name), files: { ...(skill.files || {}) } });
+      };
+      const onDirPick = async event => {
+        const input = event.target;
+        const files = Array.from((input && input.files) || []);
+        if (input) input.value = '';
+        if (!files.length) return;
+        setBusy(true);
+        try {
+          const entries = await Promise.all((files as any[]).map(async file => ({ path: file.webkitRelativePath || file.name, content: await file.text() })));
+          const built = skillFromUpload(entries);
+          if (!built.ok) { setError(built.errors.join('；')); return; }
+          setEditing({ originalName: '', name: built.name, files: built.files });
+          setError(null);
+        } catch (e) {
+          setError(String((e && e.message) || e));
+        } finally { setBusy(false); }
+      };
+      const setFileContent = (path, value) => setEditing(prev => prev ? { ...prev, files: { ...prev.files, [path]: value } } : prev);
+      const removeFile = path => setEditing(prev => {
+        if (!prev || path === 'SKILL.md') return prev;
+        const files = { ...prev.files };
+        delete files[path];
+        return { ...prev, files };
+      });
+      const addFile = () => {
+        const path = filePath.trim();
+        if (!path) return;
+        const pathError = skillFilePathError(path);
+        if (pathError) { setError(pathError); return; }
+        if (editing && Object.prototype.hasOwnProperty.call(editing.files, path)) { setError(tr('skills.fileExists')); return; }
+        setEditing(prev => prev ? { ...prev, files: { ...prev.files, [path]: '' } } : prev);
+        setFilePath('');
+        setError(null);
+      };
+      const saveEditing = async () => {
+        if (!editing) return;
+        const reserved = reservedNames.filter(name => name !== editing.originalName);
+        const checked = validateOwnedSkills([{ name: editing.name || 'skill', files: editing.files }], { reservedNames: reserved });
+        if (!checked.ok) { setError(checked.errors.join('；')); return; }
+        const skill = checked.skills[0];
+        if (workspace) {
+          if (!saveWorkspaceSkill) { setError(tr('skills.unavailable')); return; }
+          setBusy(true);
+          if (editing.originalName && editing.originalName !== skill.name && deleteWorkspaceSkill) {
+            const removed = await deleteWorkspaceSkill(editing.originalName);
+            if (!removed.ok) { setBusy(false); setError(removed.error); return; }
+          }
+          const saved = await saveWorkspaceSkill({ name: skill.name, files: skill.files });
+          setBusy(false);
+          if (!saved.ok) { setError(saved.error); return; }
+          const list = (saved.data && saved.data.skills) || [];
+          setWorkspaceIndex(list.map(item => ({ name: String(item.name || ''), description: String(item.description || '') })));
+          setOwned(prev => [...prev.filter(item => item.name !== editing.originalName && item.name !== skill.name), { name: skill.name }].sort((a, b) => a.name.localeCompare(b.name)));
+        } else {
+          setOwned(prev => [...prev.filter(item => item.name !== editing.originalName && item.name !== skill.name), { name: skill.name, files: skill.files }].sort((a, b) => a.name.localeCompare(b.name)));
+        }
+        setEditing(null);
+        setFilePath('');
+        setError(null);
+      };
+      const removeOwned = async name => {
+        if (confirmName !== name) { setConfirmName(name); return; }
+        setConfirmName('');
+        if (workspace) {
+          if (!deleteWorkspaceSkill) { setError(tr('skills.unavailable')); return; }
+          setBusy(true);
+          const removed = await deleteWorkspaceSkill(name);
+          setBusy(false);
+          if (!removed.ok) { setError(removed.error); return; }
+          const list = (removed.data && removed.data.skills) || [];
+          setWorkspaceIndex(list.map(item => ({ name: String(item.name || ''), description: String(item.description || '') })));
+        }
+        setOwned(prev => prev.filter(item => item.name !== name));
+        setError(null);
+      };
+      /* 引用栏只替换底座技能那一段；不在底座清单里的旧名字与归属技能名都保留。 */
+      const apply = () => {
+        onApply({
+          skills: mergeSkillSelection({
+            skills, selectedBase: [...refs], ownedNames: owned.map(item => item.name), baseNames,
+            previousOwnedNames: parseOwnedSkills(ownedSkills).map(item => item.name),
+          }),
+          ownedSkills: workspace ? owned.map(item => ({ name: item.name })) : owned,
+        });
+        onClose();
+      };
+      const editorView = editing ? h('div', { className: 'pl-skill-editor' },
+        h('div', { className: 'pl-skill-editor-head' },
+          h('h3', null, editing.originalName ? tr('skills.editingExisting') : tr('skills.editingNew')),
+          h('button', { className: 'pl-mini', onClick: () => { setEditing(null); setFilePath(''); setError(null); } }, tr('skills.back'))),
+        h('div', { className: 'pl-skill-meta' },
+          h('div', { className: 'pl-skill-kv' }, h('span', null, tr('skills.nameLabel')), h('strong', null, editing.name || '—')),
+          h('div', { className: 'pl-skill-kv' }, h('span', null, tr('skills.descLabel')), h('span', null, descriptionOf(editing.name, editing.files) || '—'))),
+        h('div', { className: 'pl-skill-files' }, Object.keys(editing.files).sort().map(path => h('div', { className: 'pl-skill-file', key: path },
+          h('div', { className: 'pl-skill-file-head' },
+            h('code', null, path),
+            path === 'SKILL.md' ? null : h('button', { className: 'pl-mini', onClick: () => removeFile(path) }, tr('skills.fileRemove'))),
+          h('textarea', { className: 'pl-textarea pl-skill-file-body', value: editing.files[path], spellCheck: false, 'aria-label': path, onChange: e => setFileContent(path, e.target.value) })))),
+        h('div', { className: 'pl-skill-addfile' },
+          h('input', { className: 'pl-input', value: filePath, placeholder: tr('skills.fileAddPlaceholder'), 'aria-label': tr('skills.fileAddPlaceholder'), onChange: e => setFilePath(e.target.value) }),
+          h('button', { className: 'pl-mini', disabled: !filePath.trim(), onClick: addFile }, tr('skills.fileAdd'))),
+        h('div', { className: 'pl-edit-actions' },
+          h('span', { className: 'pl-spacer' }),
+          h('button', { className: 'pl-button', onClick: () => { setEditing(null); setFilePath(''); setError(null); } }, tr('common.cancel')),
+          h('button', { className: 'pl-button primary', disabled: busy, onClick: saveEditing }, tr('skills.save')))) : null;
+      const ownedListView = h('div', { className: 'pl-skill-list' },
+        owned.length ? owned.map(item => h('div', { className: 'pl-skill-row own', key: item.name },
+          h('div', { className: 'pl-skill-row-main' },
+            h('div', { className: 'pl-skill-name' }, item.name, h('span', { className: 'pl-skill-tag own' }, tr('skills.tagOwn'))),
+            descriptionOf(item.name, item.files) ? h('div', { className: 'pl-skill-desc' }, descriptionOf(item.name, item.files)) : null),
+          h('div', { className: 'pl-skill-row-acts' },
+            h('button', { className: 'pl-mini', disabled: busy, onClick: () => openEditor(item.name) }, tr('common.edit')),
+            h('button', { className: 'pl-mini', disabled: busy, onClick: () => removeOwned(item.name) }, confirmName === item.name ? tr('skills.confirmDelete') : tr('common.delete')))))
+          : h('div', { className: 'pl-agent-note' }, tr('skills.emptyOwn')));
+      return h(Modal, { onClose, label: tr('skills.configTitle'), scope: true, wide: true },
+        h('h2', null, tr('skills.configTitle')),
+        error ? h('div', { className: 'pl-error', style: { marginBottom: 8 } }, error) : null,
+        editing ? editorView : h('div', { className: 'pl-skill-cols' },
+          h('section', { className: 'pl-skill-col' },
+            h('div', { className: 'pl-skill-col-head' }, h('h3', null, tr('skills.refTitle'))),
+            h('span', { className: 'pl-muted' }, tr('skills.refHint')),
+            h('div', { className: 'pl-skill-list' },
+              baseSkills.length ? baseSkills.map(item => h('label', { className: 'pl-skill-row', key: item.name },
+                h('input', { type: 'checkbox', checked: refs.has(item.name), onChange: e => toggleRef(item.name, e.target.checked), 'aria-label': item.name }),
+                h('div', { className: 'pl-skill-row-main' },
+                  h('div', { className: 'pl-skill-name' }, item.name, h('span', { className: 'pl-skill-tag' }, tr('skills.tagRef'))),
+                  item.description ? h('div', { className: 'pl-skill-desc' }, item.description) : null)))
+                : h('div', { className: 'pl-agent-note' }, tr('skills.emptyRef')))),
+          h('section', { className: 'pl-skill-col' },
+            h('div', { className: 'pl-skill-col-head' }, h('h3', null, tr('skills.ownTitle')),
+              h('button', { className: 'pl-mini', disabled: busy, onClick: () => dirRef.current && dirRef.current.click() }, tr('skills.upload'))),
+            h('span', { className: 'pl-muted' }, workspace ? tr('skills.ownHintWorkspace') : tr('skills.ownHintGlobal')),
+            ownedListView,
+            h('input', { type: 'file', ref: dirRef, multiple: true, webkitdirectory: '', style: { display: 'none' }, 'aria-label': tr('skills.uploadAria'), onChange: onDirPick }))),
+        h('div', { className: 'pl-edit-actions' },
+          h('span', { className: 'pl-spacer' }),
+          h('button', { className: 'pl-button', onClick: onClose }, tr('common.cancel')),
+          editing ? null : h('button', { className: 'pl-button primary', onClick: apply }, tr('common.confirm'))));
+    }
 
     /* Per-slot crash guard: a render error must not silence the whole entry
        (the host blanks and deactivates a crashed slot entry). The guard keeps
@@ -3913,6 +4210,17 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
         /* The Host may not ship newer actions yet (task.run, agent.delete,
            task.update): surface the reason so callers can fall back. */
         return { ok: false, error: e.message || String(e), code: (e as any)?.code };
+      }
+    }
+    /* 技能目录动作（skill.save / skill.delete / skill.get）只回技能数据，不是面板快照：
+       直接调 action，不把响应当 state 安装，避免把 state.skills 覆盖成技能清单。 */
+    async function skillAction(type, payload, sessionId = undefined) {
+      try {
+        const res = await call('/api/piline/action', { method: 'POST', body: JSON.stringify({ type, payload, sessionId }) });
+        adoptRevision(res.rev);
+        return { ok: true, data: res.data };
+      } catch (e) {
+        return { ok: false, error: (e && (e as any).message) || String(e), code: (e && (e as any).code) || undefined };
       }
     }
     async function adoptState(scope, envelope, sessionId = undefined) {
@@ -6421,8 +6729,9 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
           prompt: n.prompt || '', outcome: n.outcome || '',
           assigneeKind: n.assigneeKind || (n.kind === 'human' ? 'human' : 'agent'),
           agentId: n.agentId || null, agentName: n.agentName || '', x: Number(n.x) || 0, y: Number(n.y) || 0,
-          /* 节点级 Skills / 模型（与 Agent 同形：数组，首个模型为默认）；老数据缺键按 [] 处理。 */
-          skills: strListOf(n.skills), models: strListOf(n.models),
+          /* 节点级 Skills / 模型（与 Agent 同形：数组，首个模型为默认）；老数据缺键按 [] 处理。
+             归属技能：模板里带全文；工作区副本只有名字（内容在项目目录）。 */
+          skills: strListOf(n.skills), models: strListOf(n.models), ownedSkills: parseOwnedSkills(n.ownedSkills),
           /* config_json 原样保留：state 的节点查询已返回 configJson，保存时回传，不得丢。 */
           configJson: n.configJson || '{}',
         }));
@@ -6452,7 +6761,8 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
       const [fullscreen, setFullscreen] = useState(false);
       const [catalog, setCatalog] = useState({ providers: [], skills: [] });
       const [modelInput, setModelInput] = useState('');
-      const [skillInput, setSkillInput] = useState('');
+      /* 节点级「配置技能」弹框：null＝关闭，字符串＝该节点 key。 */
+      const [skillTarget, setSkillTarget] = useState(null);
       const [addTarget, setAddTarget] = useState('');
       const [width, setWidth] = useState(1200);
       const rootRef = useRef(null);
@@ -6494,7 +6804,7 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
         window.addEventListener('keydown', onKey, true);
         return () => window.removeEventListener('keydown', onKey, true);
       }, [fullscreen, picker]);
-      useEffect(() => { setPicker(null); setModelInput(''); setSkillInput(''); }, [sel]);
+      useEffect(() => { setPicker(null); setModelInput(''); }, [sel]);
       useEffect(() => {
         let alive = true;
         const q = sessionId ? `?sessionId=${encodeURIComponent(sessionId)}` : '';
@@ -6601,6 +6911,10 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
           /* 2026-12-08 Geeson：开始/结束节点与业务节点字段完全对齐——同样可配 Skills 与模型。 */
           skills: strListOf(n.skills),
           models: strListOf(n.models),
+          /* 模板节点带全文，工作区副本按读到的形态原样回传（新加的只记名字）。 */
+          ownedSkills: (n.ownedSkills || []).map(skill => (
+            skill.files && Object.keys(skill.files).length ? { name: skill.name, files: skill.files } : { name: skill.name }
+          )),
           configJson: n.configJson || '{}',
         })),
         edges: d.edges.map(e => ({
@@ -6743,9 +7057,8 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
           onOpen: () => setPicker({ mode: 'human', nodeKey: n.key }),
         });
       };
-      /* 节点级 Skills / 模型：与 Agent 编辑页同形（chip 行 + 组合框添加 + chip 上 × 移除）。 */
+      /* 节点级 Skills / 模型：与 Agent 编辑页同形——引用 chip（× 移除）+「配置技能」弹框。 */
       const nodeModelOptions = catalogModelOptions(catalog);
-      const nodeSkillOptions = catalogSkillOptions(catalog);
       const nodeAssets = n => {
         const models = strListOf(n.models);
         const skills = strListOf(n.skills);
@@ -6755,12 +7068,6 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
           if (!v || models.includes(v)) return;
           if (models.length >= 12) { setToast({ text: tr('agents.maxModels'), kind: 'error' }); return; }
           patchNode(n.key, { models: [...models, v] });
-        };
-        const addSkill = o => {
-          const v = String((o && o.value) || '').trim();
-          setSkillInput('');
-          if (!v || skills.includes(v)) return;
-          patchNode(n.key, { skills: [...skills, v] });
         };
         return h('div', { className: 'pl-agent-form' },
           h('div', { className: 'field' },
@@ -6773,12 +7080,19 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
                 : h('span', { className: 'pl-agent-note' }, tr('workflows.inspector.emptyModels'))),
             h(AgentCombo, { value: modelInput, onChange: setModelInput, options: nodeModelOptions, placeholder: tr('workflows.inspector.modelPlaceholder'), ariaLabel: tr('agents.modelSearchLabel'), onPick: addModel })),
           h('div', { className: 'field' },
-            h('label', null, tr('workflows.inspector.skillsLabel')),
-            h('div', { className: 'pl-chip-row' },
-              skills.length ? skills.map(s => h('span', { key: s, className: 'pl-skill-chip' }, s,
-                h('button', { 'aria-label': tr('agents.removeSkill', { s }), onClick: () => patchNode(n.key, { skills: skills.filter(x => x !== s) }) }, '×')))
-                : h('span', { className: 'pl-agent-note' }, tr('workflows.inspector.emptySkills'))),
-            h(AgentCombo, { value: skillInput, onChange: setSkillInput, options: nodeSkillOptions, placeholder: tr('workflows.inspector.skillPlaceholder'), ariaLabel: tr('agents.skillSearchLabel'), onPick: addSkill })));
+            h('div', { className: 'pl-field-head' },
+              h('label', null, tr('workflows.inspector.skillsLabel')),
+              h('button', { className: 'pl-mini', onClick: () => setSkillTarget(n.key) }, tr('skills.configTitle'))),
+            (() => {
+              const ownedNames = new Set((n.ownedSkills || []).map(item => item.name));
+              const refNames = skills.filter(name => !ownedNames.has(name));
+              return h(React.Fragment, null,
+                h('div', { className: 'pl-chip-row' },
+                  refNames.length ? refNames.map(s => h('span', { key: s, className: 'pl-skill-chip' }, s,
+                    h('button', { 'aria-label': tr('agents.removeSkill', { s }), onClick: () => patchNode(n.key, { skills: skills.filter(x => x !== s) }) }, '×')))
+                    : h('span', { className: 'pl-agent-note' }, tr('workflows.inspector.emptySkills'))),
+                (n.ownedSkills || []).length ? h('div', { className: 'pl-agent-note' }, tr('skills.ownNames', { names: (n.ownedSkills || []).map(item => item.name).join('、') })) : null);
+            })()));
       };
 
       /* 弹框选择结果回填：owner→图属性；agent/human→节点指派（l1 行清空 agentId）。 */
@@ -6967,7 +7281,18 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
           currentKey: pickerCurrentKey,
           onPick: applyPick,
           onClose: () => setPicker(null),
-        }) : null);
+        }) : null,
+        skillTarget && draft.nodes.some(n => n.key === skillTarget) ? (() => {
+          const node = draft.nodes.find(n => n.key === skillTarget);
+          return h(SkillConfigDialog, {
+            scope, skills: strListOf(node.skills), ownedSkills: node.ownedSkills || [], catalog,
+            getWorkspaceSkill: scope === 'workspace' ? name => skillAction('skill.get', { name }, sessionId) : null,
+            saveWorkspaceSkill: scope === 'workspace' ? payload => skillAction('skill.save', payload, sessionId) : null,
+            deleteWorkspaceSkill: scope === 'workspace' ? name => skillAction('skill.delete', { name }, sessionId) : null,
+            onApply: result => patchNode(skillTarget, { skills: result.skills, ownedSkills: result.ownedSkills }),
+            onClose: () => setSkillTarget(null),
+          });
+        })() : null);
     }
 
     /* Workflow workspace（SW/WW 同一套骨架，workflow-spec v2 §1–§3，第 10 轮）：
@@ -7393,12 +7718,6 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
       }
       return list;
     };
-    const catalogSkillOptions = catalog => (catalog?.skills || []).map(s => ({
-      value: s.name,
-      label: s.name,
-      sub: [s.source, s.description].filter(Boolean).join(' · '),
-      keywords: `${s.name} ${s.description || ''} ${s.source || ''}`,
-    }));
     /* chip 文本用原始 provider/modelId；title 用友好 Model Name。 */
     const modelValueLabel = v => String(v || '').replace(':', '/');
     const modelTitleOf = (v, options) => {
@@ -7507,7 +7826,7 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
               : h('div', { className: 'pl-combo-empty' }, tr('empty.noMatchItems')))) : null);
     }
 
-    function AgentProfile({ agent, isNew, scope, graphs, act, busy, catalog, onClose, onCopy, initialKind }) {
+    function AgentProfile({ agent, isNew, scope, graphs, act, busy, catalog, onClose, onCopy, initialKind, sessionId }) {
       const shared = scope !== 'global' && agent && isShared(agent.id);
       const readOnly = Boolean(shared);
       const [f, setF] = useState(() => {
@@ -7523,11 +7842,13 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
           avatarSeed,
           avatarColor: avatarBg({ avatarColor: agent?.avatarColor, avatarSeed: avatarSeed || displayName }),
           skills: Array.isArray(agent?.skills) ? [...agent.skills] : [],
+          /* 归属技能：模板里带全文；工作区副本只有名字（内容在项目目录）。 */
+          ownedSkills: parseOwnedSkills(agent?.ownedSkills),
         };
       });
       const human = f.kind === 'human';
       const [modelInput, setModelInput] = useState('');
-      const [skillInput, setSkillInput] = useState('');
+      const [skillDialog, setSkillDialog] = useState(false);
       const [error, setError] = useState(null);
       const [dirty, setDirty] = useState(false);
       const [leave, setLeave] = useState(false);
@@ -7536,7 +7857,6 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
       const usage = useMemo(() => agent ? usageOf(agent.id, graphs) : [], [agent, graphs]);
       /* 与工作流节点属性共用同一套 catalog 选项构造函数与显示名逻辑。 */
       const modelOptions = useMemo(() => catalogModelOptions(catalog), [catalog]);
-      const skillOptions = useMemo(() => catalogSkillOptions(catalog), [catalog]);
       const modelLabel = v => modelTitleOf(v, modelOptions);
       const set = (k, v) => { setF(p => ({ ...p, [k]: v })); setDirty(true); };
       const pickModel = o => {
@@ -7547,13 +7867,6 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
         set('models', [...f.models, v]); setModelInput('');
       };
       const removeModel = m => set('models', f.models.filter(x => x !== m));
-      const pickSkill = o => {
-        const v = String(o?.value || '').trim();
-        if (!v) { setSkillInput(''); return; }
-        if (f.skills.includes(v)) { setSkillInput(''); return; }
-        set('skills', [...f.skills, v]); setSkillInput('');
-      };
-      const removeSkill = s => set('skills', f.skills.filter(x => x !== s));
       const shuffleAvatar = () => {
         setF(p => ({ ...p, avatarSeed: randomSeed(), avatarColor: MACARON_COLORS[Math.floor(Math.random() * MACARON_COLORS.length)] }));
         setDirty(true);
@@ -7571,7 +7884,10 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
           avatarSeed: f.avatarSeed || agentKeyOf(f.displayName),
           avatarColor: f.avatarColor || macaronFor(f.avatarSeed || f.displayName),
         };
-        if (!human) payload.skills = f.skills;
+        if (!human) {
+          payload.skills = f.skills;
+          payload.ownedSkills = f.ownedSkills;
+        }
         /* 新建由入口（initialKind）决定 kind 并显式提交；既有 Agent/真人保存不提交 kind（不改 kind）。 */
         if (isNew) payload.kind = human ? 'human' : 'agent';
         else payload.agentId = agent.agentId || agent.id;
@@ -7634,10 +7950,19 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
                       readOnly ? null : h('button', { 'aria-label': tr('agents.removeModel', { m: m }), onClick: () => removeModel(m) }, '×'))) : h('span', { className: 'pl-agent-note' }, tr('empty.models'))),
                   readOnly ? null : h(AgentCombo, { value: modelInput, onChange: setModelInput, options: modelOptions, placeholder: tr('agents.modelPlaceholder'), ariaLabel: tr('agents.modelSearchLabel'), onPick: pickModel })),
                 h('div', { className: 'field' },
-                  h('label', null, 'Skills'),
-                  h('div', { className: 'pl-chip-row' },
-                    f.skills.length ? f.skills.map(s => h('span', { key: s, className: 'pl-skill-chip' }, s, readOnly ? null : h('button', { 'aria-label': tr('agents.removeModel', { m: s }), onClick: () => removeSkill(s) }, '×'))) : h('span', { className: 'pl-agent-note' }, tr('empty.skills'))),
-                  readOnly ? null : h(AgentCombo, { value: skillInput, onChange: setSkillInput, options: skillOptions, placeholder: tr('agents.skillPlaceholder'), ariaLabel: tr('agents.skillSearchLabel'), onPick: pickSkill })),
+                  h('div', { className: 'pl-field-head' },
+                    h('label', null, tr('agents.skillField')),
+                    readOnly ? null : h('button', { className: 'pl-mini', disabled: busy, onClick: () => setSkillDialog(true) }, tr('skills.configTitle'))),
+                  (() => {
+                    const ownedNames = new Set(f.ownedSkills.map(item => item.name));
+                    const refNames = f.skills.filter(name => !ownedNames.has(name));
+                    return h(React.Fragment, null,
+                      h('div', { className: 'pl-chip-row' },
+                        refNames.length ? refNames.map(name => h('span', { key: name, className: 'pl-skill-chip' }, name,
+                          readOnly ? null : h('button', { 'aria-label': tr('agents.removeSkill', { s: name }), onClick: () => set('skills', f.skills.filter(x => x !== name)) }, '×')))
+                          : h('span', { className: 'pl-agent-note' }, tr('empty.skills'))),
+                      f.ownedSkills.length ? h('div', { className: 'pl-agent-note' }, tr('skills.ownNames', { names: f.ownedSkills.map(item => item.name).join('、') })) : null);
+                  })()),
                 h('div', { className: 'field' }, h('label', null, tr('agents.promptField')), h(PromptField, { value: f.basePrompt, onChange: v => set('basePrompt', v), disabled: readOnly, height: 180, ariaLabel: tr('agents.promptField') }))))),
           h('div', { className: 'pl-agent-block' },
             h('h4', null, tr('agents.usedByTitle')),
@@ -7649,7 +7974,15 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
             h('div', { className: 'pl-agent-note' },
               human ? tr('agents.humanSemantics')
                 : tr('agents.agentSemantics')),
-            error ? h('div', { className: 'pl-error', style: { marginTop: 12 } }, error) : null)));
+            error ? h('div', { className: 'pl-error', style: { marginTop: 12 } }, error) : null)),
+        skillDialog ? h(SkillConfigDialog, {
+          scope, skills: f.skills, ownedSkills: f.ownedSkills, catalog,
+          getWorkspaceSkill: scope === 'workspace' ? name => skillAction('skill.get', { name }, sessionId) : null,
+          saveWorkspaceSkill: scope === 'workspace' ? payload => skillAction('skill.save', payload, sessionId) : null,
+          deleteWorkspaceSkill: scope === 'workspace' ? name => skillAction('skill.delete', { name }, sessionId) : null,
+          onApply: result => { setF(prev => ({ ...prev, skills: result.skills, ownedSkills: result.ownedSkills })); setDirty(true); },
+          onClose: () => setSkillDialog(false),
+        }) : null);
     }
 
     function AgentPage({ scope, agents, graphs, act, busy, copyAgent, sessionId }) {
@@ -7673,7 +8006,7 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
       const usageCount = id => usageOf(id, graphs).length;
       const open = (agent, isNew = false, initialKind = 'agent') => setDetail({ agent, isNew, initialKind });
       const onCopy = agent => { if (copyAgent) copyAgent(agent); };
-      if (detail) return h(AgentProfile, { agent: detail.agent, isNew: detail.isNew, initialKind: detail.initialKind, scope, graphs, act, busy, catalog, onClose: () => setDetail(null), onCopy });
+      if (detail) return h(AgentProfile, { agent: detail.agent, isNew: detail.isNew, initialKind: detail.initialKind, scope, graphs, act, busy, catalog, sessionId, onClose: () => setDetail(null), onCopy });
       const total = local.length + global.length;
       const groups = scope === 'global'
         ? [{ key: 'global', title: tr('workflows.srcGlobal'), list: globalList }]

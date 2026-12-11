@@ -554,6 +554,18 @@ export function registerAutomation(ctx, service) {
     }, ['agentId']), ['L0'],
       (args, _exec, sessionId) => service.agentStore(args.scope, sessionId).validate(restArgs(args)), ['L0'], { write: false });
 
+    /* ---- L0: 工作区归属技能目录（只作用于工作区）----
+       模板（全局）的归属技能随模板保存，内容存在库里；工作区的归属技能是项目
+       `.agents/skills/<name>/` 目录，主人身上只记名字。 */
+    tool('piline_skill_save', '保存一个工作区归属技能到项目 .agents/skills/<name>/（原子写，同名覆盖）。name 取 SKILL.md 文件头的 name；files 必须含 SKILL.md，其余键是相对路径。与系统技能/协议技能同名一律拒绝。', obj({
+      name: str('目录名（以 SKILL.md 文件头的 name 为准，可省略）'),
+      files: { type: 'object', description: '相对路径 → 文本内容；必须含 SKILL.md', additionalProperties: { type: 'string' } },
+    }, ['files']), ['L0'], (args, _exec, sessionId) => service.saveWorkspaceSkill(args, sessionId));
+
+    tool('piline_skill_delete', '删除一个工作区归属技能目录；仍被本工作区的 Agent 或工作流节点引用时拒绝并列出引用来源。', obj({
+      name: str('技能名（SKILL.md 文件头的 name）'),
+    }, ['name']), ['L0'], (args, _exec, sessionId) => service.deleteWorkspaceSkill(args, sessionId));
+
     /* ---- L0: 项目提示词（工作区设置，阶段 1）---- */
     tool('piline_workspace_prompt_get', '读取本项目提示词（工作区级宪法文档，运行时三层提示词的第一层）。未配置返回空串。只读。', obj({}), ['L0'],
       (_args, _exec, sessionId) => {

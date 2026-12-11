@@ -6,7 +6,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -18,7 +18,8 @@ import { newTestService, TEST_LEAD } from './helpers/seed-fixture.mjs';
 import { openDemo } from './helpers/demo-fixture.mjs';
 import {
   discoverSystemSkillNames, findProjectRoot, ownedSkillsConflictErrors, parseSkillFrontmatter,
-  parseOwnedSkills, validateOwnedSkills, writeOwnedSkills,
+  parseOwnedSkills, validateOwnedSkills, writeOwnedSkills, writeWorkspaceSkill,
+  readWorkspaceSkill, discoverWorkspaceSkills,
 } from '../lib/host/owned-skills.js';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
@@ -464,4 +465,193 @@ test('ownedSkills: 与系统目录同名的 Agent 归属技能在保存时被拒
     );
     assert.equal(h.svc.db.prepare("SELECT count(*) n FROM agents WHERE name='撞名主人'").get().n, 0, '拒绝时不落库');
   } finally { h.teardown(); }
+});
+
+/* ===== 6. 工作区归属技能目录（v17 阶段 2）：原子写、覆盖、撞名、引用拦截 ===== */
+
+test('writeOwnedSkills 原子写：写到一半失败时目标目录不存在，也没有临时残留', () => {
+  const root = mkdtempSync(join(tmpdir(), 'piline-atomic-'));
+  try {
+    assert.throws(() => writeOwnedSkills(root, [owned('half-skill', { 'a.md': 'one', 'b.md': 'two' })], {
+      writeFile: (path, content) => {
+        if (String(path).endsWith('b.md')) throw new Error('disk full');
+        writeFileSync(path, content, 'utf8');
+      },
+    }), /disk full/);
+    assert.equal(existsSync(join(root, '.agents', 'skills', 'half-skill')), false, '没有写一半的残缺目录');
+    const leftovers = existsSync(join(root, '.agents', 'skills')) ? readdirSync(join(root, '.agents', 'skills')) : [];
+    assert.deepEqual(leftovers, [], `临时目录必须清理干净，实际残留：${leftovers.join(',')}`);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('writeWorkspaceSkill：同名覆盖（删掉旧版本多余文件），成功时不留临时/备份目录', () => {
+  const root = mkdtempSync(join(tmpdir(), 'piline-ws-skill-'));
+  try {
+    writeWorkspaceSkill(root, owned('mine-skill', { 'references/old.md': 'old', 'stale.md': 'stale' }));
+    writeWorkspaceSkill(root, owned('mine-skill', { 'references/new.md': 'new' }));
+    const dir = join(root, '.agents', 'skills', 'mine-skill');
+    assert.equal(readFileSync(join(dir, 'references', 'new.md'), 'utf8'), 'new');
+    assert.equal(existsSync(join(dir, 'references', 'old.md')), false, '覆盖后旧文件不残留');
+    assert.equal(existsSync(join(dir, 'stale.md')), false, '覆盖后旧文件不残留');
+    assert.deepEqual(readdirSync(join(root, '.agents', 'skills')), ['mine-skill'], '没有 .tmp/.old 残留');
+    assert.deepEqual(discoverWorkspaceSkills(root), [{ name: 'mine-skill', description: 'fixture' }]);
+    const read = readWorkspaceSkill(root, 'mine-skill');
+    assert.deepEqual(read.files, { 'SKILL.md': skillFile('mine-skill'), 'references/new.md': 'new' });
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('writeWorkspaceSkill 原子写：覆盖时失败保留旧目录且不留临时目录', () => {
+  const root = mkdtempSync(join(tmpdir(), 'piline-ws-atomic-'));
+  try {
+    const dir = writeWorkspaceSkill(root, owned('keep-skill', { 'old.md': 'old' }));
+    assert.throws(() => writeWorkspaceSkill(root, owned('keep-skill', { 'new.md': 'new' }), {
+      writeFile: () => { throw new Error('boom'); },
+    }), /boom/);
+    assert.equal(readFileSync(join(dir, 'old.md'), 'utf8'), 'old', '失败时旧目录原样保留');
+    assert.equal(existsSync(join(dir, 'new.md')), false);
+    assert.deepEqual(readdirSync(join(root, '.agents', 'skills')), ['keep-skill'], '没有 .tmp/.old 残留');
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('piline_skill_save：文件名以 SKILL.md 文件头为准，写盘并出现在 catalog.ownedSkills', async () => {
+  const h = makeHarness();
+  try {
+    const saved = await h.call('piline_skill_save', {
+      name: 'caller-alias',
+      files: { 'SKILL.md': skillFile('workspace-skill', '工作区技能'), 'references/x.md': 'x' },
+    });
+    assert.equal(saved.skill.name, 'workspace-skill');
+    assert.equal(saved.skill.description, '工作区技能');
+    assert.equal(readFileSync(join(h.root, '.agents', 'skills', 'workspace-skill', 'SKILL.md'), 'utf8'), skillFile('workspace-skill', '工作区技能'));
+    assert.equal(readFileSync(join(h.root, '.agents', 'skills', 'workspace-skill', 'references', 'x.md'), 'utf8'), 'x');
+    const catalog = await h.svc.catalog(SESSION);
+    assert.deepEqual(catalog.ownedSkills, [{ name: 'workspace-skill', description: '工作区技能' }]);
+  } finally { h.teardown(); }
+});
+
+test('piline_skill_save：缺 SKILL.md、路径穿越、与宿主技能同名一律拒绝且不落盘', async () => {
+  const h = makeHarness();
+  try {
+    h.setSkills([{ name: 'kit-git-ops', source: 'user-agents' }]);
+    await assert.rejects(() => h.call('piline_skill_save', { files: { 'README.md': 'x' } }), /必须有 SKILL\.md/);
+    await assert.rejects(() => h.call('piline_skill_save', { files: { 'SKILL.md': skillFile('ok-skill'), '../evil.md': 'x' } }), /路径穿越/);
+    await assert.rejects(() => h.call('piline_skill_save', { files: { 'SKILL.md': skillFile('kit-git-ops') } }), /与宿主已有技能同名/);
+    assert.equal(existsSync(join(h.root, '.agents', 'skills')), false, '被拒时不创建目录');
+  } finally { h.teardown(); }
+});
+
+test('piline_skill_delete：被 Agent / 节点引用时拒绝并点名来源，解除引用后删除成功', async () => {
+  const h = makeHarness();
+  try {
+    const files = { 'SKILL.md': skillFile('shared-skill') };
+    await h.call('piline_skill_save', { files });
+    await h.call('piline_agent_update', { agentId: TEST_LEAD, ownedSkills: [{ name: 'shared-skill' }] });
+    await assert.rejects(() => h.call('piline_skill_delete', { name: 'shared-skill' }), error => {
+      assert.match(error.message, /仍被引用/);
+      assert.match(error.message, new RegExp(TEST_LEAD));
+      return true;
+    });
+    assert.ok(existsSync(join(h.root, '.agents', 'skills', 'shared-skill')), '被拒时目录还在');
+
+    /* 解除 Agent 引用，改成节点引用：仍然拒绝，来源换成工作流 / 节点。 */
+    await h.call('piline_agent_update', { agentId: TEST_LEAD, ownedSkills: [], skills: [] });
+    await h.call('piline_workflow_create', { name: '技能引用图' });
+    const graph = (await h.call('piline_workflow_list', {})).graphs.find(g => g.name === '技能引用图');
+    await h.call('piline_workflow_update', {
+      versionId: graph.versionId,
+      nodes: [
+        { key: 'start', name: '开始', nodeRole: 'start', kind: 'marker' },
+        { key: 'n1', name: '执行', nodeRole: 'normal', kind: 'agent', prompt: '做事', assigneeKind: 'agent', agentId: TEST_LEAD, ownedSkills: [{ name: 'shared-skill' }] },
+        { key: 'end', name: '完成', nodeRole: 'end', kind: 'marker' },
+      ],
+      edges: [{ fromKey: 'start', toKey: 'n1' }, { fromKey: 'n1', toKey: 'end' }],
+    });
+    await assert.rejects(() => h.call('piline_skill_delete', { name: 'shared-skill' }), /技能引用图.*执行|执行.*技能引用图/);
+
+    /* 清空节点引用后可以删掉目录，磁盘与 catalog 同步清空。 */
+    await h.call('piline_workflow_update', {
+      versionId: graph.versionId,
+      nodes: [
+        { key: 'start', name: '开始', nodeRole: 'start', kind: 'marker' },
+        { key: 'n1', name: '执行', nodeRole: 'normal', kind: 'agent', prompt: '做事', assigneeKind: 'agent', agentId: TEST_LEAD, ownedSkills: [], skills: [] },
+        { key: 'end', name: '完成', nodeRole: 'end', kind: 'marker' },
+      ],
+      edges: [{ fromKey: 'start', toKey: 'n1' }, { fromKey: 'n1', toKey: 'end' }],
+    });
+    const deleted = await h.call('piline_skill_delete', { name: 'shared-skill' });
+    assert.equal(deleted.deleted, 'shared-skill');
+    assert.equal(existsSync(join(h.root, '.agents', 'skills', 'shared-skill')), false);
+    await assert.rejects(() => h.call('piline_skill_delete', { name: 'shared-skill' }), /不存在/);
+  } finally { h.teardown(); }
+});
+
+test('工作区 Agent / 节点保存接受只记名字的 ownedSkills，并把名字并进 skills', async () => {
+  const h = makeHarness();
+  try {
+    await h.call('piline_skill_save', { files: { 'SKILL.md': skillFile('name-only') } });
+    await h.call('piline_agent_update', { agentId: TEST_LEAD, ownedSkills: [{ name: 'name-only' }], skills: ['kit-git-ops'] });
+    const agent = h.svc.db.prepare('SELECT owned_skills_json FROM agents WHERE id=?').get(TEST_LEAD);
+    assert.deepEqual(JSON.parse(agent.owned_skills_json), [{ name: 'name-only' }], '只记名字，不存内容');
+    const agentSkills = h.svc.db.prepare('SELECT skill_key FROM agent_skills WHERE agent_id=? ORDER BY skill_key').all(TEST_LEAD).map(r => r.skill_key);
+    assert.deepEqual(agentSkills, ['kit-git-ops', 'name-only'], '归属技能名并进 skills');
+
+    await h.call('piline_workflow_create', { name: '只记名字图' });
+    const graph = (await h.call('piline_workflow_list', {})).graphs.find(g => g.name === '只记名字图');
+    await h.call('piline_workflow_update', {
+      versionId: graph.versionId,
+      nodes: [
+        { key: 'start', name: '开始', nodeRole: 'start', kind: 'marker' },
+        { key: 'n1', name: '执行', nodeRole: 'normal', kind: 'agent', prompt: '做事', assigneeKind: 'agent', agentId: TEST_LEAD, ownedSkills: [{ name: 'name-only' }] },
+        { key: 'end', name: '完成', nodeRole: 'end', kind: 'marker' },
+      ],
+      edges: [{ fromKey: 'start', toKey: 'n1' }, { fromKey: 'n1', toKey: 'end' }],
+    });
+    const node = h.svc.db.prepare('SELECT owned_skills_json,skills_json FROM graph_nodes WHERE graph_version_id=? AND key=?').get(graph.versionId, 'n1');
+    assert.deepEqual(JSON.parse(node.owned_skills_json), [{ name: 'name-only' }]);
+    assert.deepEqual(JSON.parse(node.skills_json), ['name-only'], '节点归属技能名并进 skills');
+    /* 只记名字的工作区节点也要能通过发布校验（内容在磁盘目录）。 */
+    await h.call('piline_workflow_publish', { versionId: graph.versionId });
+    const version = h.svc.db.prepare('SELECT status FROM graph_versions WHERE id=?').get(graph.versionId);
+    assert.equal(version.status, 'published');
+  } finally { h.teardown(); }
+});
+
+test('模板（全局）仍要求归属技能带全文：只记名字的 Agent / 节点被拒绝', async () => {
+  const h = makeHarness();
+  try {
+    h.svc.ensureGlobal();
+    h.svc.global.prepare("INSERT INTO global_agents (id,kind,name,display_name) VALUES ('ga-x','agent','ga-x','全局 X')").run();
+    await assert.rejects(
+      () => h.call('piline_agent_update', { agentId: 'ga-x', scope: 'global', ownedSkills: [{ name: 'only-name' }] }),
+      /缺少 files 对象/,
+    );
+  } finally { h.teardown(); }
+});
+
+test('面板 action：skill.save / skill.get / skill.get 读编辑内容 / skill.delete 与工具同源', async () => {
+  const h = makeHarness();
+  try {
+    const saved = await h.svc.action({ sessionId: SESSION, type: 'skill.save', payload: { files: { 'SKILL.md': skillFile('panel-skill', '面板技能'), 'references/x.md': 'X' } } });
+    assert.equal(saved.skill.name, 'panel-skill');
+    assert.equal(saved.skill.description, '面板技能');
+    assert.deepEqual(saved.skills, [{ name: 'panel-skill', description: '面板技能' }]);
+
+    const got = await h.svc.action({ sessionId: SESSION, type: 'skill.get', payload: { name: 'panel-skill' } });
+    assert.deepEqual(got.skill.files, { 'SKILL.md': skillFile('panel-skill', '面板技能'), 'references/x.md': 'X' });
+
+    const deleted = await h.svc.action({ sessionId: SESSION, type: 'skill.delete', payload: { name: 'panel-skill' } });
+    assert.equal(deleted.deleted, 'panel-skill');
+    assert.deepEqual(deleted.skills, []);
+    assert.throws(() => h.svc.action({ sessionId: SESSION, type: 'skill.get', payload: { name: 'panel-skill' } }), /不存在或不可读/);
+  } finally { h.teardown(); }
+});
+
+test('readWorkspaceSkill：目录里有二进制文件时拒绝编辑，绝不按文本读坏原文件', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'piline-binary-'));
+  try {
+    const dir = writeWorkspaceSkill(root, owned('bin-skill'));
+    mkdirSync(join(dir, 'assets'), { recursive: true });
+    writeFileSync(join(dir, 'assets', 'logo.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00, 0x01]));
+    assert.throws(() => readWorkspaceSkill(root, 'bin-skill'), /binary file not editable/);
+  } finally { rmSync(root, { recursive: true, force: true }); }
 });

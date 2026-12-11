@@ -38,3 +38,9 @@ test('client bundle: shared geometry helpers are inlined', () => {
   const relative = [...src.matchAll(/require\d*\(\s*['"](\.{1,2}\/[^'"]+)['"]\s*\)/g)].map(m => m[1]);
   assert.deepEqual(relative, [], `relative require left in bundle: ${relative.join(', ')}`);
 });
+
+test('client bundle: 归属技能规则与统一弹框都进了产物（客户端不另抄一套校验）', () => {
+  assert.ok(src.includes('skillFromUpload'), 'shared owned-skills upload builder must be bundled');
+  assert.ok(src.includes('validateOwnedSkillRefs') || src.includes('validateOwnedSkills'), 'shared validators must be bundled');
+  assert.ok(src.includes('SkillConfigDialog'), 'unified skill dialog must be in the bundle');
+});
