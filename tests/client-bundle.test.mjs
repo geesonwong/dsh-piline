@@ -79,6 +79,19 @@ test('client bundle: 页签栏与工具条固定的弹性布局样式进了产�
   assert.ok(src.includes('.pl-skill-grid') && src.includes('.pl-skill-card.on'), 'card grid with selected state must be in the bundle');
 });
 
+test('client bundle: Skill 卡片选中态不改变尺寸、简介固定两行省略', () => {
+  /* 选中态只允许用 box-shadow/outline 画描边（盒子尺寸不变），网格行内等高，
+     简介始终 -webkit-line-clamp:2 截断，不存在选中展开全文的规则。 */
+  const gridRule = src.match(/\.pl-skill-grid\{[^}]*\}/)?.[0] || '';
+  assert.ok(/align-items:stretch/.test(gridRule), 'grid rows must stretch so cards in a row are equal height');
+  const onRule = src.match(/\.pl-skill-card\.on\{[^}]*\}/)?.[0] || '';
+  assert.ok(onRule.includes('box-shadow') || onRule.includes('outline'), 'selected card must draw its ring via box-shadow/outline without resizing');
+  assert.ok(!onRule.includes('padding') && !onRule.includes('border-width') && !onRule.includes('margin'), 'selected rule must not alter box metrics');
+  const descRule = src.match(/\.pl-skill-card \.desc\{[^}]*\}/)?.[0] || '';
+  assert.ok(descRule.includes('-webkit-line-clamp:2'), 'card description must always clamp to two lines');
+  assert.ok(!src.includes('.pl-skill-card.open'), 'no expanded-description rule may remain in the bundle');
+});
+
 test('client/host 产物：用户可见文案不再出现中文「技能」二字（注释与代码标识符不算）', () => {
   /* 2026-12-11 Geeson 定稿：界面一律用 Skill／Skills。构建产物里剩下的「技能」
      只允许出现在注释里，因此剥掉注释后再查；宿主报错消息会直接上界面，同样纳入。 */
