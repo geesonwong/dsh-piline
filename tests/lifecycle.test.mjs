@@ -42,7 +42,9 @@ test('creates global and workspace DBs with workspace seed', () => {
     g.db.close();
     const w = ensureDatabase(join(root, 'ws.db'), { kind: 'workspace', schemaPath: workspaceSchema, seedPath: workspaceSeed, workspaceId: 'ws', workspacePath: root });
     assert.equal(w.created, true);
-    assert.equal(w.db.prepare('SELECT count(*) n FROM agents').get().n, 6);
+    /* 种子算式：1 行＝真人 Boss；机器 Agent 0 个（入门示例走 presets，不写进工作区种子）。 */
+    assert.equal(w.db.prepare('SELECT count(*) n FROM agents').get().n, 1);
+    assert.deepEqual(w.db.prepare('SELECT id, kind FROM agents').all().map(r => [r.id, r.kind]), [['Boss', 'human']]);
     assert.equal(w.db.prepare('SELECT schema_version FROM workspace_meta WHERE id=1').get().schema_version, SCHEMA_VERSION);
     // second open is a no-op
     w.db.close();

@@ -1,6 +1,6 @@
 -- PiLine SQLite workspace schema v1
--- One file per canonical workspace at <workspace>/.dsh/dsh-piline/piline.db.
--- Global meta/settings live in the separate $DSH_PROFILE_DIR/dsh-piline/global.db.
+-- One file per canonical workspace at <workspace>/.piline/piline.db.
+-- Global meta/settings live in the separate $DSH_PROFILE_DIR/.piline/global.db.
 -- Apply inside one explicit write transaction after PRAGMA foreign_keys=ON and WAL.
 
 CREATE TABLE workspace_meta (

@@ -7,8 +7,13 @@
 import { PilineService } from './service.js';
 import { registerRoutes } from './routes.js';
 import { registerAutomation } from './tools.js';
+import { registerProjectPromptSection } from './prompt-section.js';
 
-export const inject = ['connection', 'workspaceRegistry'];
+/* 2026-12-08 冒烟：宿主插件 ctx 是严格代理，未声明 inject 的属性连读都抛错。
+   subagents/agents 是 runTask 派生 L1 的必需服务；userQuestions 是问询通道；
+   systemPrompt 是阶段 2 分区通道（缺失时 prompt-section 内部防御降级）。
+   全部进 inject 声明，由宿主注入到 apply 的 ctx 上。 */
+export const inject = ['connection', 'workspaceRegistry', 'subagents', 'agents', 'userQuestions', 'systemPrompt'];
 
 export function apply(ctx, config) {
   const service = new PilineService(ctx, config || {});
@@ -28,6 +33,7 @@ export function apply(ctx, config) {
     };
     step('routes', () => registerRoutes(ctx, service));
     step('automation', () => registerAutomation(ctx, service));
+    step('prompt-section', () => registerProjectPromptSection(ctx, service));
     return () => {
       for (const dispose of disposers.reverse()) { try { dispose(); } catch {} }
       disposers.length = 0;

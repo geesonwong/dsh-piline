@@ -4,7 +4,6 @@
 CREATE TABLE IF NOT EXISTS global_agents (
   id           TEXT PRIMARY KEY NOT NULL,
   kind         TEXT NOT NULL CHECK (kind IN ('agent','human')),
-  tier         TEXT NOT NULL CHECK (tier IN ('L1','L2','both','human')),
   name         TEXT NOT NULL CHECK (length(trim(name)) > 0),
   display_name TEXT NOT NULL DEFAULT '',
   role         TEXT NOT NULL DEFAULT '',
@@ -12,10 +11,10 @@ CREATE TABLE IF NOT EXISTS global_agents (
   avatar_seed  TEXT NOT NULL DEFAULT 'default' CHECK (length(avatar_seed) BETWEEN 1 AND 64),
   base_prompt  TEXT NOT NULL DEFAULT '',
   model        TEXT NOT NULL DEFAULT '',
+  models_json  TEXT NOT NULL DEFAULT '[]',
   deleted_at   INTEGER,
   created_at   INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER) * 1000),
-  updated_at   INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER) * 1000),
-  CHECK ((kind = 'human' AND tier = 'human') OR (kind = 'agent' AND tier IN ('L1','L2','both')))
+  updated_at   INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER) * 1000)
 ) STRICT;
 
 CREATE TABLE IF NOT EXISTS global_agent_skills (
@@ -59,18 +58,22 @@ CREATE TABLE IF NOT EXISTS global_graph_nodes (
   graph_version_id TEXT NOT NULL,
   key              TEXT NOT NULL,
   name             TEXT NOT NULL,
-  kind             TEXT NOT NULL CHECK (kind IN ('marker','agent','human')),
+  kind             TEXT NOT NULL CHECK (kind IN ('marker','agent','human','collab')),
   node_role        TEXT NOT NULL DEFAULT 'normal' CHECK (node_role IN ('start','end','normal')),
   layout_x         REAL NOT NULL DEFAULT 0,
   layout_y         REAL NOT NULL DEFAULT 0,
   prompt           TEXT NOT NULL DEFAULT '',
   outcome          TEXT,
   config_json      TEXT NOT NULL DEFAULT '{}',
+  skills_json      TEXT NOT NULL DEFAULT '[]',
+  models_json      TEXT NOT NULL DEFAULT '[]',
   created_at       INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER) * 1000),
   updated_at       INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER) * 1000),
+  /* 显式节点顺序：保存时按提交数组下标写入，读取一律 ORDER BY sort_order, id。 */
+  sort_order       INTEGER NOT NULL DEFAULT 0,
   UNIQUE (graph_version_id, key),
   FOREIGN KEY (graph_version_id) REFERENCES global_graph_versions(id) ON DELETE CASCADE,
-  CHECK ((node_role IN ('start','end') AND kind='marker') OR (node_role='normal' AND kind IN ('agent','human')))
+  CHECK ((node_role IN ('start','end') AND kind='marker') OR (node_role='normal' AND kind IN ('agent','human','collab')))
 ) STRICT;
 
 CREATE TABLE IF NOT EXISTS global_graph_edges (
@@ -94,7 +97,7 @@ CREATE TABLE IF NOT EXISTS global_node_assignments (
   id                 TEXT PRIMARY KEY NOT NULL,
   graph_version_id   TEXT NOT NULL,
   node_key           TEXT NOT NULL,
-  node_kind          TEXT NOT NULL CHECK (node_kind IN ('agent','human')),
+  node_kind          TEXT NOT NULL CHECK (node_kind IN ('agent','human','collab')),
   assignee_kind      TEXT NOT NULL CHECK (assignee_kind IN ('l1_owner','agent','human')),
   agent_id           TEXT,
   agent_snapshot_json TEXT NOT NULL DEFAULT '{}',
@@ -142,12 +145,14 @@ CREATE TRIGGER IF NOT EXISTS trg_global_assign_kind_ins
 BEFORE INSERT ON global_node_assignments
 WHEN NEW.assignee_kind IN ('agent','human') AND NEW.agent_id IS NOT NULL
   AND (SELECT kind FROM global_agents WHERE id = NEW.agent_id) <> NEW.node_kind
+  AND NOT (NEW.node_kind = 'collab' AND (SELECT kind FROM global_agents WHERE id = NEW.agent_id) = 'agent')
 BEGIN SELECT RAISE(ABORT, 'global assignment agent kind mismatch'); END;
 
 CREATE TRIGGER IF NOT EXISTS trg_global_assign_kind_upd
 BEFORE UPDATE OF node_kind, assignee_kind, agent_id ON global_node_assignments
 WHEN NEW.assignee_kind IN ('agent','human') AND NEW.agent_id IS NOT NULL
   AND (SELECT kind FROM global_agents WHERE id = NEW.agent_id) <> NEW.node_kind
+  AND NOT (NEW.node_kind = 'collab' AND (SELECT kind FROM global_agents WHERE id = NEW.agent_id) = 'agent')
 BEGIN SELECT RAISE(ABORT, 'global assignment agent kind mismatch'); END;
 
 CREATE TRIGGER IF NOT EXISTS trg_global_gv_published_upd

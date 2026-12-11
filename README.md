@@ -1,64 +1,97 @@
-# PiLine DSH Plugin
+# dsh-piline
 
-## v0.9 可用骨架
+PiLine 是 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（DSH）的一个插件：把一件事拆成带负责人和验收节点的**工作流**，由 Agent 分环节推进，人只在需要拍板的节点出现。数据全部保存在本机，不连接任何远程服务。
 
-PiLine 是 DSH 里的一套「任务 + 工作流 + Agent」本地插件。数据都在本机，不连远程服务。
+## 它解决什么
 
-### 安装
+让多个 Agent 按一条定好的流程接力做事，而不是在一个长对话里靠自己记住做到哪了：
 
-- 包目录：`dsh-plugin/`（`@local/piline`），包含 Host 与 Client。
-- DSH 里从 **插件 → 添加插件 → 本地目录** 选择这个文件夹；或在 DSH 里用 `plugin_manager install_bundle` 指向这个目录的绝对路径。
-- 要求：DSH `^0.2.3-alpha.2`。
-- 安装后如果入口没有出现，重新打开 PiLine 或重载 DSH 页面。
+- **任务**是协作单元。每个任务钉住一份工作流版本，改模板不影响已经在跑的任务。
+- **环节**（节点）有明确的负责人、提示词，可以挂上要加载的 Skill。上游完成，下游自动就绪。
+- **人工节点**把控制权交回给人：通过、打回或终止都由人点。
+- **打回边**带次数上限。超限时任务阻塞并通知人，不会无限返工。
 
-### 三个入口
+## 安装
 
-- **左侧边栏 PiLine**：全局管理。查看全局共享的工作流与 Agent 概览、实例信息和工作区列表（只读；全局定义的编辑入口待接入）。
-- **对话顶部 PiLine 标签**：工作区视图，和「对话 / 轨迹 / 编队」并列；显示当前对话所属工作区的任务、工作流和 Agent。
-- **对话右侧 Sidebar 的 PiLine**：同一个工作区视图的紧凑版；由对话顶部 PiLine 按钮打开。
+要求：DSH 0.2.3-alpha.2 或更新的 0.2.x（已验证版本：0.2.3-alpha.2），带图形界面的 Desktop 或 Web 形态。
 
-### 全局共享与工作区定义
+发布到 npm 后：
 
-- 全局工作流 / Agent 存在 DSH profile 的 `global.db`，所有工作区都能看到。
-- 工作区自己的工作流 / Agent 存在 `<workspace>/.dsh/dsh-piline/piline.db`，只属于这个工作区。
-- 工作区里对全局定义是**只读**的；想改就复制到工作区，再编辑。
-- 工作区可以直接用全局工作流建任务。建任务时会把全局版本复制成本地快照并钉住；全局以后改版，不会改动已经创建的任务。
-- 工作区的工作流也可以引用全局 Agent；任务运行时会使用工作区里的本地副本，避免跨库引用。
-
-### 当前能做什么
-
-- 任务：新建、开始、完成、终止（二次确认）、任务详情抽屉、Focus 聚焦、展开/折叠。
-- 工作流：新建、草稿编辑、保存、发布、发布版开新草稿；工作区复制全局工作流；JSON 导出/导入。
-- Agent：换头像、工作区复制全局 Agent（新建/改名/角色/tier/模型/提示词/Skills 的编辑能力在服务层已具备，UI 入口待接入）。
-- 任务从工作区工作流或全局共享工作流创建。
-
-### 数据位置
-
-- 全局库：`$DSH_PROFILE_DIR/dsh-piline/global.db`（profile 级，含全局共享定义和设置）
-- 工作区库：`<workspace>/.dsh/dsh-piline/piline.db`（每个工作区一个，互不共享任务数据）
-- 备份：工作区库同目录 `backup/`，最多保留 5 份。
-
-### UI 基线
-
-- 交互原型：`design/interaction-prototype.html`
-- 插件页面：React 组件直接注册在 DSH 宿主页面的 slot 里（`main#piline`、`sidebar.panellist`、`conversation.view`、`conversation.session.header.utilities`、`sidebar.right.pane.tab` / `title`），无 iframe；主题令牌 `--dsw-alias-*` 随宿主深浅色即时生效。
-- 视觉规范草稿：`docs/visual-spec.md`
-
-当前阶段是「先可用、再美化」。真实 DSH Agent 运行时（L1/L2 实际收消息、`send_message`、会话绑定）还没接，Agent 实例目前是本地记录。
-
-### 实时更新
-
-Host → Client 真推送：`GET /api/piline/events`（SSE，`ctx.webServer` exact 路由，auth required）。Host 在每次写事务提交后递增 revision 并向所有已连接页面广播；客户端 EventSource 收到未应用过的 revision 后对每个视图拉一次最新 state。任何写入方（本页 UI、同浏览器其它页签、未来的 Agent 工具、外部 HTTP action）触发提交后，打开中的页面都会自动更新；断线由 EventSource 内置重连恢复，空闲期 15s heartbeat 防中间层断流。写动作的 HTTP 响应携带提交后 revision，写发起页据此跳过自己那条 SSE 回声；BroadcastChannel 保留为同浏览器页签的加速路径。无轮询、无 WebSocket。
-
-### 验证
-
-```bash
-ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" --test dsh-plugin/tests/*.test.mjs
-ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" dsh-plugin/db/verify.mjs
+```sh
+dsh plugin add dsh-piline
 ```
 
-当前结果：`53 tests pass / 0 fail`；`db/verify.mjs` ALL PASS。
+也可以在 DSH 里打开 **插件 → 添加插件**，选择本目录；或先打包再安装：
 
-Gemini 独立审查（3 P0 + 9 P1 + 5 P2）与修复记录：[docs/code-review-gemini-v0.9.md](docs/code-review-gemini-v0.9.md)。
+```sh
+pnpm pack
+dsh plugin add ./dsh-piline-<版本>.tgz
+```
 
-双向通信与 Agent 工作流控制协议：[docs/automation-protocol.md](docs/automation-protocol.md)。
+安装后左侧边栏会出现 **PiLine** 入口，右侧边栏的插件列表里会出现 **PiLine** 面板。两者都没有出现时，重载一次页面。
+
+## 开箱自带
+
+首次打开时，插件导入一条已发布的入门示例「把一件事做完」，可以直接发起任务：
+
+```text
+开始 → 理清需求（助手）→ 动手实现（助手）→ 人工验收（你）→ 完成
+                     ↑            │
+                     └── 不通过 ───┘
+```
+
+它只够你看懂一次任务是怎么走的。真正用的时候，照它改出你自己的工作流。另有一个通用 Agent「PiLine 助手」和一个真人 **Boss**——所有需要人拍板的节点都指向它，把 Boss 改成你自己的名字即可。
+
+## 用法
+
+- 在对话里输入 `/piline-run <工作流> <一句话需求>` 发起任务；`/piline-tasks` 看任务清单，`/piline-workflows` 列出已发布的工作流。
+- 或在右侧 **PiLine** 面板里从工作流卡片新建任务。
+- 轮到人的节点会同时出现在对话和面板里，点通过、打回或终止。
+
+## 搭第一条自己的工作流
+
+1. 在 **PiLine** 面板打开入门示例，点编辑。改版会开一份新草稿，已发布的版本不动。
+2. 按你的流程改节点：每个节点写清三件事——**谁做**（哪个 Agent，还是人）、**做什么**（提示词）、**靠什么做**（要加载的 Skill，可留空）。节点名字就是环节名。
+3. 连线。实线是流程边，上游完成后自动往下走；虚线是打回边，要写明什么情况下打回、最多几次。
+4. 人工节点只有确认这一个动作，不要给它连多条流程边。
+5. 保存草稿，校验通过后发布。之后新建的任务就走这条工作流。
+
+提示词写得好不好，决定环节做得好不好。两个经验：写「出口条件」而不是写过程（「需求说明落盘并列出待确认项」比「认真分析需求」有用）；每个节点只管一个环节的事。
+
+Agent 在 **PiLine** 面板的 Agent 页维护：显示名、角色、提示词、头像，以及要加载的 Skill。插件自带 4 个协议 Skill（`piline`、`piline-l1`、`piline-node`、`piline-lifecycle`），讲的是怎么在流程里交接；业务怎么做，由你自己写进节点提示词或你自己的 Skill。
+
+## 全局与工作区
+
+- 左侧边栏 **PiLine** 管全局共享的工作流和 Agent，所有工作区可用。
+- 右侧面板管当前工作区自己的定义。工作区里对全局定义只读，复制一份就能改。
+- 工作流是自包含的 JSON，可以导出后分享给别人导入。
+
+## 数据在哪
+
+| 库 | 位置 | 内容 |
+|---|---|---|
+| 全局库 | `<DSH profile>/.piline/db/global.db` | 全局工作流、全局 Agent |
+| 工作区库 | `<工作区>/.piline/db/piline.db` | 该工作区的任务、运行记录 |
+
+都是 SQLite 文件，随 DSH profile 和工作区目录走。卸载插件不会删除它们。
+
+## 边界
+
+- 插件只提供编排与面板，不自带模型。Agent 的模型留空时跟随会话默认。
+- 节点上挂的 Skill 加载不到时，协议要求执行者按节点提示词做、并在证据里写明缺了哪个 Skill。这是对 Agent 的要求，不是插件强制。
+- 人工节点只能由人在界面或对话里确认，Agent 不能代点。
+
+## 开发
+
+```sh
+npx tsc --noEmit         # 类型检查
+node scripts/build.mjs  # 构建 lib/
+node --test tests/      # 测试
+node db/verify.mjs      # 数据库不变量
+```
+
+协议说明见 [docs/automation-protocol.md](docs/automation-protocol.md) 与 [docs/runtime-protocol-v1.md](docs/runtime-protocol-v1.md)。
+
+## 许可
+
+[MIT](LICENSE)

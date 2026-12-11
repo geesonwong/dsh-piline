@@ -4,8 +4,9 @@ import { existsSync, readFileSync, readdirSync, unlinkSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { backupDatabase, openDatabase, readSchemaVersion, withImmediateTx } from './db.js';
+import { prepareGlobalDbPath, prepareWorkspaceDbPath } from './paths.js';
 
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 16;
 
 export function pruneBackups(backupDir, keep = 5) {
   if (!existsSync(backupDir)) return [];
@@ -58,26 +59,43 @@ export function ensureDatabase(dbPath, {
     backupWithRotation(db, dirname(dbPath), keepBackups);
     const dir = migrationsDir || dirname(schemaPath);
     const files = existsSync(dir) ? readdirSync(dir).filter(n => /^\d+_.*\.sql$/.test(n)).sort() : [];
-    for (const file of files) {
-      withImmediateTx(db, tx => {
-        tx.exec(readFileSync(join(dir, file), 'utf8'));
-        tx.prepare(`UPDATE ${meta} SET schema_version=?, updated_at=CAST(strftime('%s','now') AS INTEGER)*1000 WHERE id=1`).run(SCHEMA_VERSION);
-      });
+    /* Table rebuilds (dropping a CHECK/column) need foreign keys off while the
+       old table is dropped and renamed. Re-enable and verify before returning. */
+    const fkOn = Number(db.prepare('PRAGMA foreign_keys').get()?.foreign_keys) !== 0;
+    if (fkOn) db.exec('PRAGMA foreign_keys=OFF');
+    try {
+      for (const file of files) {
+        /* Migrations are cumulative, not replayable: only run files whose numeric
+           prefix is newer than the database's current version. Re-running 002 on
+           a v2 database would re-issue ALTER TABLE and fail. */
+        const fileVersion = Number((/^(\d+)_/.exec(file) || [])[1] || 0);
+        if (fileVersion <= current) continue;
+        withImmediateTx(db, tx => {
+          tx.exec(readFileSync(join(dir, file), 'utf8'));
+          tx.prepare(`UPDATE ${meta} SET schema_version=?, updated_at=CAST(strftime('%s','now') AS INTEGER)*1000 WHERE id=1`).run(SCHEMA_VERSION);
+        });
+      }
+    } finally {
+      if (fkOn) db.exec('PRAGMA foreign_keys=ON');
+    }
+    if (fkOn) {
+      const violations = db.prepare('PRAGMA foreign_key_check').all();
+      if (violations.length) throw new Error(`migration left ${violations.length} foreign key violation(s)`);
     }
   }
   return { db, created: false, schemaVersion: SCHEMA_VERSION };
 }
 
 export function openGlobalLifecycle(ctx, schemaPath, opts: any = {}) {
-  const { resolveGlobalDataDir, resolveGlobalDbPath } = opts.paths || {};
-  if (!resolveGlobalDbPath) throw new Error('paths.resolveGlobalDbPath is required');
-  const dbPath = resolveGlobalDbPath(ctx);
+  /* 注入优先、模块默认兜底：prepare* 已经包含「把老库复制到新位置」这一步，
+     所以这里不再单独补一次 adopt。 */
+  const prepare = opts.paths?.prepareGlobalDbPath || prepareGlobalDbPath;
+  const dbPath = prepare(ctx);
   return ensureDatabase(dbPath, { ...opts, kind: 'global', schemaPath });
 }
 
 export function openWorkspaceLifecycle(workspaceRoot, schemaPath, seedPath, opts: any = {}) {
-  const { resolveWorkspaceDbPath } = opts.paths || {};
-  if (!resolveWorkspaceDbPath) throw new Error('paths.resolveWorkspaceDbPath is required');
-  const dbPath = resolveWorkspaceDbPath(workspaceRoot);
+  const prepare = opts.paths?.prepareWorkspaceDbPath || prepareWorkspaceDbPath;
+  const dbPath = prepare(workspaceRoot);
   return ensureDatabase(dbPath, { ...opts, kind: 'workspace', schemaPath, seedPath, workspacePath: workspaceRoot, workspaceId: opts.workspaceId || basename(workspaceRoot) });
 }

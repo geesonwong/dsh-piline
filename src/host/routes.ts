@@ -51,6 +51,15 @@ function registerRoutesInner(ctx, service, register, disposers) {
     },
   });
   register({
+    path: '/api/piline/catalog', methods: ['GET'], requestBody: 'buffered',
+    fetch: async request => {
+      try {
+        const sessionId = new URL(request.url).searchParams.get('sessionId') || undefined;
+        return Response.json({ ok: true, data: await service.catalog(sessionId) }, { headers: JSON_HEADERS });
+      } catch (error) { return fail(error); }
+    },
+  });
+  register({
     path: '/api/piline/global/state', methods: ['GET'], requestBody: 'buffered',
     fetch: async () => {
       try { return Response.json({ ok: true, data: service.globalDesignState() }, { headers: JSON_HEADERS }); }
@@ -119,8 +128,10 @@ function registerRoutesInner(ctx, service, register, disposers) {
 
   /* Host -> Client push: one SSE stream per connected page. Every committed
      write bumps the revision and every stream forwards it; the client pulls
-     state once per unseen revision. Heartbeat comments keep intermediaries
-     from closing an idle stream. Peer scope ends and socket closes both
+     state once per unseen revision. The heartbeat is a real data frame
+     ({"t":"heartbeat","rev":N}) rather than a `: comment`, so the client can
+     see liveness and run a watchdog; older clients drop it on the existing
+     "rev is not a number" guard. Peer scope ends and socket closes both
      dispose the subscription. */
   const webServer = ctx.get ? ctx.get('webServer') : undefined;
   if (webServer && typeof webServer.register === 'function') {
@@ -141,7 +152,7 @@ function registerRoutesInner(ctx, service, register, disposers) {
         };
         const ping = setInterval(() => {
           if (closed) return;
-          try { res.write(': ping\n\n'); } catch { cleanup(); }
+          try { res.write(`data: ${JSON.stringify({ t: 'heartbeat', rev: service.currentRevision() })}\n\n`); } catch { cleanup(); }
         }, pingMs);
         const unsubscribe = service.subscribeChanges(send);
         function cleanup() {

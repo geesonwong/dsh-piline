@@ -1,6 +1,7 @@
 # PiLine 数据模型（v0.5 · SQLite）
 
 > **已被 `data-model-v0.6.md` 取代**（2026-12-06 评审修订；v0.6 修 P0/P1，单 End、L1 默认、外键、通信表等）。本文件仅留历史。
+> **增量（2026-12-09，v14）**：工作区库新增 `workspace_settings`（STRICT KV；键 `project_prompt`＝项目提示词原文）。详见 `data-model-v0.6.md` §2.1.1 与 `runtime-protocol-v1.md`「项目提示词」节；本文件其余内容仍是历史稿。
 
 > 状态：设计草案，待独立评审后落 DDL。
 > 对应 PRD：`business/产品/PiLine插件-PRD.md` v0.5。
@@ -110,6 +111,7 @@ tasks 1─n agent_messages
 | `name` | TEXT | NOT NULL | |
 | `kind` | TEXT | NOT NULL, CHECK IN ('marker','task','human') | marker 用于纯 Start/End |
 | `node_role` | TEXT | NOT NULL DEFAULT 'normal', CHECK IN ('start','end','normal') | |
+| `sort_order` | INTEGER | NOT NULL DEFAULT 0 | 显式节点顺序：保存时＝提交数组下标（0,1,2…），读取一律 `ORDER BY sort_order, id`；横向布局下 `layout_y/created_at` 无法定序（v16 迁移回填存量） |
 | `position` | INTEGER | NOT NULL DEFAULT 0 | 展示排序 |
 | `layout_x` | INTEGER | NOT NULL DEFAULT 0 | |
 | `layout_y` | INTEGER | NOT NULL DEFAULT 0 | |
@@ -209,6 +211,12 @@ tasks 1─n agent_messages
 | `status` | TEXT | NOT NULL DEFAULT 'not_started', CHECK IN ('not_started','running','blocked','completed','terminated') | 派生缓存 |
 | `status_reason` | TEXT | NULL | |
 | `completed_end_node_id` | TEXT | NULL, FK nodes(id) | 哪个 End 结束 |
+| `priority` | INTEGER | NOT NULL DEFAULT 2, CHECK 0..4 | P0–P4（v2 自动化） |
+| `cycle` | TEXT | NOT NULL DEFAULT '' | Cycle 名称快照（v2） |
+| `module` | TEXT | NOT NULL DEFAULT '' | 模块标签（v11，空串＝未归属模块） |
+| `temp_dir` | TEXT | NOT NULL DEFAULT '' | 任务共享临时目录（v2） |
+| `revision` | INTEGER | NOT NULL DEFAULT 1, CHECK ≥1 | 乐观锁版本（v2） |
+| `archived_at` | INTEGER | NULL | 归档软删（v2） |
 | `created_at` | INTEGER | NOT NULL | |
 | `updated_at` | INTEGER | NOT NULL | |
 | `closed_at` | INTEGER | NULL | 人工关闭 |
@@ -504,3 +512,24 @@ CREATE INDEX ix_agent_messages_task ON agent_messages(task_id, created_at);
 6. `agent_messages` 只存摘要是否足够；是否需要全文（会与 DSH 日志重复）。
 7. `node_assignments.assignee_kind='l1_owner'` 是否要允许“指定某个 L1 角色”；当前同时支持 `agent`。
 8. `nodes.assignee_agent_id` 与 `assignee_agent_instance_id` 是否都必要；保留是为了展示计划负责人 vs 实际实例。
+
+---
+
+## 8. `task.dir` — 任务工作空间目录树（只读）
+
+- **action**：`task.dir`；payload `{ taskId: string, path?: string, depth?: number }`。
+- `path` 为相对任务目录（`tasks.temp_dir`）的子路径，缺省＝任务目录根；必须是相对路径。
+- `depth` 为展开深度，默认 3，夹在 1..5。
+
+**出参**：`{ taskId, root, rel, entries, truncated, total, reason? }`
+
+- `root`＝任务目录绝对路径；`rel`＝回显的相对路径；`entries`＝条目数组；`total`＝已计入条目数。
+- 条目：`{ name, kind: 'dir'|'file', size, mtime }`；目录带 `children`（递归展开，受 depth 限制），文件不带。
+- `mtime` 为 ISO 字符串。排序：目录在前、同类按名字码点升序（不依赖 locale）。
+
+**上限**：总条目上限 500；超出置 `truncated: true` 并停止展开（不报错）。跳过 `.git`、`node_modules`、`.DS_Store`。
+
+**拒绝条件（PilineError，HTTP 4xx）**：
+
+- `path` 为绝对路径，或解析后（含符号链接 realpath）越出任务目录 → `task.dir/path`，400。
+- 本 action 只读：不创建目录、不写文件；任务不存在、`temp_dir` 为空或目录缺失时不抛错，返回 `entries: []` 并附 `reason` 说明。

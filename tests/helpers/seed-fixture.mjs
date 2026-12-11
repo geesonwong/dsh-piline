@@ -1,0 +1,95 @@
+/* 测试夹具：种子不再内置任何机器 Agent / 共享工作流（2026-12-11 Geeson 拍板，
+   首发前清掉旧看板体系的种子）。用例需要 Agent 或共享工作流时，从这里显式建：
+   - newTestService(ctx, config, opts)：建 PilineService，并给**每个**打开的工作区
+     装入中性命名的测试 Agent（默认 test-lead / test-dev，可用 opts.agents 指定）；
+     opts.globalAgents 给全局库装同名共享 Agent；opts.sharedGraph 再建一张已发布的
+     共享测试工作流 g-test-flow。
+   - seedTestAgents(db, workspaceId, ids) / seedSharedTestAgents(globalDb, ids) /
+     seedSharedTestWorkflow(globalDb)：拿裸库时单独调用。
+   所有写入都是幂等的（INSERT OR IGNORE），同一个临时 profile 开多个 service 不重复。 */
+import { PilineService } from '../../lib/host/service.js';
+import { withImmediateTx } from '../../lib/host/db.js';
+
+/* 旧种子名 → 中性测试名。只给迁移用例做对照，夹具本身不写旧名字。 */
+export const TEST_LEAD = 'test-lead';
+export const TEST_DEV = 'test-dev';
+export const ALL_TEST_AGENTS = [TEST_LEAD, TEST_DEV, 'test-arch', 'test-designer', 'test-researcher'];
+export const SHARED_TEST_GRAPH = 'g-test-flow';
+
+const AGENT_META = {
+  [TEST_LEAD]: { role: '测试负责人', color: '#0b7285', seed: 'lead01', prompt: '你是测试负责人：领取并完成指派给你的节点。' },
+  [TEST_DEV]: { role: '测试开发', color: '#2b6cb0', seed: 'dev001', prompt: '你是测试开发：按节点提示词施工并汇报。' },
+  'test-arch': { role: '测试架构', color: '#0891b2', seed: 'arch01', prompt: '你是测试架构：给出约束与意见。' },
+  'test-designer': { role: '测试设计', color: '#7c3aed', seed: 'design01', prompt: '你是测试设计：给出方案。' },
+  'test-researcher': { role: '测试调研', color: '#0f766e', seed: 'research01', prompt: '你是测试调研：收集证据并给结论。' },
+};
+
+export function seedTestAgents(db, workspaceId, ids = [TEST_LEAD, TEST_DEV]) {
+  const ws = workspaceId ?? db.prepare('SELECT workspace_id FROM workspace_meta WHERE id=1').get()?.workspace_id;
+  for (const id of ids) {
+    const m = AGENT_META[id];
+    if (!m) throw new Error(`unknown test agent: ${id}`);
+    db.prepare(`INSERT OR IGNORE INTO agents (id,workspace_id,kind,name,display_name,role,avatar_color,avatar_seed,base_prompt,model)
+      VALUES (?,?,'agent',?,?,?,?,?,?, '')`).run(id, ws, id, id, m.role, m.color, m.seed, m.prompt);
+  }
+  return ids;
+}
+
+export function seedSharedTestAgents(globalDb, ids = ALL_TEST_AGENTS) {
+  for (const id of ids) {
+    const m = AGENT_META[id];
+    if (!m) throw new Error(`unknown test agent: ${id}`);
+    globalDb.prepare(`INSERT OR IGNORE INTO global_agents (id,kind,name,display_name,role,avatar_color,avatar_seed,base_prompt,model)
+      VALUES (?,'agent',?,?,?,?,?,?,'')`).run(id, id, id, m.role, m.color, m.seed, m.prompt);
+  }
+  return ids;
+}
+
+/* 一张已发布的共享测试工作流：开始 → 执行（Agent test-dev）→ 完成，默认负责人 test-lead。 */
+export function seedSharedTestWorkflow(globalDb) {
+  seedSharedTestAgents(globalDb, [TEST_LEAD, TEST_DEV]);
+  const gid = SHARED_TEST_GRAPH;
+  const vid = 'g-test-flow-v1';
+  const has = globalDb.prepare('SELECT count(*) n FROM global_graphs WHERE id=?').get(gid).n;
+  if (!has) {
+    withImmediateTx(globalDb, tx => {
+      tx.prepare('INSERT INTO global_graphs (id,key,name,description) VALUES (?,?,?,?)').run(gid, 'test-flow', '测试流程', '测试夹具：开始 → 执行 → 完成。');
+      tx.prepare(`INSERT INTO global_graph_versions (id,graph_id,version,status,default_l1_agent_id,published_at,published_by)
+        VALUES (?,?,1,'published',?,?,'test-fixture')`).run(vid, gid, TEST_LEAD, Date.now());
+      const node = tx.prepare(`INSERT INTO global_graph_nodes (id,graph_version_id,key,name,kind,node_role,layout_x,layout_y,prompt,sort_order) VALUES (?,?,?,?,?,?,?,?,?,?)`);
+      node.run(`${gid}-s`, vid, 'start', '开始', 'marker', 'start', 180, 0, '', 0);
+      node.run(`${gid}-n1`, vid, 'n1', '执行', 'agent', 'normal', 120, 136, '按测试流程完成并汇报。', 1);
+      node.run(`${gid}-e`, vid, 'end', '完成', 'marker', 'end', 180, 272, '', 2);
+      tx.prepare(`INSERT INTO global_node_assignments (id,graph_version_id,node_key,node_kind,assignee_kind,agent_id,agent_snapshot_json)
+        VALUES (?,?, 'n1','agent','agent',?,?)`).run(`${gid}-a1`, vid, TEST_DEV, JSON.stringify({ name: TEST_DEV }));
+      const edge = tx.prepare(`INSERT INTO global_graph_edges (id,graph_version_id,from_key,to_key,kind) VALUES (?,?,?,?,'flow')`);
+      edge.run(`${gid}-e1`, vid, 'start', 'n1');
+      edge.run(`${gid}-e2`, vid, 'n1', 'end');
+    });
+  }
+  return { graphId: gid, versionId: vid };
+}
+
+/* 建 service 并装夹具。opts.agents 缺省 = [test-lead, test-dev]；传 [] 一个都不装
+   （用来测「没有任何 Agent」的报错路径）。 */
+export function newTestService(ctx, config = {}, opts = {}) {
+  const svc = new PilineService(ctx, config);
+  const agents = opts.agents === undefined ? [TEST_LEAD, TEST_DEV] : opts.agents;
+  if (agents.length) {
+    const open = svc.openWorkspace.bind(svc);
+    svc.openWorkspace = ws => {
+      const store = open(ws);
+      seedTestAgents(store.db, store.workspaceId, agents);
+      return store;
+    };
+  }
+  /* 全局夹具只写测试自己的临时 profile。ctx 没有 profileContext 时绝不碰全局库
+     （那会回落到真实的 ~/.dsh，并和运行中的 DSH 抢同一把锁）。 */
+  if (opts.globalAgents || opts.sharedGraph) {
+    if (!ctx?.profileContext?.dir) throw new Error('newTestService: global fixtures need ctx.profileContext.dir (a temp profile)');
+    svc.ensureGlobal();
+    if (opts.globalAgents) seedSharedTestAgents(svc.global, opts.globalAgents === true ? ALL_TEST_AGENTS : opts.globalAgents);
+    if (opts.sharedGraph) seedSharedTestWorkflow(svc.global);
+  }
+  return svc;
+}

@@ -1,5 +1,5 @@
 -- PiLine SQLite global schema v1
--- One file per DSH profile at $DSH_PROFILE_DIR/dsh-piline/global.db.
+-- One file per DSH profile at $DSH_PROFILE_DIR/.piline/global.db.
 -- Only plugin-level metadata and settings live here; no workspace data.
 
 CREATE TABLE global_meta (

@@ -37,7 +37,16 @@
 
 `meta`：`id INTEGER PK CHECK(id=1)`、`schema_version INTEGER`、`workspace_id TEXT NOT NULL`、`workspace_path TEXT`、`instance_id TEXT`、`next_task_seq INTEGER NOT NULL DEFAULT 1`、`created_at`、`updated_at`。
 
-`settings`：`key TEXT PK`、`value TEXT`、`updated_at`。
+`settings`：`key TEXT PK`、`value TEXT`、`updated_at`。**（未落地——v0.8 起拆两库后，工作区库长期没有 settings 表；首个工作区级 KV 落地见下方 `workspace_settings`，全局插件偏好用 global 库 `global_settings`。）**
+
+### 2.1.1 workspace_settings（v14，2026-12-09：项目提示词 阶段 1）
+
+`workspace_settings`：`key TEXT PRIMARY KEY NOT NULL`、`value TEXT NOT NULL`、`updated_at INTEGER NOT NULL DEFAULT 毫秒时间戳`，整表 `STRICT`；无外键、无新索引（key 主键即索引）。迁移：`db/workspace/014_workspace_settings.sql`，`SCHEMA_VERSION` 13→14。 **v15（2026-12-09 返修）**：`events.subject_kind` CHECK 增加 `'workspace'`（工作区级事件归属，如 `workspace.prompt.save`；旧版只能错标 `'task'`）。SQLite 不能原地改 CHECK，`db/workspace/015_events_workspace_subject.sql` 按 12 步重建 `events`（该表无任何表引用、无触发器；重建后原样恢复 `ix_events_task`/`ix_events_node`，表/索引/触发器计数不变），`SCHEMA_VERSION` 14→15。
+
+- **键与语义**：首个键 `project_prompt`＝本项目「项目提示词」原文（相当于项目 AGENTS.md 宪法；不包 JSON）。空串或缺行都表示「未配置」。
+- **校验（Host 服务层 `normalizeProjectPrompt`）**：必须是字符串；长度上限 131072 字符（UTF-16 计长），超出抛 `PilineError('workspace.prompt/invalid', …, 400)`；允许空串（清除）；纯空白视为空串；除纯空白外不 trim 内文、原样落库。
+- **读写**：`service.projectPrompt()`（未配置返回 ''）；`service.setProjectPrompt(p)`（空串删行、非空 upsert，写一条 `events` 记录 type=`workspace.prompt.save`，note 只写字符数不写正文）；`state()` 新增 `workspaceSettings: { projectPrompt, projectPromptChars }`；action `workspace.prompt.save {sessionId, payload:{prompt}}` 走 UI 写路径并返回最新 state；L0 工具 `piline_workspace_prompt_get`（只读）/`piline_workspace_prompt_update`（写入，经 auditWrite）。
+- 运行时三层提示词顺序（阶段 2 接线）：**项目提示词 → Agent 提示词（`agents.base_prompt`，统一读取口径 `agentBasePrompt(row)`）→ 环节提示词**；本阶段只落地第一层存储，不接线。
 
 `next_task_seq` 在 `BEGIN IMMEDIATE` 内 `UPDATE ... RETURNING` 生成 `T01`；禁止 COUNT/MAX。
 
@@ -92,6 +101,7 @@
 - `l1_agent_id` 来自 `graph_versions.default_l1_agent_id`，`task_create` 可覆盖。
 - `completed_end_node_id` 只记录唯一 End；Task 完成条件由 End 状态推导。
 - `status`：not_started/running/blocked/completed/terminated。
+- **`note`（v12，任务详情抽屉 U2）**：`TEXT NOT NULL DEFAULT '{}'`，JSON **单层** KV 对象，值一律为**纯字符串**（不加 updatedBy/updatedAt 之类元数据，D1=A）；键 ≤64 字符且只允许 `[A-Za-z0-9_.-]`，单值 ≤4KB，总量 ≤32KB，键数 ≤200（校验在 Host 服务层，SQL 不做 CHECK）。语义：任务关联的 Agent 之间传递/共同维护的记录（量化目标、验收条件、Spec、环节产出指针……）；工作流自行约定写哪些 key、读哪些 key。读写：任务查询/详情返回解析后的对象（解析失败一律降级 `{}`，不抛错）；action `task.note.set {sessionId, taskId, patch}` 合并写入、`patch` 值为 `null` 表示删键，返回写后完整 note；`task.note.get` 只读。迁移：`db/workspace/012_task_note.sql`。
 - 索引：`(root_session_id,status)`、`(graph_id)`。
 
 ### 2.5 nodes

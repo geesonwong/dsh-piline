@@ -4,6 +4,8 @@ import { mkdtempSync, mkdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PilineService } from '../lib/host/service.js';
+import { newTestService } from './helpers/seed-fixture.mjs';
+import { openDemo, seedDemo } from './helpers/demo-fixture.mjs';
 import { registerRoutes } from '../lib/host/routes.js';
 
 function make() {
@@ -17,7 +19,7 @@ function make() {
     connection: { fetch: { register: options => { routes.set(options.path, options); return () => routes.delete(options.path); } } },
     get(name) { return name === 'webServer' ? { register: options => { webRoutes.set(options.path, options); return () => webRoutes.delete(options.path); } } : undefined; },
   };
-  const service = new PilineService(ctx, {});
+  const service = newTestService(ctx, {}, { sharedGraph: true });
   const dispose = registerRoutes(ctx, service);
   return { root, routes, webRoutes, service, dispose };
 }
@@ -80,9 +82,22 @@ test('SSE /api/piline/events/v2 streams the revision, wakeups after writes, hear
     const pushed = JSON.parse(lastData().replace(/^data: /, '').trim());
     assert.equal(pushed.rev, before + 1);
 
-    // heartbeat frames land inside the short interval window
+    // Heartbeats land inside the short interval window as real data frames
+    // ({"t":"heartbeat","rev":N}) so the client can watch liveness instead of
+    // relying on SSE comment frames it cannot see.
     await new Promise(resolve => setTimeout(resolve, 60));
-    assert.ok(res.chunks.some(c => c.startsWith(': ping')), 'heartbeat comment sent');
+    const frames = res.chunks.filter(c => c.startsWith('data:')).map(c => {
+      const raw = c.replace(/^data: /, '').trim();
+      assert.doesNotThrow(() => JSON.parse(raw), `SSE frame is valid JSON: ${raw}`);
+      return JSON.parse(raw);
+    });
+    const heartbeats = frames.filter(f => f && f.t === 'heartbeat');
+    assert.ok(heartbeats.length >= 1, 'heartbeat data frame sent');
+    for (const hb of heartbeats) {
+      assert.equal(typeof hb.rev, 'number', 'heartbeat carries a numeric revision');
+      assert.equal(hb.rev, x.service.currentRevision(), 'heartbeat revision is the current revision');
+    }
+    assert.equal(res.chunks.some(c => c.startsWith(': ')), false, 'no SSE comment frames left');
     assert.ok(x.service.changeListeners.size >= 1);
 
     // socket close also cleans up its own stream
@@ -116,7 +131,7 @@ test('without webServer the routes still register and the plugin reports the gap
     connection: { fetch: { register: options => { routes.set(options.path, options); return () => routes.delete(options.path); } } },
     get() { return undefined; },
   };
-  const service = new PilineService(ctx, {});
+  const service = newTestService(ctx, {}, { sharedGraph: true });
   const dispose = registerRoutes(ctx, service);
   try {
     assert.ok(routes.has('/api/piline/state'));
@@ -132,6 +147,7 @@ test('without webServer the routes still register and the plugin reports the gap
 test('GET state, POST action, export and import through the JSON routes', async () => {
   const x = make();
   try {
+    openDemo(x.service);
     const globalRes = await x.routes.get('/api/piline/global').fetch(new Request('http://local/api/piline/global'));
     const globalBody = await globalRes.json();
     assert.equal(globalRes.status, 200);
@@ -141,7 +157,7 @@ test('GET state, POST action, export and import through the JSON routes', async 
     const sharedRes = await x.routes.get('/api/piline/global/state').fetch(new Request('http://local/api/piline/global/state'));
     const sharedBody = await sharedRes.json();
     assert.equal(sharedRes.status, 200);
-    assert.ok(sharedBody.data.graphs.some(g => g.id === 'g-shared-dev'));
+    assert.ok(sharedBody.data.graphs.some(g => g.id === 'g-test-flow'));
     const sharedAction = await x.routes.get('/api/piline/global/action').fetch(new Request('http://local/api/piline/global/action', {
       method: 'POST', headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ type: 'graph.create', payload: { name: '路由全局流程' } }),
@@ -149,7 +165,7 @@ test('GET state, POST action, export and import through the JSON routes', async 
     const sharedActionBody = await sharedAction.json();
     assert.equal(sharedActionBody.ok, true);
     assert.ok(sharedActionBody.data.graphs.some(g => g.name === '路由全局流程'));
-    const sharedExport = await x.routes.get('/api/piline/global/export').fetch(new Request('http://local/api/piline/global/export?graphId=g-shared-dev'));
+    const sharedExport = await x.routes.get('/api/piline/global/export').fetch(new Request('http://local/api/piline/global/export?graphId=g-test-flow'));
     const sharedExportBody = await sharedExport.json();
     assert.equal(sharedExportBody.data.format, 'piline.workflow');
 

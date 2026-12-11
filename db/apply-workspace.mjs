@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Create or inspect one PiLine workspace SQLite.
-// Usage: node db/apply-workspace.mjs --db <ws>/.dsh/dsh-piline/piline.db --workspace-id <id> --workspace-path <abs>
+// Usage: node db/apply-workspace.mjs --db <ws>/.piline/piline.db --workspace-id <id> --workspace-path <abs>
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';

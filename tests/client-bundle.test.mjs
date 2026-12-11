@@ -1,0 +1,40 @@
+// Guard: lib/client.js runs inside the DSH browser module loader, whose only
+// `require` targets are host-provided packages (react). A relative require()
+// left in the bundle cannot be resolved there and blanks the whole panel
+// (2026-12-08 incident: '../shared/wf-coords.js'; esbuild renames the call to
+// `require2`, so a literal "require('../" grep does NOT catch it). The check
+// therefore EXECUTES the bundle the way the loader does.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+
+const src = readFileSync(new URL('../lib/client.js', import.meta.url), 'utf8');
+
+function loadLikeHost() {
+  let def = null;
+  const fakeWindow = { __ModuleLoader__: { load: d => { def = d; } } };
+  new Function('window', src)(fakeWindow);
+  assert.ok(def && typeof def.factory === 'function', 'module-loader registration present');
+  const asked = [];
+  /* Minimal stand-in for the host-provided react: the factory only needs
+     callable hooks plus a Component class at module-evaluation time. Any
+     require() beyond 'react' throws, which is exactly what the browser
+     module loader would hit for a stray relative path. */
+  class FakeComponent {}
+  const fakeReact = new Proxy({ Component: FakeComponent, PureComponent: FakeComponent }, { get: (t, k) => (k in t ? t[k] : () => null) });
+  const api = def.factory(id => { asked.push(id); if (id === 'react') return fakeReact; throw new Error(`unresolvable require: ${id}`); });
+  return { def, asked, api };
+}
+
+test('client bundle: executes with only host-provided modules (no relative require survives)', () => {
+  const { def, asked, api } = loadLikeHost();
+  assert.equal(def.id, 'dsh-piline');
+  assert.deepEqual(asked, ['react']);
+  assert.ok(api && typeof api === 'object', 'client factory returns its export');
+});
+
+test('client bundle: shared geometry helpers are inlined', () => {
+  assert.ok(src.includes('wfNormalizeCoords'), 'wf-coords must be bundled into the client');
+  const relative = [...src.matchAll(/require\d*\(\s*['"](\.{1,2}\/[^'"]+)['"]\s*\)/g)].map(m => m[1]);
+  assert.deepEqual(relative, [], `relative require left in bundle: ${relative.join(', ')}`);
+});

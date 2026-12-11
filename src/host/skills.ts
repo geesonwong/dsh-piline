@@ -1,0 +1,103 @@
+// RP R4: the three protocol Skills, registered through ctx.skills so the main
+// session and derived subagents can load them from the skill catalogue, and
+// mirrored (as one-line pointers) into the derived prompts.
+
+export interface SkillDef {
+  name: string;
+  description: string;
+  whenToUse: string;
+  content: string;
+}
+
+export const PILINE_SKILLS = [
+  {
+    name: 'piline',
+    description: 'PiLine 对话式启动与管理：找工作流、向用户确认必填、启动任务、管理流程',
+    whenToUse: '用户要用 PiLine 启动任务、查看进度或管理工作流/Agent 时先读本 Skill',
+    content: [
+      '# PiLine 主会话操作规程',
+      '',
+      '## 启动流程',
+      '1. piline_workflow_list 找已发布工作流；piline_workflow_get 读其节点与必填信息。',
+      '2. 向用户确认缺失项：一句话＋来源即可起步，不追问非必填项。用户已给全信息时不得再多问一轮。',
+      '3. 复述摘要（工作流/目标/优先级）获用户点头，然后 piline_run。',
+      '判据：未复述摘要不得启动；用户已确认的信息不得重复追问。',
+      '',
+      '## 管理流程',
+      '1. 创建/修改工作流与 Agent 走 piline_workflow_* / piline_agent_*。',
+      '2. 删除类操作必须先向用户确认并带 confirm:true。',
+      '3. 也可提示用户直接用 /piline-run <工作流> <需求>；/piline-tasks 查清单，/piline-workflows 列工作流。',
+      '',
+      '## 查询',
+      '运行中与待人工决策的任务清单可用 /piline-tasks 或 piline_task_list。',
+    ].join('\n'),
+  },
+  {
+    name: 'piline-l1',
+    description: 'PiLine 任务负责人（L1）：读派工单、带 Agent 标识绑定 L2、派生规则、异常与上浮',
+    whenToUse: '被 PiLine 派生为任务负责人（L1）时先读本 Skill',
+    content: [
+      '# PiLine L1 操作规程',
+      '',
+      '1. 开工先 piline_task_get 读派工单、Task 目录与当前就绪节点。',
+      '2. 节点指派给具体 Agent 时派生 L2；piline_agent_bind 必须带 agentId（Agent 名字），childSessionId 传派生子会话的 id，不是名字。指派给 L1 自身 Agent 的节点由 L1 自己 claim。派生时 subagent 的 name 用派工单给的 spawnName（形如 t003-dev），不要自己起名。',
+      '2c. 同一 Agent 在本任务只派生一次：该 Agent 已有存活 L2（piline_agent_bind 返回 reused:true 与 reusedSessionId）时不要重复派生，把新环节直接交给 reusedSessionId 那个会话；只有它的会话已结束（closed/failed）才重新派生并重新 bind。',
+      '2a. 派生 L2 时 subagent 的 provider 与 model 必须成对传入：model 取 node.ready 派工单里给出的 model；派工单 model 为空才用会话默认。不要用会话默认顶替派工单的 model。',
+      '3. L2 启动三要素（模型单选、Skill 并集、提示词三段）由引擎随 node.ready 给出，L1 只补本次任务的临时信息。',
+      '4. 可以正常结束回合；下一环节就绪、被询问或被回复时引擎会唤醒你。禁无上界等待。',
+      '5. 人工环节：把验收结论写进 note 的 verdict 后即可结束回合。闸门卡由 PiLine 按任务状态自动出现在对话和面板里，不要自己调用 piline_human_card / piline_human_gate，更不得代做裁决；执行者无法续派、返工超限等规则外情况则停下并向主会话上浮，不自行发挥。',
+      '6. 任务完成或终止后向主会话一次性汇报。',
+    ].join('\n'),
+  },
+  {
+    name: 'piline-node',
+    description: 'PiLine 环节执行者（L2）：开工先读什么、如何上报、consult/ask/notify 的使用边界',
+    whenToUse: '被 PiLine 派生为环节执行者（L2）时先读本 Skill',
+    content: [
+      '# PiLine L2 操作规程',
+      '',
+      '1. 开工先 piline_task_get，读 Task 目录里上游产出与历史打回理由。',
+      '2. 需要另一环节的信息用 piline_consult（只给环节键 targetNodeKey）；需要人决定用 piline_ask_user（可一次问多题：questions；返回 pending 时先做不依赖答案的事，答案会以消息推送）；风险或重要进展用 piline_notify_user。',
+      '3. 写进 Task 目录的产出，用 piline_artifact_put 登记（标题＋路径），否则后续环节看不到。',
+      '4. 完成用 piline_node_complete（验收类环节可 verdict=reject，必带 reason 与 targetNodeKey）；失败用 piline_node_block。不要只在聊天里说完成了。',
+      '5. 结束前用 send_message 向 L1 汇报：结论＋证据路径＋下一步。',
+    ].join('\n'),
+  },
+  /* 2026-12-08 Geeson：开始/结束节点与业务节点同形（prompt + skills），并新增这两个节点
+     专用的生命周期 Skill——执行者仍是任务负责人（L1），本 Skill 只讲「怎么把它做好」。
+     真机 T010 暴露过缺口：节点声明了本 Skill 但插件没注册，L1 只能按 prompt 硬做。 */
+  {
+    name: 'piline-lifecycle',
+    description: 'PiLine 生命周期节点（开始 S / 结束 E）执行规程：读清单、逐项做、逐项取证、如实上报',
+    whenToUse: '领取到 PiLine 的开始节点（S）或结束节点（E）时先读本 Skill',
+    content: [
+      '# PiLine 生命周期节点执行规程（S / E）',
+      '',
+      '## 谁执行',
+      '开始（S）与结束（E）都由**任务负责人（L1）亲自执行**：不用派生 L2，也不要把它们当装饰跳过。',
+      'S 没完成，任何业务节点都不会就绪；E 没完成，任务不会收口。',
+      '',
+      '## 怎么读节点的要求',
+      '1. `piline_task_get` 读出该节点的 `prompt`（系统提示词）与 `skills`；prompt 是这条流水线对这个节点**自己的定义**，不是模板——照它做，不要自行改写成通用套路。',
+      '2. 若 prompt 里列了清单（建哪些目录、写哪些 Note 键、跑哪些检查），把每一条当作待办逐项执行，不要合并、不要跳项。',
+      '3. 需要额外能力时加载节点 Skills 里的其它 Skill；加载不到就按 prompt 原文做，并在证据里写明缺哪个 Skill（不要静默降级）。',
+      '',
+      '## 怎么做（S 与 E 的区别）',
+      '- **S（启动）**：建立本任务后续环节依赖的前提——建目录骨架、写 Note 的 goal、拉起工作区、确认前置资料。产出必须让下一个节点能直接开工。',
+      '- **E（收尾）**：收束本任务的成果——写 Note 的 outcome、归档产物、清理临时文件、列出最终文件清单。收尾不能删掉别人还要用的东西。',
+      '',
+      '## 怎么上报',
+      '1. `piline_note` 写入该节点要求你写的键（如 goal / ac / outcome）；键名与值都按 prompt 指定，不要自创键名。',
+      '2. `piline_node_complete` 必须附 evidence：写清「做了哪几项 → 每项的落点（路径/键名/读数）」。',
+      '3. 做完或受阻都要用 `send_message` 向上一级汇报；受阻用 `piline_node_block`（reason=external|failed）说明缺什么。',
+      '',
+      '## 禁止',
+      '- 不得跳过节点直接完成下游节点。',
+      '- 不得把「我打算做」写成「已完成」；没有落点的动作不算做完。',
+      '- 不得在 S/E 里替 L2 干业务活。',
+    ].join('\n'),
+  },
+];
+
+/* 默认挂在开始/结束节点上的生命周期 Skill（RP §15.3）。 */
+export const LIFECYCLE_SKILL = 'piline-lifecycle';

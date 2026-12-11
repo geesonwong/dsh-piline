@@ -86,12 +86,12 @@ test('backupDatabase writes a readable copy', () => {
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
-test('openWorkspaceDatabase creates the .dsh/dsh-piline path', () => {
+test('openWorkspaceDatabase creates the .piline/db path', () => {
   const root = tmp();
   try {
     const db = openWorkspaceDatabase(root);
-    assert.equal(existsSync(join(root, '.dsh', 'dsh-piline', 'piline.db')), true);
-    assert.equal(existsSync(join(root, '.dsh', 'dsh-piline', '.gitignore')), true);
+    assert.equal(existsSync(join(root, '.piline', 'db', 'piline.db')), true);
+    assert.equal(existsSync(join(root, '.piline', '.gitignore')), true);
     db.close();
   } finally { rmSync(root, { recursive: true, force: true }); }
 });

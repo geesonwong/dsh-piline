@@ -7,11 +7,13 @@
 // DSH 'subagent/start' hook. Nothing else is stubbed.
 
 import { test } from 'node:test';
+import { passStartNode, passEndNode } from './helpers/lifecycle.mjs';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PilineService } from '../lib/host/service.js';
+import { newTestService } from './helpers/seed-fixture.mjs';
 import { sweepOnce } from '../lib/host/dispatch.js';
 
 function make() {
@@ -61,8 +63,8 @@ async function publishSyntheticGraph(svc) {
     versionId: graph.versionId,
     nodes: [
       { key: 'start', name: '开始', nodeRole: 'start', kind: 'marker', x: 0, y: 0 },
-      { key: 'n1', name: '需求澄清', nodeRole: 'normal', kind: 'agent', assigneeKind: 'l1_owner', x: 100, y: 80 },
-      { key: 'n2', name: '编码实现', nodeRole: 'normal', kind: 'agent', assigneeKind: 'agent', agentId: 'developer', x: 100, y: 160 },
+      { key: 'n1', name: '需求澄清', nodeRole: 'normal', kind: 'agent', assigneeKind: 'l1_owner', prompt: '澄清需求并拆出验收点', x: 100, y: 80 },
+      { key: 'n2', name: '编码实现', nodeRole: 'normal', kind: 'agent', assigneeKind: 'agent', agentId: 'test-dev', prompt: '按需求实现并自测', x: 100, y: 160 },
       { key: 'end', name: '完成', nodeRole: 'end', kind: 'marker', x: 0, y: 240 },
     ],
     edges: [{ fromKey: 'start', toKey: 'n1' }, { fromKey: 'n1', toKey: 'n2' }, { fromKey: 'n2', toKey: 'end' }],
@@ -78,7 +80,7 @@ async function publishHumanGraph(svc) {
     versionId: graph.versionId,
     nodes: [
       { key: 'start', name: '开始', nodeRole: 'start', kind: 'marker', x: 0, y: 0 },
-      { key: 'h', name: '人工裁决', nodeRole: 'normal', kind: 'human', assigneeKind: 'human', agentId: 'Geeson', x: 100, y: 80 },
+      { key: 'h', name: '人工裁决', nodeRole: 'normal', kind: 'human', assigneeKind: 'human', agentId: 'Boss', x: 100, y: 80 },
       { key: 'end', name: '完成', nodeRole: 'end', kind: 'marker', x: 0, y: 160 },
     ],
     edges: [{ fromKey: 'start', toKey: 'h' }, { fromKey: 'h', toKey: 'end' }],
@@ -92,28 +94,33 @@ const sentTo = (fake, sessionId, type) => fake.calls.messages
 
 test('synthetic workflow: run→L1 N1→engine dispatch→L2 bind refill→L2 N2→End, no dupes, closed task stays closed', async () => {
   const { root, ctx } = make();
-  const svc = new PilineService(ctx, {});
+  const svc = newTestService(ctx, {});
   const fake = fakeRuntime();
   svc.attachRuntime(fake);
   try {
     const graph = await publishSyntheticGraph(svc);
 
     /* 1. task.run derives the L1 (real spawn path through the fake transport). */
-    const run = await svc.runTask({ graphId: graph.id, title: '合成任务', description: '最小闭环：L1 做 N1，L2 做 N2，End 自动完成' }, { id: 'main-1' });
+    const run = await svc.runTask({ graphId: graph.id, title: '合成任务', description: '最小闭环：L1 做 N1，L2 做 N2，End 由 L1 收尾' }, { id: 'main-1' });
     assert.equal(run.l1Pending, false, 'L1 spawned');
     const l1 = run.l1SessionId;
     const prompt = fake.calls.activations[0].prompt[0].text;
     // L1 startup prompt carries the full protocol (temp dir + division of labor)
-    assert.ok(prompt.includes(run.tempDir) && /dsh-piline\/[A-Za-z0-9]{8}/.test(run.tempDir), 'temp dir with 8-char token injected');
+    assert.ok(prompt.includes(run.tempDir) && /\.piline\/tasks\/\d{6}-T\d{3,}/.test(run.tempDir), 'temp dir <YYMMDD>-T<3-digit id> injected');
     assert.ok(prompt.includes('只在此目录协作'), 'dir-only collaboration contract');
     assert.ok(prompt.includes('l1_owner') && prompt.includes('subagent') && prompt.includes('piline_agent_bind'), 'who does what / how to derive L2');
     assert.ok(prompt.includes('不能代做'), 'human nodes are never done by agents');
     assert.ok(prompt.includes('piline_node_complete'), 'completion is mandatory');
     assert.ok(prompt.includes('dispatch') && prompt.includes('不要自己猜'), 'engine dispatches the next node');
 
-    /* 2. Engine queued the first node.ready for the L1; the sweep delivers it. */
-    assert.equal(await sweepOnce(svc), 1, 'initial node.ready delivered to L1');
-    assert.equal(sentTo(fake, l1, 'node.ready').length, 1);
+    /* 2. Engine queued the Start node for the L1 (start is L1 work since 2026-12-08). */
+    assert.equal(await sweepOnce(svc), 1, 'Start node.ready delivered to L1');
+    /* 首条 node.ready 是开始节点（派工文本里带节点名）。 */
+    assert.ok(sentTo(fake, l1, 'node.ready')[0].text.includes('开始'), 'Start node is dispatched first');
+    /* L1 executes the Start node, then the first business node becomes ready. */
+    passStartNode(svc, l1, run.taskId);
+    assert.equal(await sweepOnce(svc), 1, 'first business node.ready delivered to L1');
+    assert.equal(sentTo(fake, l1, 'node.ready').length, 2, 'Start + first business node');
 
     /* 3. L1 claims and completes N1 itself (l1_owner node). */
     const nodes = svc.db.prepare('SELECT * FROM nodes WHERE task_id=? ORDER BY display_id').all(run.taskId);
@@ -131,12 +138,12 @@ test('synthetic workflow: run→L1 N1→engine dispatch→L2 bind refill→L2 N2
     /* 4. L1 derives the L2 via the subagent tool, then binds it. */
     const l2 = fake.startChild(l1);
     svc.onSubagentStart({ id: l2, parentSessionId: l1, provider: 'spawn' }); // DSH hook
-    const bind = await svc.bindL2(l1, { childSessionId: l2, agentId: 'developer', nodeId: n2.id });
-    assert.equal(bind.agentId, 'developer');
+    const bind = await svc.bindL2(l1, { childSessionId: l2, agentId: 'test-dev', nodeId: n2.id });
+    assert.equal(bind.agentId, 'test-dev');
     assert.deepEqual(bind.readyNodeIds, [n2.id], 'bind refills the ready node');
     // l2Prompt is directly handoff-able: mission facts + node order + discipline.
     assert.ok(bind.l2Prompt.includes(run.tempDir), 'l2Prompt carries the task temp dir');
-    assert.ok(/dsh-piline\/[A-Za-z0-9]{8}/.test(bind.l2Prompt), 'l2Prompt carries dsh-piline/<8>');
+    assert.ok(/\.piline\/tasks\/\d{6}-T\d{3,}/.test(bind.l2Prompt), 'l2Prompt carries .piline/tasks/<YYMMDD>-T<nnn>');
     assert.ok(bind.l2Prompt.includes('只在此目录协作'), 'l2Prompt carries the dir contract');
     assert.ok(bind.l2Prompt.includes('编码实现'), 'l2Prompt names the L2 node');
     assert.ok(bind.l2Prompt.includes('piline_node_claim') && bind.l2Prompt.includes('piline_node_complete'), 'l2Prompt tells L2 how to work');
@@ -147,14 +154,17 @@ test('synthetic workflow: run→L1 N1→engine dispatch→L2 bind refill→L2 N2
     assert.equal(await sweepOnce(svc), 2, 'derive notice to L1 + refilled node.ready to L2');
     assert.equal(sentTo(fake, l2, 'node.ready').length, 1, 'L2 got exactly one node.ready');
     assert.equal(await sweepOnce(svc), 0, 'second sweep is a no-op (no duplicates)');
-    await svc.bindL2(l1, { childSessionId: l2, agentId: 'developer', nodeId: n2.id });
+    await svc.bindL2(l1, { childSessionId: l2, agentId: 'test-dev', nodeId: n2.id });
     assert.equal(sentTo(fake, l2, 'node.ready').length, 1, 're-bind enqueues nothing new (dedupe_key)');
     assert.equal(svc.db.prepare("SELECT count(*) n FROM dispatches WHERE task_id=? AND type='node.ready' AND target_session_id=?").get(run.taskId, l2).n, 1);
 
-    /* 6. L2 claims and completes N2 → End auto-completes the task. */
+    /* 6. L2 completes N2 → End becomes ready; the L1 then performs the End step. */
     const pendingBeforeClose = svc.db.prepare("SELECT count(*) n FROM dispatches WHERE state='pending'").get().n;
     svc.claimNode(l2, { nodeId: n2.id });
     svc.completeNode(l2, { nodeId: n2.id, evidence: 'work/实现.diff + 单测绿' });
+    const midTask = svc.db.prepare('SELECT * FROM tasks WHERE id=?').get(run.taskId);
+    assert.equal(midTask.status, 'running', 'End is still the L1 job');
+    passEndNode(svc, l1, run.taskId);
     const task = svc.db.prepare('SELECT * FROM tasks WHERE id=?').get(run.taskId);
     assert.equal(task.status, 'completed');
     assert.equal(task.outcome, 'success');
@@ -175,7 +185,7 @@ test('synthetic workflow: run→L1 N1→engine dispatch→L2 bind refill→L2 N2
 
 test('L2 never crosses into human gates, foreign nodes or foreign tasks', async () => {
   const { root, ctx } = make();
-  const svc = new PilineService(ctx, {});
+  const svc = newTestService(ctx, {});
   const fake = fakeRuntime();
   svc.attachRuntime(fake);
   try {
@@ -183,6 +193,8 @@ test('L2 never crosses into human gates, foreign nodes or foreign tasks', async 
     const humanGraph = await publishHumanGraph(svc);
 
     const agentRun = await svc.runTask({ graphId: agentGraph.id, title: '越权主任务', description: 'L2 权限边界' }, { id: 'main-1' });
+    /* 2026-12-08：开始节点由任务负责人执行，先完成 S 再进入业务节点。 */
+    passStartNode(svc, agentRun.l1SessionId, agentRun.taskId);
     const l1 = agentRun.l1SessionId;
     const nodes = svc.db.prepare('SELECT * FROM nodes WHERE task_id=?').all(agentRun.taskId);
     const n1 = nodes.find(n => n.template_node_key === 'n1');
@@ -190,18 +202,20 @@ test('L2 never crosses into human gates, foreign nodes or foreign tasks', async 
     const endNode = nodes.find(n => n.node_role === 'end');
     const child = fake.startChild(l1);
     svc.onSubagentStart({ id: child, parentSessionId: l1 });
-    const bind = await svc.bindL2(l1, { childSessionId: child, agentId: 'developer', nodeId: n2.id });
+    const bind = await svc.bindL2(l1, { childSessionId: child, agentId: 'test-dev', nodeId: n2.id });
     assert.equal(bind.nodeId, n2.id);
 
     // bindL2 refuses human nodes and markers outright — in the human task the
     // L1 binds a plain L2, then tries to point it at the human node.
     const humanRun = await svc.runTask({ graphId: humanGraph.id, title: '人工任务', description: 'human gate 结构隔离' }, { id: 'main-1' });
+    /* 2026-12-08：开始节点由任务负责人执行，先完成 S 再进入业务节点。 */
+    passStartNode(svc, humanRun.l1SessionId, humanRun.taskId);
     const l1b = humanRun.l1SessionId;
     const humanNodes = svc.db.prepare('SELECT * FROM nodes WHERE task_id=?').all(humanRun.taskId);
     const hNode = humanNodes.find(n => n.template_node_key === 'h');
     const child2 = fake.startChild(l1b);
     svc.onSubagentStart({ id: child2, parentSessionId: l1b });
-    await svc.bindL2(l1b, { childSessionId: child2 }); // plain bind is fine
+    await svc.bindL2(l1b, { childSessionId: child2, agentId: 'test-lead' }); // 带 Agent 身份的普通绑定（E：无身份绑定已被 agent/unresolved 拒绝）
     await assert.rejects(() => svc.bindL2(l1b, { childSessionId: child2, nodeId: hNode.id }), /agent node/, 'human node cannot be bound to an L2');
     await assert.rejects(() => svc.bindL2(l1, { childSessionId: child, nodeId: endNode.id }), /agent node/, 'End marker cannot be bound to an L2');
 
@@ -215,7 +229,8 @@ test('L2 never crosses into human gates, foreign nodes or foreign tasks', async 
     assert.throws(() => svc.completeNode(child2, { nodeId: hNode.id, evidence: 'x' }), /human|人工/, 'L2 cannot complete human nodes');
     // the agent-task L2 stays inside its bound node; markers/foreign tasks refused
     assert.throws(() => svc.claimNode(child, { nodeId: n1.id }), /bound node/i, 'L2 stays inside its bound node');
-    assert.throws(() => svc.claimNode(child, { nodeId: endNode.id }), /markers/i, 'markers are not claimable at all');
+    /* 2026-12-08：开始/结束节点由任务负责人（L1）承接——L2 仍不得领取。 */
+    assert.throws(() => svc.claimNode(child, { nodeId: endNode.id }), /负责人|L1/i, 'L2 cannot claim start/end nodes');
     assert.throws(() => svc.completeNode(child2, { taskId: agentRun.taskId, nodeId: n2.id, evidence: 'x' }), /Cross-task|forbidden/i, 'cross-task is forbidden');
   } finally { close(svc, root); }
 });

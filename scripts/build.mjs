@@ -1,4 +1,4 @@
-/* Build script for @local/piline.
+/* Build script for dsh-piline.
    Host: transform src/host/*.ts (plus src/entry.ts) -> lib/*.js per-file (no
    bundling) so node --test can import individual modules.
    Client: bundle src/client/index.ts -> lib/client.js as CJS with react
@@ -11,10 +11,10 @@ rmSync('lib', { recursive: true, force: true });
 mkdirSync('lib', { recursive: true });
 
 await build({
-  entryPoints: ['src/host/db.ts', 'src/host/demo.ts', 'src/host/dispatch.ts', 'src/host/lifecycle.ts', 'src/host/lock.ts', 'src/host/paths.ts', 'src/host/plugin.ts', 'src/host/routes.ts', 'src/host/service.ts', 'src/host/tasks.ts', 'src/host/tools.ts', 'src/host/tree.ts'],
   outdir: 'lib',
   outbase: 'src',
   entryNames: '[dir]/[name]',
+  entryPoints: ['src/shared/wf-coords.ts', 'src/shared/canvas-fit.ts', 'src/shared/ui-format.ts', 'src/shared/time-format.ts', 'src/shared/diff-lines.ts', 'src/shared/l1-owner.ts', 'src/host/db.ts', 'src/host/skills.ts', 'src/host/dispatch.ts', 'src/host/lifecycle.ts', 'src/host/lock.ts', 'src/host/paths.ts', 'src/host/plugin.ts', 'src/host/prompt-section.ts', 'src/host/routes.ts', 'src/host/service.ts', 'src/host/tasks.ts', 'src/host/tools.ts', 'src/host/tree.ts'],
   format: 'esm',
   target: 'es2022',
   bundle: false,
@@ -37,14 +37,22 @@ await build({
    The package.json sets "type": "module", so esbuild would parse the source as
    ESM; build from a shadow dir whose package.json says "commonjs". The output
    bytes are identical to building in place, only the parse mode differs. */
-import { cpSync } from 'node:fs';
+import { cpSync, readdirSync } from 'node:fs';
 rmSync('.build-client', { recursive: true, force: true });
 mkdirSync('.build-client', { recursive: true });
-cpSync('src/client/index.ts', '.build-client/index.ts');
+mkdirSync('.build-client/client', { recursive: true });
+/* Every file under src/client must travel: the client imports ./file-icons
+   (generated icon table) beside index.ts; copying index.ts alone leaves an
+   unresolvable relative import and the panel goes blank. */
+for (const f of readdirSync('src/client')) cpSync(`src/client/${f}`, `.build-client/client/${f}`);
+/* The client imports geometry helpers from src/shared; the shadow dir must
+   carry them too, otherwise esbuild leaves a relative require() that the
+   browser module loader cannot resolve and the whole panel goes blank. */
+for (const f of readdirSync('src/shared')) cpSync(`src/shared/${f}`, `.build-client/shared/${f}`);
 writeFileSync('.build-client/package.json', JSON.stringify({ type: 'commonjs' }));
 try {
   await build({
-    entryPoints: ['.build-client/index.ts'],
+    entryPoints: ['.build-client/client/index.ts'],
     outfile: 'lib/client.js',
     bundle: true,
     format: 'cjs',
@@ -53,7 +61,7 @@ try {
     external: ['react'],
     charset: 'utf8',
     sourcemap: false,
-    banner: { js: "window.__ModuleLoader__.load({\n  id: '@local/piline',\n  factory(require) {\n    var module = { exports: {} };\n    var exports = module.exports;\n    Object.defineProperty(exports, Symbol.toStringTag, { value: 'Module' });" },
+    banner: { js: "window.__ModuleLoader__.load({\n  id: 'dsh-piline',\n  factory(require) {\n    var module = { exports: {} };\n    var exports = module.exports;\n    Object.defineProperty(exports, Symbol.toStringTag, { value: 'Module' });" },
     footer: { js: '\n    return pilineClientFactory(require);\n  },\n});' },
     logLevel: 'info',
   });

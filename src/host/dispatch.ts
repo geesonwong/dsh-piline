@@ -14,15 +14,15 @@ const SEND_TIMEOUT_MS = Number(process.env.PILINE_DISPATCH_SEND_TIMEOUT_MS) > 0
 const BATCH = 10;
 
 export function enqueueDispatch(tx, {
-  taskId, nodeId = null, targetSessionId, targetRole, type, payload = {}, now = Date.now(),
+  taskId, nodeId = null, targetSessionId, targetRole, type, payload = {}, actorSession = null, now = Date.now(),
 }: any = {}) {
   if (!taskId || !targetSessionId || !targetRole || !type) throw new Error('dispatch requires taskId/targetSessionId/targetRole/type');
   const dedupeKey = `${taskId}:${nodeId || '-'}:${type}:${targetSessionId}`;
   const info = tx.prepare(`INSERT OR IGNORE INTO dispatches
-      (id,task_id,node_id,target_session_id,target_role,type,payload_json,dedupe_key,state,next_at,created_at,updated_at)
-    VALUES (?,?,?,?,?,?,?,?, 'pending', 0, ?, ?)`)
+      (id,task_id,node_id,target_session_id,target_role,type,payload_json,actor_session,dedupe_key,state,next_at,created_at,updated_at)
+    VALUES (?,?,?,?,?,?,?,?,?, 'pending', 0, ?, ?)`)
     .run(String(randomId()), String(taskId), nodeId, String(targetSessionId), String(targetRole),
-      String(type), JSON.stringify(payload ?? {}), dedupeKey, now, now);
+      String(type), JSON.stringify(payload ?? {}), actorSession ? String(actorSession) : null, dedupeKey, now, now);
   return info.changes === 1 ? 'enqueued' : 'duplicate';
 }
 
@@ -102,6 +102,22 @@ export async function sweepOnce(service) {
   return sent;
 }
 
+/* RP R2/R3: lazily expire pending asks whose deadline passed (host restarts
+   leave them pending). Capped per sweep; failures only log and never break
+   dispatch delivery. */
+export async function sweepExpiredAsks(service) {
+  let expired = 0;
+  for (const store of service.stores.values()) {
+    const due = store.db.prepare("SELECT id FROM agent_messages WHERE kind='ask' AND status='pending' AND timeout_at IS NOT NULL AND timeout_at < ? ORDER BY timeout_at LIMIT 20")
+      .all(Date.now());
+    for (const { id } of due) {
+      try { if (service.expireAsk(id)?.expired) expired += 1; }
+      catch (error) { console.warn(`[piline] ask expiry sweep failed for ${id}: ${String(error?.message || error)}`); }
+    }
+  }
+  return expired;
+}
+
 export function createDispatcher(service) {
   let timer = null;
   let sweeping = false;
@@ -110,6 +126,7 @@ export function createDispatcher(service) {
   const tick = async () => {
     if (sweeping) return;
     sweeping = true;
+    try { await sweepExpiredAsks(service); } catch { /* keep the loop alive */ }
     try { await sweepOnce(service); } catch { /* keep the loop alive */ }
     finally { sweeping = false; }
   };

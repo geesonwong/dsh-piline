@@ -1,10 +1,14 @@
 {
-  "name": "@local/piline",
+  "name": "dsh-piline",
   "version": "0.9.0",
-  "private": true,
   "type": "module",
   "main": "./lib/index.js",
-  "description": "PiLine task and workflow panel for the DeepSeek Harness",
+  "icon": "./icon.svg",
+  "description": "Stage-owned workflows for DeepSeek Harness: Agents advance each stage, a person steps in only where a decision is needed. Ships four example workflows.",
+  "license": "MIT",
+  "publishConfig": {
+    "access": "public"
+  },
   "exports": {
     ".": "./lib/index.js",
     "./client": "./lib/client.js",
@@ -13,19 +17,21 @@
   },
   "files": [
     "lib",
+    "assets",
     "cordis.patch.yml",
     "db",
+    "presets",
     "locale/*.json",
     "docs/DETAIL.md",
     "icon.svg",
-    "docs/visual-spec.md",
-    "docs/global-shared.md",
-    "docs/implementation-report-v0.9.md",
-    "docs/code-review-gemini-v0.9.md",
-    "docs/automation-protocol.md"
+    "index.js",
+    "README.md",
+    "LICENSE",
+    "docs/automation-protocol.md",
+    "docs/runtime-protocol-v1.md"
   ],
   "engines": {
-    "dsh": "^0.2.3-alpha.2"
+    "dsh": "^0.2.2-rc.5"
   },
   "dsh": {
     "bundle": {
@@ -43,7 +49,9 @@
     }
   },
   "devDependencies": {
+    "dompurify": "^3.5.1",
     "esbuild": "^0.28.2",
+    "marked": "^18.4.1",
     "typescript": "~5.9.3"
   },
   "scripts": {

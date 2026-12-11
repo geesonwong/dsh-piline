@@ -26,7 +26,7 @@
 
 - `workspace_meta`：`id=1`、`schema_version`、`workspace_id`、`workspace_path`、`next_task_seq`、`created_at`、`updated_at`。
 - 原 16 张领域表：`graphs`、`graph_versions`、`graph_nodes`、`graph_edges`、`node_assignments`、`agents`、`agent_skills`、`tasks`、`nodes`、`node_edges`、`agent_instances`、`node_runs`、`events`、`reminders`、`task_artifacts`、`agent_messages`。
-- 不再有工作区级 `settings`；需要工作区偏好时再单独立项，不默认加。
+- ~~不再有工作区级 `settings`；需要工作区偏好时再单独立项，不默认加。~~ **已立项落地（2026-12-09，v14）**：新增 `workspace_settings`（`key TEXT PRIMARY KEY NOT NULL`、`value TEXT NOT NULL`、`updated_at INTEGER NOT NULL`，STRICT；无新索引），首个键 `project_prompt`＝项目提示词原文（不包 JSON；空串/缺行＝未配置）。它存**领域数据**（项目级宪法），与全局库 `global_settings`（插件级 UI 偏好，如任务表列配置）职责不同，不合并。详见 `docs/runtime-protocol-v1.md`「项目提示词」节。
 - `next_task_seq` 在工作区库，不能放全局；每个 workspace 的 T01 独立。
 - `workspace_id`/`workspace_path` 在工作区库，用于防目录复制串库；打开时与 DSH registry 核验。
 
@@ -35,7 +35,7 @@
 - 两个库各有独立 `schema_version`，互不依赖。
 - 初始化顺序：
   1. Host 用 `ctx.profileContext.dir`（CLI 用 `DSH_PROFILE_DIR`）解析全局目录；全局库不存在则建 `global_meta`/`global_settings`。
-  2. 解析当前 canonical workspace；创建 `<ws>/.dsh/dsh-piline/`；工作区库不存在则建 17 张表（含 `workspace_meta`）并 seed Agent。
+  2. 解析当前 canonical workspace；创建 `<ws>/.dsh/dsh-piline/`；工作区库不存在则建全部表（含 `workspace_meta`、v14 的 `workspace_settings`）并 seed Agent。
   3. 写入 `workspace_meta.workspace_id/path`；写入全局 `plugin_version`。
 - 迁移前分别备份到各自 `backup/`；失败回滚并保留备份。
 - 迁移锁：全局库与工作区库分别 `BEGIN IMMEDIATE`；Host 进程内按 realpath 单例 `DatabaseSync`；多 worktree 共库只认主仓库根。
@@ -76,7 +76,7 @@
 
 - 已拆分并验证：
   - `db/global/schema.sql`（2 表）
-  - `db/workspace/schema.sql`（`workspace_meta` + 16 领域表；38 索引 / 25 触发器）
+  - `db/workspace/schema.sql`（`workspace_meta` + 17 领域表，v14 起含 `workspace_settings`；38 索引 / 25 触发器）
   - `db/workspace/seed.sql`（6 个抽象 Agent/真人）
   - `db/apply-global.mjs` + `db/apply-workspace.mjs`
   - `db/verify.mjs`（双内存库；ALL PASS）

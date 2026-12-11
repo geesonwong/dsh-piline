@@ -22,29 +22,29 @@ test('env fallback order: DSH_PROFILE_DIR -> DSH_HOME -> ~/.dsh', () => {
 
 test('global paths are profile scoped', () => {
   const ctx = { profileContext: { dir: '/tmp/profile-a' } };
-  assert.equal(resolveGlobalDataDir(ctx), '/tmp/profile-a/dsh-piline');
-  assert.equal(resolveGlobalDbPath(ctx), '/tmp/profile-a/dsh-piline/global.db');
+  assert.equal(resolveGlobalDataDir(ctx), '/tmp/profile-a/.piline');
+  assert.equal(resolveGlobalDbPath(ctx), '/tmp/profile-a/.piline/db/global.db');
 });
 
-test('workspace paths are under .dsh/dsh-piline', () => {
+test('workspace paths are under .piline', () => {
   const root = '/tmp/ws-a';
-  assert.equal(resolveWorkspaceDataDir(root), '/tmp/ws-a/.dsh/dsh-piline');
-  assert.equal(resolveWorkspaceDbPath(root), '/tmp/ws-a/.dsh/dsh-piline/piline.db');
+  assert.equal(resolveWorkspaceDataDir(root), '/tmp/ws-a/.piline');
+  assert.equal(resolveWorkspaceDbPath(root), '/tmp/ws-a/.piline/db/piline.db');
   assert.deepEqual(resolvePaths({ profileContext: { dir: '/tmp/p' } }, root), {
     profileDir: '/tmp/p',
-    globalDataDir: '/tmp/p/dsh-piline',
-    globalDb: '/tmp/p/dsh-piline/global.db',
-    workspaceDataDir: '/tmp/ws-a/.dsh/dsh-piline',
-    workspaceDb: '/tmp/ws-a/.dsh/dsh-piline/piline.db',
+    globalDataDir: '/tmp/p/.piline',
+    globalDb: '/tmp/p/.piline/db/global.db',
+    workspaceDataDir: '/tmp/ws-a/.piline',
+    workspaceDb: '/tmp/ws-a/.piline/db/piline.db',
   });
 });
 
-test('ensureWorkspaceDataDir writes .gitignore *', () => {
+test('ensureWorkspaceDataDir writes the .piline .gitignore', () => {
   const root = mkdtempSync(join(tmpdir(), 'piline-paths-'));
   try {
     const dir = ensureWorkspaceDataDir(root);
-    assert.equal(dir, join(resolve(root), '.dsh', 'dsh-piline'));
-    assert.equal(readFileSync(join(dir, '.gitignore'), 'utf8'), '*\n');
+    assert.equal(dir, join(resolve(root), '.piline'));
+    assert.equal(readFileSync(join(dir, '.gitignore'), 'utf8'), '*\n!.gitignore\n!binding.json\n');
     writeFileSync(join(dir, '.gitignore'), 'custom\n');
     ensureWorkspaceDataDir(root);
     assert.equal(readFileSync(join(dir, '.gitignore'), 'utf8'), 'custom\n');
@@ -55,7 +55,7 @@ test('ensureGlobalDataDir creates only the profile data dir', () => {
   const root = mkdtempSync(join(tmpdir(), 'piline-global-'));
   try {
     const dir = ensureGlobalDataDir({ profileContext: { dir: root } });
-    assert.equal(dir, join(resolve(root), 'dsh-piline'));
+    assert.equal(dir, join(resolve(root), '.piline'));
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 

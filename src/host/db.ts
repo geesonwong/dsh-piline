@@ -5,7 +5,7 @@
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { ensureWorkspaceDataDir, resolveGlobalDbPath, resolveWorkspaceDbPath } from './paths.js';
+import { ensureWorkspaceDataDir, prepareGlobalDbPath, prepareWorkspaceDbPath } from './paths.js';
 
 export function openDatabase(dbPath, { readOnly = false } = {}) {
   if (typeof dbPath !== 'string' || dbPath.trim() === '') throw new Error('dbPath is required');
@@ -49,10 +49,14 @@ export function backupDatabase(db, targetPath) {
 }
 
 export function openGlobalDatabase(ctx, env = process.env, home = undefined) {
-  return openDatabase(resolveGlobalDbPath(ctx, env, home));
+  /* 目录收口：老库还在 <profile>/dsh-piline/，新库在 <profile>/.piline/。
+     这里在开库之前把老库复制过去（老文件保留），否则新库会被建成空库、
+     存量全局 Agent 与工作流看起来全部消失。 */
+  return openDatabase(prepareGlobalDbPath(ctx, env, home));
 }
 
 export function openWorkspaceDatabase(workspaceRoot) {
   ensureWorkspaceDataDir(workspaceRoot);
-  return openDatabase(resolveWorkspaceDbPath(workspaceRoot));
+  /* 同上：<ws>/.dsh/dsh-piline/piline.db → <ws>/.piline/piline.db，复制不删。 */
+  return openDatabase(prepareWorkspaceDbPath(workspaceRoot));
 }
