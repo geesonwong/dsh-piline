@@ -1099,6 +1099,21 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
 .pl-agent-section-head h3{margin:0;font-size:var(--pl-font-md);font-weight:650;color:var(--dsw-alias-label-secondary);letter-spacing:.02em}
 .pl-agent-section-head .count{font-size:var(--pl-font-xs);color:var(--dsw-alias-label-secondary);opacity:.8}
 .pl-agent-section-head .note{font-size:var(--pl-font-xs);color:var(--dsw-alias-label-secondary);font-weight:400;letter-spacing:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* ---------- skills stats pages（阶段 3，只读）：SS 系统技能 / WS 工作区技能 ---------- */
+.pl-skills-note{font-size:var(--pl-font-sm);color:var(--dsw-alias-label-secondary);background:var(--dsw-alias-bg-layer-2);border:1px solid var(--dsw-alias-border-l1);border-radius:8px;padding:8px 12px;margin:10px 0 0;word-break:break-all}
+.pl-skills-note.warn{color:var(--dsw-alias-state-warn-primary)}
+.pl-skill-list{display:flex;flex-direction:column}
+.pl-skill-row{border:1px solid var(--dsw-alias-border-l1);border-radius:10px;background:var(--dsw-alias-bg-layer-1);padding:8px 12px;margin-bottom:8px;min-width:0}
+.pl-skill-line{display:flex;align-items:baseline;gap:8px;min-width:0}
+.pl-skill-name{font-weight:650;font-size:var(--pl-font-sm);font-family:ui-monospace,Menlo,monospace}
+.pl-skill-tag{flex:none;font-size:var(--pl-font-micro);padding:1px 7px;border-radius:8px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary)}
+.pl-skill-tag.warn{background:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 14%,transparent);color:var(--dsw-alias-state-warn-primary)}
+.pl-skill-desc{flex:1;min-width:0;font-size:var(--pl-font-sm);color:var(--dsw-alias-label-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pl-skill-detail{margin-top:6px;padding-top:6px;border-top:1px dashed var(--dsw-alias-border-l1);font-size:var(--pl-font-sm)}
+.pl-skill-refs{margin:0;padding-left:18px;color:var(--dsw-alias-label-secondary)}
+.pl-skill-owners{margin-top:4px;display:flex;flex-wrap:wrap;gap:6px}
+.pl-skill-owner{font-size:var(--pl-font-xs);color:var(--dsw-alias-label-secondary);background:var(--dsw-alias-bg-layer-2);border-radius:6px;padding:1px 7px}
+.pl-skill-owner.warn{color:var(--dsw-alias-state-warn-primary)}
 /* R22 B3 A1/D11A：Agent 卡单行压缩（≤56px）：头像(24) + 名称 + 短 id + 右侧弱化胶囊（模型 / 技能数 / 被引用数）。
    Own/Global 降级为卡 title 与行尾微标签；同名 Agent 以 id 后 6 位等宽短 id 区分（A2）。 */
 .pl-agent-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,320px));justify-content:start;gap:8px;min-width:0;align-items:stretch}
@@ -1436,7 +1451,8 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
        （会被构建漏拷）。tests/i18n.test.mjs 逐字比对 I18N_SOURCE 与正本。
        取值 tr(keyOrZh, vars)：key 命中字典；否则按「中文源串」反查同一份字典；
        再否则原样返回并在开发态 console.warn。{n} 占位按 vars 替换，缺变量保留字面量。 */
-    const I18N_SOURCE = `{
+    const I18N_SOURCE = `
+{
   "meta": {
     "name": "piline-i18n-dictionary",
     "version": "v1",
@@ -1448,8 +1464,8 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
     "excluded": "品牌名 PiLine、DSH、Start/End/flow/rework 等协议词保留原文不设键；动态数据（Agent 名、任务标题、工作流名、模型名、Skill 名、工作区名、Cycle 名）不翻译",
     "combos": "组合行由键以 “ · ” 拼接，不单设键：工作流元信息「{n} 节点 · {n} 返工边 · {n} 个任务 · 更新 {age}」= workflows.nodeCount + workflows.reworkCount + workflows.taskCount + common.updatedAge；出边行「{target} · {kind}」= workflows.inspector.outEdgeItem；共享后缀 = common.sharedSuffix",
     "totals": {
-      "zh": 767,
-      "en": 767
+      "zh": 786,
+      "en": 786
     }
   },
   "zh": {
@@ -2180,8 +2196,6 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
     "agents.tree.st.terminated": "已终止",
     "agents.tree.st.unbound": "未绑定",
     "agents.tree.noActivity": "暂无活跃记录",
-    "agents.tree.popTask": "任务",
-    "agents.tree.popNode": "环节",
     "agents.tree.popLastActive": "最后活跃",
     "agents.tree.f.status": "状态",
     "agents.tree.f.all": "全部",
@@ -2190,10 +2204,12 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
     "agents.tree.f.emptyHint": "换一个状态或任务试试",
     "agents.tree.expandAll": "展开全部",
     "agents.tree.collapseAll": "收起全部",
-    "agents.tree.noAgents": "本工作区还没有派生的 Agent；启动任务后 L1/L2 会挂在这里",
     "agents.tree.popRole": "角色",
     "agents.tree.popInstance": "实例号",
+    "agents.tree.popTask": "任务",
+    "agents.tree.popNode": "环节",
     "agents.tree.st.planned": "未开始",
+    "agents.tree.noAgents": "本工作区还没有派生的 Agent；启动任务后 L1/L2 会挂在这里",
     "skills.configTitle": "配置技能",
     "skills.refTitle": "引用底座技能",
     "skills.refHint": "系统技能目录里的技能，勾选即引用。",
@@ -2219,7 +2235,26 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
     "skills.confirmDelete": "确认删除",
     "skills.ownNames": "自己的：{names}",
     "skills.unavailable": "当前页面不能修改技能，请在工作区里操作。",
-    "agents.skillField": "技能"
+    "agents.skillField": "技能",
+    "nav.tabSkills": "技能",
+    "skills.pageSystemTitle": "系统技能",
+    "skills.pageWorkspaceTitle": "工作区技能",
+    "skills.systemNote": "底座技能是文件，放在系统技能目录里，不在这里管理。",
+    "skills.wsRootHint": "没有找到含 .git 的项目根，以下路径按当前工作区解析：{path}",
+    "skills.workspaceUnavailable": "当前没有绑定的工作区会话，只显示全局引用。",
+    "skills.loadError": "技能统计读取失败：{error}",
+    "skills.count": "{n} 项",
+    "skills.refsCount": "{n} 处引用",
+    "skills.refsNone": "没有被引用",
+    "skills.scopeGlobal": "全局",
+    "skills.scopeWorkspace": "工作区",
+    "skills.refNode": "工作流 {graph} · 节点 {node}",
+    "skills.sourceBundled": "随包",
+    "skills.statusMissing": "缺失",
+    "skills.ownerUnowned": "无主",
+    "skills.missingPath": "磁盘上没有这个技能目录：{path}",
+    "skills.emptySystem": "系统技能目录里还没有技能",
+    "skills.emptyWorkspace": "本工作区还没有归属技能"
   },
   "en": {
     "prompt.diffSummary": "+{added} / -{removed} lines",
@@ -2949,8 +2984,6 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
     "agents.tree.st.terminated": "Terminated",
     "agents.tree.st.unbound": "Unbound",
     "agents.tree.noActivity": "No activity yet",
-    "agents.tree.popTask": "Task",
-    "agents.tree.popNode": "Node",
     "agents.tree.popLastActive": "Last active",
     "agents.tree.f.status": "Status",
     "agents.tree.f.all": "All",
@@ -2959,10 +2992,12 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
     "agents.tree.f.emptyHint": "Try another status or task",
     "agents.tree.expandAll": "Expand all",
     "agents.tree.collapseAll": "Collapse all",
-    "agents.tree.noAgents": "No agents in this workspace yet; L1/L2 appear here once a task starts",
     "agents.tree.popRole": "Role",
     "agents.tree.popInstance": "Instance",
+    "agents.tree.popTask": "Task",
+    "agents.tree.popNode": "Node",
     "agents.tree.st.planned": "Not started",
+    "agents.tree.noAgents": "No agents in this workspace yet; L1/L2 appear here once a task starts",
     "skills.configTitle": "Configure skills",
     "skills.refTitle": "Referenced base skills",
     "skills.refHint": "Skills from the system catalog; check to reference.",
@@ -2988,9 +3023,29 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
     "skills.confirmDelete": "Confirm delete",
     "skills.ownNames": "Owned: {names}",
     "skills.unavailable": "Skills can only be changed in a workspace.",
-    "agents.skillField": "Skills"
+    "agents.skillField": "Skills",
+    "nav.tabSkills": "Skills",
+    "skills.pageSystemTitle": "System Skills",
+    "skills.pageWorkspaceTitle": "Workspace Skills",
+    "skills.systemNote": "Base skills are files inside the system skill directories; they are not managed here.",
+    "skills.wsRootHint": "No project root containing .git was found; paths below resolve against the workspace: {path}",
+    "skills.workspaceUnavailable": "No workspace session is bound; only global references are shown.",
+    "skills.loadError": "Failed to load skill stats: {error}",
+    "skills.count": "{n} items",
+    "skills.refsCount": "{n} references",
+    "skills.refsNone": "Not referenced",
+    "skills.scopeGlobal": "Global",
+    "skills.scopeWorkspace": "Workspace",
+    "skills.refNode": "Workflow {graph} · Node {node}",
+    "skills.sourceBundled": "Bundled",
+    "skills.statusMissing": "Missing",
+    "skills.ownerUnowned": "Unowned",
+    "skills.missingPath": "No skill directory on disk: {path}",
+    "skills.emptySystem": "No skills in the system skill directories yet",
+    "skills.emptyWorkspace": "No workspace skills yet"
   }
-}`;
+}
+`;
     const I18N = JSON.parse(I18N_SOURCE) as { meta: any; zh: Record<string, string>; en: Record<string, string> };
     /* 中文源串 → key：只为「同一中文、同一英文」的键建反查（正本内 6 组同值键英文也相同）。 */
     const I18N_ZH_KEY: Record<string, string> = {};
@@ -4761,7 +4816,7 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
         h('div', { className: 'pl-head' },
           h('div', { className: 'pl-brand' }, h(Icon, { size: 16 }), h('div', null, h('h1', null, 'PiLine'), h('p', null, tr('nav.pageTasks')))),
           h('div', { className: 'pl-tabs', role: 'tablist', 'aria-label': tr('nav.viewPiLine') },
-            ['tasks', 'workflows', 'agents', 'settings'].map(key => h('button', { key, role: 'tab', 'aria-selected': tab === key, className: tab === key ? 'on' : '', onClick: () => { setTab(key); setDetail(null); setCanvasTaskId(null); setEditTask(null); setDialog(null); setNewTaskOpen(false); if (key === 'workflows' && !selectedGraph) setSelectedGraph(state.graphs[0]?.id || null); } }, key === 'tasks' ? h(React.Fragment, null, tr('nav.tabTasks'), decisionCount ? h('span', { className: 'pl-tab-badge' }, decisionCount > 99 ? '99+' : decisionCount) : null) : key === 'workflows' ? tr('nav.tabWorkflows') : key === 'agents' ? tr('nav.tabAgents') : tr('nav.tabSettings')))),
+            ['tasks', 'workflows', 'agents', 'skills', 'settings'].map(key => h('button', { key, role: 'tab', 'aria-selected': tab === key, className: tab === key ? 'on' : '', onClick: () => { setTab(key); setDetail(null); setCanvasTaskId(null); setEditTask(null); setDialog(null); setNewTaskOpen(false); if (key === 'workflows' && !selectedGraph) setSelectedGraph(state.graphs[0]?.id || null); } }, key === 'tasks' ? h(React.Fragment, null, tr('nav.tabTasks'), decisionCount ? h('span', { className: 'pl-tab-badge' }, decisionCount > 99 ? '99+' : decisionCount) : null) : key === 'workflows' ? tr('nav.tabWorkflows') : key === 'agents' ? tr('nav.tabAgents') : key === 'skills' ? tr('nav.tabSkills') : tr('nav.tabSettings')))),
           h('div', { className: 'pl-spacer' }),
           /* §6.3：任务页一级页头右侧只放三件——实时徽标 / 主题 / 语言；新建任务只在工具条。
              窄头部（<620px）把主题与语言收进同一个 ⋯ 菜单，宽屏并排，全程只有一个按钮。 */
@@ -4799,6 +4854,7 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
           sessionId,
           copyAgent: a => act('agent.copyGlobal', { agentId: a.sourceId || String(a.id).slice('shared:agent:'.length) }, tr('toast.copiedWorkspace')),
         })) : null,
+        tab === 'skills' ? h('div', { className: 'pl-page pl-page-skills' }, h(SkillsPage, { scope: 'workspace', sessionId })) : null,
         tab === 'settings' ? h('div', { className: 'pl-page pl-page-settings' }, h(WorkspaceSettingsPage, { state, act, busy, setToast, ctx })) : null,
         /* 任务详情抽屉＝插件页面内浮层（§6.6）：直接挂在 .pl-root 内，自身按 .pl-root
            可见矩形 fixed 定位，不经宿主 shell.overlay。 */
@@ -7985,6 +8041,77 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
         }) : null);
     }
 
+    /* ===== 技能统计页（阶段 3，只读）=====
+       全局面板＝系统技能页（SS）；工作区面板＝工作区技能页（WS）。数据来自宿主的
+       skills.stats：有绑定会话走工作区路由（含工作区引用与无主/缺失标记），否则走
+       全局路由（只回系统技能与全局引用）。两页都没有上传、编辑、删除入口。 */
+    function SkillsPage({ scope, sessionId = undefined }) {
+      useLang();
+      const [data, setData] = useState(null);
+      const [error, setError] = useState(null);
+      const [loading, setLoading] = useState(true);
+      const [query, setQuery] = useState('');
+      const [openKey, setOpenKey] = useState(null);
+      const load = useCallback(async () => {
+        setLoading(true);
+        setError(null);
+        try {
+          const bound = scope === 'workspace' ? sessionId : latestWorkspaceSessionId();
+          if (bound) {
+            const r = await skillAction('skills.stats', {}, bound);
+            if (!r.ok) throw new Error(r.error || 'skills.stats failed');
+            setData(r.data);
+          } else {
+            const res = await call('/api/piline/global/action', { method: 'POST', body: JSON.stringify({ type: 'skills.stats', payload: {} }) });
+            setData(res.data);
+          }
+        } catch (e) {
+          setError(String((e && e.message) || e));
+          setData(null);
+        } finally { setLoading(false); }
+      }, [scope, sessionId]);
+      useEffect(() => { load(); }, [load]);
+      const ws = data && data.workspace;
+      const entries = scope === 'workspace' ? ((ws && ws.skills) || []) : ((data && data.system) || []);
+      const q = query.trim().toLowerCase();
+      const filtered = q ? entries.filter(s => `${s.name} ${s.description || ''}`.toLowerCase().includes(q)) : entries;
+      const ownerLabel = o => o.kind === 'agent'
+        ? `Agent ${o.displayName || o.name}`
+        : tr('skills.refNode', { graph: o.graphName, node: o.nodeName || o.nodeKey });
+      const scopeLabel = v => v === 'global' ? tr('skills.scopeGlobal') : tr('skills.scopeWorkspace');
+      const title = scope === 'workspace' ? tr('skills.pageWorkspaceTitle') : tr('skills.pageSystemTitle');
+      return h('div', { className: 'pl-agent-page pl-skills-page' },
+        h('div', { className: 'pl-agent-toolbar' },
+          h('input', { className: 'pl-agent-search', value: query, placeholder: tr('workflows.palette.searchPlaceholder'), 'aria-label': tr('workflows.palette.searchPlaceholder'), onChange: e => setQuery(e.target.value) }),
+          h('div', { className: 'pl-spacer' }),
+          h('span', { className: 'pl-agent-count' }, tr('skills.count', { n: filtered.length })),
+          h('button', { className: 'pl-button', disabled: loading, onClick: load }, tr('common.refresh'))),
+        scope === 'global' ? h('div', { className: 'pl-skills-note' }, tr('skills.systemNote')) : null,
+        scope === 'workspace' && ws && !ws.projectRootFound ? h('div', { className: 'pl-skills-note warn' }, tr('skills.wsRootHint', { path: ws.projectRoot })) : null,
+        error ? h('div', { className: 'pl-skills-note warn' }, tr('skills.loadError', { error })) : null,
+        !error && !loading && scope === 'global' && !latestWorkspaceSessionId() ? h('div', { className: 'pl-skills-note' }, tr('skills.workspaceUnavailable')) : null,
+        h('section', { className: 'pl-agent-section' },
+          h('div', { className: 'pl-agent-section-head' }, h('h3', null, title), h('span', { className: 'count' }, filtered.length)),
+          filtered.length ? h('div', { className: 'pl-skill-list' }, filtered.map(s => {
+            const refs = s.refs || [];
+            const open = openKey === `${scope}:${s.name}`;
+            return h('div', { className: 'pl-skill-row', key: s.name },
+              h('div', { className: 'pl-skill-line' },
+                h('span', { className: 'pl-skill-name' }, s.name),
+                scope === 'global' ? h('span', { className: 'pl-skill-tag' }, s.source === 'bundled' ? tr('skills.sourceBundled') : s.source) : null,
+                scope === 'workspace' && !s.onDisk ? h('span', { className: 'pl-skill-tag warn' }, tr('skills.statusMissing')) : null,
+                scope === 'workspace' && s.unowned ? h('span', { className: 'pl-skill-tag warn' }, tr('skills.ownerUnowned')) : null,
+                h('span', { className: 'pl-skill-desc', title: s.description || '' }, s.description || '—'),
+                h('button', { className: 'pl-mini', onClick: () => setOpenKey(open ? null : `${scope}:${s.name}`) },
+                  refs.length ? tr('skills.refsCount', { n: refs.length }) : tr('skills.refsNone'))),
+              open ? h('div', { className: 'pl-skill-detail' },
+                refs.length ? h('ul', { className: 'pl-skill-refs' }, refs.map((r, i) => h('li', { key: `${r.scope}:${r.kind}:${i}` }, `${scopeLabel(r.scope)} · ${ownerLabel(r)}`))) : h('div', { className: 'pl-muted' }, tr('skills.refsNone')),
+                scope === 'workspace' ? h('div', { className: 'pl-skill-owners' },
+                  (s.owners && s.owners.length ? s.owners : []).map((o, i) => h('span', { key: `o-${i}`, className: 'pl-skill-owner' }, ownerLabel(o))),
+                  !s.onDisk ? h('span', { className: 'pl-skill-owner warn' }, tr('skills.missingPath', { path: s.path })) : null) : null) : null);
+          })) : h('div', { className: 'pl-empty', style: { padding: '18px 0' } }, loading ? tr('common.loading') : (scope === 'workspace' ? tr('skills.emptyWorkspace') : tr('skills.emptySystem')))));
+    }
+
     function AgentPage({ scope, agents, graphs, act, busy, copyAgent, sessionId }) {
       const [query, setQuery] = useState('');
       const [detail, setDetail] = useState(null);
@@ -8089,7 +8216,7 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
         h('div', { className: 'pl-head' },
           h('div', { className: 'pl-brand' }, h(Icon, { size: 16 }), h('div', null, h('h1', null, 'PiLine'), h('p', null, tr('nav.pageGlobal')))),
           h('div', { className: 'pl-tabs', role: 'tablist', 'aria-label': tr('nav.viewGlobal') },
-            [['workflows', tr('nav.tabWorkflows')], ['agents', tr('nav.tabAgents')], ['settings', tr('nav.tabSettings')]].map(([key, label]) => h('button', {
+            [['workflows', tr('nav.tabWorkflows')], ['agents', tr('nav.tabAgents')], ['skills', tr('nav.tabSkills')], ['settings', tr('nav.tabSettings')]].map(([key, label]) => h('button', {
               key, role: 'tab', 'aria-selected': tab === key, className: tab === key ? 'on' : '',
               onClick: () => { setTab(key); setDialog(null); },
             }, label))),
@@ -8118,6 +8245,7 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
               sessionId: latestWorkspaceSessionId(),
               copyAgent: a => copyToWorkspace('agent.copyGlobal', { agentId: a.sourceId || a.id }),
             }))
+          : tab === 'skills' ? h('div', { className: 'pl-page pl-page-skills' }, h(SkillsPage, { scope: 'global' }))
           : h('div', { className: 'pl-page pl-page-settings' },
             h('div', { className: 'pl-global-grid' },
               h('div', { className: 'pl-card pl-global-card' },

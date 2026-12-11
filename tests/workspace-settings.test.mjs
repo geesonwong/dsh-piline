@@ -123,7 +123,7 @@ test('workspace.prompt.preview: 非法输入报 400', () => {
 
 test('客户端源码级断言：WS 页签、页面接线与预览 action 均存在', () => {
   const src = readFileSync(join(here, 'src/client/index.ts'), 'utf8');
-  assert.ok(src.includes("['tasks', 'workflows', 'agents', 'settings']"), 'workspace tab list gains settings');
+  assert.ok(src.includes("['tasks', 'workflows', 'agents', 'skills', 'settings']"), 'workspace tab list gains skills and keeps settings');
   assert.ok(src.includes("tr('nav.tabSettings')"), 'settings tab uses nav.tabSettings');
   assert.ok(src.includes("tab === 'settings' ? h('div', { className: 'pl-page pl-page-settings' }, h(WorkspaceSettingsPage,"), 'WS page rendered');
   assert.ok(src.includes("act('workspace.prompt.save', { prompt: draft }"), 'save wired to workspace.prompt.save');

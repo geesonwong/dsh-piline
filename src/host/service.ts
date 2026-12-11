@@ -17,6 +17,7 @@ import {
   fallbackReservedSkillNames, findProjectRoot, validateOwnedSkills, writeOwnedSkills,
   validateOwnedSkillRefs, compactOwnedSkills, skillDescriptionOf, discoverWorkspaceSkills,
   writeWorkspaceSkill, removeWorkspaceSkill, readWorkspaceSkill, SKILL_NAME_RE,
+  discoverSystemSkills, protocolSkillNames, workspaceSkillDir,
 } from './owned-skills.js';
 import {
   ensureTaskDir, assertInsideTaskDir, normalizePriority, normalizeCycle, normalizeDescription, normalizeModule, padDisplayId,
@@ -1272,6 +1273,107 @@ export class PilineService {
     return [...new Set(refs)];
   }
 
+  /* ===== 技能统计（阶段 3，只读）=====
+     SS 页：系统技能目录里的底座技能（不含 4 个协议技能、不含本工作区归属技能）。
+     WS 页：本工作区归属技能——磁盘目录 ∪ 主人（Agent/节点的 ownedSkills）认领的名字，
+     磁盘上有目录但没人认领的标无主，认领了但目录不存在的标缺失。
+     引用者全局与工作区分开：Agent 的 skills 字段与 ownedSkills 名字都算引用。
+     withWorkspace=false（全局页路由）只回系统技能与全局引用，不碰任何工作区库。 */
+  skillsStats(withWorkspace: boolean, systemDirs?: Array<{ path: string; source: string }>) {
+    this.ensureGlobal();
+    const protocol = new Set(protocolSkillNames());
+    /* 全局引用者：全局 Agent（skills 字段 ∪ ownedSkills 名字）+ 未归档全局工作流各版本节点。 */
+    const refs = new Map<string, Array<any>>();
+    const addRef = (name: string, ref: any) => {
+      if (!name) return;
+      const key = `${ref.scope}:${ref.kind}:${ref.kind === 'agent' ? ref.name : `${ref.graphName}/${ref.nodeKey}`}`;
+      const list = refs.get(name) || [];
+      if (!list.some(x => x.key === key)) list.push({ ...ref, key });
+      refs.set(name, list);
+    };
+    for (const a of this.global.prepare('SELECT id,name,display_name,owned_skills_json FROM global_agents WHERE deleted_at IS NULL ORDER BY name').all()) {
+      const names = new Set(ownedSkillNames(a.owned_skills_json));
+      for (const row of this.global.prepare('SELECT skill_key FROM global_agent_skills WHERE agent_id=?').all(a.id)) names.add(String(row.skill_key));
+      for (const name of names) addRef(name, { scope: 'global', kind: 'agent', name: a.name, displayName: a.display_name || '' });
+    }
+    const gNodes = this.global.prepare(`SELECT g.name graphName,n.key nodeKey,n.name nodeName,n.skills_json,n.owned_skills_json
+      FROM global_graph_nodes n JOIN global_graph_versions v ON v.id=n.graph_version_id JOIN global_graphs g ON g.id=v.graph_id
+      WHERE g.archived_at IS NULL`).all();
+    for (const node of gNodes) {
+      const names = new Set([...sanitizeNodeList(node.skills_json), ...ownedSkillNames(node.owned_skills_json)]);
+      for (const name of names) addRef(name, { scope: 'global', kind: 'node', graphName: node.graphName, nodeName: node.nodeName || '', nodeKey: node.nodeKey });
+    }
+    const refsOf = (name: string) => (refs.get(name) || []).map(({ key, ...ref }) => ref);
+
+    if (!withWorkspace) {
+      return {
+        system: discoverSystemSkills(systemDirs).filter(s => !protocol.has(s.name)).map(s => ({ ...s, refs: refsOf(s.name) })),
+        workspace: null,
+      };
+    }
+
+    const target = this.workspaceSkillRoot();
+    const dir = workspaceSkillDir(target.root);
+    const onDisk = discoverWorkspaceSkills(target.root);
+    const diskDesc = new Map(onDisk.map(s => [s.name, s.description]));
+
+    /* 工作区主人与引用者：Agent（ownedSkills 归属；skills ∪ owned 名字算引用）+
+       未归档工作流各版本节点。 */
+    const owners = new Map<string, Array<any>>();
+    const addOwner = (name: string, owner: any) => {
+      const key = `${owner.kind}:${owner.kind === 'agent' ? owner.name : `${owner.graphName}/${owner.nodeKey}`}`;
+      const list = owners.get(name) || [];
+      if (!list.some(x => x.key === key)) list.push({ ...owner, key });
+      owners.set(name, list);
+    };
+    const wAgents = this.db.prepare('SELECT id,name,display_name,owned_skills_json FROM agents WHERE workspace_id=? AND deleted_at IS NULL ORDER BY name').all(this.workspaceId);
+    for (const agent of wAgents) {
+      for (const name of ownedSkillNames(agent.owned_skills_json)) {
+        addOwner(name, { kind: 'agent', name: agent.name, displayName: agent.display_name || '' });
+        addRef(name, { scope: 'workspace', kind: 'agent', name: agent.name, displayName: agent.display_name || '' });
+      }
+      for (const row of this.db.prepare('SELECT skill_key FROM agent_skills WHERE agent_id=?').all(agent.id)) {
+        addRef(String(row.skill_key), { scope: 'workspace', kind: 'agent', name: agent.name, displayName: agent.display_name || '' });
+      }
+    }
+    const wNodes = this.db.prepare(`SELECT g.name graphName,n.key nodeKey,n.name nodeName,n.skills_json,n.owned_skills_json
+      FROM graph_nodes n JOIN graph_versions v ON v.id=n.graph_version_id JOIN graphs g ON g.id=v.graph_id
+      WHERE g.workspace_id=? AND g.archived_at IS NULL`).all(this.workspaceId);
+    for (const node of wNodes) {
+      const nodeRef = { scope: 'workspace', kind: 'node', graphName: node.graphName, nodeName: node.nodeName || '', nodeKey: node.nodeKey };
+      for (const name of ownedSkillNames(node.owned_skills_json)) {
+        addOwner(name, { kind: 'node', graphName: node.graphName, nodeName: node.nodeName || '', nodeKey: node.nodeKey });
+        addRef(name, nodeRef);
+      }
+      for (const name of sanitizeNodeList(node.skills_json)) addRef(name, nodeRef);
+    }
+
+    /* 本工作区磁盘上存在的归属技能名字，从系统技能清单里扣掉（SS 页不列工作区技能）。 */
+    const workspaceNames = new Set(diskDesc.keys());
+    const system = discoverSystemSkills(systemDirs).filter(s => !protocol.has(s.name) && !workspaceNames.has(s.name))
+      .map(s => ({ ...s, refs: refsOf(s.name) }));
+
+    const names = [...new Set([...diskDesc.keys(), ...owners.keys()])].sort((a, b) => a.localeCompare(b));
+    const skills = names.map(name => ({
+      name,
+      description: diskDesc.get(name) || '',
+      onDisk: diskDesc.has(name),
+      path: join(dir, name),
+      owners: (owners.get(name) || []).map(({ key, ...owner }) => owner),
+      refs: refsOf(name),
+      unowned: !owners.has(name),
+    }));
+    return {
+      system,
+      workspace: {
+        projectRoot: target.root,
+        projectRootFound: target.found,
+        dir,
+        skills,
+      },
+    };
+  }
+
   /* 面板与工具共用：校验文件名以 SKILL.md 文件头为准 + 与宿主系统技能/协议技能撞名。 */
   async saveWorkspaceSkill(p: any = {}, sessionId = undefined) {
     this.ensure(sessionId ?? this.currentSessionId);
@@ -1578,6 +1680,8 @@ export class PilineService {
     const type = body?.type;
     const p = body?.payload || {};
     if (!type) throw new PilineError('action/missing', 'Missing action type.');
+    /* 技能统计（阶段 3，只读）：全局页只回系统技能与全局引用，不碰工作区库。 */
+    if (type === 'skills.stats') return this.skillsStats(false);
     if (type === 'agent.avatar') {
       const a = this.global.prepare('SELECT * FROM global_agents WHERE id=?').get(p.agentId);
       if (!a) throw new PilineError('agent/not-found', 'Shared agent not found.', 404);
@@ -3345,6 +3449,7 @@ export class PilineService {
     if (type === 'skill.save') return this.saveWorkspaceSkill(p, body?.sessionId);
     if (type === 'skill.delete') return this.deleteWorkspaceSkill(p, body?.sessionId);
     if (type === 'skill.list') return { skills: this.workspaceSkillList() };
+    if (type === 'skills.stats') return this.skillsStats(true);
     if (type === 'skill.get') return this.readWorkspaceSkill(p);
     if (type === 'workspace.defaultL1Agent.set') return this.setDefaultL1Agent(p);
     if (type === 'workspace.taskDirs.get') return this.taskDirsView();

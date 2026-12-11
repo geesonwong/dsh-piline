@@ -58,6 +58,42 @@ export function discoverSystemSkillNames(dirs: Iterable<string> = defaultSystemS
   return [...names].sort();
 }
 
+/* 系统技能页（SS）用的清单：在 discoverSystemSkillNames 的扫描方式上把简介与来源
+   目录一起带出来。同名时先扫到的目录优先（与宿主加载的优先级一致）。source 取值：
+   agents（~/.agents/skills）、dsh（~/.dsh/skills）、bundled（$DSH_BUNDLED_SKILL_DIR）。 */
+export function discoverSystemSkills(dirs: Array<{ path: string; source: string }> = defaultSystemSkillDirs().map(path => ({
+  path,
+  source: path === join(homedir(), '.agents', 'skills') ? 'agents' : path === join(homedir(), '.dsh', 'skills') ? 'dsh' : 'bundled',
+}))): Array<{ name: string; description: string; source: string }> {
+  const byName = new Map<string, { name: string; description: string; source: string }>();
+  const addFrom = (skillDir: string, source: string, fallback: string) => {
+    const skillFile = join(skillDir, 'SKILL.md');
+    if (!existsSync(skillFile)) return;
+    let name = '';
+    let description = '';
+    try {
+      const header = parseSkillFrontmatter(readFileSync(skillFile, 'utf8'));
+      name = String(header?.name || '').trim();
+      description = String(header?.description || '').trim();
+    } catch { /* 读不了就只记目录名 */ }
+    const key = name || fallback;
+    if (!key || byName.has(key)) return;
+    byName.set(key, { name: key, description, source });
+  };
+  for (const { path, source } of dirs) {
+    if (!path || !source) continue;
+    try { if (!statSync(path).isDirectory()) continue; } catch { continue; }
+    addFrom(path, source, basename(path));
+    let entries: any[] = [];
+    try { entries = readdirSync(path, { withFileTypes: true }); } catch { continue; }
+    for (const entry of entries) {
+      if (!entry.isDirectory() || entry.name === '.system') continue;
+      addFrom(join(path, entry.name), source, entry.name);
+    }
+  }
+  return [...byName.values()].sort((a, b) => a.name.localeCompare(b.name));
+}
+
 /* 拿不到宿主清单时的兜底：系统目录扫描 + 四个协议技能名。 */
 export function fallbackReservedSkillNames(env: any = process.env, home: string = homedir()): string[] {
   const names = new Set([...discoverSystemSkillNames(defaultSystemSkillDirs(env, home)), ...protocolSkillNames()]);

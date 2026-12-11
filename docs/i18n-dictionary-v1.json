@@ -10,8 +10,8 @@
     "excluded": "品牌名 PiLine、DSH、Start/End/flow/rework 等协议词保留原文不设键；动态数据（Agent 名、任务标题、工作流名、模型名、Skill 名、工作区名、Cycle 名）不翻译",
     "combos": "组合行由键以 “ · ” 拼接，不单设键：工作流元信息「{n} 节点 · {n} 返工边 · {n} 个任务 · 更新 {age}」= workflows.nodeCount + workflows.reworkCount + workflows.taskCount + common.updatedAge；出边行「{target} · {kind}」= workflows.inspector.outEdgeItem；共享后缀 = common.sharedSuffix",
     "totals": {
-      "zh": 767,
-      "en": 767
+      "zh": 786,
+      "en": 786
     }
   },
   "zh": {
@@ -781,7 +781,26 @@
     "skills.confirmDelete": "确认删除",
     "skills.ownNames": "自己的：{names}",
     "skills.unavailable": "当前页面不能修改技能，请在工作区里操作。",
-    "agents.skillField": "技能"
+    "agents.skillField": "技能",
+    "nav.tabSkills": "技能",
+    "skills.pageSystemTitle": "系统技能",
+    "skills.pageWorkspaceTitle": "工作区技能",
+    "skills.systemNote": "底座技能是文件，放在系统技能目录里，不在这里管理。",
+    "skills.wsRootHint": "没有找到含 .git 的项目根，以下路径按当前工作区解析：{path}",
+    "skills.workspaceUnavailable": "当前没有绑定的工作区会话，只显示全局引用。",
+    "skills.loadError": "技能统计读取失败：{error}",
+    "skills.count": "{n} 项",
+    "skills.refsCount": "{n} 处引用",
+    "skills.refsNone": "没有被引用",
+    "skills.scopeGlobal": "全局",
+    "skills.scopeWorkspace": "工作区",
+    "skills.refNode": "工作流 {graph} · 节点 {node}",
+    "skills.sourceBundled": "随包",
+    "skills.statusMissing": "缺失",
+    "skills.ownerUnowned": "无主",
+    "skills.missingPath": "磁盘上没有这个技能目录：{path}",
+    "skills.emptySystem": "系统技能目录里还没有技能",
+    "skills.emptyWorkspace": "本工作区还没有归属技能"
   },
   "en": {
     "prompt.diffSummary": "+{added} / -{removed} lines",
@@ -1550,6 +1569,25 @@
     "skills.confirmDelete": "Confirm delete",
     "skills.ownNames": "Owned: {names}",
     "skills.unavailable": "Skills can only be changed in a workspace.",
-    "agents.skillField": "Skills"
+    "agents.skillField": "Skills",
+    "nav.tabSkills": "Skills",
+    "skills.pageSystemTitle": "System Skills",
+    "skills.pageWorkspaceTitle": "Workspace Skills",
+    "skills.systemNote": "Base skills are files inside the system skill directories; they are not managed here.",
+    "skills.wsRootHint": "No project root containing .git was found; paths below resolve against the workspace: {path}",
+    "skills.workspaceUnavailable": "No workspace session is bound; only global references are shown.",
+    "skills.loadError": "Failed to load skill stats: {error}",
+    "skills.count": "{n} items",
+    "skills.refsCount": "{n} references",
+    "skills.refsNone": "Not referenced",
+    "skills.scopeGlobal": "Global",
+    "skills.scopeWorkspace": "Workspace",
+    "skills.refNode": "Workflow {graph} · Node {node}",
+    "skills.sourceBundled": "Bundled",
+    "skills.statusMissing": "Missing",
+    "skills.ownerUnowned": "Unowned",
+    "skills.missingPath": "No skill directory on disk: {path}",
+    "skills.emptySystem": "No skills in the system skill directories yet",
+    "skills.emptyWorkspace": "No workspace skills yet"
   }
 }

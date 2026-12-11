@@ -44,3 +44,12 @@ test('client bundle: 归属技能规则与统一弹框都进了产物（客户�
   assert.ok(src.includes('validateOwnedSkillRefs') || src.includes('validateOwnedSkills'), 'shared validators must be bundled');
   assert.ok(src.includes('SkillConfigDialog'), 'unified skill dialog must be in the bundle');
 });
+
+test('client bundle: 技能统计页（SS/WS）进了产物', () => {
+  assert.ok(src.includes('SkillsPage'), 'read-only skills stats page must be bundled');
+  assert.ok(/type:\s*['"]skills\.stats['"]/.test(src), 'skills.stats action must be wired');
+  assert.ok(/\[['"]tasks['"],\s*['"]workflows['"],\s*['"]agents['"],\s*['"]skills['"],\s*['"]settings['"]\]/.test(src)
+    && /\[['"]workflows['"],\s*tr\(['"]nav\.tabWorkflows['"]\)\],\s*\[['"]agents['"],\s*tr\(['"]nav\.tabAgents['"]\)\],\s*\[['"]skills['"],\s*tr\(['"]nav\.tabSkills['"]\)\]/.test(src)
+    && src.includes('nav.tabSkills'), 'skills tab must be present in both panels');
+  assert.ok(src.includes('skills.ownerUnowned') && src.includes('skills.statusMissing'), 'stats i18n keys must be embedded');
+});
