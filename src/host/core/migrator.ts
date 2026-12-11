@@ -127,7 +127,14 @@ export function ensureDatabase(dbPath: string, { kind, schemaPath, seedPath, mig
           if (!(kind === 'global' && entry.version < 18 && legacyGlobalStepApplied(tx, entry.version))) tx.exec(sql);
           if (kind === 'global' && entry.version === 18) syncGlobalSkillPackages(tx);
           recordMigration(tx, entry.version, entry.name, sha256Short(sql), meta);
-          if (fkOn) { const violations = tx.prepare('PRAGMA foreign_key_check').all(); if (violations.length > 0) throw new Error(`migration ${entry.name} left ${violations.length} foreign key violation(s)`); }
+          if (fkOn) {
+            const violations = tx.prepare('PRAGMA foreign_key_check').all();
+            if (violations.length > 0) {
+              const counts: Record<string, number> = {};
+              for (const v of violations as any[]) counts[`${v.table}->${v.parent}`] = (counts[`${v.table}->${v.parent}`] || 0) + 1;
+              throw new Error(`migration ${entry.name} left ${violations.length} foreign key violation(s) (${Object.entries(counts).map(([k, n]) => `${k}:${n}`).join(', ')})`);
+            }
+          }
         });
       }
       if (kind === 'global' && createdDesign && seedPath && existsSync(seedPath)) withImmediateTx(db, tx => tx.exec(readFileSync(seedPath, 'utf8')));

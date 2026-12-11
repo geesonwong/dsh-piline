@@ -57,7 +57,10 @@ export function registerAutomation(ctx: any, service: any) {
 
   withService('skills', (skillsSvc, scope) => registerItems('skills', PILINE_SKILLS, scope, def => () => skillsSvc.register({ ...def, source: 'runtime', invocation: { modelInvocable: true, userInvocable: true } })));
   withService('commands', (injected, scope) => {
-    const rootCtx = ctx.root || null, rootCmds = rootCtx?.get?.('commands') || null, cmds = rootCmds?.register ? rootCmds : injected;
+    const rootCtx = safeGet('root') || null;
+    let rootCmds: any = null;
+    try { rootCmds = rootCtx?.get?.('commands') || null; } catch { rootCmds = null; }
+    const cmds = rootCmds?.register ? rootCmds : injected;
     service.commandRegistry = cmds;
     service.commandsInstanceInfo = { hasRootCtx: !!rootCtx, usedRootInstance: !!(rootCmds && cmds === rootCmds), sameInstanceAsInjected: cmds === injected };
     registerItems('commands', COMMAND_DEFS, typeof ctx.effect === 'function' ? ctx : scope, def => () => cmds.register({ name: def.name, description: def.description, handler: (inv: any) => service.pilineCommand(def.name, inv.agent, inv.rawInput, inv.signal) }));

@@ -21,3 +21,31 @@ test('runtime wiring reads ctx properties defensively (no throw on strict proxy)
   assert.match(src, /subagents: safeGet\('subagents'\)/, 'subagents via safeGet');
   assert.match(src, /agents: safeGet\('agents'\)/, 'agents via safeGet');
 });
+
+test('commands registration survives a strict ctx proxy that throws on ctx.root', async () => {
+  const { registerAutomation } = await import('../lib/host/tools.js');
+  const registered = [];
+  const cmdsSvc = { register: def => { registered.push(def.name); return () => {}; } };
+  const raw = {
+    inject(deps, cb) { if (deps.includes('commands')) cb({ commands: cmdsSvc }); },
+    effect: fn => fn(),
+    on: () => () => {},
+  };
+  const strictCtx = new Proxy(raw, {
+    get(target, prop) {
+      if (prop === 'root') throw new Error('property "root" is not injected');
+      return target[prop];
+    },
+  });
+  const fakeService = {
+    registrations: { commands: [], skills: [], tools: [], promptSection: [] },
+    attachRuntime() {},
+    recordRegistration(kind, name) { this.registrations[kind].push(name); },
+  };
+  const dispose = registerAutomation(strictCtx, fakeService);
+  try {
+    assert.equal(registered.length, 6, 'all 6 /piline-* commands register despite strict ctx.root throw');
+    assert.equal(fakeService.registrations.commands.length, 6);
+    assert.equal(fakeService.commandsInstanceInfo?.hasRootCtx, false);
+  } finally { dispose(); }
+});

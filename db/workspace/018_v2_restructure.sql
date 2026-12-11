@@ -12,6 +12,28 @@
 --   6. Installs all hot/covering indexes.
 -- MUST run with PRAGMA foreign_keys=OFF inside BEGIN IMMEDIATE (migrator guarantees this).
 
+-- 0. Reconcile pre-existing historic orphan rows (left by legacy manual deletes
+--    with PRAGMA foreign_keys=OFF) strictly following schema ON DELETE CASCADE/SET NULL.
+DELETE FROM nodes WHERE task_id NOT IN (SELECT id FROM tasks);
+DELETE FROM node_edges WHERE task_id NOT IN (SELECT id FROM tasks) OR from_node_id NOT IN (SELECT id FROM nodes) OR to_node_id NOT IN (SELECT id FROM nodes);
+DELETE FROM agent_instances WHERE task_id IS NOT NULL AND task_id NOT IN (SELECT id FROM tasks);
+UPDATE agent_instances SET parent_agent_instance_id = NULL WHERE parent_agent_instance_id IS NOT NULL AND parent_agent_instance_id NOT IN (SELECT id FROM agent_instances);
+UPDATE nodes SET assignee_agent_instance_id = NULL WHERE assignee_agent_instance_id IS NOT NULL AND assignee_agent_instance_id NOT IN (SELECT id FROM agent_instances);
+UPDATE tasks SET l1_agent_instance_id = NULL WHERE l1_agent_instance_id IS NOT NULL AND l1_agent_instance_id NOT IN (SELECT id FROM agent_instances);
+UPDATE tasks SET completed_end_node_id = NULL WHERE completed_end_node_id IS NOT NULL AND completed_end_node_id NOT IN (SELECT id FROM nodes);
+DELETE FROM node_runs WHERE node_id NOT IN (SELECT id FROM nodes);
+UPDATE node_runs SET agent_instance_id = NULL WHERE agent_instance_id IS NOT NULL AND agent_instance_id NOT IN (SELECT id FROM agent_instances);
+DELETE FROM node_leases WHERE task_id NOT IN (SELECT id FROM tasks) OR node_id NOT IN (SELECT id FROM nodes);
+DELETE FROM dispatches WHERE task_id NOT IN (SELECT id FROM tasks);
+UPDATE dispatches SET node_id = NULL WHERE node_id IS NOT NULL AND node_id NOT IN (SELECT id FROM nodes);
+DELETE FROM task_artifacts WHERE task_id NOT IN (SELECT id FROM tasks);
+UPDATE task_artifacts SET node_id = NULL WHERE node_id IS NOT NULL AND node_id NOT IN (SELECT id FROM nodes);
+UPDATE task_artifacts SET created_by_agent_instance_id = NULL WHERE created_by_agent_instance_id IS NOT NULL AND created_by_agent_instance_id NOT IN (SELECT id FROM agent_instances);
+DELETE FROM agent_sessions WHERE task_id IS NOT NULL AND task_id NOT IN (SELECT id FROM tasks);
+UPDATE agent_sessions SET node_id = NULL WHERE node_id IS NOT NULL AND node_id NOT IN (SELECT id FROM nodes);
+UPDATE agent_sessions SET agent_instance_id = NULL WHERE agent_instance_id IS NOT NULL AND agent_instance_id NOT IN (SELECT id FROM agent_instances);
+UPDATE agent_sessions SET agent_id = NULL WHERE agent_id IS NOT NULL AND agent_id NOT IN (SELECT id FROM agents);
+
 -- 1. Drop dead table reminders
 DROP TABLE IF EXISTS reminders;
 

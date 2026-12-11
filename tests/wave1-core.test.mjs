@@ -16,8 +16,10 @@ import { BoundedMap, ChangeBus } from '../lib/host/core/change-bus.js';
 import { canonicalPath, adoptLegacyDatabase } from '../lib/host/core/paths.js';
 import { acquireLock } from '../lib/host/core/lock.js';
 import { StoreManager } from '../lib/host/core/store-manager.js';
+import { ensureDatabase } from '../lib/host/core/migrator.js';
 import { sweepExpiredAsks } from '../lib/host/dispatch.js';
 import { newTestService } from './helpers/seed-fixture.mjs';
+import { createLegacyWorkspaceDb } from './helpers/legacy-db.mjs';
 
 const here = new URL('..', import.meta.url).pathname;
 const workspaceSchema = join(here, 'db/workspace/schema.sql');
@@ -279,6 +281,42 @@ test('Rework rounds 2 and 3 enqueue distinct causal dispatches without being swa
     assert.equal(qaReadies.length, 3, 'all 3 qa re-entry node.ready dispatches enqueued');
   } finally {
     svc.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('v17 -> v18 migration heals pre-existing orphan FK rows cleanly with zero residual violations', () => {
+  const root = mkdtempSync(join(tmpdir(), 'piline-w1-orphan-'));
+  try {
+    const dbPath = join(root, 'piline.db');
+    const old = createLegacyWorkspaceDb(dbPath, 17);
+    old.exec('PRAGMA foreign_keys=OFF');
+    old.exec(`
+      INSERT INTO agents (id,workspace_id,kind,name,display_name) VALUES ('a1','ws','agent','dev','Dev');
+      INSERT INTO graphs (id,workspace_id,key,name) VALUES ('g1','ws','k1','Flow');
+      INSERT INTO graph_versions (id,graph_id,version,status,default_l1_agent_id,published_at,published_by) VALUES ('gv1','g1',1,'published','a1',1000,'u');
+      INSERT INTO tasks (id,workspace_id,display_id,root_session_id,graph_id,graph_version_id,title,l1_agent_id) VALUES ('t-live','ws','T001','piline','g1','gv1','Live Task','a1');
+      INSERT INTO nodes (id,task_id,display_id,name,kind,node_role,assignee_agent_id,assignee_agent_instance_id) VALUES ('n-live','t-live','N1','Do','agent','normal','a1','ai-gone');
+      INSERT INTO nodes (id,task_id,display_id,name,kind,node_role) VALUES ('n-orphan','t-deleted','N1','Ghost','agent','normal'),('n-orphan-2','t-deleted','N2','Ghost2','agent','normal');
+      INSERT INTO node_edges (id,task_id,from_node_id,to_node_id,kind) VALUES ('e-orphan','t-deleted','n-orphan','n-orphan-2','flow');
+    `);
+    old.close();
+    const opened = ensureDatabase(dbPath, {
+      kind: 'workspace',
+      schemaPath: join(here, 'db/workspace/schema.sql'),
+      migrationsDir: join(here, 'db/workspace'),
+    });
+    try {
+      assert.equal(opened.schemaVersion, 18);
+      assert.deepEqual(opened.db.prepare('PRAGMA foreign_key_check').all(), [], 'zero FK violations after upgrade');
+      assert.equal(opened.db.prepare("SELECT count(*) n FROM tasks WHERE id='t-live'").get().n, 1, 'live task preserved');
+      assert.equal(opened.db.prepare("SELECT assignee_agent_instance_id FROM nodes WHERE id='n-live'").get().assignee_agent_instance_id, null, 'dangling instance ref nulled');
+      assert.equal(opened.db.prepare("SELECT count(*) n FROM nodes WHERE id='n-orphan'").get().n, 0, 'orphan node removed');
+      assert.equal(opened.db.prepare("SELECT count(*) n FROM node_edges WHERE id='e-orphan'").get().n, 0, 'orphan edge removed');
+    } finally {
+      opened.db.close();
+    }
+  } finally {
     rmSync(root, { recursive: true, force: true });
   }
 });
