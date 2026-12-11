@@ -1,5 +1,4 @@
 // PiLine path resolution and WAL-safe legacy database adoption. Zero business deps.
-
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -9,100 +8,47 @@ export const WORKSPACE_GITIGNORE_CONTENT = '*\n!.gitignore\n!binding.json\n!conf
 const LEGACY_GITIGNORES = new Set(['*', '*\n!.gitignore\n!binding.json']);
 
 export function canonicalPath(p: string): string {
-  if (typeof p !== 'string' || p.trim() === '') throw new Error('path is required');
+  if (typeof p !== 'string' || !p.trim()) throw new Error('path is required');
   const resolved = resolve(p);
   try { return realpathSync(resolved); } catch { return resolved; }
 }
-
 export function resolveProfileDir(ctx: any, env: any = process.env, home = homedir()): string {
-  const pick = [ctx?.profileContext?.dir, env?.DSH_PROFILE_DIR, env?.DSH_HOME]
-    .find(v => typeof v === 'string' && v.trim() !== '');
+  const pick = [ctx?.profileContext?.dir, env?.DSH_PROFILE_DIR, env?.DSH_HOME].find(v => typeof v === 'string' && v.trim() !== '');
   return resolve(pick || join(home, '.dsh'));
 }
-
-export const resolveGlobalDataDir = (ctx: any, env: any = process.env, home = homedir()) =>
-  join(resolveProfileDir(ctx, env, home), '.piline');
-export const resolveGlobalDbPath = (ctx: any, env: any = process.env, home = homedir()) =>
-  join(resolveGlobalDataDir(ctx, env, home), 'db', 'global.db');
-
-export function resolveWorkspaceDataDir(workspaceRoot: string): string {
-  if (typeof workspaceRoot !== 'string' || workspaceRoot.trim() === '') throw new Error('workspaceRoot is required');
-  return join(resolve(workspaceRoot), '.piline');
-}
-
+export const resolveGlobalDataDir = (ctx: any, env: any = process.env, home = homedir()) => join(resolveProfileDir(ctx, env, home), '.piline');
+export const resolveGlobalDbPath = (ctx: any, env: any = process.env, home = homedir()) => join(resolveGlobalDataDir(ctx, env, home), 'db', 'global.db');
+export function resolveWorkspaceDataDir(ws: string): string { if (typeof ws !== 'string' || !ws.trim()) throw new Error('workspaceRoot is required'); return join(resolve(ws), '.piline'); }
 export const resolveWorkspaceDbPath = (ws: string) => join(resolveWorkspaceDataDir(ws), 'db', 'piline.db');
 export const resolveWorkspaceTasksDir = (ws: string) => join(resolveWorkspaceDataDir(ws), 'tasks');
-
-export const legacyWorkspaceDbPaths = (ws: string) => {
-  const root = resolve(ws);
-  return [join(root, '.piline', 'piline.db'), join(root, '.dsh', 'dsh-piline', 'piline.db')];
-};
-export const legacyGlobalDbPaths = (ctx: any, env: any = process.env, home = homedir()) => {
-  const dir = resolveProfileDir(ctx, env, home);
-  return [join(dir, '.piline', 'global.db'), join(dir, 'dsh-piline', 'global.db')];
-};
+export const legacyWorkspaceDbPaths = (ws: string) => { const r = resolve(ws); return [join(r, '.piline', 'piline.db'), join(r, '.dsh', 'dsh-piline', 'piline.db')]; };
+export const legacyGlobalDbPaths = (ctx: any, env: any = process.env, home = homedir()) => { const d = resolveProfileDir(ctx, env, home); return [join(d, '.piline', 'global.db'), join(d, 'dsh-piline', 'global.db')]; };
 export const legacyWorkspaceDbPath = (ws: string) => legacyWorkspaceDbPaths(ws).at(-1)!;
 export const legacyGlobalDbPath = (ctx: any, env: any = process.env, home = homedir()) => legacyGlobalDbPaths(ctx, env, home).at(-1)!;
 
-function pruneEmptyDir(dir: string) {
-  try { rmdirSync(dir); } catch { return; }
-  try { rmdirSync(dirname(dir)); } catch {}
-}
-
 export function adoptLegacyDatabase(legacyPath: string, targetPath: string): { adopted: boolean; from?: string; to?: string } {
   try {
-    if (!legacyPath?.trim() || !targetPath?.trim() || existsSync(targetPath) || !existsSync(legacyPath)) {
-      return { adopted: false };
-    }
+    if (!legacyPath?.trim() || !targetPath?.trim() || existsSync(targetPath) || !existsSync(legacyPath)) return { adopted: false };
     const res = safeVacuumAdopt(legacyPath, targetPath);
     if (!res.ok) return { adopted: false };
     if (res.verified) {
-      for (const file of [legacyPath, `${legacyPath}-wal`, `${legacyPath}-shm`]) {
-        if (existsSync(file)) try { unlinkSync(file); } catch {}
-      }
-      pruneEmptyDir(dirname(legacyPath));
+      for (const f of [legacyPath, `${legacyPath}-wal`, `${legacyPath}-shm`]) if (existsSync(f)) try { unlinkSync(f); } catch {}
+      try { rmdirSync(dirname(legacyPath)); try { rmdirSync(dirname(dirname(legacyPath))); } catch {} } catch {}
     }
     return { adopted: true, from: legacyPath, to: targetPath };
   } catch { return { adopted: false }; }
 }
-
-export function prepareGlobalDbPath(ctx: any, env: any = process.env, home = homedir()): string {
-  const target = resolveGlobalDbPath(ctx, env, home);
-  for (const legacy of legacyGlobalDbPaths(ctx, env, home)) adoptLegacyDatabase(legacy, target);
-  return target;
-}
-
-export function prepareWorkspaceDbPath(workspaceRoot: string): string {
-  const target = resolveWorkspaceDbPath(workspaceRoot);
-  for (const legacy of legacyWorkspaceDbPaths(workspaceRoot)) adoptLegacyDatabase(legacy, target);
-  return target;
-}
-
-export function ensureGlobalDataDir(ctx: any, env: any = process.env, home = homedir()): string {
-  const dir = resolveGlobalDataDir(ctx, env, home);
-  mkdirSync(dir, { recursive: true });
-  return dir;
-}
-
+const adoptAndReturn = (target: string, legacies: string[]) => { for (const l of legacies) adoptLegacyDatabase(l, target); return target; };
+export const prepareGlobalDbPath = (ctx: any, env: any = process.env, home = homedir()) => adoptAndReturn(resolveGlobalDbPath(ctx, env, home), legacyGlobalDbPaths(ctx, env, home));
+export const prepareWorkspaceDbPath = (ws: string) => adoptAndReturn(resolveWorkspaceDbPath(ws), legacyWorkspaceDbPaths(ws));
+export const ensureGlobalDataDir = (ctx: any, env: any = process.env, home = homedir()) => { const dir = resolveGlobalDataDir(ctx, env, home); mkdirSync(dir, { recursive: true }); return dir; };
 export function ensureWorkspaceDataDir(workspaceRoot: string): string {
-  const dir = resolveWorkspaceDataDir(workspaceRoot);
+  const dir = resolveWorkspaceDataDir(workspaceRoot), ignore = join(dir, '.gitignore');
   mkdirSync(dir, { recursive: true });
-  const ignore = join(dir, '.gitignore');
-  if (!existsSync(ignore)) {
-    writeFileSync(ignore, WORKSPACE_GITIGNORE_CONTENT);
-  } else {
-    const existing = readFileSync(ignore, 'utf8').replace(/\r\n/g, '\n').trim();
-    if (LEGACY_GITIGNORES.has(existing)) writeFileSync(ignore, WORKSPACE_GITIGNORE_CONTENT);
-  }
+  if (!existsSync(ignore) || LEGACY_GITIGNORES.has(readFileSync(ignore, 'utf8').replace(/\r\n/g, '\n').trim())) writeFileSync(ignore, WORKSPACE_GITIGNORE_CONTENT);
   return dir;
 }
-
-export function resolvePaths(ctx: any, workspaceRoot: string, env: any = process.env, home = homedir()) {
-  return {
-    profileDir: resolveProfileDir(ctx, env, home),
-    globalDataDir: resolveGlobalDataDir(ctx, env, home),
-    globalDb: resolveGlobalDbPath(ctx, env, home),
-    workspaceDataDir: resolveWorkspaceDataDir(workspaceRoot),
-    workspaceDb: resolveWorkspaceDbPath(workspaceRoot),
-  };
-}
+export const resolvePaths = (ctx: any, workspaceRoot: string, env: any = process.env, home = homedir()) => ({
+  profileDir: resolveProfileDir(ctx, env, home), globalDataDir: resolveGlobalDataDir(ctx, env, home),
+  globalDb: resolveGlobalDbPath(ctx, env, home), workspaceDataDir: resolveWorkspaceDataDir(workspaceRoot), workspaceDb: resolveWorkspaceDbPath(workspaceRoot),
+});

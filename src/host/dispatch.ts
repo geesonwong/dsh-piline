@@ -1,12 +1,9 @@
 // Dispatch outbox + unified task_events revision writer + multi-workspace ask expiry loop.
-
 import { insertRow } from './core/db.js';
 
-const MAX_ATTEMPTS = Number(process.env.PILINE_DISPATCH_MAX_ATTEMPTS) > 0 ? Number(process.env.PILINE_DISPATCH_MAX_ATTEMPTS) : 5;
-const BASE_BACKOFF_MS = Number(process.env.PILINE_DISPATCH_BACKOFF_MS) > 0 ? Number(process.env.PILINE_DISPATCH_BACKOFF_MS) : 2000;
-const SEND_TIMEOUT_MS = Number(process.env.PILINE_DISPATCH_SEND_TIMEOUT_MS) > 0 ? Number(process.env.PILINE_DISPATCH_SEND_TIMEOUT_MS) : 8000;
+const envPos = (k: string, def: number) => (Number(process.env[k]) > 0 ? Number(process.env[k]) : def);
+const MAX_ATTEMPTS = envPos('PILINE_DISPATCH_MAX_ATTEMPTS', 5), BASE_BACKOFF_MS = envPos('PILINE_DISPATCH_BACKOFF_MS', 2000), SEND_TIMEOUT_MS = envPos('PILINE_DISPATCH_SEND_TIMEOUT_MS', 8000);
 const ALLOWED_ACTOR_KINDS = new Set(['agent', 'human', 'l0', 'engine', 'system']);
-
 const randomId = () => globalThis.crypto?.randomUUID?.() || `d-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 const safeParse = (text: any) => { try { return JSON.parse(text || '{}'); } catch { return {}; } };
 
@@ -15,76 +12,50 @@ export function normalizeActorKind(raw: any): string | null {
   const s = String(raw).trim();
   return s === 'ui' ? 'human' : (ALLOWED_ACTOR_KINDS.has(s) ? s : null);
 }
-
-export function enqueueDispatch(tx: any, {
-  taskId, nodeId = null, targetSessionId, targetRole, type, payload = {}, actorSession = null, causeId = null, now = Date.now(),
-}: any = {}) {
+export function enqueueDispatch(tx: any, { taskId, nodeId = null, targetSessionId, targetRole, type, payload = {}, actorSession = null, causeId = null, now = Date.now() }: any = {}) {
   if (!taskId || !targetSessionId || !targetRole || !type) throw new Error('dispatch requires taskId/targetSessionId/targetRole/type');
   const cause = causeId != null && String(causeId).trim() !== '' ? String(causeId).trim() : null;
-  const dedupeKey = cause
-    ? `${taskId}:${nodeId || '-'}:${type}:${targetSessionId}:${cause}`
-    : `${taskId}:${nodeId || '-'}:${type}:${targetSessionId}`;
   const info = insertRow(tx, 'dispatches', {
-    id: String(randomId()), task_id: String(taskId), node_id: nodeId, target_session_id: String(targetSessionId),
-    target_role: String(targetRole), type: String(type), payload_json: JSON.stringify(payload ?? {}),
-    actor_session: actorSession ? String(actorSession) : null, cause_id: cause, dedupe_key: dedupeKey,
-    state: 'pending', next_at: 0, created_at: now, updated_at: now,
+    id: String(randomId()), task_id: String(taskId), node_id: nodeId, target_session_id: String(targetSessionId), target_role: String(targetRole),
+    type: String(type), payload_json: JSON.stringify(payload ?? {}), actor_session: actorSession ? String(actorSession) : null, cause_id: cause,
+    dedupe_key: `${taskId}:${nodeId || '-'}:${type}:${targetSessionId}${cause ? `:${cause}` : ''}`, state: 'pending', next_at: 0, created_at: now, updated_at: now,
   }, true);
   return info.changes === 1 ? 'enqueued' : 'duplicate';
 }
-
-export function recordRevision(tx: any, {
-  taskId, eventType, payload = {}, nodeId = null, runId = null, subject = null,
-  from = null, to = null, note = '', actorAgentId = null, actorAgentInstanceId = null,
-  actorSession = null, actorKind = 'engine', now = Date.now(),
-}: any = {}) {
+export function recordRevision(tx: any, { taskId, eventType, payload = {}, nodeId = null, runId = null, subject = null, from = null, to = null, note = '', actorAgentId = null, actorAgentInstanceId = null, actorSession = null, actorKind = 'engine', now = Date.now() }: any = {}) {
   const revision = (tx.prepare('SELECT revision FROM tasks WHERE id=?').get(taskId)?.revision || 0) + 1;
   tx.prepare('UPDATE tasks SET revision=?, updated_at=? WHERE id=?').run(revision, now, taskId);
   insertRow(tx, 'task_events', {
-    id: randomId(), task_id: String(taskId), seq: revision, node_id: nodeId ?? null, run_id: runId ?? null,
-    subject_kind: String(subject || (nodeId ? 'node' : 'task')), type: String(eventType),
-    from_status: from ?? null, to_status: to ?? null, actor_agent_id: actorAgentId ?? null,
-    actor_agent_instance_id: actorAgentInstanceId ?? null,
-    actor_session: actorSession ? String(actorSession) : null,
-    actor_kind: normalizeActorKind(actorKind), note: String(note ?? ''),
-    payload_json: JSON.stringify(payload ?? {}), created_at: now,
+    id: randomId(), task_id: String(taskId), seq: revision, node_id: nodeId ?? null, run_id: runId ?? null, subject_kind: String(subject || (nodeId ? 'node' : 'task')),
+    type: String(eventType), from_status: from ?? null, to_status: to ?? null, actor_agent_id: actorAgentId ?? null, actor_agent_instance_id: actorAgentInstanceId ?? null,
+    actor_session: actorSession ? String(actorSession) : null, actor_kind: normalizeActorKind(actorKind), note: String(note ?? ''), payload_json: JSON.stringify(payload ?? {}), created_at: now,
   });
   return revision;
 }
-
-export function envelopeOf(row: any, taskRevision: number) {
-  return {
-    protocol: 'piline/1', dispatchId: row.id, type: row.type, taskId: row.task_id, nodeId: row.node_id,
-    revision: taskRevision, actor: 'engine', target: { sessionId: row.target_session_id, role: row.target_role },
-    payload: safeParse(row.payload_json), createdAt: row.created_at,
-  };
-}
-
+export const envelopeOf = (row: any, taskRevision: number) => ({
+  protocol: 'piline/1', dispatchId: row.id, type: row.type, taskId: row.task_id, nodeId: row.node_id, revision: taskRevision,
+  actor: 'engine', target: { sessionId: row.target_session_id, role: row.target_role }, payload: safeParse(row.payload_json), createdAt: row.created_at,
+});
 export async function sweepOnce(service: any) {
-  const runtime = service.runtime;
-  const subagents = runtime?.subagents;
+  const runtime = service.runtime, subagents = runtime?.subagents;
   if (!subagents?.sendMessage) return 0;
   let sent = 0;
   for (const store of service.stores.values()) {
-    const db = store.db;
-    const due = db.prepare("SELECT * FROM dispatches WHERE state='pending' AND next_at<=? ORDER BY next_at, created_at LIMIT 10").all(Date.now());
+    const db = store.db, due = db.prepare("SELECT * FROM dispatches WHERE state='pending' AND next_at<=? ORDER BY next_at, created_at LIMIT 10").all(Date.now());
     for (const row of due) {
       db.prepare("UPDATE dispatches SET attempts=attempts+1, updated_at=? WHERE id=? AND state='pending'").run(Date.now(), row.id);
-      const attempts = row.attempts + 1;
-      const l0 = db.prepare("SELECT session_id FROM agent_sessions WHERE task_id=? AND role='L0' ORDER BY bound_at LIMIT 1").get(row.task_id);
+      const attempts = row.attempts + 1, l0 = db.prepare("SELECT session_id FROM agent_sessions WHERE task_id=? AND role='L0' ORDER BY bound_at LIMIT 1").get(row.task_id);
       const sender = l0 ? runtime.agents?.get?.(l0.session_id) : undefined;
       try {
         if (!sender) throw new Error(`L0 sender session ${l0?.session_id || '?'} is not live`);
         const env = envelopeOf(row, db.prepare('SELECT revision FROM tasks WHERE id=?').get(row.task_id)?.revision ?? 0);
-        const label = env.payload?.nodeName ? `（${env.payload.nodeName}）` : '';
-        const text = `[PiLine ${row.type}]${label} task=${row.task_id}${row.node_id ? ` node=${row.node_id}` : ''}\n${JSON.stringify(env)}`;
+        const text = `[PiLine ${row.type}]${env.payload?.nodeName ? `（${env.payload.nodeName}）` : ''} task=${row.task_id}${row.node_id ? ` node=${row.node_id}` : ''}\n${JSON.stringify(env)}`;
         await subagents.sendMessage(sender, row.target_session_id, [{ type: 'text', text }], { signal: AbortSignal.timeout(SEND_TIMEOUT_MS) });
         const now = Date.now();
         db.prepare("UPDATE dispatches SET state='sent', sent_at=?, last_error='', updated_at=? WHERE id=?").run(now, now, row.id);
         sent++;
       } catch (error: any) {
-        const msg = String(error?.message || error).slice(0, 400);
-        const now = Date.now();
+        const msg = String(error?.message || error).slice(0, 400), now = Date.now();
         if (attempts >= MAX_ATTEMPTS) db.prepare("UPDATE dispatches SET state='dead', last_error=?, updated_at=? WHERE id=?").run(msg, now, row.id);
         else db.prepare("UPDATE dispatches SET state='pending', next_at=?, last_error=?, updated_at=? WHERE id=?").run(now + BASE_BACKOFF_MS * attempts, msg, now, row.id);
       }
@@ -93,33 +64,22 @@ export async function sweepOnce(service: any) {
   }
   return sent;
 }
-
 export async function sweepExpiredAsks(service: any) {
   let expired = 0;
   for (const store of service.stores.values()) {
-    const due = store.db.prepare("SELECT id FROM human_asks WHERE status='pending' AND timeout_at IS NOT NULL AND timeout_at < ? ORDER BY timeout_at LIMIT 20").all(Date.now());
-    for (const { id } of due) {
-      try { if (service.expireAsk(id, store.db)?.expired) expired++; }
-      catch (e: any) { console.warn(`[piline] ask expiry sweep failed for ${id}: ${String(e?.message || e)}`); }
+    for (const { id } of store.db.prepare("SELECT id FROM human_asks WHERE status='pending' AND timeout_at IS NOT NULL AND timeout_at < ? ORDER BY timeout_at LIMIT 20").all(Date.now())) {
+      try { if (service.expireAsk(id, store.db)?.expired) expired++; } catch (e: any) { console.warn(`[piline] ask expiry sweep failed for ${id}: ${String(e?.message || e)}`); }
     }
   }
   return expired;
 }
-
 export function createDispatcher(service: any) {
-  let timer: any = null;
-  let sweeping = false;
-  const intervalMs = () => (Number(process.env.PILINE_DISPATCH_INTERVAL_MS) > 0 ? Number(process.env.PILINE_DISPATCH_INTERVAL_MS) : 1500);
+  let timer: any = null, sweeping = false;
   const tick = async () => {
     if (sweeping) return;
     sweeping = true;
     try { await sweepExpiredAsks(service); } catch {}
-    try { await sweepOnce(service); } catch {}
-    finally { sweeping = false; }
+    try { await sweepOnce(service); } catch {} finally { sweeping = false; }
   };
-  return {
-    start() { if (!timer) { timer = setInterval(tick, intervalMs()); timer.unref?.(); } },
-    stop() { if (timer) { clearInterval(timer); timer = null; } },
-    sweep: tick,
-  };
+  return { start() { if (!timer) { timer = setInterval(tick, envPos('PILINE_DISPATCH_INTERVAL_MS', 1500)); timer.unref?.(); } }, stop() { if (timer) { clearInterval(timer); timer = null; } }, sweep: tick };
 }

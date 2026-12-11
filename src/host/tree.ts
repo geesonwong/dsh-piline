@@ -1,7 +1,4 @@
 // Thin compatibility re-export over src/host/domain/session.ts.
 import { buildAgentTreeFromContext } from './domain/session.js';
 export { buildAgentTreeFromContext };
-export function buildAgentTree(service: any) {
-  const wctx = service.resolveContext(service.currentSessionId);
-  return buildAgentTreeFromContext(wctx, service.sessionState);
-}
+export const buildAgentTree = (service: any) => buildAgentTreeFromContext(service.resolveContext(service.currentSessionId), service.sessionState);

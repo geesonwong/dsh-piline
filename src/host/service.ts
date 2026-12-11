@@ -1,8 +1,4 @@
 // Thin Facade / Composition Root for PiLine Host.
-// Wires StoreManager, ChangeBus, SessionRuntimeState, domain services, and
-// transport dispatchers while keeping all async/domain paths on immutable
-// WorkspaceContext snapshots (never mutable this.db).
-
 import { join } from 'node:path';
 import { PilineError } from './core/errors.js';
 import { BoundedMap, ChangeBus } from './core/change-bus.js';
@@ -28,35 +24,23 @@ export { reconcileTasks } from './domain/task-engine.js';
 export { instanceRoleToken, taskNumOf, instanceHandleOf, dshSpawnNameOf } from './domain/agent.js';
 export { PROJECT_PROMPT_KEY, PROJECT_PROMPT_MAX_CHARS, normalizeProjectPrompt, projectPromptOfDb, DEFAULT_L1_AGENT_KEY, agentBasePrompt } from './domain/skills-config.js';
 export { sanitizeNodeList, nodeListJson, nodeSkills, nodeModels, mergeSkills, nodeExportView, nodeView, isProviderModel, graphConfigWarnings } from '../shared/wf-validate.js';
-
 const GLOBAL_PATHS = { globalDbPath: resolveGlobalDbPath, profileDir: resolveProfileDir, workspaceDbPath: resolveWorkspaceDbPath };
 
 export class PilineService {
   ctx: any; config: any; closed = false; runtime: any = null; dispatcher: any = null;
-  storeManager = new StoreManager();
-  changeBus = new ChangeBus();
-  sessionState = Sess.createSessionRuntimeState();
-  askWaiters = new Map<string, (v: any) => void>();
-  stopConfirmAt = new BoundedMap<string, number>(200, 120000);
-  statusPushTimer: any = null;
-  commandRegistry: any = null;
-  commandsInstanceInfo: any = null;
-  currentSessionId: string | null = null;
+  storeManager = new StoreManager(); changeBus = new ChangeBus(); sessionState = Sess.createSessionRuntimeState();
+  askWaiters = new Map<string, (v: any) => void>(); stopConfirmAt = new BoundedMap<string, number>(200, 120000);
+  statusPushTimer: any = null; commandRegistry: any = null; commandsInstanceInfo: any = null; currentSessionId: string | null = null;
   registrations: any = { commands: [], skills: [], tools: [], promptSection: [], registeredAt: null };
   promptSectionDiag: any = { state: 'unregistered', error: null, textFailures: 0, lastTextError: null };
   private _lastCtx: WorkspaceContext | null = null;
   private _statusTimer: { current: any };
 
   constructor(ctx: any, config: any = {}) {
-    this.ctx = ctx;
-    this.config = config;
+    this.ctx = ctx; this.config = config;
     const self = this;
-    this._statusTimer = {
-      get current() { return self.statusPushTimer; },
-      set current(t: any) { self.statusPushTimer = t; },
-    };
+    this._statusTimer = { get current() { return self.statusPushTimer; }, set current(t: any) { self.statusPushTimer = t; } };
   }
-
   get stores() { return this.storeManager.stores; }
   get global() { return this.storeManager.globalDb; }
   get db() { return this._lastCtx?.db ?? null; }
@@ -75,25 +59,13 @@ export class PilineService {
   normalizeScope(raw: any) { return Agent.normalizeScope(raw); }
   workspace(sessionId?: string | null) { return this.storeManager.resolveWorkspace(this.ctx, sessionId); }
   diagnostics(sessionId: any = null) { return buildDiagnostics(this, sessionId); }
-
-  recordRegistration(kind: string, name: string) {
-    const list = this.registrations[kind];
-    if (Array.isArray(list) && !list.includes(name)) list.push(name);
-    this.registrations.registeredAt = new Date().toISOString();
-  }
-  recordPromptSection(state: string, error: any = null) {
-    this.promptSectionDiag = { ...this.promptSectionDiag, state, error: error ? String(error).slice(0, 400) : null };
-    this.recordRegistration('promptSection', state);
-  }
-  recordPromptSectionTextError(error: any) {
-    this.promptSectionDiag.textFailures = (this.promptSectionDiag.textFailures || 0) + 1;
-    this.promptSectionDiag.lastTextError = String(error || '').slice(0, 400);
-  }
+  recordRegistration(kind: string, name: string) { const list = this.registrations[kind]; if (Array.isArray(list) && !list.includes(name)) list.push(name); this.registrations.registeredAt = new Date().toISOString(); }
+  recordPromptSection(state: string, error: any = null) { this.promptSectionDiag = { ...this.promptSectionDiag, state, error: error ? String(error).slice(0, 400) : null }; this.recordRegistration('promptSection', state); }
+  recordPromptSectionTextError(error: any) { this.promptSectionDiag.textFailures = (this.promptSectionDiag.textFailures || 0) + 1; this.promptSectionDiag.lastTextError = String(error || '').slice(0, 400); }
 
   ensureGlobalDb() {
     if (this.closed) throw new PilineError('plugin/closed', 'PiLine is shutting down.', 503);
-    const wasReady = this.storeManager.globalReady;
-    const instanceId = this.ctx.profileContext?.name || 'local';
+    const wasReady = this.storeManager.globalReady, instanceId = this.ctx.profileContext?.name || 'local';
     const g = this.storeManager.openGlobal(this.ctx, { ...Wf.GLOBAL_DB_OPTS, instanceId, pluginVersion: '0.9.0' });
     if (!wasReady) Wf.bootstrapGlobalDb(g.db, instanceId, Wf.BUILTIN_PRESETS_DIR);
     return g.db;
@@ -103,47 +75,39 @@ export class PilineService {
   globalAgentsRaw() { return listDesignAgents(this.ensureGlobalDb(), 'global'); }
   globalGraphsRaw(publishedOnly = false) { return listDesignGraphs(this.ensureGlobalDb(), 'global', publishedOnly); }
   globalState() { return globalStateView(this.ensureGlobalDb(), this.ctx, GLOBAL_PATHS); }
-  globalDesignState() {
-    return {
-      scope: 'global', workspace: { id: 'global', name: '全局共享', path: '' },
-      agents: this.globalAgentsRaw(), graphs: this.globalGraphsRaw(false),
-      tasks: [], instances: [], serverTime: new Date().toISOString(),
-    };
-  }
+  globalDesignState() { return { scope: 'global', workspace: { id: 'global', name: '全局共享', path: '' }, agents: this.globalAgentsRaw(), graphs: this.globalGraphsRaw(false), tasks: [], instances: [], serverTime: new Date().toISOString() }; }
   openWorkspace(ws: any) { return Wf.openWorkspaceDomain(this.storeManager, ws); }
-
   resolveContext(sessionId?: string | null): WorkspaceContext {
     if (this.closed) throw new PilineError('plugin/closed', 'PiLine is shutting down.', 503);
     const sid = sessionId ?? null;
     this.ensureGlobalDb();
-    const ws = this.workspace(sid);
-    const store = this.storeManager.getStore(ws.path) || this.openWorkspace(ws);
+    const ws = this.workspace(sid), store = this.storeManager.getStore(ws.path) || this.openWorkspace(ws);
     store.workspace = ws;
     const wctx = this.storeManager.contextFor(store, sid);
-    this.currentSessionId = sid;
-    this._lastCtx = wctx;
+    this.currentSessionId = sid; this._lastCtx = wctx;
     return wctx;
   }
   ensure(sessionId?: string | null) { this.resolveContext(sessionId); return this; }
 
   private ctxOf(wctx?: WorkspaceContext, sid?: string | null) { return wctx || this._lastCtx || this.resolveContext(sid ?? this.currentSessionId); }
   private wsPathOf(sid?: string | null) { try { return this.workspace(sid)?.path || ''; } catch { return ''; } }
+  private dbFor(rawScope: string, wctx?: WorkspaceContext) { const s = Agent.normalizeScope(rawScope), w = s === 'global' ? null : this.ctxOf(wctx); return { s, w, db: s === 'global' ? this.ensureGlobalDb() : w!.db }; }
   private wsMut(wctx: WorkspaceContext | undefined, fn: (w: WorkspaceContext) => void) { const w = this.ctxOf(wctx); fn(w); return this.stateForContext(w); }
   private syncThen(w: WorkspaceContext, kind: string, sync: () => void) { Sc.syncConfigSafe(w.store, kind, sync); return this.stateForContext(w); }
+  private wsSync(wctx: WorkspaceContext | undefined, kind: string, fn: (w: WorkspaceContext) => (() => void) | false) { const w = this.ctxOf(wctx), sync = fn(w); return sync ? this.syncThen(w, kind, sync) : this.stateForContext(w); }
   private withActor<T>(sid: any, roles: string[], taskId: string | null, fn: (w: WorkspaceContext, actor: any) => T, notify = false): T {
-    const w = this.resolveContext(sid);
-    const actor = Sess.requireTaskActorInDb(w.db, sid, roles, taskId, () => this.noteChange());
-    const out = fn(w, actor);
+    const w = this.resolveContext(sid), out = fn(w, Sess.requireTaskActorInDb(w.db, sid, roles, taskId, () => this.noteChange()));
     if (notify) this.noteChange();
     return out;
   }
+  private l12<T>(sid: any, p: any, fn: (w: WorkspaceContext, actor: any) => T, notify = false) { return this.withActor(sid, ['L1', 'L2'], p?.taskId || null, fn, notify); }
 
   stateForContext(wctx: WorkspaceContext) { return buildWorkspaceState(wctx, { runtime: this.runtime, sessionState: this.sessionState, onChange: () => this.noteChange() }); }
   state(sessionId?: string | null) { return this.stateForContext(this.resolveContext(sessionId)); }
   scopedState(taskId: string, wctx?: WorkspaceContext) { return loadScopedTaskState(this.ctxOf(wctx).db, taskId, new Date().toISOString()); }
   action(body: any) { return dispatchWorkspaceAction(this, body); }
   globalAction(body: any) { return dispatchGlobalAction(this, body); }
-  async catalog(sessionId?: string) { return Sc.loadCatalog(this.ctx, sessionId, this.wsPathOf(sessionId) || this._lastCtx?.workspace?.path || ''); }
+  catalog(sessionId?: string) { return Sc.loadCatalog(this.ctx, sessionId, this.wsPathOf(sessionId) || this._lastCtx?.workspace?.path || ''); }
 
   // Skills / Prompt / Settings
   taskColumnsKey() { return `task.columns.${this.ctxOf().workspaceId}`; }
@@ -159,48 +123,24 @@ export class PilineService {
   validateOwnedSkillListAsync(input: any, label: string, refsOnly: boolean, sid?: string | null) { return Sc.validateOwnedSkillListAsync(this.ctx, input, label, refsOnly, this.wsPathOf(sid)); }
   readWorkspaceSkill(p: any = {}) { return Sc.readWorkspaceSkillForUi(this.ctxOf(), p); }
   syncAgentFile(agentId: string, prevName: string | null = null, wctx?: WorkspaceContext) { return Sc.syncAgentFile(this.ctxOf(wctx), agentId, prevName); }
-  async saveWorkspaceSkill(p: any = {}, sid?: string) {
-    const r = await Sc.saveWorkspaceSkillDomain(this.ctx, this.resolveContext(sid ?? this.currentSessionId), p);
-    this.noteChange();
-    return r;
-  }
+  async saveWorkspaceSkill(p: any = {}, sid?: string) { const r = await Sc.saveWorkspaceSkillDomain(this.ctx, this.resolveContext(sid ?? this.currentSessionId), p); this.noteChange(); return r; }
   deleteWorkspaceSkill(p: any = {}, sid?: string) {
-    const w = this.resolveContext(sid ?? this.currentSessionId);
-    const r = Sc.deleteWorkspaceSkillDomain(w, p, {
-      syncAgent: id => Sc.syncConfigSafe(w.store, 'agent.skillDetach', () => this.syncAgentFile(id, null, w)),
-      syncGraph: id => Sc.syncConfigSafe(w.store, 'graph.skillDetach', () => Sc.syncGraphFile(w, id)),
-    });
-    this.noteChange();
-    return r;
+    const w = this.resolveContext(sid ?? this.currentSessionId), r = Sc.deleteWorkspaceSkillDomain(w, p, { syncAgent: id => Sc.syncConfigSafe(w.store, 'agent.skillDetach', () => this.syncAgentFile(id, null, w)), syncGraph: id => Sc.syncConfigSafe(w.store, 'graph.skillDetach', () => Sc.syncGraphFile(w, id)) });
+    this.noteChange(); return r;
   }
 
   // Dual-Scope Agent & Workflow
-  validateGraph(vid: string, rawScope = 'workspace', reserved?: any) {
-    const s = Agent.normalizeScope(rawScope);
-    return Wf.validateGraphDomain(s === 'global' ? this.ensureGlobalDb() : this.ctxOf().db, s, vid, Array.isArray(reserved) ? reserved : undefined);
-  }
-  publishWantedSkills(vid: string, rawScope = 'workspace') {
-    const s = Agent.normalizeScope(rawScope);
-    return Wf.publishWantedSkills(s === 'global' ? this.ensureGlobalDb() : this.ctxOf().db, s, vid);
-  }
-  publishSkillsCheck(vid: string, rawScope = 'workspace', wctx?: WorkspaceContext) {
-    const s = Agent.normalizeScope(rawScope), w = s === 'global' ? null : this.ctxOf(wctx);
-    return Wf.publishSkillsCheck(this.ctx, s === 'global' ? this.ensureGlobalDb() : w!.db, s, vid, w?.workspace.path);
-  }
-  createAgent(p: any, wctx?: WorkspaceContext) { const w = this.ctxOf(wctx); const r = Agent.createAgentDomain(w.db, 'workspace', w.workspaceId, p); return this.syncThen(w, 'agent.create', () => this.syncAgentFile(r.id, null, w)); }
-  setAgent(p: any, wctx?: WorkspaceContext) { const w = this.ctxOf(wctx); const r = Agent.saveAgentDomain(w.db, 'workspace', p); return this.syncThen(w, 'agent.save', () => this.syncAgentFile(r.id, r.previousName, w)); }
-  setAvatar(p: any, wctx?: WorkspaceContext) { const w = this.ctxOf(wctx); const r = Agent.setAvatarDomain(w.db, 'workspace', p); return this.syncThen(w, 'agent.avatar', () => this.syncAgentFile(r.id, null, w)); }
-  deleteAgent(p: any, wctx?: WorkspaceContext) {
-    const w = this.ctxOf(wctx), r: any = Agent.deleteAgentDomain(w.db, 'workspace', p);
-    return r.confirmationNeeded ? r : this.syncThen(w, 'agent.delete', () => Sc.removeJsonFile(join(Sc.resolveConfigDirs(w.workspace.path).agents, `${Sc.safeFileStem(r.name)}.json`)));
-  }
-  createGraph(p: any, wctx?: WorkspaceContext) { const w = this.ctxOf(wctx); const r = Wf.createGraphDomain(w.db, 'workspace', w.workspaceId, p); return this.syncThen(w, 'graph.create', () => Sc.syncGraphFile(w, r.graphId)); }
-  newDraft(p: any, wctx?: WorkspaceContext) { const w = this.ctxOf(wctx); const r = Wf.newDraftDomain(w.db, 'workspace', p.graphId); return r.created ? this.syncThen(w, 'graph.newDraft', () => Sc.syncGraphFile(w, r.graphId)) : this.stateForContext(w); }
-  saveGraph(p: any, wctx?: WorkspaceContext) { const w = this.ctxOf(wctx); const r = Wf.saveGraphDomain(w.db, 'workspace', p); return this.syncThen(w, 'graph.save', () => Sc.syncGraphFile(w, r.graphId)); }
-  publishGraph(p: any, reserved?: any, wctx?: WorkspaceContext) {
-    const w = this.ctxOf(wctx), r = Wf.commitPublishVersion(w.db, 'workspace', p.versionId, Array.isArray(reserved) ? reserved : undefined);
-    return r.alreadyPublished ? this.stateForContext(w) : this.syncThen(w, 'graph.publish', () => Sc.syncGraphFile(w, r.graphId));
-  }
+  validateGraph(vid: string, rawScope = 'workspace', reserved?: any) { const { s, db } = this.dbFor(rawScope); return Wf.validateGraphDomain(db, s, vid, Array.isArray(reserved) ? reserved : undefined); }
+  publishWantedSkills(vid: string, rawScope = 'workspace') { const { s, db } = this.dbFor(rawScope); return Wf.publishWantedSkills(db, s, vid); }
+  publishSkillsCheck(vid: string, rawScope = 'workspace', wctx?: WorkspaceContext) { const { s, w, db } = this.dbFor(rawScope, wctx); return Wf.publishSkillsCheck(this.ctx, db, s, vid, w?.workspace.path); }
+  createAgent(p: any, wctx?: WorkspaceContext) { return this.wsSync(wctx, 'agent.create', w => { const r = Agent.createAgentDomain(w.db, 'workspace', w.workspaceId, p); return () => this.syncAgentFile(r.id, null, w); }); }
+  setAgent(p: any, wctx?: WorkspaceContext) { return this.wsSync(wctx, 'agent.save', w => { const r = Agent.saveAgentDomain(w.db, 'workspace', p); return () => this.syncAgentFile(r.id, r.previousName, w); }); }
+  setAvatar(p: any, wctx?: WorkspaceContext) { return this.wsSync(wctx, 'agent.avatar', w => { const r = Agent.setAvatarDomain(w.db, 'workspace', p); return () => this.syncAgentFile(r.id, null, w); }); }
+  deleteAgent(p: any, wctx?: WorkspaceContext) { const w = this.ctxOf(wctx), r: any = Agent.deleteAgentDomain(w.db, 'workspace', p); return r.confirmationNeeded ? r : this.syncThen(w, 'agent.delete', () => Sc.removeJsonFile(join(Sc.resolveConfigDirs(w.workspace.path).agents, `${Sc.safeFileStem(r.name)}.json`))); }
+  createGraph(p: any, wctx?: WorkspaceContext) { return this.wsSync(wctx, 'graph.create', w => { const r = Wf.createGraphDomain(w.db, 'workspace', w.workspaceId, p); return () => Sc.syncGraphFile(w, r.graphId); }); }
+  newDraft(p: any, wctx?: WorkspaceContext) { return this.wsSync(wctx, 'graph.newDraft', w => { const r = Wf.newDraftDomain(w.db, 'workspace', p.graphId); return r.created ? () => Sc.syncGraphFile(w, r.graphId) : false; }); }
+  saveGraph(p: any, wctx?: WorkspaceContext) { return this.wsSync(wctx, 'graph.save', w => { const r = Wf.saveGraphDomain(w.db, 'workspace', p); return () => Sc.syncGraphFile(w, r.graphId); }); }
+  publishGraph(p: any, reserved?: any, wctx?: WorkspaceContext) { return this.wsSync(wctx, 'graph.publish', w => { const r = Wf.commitPublishVersion(w.db, 'workspace', p.versionId, Array.isArray(reserved) ? reserved : undefined); return r.alreadyPublished ? false : () => Sc.syncGraphFile(w, r.graphId); }); }
   archiveGraph(p: any, wctx?: WorkspaceContext) {
     const w = this.ctxOf(wctx), r: any = Wf.archiveGraphDomain(w.db, 'workspace', p);
     if (r.confirmationNeeded) return r;
@@ -212,16 +152,8 @@ export class PilineService {
   importGlobalWorkflow(p: any) { Wf.importWorkflowDomain(this.ensureGlobalDb(), 'global', null, p); return this.globalDesignState(); }
   exportWorkflow(p: any) { return String(p.graphId || '').startsWith('shared:graph:') ? this.exportGlobalWorkflow({ graphId: p.graphId }) : Wf.exportWorkflowDomain(this.resolveContext(p.sessionId).db, 'workspace', p.graphId); }
   importWorkflow(p: any) { const w = this.resolveContext(p.sessionId), r = Wf.importWorkflowDomain(w.db, 'workspace', w.workspaceId, p); return this.syncThen(w, 'workflow.import', () => Sc.syncGraphFile(w, r.graphId)); }
-  async instantiateWorkflow(rawGraphId: string, sid?: string, wctx?: WorkspaceContext) {
-    const w = wctx || this.resolveContext(sid), r = await Wf.instantiateWorkflowDomain(this.ctx, w, rawGraphId);
-    Sc.syncConfigSafe(w.store, 'workflow.instantiate', () => Sc.syncGraphFile(w, r.graphId));
-    return r;
-  }
-  async instantiateAgent(rawAgentId: string, sid?: string, wctx?: WorkspaceContext) {
-    const w = wctx || this.resolveContext(sid), r = await Wf.instantiateAgentDomain(this.ctx, w, rawAgentId);
-    Sc.syncConfigSafe(w.store, 'agent.instantiate', () => this.syncAgentFile(r.agentId, null, w));
-    return r;
-  }
+  async instantiateWorkflow(rawGraphId: string, sid?: string, wctx?: WorkspaceContext) { const w = wctx || this.resolveContext(sid), r = await Wf.instantiateWorkflowDomain(this.ctx, w, rawGraphId); Sc.syncConfigSafe(w.store, 'workflow.instantiate', () => Sc.syncGraphFile(w, r.graphId)); return r; }
+  async instantiateAgent(rawAgentId: string, sid?: string, wctx?: WorkspaceContext) { const w = wctx || this.resolveContext(sid), r = await Wf.instantiateAgentDomain(this.ctx, w, rawAgentId); Sc.syncConfigSafe(w.store, 'agent.instantiate', () => this.syncAgentFile(r.agentId, null, w)); return r; }
   agentStore(rawScope = 'workspace', sid?: string) { return createAgentStore(this, rawScope, sid); }
   graphStore(rawScope = 'workspace', sid?: string) { return createGraphStore(this, rawScope, sid); }
 
@@ -241,8 +173,7 @@ export class PilineService {
     const w = wctx || this.resolveContext(callerAgent?.id ?? this.currentSessionId);
     if (callerAgent?.id && Sess.roleOfDb(w.db, callerAgent.id).role !== 'L0') throw new PilineError('actor/role', 'piline_run requires the L0/main session; L1/L2 cannot start tasks.', 403);
     const res = await Task.runTaskDomain(this.ctx, w, this.runtime, p, callerAgent, signal);
-    this.noteChange();
-    return res;
+    this.noteChange(); return res;
   }
   startTask(p: any, wctx?: WorkspaceContext) { return this.wsMut(wctx, w => Task.startTaskDomain(w, p.taskId)); }
   completeTask(p: any, wctx?: WorkspaceContext) { return this.wsMut(wctx, w => Task.completeTaskDomain(w, p)); }
@@ -254,24 +185,24 @@ export class PilineService {
   applyRework(opts: any, wctx?: WorkspaceContext) { return this.wsMut(wctx, w => Task.applyReworkDomain(w, opts)); }
   reworkTask(p: any, wctx?: WorkspaceContext) { return this.wsMut(wctx, w => Task.applyReworkDomain(w, { taskId: p.taskId, targetNodeId: p.nodeId, reason: String(p.reason || p.note || '显式返工').slice(0, 500), by: 'engine', actorSession: w.sessionId, actorKind: 'human' })); }
   updateTaskUI(p: any, wctx?: WorkspaceContext) { const { taskId, sessionId: _s, type: _t, ...rest } = p; return this.wsMut(wctx, w => Task.applyTaskPatchDomain(w, getTaskById(w.db, taskId), Task.pickTaskPatch(rest), 'ui')); }
-  updateTaskFields(sid: string, p: any) { return this.withActor(sid, ['L1', 'L2'], p.taskId || null, (w, a) => { Task.updateTaskFieldsDomain(w, a, p); return this.stateForContext(w); }); }
-  claimNode(sid: string, p: any) { return this.withActor(sid, ['L1', 'L2'], p.taskId || null, (w, a) => Task.claimNodeDomain(w, a, p), true); }
-  completeNode(sid: string, p: any) { return this.withActor(sid, ['L1', 'L2'], p.taskId || null, (w, a) => Task.completeNodeDomain(w, a, p), true); }
-  blockNode(sid: string, p: any) { return this.withActor(sid, ['L1', 'L2'], p.taskId || null, (w, a) => Task.blockNodeDomain(w, a, p), true); }
+  updateTaskFields(sid: string, p: any) { return this.l12(sid, p, (w, a) => { Task.updateTaskFieldsDomain(w, a, p); return this.stateForContext(w); }); }
+  claimNode(sid: string, p: any) { return this.l12(sid, p, (w, a) => Task.claimNodeDomain(w, a, p), true); }
+  completeNode(sid: string, p: any) { return this.l12(sid, p, (w, a) => Task.completeNodeDomain(w, a, p), true); }
+  blockNode(sid: string, p: any) { return this.l12(sid, p, (w, a) => Task.blockNodeDomain(w, a, p), true); }
   reworkNode(sid: string, p: any) { return this.withActor(sid, ['L1'], p.taskId || null, (w, a) => { this.reworkTask({ taskId: a.taskId, nodeId: p.nodeId }, w); return this.scopedState(a.taskId, w); }); }
-  getTaskForAgent(sid: any, p: any = {}) { return this.withActor(sid, ['L1', 'L2'], null, (w, a) => Task.getTaskForAgentDomain(w, a, p)); }
-  agentNote(sid: string, args: any = {}) { return this.withActor(sid, ['L1', 'L2'], args.taskId || null, (w, a) => Task.agentNoteDomain(w, a, args)); }
-  putArtifact(sid: string, p: any) { return this.withActor(sid, ['L1', 'L2'], p.taskId || null, (w, a) => Task.putArtifactDomain(w, a, p), true); }
-  listArtifacts(sid: string, p: any = {}) { return this.withActor(sid, ['L1', 'L2'], p.taskId || null, (w, a) => Task.listArtifactsDomain(w, a, p)); }
-  taskDirFor(sid: string) { return this.withActor(sid, ['L1', 'L2'], null, (w, a) => { const r = Task.taskDirForDomain(w, a); if (r.created) this.noteChange(); return { taskId: r.taskId, dir: r.dir, prompt: r.prompt }; }); }
+  getTaskForAgent(sid: any, p: any = {}) { return this.l12(sid, null, (w, a) => Task.getTaskForAgentDomain(w, a, p)); }
+  agentNote(sid: string, args: any = {}) { return this.l12(sid, args, (w, a) => Task.agentNoteDomain(w, a, args)); }
+  putArtifact(sid: string, p: any) { return this.l12(sid, p, (w, a) => Task.putArtifactDomain(w, a, p), true); }
+  listArtifacts(sid: string, p: any = {}) { return this.l12(sid, p, (w, a) => Task.listArtifactsDomain(w, a, p)); }
+  taskDirFor(sid: string) { return this.l12(sid, null, (w, a) => { const r = Task.taskDirForDomain(w, a); if (r.created) this.noteChange(); return { taskId: r.taskId, dir: r.dir, prompt: r.prompt }; }); }
   async bindL2(sid: string, p: any, callerAgent: any = null) { const r = await this.withActor(sid, ['L1'], null, (w, a) => Sess.bindL2Domain(w, a, p, callerAgent, this.runtime, this.sessionState)); this.noteChange(); return r; }
-  askUser(sid: string, p: any, exec: any = null) { return this.withActor(sid, ['L1', 'L2'], p.taskId || null, (w, a) => Inter.askUserDomain(w, a, p, exec, this.runtime, this.askWaiters, () => this.noteChange())); }
+  askUser(sid: string, p: any, exec: any = null) { return this.l12(sid, p, (w, a) => Inter.askUserDomain(w, a, p, exec, this.runtime, this.askWaiters, () => this.noteChange())); }
   answerAsk(id: string, ans: any, sess: any = null, wctx?: WorkspaceContext) { return Inter.answerAskDomain(this.ctxOf(wctx).db, id, ans, sess, this.askWaiters, () => this.noteChange()); }
   expireAsk(id: string, db?: any) { return Inter.expireAskDomain(db || this.ctxOf().db, id, () => this.noteChange()); }
-  notifyUser(sid: string, p: any) { return this.withActor(sid, ['L1', 'L2'], p.taskId || null, (w, a) => Inter.notifyUserDomain(w, a, p, () => this.noteChange())); }
-  consult(sid: string, p: any) { return this.withActor(sid, ['L1', 'L2'], p.taskId || null, (w, a) => Inter.consultDomain(w, a, p, () => this.noteChange())); }
-  consultReply(sid: string, p: any) { return this.withActor(sid, ['L1', 'L2'], p.taskId || null, (w, a) => Inter.consultReplyDomain(w, a, p, () => this.noteChange())); }
-  consultGet(sid: string, p: any = {}) { return this.withActor(sid, ['L1', 'L2'], p.taskId || null, (w, a) => Inter.consultGetDomain(w, a, p)); }
+  notifyUser(sid: string, p: any) { return this.l12(sid, p, (w, a) => Inter.notifyUserDomain(w, a, p, () => this.noteChange())); }
+  consult(sid: string, p: any) { return this.l12(sid, p, (w, a) => Inter.consultDomain(w, a, p, () => this.noteChange())); }
+  consultReply(sid: string, p: any) { return this.l12(sid, p, (w, a) => Inter.consultReplyDomain(w, a, p, () => this.noteChange())); }
+  consultGet(sid: string, p: any = {}) { return this.l12(sid, p, (w, a) => Inter.consultGetDomain(w, a, p)); }
   sendHumanCard(sid: any, args: any, exec: any) { return this.withActor(sid, ['L1'], null, (w, a) => Inter.sendHumanCardDomain(w, a, args, exec, this.runtime)); }
   runHumanGate(sid: any, args: any, exec: any) { return this.withActor(sid, ['L1'], null, (w, a) => Inter.runHumanGateDomain(w, a, args, exec, this.runtime, payload => this.applyHumanGate(payload, w))); }
   pilineCommand(name: string, agent: any, rawInput: any, signal: any = null) { return runPilineCommand(this, this.resolveContext(agent?.id ?? this.currentSessionId), this.stopConfirmAt, name, agent, rawInput, signal); }
@@ -292,8 +223,6 @@ export class PilineService {
     this.closed = true;
     if (this.statusPushTimer) { clearTimeout(this.statusPushTimer); this.statusPushTimer = null; }
     try { this.dispatcher?.stop(); } catch {}
-    this.changeBus.close();
-    this.storeManager.close();
-    this._lastCtx = null;
+    this.changeBus.close(); this.storeManager.close(); this._lastCtx = null;
   }
 }

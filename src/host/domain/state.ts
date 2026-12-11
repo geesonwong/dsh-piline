@@ -1,16 +1,12 @@
-// Workspace panel state projection: batch-hydrates all task-scoped tables in
-// a fixed SQL count, then merges the shared global projections and settings.
-
+// Workspace panel state projection: batch-hydrates task tables, merges shared projections & settings.
 import { basename } from 'node:path';
 import { type WorkspaceContext } from '../core/store-manager.js';
 import { iso, listDesignAgents, listDesignGraphs } from '../repo/design-repo.js';
 import { loadWorkspaceSnapshot } from '../repo/task-repo.js';
 import { sharedAgentsProjection } from './agent.js';
 import { sharedGraphsProjection } from './workflow.js';
-import { refreshAgentTreeDomain, buildAgentTreeFromContext } from './session.js';
-import {
-  DEFAULT_L1_AGENT_KEY, PROJECT_PROMPT_KEY, buildWorkspaceInfoView, configStatusView, readTaskColumns,
-} from './skills-config.js';
+import { buildAgentTreeFromContext, refreshAgentTreeDomain } from './session.js';
+import { DEFAULT_L1_AGENT_KEY, PROJECT_PROMPT_KEY, buildWorkspaceInfoView, configStatusView, readTaskColumns } from './skills-config.js';
 import { TASK_COLUMN_IDS, TASK_REQUIRED_COLUMNS } from './task-engine.js';
 
 export function buildWorkspaceState(wctx: WorkspaceContext, view: { runtime: any; sessionState: any; onChange: () => void }) {
@@ -24,15 +20,14 @@ export function buildWorkspaceState(wctx: WorkspaceContext, view: { runtime: any
   const projectPrompt = snap.settings.get(PROJECT_PROMPT_KEY) || '';
   refreshAgentTreeDomain(wctx, view.runtime, view.sessionState, view.onChange);
   return {
-    asks: snap.asks, instances: snap.instances,
+    asks: snap.asks, instances: snap.instances, graphs, tasks: snap.tasks,
     agentTree: buildAgentTreeFromContext(wctx, view.sessionState, { agents: localAgents, ...snap.raw }),
     workspace: { id: wctx.workspaceId, name: basename(wctx.workspace.path), path: wctx.workspace.path },
-    agents: [...localAgents, ...sharedAgentsProjection(wctx.globalDb)], graphs, tasks: snap.tasks,
+    agents: [...localAgents, ...sharedAgentsProjection(wctx.globalDb)],
     taskColumns: readTaskColumns(wctx, snap.settings),
     taskColumnCatalog: TASK_COLUMN_IDS.map(id => ({ id, required: TASK_REQUIRED_COLUMNS.includes(id) })),
     workspaceSettings: { projectPrompt, projectPromptChars: [...projectPrompt].length, defaultL1Agent: snap.settings.get(DEFAULT_L1_AGENT_KEY) || '' },
     workspaceInfo: buildWorkspaceInfoView(wctx, { tasks: snap.tasks, graphs: localGraphs, agents: localAgents }),
-    configFiles: configStatusView(wctx, false),
-    serverTime: iso(Date.now()),
+    configFiles: configStatusView(wctx, false), serverTime: iso(Date.now()),
   };
 }

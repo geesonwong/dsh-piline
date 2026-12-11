@@ -13,7 +13,7 @@ PiLine 是 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)�
 
 ## 安装
 
-要求：DSH 0.2.3-alpha.2 或更新的 0.2.x（已验证版本：0.2.3-alpha.2），带图形界面的 Desktop 或 Web 形态。
+要求：DSH `^0.2.2-rc.5`（已验证版本：`0.2.3-alpha.2` 及更新的 0.2.x），带图形界面的 Desktop 或 Web 形态。
 
 发布到 npm 后：
 
@@ -28,11 +28,11 @@ pnpm pack
 dsh plugin add ./dsh-piline-<版本>.tgz
 ```
 
-安装后左侧边栏会出现 **PiLine** 入口，右侧边栏的插件列表里会出现 **PiLine** 面板。两者都没有出现时，重载一次页面。
+安装后左侧边栏会出现 **PiLine** 入口（全局共享模板库），右侧边栏的插件列表里会出现 **PiLine** 面板（当前工作区）。两者都没有出现时，重载一次页面。
 
 ## 开箱自带
 
-首次打开时，插件导入一条已发布的入门示例「把一件事做完」，可以直接发起任务：
+首次打开时，插件会向**全局库**导入一条已发布的入门模板「入门示例：把一件事做完」：
 
 ```text
 开始 → 理清需求（助手）→ 动手实现（助手）→ 人工验收（你）→ 完成
@@ -40,57 +40,68 @@ dsh plugin add ./dsh-piline-<版本>.tgz
                      └── 不通过 ───┘
 ```
 
-它只够你看懂一次任务是怎么走的。真正用的时候，照它改出你自己的工作流。另有一个通用 Agent「PiLine 助手」和一个真人 **Boss**——所有需要人拍板的节点都指向它，把 Boss 改成你自己的名字即可。
+在左侧全局 **PiLine** 面板点「复制到工作区」即可将其复制到当前工作区，修改并发布后就能发起任务。它只够你看懂一次任务是怎么走的，真正用的时候照它改出你自己的工作流。另自带通用 Agent「PiLine 助手」和一个真人 **Boss**——所有需要人拍板的节点都指向真人，在工作区里把 Boss 改成你自己的名字即可。
 
 ## 用法
 
-- 在对话里输入 `/piline-run <工作流> <一句话需求>` 发起任务；`/piline-tasks` 看任务清单，`/piline-workflows` 列出已发布的工作流。
-- 或在右侧 **PiLine** 面板里从工作流卡片新建任务。
-- 轮到人的节点会同时出现在对话和面板里，点通过、打回或终止。
+- 在对话里输入 `/piline-run <工作流名> <一句话需求>` 发起任务；`/piline-tasks` 查看运行中与待决策任务；`/piline-workflows` 列出可用工作流；`/piline-pause`、`/piline-resume`、`/piline-stop`（60 秒内二次确认）用于暂停、恢复或终止任务。
+- 或在右侧 **PiLine** 面板里从当前工作区已发布的工作流新建任务。
+- 轮到人的节点与待答提问会同时出现在对话和面板收件箱里，点通过、打回或终止。
 
 ## 搭第一条自己的工作流
 
-1. 在 **PiLine** 面板打开入门示例，点编辑。改版会开一份新草稿，已发布的版本不动。
-2. 按你的流程改节点：每个节点写清三件事——**谁做**（哪个 Agent，还是人）、**做什么**（提示词）、**靠什么做**（要加载的 Skill，可留空）。节点名字就是环节名。
-3. 连线。实线是流程边，上游完成后自动往下走；虚线是打回边，要写明什么情况下打回、最多几次。
+1. 在左侧全局 **PiLine** 面板找到入门示例，点「复制到工作区」生成本工作区的可编辑草稿（或在右侧面板直接新建工作流）。已发布的版本不可变，后续修改会开启新草稿。
+2. 按你的流程改节点：每个节点写清三件事——**谁做**（具体 Agent、任务负责人，还是真人）、**做什么**（提示词）、**靠什么做**（要加载的 Skill，可留空）。节点名字就是环节名。
+3. 连线。实线是流程边，上游完成后自动往下走；虚线是打回边，要写明触发条件与最大返工次数。
 4. 人工节点只有确认这一个动作，不要给它连多条流程边。
-5. 保存草稿，校验通过后发布。之后新建的任务就走这条工作流。
+5. 保存草稿，校验通过后发布。之后在本工作区新建的任务就会走这条工作流。
 
 提示词写得好不好，决定环节做得好不好。两个经验：写「出口条件」而不是写过程（「需求说明落盘并列出待确认项」比「认真分析需求」有用）；每个节点只管一个环节的事。
 
-Agent 在 **PiLine** 面板的 Agent 页维护：显示名、角色、提示词、头像，以及要加载的 Skill。插件自带 4 个协议 Skill（`piline`、`piline-l1`、`piline-node`、`piline-lifecycle`），讲的是怎么在流程里交接；业务怎么做，由你自己写进节点提示词或你自己的 Skill。
+Agent 在 **PiLine** 面板的 Agent 页维护：显示名、角色、提示词、模型、头像，以及要加载或归属的 Skill。插件自带 4 个协议 Skill（`piline`、`piline-l1`、`piline-node`、`piline-lifecycle`），讲的是怎么在流程里交接；业务怎么做，由你自己写进项目提示词、节点提示词或你自己的 Skill。
 
 ## 全局与工作区
 
-- 左侧边栏 **PiLine** 管全局共享的工作流和 Agent，所有工作区可用。
-- 右侧面板管当前工作区自己的定义。工作区里对全局定义只读，复制一份就能改。
-- 工作流是自包含的 JSON，可以导出后分享给别人导入。
+- 左侧边栏 **PiLine** 管理全局共享的模板（工作流与 Agent），所有工作区可见，但**模板不能直接用来建任务或指派**。
+- 右侧边栏 **PiLine** 管理当前工作区的任务、工作流、Agent、Skill 与设置。将全局模板「复制到工作区」后，插件会一并复制关联 Agent、写入模板血缘记录，并把归属 Skill 落盘到 `<项目根>/.agents/skills/`。
+- 工作流是自包含的 `piline.workflow` JSON，可以导出后分享给别人导入；工作区配置也会同步镜像到 `.piline/config/` 便于随 Git 版本管理。
 
 ## 数据在哪
 
-| 库 | 位置 | 内容 |
-|---|---|---|
-| 全局库 | `<DSH profile>/.piline/db/global.db` | 全局工作流、全局 Agent |
-| 工作区库 | `<工作区>/.piline/db/piline.db` | 该工作区的任务、运行记录 |
+| 位置 | 内容 |
+|---|---|
+| `<DSH profile>/.piline/db/global.db` | 全局 SQLite v18 库（12 表）：全局工作流模板、全局 Agent、规范化 Skill 包 |
+| `<工作区>/.piline/db/piline.db` | 工作区 SQLite v18 库（24 表）：工作区设计、任务运行图、正交交互与控制面 |
+| `<工作区>/.piline/config/` | Git 可追踪的工作区 Agent / 工作流 JSON 配置镜像 |
+| `<工作区>/.piline/tasks/` | 任务协作临时目录（按 `<YYMMDD>-T<三位编号>` 组织，自动加入 `.gitignore`） |
 
-都是 SQLite 文件，随 DSH profile 和工作区目录走。卸载插件不会删除它们。
+数据库都是本机 SQLite 文件，随 DSH profile 和工作区目录走。卸载插件不会删除它们。
 
 ## 边界
 
 - 插件只提供编排与面板，不自带模型。Agent 的模型留空时跟随会话默认。
-- 节点上挂的 Skill 加载不到时，协议要求执行者按节点提示词做、并在证据里写明缺了哪个 Skill。这是对 Agent 的要求，不是插件强制。
+- 发布工作流与启动任务前会向宿主核验所需 Skill 是否存在；运行时若仍有缺失，协议要求执行者按节点提示词完成并在证据里写明缺了哪个 Skill。
 - 人工节点只能由人在界面或对话里确认，Agent 不能代点。
 
-## 开发
+## 架构与开发
+
+完整分层架构、双库 v18 数据模型、Client 组件体系与「改什么去哪里」二次开发速查表见 **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)**。
+
+每次代码改动后必须依次通过以下**四道开发门禁**（依赖 Node.js 22.5+ 内置 `node:sqlite`；也可通过 `package.json` 中的 `npm run test` / `npm run verify` 调用 DSH 运行时）：
 
 ```sh
-npx tsc --noEmit         # 类型检查
-node scripts/build.mjs  # 构建 lib/
-node --test tests/      # 测试
-node db/verify.mjs      # 数据库不变量
+npx tsc --noEmit               # 门禁 1：TypeScript 类型检查
+node scripts/build.mjs         # 门禁 2：全量构建 lib/（Host ESM + Client 单文件 Bundle）
+node --test tests/*.test.mjs   # 门禁 3：全仓 73 个自动化测试套件
+node db/verify.mjs             # 门禁 4：SQLite v18 五维数据库不变量门禁
 ```
 
-协议说明见 [docs/automation-protocol.md](docs/automation-protocol.md) 与 [docs/runtime-protocol-v1.md](docs/runtime-protocol-v1.md)。
+更多规格与协议文档：
+
+- 架构正典与二次开发指南：[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
+- 归属 Skill、模板复制与四来源统计：[docs/DETAIL.md](docs/DETAIL.md)
+- 自动化控制面与派发协议：[docs/automation-protocol.md](docs/automation-protocol.md)
+- 运行时协作协议（RP v1）：[docs/runtime-protocol-v1.md](docs/runtime-protocol-v1.md)
 
 ## 许可
 
