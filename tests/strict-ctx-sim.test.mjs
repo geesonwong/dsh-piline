@@ -16,8 +16,8 @@ test('plugin declares subagents/agents/userQuestions in inject', () => {
 });
 
 test('runtime wiring reads ctx properties defensively (no throw on strict proxy)', () => {
-  const src = readFileSync(new URL('../src/host/tools.ts', import.meta.url), 'utf8');
-  assert.match(src, /const safeGet = name => \{[\s\S]*?catch \{ return undefined; \}/, 'safeGet must swallow proxy throws');
+  const src = readFileSync(new URL('../src/host/transport/tools.ts', import.meta.url), 'utf8');
+  assert.match(src, /const safeGet = \(?name(?:: string)?\)? => \{[\s\S]*?catch \{ return undefined; \}/, 'safeGet must swallow proxy throws');
   assert.match(src, /subagents: safeGet\('subagents'\)/, 'subagents via safeGet');
   assert.match(src, /agents: safeGet\('agents'\)/, 'agents via safeGet');
 });

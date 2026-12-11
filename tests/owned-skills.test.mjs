@@ -495,8 +495,7 @@ test('piline_run: 节点或 Agent 引用的技能缺失时任务不启动，并�
       },
     );
     const row = h.svc.db.prepare("SELECT status FROM tasks WHERE title='缺技能任务'").get();
-    assert.ok(row, '任务行已建（便于补齐技能后重跑）');
-    assert.equal(row.status, 'not_started', '缺失时不得进入 running');
+    assert.equal(row, undefined, '启动前校验拦截后不留孤儿任务行');
 
     h.svc.ctx.skills = { list: async () => [{ name: 'missing-skill', source: 'user-project' }, { name: 'agent-missing', source: 'user-project' }] };
     const run = await h.svc.runTask({ graphId: 'g-skill', title: '补齐技能任务', description: '技能齐了' }, { id: SESSION });

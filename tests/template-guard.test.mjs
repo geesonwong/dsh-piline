@@ -200,7 +200,7 @@ test('客户端源码：候选只列工作区项，复制走 instantiate，模�
   const bundle = readFileSync(new URL('../lib/client.js', import.meta.url), 'utf8');
   assert.ok(bundle.includes('全局定义都是模板'), 'bundle 含模板说明文案');
   assert.ok(bundle.includes('先在一个项目工作区里打开 PiLine'), 'bundle 含无绑定工作区的提示');
-  const hostBundle = readFileSync(new URL('../lib/host/service.js', import.meta.url), 'utf8');
+  const hostBundle = readFileSync(new URL('../lib/host/domain/agent.js', import.meta.url), 'utf8');
   assert.ok(hostBundle.includes('复制到工作区'), 'host 守卫拒绝文案在产物里');
 });
 

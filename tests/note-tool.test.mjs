@@ -9,8 +9,8 @@ import { PilineService } from '../lib/host/service.js';
 import { newTestService } from './helpers/seed-fixture.mjs';
 
 const here = new URL('..', import.meta.url).pathname;
-const toolsSrc = readFileSync(join(here, 'src/host/tools.ts'), 'utf8');
-const serviceSrc = readFileSync(join(here, 'src/host/service.ts'), 'utf8');
+const toolsSrc = readFileSync(join(here, 'src/host/transport/tools.ts'), 'utf8');
+const taskEngineSrc = readFileSync(join(here, 'src/host/domain/task-engine.ts'), 'utf8');
 
 function make() {
   const root = mkdtempSync(join(tmpdir(), 'piline-note-'));
@@ -20,20 +20,20 @@ function make() {
 }
 
 test('piline_note is registered for L1/L2 with get/set/delete', () => {
-  assert.ok(toolsSrc.includes("tool('piline_note'"), 'piline_note tool missing');
-  const at = toolsSrc.indexOf("tool('piline_note'");
+  assert.ok(toolsSrc.includes("'piline_note'"), 'piline_note tool missing');
+  const at = toolsSrc.indexOf("'piline_note'");
   const block = toolsSrc.slice(at, at + 900);
   assert.ok(/action: str\('get \| set \| delete/.test(block), 'action enum documented');
   assert.ok(block.includes("'L1', 'L2'"), 'available to L1 and L2');
-  assert.ok(block.includes('service.agentNote(sessionId, args)'), 'must route through service.agentNote');
+  assert.ok(block.includes('service.agentNote(s, a)'), 'must route through service.agentNote');
 });
 
 test('agentNote reuses the Host note validation instead of its own copy', () => {
-  const at = serviceSrc.indexOf('agentNote(sessionId, args: any = {})');
-  assert.ok(at > 0, 'agentNote missing');
-  const body = serviceSrc.slice(at, at + 1200);
-  assert.ok(body.includes('this.taskNoteGet('), 'get must reuse taskNoteGet');
-  assert.ok(body.includes('this.taskNoteSet('), 'set/delete must reuse taskNoteSet (same key/value/size rules)');
+  const at = taskEngineSrc.indexOf('export function agentNoteDomain(');
+  assert.ok(at > 0, 'agentNoteDomain missing');
+  const body = taskEngineSrc.slice(at, at + 1200);
+  assert.ok(body.includes('taskNoteGetDomain('), 'get must reuse taskNoteGetDomain');
+  assert.ok(body.includes('taskNoteSetDomain('), 'set/delete must reuse taskNoteSetDomain (same key/value/size rules)');
   assert.ok(/delete/.test(body) && /patch\[k\] = null/.test(body), 'delete maps keys to null patch');
 });
 
