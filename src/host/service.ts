@@ -28,6 +28,10 @@ import {
   ensureWorkspaceDataDir, prepareGlobalDbPath, prepareWorkspaceDbPath, resolveGlobalDataDir, resolveGlobalDbPath,
   resolveProfileDir, resolveWorkspaceDataDir, resolveWorkspaceDbPath,
 } from './paths.js';
+import {
+  AGENT_FILE_FORMAT, WORKFLOW_FILE_FORMAT, ensureConfigDirs, listConfigFiles, readConfigFile, removeJsonFile,
+  resolveConfigDirs, safeFileStem, shortHash, writeJsonAtomic,
+} from './config-files.js';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const GLOBAL_SCHEMA = join(ROOT, 'db/global/schema.sql');
@@ -693,8 +697,13 @@ export class PilineService {
       });
       reconcileTasks(w.db);
       const workspaceId = w.db.prepare('SELECT workspace_id FROM workspace_meta WHERE id=1').get()?.workspace_id;
-      const store = { db: w.db, workspace: ws, workspaceId };
+      const store = { db: w.db, workspace: ws, workspaceId, configDiag: { dir: resolveConfigDirs(ws.path).dir, agentFiles: 0, workflowFiles: 0, errors: [], lastExportAt: null, lastImportAt: null, bootstrappedAt: null } };
       this.stores.set(ws.path, store);
+      /* 阶段 6「进 Git」引导导入：库空（无工作区 Agent 也无工作流）且 config/ 有文件时
+         导入一次；库里已有任何东西则绝不自动覆盖。导入失败不阻塞打开，只记警告。 */
+      try { this.bootstrapConfigImport(store); } catch (error) {
+        this.recordConfigError(store, 'bootstrap', error);
+      }
       return store;
     } catch (error) {
       try { lock.release(); } catch {}
@@ -1200,6 +1209,7 @@ export class PilineService {
     const warnings = [];
     if (!target.found) warnings.push(`未找到含 .git 的项目根，归属技能改用工作区路径落盘：${target.root}`);
     const written = writeOwnedSkills(target.root, skills);
+    this.syncConfig('workflow.instantiate', () => this.syncGraphFile(clone.graphId));
     return {
       graphId: clone.graphId,
       versionId: clone.versionId,
@@ -1225,6 +1235,7 @@ export class PilineService {
     const warnings = [];
     if (!target.found) warnings.push(`未找到含 .git 的项目根，归属技能改用工作区路径落盘：${target.root}`);
     const written = writeOwnedSkills(target.root, validated);
+    this.syncConfig('agent.instantiate', () => this.syncAgentFile(result.agent.id));
     return {
       agentId: result.agent.id,
       agentName: result.agent.display_name || result.agent.name,
@@ -1419,6 +1430,319 @@ export class PilineService {
     if (!removed) throw new PilineError('skills/not-found', `技能「${name}」在工作区里不存在。`, 404);
     this.noteChange();
     return { deleted: name, skills: discoverWorkspaceSkills(target.root) };
+  }
+
+  /* ===== 配置文件（阶段 6「进 Git」）=====
+     工作区的 Agent 与工作流定义随项目进 Git：<数据目录>/config/ 下
+     agents/<name>.json、workflows/<key>.json，一物一文件。写入时机：新增/保存/
+     删除 Agent、保存草稿、发布、归档、导入、复制模板之后自动同步；导出失败只记
+     警告，绝不拖垮保存本身。读取时机：库空且 config/ 有文件时打开引导导入一次；
+     手动导入走 config.import（默认只新增不覆盖）。 */
+
+  configStore() {
+    return this.workspaceObj ? this.stores.get(this.workspaceObj.path) : null;
+  }
+
+  recordConfigError(store, kind, error) {
+    if (!store?.configDiag) return;
+    const message = String(`[${kind}] ${error?.message || error}`).slice(0, 400);
+    store.configDiag.errors = [...(store.configDiag.errors || []).slice(-9), { at: new Date().toISOString(), message }];
+    console.warn('[piline] config file sync failed:', message);
+  }
+
+  /* 自动同步的统一入口：任何失败只记警告，不影响主操作的成功返回。 */
+  syncConfig(kind, fn) {
+    const store = this.configStore();
+    try {
+      fn();
+      if (store?.configDiag) store.configDiag.errors = [];
+    } catch (error) {
+      this.recordConfigError(store, kind, error);
+    }
+  }
+
+  agentFileData(a) {
+    return {
+      format: AGENT_FILE_FORMAT, formatVersion: 1, exportedAt: new Date().toISOString(),
+      agent: {
+        name: a.name, displayName: a.display_name, role: a.role || '', kind: a.kind,
+        avatarColor: a.avatar_color, avatarSeed: a.avatar_seed, basePrompt: a.base_prompt || '',
+        models: agentModels(a),
+        skills: this.db.prepare('SELECT skill_key FROM agent_skills WHERE agent_id=? ORDER BY skill_key').all(a.id).map(x => x.skill_key),
+        ownedSkills: ownedSkillNames(a.owned_skills_json),
+      },
+    };
+  }
+
+  /* 同步一个 Agent 的配置文件；previousName 用于改名后清掉旧文件名。 */
+  syncAgentFile(agentId, previousName = null) {
+    const db = this.db;
+    const a = db.prepare('SELECT * FROM agents WHERE id=?').get(agentId);
+    if (!a || a.deleted_at) return;
+    const dirs = ensureConfigDirs(this.workspaceObj.path);
+    let stem = safeFileStem(a.name);
+    let file = join(dirs.agents, `${stem}.json`);
+    /* 文件名碰撞（不同 Agent 清洗后同名）：带上名字短散列，绝不覆盖别人的文件。 */
+    try {
+      const existing = readConfigFile(dirs.agents, `${stem}.json`);
+      if (existing?.agent?.name && existing.agent.name !== a.name) {
+        stem = `${safeFileStem(a.name)}-${shortHash(a.name)}`;
+        file = join(dirs.agents, `${stem}.json`);
+      }
+    } catch { /* 不存在或坏文件：按新文件写 */ }
+    writeJsonAtomic(file, this.agentFileData(a));
+    if (previousName && safeFileStem(previousName) !== safeFileStem(a.name)) {
+      removeJsonFile(join(dirs.agents, `${safeFileStem(previousName)}.json`));
+    }
+  }
+
+  removeAgentFileByName(name) {
+    const dirs = resolveConfigDirs(this.workspaceObj.path);
+    removeJsonFile(join(dirs.agents, `${safeFileStem(name)}.json`));
+  }
+
+  /* 一个版本的自包含快照，字段与 exportWorkflow 完全同构（self-contained 那套）。 */
+  workflowVersionSnapshot(g, v) {
+    const db = this.db;
+    const nodes = db.prepare('SELECT key,name,kind,node_role nodeRole,layout_x x,layout_y y,prompt,outcome,config_json configJson,skills_json skillsJson,models_json modelsJson,owned_skills_json ownedSkillsJson FROM graph_nodes WHERE graph_version_id=? ORDER BY sort_order, id').all(v.id)
+      .map(nodeExportView);
+    const edges = db.prepare('SELECT from_key fromKey,to_key toKey,kind,guard_json guardJson,max_iterations maxIterations,label FROM graph_edges WHERE graph_version_id=? ORDER BY created_at').all(v.id);
+    const assignments = db.prepare(`SELECT a.node_key nodeKey,a.node_kind nodeKind,a.assignee_kind assigneeKind,a.agent_id agentId,ag.name agentName
+      FROM node_assignments a LEFT JOIN agents ag ON ag.id=a.agent_id WHERE a.graph_version_id=?`).all(v.id);
+    const defaultL1Name = (db.prepare('SELECT name FROM agents WHERE id=?').get(v.default_l1_agent_id) || {}).name || '';
+    const names = new Set(assignments.map(a => a.agentName).filter(Boolean));
+    if (defaultL1Name) names.add(defaultL1Name);
+    const agents = [...names].map(name => db.prepare("SELECT * FROM agents WHERE name=? AND deleted_at IS NULL").get(name)).filter(Boolean).map(a => ({
+      name: a.name, displayName: a.display_name, role: a.role, kind: a.kind, model: a.model,
+      avatarColor: a.avatar_color, avatarSeed: a.avatar_seed, basePrompt: a.base_prompt,
+      skills: db.prepare('SELECT skill_key skillKey, required FROM agent_skills WHERE agent_id=? ORDER BY skill_key').all(a.id),
+      ownedSkills: parseOwnedSkills(a.owned_skills_json),
+    }));
+    return { number: v.version, status: v.status, defaultL1Agent: defaultL1Name, nodes, edges, assignments, agents };
+  }
+
+  /* 同步一条工作流的配置文件：正本＝最新已发布版本（没有已发布则最新草稿），
+     未发布草稿若存在则挂在 draft 字段一并带上。 */
+  syncGraphFile(graphId) {
+    const db = this.db;
+    const g = db.prepare('SELECT * FROM graphs WHERE id=?').get(graphId);
+    if (!g) return;
+    const versions = db.prepare('SELECT * FROM graph_versions WHERE graph_id=? ORDER BY version').all(g.id);
+    if (!versions.length) return;
+    const published = [...versions].reverse().find(v => v.status === 'published');
+    const base = published || versions.at(-1);
+    const draftRow = versions.at(-1).status === 'draft' ? versions.at(-1) : null;
+    const baseSnap = this.workflowVersionSnapshot(g, base);
+    const draftSnap = draftRow && draftRow.id !== base.id ? this.workflowVersionSnapshot(g, draftRow) : null;
+    const data = {
+      format: WORKFLOW_FILE_FORMAT, formatVersion: 1, exportedAt: new Date().toISOString(),
+      graph: { key: g.key, name: g.name, description: g.description || '' },
+      status: baseSnap.status,
+      version: { number: baseSnap.number, defaultL1Agent: baseSnap.defaultL1Agent },
+      defaultL1Agent: baseSnap.defaultL1Agent,
+      nodes: baseSnap.nodes, edges: baseSnap.edges, assignments: baseSnap.assignments, agents: baseSnap.agents,
+      draft: draftSnap ? {
+        number: draftSnap.number, defaultL1Agent: draftSnap.defaultL1Agent,
+        nodes: draftSnap.nodes, edges: draftSnap.edges, assignments: draftSnap.assignments, agents: draftSnap.agents,
+      } : null,
+    };
+    const dirs = ensureConfigDirs(this.workspaceObj.path);
+    writeJsonAtomic(join(dirs.workflows, `${safeFileStem(g.key)}.json`), data);
+  }
+
+  removeGraphFileByKey(key) {
+    const dirs = resolveConfigDirs(this.workspaceObj.path);
+    removeJsonFile(join(dirs.workflows, `${safeFileStem(key)}.json`));
+  }
+
+  /* 导入一个 Agent 文件：默认只新增不覆盖；overwrite 时按名字覆盖既有 Agent。 */
+  importConfigAgent(data, overwrite = false) {
+    if (!data || data.format !== AGENT_FILE_FORMAT || data.formatVersion !== 1) {
+      throw new PilineError('config/format', 'Unsupported agent config file.');
+    }
+    const a = data.agent || {};
+    const name = String(a.name || '').trim();
+    if (!name) throw new PilineError('config/agent-name', 'Agent config file has no name.');
+    const fields = {
+      name,
+      displayName: a.displayName || name,
+      role: a.role || '',
+      kind: a.kind === 'human' ? 'human' : 'agent',
+      avatarColor: a.avatarColor || undefined,
+      avatarSeed: a.avatarSeed || undefined,
+      basePrompt: a.basePrompt || '',
+      models: Array.isArray(a.models) ? a.models : (a.model ? [a.model] : []),
+      skills: (Array.isArray(a.skills) ? a.skills : []).map(s => (typeof s === 'string' ? s : s?.skillKey)).filter(Boolean),
+      ownedSkills: Array.isArray(a.ownedSkills) ? a.ownedSkills : [],
+    };
+    const existing = this.db.prepare('SELECT * FROM agents WHERE name=? AND deleted_at IS NULL').get(name);
+    if (existing && !overwrite) return { name, skipped: true };
+    if (existing) {
+      this.setAgent({ agentId: existing.id, ...fields });
+      return { name, updated: true };
+    }
+    this.createAgent(fields);
+    return { name, created: true };
+  }
+
+  /* 把一个版本快照的内容写进指定草稿版本（指派按 agentName 对回本库 Agent）。 */
+  applyConfigVersion(versionId, snap, extra: any = {}) {
+    const db = this.db;
+    const byName: any = new Map(db.prepare('SELECT id,name FROM agents WHERE deleted_at IS NULL').all().map(a => [a.name, a.id]));
+    const assignmentByNode: any = new Map((snap.assignments || []).map(a => [a.nodeKey, a]));
+    const nodes = (snap.nodes || []).map(n => {
+      const a = assignmentByNode.get(n.key);
+      const assigneeKind = a?.assigneeKind || (n.kind === 'human' ? 'human' : 'agent');
+      const agentId = a && assigneeKind !== 'l1_owner' && a.agentName ? byName.get(a.agentName) : undefined;
+      return { ...n, assigneeKind, agentId };
+    });
+    this.saveGraph({ versionId, nodes, edges: snap.edges || [], defaultL1AgentId: snap.defaultL1Agent ? byName.get(snap.defaultL1Agent) : undefined, ...extra });
+  }
+
+  /* 导入一个工作流文件。文件里 base 即正本（已发布则发布，草稿则保持草稿），
+     draft 字段存在时另起一个草稿版本恢复草稿内容。 */
+  importConfigWorkflowFile(data, overwrite = false) {
+    if (!data || data.format !== WORKFLOW_FILE_FORMAT || data.formatVersion !== 1) {
+      throw new PilineError('config/format', 'Unsupported workflow config file.');
+    }
+    const key = String(data.graph?.key || '').trim();
+    if (!key) throw new PilineError('config/graph-key', 'Workflow config file has no key.');
+    const db = this.db;
+    const existing = db.prepare('SELECT * FROM graphs WHERE workspace_id=? AND key=?').get(this.workspaceId, key);
+    if (existing && !overwrite) return { key, skipped: true };
+    for (const snap of [...(data.agents || []), ...(data.draft?.agents || [])]) {
+      this.importConfigAgent({ format: AGENT_FILE_FORMAT, formatVersion: 1, agent: snap }, overwrite);
+    }
+    let graphId;
+    if (!existing) {
+      this.importWorkflow({ workflow: data });
+      graphId = db.prepare('SELECT id FROM graphs WHERE workspace_id=? AND key=?').get(this.workspaceId, key)?.id;
+      if (!graphId) throw new PilineError('config/import', `Workflow ${key} did not import.`);
+    } else {
+      graphId = existing.id;
+    }
+    const latest = () => db.prepare('SELECT * FROM graph_versions WHERE graph_id=? ORDER BY version DESC LIMIT 1').get(graphId);
+    if (existing) {
+      let v = latest();
+      if (v.status !== 'draft') { this.newDraft({ graphId }); v = latest(); }
+      this.applyConfigVersion(v.id, data, { name: data.graph.name, description: data.graph.description });
+    }
+    if (data.status === 'published') this.publishGraph({ versionId: latest().id });
+    if (data.draft) {
+      if (latest().status !== 'draft') this.newDraft({ graphId });
+      this.applyConfigVersion(latest().id, data.draft);
+    }
+    return { key, imported: true };
+  }
+
+  /* 打开工作区时的引导导入：库空（无工作区 Agent 且无工作流）且 config/ 有文件才做。 */
+  bootstrapConfigImport(store) {
+    const db = store.db;
+    /* 空库判断只看「定义」：机器 Agent 与未归档工作流。真人 Boss 是每库必有的
+       种子（seed.sql），不算；clone: 前缀是全局模板的只读投影，不算。 */
+    const agentCount = db.prepare("SELECT count(*) n FROM agents WHERE kind='agent' AND deleted_at IS NULL AND id NOT LIKE 'clone:%'").get().n;
+    const graphCount = db.prepare("SELECT count(*) n FROM graphs WHERE archived_at IS NULL AND id NOT LIKE 'clone:%'").get().n;
+    if (agentCount > 0 || graphCount > 0) return { bootstrapped: false, reason: 'library-not-empty' };
+    const dirs = resolveConfigDirs(store.workspace.path);
+    const agentFiles = listConfigFiles(dirs.agents);
+    const workflowFiles = listConfigFiles(dirs.workflows);
+    if (!agentFiles.length && !workflowFiles.length) return { bootstrapped: false, reason: 'no-config-files' };
+    /* 引导期间 ensure() 尚未回填这三个句柄，先把它们指到本 store 再复用既有导入逻辑。 */
+    const prevDb = this.db, prevObj = this.workspaceObj, prevId = this.workspaceId;
+    this.db = db; this.workspaceObj = store.workspace; this.workspaceId = store.workspaceId;
+    try {
+      const summary = { agents: [], workflows: [] };
+      for (const file of agentFiles) {
+        try { summary.agents.push(this.importConfigAgent(readConfigFile(dirs.agents, file), false)); }
+        catch (error) { this.recordConfigError(store, 'bootstrap.agent', error); }
+      }
+      for (const file of workflowFiles) {
+        try { summary.workflows.push(this.importConfigWorkflowFile(readConfigFile(dirs.workflows, file), false)); }
+        catch (error) { this.recordConfigError(store, 'bootstrap.workflow', error); }
+      }
+      if (store.configDiag) store.configDiag.bootstrappedAt = new Date().toISOString();
+      return { bootstrapped: true, ...summary };
+    } finally {
+      this.db = prevDb; this.workspaceObj = prevObj; this.workspaceId = prevId;
+    }
+  }
+
+  /* 全量导出：把当前库的 Agent 与未归档工作流全部写一遍，并清掉已不在库里的孤儿
+     文件（按文件内容核对，认不出的文件不动）。 */
+  configExportAll() {
+    const dirs = ensureConfigDirs(this.workspaceObj.path);
+    const db = this.db;
+    const agents = db.prepare("SELECT * FROM agents WHERE deleted_at IS NULL AND id NOT LIKE 'clone:%' ORDER BY name").all();
+    const agentNames = new Set(agents.map(a => a.name));
+    for (const a of agents) writeJsonAtomic(join(dirs.agents, `${safeFileStem(a.name)}.json`), this.agentFileData(a));
+    const graphs = db.prepare("SELECT * FROM graphs WHERE workspace_id=? AND archived_at IS NULL AND id NOT LIKE 'clone:%' ORDER BY key").all(this.workspaceId);
+    const graphKeys = new Set(graphs.map(g => g.key));
+    for (const g of graphs) this.syncGraphFile(g.id);
+    const prune = (dir, allowedStems, ownerName, owners) => {
+      for (const file of listConfigFiles(dir)) {
+        if (allowedStems.has(file.replace(/\.json$/, ''))) continue;
+        try {
+          const data = readConfigFile(dir, file);
+          if (ownerName(data) && !owners.has(ownerName(data))) removeJsonFile(join(dir, file));
+        } catch { /* 认不出的文件不删 */ }
+      }
+    };
+    prune(dirs.agents, new Set(agents.map(a => safeFileStem(a.name))), d => d?.agent?.name, agentNames);
+    prune(dirs.workflows, new Set(graphs.map(g => safeFileStem(g.key))), d => d?.graph?.key, graphKeys);
+    const store = this.configStore();
+    if (store?.configDiag) { store.configDiag.lastExportAt = new Date().toISOString(); store.configDiag.errors = []; }
+    return { agents: agents.length, workflows: graphs.length };
+  }
+
+  /* 显式导入：默认只新增不覆盖；overwrite:true 时按名字/键覆盖。 */
+  configImportAll(p: any = {}) {
+    const overwrite = p?.overwrite === true;
+    const dirs = resolveConfigDirs(this.workspaceObj.path);
+    const store = this.configStore();
+    const summary = { overwrite, agents: [], workflows: [], errors: [] };
+    for (const file of listConfigFiles(dirs.agents)) {
+      try { summary.agents.push(this.importConfigAgent(readConfigFile(dirs.agents, file), overwrite)); }
+      catch (error) { summary.errors.push({ file: `agents/${file}`, message: String(error?.message || error).slice(0, 300) }); }
+    }
+    for (const file of listConfigFiles(dirs.workflows)) {
+      try { summary.workflows.push(this.importConfigWorkflowFile(readConfigFile(dirs.workflows, file), overwrite)); }
+      catch (error) { summary.errors.push({ file: `workflows/${file}`, message: String(error?.message || error).slice(0, 300) }); }
+    }
+    if (store?.configDiag) store.configDiag.lastImportAt = new Date().toISOString();
+    return summary;
+  }
+
+  configStatus() {
+    const dirs = resolveConfigDirs(this.workspaceObj.path);
+    const agentFiles = listConfigFiles(dirs.agents);
+    const workflowFiles = listConfigFiles(dirs.workflows);
+    const diag = this.configStore()?.configDiag || {};
+    return {
+      dir: dirs.dir,
+      agents: { count: agentFiles.length, files: agentFiles },
+      workflows: { count: workflowFiles.length, files: workflowFiles },
+      lastExportAt: diag.lastExportAt || null,
+      lastImportAt: diag.lastImportAt || null,
+      bootstrappedAt: diag.bootstrappedAt || null,
+      lastError: (diag.errors || []).at(-1) || null,
+      errorCount: (diag.errors || []).length,
+    };
+  }
+
+  /* 随 state 下发的轻量视图（目录与文件数每次实扫，诊断取缓存）。 */
+  configFilesView() {
+    try {
+      const dirs = resolveConfigDirs(this.workspaceObj.path);
+      const diag = this.configStore()?.configDiag || {};
+      return {
+        dir: dirs.dir,
+        agentCount: listConfigFiles(dirs.agents).length,
+        workflowCount: listConfigFiles(dirs.workflows).length,
+        lastExportAt: diag.lastExportAt || null,
+        lastImportAt: diag.lastImportAt || null,
+        lastError: (diag.errors || []).at(-1) || null,
+      };
+    } catch { return null; }
   }
 
   /* 工作区 Agent / 节点的 ownedSkills 落库形态：只记名字时按名字校验；带全文的
@@ -3484,6 +3808,8 @@ export class PilineService {
       workspaceSettings: this.workspaceSettingsView(),
       /* WS 设置页（阶段 3a）：只读工作区信息。 */
       workspaceInfo: this.workspaceInfoView(),
+      /* 配置文件（阶段 6「进 Git」）：目录与文件数 + 上次导出诊断。 */
+      configFiles: this.configFilesView(),
       serverTime: iso(Date.now()),
     };
   }
@@ -3526,6 +3852,10 @@ export class PilineService {
     if (type === 'skill.save') return this.saveWorkspaceSkill(p, body?.sessionId);
     if (type === 'skill.delete') return this.deleteWorkspaceSkill(p, body?.sessionId);
     if (type === 'skill.list') return { skills: this.workspaceSkillList() };
+    /* 阶段 6「进 Git」：配置文件的状态查看 / 全量导出 / 显式导入。 */
+    if (type === 'config.status') return this.configStatus();
+    if (type === 'config.export') return this.configExportAll();
+    if (type === 'config.import') return this.configImportAll(p);
     if (type === 'skills.stats') return this.skillsStats(true);
     if (type === 'skill.get') return this.readWorkspaceSkill(p);
     if (type === 'workspace.defaultL1Agent.set') return this.setDefaultL1Agent(p);
@@ -4377,6 +4707,7 @@ export class PilineService {
     const seed = String(p.seed || '').trim();
     if (!seed) throw new PilineError('agent/seed', 'Seed is required.');
     db.prepare("UPDATE agents SET avatar_seed=?, updated_at=CAST(strftime('%s','now') AS INTEGER)*1000 WHERE id=?").run(seed, a.id);
+    this.syncConfig('agent.avatar', () => this.syncAgentFile(a.id));
     return this.state(this.currentSessionId);
   }
 
@@ -4392,6 +4723,7 @@ export class PilineService {
     if (!p.confirm) return { confirmationNeeded: true, message: `将归档工作流 ${g.name}；请确认后带 confirm:true 重试。` };
     const referencedTasks = db.prepare('SELECT count(*) n FROM tasks WHERE graph_id=?').get(g.id).n;
     db.prepare('UPDATE graphs SET archived_at=CAST(strftime(\'%s\',\'now\') AS INTEGER)*1000, updated_at=CAST(strftime(\'%s\',\'now\') AS INTEGER)*1000 WHERE id=?').run(g.id);
+    this.syncConfig('graph.archive', () => this.removeGraphFileByKey(g.key));
     this.noteChange();
     return { archived: g.id, referencedTasks, onlyArchive: referencedTasks > 0, state: this.state(this.currentSessionId) };
   }
@@ -4405,6 +4737,7 @@ export class PilineService {
     const refs = db.prepare('SELECT (SELECT count(*) FROM graph_versions WHERE default_l1_agent_id=?)+(SELECT count(*) FROM tasks WHERE l1_agent_id=?)+(SELECT count(*) FROM node_assignments WHERE agent_id=?) n').get(a.id, a.id, a.id).n;
     if (refs) throw new PilineError('agent/in-use', `被 ${refs} 处引用（版本默认 L1/Task/节点指派），禁止删除。`, 409);
     db.prepare("UPDATE agents SET deleted_at=CAST(strftime('%s','now') AS INTEGER)*1000 WHERE id=?").run(a.id);
+    this.syncConfig('agent.delete', () => this.removeAgentFileByName(a.name));
     return this.state(this.currentSessionId);
   }
 
@@ -4430,6 +4763,7 @@ export class PilineService {
       db.prepare('DELETE FROM agent_skills WHERE agent_id=?').run(a.id);
       for (const key of keys) db.prepare('INSERT INTO agent_skills (id,agent_id,skill_key) VALUES (?,?,?)').run(randomUUID(), a.id, key);
     }
+    this.syncConfig('agent.save', () => this.syncAgentFile(a.id, a.name));
     return this.state(this.currentSessionId);
   }
 
@@ -4441,7 +4775,7 @@ export class PilineService {
     const current = db.prepare('SELECT * FROM graph_versions WHERE graph_id=? ORDER BY version DESC LIMIT 1').get(gid);
     if (!current) throw new PilineError('version/not-found', 'No workflow version.');
     if (current.status === 'draft') return this.state(this.currentSessionId);
-    return withImmediateTx(db, tx => {
+    const state = withImmediateTx(db, tx => {
       const id = randomUUID();
       const version = current.version + 1;
       tx.prepare(`INSERT INTO graph_versions (id,graph_id,version,status,based_on_version_id,default_l1_agent_id)
@@ -4461,6 +4795,9 @@ export class PilineService {
       }
       return this.state(this.currentSessionId);
     });
+    /* 阶段 6：草稿建立后同步配置文件（draft 字段随文件更新）。 */
+    this.syncConfig('graph.newDraft', () => this.syncGraphFile(gid));
+    return state;
   }
 
   createAgent(p) {
@@ -4474,6 +4811,7 @@ export class PilineService {
       VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`).run(agentId, this.workspaceId, kind, name, p.displayName || name, p.role || '', p.avatarColor || '#64748b', p.avatarSeed || name, p.basePrompt || '', models[0] || '', JSON.stringify(models), JSON.stringify(compactOwnedSkills(owned)));
     const keys = new Set([...(Array.isArray(p.skills) ? p.skills : []).map(key => String(key || '').trim()).filter(Boolean), ...owned.map(skill => skill.name)]);
     for (const key of keys) this.db.prepare('INSERT INTO agent_skills (id,agent_id,skill_key) VALUES (?,?,?)').run(randomUUID(), agentId, key);
+    this.syncConfig('agent.create', () => this.syncAgentFile(agentId));
     return this.state(this.currentSessionId);
   }
 
@@ -4482,9 +4820,11 @@ export class PilineService {
     if (!name) throw new PilineError('graph/name', 'Workflow name is required.');
     const db = this.db;
     const key = `graph-${Date.now().toString(36)}`;
-    return withImmediateTx(db, tx => {
+    let graphId = null;
+    const state = withImmediateTx(db, tx => {
       tx.prepare('INSERT INTO graphs (id,workspace_id,key,name,description) VALUES (?,?,?,?,?)').run(randomUUID(), this.workspaceId, key, name, p.description || '');
       const g = tx.prepare('SELECT id FROM graphs WHERE workspace_id=? AND key=?').get(this.workspaceId, key);
+      graphId = g.id;
       const v = randomUUID();
       const defaultL1 = this.resolveCreateGraphDefaultL1(tx, p);
       tx.prepare(`INSERT INTO graph_versions (id,graph_id,version,status,default_l1_agent_id) VALUES (?,?,?,?,?)`).run(v, g.id, 1, 'draft', defaultL1);
@@ -4492,6 +4832,8 @@ export class PilineService {
       tx.prepare(`INSERT INTO graph_nodes (id,graph_version_id,key,name,kind,node_role,layout_x,layout_y,sort_order) VALUES (?,?,?,?,?,?,?,?,?)`).run(randomUUID(), v, 'end', '完成', 'marker', 'end', 180, 272, 1);
       return this.state(this.currentSessionId);
     });
+    this.syncConfig('graph.create', () => this.syncGraphFile(graphId));
+    return state;
   }
 
   saveGraph(p) {
@@ -4499,6 +4841,7 @@ export class PilineService {
     const v = db.prepare('SELECT * FROM graph_versions WHERE id=?').get(p.versionId);
     if (!v) throw new PilineError('version/not-found', 'Version not found.', 404);
     if (v.status !== 'draft') throw new PilineError('version/published', 'Published versions are immutable; create a new draft.');
+    let state;
     /* 未提供的数组保持原样：只在真缺省时回读库内现状，避免「只传 nodes」把边清空。 */
     const storedNodes = () => db.prepare(`SELECT n.key,n.name,n.kind,n.node_role,n.layout_x,n.layout_y,n.prompt,n.outcome,n.config_json,n.skills_json,n.models_json,n.owned_skills_json,
         a.assignee_kind,a.agent_id FROM graph_nodes n
@@ -4533,7 +4876,7 @@ export class PilineService {
       if (edgeSigs.has(sig)) throw new PilineError('graph/edge', 'Duplicate edges are not allowed.');
       edgeSigs.add(sig);
     }
-    return withImmediateTx(db, tx => {
+    state = withImmediateTx(db, tx => {
       tx.prepare('DELETE FROM graph_edges WHERE graph_version_id=?').run(v.id);
       tx.prepare('DELETE FROM node_assignments WHERE graph_version_id=?').run(v.id);
       tx.prepare('DELETE FROM graph_nodes WHERE graph_version_id=?').run(v.id);
@@ -4580,6 +4923,9 @@ export class PilineService {
       }
       return this.state(this.currentSessionId);
     });
+    /* 阶段 6：草稿保存后同步配置文件；失败只记警告。 */
+    this.syncConfig('graph.save', () => this.syncGraphFile(v.graph_id));
+    return state;
   }
 
   publishGraph(p, reservedSkillNames = null) {
@@ -4589,10 +4935,13 @@ export class PilineService {
     if (v.status === 'published') return this.state(this.currentSessionId);
     const reserved = Array.isArray(reservedSkillNames) ? reservedSkillNames : this.reservedSkillNames();
     assertGraphPublishable(workspaceGraphDefinition(db, v, reserved));
-    return withImmediateTx(db, tx => {
+    const state = withImmediateTx(db, tx => {
       tx.prepare("UPDATE graph_versions SET status='published', published_at=CAST(strftime('%s','now') AS INTEGER)*1000, published_by='panel' WHERE id=?").run(v.id);
       return this.state(this.currentSessionId);
     });
+    /* 阶段 6：发布后同步配置文件（正本换成已发布版本）。 */
+    this.syncConfig('graph.publish', () => this.syncGraphFile(v.graph_id));
+    return state;
   }
 
   exportWorkflow(p) {
@@ -4667,7 +5016,7 @@ export class PilineService {
     if (!defaultAgent) throw new PilineError('import/l1', '导入失败：文件里没有可用的负责人 Agent，本工作区也没有机器 Agent。请先新建一个 Agent，再重新导入。');
     const graphId = randomUUID();
     const versionId = randomUUID();
-    return withImmediateTx(db, tx => {
+    const importedState = withImmediateTx(db, tx => {
       tx.prepare('INSERT INTO graphs (id,workspace_id,key,name,description) VALUES (?,?,?,?,?)')
         .run(graphId, this.workspaceId, key, data.graph?.name || '导入的工作流', data.graph?.description || '');
       tx.prepare(`INSERT INTO graph_versions (id,graph_id,version,status,default_l1_agent_id) VALUES (?,?,?,?,?)`)
@@ -4691,5 +5040,13 @@ export class PilineService {
       }
       return this.state(this.currentSessionId);
     });
+    /* 阶段 6：导入即落一份配置文件。 */
+    this.syncConfig('workflow.import', () => this.syncGraphFileByKey(key));
+    return importedState;
+  }
+
+  syncGraphFileByKey(key) {
+    const g = this.db.prepare('SELECT id FROM graphs WHERE workspace_id=? AND key=?').get(this.workspaceId, key);
+    if (g) this.syncGraphFile(g.id);
   }
 }

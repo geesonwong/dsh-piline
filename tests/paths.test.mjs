@@ -44,7 +44,7 @@ test('ensureWorkspaceDataDir writes the .piline .gitignore', () => {
   try {
     const dir = ensureWorkspaceDataDir(root);
     assert.equal(dir, join(resolve(root), '.piline'));
-    assert.equal(readFileSync(join(dir, '.gitignore'), 'utf8'), '*\n!.gitignore\n!binding.json\n');
+    assert.equal(readFileSync(join(dir, '.gitignore'), 'utf8'), '*\n!.gitignore\n!binding.json\n!config/\n!config/**\n');
     writeFileSync(join(dir, '.gitignore'), 'custom\n');
     ensureWorkspaceDataDir(root);
     assert.equal(readFileSync(join(dir, '.gitignore'), 'utf8'), 'custom\n');

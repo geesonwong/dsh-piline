@@ -1451,8 +1451,7 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
        （会被构建漏拷）。tests/i18n.test.mjs 逐字比对 I18N_SOURCE 与正本。
        取值 tr(keyOrZh, vars)：key 命中字典；否则按「中文源串」反查同一份字典；
        再否则原样返回并在开发态 console.warn。{n} 占位按 vars 替换，缺变量保留字面量。 */
-    const I18N_SOURCE = `
-{
+    const I18N_SOURCE = `{
   "meta": {
     "name": "piline-i18n-dictionary",
     "version": "v1",
@@ -1464,8 +1463,8 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
     "excluded": "品牌名 PiLine、DSH、Start/End/flow/rework 等协议词保留原文不设键；动态数据（Agent 名、任务标题、工作流名、模型名、Skill 名、工作区名、Cycle 名）不翻译",
     "combos": "组合行由键以 “ · ” 拼接，不单设键：工作流元信息「{n} 节点 · {n} 返工边 · {n} 个任务 · 更新 {age}」= workflows.nodeCount + workflows.reworkCount + workflows.taskCount + common.updatedAge；出边行「{target} · {kind}」= workflows.inspector.outEdgeItem；共享后缀 = common.sharedSuffix",
     "totals": {
-      "zh": 800,
-      "en": 800
+      "zh": 815,
+      "en": 815
     }
   },
   "zh": {
@@ -2130,6 +2129,21 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
     "ws.taskDirsOpen": "在侧栏打开",
     "ws.taskDirsCopyFailed": "复制失败",
     "ws.taskDirsLoadFailed": "任务目录读取失败",
+    "ws.configTitle": "配置文件",
+    "ws.configDesc": "工作区的 Agent 与工作流定义随项目保存在 config/ 目录（一物一文件），保存时自动写入，可随仓库进 Git；导入默认只新增、不覆盖已有定义。",
+    "ws.configDirLabel": "配置目录",
+    "ws.configAgentFiles": "Agent 文件",
+    "ws.configWorkflowFiles": "工作流文件",
+    "ws.configLastExport": "上次导出",
+    "ws.configLastImport": "上次导入",
+    "ws.configNever": "尚未",
+    "ws.configExportBtn": "导出到文件",
+    "ws.configImportBtn": "从文件导入",
+    "ws.configImportConfirmBtn": "确认导入",
+    "ws.configImportConfirm": "将从 config/ 目录导入；默认只新增、不覆盖已有定义。确认继续？",
+    "ws.configExportError": "上次导出失败",
+    "toast.configExported": "已导出到配置文件",
+    "toast.configImported": "已从配置文件导入",
     "ws.appearanceTitle": "外观",
     "ws.appearanceThemeLabel": "主题",
     "ws.appearanceLangLabel": "语言",
@@ -2932,6 +2946,21 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
     "ws.taskDirsOpen": "Open in sidebar",
     "ws.taskDirsCopyFailed": "Copy failed",
     "ws.taskDirsLoadFailed": "Failed to load task directories",
+    "ws.configTitle": "Config files",
+    "ws.configDesc": "Workspace agent and workflow definitions are saved under config/ (one file each) and written automatically on save; they can live in Git with the repo. Import only adds by default and never overwrites existing definitions.",
+    "ws.configDirLabel": "Directory",
+    "ws.configAgentFiles": "Agent files",
+    "ws.configWorkflowFiles": "Workflow files",
+    "ws.configLastExport": "Last export",
+    "ws.configLastImport": "Last import",
+    "ws.configNever": "Never",
+    "ws.configExportBtn": "Export to files",
+    "ws.configImportBtn": "Import from files",
+    "ws.configImportConfirmBtn": "Confirm import",
+    "ws.configImportConfirm": "Import from config/? Existing definitions are not overwritten by default. Continue?",
+    "ws.configExportError": "Last export failed",
+    "toast.configExported": "Exported to config files",
+    "toast.configImported": "Imported from config files",
     "ws.appearanceTitle": "Appearance",
     "ws.appearanceThemeLabel": "Theme",
     "ws.appearanceLangLabel": "Language",
@@ -3072,8 +3101,7 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
     "instantiate.open": "Open workspace",
     "toast.instantiateDone": "Copied to workspace: 1 workflow · {agents} agents · {skills} skills ({skipped} skipped)"
   }
-}
-`;
+}`;
     const I18N = JSON.parse(I18N_SOURCE) as { meta: any; zh: Record<string, string>; en: Record<string, string> };
     /* 中文源串 → key：只为「同一中文、同一英文」的键建反查（正本内 6 组同值键英文也相同）。 */
     const I18N_ZH_KEY: Record<string, string> = {};
@@ -8527,6 +8555,13 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
     const kv = (labelKey: any, valueNode: any) => h('div', { className: 'pl-kv' }, h('span', null, tr(labelKey)), valueNode);
     const pathNode = (path: any) => h('code', { title: path }, String(path || '—'));
 
+    /* 配置文件（阶段 6「进 Git」）：config/ 目录状态 + 导出 / 导入（导入先确认）。 */
+    const cfg = state?.configFiles || null;
+    const cfgTs = value => (value ? h('code', { title: String(value) }, new Date(value).toLocaleString()) : h('span', null, tr('ws.configNever')));
+    const [cfgConfirm, setCfgConfirm] = useState(false);
+    const cfgExport = async () => { setCfgConfirm(false); await act('config.export', {}, tr('toast.configExported')); };
+    const cfgImport = async () => { setCfgConfirm(false); await act('config.import', { overwrite: false }, tr('toast.configImported')); };
+
     const wsMenu = h('nav', { className: 'pl-ws-menu', role: 'tablist', 'aria-label': tr('ws.sectionNavAria') },
       WS_MENU_GROUPS.map(g => h('button', {
         key: g.id, type: 'button', role: 'tab',
@@ -8639,12 +8674,31 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
                         ? h('button', { type: 'button', className: 'pl-taskdirs-path', title: item.dir, 'aria-label': tr('ws.taskDirsOpen'), onClick: () => wsOpenDir(item.dir) }, item.dir)
                         : h('span', { className: 'pl-taskdirs-path pl-taskdirs-missing' }, tr('ws.taskDirsMissing'))))))));
 
+    /* 配置文件卡片（阶段 6「进 Git」）：与概览各卡同形；导入按钮先确认再提交。 */
+    const configCard = h('div', { className: 'pl-card pl-ws-panel', id: 'pl-ws-sec-config' },
+      h('h3', null, tr('ws.configTitle')),
+      h('p', { className: 'pl-ws-desc' }, tr('ws.configDesc')),
+      cfg == null
+        ? h('p', { className: 'pl-muted', role: 'alert' }, tr('ws.taskDirsLoadFailed'))
+        : h(React.Fragment, null,
+            kv('ws.configDirLabel', pathNode(cfg.dir)),
+            kv('ws.configAgentFiles', String(cfg.agentCount ?? 0)),
+            kv('ws.configWorkflowFiles', String(cfg.workflowCount ?? 0)),
+            kv('ws.configLastExport', cfgTs(cfg.lastExportAt)),
+            kv('ws.configLastImport', cfgTs(cfg.lastImportAt)),
+            cfg.lastError ? h('p', { className: 'pl-muted', role: 'alert', style: { margin: '6px 0 0' } }, `${tr('ws.configExportError')}：${cfg.lastError.message || ''}`) : null,
+            h('div', { className: 'pl-ws-owner-bar', style: { marginTop: 10 } },
+              h('button', { className: 'pl-button', disabled: busy, onClick: cfgExport }, tr('ws.configExportBtn')),
+              cfgConfirm
+                ? h('button', { className: 'pl-button danger', disabled: busy, onClick: cfgImport, title: tr('ws.configImportConfirm') }, tr('ws.configImportConfirmBtn'))
+                : h('button', { className: 'pl-button', disabled: busy, onClick: () => setCfgConfirm(true) }, tr('ws.configImportBtn')))));
+
     return h('div', { className: 'pl-ws-shell' },
       wsMenu,
       activeGroup === 'prompt' ? promptStage
         : activeGroup === 'preferences' ? preferencesStage
         : activeGroup === 'appearance' ? appearanceStage
-        : overviewStage);
+        : h('div', { className: 'pl-ws-stage', role: 'tabpanel', 'aria-label': tr('ws.nav.overview') }, overviewStage, configCard));
   }
 
     /* ---------- slot-facing components ---------- */

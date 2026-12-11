@@ -128,7 +128,9 @@ export function ensureWorkspaceDataDir(workspaceRoot) {
   const dir = resolveWorkspaceDataDir(workspaceRoot);
   mkdirSync(dir, { recursive: true });
   const ignore = join(dir, '.gitignore');
-  if (!existsSync(ignore)) writeFileSync(ignore, '*\n!.gitignore\n!binding.json\n');
+  /* config/ 是工作区 Agent 与工作流定义的落盘正本（随项目进 Git），
+     必须从整目录忽略里重新放行；db/、tasks/ 等其余运行数据维持忽略。 */
+  if (!existsSync(ignore)) writeFileSync(ignore, '*\n!.gitignore\n!binding.json\n!config/\n!config/**\n');
   return dir;
 }
 
