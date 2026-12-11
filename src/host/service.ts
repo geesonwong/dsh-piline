@@ -965,7 +965,7 @@ export class PilineService {
       let cwd;
       try { if (sessionId) cwd = this.workspace(sessionId).path; } catch { cwd = undefined; }
       try {
-        const list = await skills.list({ cwd });
+        const list = await this.listHostSkills(sessionId, cwd);
         skillList = (list || []).map(s => ({
           name: s.name, description: s.description || '', source: s.source || '', whenToUse: s.whenToUse || '',
         }));
@@ -994,7 +994,7 @@ export class PilineService {
     try { skills = this.ctx.get?.('skills') || this.ctx.skills; } catch { skills = null; }
     if (!skills || typeof skills.list !== 'function') return fallback;
     try {
-      const list = await skills.list({ cwd });
+      const list = await this.listHostSkills(undefined, cwd);
       const names = new Set(fallback);
       for (const entry of Array.isArray(list) ? list : []) {
         const source = String(entry?.source || '');
@@ -2587,7 +2587,7 @@ export class PilineService {
       publish: async p => {
         const reserved = await this.hostReservedSkillNames(this.safeWorkspacePath(sid));
         if (global) {
-          this.globalAction({ type: 'graph.publish', payload: { ...(p || {}), versionId: versionId(p?.versionId), reservedSkillNames: reserved } });
+          await this.globalAction({ type: 'graph.publish', payload: { ...(p || {}), versionId: versionId(p?.versionId), reservedSkillNames: reserved } });
           this.noteChange();
           return designGraphs();
         }
@@ -2820,15 +2820,53 @@ export class PilineService {
   /* 拿宿主技能清单（fail-closed，阶段 4 Lead 复核修正）：技能服务缺失或 list()
      抛错都不放行，原始原因写进错误消息；绝不吞掉。 */
   async requireSkillCatalog(purpose, args) {
-    const skillsService = this.skillCatalogService();
-    if (!skillsService) {
-      throw new PilineError('skills/catalog-unavailable', `${purpose}：无法取得宿主 Skill 清单（宿主 Skill 服务缺失），不能继续。请重启宿主或检查插件状态后重试。`, 503);
-    }
     let list: any[] = [];
-    try { list = await skillsService.list(args); } catch (error: any) {
+    try { list = await this.listHostSkills(args?.sessionId, args?.cwd); } catch (error: any) {
+      if (error instanceof PilineError) throw error;
       throw new PilineError('skills/catalog-unavailable', `${purpose}：无法取得宿主 Skill 清单（${error?.message || error}），不能继续。`, 503);
     }
     return new Set((Array.isArray(list) ? list : []).map(entry => String(entry?.name || '')).filter(Boolean));
+  }
+
+  /* 解析技能作用域（参照官方 @deepseek-ai/dsh-api-session-controller
+     types/skill-catalog.js，只读参考）：有活跃会话时用该会话的 Agent 对象当
+     scope（与 dsh-tool-skill 的 scope: exec.agent 一致）；否则向预设注册表借
+     作用域 acquireScope()，scope 用 lease.key，归还由调用方在 finally 里经
+     lease[Symbol.asyncDispose]() 完成。预设服务缺失或 acquireScope 抛错按官方
+     scopeFor 口径回落 scope=undefined（只合并全局层），不放宽上层校验。 */
+  async resolveSkillScope(sessionId) {
+    const agents = this.ctx.get?.('agents') || this.ctx.agents;
+    if (sessionId && agents && typeof agents.get === 'function') {
+      try {
+        const live = agents.get(sessionId);
+        if (live !== undefined) return { scope: live, lease: null };
+      } catch { /* 查会话失败按无会话处理 */ }
+    }
+    const presets = this.ctx.get?.('agentPresets') || this.ctx.agentPresets;
+    if (!presets || typeof presets.acquireScope !== 'function') return { scope: undefined, lease: null };
+    let lease: any = null;
+    try { lease = await presets.acquireScope(); } catch { return { scope: undefined, lease: null }; }
+    return { scope: lease?.key, lease };
+  }
+
+  /* 取宿主技能清单（带作用域）：DSH Web 模式禁用全局 skill-filesystem，技能挂在
+     各 Agent Preset 的作用域里；不带 scope 的 skills.list 只看全局层
+     （bundled/runtime），系统与项目目录技能全缺。取法：先 resolveSkillScope，
+     再 skills.list({ cwd, scope })；借来的 lease 在 finally 归还防泄漏。 */
+  async listHostSkills(sessionId, cwd) {
+    const skillsService = this.skillCatalogService();
+    if (!skillsService) {
+      throw new PilineError('skills/catalog-unavailable', '无法取得宿主 Skill 清单（宿主 Skill 服务缺失），不能继续。请重启宿主或检查插件状态后重试。', 503);
+    }
+    const { scope, lease } = await this.resolveSkillScope(sessionId);
+    try {
+      return await skillsService.list({ cwd, scope });
+    } finally {
+      /* 当前 tsconfig lib 不含 Symbol.asyncDispose 类型，取注册表符号等价使用。 */
+      const disposeKey: any = (Symbol as any).asyncDispose;
+      try { if (lease && disposeKey && typeof lease[disposeKey] === 'function') await lease[disposeKey](); }
+      catch { /* 归还失败不掩盖清单结果 */ }
+    }
   }
 
   /* 同步汇总一次启动要核对的技能名（空＝无需核对宿主清单，保持同步路径）。

@@ -69,7 +69,7 @@ function registerRoutesInner(ctx, service, register, disposers) {
   register({
     path: '/api/piline/global/action', methods: ['POST'], requestBody: 'buffered',
     fetch: async request => {
-      try { return writeOk(service, service.globalAction(await readJson(request))); }
+      try { return writeOk(service, await service.globalAction(await readJson(request))); }
       catch (error) { return fail(error); }
     },
   });
