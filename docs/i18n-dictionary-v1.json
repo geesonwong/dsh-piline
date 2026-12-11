@@ -10,8 +10,8 @@
     "excluded": "品牌名 PiLine、DSH、Start/End/flow/rework 等协议词保留原文不设键；动态数据（Agent 名、任务标题、工作流名、模型名、Skill 名、工作区名、Cycle 名）不翻译",
     "combos": "组合行由键以 “ · ” 拼接，不单设键：工作流元信息「{n} 节点 · {n} 返工边 · {n} 个任务 · 更新 {age}」= workflows.nodeCount + workflows.reworkCount + workflows.taskCount + common.updatedAge；出边行「{target} · {kind}」= workflows.inspector.outEdgeItem；共享后缀 = common.sharedSuffix",
     "totals": {
-      "zh": 815,
-      "en": 815
+      "zh": 818,
+      "en": 818
     }
   },
   "zh": {
@@ -829,7 +829,10 @@
     "instantiate.skipped": "跳过（同名已存在）",
     "instantiate.warnings": "警告",
     "instantiate.open": "打开工作区",
-    "toast.instantiateDone": "已复制到工作区：工作流 1 · Agent {agents} · 技能 {skills}（跳过 {skipped}）"
+    "toast.instantiateDone": "已复制到工作区：工作流 1 · Agent {agents} · 技能 {skills}（跳过 {skipped}）",
+    "skills.disown": "取消归属",
+    "skills.confirmDeleteOwn": "确认删除（同时从本主人移除）",
+    "skills.workspaceRefsFallback": "工作区引用暂不可用，仅显示全局引用。"
   },
   "en": {
     "prompt.diffSummary": "+{added} / -{removed} lines",
@@ -1646,6 +1649,9 @@
     "instantiate.skipped": "Skipped (same name already exists)",
     "instantiate.warnings": "Warnings",
     "instantiate.open": "Open workspace",
-    "toast.instantiateDone": "Copied to workspace: 1 workflow · {agents} agents · {skills} skills ({skipped} skipped)"
+    "toast.instantiateDone": "Copied to workspace: 1 workflow · {agents} agents · {skills} skills ({skipped} skipped)",
+    "skills.disown": "Disown",
+    "skills.confirmDeleteOwn": "Confirm delete (also removed from this owner)",
+    "skills.workspaceRefsFallback": "Workspace references are temporarily unavailable; showing global references only."
   }
 }

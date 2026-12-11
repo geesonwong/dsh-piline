@@ -585,6 +585,56 @@ test('piline_skill_delete：被 Agent / 节点引用时拒绝并点名来源，�
   } finally { h.teardown(); }
 });
 
+test('piline_skill_delete：引用者只有当前主人自己时放行并把主人字段一并摘掉；有其它引用者照旧拦下；取消归属后目录仍在、统计页标无主', async () => {
+  const h = makeHarness();
+  try {
+    /* ① 两个主人同时引用：即使带上当前主人标识也拦下。 */
+    await h.call('piline_skill_save', { files: { 'SKILL.md': skillFile('solo-skill') } });
+    await h.call('piline_agent_update', { agentId: TEST_LEAD, ownedSkills: [{ name: 'solo-skill' }] });
+    const other = await h.call('piline_agent_create', { name: '另一个主人', displayName: '另一个主人' });
+    const otherAgent = other.agents.find(a => a.name === '另一个主人');
+    await h.call('piline_agent_update', { agentId: otherAgent.id, ownedSkills: [{ name: 'solo-skill' }] });
+    await assert.rejects(
+      () => h.call('piline_skill_delete', { name: 'solo-skill', owner: { kind: 'agent', name: TEST_LEAD } }),
+      error => {
+        assert.match(error.message, /仍被引用/);
+        assert.match(error.message, new RegExp(TEST_LEAD));
+        return true;
+      },
+    );
+    assert.ok(existsSync(join(h.root, '.agents', 'skills', 'solo-skill')), '被拦时目录还在');
+
+    /* ② 解除第二个主人的引用后，唯一引用者＝当前主人：放行，且主人身上的
+       归属字段（owned_skills_json）与技能字段（agent_skills）同步清掉。 */
+    await h.call('piline_agent_update', { agentId: otherAgent.id, ownedSkills: [], skills: [] });
+    const deleted = await h.call('piline_skill_delete', { name: 'solo-skill', owner: { kind: 'agent', name: TEST_LEAD } });
+    assert.equal(deleted.deleted, 'solo-skill');
+    assert.equal(existsSync(join(h.root, '.agents', 'skills', 'solo-skill')), false, '目录删除');
+    const lead = h.svc.db.prepare('SELECT owned_skills_json FROM agents WHERE id=?').get(TEST_LEAD);
+    assert.deepEqual(JSON.parse(lead.owned_skills_json), [], '归属字段清掉');
+    const leadSkills = h.svc.db.prepare('SELECT skill_key FROM agent_skills WHERE agent_id=?').all(TEST_LEAD).map(r => r.skill_key);
+    assert.equal(leadSkills.includes('solo-skill'), false, '技能字段清掉');
+  } finally { h.teardown(); }
+});
+
+test('取消归属：主人字段清掉后磁盘目录保留，WS 统计页标为无主', async () => {
+  const h = makeHarness();
+  try {
+    await h.call('piline_skill_save', { files: { 'SKILL.md': skillFile('disowned-skill', '将被取消归属') } });
+    await h.call('piline_agent_update', { agentId: TEST_LEAD, ownedSkills: [{ name: 'disowned-skill' }] });
+
+    /* 弹框「取消归属」＝从主人的归属与技能字段里移除（保存主人后生效）；磁盘目录不动。 */
+    await h.call('piline_agent_update', { agentId: TEST_LEAD, ownedSkills: [], skills: [] });
+
+    assert.ok(existsSync(join(h.root, '.agents', 'skills', 'disowned-skill')), '磁盘目录保留');
+    const stats = h.svc.action({ sessionId: SESSION, type: 'skills.stats', payload: {} });
+    const row = (stats.workspace.skills || []).find(s => s.name === 'disowned-skill');
+    assert.ok(row, 'WS 统计页仍列出该技能');
+    assert.equal(row.unowned, true, '标记为无主');
+    assert.equal(row.onDisk, true, '磁盘上有目录');
+  } finally { h.teardown(); }
+});
+
 test('工作区 Agent / 节点保存接受只记名字的 ownedSkills，并把名字并进 skills', async () => {
   const h = makeHarness();
   try {

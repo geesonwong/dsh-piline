@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   skillFromUpload, mergeSkillSelection, validateOwnedSkillRefs, validateOwnedSkills,
-  compactOwnedSkills, ownedSkillsNameJson, parseOwnedSkills,
+  compactOwnedSkills, ownedSkillsNameJson, parseOwnedSkills, resolveSkillsStats,
 } from '../lib/shared/owned-skills.js';
 
 const skillFile = (name, description = 'fixture') => `---\nname: ${name}\ndescription: ${description}\n---\nbody of ${name}`;
@@ -72,6 +72,57 @@ test('skillFromUpload: 缺 SKILL.md / 缺文件头 / 名字不合法 / 路径穿
   ]);
   assert.equal(binary.ok, false);
   assert.match(binary.errors.join('；'), /二进制/);
+});
+
+test('skillFromUpload: 二进制判定加固——控制字符占比超 10% 与常见二进制扩展名都拒绝，正常文本不受影响', () => {
+  const skillMd = skillFile('ok-skill');
+  /* 控制字符（除 \t \n \r）占比 > 10%，但不含空字节：也要拒。 */
+  const noisy = 'ok '.repeat(20) + '\u0001\u0002\u0003\u0004\u0005\u0006\u0007\u000b\u000c\u000e\u000f\u0010\u0011\u0012\u0013';
+  const byRatio = skillFromUpload([
+    { path: 'dir/SKILL.md', content: skillMd },
+    { path: 'dir/data/dump.txt', content: noisy },
+  ]);
+  assert.equal(byRatio.ok, false);
+  assert.match(byRatio.errors.join('；'), /二进制/);
+
+  /* 常见二进制扩展名（png），内容里没有空字节：按扩展名拒绝。 */
+  const byExt = skillFromUpload([
+    { path: 'dir/SKILL.md', content: skillMd },
+    { path: 'dir/assets/logo.png', content: 'plain text, no null byte at all' },
+  ]);
+  assert.equal(byExt.ok, false);
+  assert.match(byExt.errors.join('；'), /二进制/);
+
+  /* 正常文本（含 \t \n \r，占比零控制字符）不受影响。 */
+  const okText = skillFromUpload([
+    { path: 'dir/SKILL.md', content: skillMd },
+    { path: 'dir/notes.md', content: '正文\n制表符\t缩进\r\n结尾' },
+  ]);
+  assert.equal(okText.ok, true, okText.errors.join('；'));
+  assert.equal(okText.name, 'ok-skill');
+});
+
+test('resolveSkillsStats: 全局作用域绑定会话被宿主拒绝时退回全局路由；工作区作用域失败不退回', async () => {
+  const system = { system: [{ name: 'kit-x', refs: [] }], workspace: null };
+  const rejected = async () => ({ ok: false, error: 'This session is not attached to a workspace.' });
+
+  /* 全局作用域：绑定会话被拒 → 自动退回全局路由，标记 workspaceFallback。 */
+  const r1 = await resolveSkillsStats({ scope: 'global', boundSessionId: 's1', workspaceStats: rejected, globalStats: async () => system });
+  assert.equal(r1.ok, true);
+  assert.equal(r1.workspaceFallback, true);
+  assert.deepEqual(r1.data, system);
+
+  /* 工作区作用域：失败照旧把错误交回（不退全局路由）。 */
+  const r2 = await resolveSkillsStats({ scope: 'workspace', sessionId: 's1', boundSessionId: 's1', workspaceStats: rejected, globalStats: async () => system });
+  assert.equal(r2.ok, false);
+  assert.match(r2.error, /not attached/);
+  assert.equal(r2.workspaceFallback, false);
+
+  /* 没有绑定会话 → 直接走全局路由，无退回标记。 */
+  const r3 = await resolveSkillsStats({ scope: 'global', boundSessionId: null, globalStats: async () => system });
+  assert.equal(r3.ok, true);
+  assert.equal(r3.workspaceFallback, false);
+  assert.deepEqual(r3.data, system);
 });
 
 test('mergeSkillSelection: 底座技能按勾选替换，历史名字与归属技能名保留', () => {

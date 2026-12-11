@@ -19,7 +19,7 @@ import { diffLines } from '../shared/diff-lines';
    上传拼装、路径规则都在这里，客户端不再抄一套。 */
 import {
   parseOwnedSkills, validateOwnedSkills, skillFromUpload, skillDescriptionOf, skillFilePathError,
-  mergeSkillSelection, RESERVED_SKILL_SOURCES,
+  mergeSkillSelection, RESERVED_SKILL_SOURCES, resolveSkillsStats,
 } from '../shared/owned-skills';
 
 export function pilineClientFactory(require) {
@@ -1463,8 +1463,8 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
     "excluded": "品牌名 PiLine、DSH、Start/End/flow/rework 等协议词保留原文不设键；动态数据（Agent 名、任务标题、工作流名、模型名、Skill 名、工作区名、Cycle 名）不翻译",
     "combos": "组合行由键以 “ · ” 拼接，不单设键：工作流元信息「{n} 节点 · {n} 返工边 · {n} 个任务 · 更新 {age}」= workflows.nodeCount + workflows.reworkCount + workflows.taskCount + common.updatedAge；出边行「{target} · {kind}」= workflows.inspector.outEdgeItem；共享后缀 = common.sharedSuffix",
     "totals": {
-      "zh": 815,
-      "en": 815
+      "zh": 818,
+      "en": 818
     }
   },
   "zh": {
@@ -2282,7 +2282,10 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
     "instantiate.skipped": "跳过（同名已存在）",
     "instantiate.warnings": "警告",
     "instantiate.open": "打开工作区",
-    "toast.instantiateDone": "已复制到工作区：工作流 1 · Agent {agents} · 技能 {skills}（跳过 {skipped}）"
+    "toast.instantiateDone": "已复制到工作区：工作流 1 · Agent {agents} · 技能 {skills}（跳过 {skipped}）",
+    "skills.disown": "取消归属",
+    "skills.confirmDeleteOwn": "确认删除（同时从本主人移除）",
+    "skills.workspaceRefsFallback": "工作区引用暂不可用，仅显示全局引用。"
   },
   "en": {
     "prompt.diffSummary": "+{added} / -{removed} lines",
@@ -3099,7 +3102,10 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
     "instantiate.skipped": "Skipped (same name already exists)",
     "instantiate.warnings": "Warnings",
     "instantiate.open": "Open workspace",
-    "toast.instantiateDone": "Copied to workspace: 1 workflow · {agents} agents · {skills} skills ({skipped} skipped)"
+    "toast.instantiateDone": "Copied to workspace: 1 workflow · {agents} agents · {skills} skills ({skipped} skipped)",
+    "skills.disown": "Disown",
+    "skills.confirmDeleteOwn": "Confirm delete (also removed from this owner)",
+    "skills.workspaceRefsFallback": "Workspace references are temporarily unavailable; showing global references only."
   }
 }`;
     const I18N = JSON.parse(I18N_SOURCE) as { meta: any; zh: Record<string, string>; en: Record<string, string> };
@@ -3692,7 +3698,7 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
       return [...new Set(names)];
     }
 
-    function SkillConfigDialog({ scope, skills, ownedSkills, catalog, getWorkspaceSkill, saveWorkspaceSkill, deleteWorkspaceSkill, onApply, onClose }) {
+    function SkillConfigDialog({ scope, skills, ownedSkills, catalog, ownerRef, getWorkspaceSkill, saveWorkspaceSkill, deleteWorkspaceSkill, onApply, onClose }) {
       const baseSkills = useMemo(() => skillBaseList(catalog), [catalog]);
       const baseNames = useMemo(() => baseSkills.map(item => item.name), [baseSkills]);
       const reservedNames = useMemo(() => skillReservedNames(catalog), [catalog]);
@@ -3790,6 +3796,13 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
         setFilePath('');
         setError(null);
       };
+      /* 缺陷二①：取消归属——只把技能从当前主人的归属清单里摘掉（确定并保存主人后
+         生效，与其它改动同一批次），磁盘上的目录不动；之后在 WS 统计页里显示为无主。 */
+      const disownOwned = name => {
+        setOwned(prev => prev.filter(item => item.name !== name));
+        setConfirmName('');
+        setError(null);
+      };
       const removeOwned = async name => {
         if (confirmName !== name) { setConfirmName(name); return; }
         setConfirmName('');
@@ -3842,7 +3855,9 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
             descriptionOf(item.name, item.files) ? h('div', { className: 'pl-skill-desc' }, descriptionOf(item.name, item.files)) : null),
           h('div', { className: 'pl-skill-row-acts' },
             h('button', { className: 'pl-mini', disabled: busy, onClick: () => openEditor(item.name) }, tr('common.edit')),
-            h('button', { className: 'pl-mini', disabled: busy, onClick: () => removeOwned(item.name) }, confirmName === item.name ? tr('skills.confirmDelete') : tr('common.delete')))))
+            h('button', { className: 'pl-mini', disabled: busy, onClick: () => disownOwned(item.name) }, tr('skills.disown')),
+            h('button', { className: 'pl-mini', disabled: busy, onClick: () => removeOwned(item.name) },
+              confirmName === item.name ? (workspace ? tr('skills.confirmDeleteOwn') : tr('skills.confirmDelete')) : tr('common.delete')))))
           : h('div', { className: 'pl-agent-note' }, tr('skills.emptyOwn')));
       return h(Modal, { onClose, label: tr('skills.configTitle'), scope: true, wide: true },
         h('h2', null, tr('skills.configTitle')),
@@ -7405,9 +7420,11 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
           const node = draft.nodes.find(n => n.key === skillTarget);
           return h(SkillConfigDialog, {
             scope, skills: strListOf(node.skills), ownedSkills: node.ownedSkills || [], catalog,
+            /* 当前主人＝这个节点：删除时宿主用它判定「引用者只有当前主人自己」。 */
+            ownerRef: scope === 'workspace' ? { kind: 'node', graphName: graph.name, nodeKey: skillTarget } : null,
             getWorkspaceSkill: scope === 'workspace' ? name => skillAction('skill.get', { name }, sessionId) : null,
             saveWorkspaceSkill: scope === 'workspace' ? payload => skillAction('skill.save', payload, sessionId) : null,
-            deleteWorkspaceSkill: scope === 'workspace' ? name => skillAction('skill.delete', { name }, sessionId) : null,
+            deleteWorkspaceSkill: scope === 'workspace' ? name => skillAction('skill.delete', { name, owner: { kind: 'node', graphName: graph.name, nodeKey: skillTarget } }, sessionId) : null,
             onApply: result => patchNode(skillTarget, { skills: result.skills, ownedSkills: result.ownedSkills }),
             onClose: () => setSkillTarget(null),
           });
@@ -8113,9 +8130,11 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
             error ? h('div', { className: 'pl-error', style: { marginTop: 12 } }, error) : null)),
         skillDialog ? h(SkillConfigDialog, {
           scope, skills: f.skills, ownedSkills: f.ownedSkills, catalog,
+          /* 当前主人＝正在编辑的这个 Agent：删除时宿主用它判定「引用者只有当前主人自己」。 */
+          ownerRef: scope === 'workspace' && agent ? { kind: 'agent', name: agent.name } : null,
           getWorkspaceSkill: scope === 'workspace' ? name => skillAction('skill.get', { name }, sessionId) : null,
           saveWorkspaceSkill: scope === 'workspace' ? payload => skillAction('skill.save', payload, sessionId) : null,
-          deleteWorkspaceSkill: scope === 'workspace' ? name => skillAction('skill.delete', { name }, sessionId) : null,
+          deleteWorkspaceSkill: scope === 'workspace' && agent ? name => skillAction('skill.delete', { name, owner: { kind: 'agent', name: agent.name } }, sessionId) : null,
           onApply: result => { setF(prev => ({ ...prev, skills: result.skills, ownedSkills: result.ownedSkills })); setDirty(true); },
           onClose: () => setSkillDialog(false),
         }) : null);
@@ -8132,22 +8151,27 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
       const [loading, setLoading] = useState(true);
       const [query, setQuery] = useState('');
       const [openKey, setOpenKey] = useState(null);
+      /* 缺陷一：全局作用域下绑定会话被宿主拒绝时退回全局路由；workspaceFallback=true
+         表示这次数据只含系统技能与全局引用，页面给一句不刺眼的提示，不显示报错。 */
+      const [fallback, setFallback] = useState(false);
       const load = useCallback(async () => {
         setLoading(true);
         setError(null);
         try {
-          const bound = scope === 'workspace' ? sessionId : latestWorkspaceSessionId();
-          if (bound) {
-            const r = await skillAction('skills.stats', {}, bound);
-            if (!r.ok) throw new Error(r.error || 'skills.stats failed');
-            setData(r.data);
-          } else {
-            const res = await call('/api/piline/global/action', { method: 'POST', body: JSON.stringify({ type: 'skills.stats', payload: {} }) });
-            setData(res.data);
-          }
+          const r = await resolveSkillsStats({
+            scope,
+            sessionId,
+            boundSessionId: scope === 'workspace' ? sessionId : latestWorkspaceSessionId(),
+            workspaceStats: sid => skillAction('skills.stats', {}, sid),
+            globalStats: async () => (await call('/api/piline/global/action', { method: 'POST', body: JSON.stringify({ type: 'skills.stats', payload: {} }) })).data,
+          });
+          if (!r.ok) throw new Error(r.error || 'skills.stats failed');
+          setData(r.data);
+          setFallback(r.workspaceFallback);
         } catch (e) {
           setError(String((e && e.message) || e));
           setData(null);
+          setFallback(false);
         } finally { setLoading(false); }
       }, [scope, sessionId]);
       useEffect(() => { load(); }, [load]);
@@ -8170,6 +8194,7 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
         scope === 'workspace' && ws && !ws.projectRootFound ? h('div', { className: 'pl-skills-note warn' }, tr('skills.wsRootHint', { path: ws.projectRoot })) : null,
         error ? h('div', { className: 'pl-skills-note warn' }, tr('skills.loadError', { error })) : null,
         !error && !loading && scope === 'global' && !latestWorkspaceSessionId() ? h('div', { className: 'pl-skills-note' }, tr('skills.workspaceUnavailable')) : null,
+        !error && !loading && fallback ? h('div', { className: 'pl-skills-note' }, tr('skills.workspaceRefsFallback')) : null,
         h('section', { className: 'pl-agent-section' },
           h('div', { className: 'pl-agent-section-head' }, h('h3', null, title), h('span', { className: 'count' }, filtered.length)),
           filtered.length ? h('div', { className: 'pl-skill-list' }, filtered.map(s => {

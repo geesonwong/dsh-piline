@@ -287,6 +287,29 @@ export function ownedSkillsConflictErrors(owners: Array<{ label: string; skills:
   return errors;
 }
 
+/* 常见二进制扩展名（小写、不含点）：弹框只能编辑文本，命中即拒绝上传。 */
+const BINARY_EXTENSIONS = new Set([
+  'png', 'jpg', 'jpeg', 'gif', 'webp', 'ico', 'pdf', 'zip', 'gz', 'tgz', 'tar',
+  '7z', 'rar', 'exe', 'dll', 'so', 'dylib', 'bin', 'woff', 'woff2', 'ttf', 'otf',
+  'mp3', 'mp4', 'mov', 'sqlite', 'db',
+]);
+
+/* 上传内容的二进制判定：三者取或——① 含空字节；② 控制字符（除 \t \n \r）占比
+   超过 10%；③ 扩展名在常见二进制清单里。空字节单独判断不够（utf8 读出的
+   二进制可能没有 \0，比如纯高字节内容），占比兜底。 */
+export function looksBinary(path: string, content: string): boolean {
+  if (content.includes('\0')) return true;
+  const ext = String(path || '').split('.').pop()?.toLowerCase() || '';
+  if (BINARY_EXTENSIONS.has(ext)) return true;
+  if (!content.length) return false;
+  let control = 0;
+  for (let i = 0; i < content.length; i++) {
+    const code = content.charCodeAt(i);
+    if (code < 32 && code !== 9 && code !== 10 && code !== 13) control++;
+  }
+  return control / content.length > 0.1;
+}
+
 /* 弹框上传：浏览器把选中的目录读成 [{ path, content }]（path 是带根目录名的相对路径），
    这里拼成 { name, files }，name 取 SKILL.md 文件头的 name。根目录名不参与技能名；
    所有路径共享同一个根时把它剥掉。 */
@@ -310,7 +333,7 @@ export function skillFromUpload(entries: Array<{ path?: string; content?: string
     const pathError = skillFilePathError(relative);
     if (pathError) { errors.push(pathError); continue; }
     /* 弹框只能编辑文本；二进制内容按 utf8 读再写回会损坏文件，直接拒绝上传。 */
-    if (entry.content.includes('\0')) { errors.push(`文件「${relative}」不是文本文件，暂不支持带二进制内容的技能。`); continue; }
+    if (looksBinary(relative, entry.content)) { errors.push(`文件「${relative}」不是文本文件，暂不支持带二进制内容的技能。`); continue; }
     files[relative] = entry.content;
   }
   if (errors.length) return { ok: false, errors, name: '', files };
@@ -347,4 +370,56 @@ export function mergeSkillSelection(input: {
   const keep = (input.skills || []).map(name => String(name || '').trim())
     .filter(name => name && !base.has(name) && !previousOwned.has(name));
   return [...new Set([...keep, ...(input.selectedBase || []), ...(input.ownedNames || [])].map(name => String(name || '').trim()).filter(Boolean))];
+}
+
+/* 技能统计页的数据装载（缺陷一加固）：全局作用域下优先走绑定会话的工作区路由
+   （含工作区引用与无主/缺失标记）；宿主拒绝（如会话尚未挂到工作区）时自动退回
+   全局路由并给出 workspaceFallback 标记，前端据此显示「仅显示全局引用」的提示。
+   工作区作用域失败不退回，照旧把错误抛给调用方显示。 */
+export async function resolveSkillsStats(input: {
+  scope: string;
+  sessionId?: string;
+  boundSessionId?: string | null;
+  workspaceStats?: (sessionId: string) => Promise<{ ok: boolean; data?: unknown; error?: string }>;
+  globalStats?: () => Promise<unknown>;
+}): Promise<{ ok: boolean; data?: unknown; workspaceFallback: boolean; error?: string }> {
+  const { scope, sessionId, boundSessionId, workspaceStats, globalStats } = input;
+  const loadGlobal = async () => {
+    if (!globalStats) throw new Error('skills.stats failed');
+    return { data: await globalStats() };
+  };
+  const loadWorkspace = async () => {
+    if (!workspaceStats) throw new Error('skills.stats failed');
+    const r = await workspaceStats(String(boundSessionId || ''));
+    if (!r || !r.ok) throw new Error((r && r.error) || 'skills.stats failed');
+    return { data: r.data };
+  };
+  if (scope === 'workspace' && boundSessionId) {
+    try {
+      const { data } = await loadWorkspace();
+      return { ok: true, data, workspaceFallback: false };
+    } catch (error) {
+      return { ok: false, workspaceFallback: false, error: String((error && (error as Error).message) || error) };
+    }
+  }
+  if (boundSessionId && workspaceStats) {
+    try {
+      const { data } = await loadWorkspace();
+      return { ok: true, data, workspaceFallback: false };
+    } catch {
+      /* 全局作用域：工作区路由不可用，退回全局路由（只回系统技能与全局引用）。 */
+      try {
+        const { data } = await loadGlobal();
+        return { ok: true, data, workspaceFallback: true };
+      } catch (error) {
+        return { ok: false, workspaceFallback: true, error: String((error && (error as Error).message) || error) };
+      }
+    }
+  }
+  try {
+    const { data } = await loadGlobal();
+    return { ok: true, data, workspaceFallback: false };
+  } catch (error) {
+    return { ok: false, workspaceFallback: false, error: String((error && (error as Error).message) || error) };
+  }
 }

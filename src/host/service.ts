@@ -1261,26 +1261,31 @@ export class PilineService {
   }
 
   /* 工作区归属技能被谁引用：Agent 的 ownedSkills / skills 字段 + 所有未归档工作流
-     各版本节点的 ownedSkills / skills。返回可直接展示的来源列表。 */
-  workspaceSkillReferences(name) {
+     各版本节点的 ownedSkills / skills。结构化条目供删除时的「仅当前主人」判定，
+     label 供错误信息点名。 */
+  workspaceSkillReferenceEntries(name) {
     const needle = String(name || '').trim();
     if (!needle) return [];
-    const refs: string[] = [];
+    const entries: Array<{ kind: 'agent' | 'node'; agentId?: string; agentName?: string; graphName?: string; nodeKey?: string; label: string }> = [];
     const agents = this.db.prepare('SELECT id,name,display_name,owned_skills_json FROM agents WHERE workspace_id=? AND deleted_at IS NULL ORDER BY name')
       .all(this.workspaceId);
     for (const agent of agents) {
       const skills = new Set(ownedSkillNames(agent.owned_skills_json));
       for (const row of this.db.prepare('SELECT skill_key FROM agent_skills WHERE agent_id=?').all(agent.id)) skills.add(String(row.skill_key));
-      if (skills.has(needle)) refs.push(`Agent ${agent.display_name || agent.name}`);
+      if (skills.has(needle)) entries.push({ kind: 'agent', agentId: agent.id, agentName: agent.name, label: `Agent ${agent.display_name || agent.name}` });
     }
     const nodes = this.db.prepare(`SELECT g.name graphName,n.key nodeKey,n.name nodeName,n.skills_json,n.owned_skills_json
       FROM graph_nodes n JOIN graph_versions v ON v.id=n.graph_version_id JOIN graphs g ON g.id=v.graph_id
       WHERE g.workspace_id=? AND g.archived_at IS NULL ORDER BY g.name, n.sort_order, n.id`).all(this.workspaceId);
     for (const node of nodes) {
       const skills = new Set([...sanitizeNodeList(node.skills_json), ...ownedSkillNames(node.owned_skills_json)]);
-      if (skills.has(needle)) refs.push(`工作流 ${node.graphName} / 节点 ${node.nodeName || node.nodeKey}`);
+      if (skills.has(needle)) entries.push({ kind: 'node', graphName: node.graphName, nodeKey: node.nodeKey, label: `工作流 ${node.graphName} / 节点 ${node.nodeName || node.nodeKey}` });
     }
-    return [...new Set(refs)];
+    return entries;
+  }
+
+  workspaceSkillReferences(name) {
+    return this.workspaceSkillReferenceEntries(name).map(entry => entry.label);
   }
 
   /* ===== 技能统计（阶段 3，只读）=====
@@ -1419,12 +1424,65 @@ export class PilineService {
     }
   }
 
+  /* 从一个 Agent 身上摘掉一个归属技能：归属字段（owned_skills_json）与技能字段
+     （agent_skills）同步清掉，并同步配置文件。取消归属与「仅主人引用时删除」共用。 */
+  detachAgentOwnedSkill(agentId: string, name: string) {
+    const a = this.db.prepare('SELECT id,owned_skills_json FROM agents WHERE id=? AND deleted_at IS NULL').get(agentId);
+    if (!a) return;
+    let parsed: Array<unknown> = [];
+    try { parsed = JSON.parse(a.owned_skills_json || '[]'); } catch { parsed = []; }
+    this.db.prepare('UPDATE agents SET owned_skills_json=? WHERE id=?')
+      .run(JSON.stringify(Array.isArray(parsed) ? parsed.filter((item: any) => String(item?.name || '') !== name) : []), agentId);
+    this.db.prepare('DELETE FROM agent_skills WHERE agent_id=? AND skill_key=?').run(agentId, name);
+    this.syncConfig('agent.skillDetach', () => this.syncAgentFile(agentId));
+  }
+
+  /* 从一个工作流节点（按图名 + 节点 key 匹配所有未归档版本）身上摘掉一个技能：
+     归属字段与 skills_json 同步清掉，并同步各图的配置文件。 */
+  detachNodeOwnedSkill(graphName: string, nodeKey: string, name: string) {
+    const rows = this.db.prepare(`SELECT n.id,n.graph_version_id,n.skills_json,n.owned_skills_json,v.graph_id
+      FROM graph_nodes n JOIN graph_versions v ON v.id=n.graph_version_id JOIN graphs g ON g.id=v.graph_id
+      WHERE g.workspace_id=? AND g.archived_at IS NULL AND g.name=? AND n.key=?`).all(this.workspaceId, graphName, nodeKey);
+    const graphIds = new Set<string>();
+    const dropName = (json: any) => {
+      try {
+        const parsed = JSON.parse(json || '[]');
+        return JSON.stringify(Array.isArray(parsed) ? parsed.filter((item: any) => String(typeof item === 'string' ? item : item?.name || '') !== name) : []);
+      } catch { return json; }
+    };
+    for (const row of rows) {
+      this.db.prepare('UPDATE graph_nodes SET skills_json=?, owned_skills_json=? WHERE id=?')
+        .run(dropName(row.skills_json), dropName(row.owned_skills_json), row.id);
+      graphIds.add(row.graph_id);
+    }
+    for (const gid of graphIds) this.syncConfig('graph.skillDetach', () => this.syncGraphFile(gid));
+  }
+
+  /* 面板弹框传来的「当前主人」标识：Agent 按库内 name 匹配；节点按图名 + 节点 key。 */
+  ownerRefMatches(entry: { kind: 'agent' | 'node'; agentName?: string; graphName?: string; nodeKey?: string }, owner: any): boolean {
+    if (!owner || typeof owner !== 'object') return false;
+    if (entry.kind === 'agent') return owner.kind === 'agent' && String(owner.name || '') === String(entry.agentName || '');
+    return owner.kind === 'node' && String(owner.graphName || '') === String(entry.graphName || '') && String(owner.nodeKey || '') === String(entry.nodeKey || '');
+  }
+
   deleteWorkspaceSkill(p: any = {}, sessionId = undefined) {
     this.ensure(sessionId ?? this.currentSessionId);
     const name = String(p?.name || '').trim();
     if (!SKILL_NAME_RE.test(name)) throw new PilineError('skills/invalid', `技能名不合法：${name || '(空)'}。`, 400);
-    const refs = this.workspaceSkillReferences(name);
-    if (refs.length) throw new PilineError('skills/in-use', `技能「${name}」仍被引用，不能删除：${refs.join('；')}。`, 409);
+    const entries = this.workspaceSkillReferenceEntries(name);
+    /* 缺陷二：弹框在「本主人的技能」一栏删除时带上当前主人标识。引用者只有当前主人
+       自己时放行，并在同一次删除里把主人身上的归属与技能字段一并摘掉；还有别的
+       引用者（或主人标识对不上）照旧拦下并点名。 */
+    if (entries.length) {
+      const ownerEntry = p?.owner ? entries.find(entry => this.ownerRefMatches(entry, p.owner)) : null;
+      const others = ownerEntry ? entries.filter(entry => entry !== ownerEntry) : entries;
+      if (others.length || !ownerEntry) {
+        const labels = [...new Set(entries.map(entry => entry.label))];
+        throw new PilineError('skills/in-use', `技能「${name}」仍被引用，不能删除：${labels.join('；')}。`, 409);
+      }
+      if (ownerEntry.kind === 'agent') this.detachAgentOwnedSkill(ownerEntry.agentId!, name);
+      else this.detachNodeOwnedSkill(ownerEntry.graphName!, ownerEntry.nodeKey!, name);
+    }
     const target = this.workspaceSkillRoot();
     const removed = removeWorkspaceSkill(target.root, name);
     if (!removed) throw new PilineError('skills/not-found', `技能「${name}」在工作区里不存在。`, 404);

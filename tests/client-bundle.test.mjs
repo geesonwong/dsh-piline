@@ -52,4 +52,6 @@ test('client bundle: 技能统计页（SS/WS）进了产物', () => {
     && /\[['"]workflows['"],\s*tr\(['"]nav\.tabWorkflows['"]\)\],\s*\[['"]agents['"],\s*tr\(['"]nav\.tabAgents['"]\)\],\s*\[['"]skills['"],\s*tr\(['"]nav\.tabSkills['"]\)\]/.test(src)
     && src.includes('nav.tabSkills'), 'skills tab must be present in both panels');
   assert.ok(src.includes('skills.ownerUnowned') && src.includes('skills.statusMissing'), 'stats i18n keys must be embedded');
+  assert.ok(src.includes('resolveSkillsStats'), 'global skills page must route through the shared fallback resolver');
+  assert.ok(src.includes('skills.workspaceRefsFallback'), 'fallback note i18n key must be embedded');
 });
