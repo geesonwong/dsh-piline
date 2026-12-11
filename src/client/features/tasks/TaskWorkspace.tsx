@@ -36,7 +36,7 @@ export function TaskWorkspace(props: any) {
     if (e.button != null && e.button !== 0) return;
     e.preventDefault(); try { e.currentTarget.focus(); } catch {} cleanupRef.current?.();
     const startX = e.clientX, startW = treeW, onMove = (ev: PointerEvent) => setTreeW(clampTreeW(startW + (startX - ev.clientX)));
-    const listen = (on: boolean) => { for (const ev of ['pointermove', 'pointerup', 'pointercancel']) (on ? document.addEventListener : document.removeEventListener).bind(document)(ev, ev === 'pointermove' ? onMove : finish); };
+    const listen = (on: boolean) => { for (const ev of ['pointermove', 'pointerup', 'pointercancel'] as const) (on ? document.addEventListener : document.removeEventListener).call(document, ev, (ev === 'pointermove' ? onMove : finish) as EventListener); };
     const finish = () => { cleanupRef.current = null; listen(false); document.body.style.userSelect = ''; document.body.style.cursor = ''; setTreeResizing(false); };
     cleanupRef.current = finish; document.body.style.userSelect = 'none'; document.body.style.cursor = 'col-resize'; setTreeResizing(true); listen(true);
   };

@@ -34,7 +34,7 @@ function buildGroups(visible: any[]) {
   }
   const groups = Array.from(map.values());
   groups.forEach(g => g.tasks.sort((a, b) => (taskRank(a) - taskRank(b)) || ts(b.updatedAt) - ts(a.updatedAt)));
-  const blocked = (g: any) => (g.tasks.some(t => taskHumanBlocked(t).length || taskAnyBlocked(t)) ? 1 : 0);
+  const blocked = (g: any) => (g.tasks.some((t: any) => taskHumanBlocked(t).length || taskAnyBlocked(t)) ? 1 : 0);
   return groups.sort((a, b) => blocked(b) - blocked(a) || ts(b.latest) - ts(a.latest));
 }
 
@@ -153,7 +153,7 @@ export function TasksView(props: any) {
     ) : !tasks.length ? <EmptyBox title={tr('empty.tasksAll')} hint={tr('empty.tasksAllHint')}>{emptyAction('tasks.newTask', true, createTask)}</EmptyBox>
     : !visible.length ? <EmptyBox title={tr('tasks.emptyFilter')} hint={tr('tasks.emptyFilterHint')}>{emptyAction('tasks.clearFilter', false, () => { setFilter('all'); setQuery(''); })}</EmptyBox>
     : tableWide ? (<div className="pl-card"><table className="pl-ttable"><colgroup><col className="pl-ttc-exp" />{columns.map(id => <col key={id} className={'pl-ttc-' + id} />)}</colgroup>
-      <thead><tr><th className="pl-ttc-exp" aria-hidden="true" />{columns.map(id => <th key={id} className={'pl-ttc-' + id} scope="col">{tr(TASK_COLUMN_LABELS[id])}</th>)}</tr></thead><tbody>
+      <thead><tr><th className="pl-ttc-exp" aria-hidden="true" />{columns.map(id => <th key={id} className={'pl-ttc-' + id} scope="col">{tr((TASK_COLUMN_LABELS as Record<string, string>)[id])}</th>)}</tr></thead><tbody>
       {groups.map(grp => (<React.Fragment key={'g-' + grp.gid}><tr className="pl-wf"><td colSpan={columns.length + 1}><div {...groupHeadProps(grp, 'pl-flex')}>{groupHeadInner(grp)}</div></td></tr>
         {wfOpen(grp) ? grp.tasks.map(t => {
           const cur = taskCurrentNode(t), lead = leadOf(t), open = openNodes.has(t.id), hasNodes = (t.nodes || []).length > 0;

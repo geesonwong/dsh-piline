@@ -82,7 +82,7 @@ export const CanvasLegend = () => (
   </div>
 );
 
-export function FitToBox({ children, mode = 'contain' }) {
+export function FitToBox({ children, mode = 'contain' }: { children?: React.ReactNode; mode?: 'contain' | 'width' }) {
   const boxRef = useRef<HTMLDivElement | null>(null), [fit, setFit] = useState({ scale: 1, dx: 0, dy: 0 });
   useEffect(() => {
     const box = boxRef.current; if (!box) return;

@@ -10,8 +10,7 @@
       "DOM"
     ],
     "types": [],
-    "strict": false,
-    "noImplicitAny": false,
+    "strict": true,
     "noEmit": true,
     "esModuleInterop": true,
     "skipLibCheck": true,

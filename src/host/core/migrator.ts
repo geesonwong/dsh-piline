@@ -20,7 +20,7 @@ const hasColumn = (db: any, table: string, col: string) => tableExists(db, table
 
 export function pruneBackups(backupDir: string, keep = 5): string[] {
   if (!existsSync(backupDir)) return [];
-  const files = readdirSync(backupDir).filter(n => n.endsWith('.db')).sort(), remove = files.slice(0, Math.max(0, files.length - keep));
+  const files = readdirSync(backupDir).filter((n: string) => n.endsWith('.db')).sort(), remove = files.slice(0, Math.max(0, files.length - keep));
   for (const name of remove) { try { unlinkSync(join(backupDir, name)); } catch {} }
   return remove;
 }
@@ -120,7 +120,7 @@ export function ensureDatabase(dbPath: string, { kind, schemaPath, seedPath, mig
       if (kind === 'global') ({ effectiveCurrent: effective, createdDesignTables: createdDesign } = preflightGlobal(db, current, schemaPath));
       else withImmediateTx(db, tx => seedBaselineMigration(tx, current));
       const dir = migrationsDir || dirname(schemaPath);
-      const files = existsSync(dir) ? readdirSync(dir).filter(n => /^\d+_.*\.sql$/.test(n)).map(name => ({ name, version: Number((/^(\d+)_/.exec(name) || [])[1] || 0) })).filter(e => e.version > effective && e.version <= target).sort((a, b) => a.version - b.version || a.name.localeCompare(b.name)) : [];
+      const files = existsSync(dir) ? readdirSync(dir).filter((n: string) => /^\d+_.*\.sql$/.test(n)).map((name: string) => ({ name, version: Number((/^(\d+)_/.exec(name) || [])[1] || 0) })).filter((e: { name: string; version: number }) => e.version > effective && e.version <= target).sort((a: { name: string; version: number }, b: { name: string; version: number }) => a.version - b.version || a.name.localeCompare(b.name)) : [];
       for (const entry of files) {
         const sql = readFileSync(join(dir, entry.name), 'utf8');
         withImmediateTx(db, tx => {

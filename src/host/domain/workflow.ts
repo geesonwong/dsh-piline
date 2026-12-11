@@ -289,7 +289,7 @@ export async function instantiateAgentDomain(hostCtx: any, wctx: WorkspaceContex
 export function applyBuiltinPresetsDomain(globalDb: any, presetsDir: string) {
   if (getSetting(globalDb, 'global_settings', BUILTIN_PRESETS_KEY)) return null;
   const outcome = { applied: [] as string[], skipped: [] as string[], at: new Date().toISOString() };
-  for (const file of (existsSync(presetsDir) ? readdirSync(presetsDir) : []).filter(f => f.endsWith('.json')).sort()) {
+  for (const file of (existsSync(presetsDir) ? readdirSync(presetsDir) : []).filter((f: string) => f.endsWith('.json')).sort()) {
     try {
       const workflow = JSON.parse(readFileSync(`${presetsDir}/${file}`, 'utf8')), name = String(workflow.graph?.name || '');
       if (!name) throw new Error('preset has no workflow name');

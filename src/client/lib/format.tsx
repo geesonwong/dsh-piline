@@ -10,7 +10,7 @@ export const STATUS_LABEL: Record<string, string> = { todo: 'canvas.nodeStatus.t
 const TASK_STATUS_LABEL = { not_started: 'canvas.nodeStatus.todo', running: 'canvas.nodeStatus.running', blocked: 'canvas.nodeStatus.blocked', completed: 'canvas.nodeStatus.done', terminated: 'canvas.nodeStatus.terminated' };
 
 export const statusText = (s: any): string => (s && STATUS_LABEL[s]) ? tr(STATUS_LABEL[s]) : (s || '');
-export const taskStatusText = (s: any): string => (s && TASK_STATUS_LABEL[s]) ? tr(TASK_STATUS_LABEL[s]) : tr('ws.taskDirsStatusUnknown');
+export const taskStatusText = (s: any): string => (s && (TASK_STATUS_LABEL as Record<string, string>)[s]) ? tr((TASK_STATUS_LABEL as Record<string, string>)[s]) : tr('ws.taskDirsStatusUnknown');
 export const statusBadge = (s: any) => h('span', { className: 'pl-sbadge ' + (s || '') }, statusText(s));
 export const statusCell = (s: any) => h('span', { className: 'pl-pstatus ' + (s || '') }, h(StatusIcon, { status: s, size: 16 }), statusText(s));
 
@@ -27,8 +27,8 @@ const friendlyLabel = (f: any): string => PLURAL_KEYS[f.kind]
   : f.kind === 'yesterday' ? tr(TIME_KEYS.yesterday, { clock: f.clock }) : tr(TIME_KEYS[f.kind] || TIME_KEYS.absolute, { t: f.absolute });
 
 export const timeLabel = (iso: any): string => { if (!iso) return ''; const ms = toMs(iso); return Number.isFinite(ms) ? friendlyLabel(friendlyTime(ms)) : ''; };
-export const relativeTime = iso => timeLabel(iso);
-export const timeTitle = value => { const ms = value ? new Date(value).getTime() : NaN; return Number.isFinite(ms) ? absoluteTime(ms) : ''; };
+export const relativeTime = (iso: any) => timeLabel(iso);
+export const timeTitle = (value: any) => { const ms = value ? new Date(value).getTime() : NaN; return Number.isFinite(ms) ? absoluteTime(ms) : ''; };
 export const friendlyTimeText = (value: any): string => { const f = friendlyTime(toMs(value)); return tr(TIME_KEYS[f.kind], { n: f.amount ?? '', clock: f.clock || '', absolute: f.absolute }); };
 export const friendlyTimeCell = (value: any) => h('span', { className: 'pl-time', title: friendlyTime(toMs(value)).absolute }, friendlyTimeText(value));
 export const clockOf = (ms: any): string => { const d = new Date(Number(ms)); return isNaN(d.getTime()) ? '' : d.toTimeString().slice(0, 5); };
@@ -47,7 +47,7 @@ export function owner(agent: any, tier: any = null, avatarSize = 18) {
     tier ? h('span', { className: 'pl-badge ' + String(tier).toLowerCase(), style: { flex: 'none' } }, tier) : null);
 }
 
-export function agentById(agents) {
+export function agentById(agents: any) {
   const m = new Map((Array.isArray(agents) ? agents : []).map(a => [a.id, a]));
   for (const a of m.values()) if (String(a.id).startsWith('shared:agent:') && a.sourceId) m.set(`clone:agent:${a.sourceId}`, a);
   return m;

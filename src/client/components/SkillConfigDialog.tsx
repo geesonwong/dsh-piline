@@ -36,7 +36,7 @@ export function SkillConfigDialog({ scope, skills, ownedSkills, catalog, getWork
   const [editing, setEditing] = useState<Editing | null>(null);
   const [filePath, setFilePath] = useState(''), [confirmName, setConfirmName] = useState(''), [error, setError] = useState<string | null>(null), [busy, setBusy] = useState(false);
 
-  const descOf = (name: string, files?: Record<string, string>) => files?.['SKILL.md'] ? skillDescriptionOf(files) : (wsSkills.find(i => i.name === name)?.description || '');
+  const descOf = (name: string, files?: Record<string, string>) => files?.['SKILL.md'] ? skillDescriptionOf(files) : (wsSkills.find((i: any) => i.name === name)?.description || '');
   const toggleRef = (name: string, on: boolean) => setRefs(p => { const n = new Set(p); on ? n.add(name) : n.delete(name); return n; });
   const closeEditor = () => { setEditing(null); setFilePath(''); setError(null); };
   const replaceOwned = (name: string, skill: Owned) => setOwned(p => [...p.filter(i => i.name !== name && i.name !== skill.name), skill].sort(byName));

@@ -24,6 +24,7 @@ declare module 'react' {
   export function useMemo<T = any>(factory: () => T, deps: readonly any[]): T;
   export function useCallback<T extends (...args: any[]) => any>(cb: T, deps: readonly any[]): T;
   export function useRef<T = any>(init: T): { current: T };
+  export function useRef<T = any>(init: T | null): { current: T | null };
   export function useRef<T = any>(): { current: T | undefined };
   const ReactDefault: {
     Component: typeof React.Component; Fragment: typeof Fragment; createElement: typeof createElement;
@@ -35,8 +36,17 @@ declare module 'react' {
 
 declare namespace JSX {
   type Element = any;
+  type Ev = (e: any) => any;
   interface ElementAttributesProperty { props: {}; }
   interface ElementChildrenAttribute { children: {}; }
   interface IntrinsicAttributes { key?: string | number | null; }
-  interface IntrinsicElements { [elemName: string]: any; }
+  interface IntrinsicElements {
+    [elemName: string]: {
+      onClick?: Ev; onDoubleClick?: Ev; onChange?: Ev; onInput?: Ev; onSubmit?: Ev;
+      onKeyDown?: Ev; onKeyUp?: Ev; onBlur?: Ev; onFocus?: Ev; onContextMenu?: Ev;
+      onMouseDown?: Ev; onMouseEnter?: Ev; onMouseLeave?: Ev; onPointerDown?: Ev;
+      onDragStart?: Ev; onDragOver?: Ev; onDragLeave?: Ev; onDrop?: Ev; onDragEnd?: Ev;
+      [prop: string]: any;
+    };
+  }
 }

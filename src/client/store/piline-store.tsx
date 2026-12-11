@@ -57,7 +57,7 @@ export function notify(scope: string, sessionId?: string): void {
 }
 export const announceChange = (): void => { ensureChannel(); try { channel?.postMessage({ t: Date.now() }); } catch {} };
 
-export function normalizeState(prev, incoming, scope) {
+export function normalizeState(prev: any, incoming: any, scope: any) {
   const base = (prev && typeof prev === 'object') ? prev : {}, merged: any = { ...base, ...((incoming && typeof incoming === 'object') ? incoming : {}) };
   const missing = STATE_ARRAY_KEYS.filter(key => { if (Array.isArray(merged[key])) return false; merged[key] = Array.isArray(base[key]) ? base[key] : []; return true; });
   if (missing.length) { try { console.warn('[piline] state payload missing arrays:', scope, missing.join(',')); } catch {} }

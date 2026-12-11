@@ -45,7 +45,7 @@ export function writeJsonAtomic(file: string, data: any, hooks: any = {}) {
   try { (hooks.renameSync || renameSync)(temp, file); } catch (e) { try { unlinkSync(temp); } catch {} throw e; }
 }
 export const removeJsonFile = (file: string) => { try { unlinkSync(file); return true; } catch { return false; } };
-export const listConfigFiles = (dir: string) => { try { return readdirSync(dir).filter(f => f.endsWith('.json') && !f.includes('.tmp-')).sort(); } catch { return []; } };
+export const listConfigFiles = (dir: string) => { try { return readdirSync(dir).filter((f: string) => f.endsWith('.json') && !f.includes('.tmp-')).sort(); } catch { return []; } };
 export const readConfigFile = (dir: string, file: string) => JSON.parse(readFileSync(join(dir, file), 'utf8'));
 export const fileExists = (p: string) => existsSync(p);
 

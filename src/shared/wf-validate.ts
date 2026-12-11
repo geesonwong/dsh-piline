@@ -74,8 +74,8 @@ function bfsReach(adj: Map<string, string[]>, root: string): Set<string> {
 
 export function validateGraphDefinition(input: any = {}): string[] {
   const errors: string[] = [];
-  const nodes = Array.isArray(input.nodes) ? input.nodes : [];
-  const edges = Array.isArray(input.edges) ? input.edges : [];
+  const nodes: any[] = Array.isArray(input.nodes) ? input.nodes : [];
+  const edges: any[] = Array.isArray(input.edges) ? input.edges : [];
   const starts = nodes.filter(n => n.nodeRole === 'start');
   const ends = nodes.filter(n => n.nodeRole === 'end');
   if (starts.length !== 1) errors.push(`Workflow needs exactly one Start (found ${starts.length}).`);

@@ -16,8 +16,8 @@ test('time rendering: friendly labels in lists, absolute hover title', async () 
   const mod = await import('data:text/javascript;base64,' + Buffer.from(js).toString('base64'));
   // client 漏斗接线
   assert.match(src, /import \{ friendlyTime, absoluteTime \} from '\.\.\/\.\.\/shared\/time-format';/, 'client must use the shared time-format module (single source)');
-  assert.match(src, /const relativeTime = iso => timeLabel\(iso\);/, 'relativeTime alias routes through the friendly label');
-  assert.match(src, /const timeTitle = value => \{[\s\S]*?absoluteTime\(ms\)/, 'hover title must be the absolute clock');
+  assert.match(src, /const relativeTime = \(?iso(?::\s*any)?\)? => timeLabel\(iso\);/, 'relativeTime alias routes through the friendly label');
+  assert.match(src, /const timeTitle = \(?value(?::\s*any)?\)? => \{[\s\S]*?absoluteTime\(ms\)/, 'hover title must be the absolute clock');
   for (const k of ['time.just_now', 'time.minutes_ago', 'time.hours_ago', 'time.yesterday_at', 'time.days_ago', 'time.absolute']) {
     assert.ok(dict.zh[k] && dict.en[k], `friendly key missing: ${k}`);
   }

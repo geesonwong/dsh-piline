@@ -80,7 +80,7 @@ test('right-click copies paths and inserts a styled reference; double click open
 });
 
 test('flow canvas scales to the drawer height with the legend pinned below', () => {
-  assert.match(src, /export function FitToBox\(\{ children, mode = 'contain' \}\)/, 'FitToBox must expose the two fit modes');
+  assert.match(src, /export function FitToBox\(\{ children, mode = 'contain' \}(?::[^)]+)?\)/, 'FitToBox must expose the two fit modes');
   assert.match(src, /\.pl-fit\{[^}]*flex:1 1 auto;min-height:0/, 'fit box must flex');
   /* 2026-12-08 Lead：抽屉窄而高时走 width 模式（纵向滚动，节点保持可读），
      任务页大画布仍走 contain；两种都必须是 FitToBox 包住 Canvas。 */

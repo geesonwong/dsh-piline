@@ -32,7 +32,7 @@ export function ensureTaskDirIgnored(ws: string): string {
   mkdirSync(root, { recursive: true });
   if (!existsSync(join(root, '.gitignore'))) writeFileSync(join(root, '.gitignore'), '*\n!.gitignore\n');
   try {
-    const raw = existsSync(gi) ? readFileSync(gi, 'utf8') : '', lines = new Set((raw ? raw.split(/\r?\n/) : []).map(l => l.trim()));
+    const raw = existsSync(gi) ? readFileSync(gi, 'utf8') : '', lines = new Set((raw ? raw.split(/\r?\n/) : []).map((l: string) => l.trim()));
     const missing = ['.piline/db/', '.piline/tasks/'].filter(e => !lines.has(e) && !lines.has('/' + e));
     if (missing.length) appendFileSync(gi, `${raw && !raw.endsWith('\n') ? '\n' : ''}${missing.join('\n')}\n`);
   } catch {}
