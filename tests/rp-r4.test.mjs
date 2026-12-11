@@ -110,7 +110,7 @@ test('run-end classification: completed turn idles the session, never blocks; te
     assert.equal(blocked.status_reason, 'l1-exited');
     /* E2E-2: the L0-facing block is a notice, not a dead L0 dispatch */
     assert.equal(svc.db.prepare("SELECT count(*) n FROM dispatches WHERE target_role='L0'").get().n, 0);
-    assert.ok(svc.db.prepare("SELECT id FROM agent_messages WHERE kind='escalate' AND summary LIKE '%已阻塞%'").get());
+    assert.ok(svc.db.prepare("SELECT id FROM task_notices WHERE kind='escalate' AND title LIKE '%已阻塞%'").get());
 
     // ...and any later activity of a bound session resumes it.
     svc.bindTaskSession({ taskId: svc.db.prepare("SELECT id FROM tasks WHERE title='T'").get().id, role: 'L1', sessionId: 'child-1', parentSessionId: 'main-1' });
@@ -119,7 +119,7 @@ test('run-end classification: completed turn idles the session, never blocks; te
     const resumedTask = svc.db.prepare("SELECT status,status_reason FROM tasks WHERE title='T'").get();
     assert.equal(resumedTask.status, 'running');
     assert.equal(resumedTask.status_reason, null);
-    assert.ok(svc.db.prepare("SELECT id FROM events WHERE type='task.resumed'").get(), 'resume event written');
+    assert.ok(svc.db.prepare("SELECT id FROM task_events WHERE type='task.resumed'").get(), 'resume event written');
   } finally { close(svc, root); }
 });
 
@@ -141,7 +141,7 @@ test('inbox answer to a pending ask queues ask.answered; pending return carries 
     const result = await svc.askUser(run.l1SessionId, { question: '用哪种？' });
     assert.equal(result.pending, true);
     assert.ok(result.reason.includes('待决策收件箱') && result.reason.includes('推送'), 'pending return explains the inbox path');
-    assert.equal(svc.db.prepare("SELECT status FROM agent_messages WHERE id=?").get(result.messageId).status, 'pending');
+    assert.equal(svc.db.prepare('SELECT status FROM human_asks WHERE id=?').get(result.messageId).status, 'pending');
 
     // The inbox answers while no tool call is hanging: ask.answered is pushed.
     svc.answerAsk(result.messageId, '方案 B', 'ui-session-3');

@@ -13,6 +13,7 @@ import { join } from 'node:path';
 import { PilineService } from '../lib/host/service.js';
 import { newTestService, seedTestAgents } from './helpers/seed-fixture.mjs';
 import { ensureDatabase } from '../lib/host/lifecycle.js';
+import { createLegacyWorkspaceDb } from './helpers/legacy-db.mjs';
 
 const here = new URL('..', import.meta.url).pathname;
 const workspaceSchema = join(here, 'db/workspace/schema.sql');
@@ -81,26 +82,22 @@ test('migration v15 -> v16 backfills sort_order on a published legacy graph', ()
   const dbPath = join(root, '.piline', 'piline.db');
   try {
     mkdirSync(join(root, '.piline'), { recursive: true });
-    /* 先用当前 schema 建库（带 seed），再退回 v15 形态。 */
-    const fresh = ensureDatabase(dbPath, { kind: 'workspace', schemaPath: workspaceSchema, seedPath: workspaceSeed, workspaceId: 'ws-1', workspacePath: root });
+    /* 真实 v15 老库（经 schema-v1.sql + 002..015 构造）。 */
+    const legacyDb = createLegacyWorkspaceDb(dbPath, 15, 'ws-1', root);
     /* 种子不再带机器 Agent：老图的默认负责人 test-lead 由夹具显式建。 */
-    seedTestAgents(fresh.db);
-    fresh.db.exec('ALTER TABLE graph_nodes DROP COLUMN sort_order');
-    fresh.db.exec('ALTER TABLE agents DROP COLUMN owned_skills_json');
-    fresh.db.exec('ALTER TABLE graph_nodes DROP COLUMN owned_skills_json');
-    fresh.db.prepare('UPDATE workspace_meta SET schema_version=15 WHERE id=1').run();
-    fresh.db.prepare("INSERT INTO graphs (id,workspace_id,key,name) VALUES ('g-legacy','ws-1','legacy','老图')").run();
-    fresh.db.prepare("INSERT INTO graph_versions (id,graph_id,version,status,default_l1_agent_id) VALUES ('gv-legacy','g-legacy',1,'draft','test-lead')").run();
+    seedTestAgents(legacyDb);
+    legacyDb.prepare("INSERT INTO graphs (id,workspace_id,key,name) VALUES ('g-legacy','ws-1','legacy','老图')").run();
+    legacyDb.prepare("INSERT INTO graph_versions (id,graph_id,version,status,default_l1_agent_id) VALUES ('gv-legacy','g-legacy',1,'draft','test-lead')").run();
     /* 物理插入顺序故意打乱（end 先插），模拟「排序退化成物理顺序」的老库。 */
-    const ins = fresh.db.prepare('INSERT INTO graph_nodes (id,graph_version_id,key,name,kind,node_role,layout_x,layout_y,prompt,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)');
+    const ins = legacyDb.prepare('INSERT INTO graph_nodes (id,graph_version_id,key,name,kind,node_role,layout_x,layout_y,prompt,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)');
     const at = 1700000000000;
     ins.run('n-end', 'gv-legacy', 'end', '完成', 'marker', 'end', 600, 0, '', at, at);
     ins.run('n-s2', 'gv-legacy', 's2', '步骤二', 'agent', 'normal', 400, 0, 'p2', at, at);
     ins.run('n-s1', 'gv-legacy', 's1', '步骤一', 'agent', 'normal', 200, 0, 'p1', at, at);
     ins.run('n-start', 'gv-legacy', 'start', '开始', 'marker', 'start', 0, 0, '', at, at);
     /* 建好再发布：回填要 UPDATE 这些行，正是发布不可变守卫会拦的地方。 */
-    fresh.db.prepare("UPDATE graph_versions SET status='published', published_at=1700000000000, published_by='panel' WHERE id='gv-legacy'").run();
-    fresh.db.close();
+    legacyDb.prepare("UPDATE graph_versions SET status='published', published_at=1700000000000, published_by='panel' WHERE id='gv-legacy'").run();
+    legacyDb.close();
 
     const up = ensureDatabase(dbPath, { kind: 'workspace', schemaPath: workspaceSchema, workspaceId: 'ws-1', workspacePath: root });
     const rows = up.db.prepare('SELECT key, sort_order FROM graph_nodes WHERE graph_version_id=? ORDER BY sort_order, id').all('gv-legacy');

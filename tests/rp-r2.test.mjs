@@ -68,7 +68,8 @@ function fakeRuntime(uq = undefined) {
   };
 }
 
-const askRow = (svc, id) => svc.db.prepare('SELECT * FROM agent_messages WHERE id=?').get(id);
+const askRow = (svc, id) => svc.db.prepare('SELECT * FROM human_asks WHERE id=?').get(id);
+const noticeRow = (svc, id) => svc.db.prepare('SELECT * FROM task_notices WHERE id=?').get(id);
 
 test('ask_user persists a pending ask row with the right fields and targets the human', async () => {
   const { root, ctx } = make(); const svc = newTestService(ctx, {});
@@ -80,16 +81,14 @@ test('ask_user persists a pending ask row with the right fields and targets the 
     const result = await svc.askUser(l1, { question: '采用方案 A 还是 B？', options: ['A', 'B'], multi: false, note: '影响表结构' });
     assert.equal(result.pending, true, 'no interactive channel -> stays in the inbox');
     const m = askRow(svc, result.messageId);
-    assert.equal(m.kind, 'ask');
     assert.equal(m.status, 'pending');
     assert.equal(m.multi, 0);
     assert.deepEqual(JSON.parse(m.options_json), ['A', 'B']);
-    assert.ok(m.summary.includes('采用方案 A 还是 B'), 'question text stored');
+    assert.ok(m.question.includes('采用方案 A 还是 B'), 'question text stored');
     assert.ok(m.timeout_at > Date.now() + 23 * 60 * 60 * 1000, 'timeout_at ≈ now + 24h');
     assert.equal(m.task_id, run.taskId);
     assert.equal(m.node_id, n1.id);
-    assert.ok(m.from_agent_instance_id, 'from is the asking agent instance');
-    assert.equal(m.to_kind, 'human');
+    assert.ok(m.actor_agent_instance_id, 'from is the asking agent instance');
   } finally { close(svc, root); }
 });
 
@@ -126,9 +125,9 @@ test('timeout: expired + ask.expired to L0; late answer flips to answered + ask.
     const m = askRow(svc, result.messageId);
     assert.equal(m.status, 'expired');
     /* E2E-2: the L0-facing expiry surfaces as an escalate notice, not a dead dispatch. */
-    const expired = svc.db.prepare("SELECT * FROM agent_messages WHERE task_id=? AND kind='escalate' ORDER BY created_at DESC LIMIT 1").get(run.taskId);
+    const expired = svc.db.prepare("SELECT * FROM task_notices WHERE task_id=? AND kind='escalate' ORDER BY created_at DESC LIMIT 1").get(run.taskId);
     assert.ok(expired, 'escalate notice written');
-    assert.ok(expired.summary.includes('已超时未答'));
+    assert.ok(expired.title.includes('已超时未答'));
     assert.equal(svc.db.prepare("SELECT count(*) n FROM dispatches WHERE task_id=? AND target_role='L0'").get(run.taskId).n, 0, 'no dead L0 dispatch');
 
     // The inbox keeps the expired ask answerable; answering late notifies the asker.
@@ -155,13 +154,11 @@ test('notify_user writes a notify row, produces no dispatch, and shows in task s
     assert.throws(() => svc.notifyUser(l1, { title: 'x', level: 'critical' }), /info | warn/);
     const r = svc.notifyUser(l1, { title: '风险提示', body: '迁移未跑三断言', level: 'warn' });
     assert.equal(r.ok, true);
-    const m = askRow(svc, r.messageId);
+    const m = noticeRow(svc, r.messageId);
     assert.equal(m.kind, 'notify');
-    assert.equal(m.status, null, 'status not applicable for notify');
-    assert.ok(m.summary.includes('风险提示'));
-    const parsed = JSON.parse(m.options_json);
-    assert.equal(parsed.level, 'warn');
-    assert.equal(parsed.body, '迁移未跑三断言');
+    assert.ok(m.title.includes('风险提示'));
+    assert.equal(m.level, 'warn');
+    assert.equal(m.body, '迁移未跑三断言');
     assert.equal(svc.db.prepare("SELECT count(*) n FROM dispatches WHERE task_id=?").get(run.taskId).n >= 0, true);
     const notices = svc.state().tasks.find(t => t.id === run.taskId).notices;
     assert.equal(notices.length, 1);
@@ -181,7 +178,7 @@ test('inbox answer wakes the hanging askUser immediately with the DB answer (no 
     const pending = svc.askUser(l1, { question: '选哪个？', options: ['A', 'B'] });
     // Give the tool call a tick to insert the row and register its waiter.
     await sleep(15);
-    const m = svc.db.prepare("SELECT * FROM agent_messages WHERE task_id=? AND kind='ask'").get(run.taskId);
+    const m = svc.db.prepare('SELECT * FROM human_asks WHERE task_id=?').get(run.taskId);
     assert.equal(m.status, 'pending');
     const r = svc.answerAsk(m.id, 'B 方案', 'ui-session-7');
     assert.equal(r.ok, true);
@@ -219,7 +216,7 @@ test('deadline fires after the row was answered elsewhere: the answer wins over 
     const { run, l1 } = await start(svc, '超时前已答');
     const pending = svc.askUser(l1, { question: '要不要继续？' });
     await sleep(15);
-    const m = svc.db.prepare("SELECT * FROM agent_messages WHERE task_id=? AND kind='ask'").get(run.taskId);
+    const m = svc.db.prepare('SELECT * FROM human_asks WHERE task_id=?').get(run.taskId);
     svc.answerAsk(m.id, '提前答了', 'ui-session-8');
     // Simulate waiter loss (host restart between the answer and the deadline):
     // the timer alone must re-read the row and prefer the answer.

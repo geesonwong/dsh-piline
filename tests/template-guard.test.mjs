@@ -211,8 +211,8 @@ test('面板 action 接线：workflow/agent.instantiate 返回 state + result', 
     x.svc.global.prepare(`INSERT INTO global_agents (id,kind,name,display_name,role,avatar_color,avatar_seed,base_prompt,model,owned_skills_json)
       VALUES ('tpl-lead','agent','tpl-lead','模板负责人','负责人','#123456','lead01','你是负责人','', '[]')`).run();
     x.svc.global.prepare(`INSERT INTO global_graphs (id,key,name,description) VALUES ('tpl-graph','tpl','模板流程','x')`).run();
-    x.svc.global.prepare(`INSERT INTO global_graph_versions (id,graph_id,version,status,default_l1_agent_id,published_at,published_by)
-      VALUES ('tpl-v1','tpl-graph',1,'published','tpl-lead',?,'test')`).run(Date.now());
+    x.svc.global.prepare(`INSERT INTO global_graph_versions (id,graph_id,version,status,default_l1_agent_id,published_by)
+      VALUES ('tpl-v1','tpl-graph',1,'draft','tpl-lead','test')`).run();
     const node = x.svc.global.prepare(`INSERT INTO global_graph_nodes (id,graph_version_id,key,name,kind,node_role,layout_x,layout_y,prompt,owned_skills_json,sort_order)
       VALUES (?,?,?,?,?,?,?,?,?,?,?)`);
     node.run('tpl-s', 'tpl-v1', 'start', '开始', 'marker', 'start', 0, 0, '', '[]', 0);
@@ -222,6 +222,7 @@ test('面板 action 接线：workflow/agent.instantiate 返回 state + result', 
       VALUES ('tpl-a1','tpl-v1','n1','agent','l1_owner',NULL,'{}')`).run();
     x.svc.global.prepare("INSERT INTO global_graph_edges (id,graph_version_id,from_key,to_key,kind) VALUES ('tpl-e1','tpl-v1','start','n1','flow')").run();
     x.svc.global.prepare("INSERT INTO global_graph_edges (id,graph_version_id,from_key,to_key,kind) VALUES ('tpl-e2','tpl-v1','n1','end','flow')").run();
+    x.svc.global.prepare("UPDATE global_graph_versions SET status='published', published_at=? WHERE id='tpl-v1'").run(Date.now());
 
     const r1 = await x.svc.action({ sessionId: 's1', type: 'workflow.instantiate', payload: { graphId: 'shared:graph:tpl-graph' } });
     assert.ok(r1.graphs, 'action 返回 state');

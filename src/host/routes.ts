@@ -4,7 +4,7 @@
 // because the fetch registry buffers bodies and cannot stream a response.
 // No credentials are accepted from the body.
 
-import { PilineError } from './service.js';
+import { PilineError } from './core/errors.js';
 import { isReadonlyAction } from '../shared/contracts.js';
 
 const JSON_HEADERS = { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' };

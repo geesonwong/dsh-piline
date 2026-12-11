@@ -57,7 +57,7 @@ export function seedDemo(db) {
     taskEdge.run('demo-te2', 'demo-task', 'demo-tn-1', 'demo-tn-2', 'flow', '');
     taskEdge.run('demo-te3', 'demo-task', 'demo-tn-2', 'demo-tn-end', 'flow', '');
     tx.prepare("UPDATE workspace_meta SET next_task_seq=2, updated_at=CAST(strftime('%s','now') AS INTEGER)*1000 WHERE id=1").run();
-    tx.prepare('INSERT INTO events (id,task_id,subject_kind,type,note) VALUES (?,?,?,?,?)')
+    tx.prepare('INSERT INTO task_events (id,task_id,subject_kind,type,note) VALUES (?,?,?,?,?)')
       .run('demo-event', 'demo-task', 'task', 'task.seeded', '示例任务');
   });
   return true;

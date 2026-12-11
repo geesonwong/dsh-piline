@@ -12,6 +12,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { PilineService } from '../lib/host/service.js';
 import { newTestService } from './helpers/seed-fixture.mjs';
 import { ensureDatabase, SCHEMA_VERSION } from '../lib/host/lifecycle.js';
+import { createLegacyWorkspaceDb } from './helpers/legacy-db.mjs';
 import { readClientSource } from './helpers/client-source.mjs';
 
 const ROOT = new URL('..', import.meta.url).pathname;
@@ -169,22 +170,16 @@ test('migration v13 adds nodes.skills_json and keeps old rows at []', () => {
     mkdirSync(join(root, '.piline'), { recursive: true });
     const up = ensureDatabase(dbPath, { kind: 'workspace', schemaPath: workspaceSchema, workspaceId: 'ws-1', workspacePath: root });
     assert.equal(up.schemaVersion, SCHEMA_VERSION);
-    assert.equal(SCHEMA_VERSION, 17, 'schema bumped to 17');
+    assert.equal(SCHEMA_VERSION, 18, 'schema bumped to 18');
     const col = up.db.prepare("SELECT * FROM pragma_table_info('nodes') WHERE name='skills_json'").get();
     assert.ok(col, 'nodes.skills_json exists');
     assert.equal(col.dflt_value, "'[]'");
     up.db.close();
 
-    /* 老库（v12 形态）升级：先造一个没有该列的库，再跑迁移 */
+    /* 老库（真实 v12 形态）升级：先经真实历史迁移链造 v12 库，再跑 ensureDatabase 升到 v18 */
     const oldPath = join(root, 'old', '.piline', 'piline.db');
-    mkdirSync(join(root, 'old', '.piline'), { recursive: true });
-    const legacy = new DatabaseSync(oldPath);
-    legacy.exec(readFileSync(workspaceSchema, 'utf8').replace("  skills_json              TEXT NOT NULL DEFAULT '[]',\n", ''));
-    /* v12 也没有 v16 的 graph_nodes.sort_order（模拟真实老库，否则迁移会撞重复列）。 */
-    legacy.exec('ALTER TABLE graph_nodes DROP COLUMN sort_order');
-    legacy.exec('ALTER TABLE agents DROP COLUMN owned_skills_json');
-    legacy.exec('ALTER TABLE graph_nodes DROP COLUMN owned_skills_json');
-    legacy.prepare("INSERT INTO workspace_meta (id,schema_version,workspace_id,workspace_path,next_task_seq) VALUES (1,12,?,?,1)").run('ws-old', join(root, 'old'));
+    const legacy = createLegacyWorkspaceDb(oldPath, 12, 'ws-old', join(root, 'old'));
+    assert.equal(legacy.prepare("SELECT count(*) n FROM pragma_table_info('nodes') WHERE name='skills_json'").get().n, 0, 'v12 has no nodes.skills_json');
     legacy.close();
     const upgraded = ensureDatabase(oldPath, { kind: 'workspace', schemaPath: workspaceSchema, workspaceId: 'ws-old', workspacePath: join(root, 'old') });
     assert.equal(upgraded.schemaVersion, SCHEMA_VERSION, 'upgraded db reaches the current schema version');

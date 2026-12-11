@@ -1,6 +1,33 @@
--- PiLine global design schema. Shared workflows and agents are profile-wide;
--- workspace copies are materialized on demand and never edit these rows.
+// Build genuine historical SQLite snapshots (Workspace v1..v17, Global v1/v10/v13/v15/v16/v17)
+// from real migration files so upgrade tests exercise authentic legacy schemas.
 
+import { existsSync, mkdirSync, readFileSync, readdirSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { DatabaseSync } from 'node:sqlite';
+
+const ROOT = fileURLToPath(new URL('../../', import.meta.url));
+const WS_DIR = join(ROOT, 'db/workspace');
+
+const GLOBAL_BASE_V1 = `
+CREATE TABLE global_meta (
+  id             INTEGER PRIMARY KEY CHECK (id = 1),
+  schema_version INTEGER NOT NULL CHECK (schema_version >= 1),
+  instance_id    TEXT NOT NULL CHECK (length(trim(instance_id)) > 0),
+  plugin_version TEXT NOT NULL CHECK (length(trim(plugin_version)) > 0),
+  created_at     INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER) * 1000),
+  updated_at     INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER) * 1000)
+) STRICT;
+
+CREATE TABLE global_settings (
+  key        TEXT PRIMARY KEY NOT NULL CHECK (length(trim(key)) > 0),
+  value      TEXT NOT NULL,
+  updated_at INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER) * 1000)
+) STRICT;
+`;
+
+function globalDesignSnapshotSql({ includeSortOrder = true, includeOwnedSkills = true } = {}) {
+  return `
 CREATE TABLE IF NOT EXISTS global_agents (
   id           TEXT PRIMARY KEY NOT NULL,
   kind         TEXT NOT NULL CHECK (kind IN ('agent','human')),
@@ -12,7 +39,7 @@ CREATE TABLE IF NOT EXISTS global_agents (
   base_prompt  TEXT NOT NULL DEFAULT '',
   model        TEXT NOT NULL DEFAULT '',
   models_json  TEXT NOT NULL DEFAULT '[]',
-  owned_skills_json TEXT NOT NULL DEFAULT '[]',
+  ${includeOwnedSkills ? "owned_skills_json TEXT NOT NULL DEFAULT '[]'," : ''}
   deleted_at   INTEGER,
   created_at   INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER) * 1000),
   updated_at   INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER) * 1000)
@@ -68,11 +95,10 @@ CREATE TABLE IF NOT EXISTS global_graph_nodes (
   config_json      TEXT NOT NULL DEFAULT '{}',
   skills_json      TEXT NOT NULL DEFAULT '[]',
   models_json      TEXT NOT NULL DEFAULT '[]',
-  owned_skills_json TEXT NOT NULL DEFAULT '[]',
+  ${includeOwnedSkills ? "owned_skills_json TEXT NOT NULL DEFAULT '[]'," : ''}
   created_at       INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER) * 1000),
-  updated_at       INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER) * 1000),
-  /* 显式节点顺序：保存时按提交数组下标写入，读取一律 ORDER BY sort_order, id。 */
-  sort_order       INTEGER NOT NULL DEFAULT 0,
+  updated_at       INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER) * 1000)
+  ${includeSortOrder ? ', sort_order INTEGER NOT NULL DEFAULT 0' : ''},
   UNIQUE (graph_version_id, key),
   FOREIGN KEY (graph_version_id) REFERENCES global_graph_versions(id) ON DELETE CASCADE,
   CHECK ((node_role IN ('start','end') AND kind='marker') OR (node_role='normal' AND kind IN ('agent','human','collab')))
@@ -115,85 +141,52 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_global_graph_nodes_key_kind ON global_graph
 CREATE INDEX IF NOT EXISTS idx_global_graph_versions_graph ON global_graph_versions(graph_id, version DESC);
 CREATE INDEX IF NOT EXISTS idx_global_graph_nodes_version ON global_graph_nodes(graph_version_id, node_role);
 CREATE INDEX IF NOT EXISTS idx_global_assignments_version ON global_node_assignments(graph_version_id);
-
--- Runtime guards for databases created before the richer constraints existed.
 CREATE UNIQUE INDEX IF NOT EXISTS ux_global_gv_draft ON global_graph_versions(graph_id) WHERE status = 'draft';
 CREATE UNIQUE INDEX IF NOT EXISTS ux_global_gn_start ON global_graph_nodes(graph_version_id) WHERE node_role = 'start';
 CREATE UNIQUE INDEX IF NOT EXISTS ux_global_gn_end ON global_graph_nodes(graph_version_id) WHERE node_role = 'end';
+`;
+}
 
-CREATE TRIGGER IF NOT EXISTS trg_global_endpoint_edge_ins
-BEFORE INSERT ON global_graph_edges
-WHEN NEW.from_key IN (SELECT key FROM global_graph_nodes WHERE graph_version_id = NEW.graph_version_id AND node_role = 'end')
-  OR NEW.to_key IN (SELECT key FROM global_graph_nodes WHERE graph_version_id = NEW.graph_version_id AND node_role = 'start')
-BEGIN SELECT RAISE(ABORT, 'global edge cannot leave End or enter Start'); END;
+export function createLegacyWorkspaceDb(dbPath, targetVersion, workspaceId = 'ws-legacy', workspacePath = '/tmp/ws-legacy') {
+  if (dbPath !== ':memory:') mkdirSync(dirname(dbPath), { recursive: true });
+  const db = new DatabaseSync(dbPath);
+  db.exec('PRAGMA foreign_keys=OFF');
+  db.exec(readFileSync(join(WS_DIR, 'schema-v1.sql'), 'utf8'));
+  db.prepare('INSERT INTO workspace_meta (id,schema_version,workspace_id,workspace_path,next_task_seq) VALUES (1,1,?,?,1)')
+    .run(workspaceId, workspacePath);
+  const files = readdirSync(WS_DIR)
+    .filter(n => /^\d+_.*\.sql$/.test(n))
+    .map(name => ({ name, version: Number((/^(\d+)_/.exec(name) || [])[1] || 0) }))
+    .filter(e => e.version > 1 && e.version <= targetVersion)
+    .sort((a, b) => a.version - b.version);
+  for (const f of files) {
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      db.exec(readFileSync(join(WS_DIR, f.name), 'utf8'));
+      db.prepare('UPDATE workspace_meta SET schema_version=? WHERE id=1').run(f.version);
+      db.exec('COMMIT');
+    } catch (err) {
+      try { db.exec('ROLLBACK'); } catch {}
+      db.close();
+      throw err;
+    }
+  }
+  db.prepare('UPDATE workspace_meta SET schema_version=? WHERE id=1').run(targetVersion);
+  db.exec('PRAGMA foreign_keys=ON');
+  return db;
+}
 
-CREATE TRIGGER IF NOT EXISTS trg_global_endpoint_edge_upd
-BEFORE UPDATE OF from_key, to_key ON global_graph_edges
-WHEN NEW.from_key IN (SELECT key FROM global_graph_nodes WHERE graph_version_id = NEW.graph_version_id AND node_role = 'end')
-  OR NEW.to_key IN (SELECT key FROM global_graph_nodes WHERE graph_version_id = NEW.graph_version_id AND node_role = 'start')
-BEGIN SELECT RAISE(ABORT, 'global edge cannot leave End or enter Start'); END;
-
-CREATE TRIGGER IF NOT EXISTS trg_global_rework_ins
-BEFORE INSERT ON global_graph_edges
-WHEN NEW.kind = 'rework' AND (NEW.guard_json IS NULL OR length(trim(NEW.guard_json)) = 0 OR NEW.max_iterations IS NULL OR NEW.max_iterations < 1)
-BEGIN SELECT RAISE(ABORT, 'global rework edge needs guard and max_iterations'); END;
-
-CREATE TRIGGER IF NOT EXISTS trg_global_rework_upd
-BEFORE UPDATE OF kind, guard_json, max_iterations ON global_graph_edges
-WHEN NEW.kind = 'rework' AND (NEW.guard_json IS NULL OR length(trim(NEW.guard_json)) = 0 OR NEW.max_iterations IS NULL OR NEW.max_iterations < 1)
-BEGIN SELECT RAISE(ABORT, 'global rework edge needs guard and max_iterations'); END;
-
-CREATE TRIGGER IF NOT EXISTS trg_global_assign_kind_ins
-BEFORE INSERT ON global_node_assignments
-WHEN NEW.assignee_kind IN ('agent','human') AND NEW.agent_id IS NOT NULL
-  AND (SELECT kind FROM global_agents WHERE id = NEW.agent_id) <> NEW.node_kind
-  AND NOT (NEW.node_kind = 'collab' AND (SELECT kind FROM global_agents WHERE id = NEW.agent_id) = 'agent')
-BEGIN SELECT RAISE(ABORT, 'global assignment agent kind mismatch'); END;
-
-CREATE TRIGGER IF NOT EXISTS trg_global_assign_kind_upd
-BEFORE UPDATE OF node_kind, assignee_kind, agent_id ON global_node_assignments
-WHEN NEW.assignee_kind IN ('agent','human') AND NEW.agent_id IS NOT NULL
-  AND (SELECT kind FROM global_agents WHERE id = NEW.agent_id) <> NEW.node_kind
-  AND NOT (NEW.node_kind = 'collab' AND (SELECT kind FROM global_agents WHERE id = NEW.agent_id) = 'agent')
-BEGIN SELECT RAISE(ABORT, 'global assignment agent kind mismatch'); END;
-
-CREATE TRIGGER IF NOT EXISTS trg_global_gv_published_upd
-BEFORE UPDATE ON global_graph_versions
-WHEN OLD.status = 'published'
-  AND (NEW.status <> 'published' OR NEW.version <> OLD.version OR NEW.graph_id <> OLD.graph_id OR NEW.default_l1_agent_id <> OLD.default_l1_agent_id)
-BEGIN SELECT RAISE(ABORT, 'published global graph_version is immutable'); END;
-
-CREATE TRIGGER IF NOT EXISTS trg_global_gv_published_del
-BEFORE DELETE ON global_graph_versions
-WHEN OLD.status = 'published'
-BEGIN SELECT RAISE(ABORT, 'published global graph_version is immutable'); END;
-
-CREATE TRIGGER IF NOT EXISTS trg_global_gn_published_upd
-BEFORE UPDATE ON global_graph_nodes
-WHEN (SELECT status FROM global_graph_versions WHERE id = OLD.graph_version_id) = 'published'
-BEGIN SELECT RAISE(ABORT, 'published global graph_node is immutable'); END;
-
-CREATE TRIGGER IF NOT EXISTS trg_global_gn_published_del
-BEFORE DELETE ON global_graph_nodes
-WHEN (SELECT status FROM global_graph_versions WHERE id = OLD.graph_version_id) = 'published'
-BEGIN SELECT RAISE(ABORT, 'published global graph_node is immutable'); END;
-
-CREATE TRIGGER IF NOT EXISTS trg_global_ge_published_upd
-BEFORE UPDATE ON global_graph_edges
-WHEN (SELECT status FROM global_graph_versions WHERE id = OLD.graph_version_id) = 'published'
-BEGIN SELECT RAISE(ABORT, 'published global graph_edge is immutable'); END;
-
-CREATE TRIGGER IF NOT EXISTS trg_global_ge_published_del
-BEFORE DELETE ON global_graph_edges
-WHEN (SELECT status FROM global_graph_versions WHERE id = OLD.graph_version_id) = 'published'
-BEGIN SELECT RAISE(ABORT, 'published global graph_edge is immutable'); END;
-
-CREATE TRIGGER IF NOT EXISTS trg_global_na_published_upd
-BEFORE UPDATE ON global_node_assignments
-WHEN (SELECT status FROM global_graph_versions WHERE id = OLD.graph_version_id) = 'published'
-BEGIN SELECT RAISE(ABORT, 'published global assignment is immutable'); END;
-
-CREATE TRIGGER IF NOT EXISTS trg_global_na_published_del
-BEFORE DELETE ON global_node_assignments
-WHEN (SELECT status FROM global_graph_versions WHERE id = OLD.graph_version_id) = 'published'
-BEGIN SELECT RAISE(ABORT, 'published global assignment is immutable'); END;
+export function createLegacyGlobalDb(dbPath, targetVersion, { withDesign = true, skipSortOrder = false, instanceId = 'test' } = {}) {
+  if (dbPath !== ':memory:') mkdirSync(dirname(dbPath), { recursive: true });
+  const db = new DatabaseSync(dbPath);
+  db.exec('PRAGMA foreign_keys=ON');
+  db.exec(GLOBAL_BASE_V1);
+  db.prepare('INSERT INTO global_meta (id,schema_version,instance_id,plugin_version) VALUES (1,?,?,?)')
+    .run(targetVersion, instanceId, '0.9.0');
+  if (withDesign) {
+    const includeSortOrder = targetVersion >= 12 && !skipSortOrder;
+    const includeOwnedSkills = targetVersion >= 17;
+    db.exec(globalDesignSnapshotSql({ includeSortOrder, includeOwnedSkills }));
+  }
+  return db;
+}

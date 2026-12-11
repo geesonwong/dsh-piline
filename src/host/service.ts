@@ -8,10 +8,13 @@ import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from 'n
 import { fileURLToPath } from 'node:url';
 import { basename, dirname, isAbsolute, join } from 'node:path';
 import { readSchemaVersion, withImmediateTx } from './db.js';
-import { acquireLock } from './lock.js';
-import { ensureDatabase } from './lifecycle.js';
-import { enqueueDispatch, recordRevision } from './dispatch.js';
+import { PilineError } from './core/errors.js';
+import { ChangeBus } from './core/change-bus.js';
+import { StoreManager } from './core/store-manager.js';
+import { enqueueDispatch, recordRevision, normalizeActorKind } from './dispatch.js';
 import { buildAgentTree } from './tree.js';
+
+export { PilineError };
 import {
   ownedSkillNames, ownedSkillNamesNeedingCatalog, embeddedOwnedSkillNames, ownedSkillsConflictErrors, parseOwnedSkills, RESERVED_SKILL_SOURCES, looksBinary,
   fallbackReservedSkillNames, findProjectRoot, validateOwnedSkills, writeOwnedSkills,
@@ -38,7 +41,6 @@ const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const GLOBAL_SCHEMA = join(ROOT, 'db/global/schema.sql');
 const WORKSPACE_SCHEMA = join(ROOT, 'db/workspace/schema.sql');
 const WORKSPACE_SEED = join(ROOT, 'db/workspace/seed.sql');
-const GLOBAL_DESIGN = join(ROOT, 'db/global/design.sql');
 const GLOBAL_SEED = join(ROOT, 'db/global/seed.sql');
 const BUILTIN_PRESETS = join(ROOT, 'presets');
 const BUILTIN_PRESETS_KEY = 'builtin_presets';
@@ -268,10 +270,13 @@ export function agentBasePrompt(agentRow: any): string {
 
 const ASK_WAKE = { pilineAskWake: true };
 
-export class PilineError extends Error {
-  declare code: any;
-  declare status: any;
-  constructor(code, message, status = 400) { super(message); this.name = 'PilineError'; this.code = code; this.status = status; }
+/* Causal dispatch round key for one node: combines completed/started attempts
+   and rework count so each rework cycle produces a fresh dedupe_key while
+   re-entries within the same round (e.g. bindL2 refill) remain idempotent. */
+function nodeDispatchCause(tx: any, taskId: string, nodeId: string): string {
+  const maxIter = Number(tx.prepare('SELECT COALESCE(MAX(iteration), 0) n FROM node_runs WHERE node_id=?').get(nodeId)?.n || 0);
+  const reworks = Number(tx.prepare("SELECT COALESCE(SUM(current_iterations), 0) n FROM node_edges WHERE task_id=? AND to_node_id=? AND kind='rework'").get(taskId, nodeId)?.n || 0);
+  return `iter:${maxIter + 1}.rw:${reworks}`;
 }
 
 export function reconcileTasks(db) {
@@ -295,7 +300,7 @@ export function reconcileTasks(db) {
           const incoming = tx.prepare("SELECT s.status FROM node_edges e JOIN nodes s ON s.id=e.from_node_id WHERE e.task_id=? AND e.to_node_id=? AND e.kind='flow'").all(task.id, n.id);
           if (incoming.length > 0 && incoming.every(x => x.status === 'completed')) {
             tx.prepare("UPDATE nodes SET is_ready=1, updated_at=CAST(strftime('%s','now') AS INTEGER)*1000 WHERE id=?").run(n.id);
-            tx.prepare('INSERT INTO events (id,task_id,node_id,subject_kind,type,note) VALUES (?,?,?,?,?,?)')
+            tx.prepare("INSERT INTO task_events (id,task_id,node_id,subject_kind,type,actor_kind,note) VALUES (?,?,?,?,?,'engine',?)")
               .run(randomUUID(), task.id, n.id, 'task', 'task.reconciled', '重启恢复：End 置为就绪，等 L1 收口');
             changed++;
           }
@@ -470,8 +475,8 @@ function assertGraphPublishable(def) {
 
 export class PilineService {
   declare ctx: any; declare config: any; declare globalReady: any; declare closed: any;
-  declare db: any; declare global: any; declare locks: any; declare stores: any;
-  declare currentSessionId: any; declare changeListeners: any; declare closeListeners: any; declare revision: any;
+  declare db: any; declare global: any; declare storeManager: StoreManager; declare stores: any;
+  declare currentSessionId: any; declare changeBus: ChangeBus; declare changeListeners: any; declare closeListeners: any;
   declare runtime: any; declare workspaceId: any;
   declare workspaceObj: any; declare dispatcher: any; declare dshChildren: any;
   declare dshTreeSnapshot: any; declare dshTreeRefreshedAt: number; declare dshTreeRefreshing: boolean; declare dshTreeSig: string;
@@ -486,12 +491,12 @@ export class PilineService {
     this.closed = false;
     this.db = null;
     this.global = null;
-    this.locks = [];
-    this.stores = new Map();
+    this.storeManager = new StoreManager();
+    this.stores = this.storeManager.stores;
     this.currentSessionId = null;
-    this.changeListeners = new Set();
-    this.closeListeners = new Set();
-    this.revision = 0;
+    this.changeBus = new ChangeBus();
+    this.changeListeners = this.changeBus.changeListeners;
+    this.closeListeners = this.changeBus.closeListeners;
     this.runtime = null;            // injected DSH handles: { subagents, agents, userQuestions }
     this.dshChildren = new Map();   // parentSessionId -> [{ id, name, at }]
     this.dshTreeSnapshot = new Map();   // rootSessionId -> subagents.listDescendants(root) 的最近一次结果
@@ -638,15 +643,21 @@ export class PilineService {
   ensureGlobal() {
     if (this.closed) throw new PilineError('plugin/closed', 'PiLine is shutting down.', 503);
     if (this.globalReady) return this;
-    const profileDir = resolveProfileDir(this.ctx);
-    const globalDir = resolveGlobalDataDir(this.ctx);
-    this.locks.push(acquireLock(globalDir, { owner: { owner: 'piline-global' } }));
-    const g = ensureDatabase(prepareGlobalDbPath(this.ctx), { kind: 'global', schemaPath: GLOBAL_SCHEMA, instanceId: this.ctx.profileContext?.name || 'local', pluginVersion: '0.9.0' });
+    const instanceId = this.ctx.profileContext?.name || 'local';
+    const g = this.storeManager.openGlobal(this.ctx, {
+      schemaPath: GLOBAL_SCHEMA,
+      seedPath: GLOBAL_SEED,
+      instanceId,
+      pluginVersion: '0.9.0',
+    });
     this.global = g.db;
-    this.global.exec(readFileSync(GLOBAL_DESIGN, 'utf8'));
-    this.global.exec(readFileSync(GLOBAL_SEED, 'utf8'));
-    this.global.prepare("UPDATE global_meta SET instance_id=? WHERE id=1 AND instance_id LIKE '/%'").run(this.ctx.profileContext?.name || 'local');
-    this.global.prepare("UPDATE global_meta SET plugin_version='0.9.0' WHERE id=1").run();
+    const meta = this.global.prepare('SELECT instance_id, plugin_version FROM global_meta WHERE id=1').get();
+    if (meta && String(meta.instance_id || '').startsWith('/')) {
+      this.global.prepare('UPDATE global_meta SET instance_id=? WHERE id=1').run(instanceId);
+    }
+    if (meta && meta.plugin_version !== '0.9.0') {
+      this.global.prepare("UPDATE global_meta SET plugin_version='0.9.0' WHERE id=1").run();
+    }
     this.globalReady = true;
     this.applyBuiltinPresets();
     return this;
@@ -688,30 +699,28 @@ export class PilineService {
   }
 
   openWorkspace(ws) {
-    ensureWorkspaceDataDir(ws.path);
-    const dataDir = resolveWorkspaceDataDir(ws.path);
-    const lock = acquireLock(dataDir, { owner: { owner: 'piline-workspace', workspace: ws.path } });
-    this.locks.push(lock);
-    try {
-      const w = ensureDatabase(prepareWorkspaceDbPath(ws.path), {
-        kind: 'workspace', schemaPath: WORKSPACE_SCHEMA, seedPath: WORKSPACE_SEED,
-        workspaceId: ws.id, workspacePath: ws.path,
-      });
-      reconcileTasks(w.db);
-      const workspaceId = w.db.prepare('SELECT workspace_id FROM workspace_meta WHERE id=1').get()?.workspace_id;
-      const store = { db: w.db, workspace: ws, workspaceId, configDiag: { dir: resolveConfigDirs(ws.path).dir, agentFiles: 0, workflowFiles: 0, errors: [], lastExportAt: null, lastImportAt: null, bootstrappedAt: null } };
-      this.stores.set(ws.path, store);
-      /* 阶段 6「进 Git」引导导入：库空（无工作区 Agent 也无工作流）且 config/ 有文件时
-         导入一次；库里已有任何东西则绝不自动覆盖。导入失败不阻塞打开，只记警告。 */
-      try { this.bootstrapConfigImport(store); } catch (error) {
-        this.recordConfigError(store, 'bootstrap', error);
-      }
-      return store;
-    } catch (error) {
-      try { lock.release(); } catch {}
-      this.locks = this.locks.filter(l => l !== lock);
-      throw error;
+    const store = this.storeManager.openWorkspace(ws, {
+      schemaPath: WORKSPACE_SCHEMA,
+      seedPath: WORKSPACE_SEED,
+      onOpened: s => {
+        reconcileTasks(s.db);
+        s.configDiag = {
+          dir: resolveConfigDirs(ws.path).dir,
+          agentFiles: 0,
+          workflowFiles: 0,
+          errors: [],
+          lastExportAt: null,
+          lastImportAt: null,
+          bootstrappedAt: null,
+        };
+      },
+    });
+    /* 阶段 6「进 Git」引导导入：库空（无工作区 Agent 也无工作流）且 config/ 有文件时
+       导入一次；库里已有任何东西则绝不自动覆盖。导入失败不阻塞打开，只记警告。 */
+    try { this.bootstrapConfigImport(store); } catch (error) {
+      this.recordConfigError(store, 'bootstrap', error);
     }
+    return store;
   }
 
   ensure(sessionId) {
@@ -719,8 +728,9 @@ export class PilineService {
     this.currentSessionId = sessionId ?? null;
     this.ensureGlobal();
     const ws = this.workspace(this.currentSessionId);
-    let store = this.stores.get(ws.path);
+    let store = this.storeManager.getStore(ws.path);
     if (!store) store = this.openWorkspace(ws);
+    else store.workspace = ws;
     this.db = store.db;
     this.workspaceObj = store.workspace;
     this.workspaceId = store.workspaceId;
@@ -741,18 +751,29 @@ export class PilineService {
     };
   }
 
-  /* ===== WT 任务表列配置（第 15 轮） =====
-     存储选型：复用已有的 global_settings 表，按工作区出键
-     `task.columns.<workspaceId>`，不新造表、不动 workspace schema/verify 计数。
-     理由：workspace 库没有 settings 表；列配置是 UI 偏好而非领域数据，且同一
-     工作区可能从多台 DSH 打开，浏览器 localStorage 无法跨端同步。
-     读取失败/脏数据一律回落到默认顺序，绝不把面板打空。 */
+  /* ===== WT 任务表列配置（v18 迁回 workspace_settings） =====
+     优先读写 workspace_settings(key='task_columns')；若缺行而 global_settings
+     仍存有旧键 task.columns.<workspaceId>，自动迁回并删除旧键。 */
   taskColumnsKey() { return `task.columns.${this.workspaceId}`; }
 
   taskColumns() {
-    this.ensureGlobal();
     let raw = '';
-    try { raw = String(this.global.prepare('SELECT value FROM global_settings WHERE key=?').get(this.taskColumnsKey())?.value || ''); } catch { raw = ''; }
+    try { raw = String(this.db?.prepare?.('SELECT value FROM workspace_settings WHERE key=?').get('task_columns')?.value || ''); } catch { raw = ''; }
+    if (!raw) {
+      this.ensureGlobal();
+      try {
+        const legacyKey = this.taskColumnsKey();
+        const legacy = String(this.global.prepare('SELECT value FROM global_settings WHERE key=?').get(legacyKey)?.value || '');
+        if (legacy) {
+          raw = legacy;
+          if (this.db) {
+            this.db.prepare('INSERT OR REPLACE INTO workspace_settings (key,value,updated_at) VALUES (?,?,?)')
+              .run('task_columns', legacy, Date.now());
+            try { this.global.prepare('DELETE FROM global_settings WHERE key=?').run(legacyKey); } catch {}
+          }
+        }
+      } catch { raw = ''; }
+    }
     if (!raw) return DEFAULT_TASK_COLUMNS.slice();
     try { return normalizeTaskColumns(JSON.parse(raw)); } catch { return DEFAULT_TASK_COLUMNS.slice(); }
   }
@@ -766,9 +787,12 @@ export class PilineService {
     } catch (error) {
       throw new PilineError('task.columns/invalid', error?.message || 'invalid task columns', 400);
     }
-    this.ensureGlobal();
-    this.global.prepare('INSERT OR REPLACE INTO global_settings (key,value,updated_at) VALUES (?,?,?)')
-      .run(this.taskColumnsKey(), JSON.stringify(columns), Date.now());
+    this.db.prepare('INSERT OR REPLACE INTO workspace_settings (key,value,updated_at) VALUES (?,?,?)')
+      .run('task_columns', JSON.stringify(columns), Date.now());
+    try {
+      this.ensureGlobal();
+      this.global.prepare('DELETE FROM global_settings WHERE key=?').run(this.taskColumnsKey());
+    } catch { /* ignore legacy key cleanup error */ }
     return this.state(this.currentSessionId);
   }
 
@@ -1679,7 +1703,7 @@ export class PilineService {
      手动导入走 config.import（默认只新增不覆盖）。 */
 
   configStore() {
-    return this.workspaceObj ? this.stores.get(this.workspaceObj.path) : null;
+    return this.workspaceObj ? this.storeManager.getStore(this.workspaceObj.path) : null;
   }
 
   recordConfigError(store, kind, error) {
@@ -2530,7 +2554,7 @@ export class PilineService {
       remove: p => {
         if (global) {
           const id = bare(p?.agentId);
-          const r = this.globalAction({ type: 'agent.delete', payload: { ...(p || {}), agentId: id } });
+          const r: any = this.globalAction({ type: 'agent.delete', payload: { ...(p || {}), agentId: id } });
           if (r?.confirmationNeeded) return r;
           this.noteChange();
           return { deleted: id };
@@ -2705,7 +2729,7 @@ export class PilineService {
     };
   }
 
-  dispatchForTargets(tx, task, targets, { completedNode, evidence }: any = {}) {
+  dispatchForTargets(tx, task, targets, { completedNode, evidence, startNodeId = null, skipRevision = false }: any = {}) {
     const sessionIdOfInstance = instId => instId
       ? tx.prepare('SELECT session_id FROM agent_instances WHERE id=?').get(instId)?.session_id : null;
     const l1Session = sessionIdOfInstance(task.l1_agent_instance_id)
@@ -2720,6 +2744,7 @@ export class PilineService {
       const isOpen = target.kind !== 'human' && (target.is_ready === 1 || target.status === 'running');
       const isHuman = target.kind === 'human' && target.status === 'blocked';
       if (!isOpen && !isHuman) continue;
+      const causeId = nodeDispatchCause(tx, task.id, target.id);
       const runtime = this.effectiveNodeRuntime(tx, task.id, target);
       /* Effective Skills/model ride the dispatch payload so the L1 can hand
          `model` to the derived L2 and audit what the node really ran with. */
@@ -2738,33 +2763,36 @@ export class PilineService {
         // No bound L2 instance yet (or the gate belongs to humans): the L1 is
         // informed and either derives one or hands the gate to the UI.
         const type = target.node_role === 'end' ? 'task.nearing-end' : 'node.ready';
-        if (l1Session) enqueueDispatch(tx, { taskId: task.id, nodeId: target.id, targetSessionId: l1Session, targetRole: 'L1', type, payload });
+        if (l1Session) enqueueDispatch(tx, { taskId: task.id, nodeId: target.id, targetSessionId: l1Session, targetRole: 'L1', type, payload, causeId });
         continue;
       }
       const assigneeSession = sessionIdOfInstance(target.assignee_agent_instance_id);
       const role = target.assignee_agent_instance_id === task.l1_agent_instance_id ? 'L1' : 'L2';
       if (assigneeSession) {
-        enqueueDispatch(tx, { taskId: task.id, nodeId: target.id, targetSessionId: assigneeSession, targetRole: role, type: 'node.ready', payload: { ...payload, requires: 'self' } });
+        enqueueDispatch(tx, { taskId: task.id, nodeId: target.id, targetSessionId: assigneeSession, targetRole: role, type: 'node.ready', payload: { ...payload, requires: 'self' }, causeId });
         if (l1Session && assigneeSession !== l1Session) {
-          enqueueDispatch(tx, { taskId: task.id, nodeId: target.id, targetSessionId: l1Session, targetRole: 'L1', type: 'node.progress', payload: { nodeName: target.name, note: '下一节点已就绪并已指派' } });
+          enqueueDispatch(tx, { taskId: task.id, nodeId: target.id, targetSessionId: l1Session, targetRole: 'L1', type: 'node.progress', payload: { nodeName: target.name, note: '下一节点已就绪并已指派' }, causeId });
         }
       } else if (l1Session) {
         /* Node pre-assigned to an L2 instance that has no live session yet:
            tell the L1 to derive and bind the L2 (piline_agent_bind refills the
            node.ready to the child once it exists). */
         const l2Inst = tx.prepare('SELECT runtime_name, display_name FROM agent_instances WHERE id=?').get(target.assignee_agent_instance_id);
-        enqueueDispatch(tx, { taskId: task.id, nodeId: target.id, targetSessionId: l1Session, targetRole: 'L1', type: 'node.ready',
+        enqueueDispatch(tx, { taskId: task.id, nodeId: target.id, targetSessionId: l1Session, targetRole: 'L1', type: 'node.ready', causeId,
           payload: { ...payload, requires: 'L2', ...(l2Inst?.runtime_name ? { spawnName: dshSpawnNameOf(l2Inst.runtime_name), spawnLabel: l2Inst.display_name || undefined } : {}) } });
       }
     }
-    if (completedNode) {
-      recordRevision(tx, {
-        taskId: task.id,
-        eventType: `node.completed:${completedNode.display_id || ''}`,
-        payload: { nodeId: completedNode.id, name: completedNode.name, evidence: String(evidence || '').slice(0, 500) },
-      });
-    } else {
-      recordRevision(tx, { taskId: task.id, eventType: 'task.start', payload: {} });
+    if (!skipRevision) {
+      if (completedNode) {
+        recordRevision(tx, {
+          taskId: task.id,
+          nodeId: completedNode.id,
+          eventType: 'node.complete',
+          payload: { nodeId: completedNode.id, displayId: completedNode.display_id || '', name: completedNode.name, evidence: String(evidence || '').slice(0, 500) },
+        });
+      } else {
+        recordRevision(tx, { taskId: task.id, nodeId: startNodeId ?? null, eventType: 'task.start', note: '开始推进', payload: {} });
+      }
     }
   }
 
@@ -3253,20 +3281,21 @@ export class PilineService {
       /* 任务被重新打开（返工）：实例随之恢复，原会话可继续复用。 */
       tx.prepare("UPDATE agent_instances SET status='active', closed_at=NULL WHERE task_id=? AND status='closed'").run(taskId);
       tx.prepare('UPDATE node_edges SET current_iterations=current_iterations+1 WHERE id=?').run(edge.id);
-      recordRevision(tx, { taskId, eventType: 'task.rework', payload: { nodeId: n.id, name: n.name, reason: String(reason).slice(0, 300) } });
-      this.event(tx, {
-        taskId, nodeId: n.id, type: 'task.rework', from: 'completed', to: 'ready',
+      recordRevision(tx, {
+        taskId, nodeId: n.id, eventType: 'task.rework', from: 'completed', to: 'ready',
         note: `返工到 ${n.name}${reason ? `：${String(reason).slice(0, 200)}` : ''}`,
+        payload: { nodeId: n.id, name: n.name, reason: String(reason).slice(0, 300) },
         actorSession, actorKind,
       });
       /* Notify L1 with the reject reason + target node name (node.rework), and
          refill node.ready to the target node's bound executing session when it
-         still has one (dedupe_key keeps both idempotent). */
-      const l1 = this.l1SessionOf(taskId);
-      if (l1) enqueueDispatch(tx, { taskId, nodeId: n.id, targetSessionId: l1, targetRole: 'L1', type: 'node.rework', payload: { reason: String(reason).slice(0, 500), targetNodeName: n.name, by: String(by || '') }, actorSession });
+         still has one. Causal causeId ensures round 2/3/N never collide. */
+      const causeId = nodeDispatchCause(tx, taskId, n.id);
+      const l1 = this.l1SessionOf(taskId, tx);
+      if (l1) enqueueDispatch(tx, { taskId, nodeId: n.id, targetSessionId: l1, targetRole: 'L1', type: 'node.rework', causeId, payload: { reason: String(reason).slice(0, 500), targetNodeName: n.name, by: String(by || '') }, actorSession });
       const assigneeSession = this.sessionIdOfInstance(tx, n.assignee_agent_instance_id);
       if (assigneeSession) {
-        enqueueDispatch(tx, { taskId, nodeId: n.id, targetSessionId: assigneeSession, targetRole: n.assignee_agent_instance_id === db.prepare('SELECT l1_agent_instance_id FROM tasks WHERE id=?').get(taskId)?.l1_agent_instance_id ? 'L1' : 'L2', type: 'node.ready', payload: { nodeName: n.name, requires: 'self', rework: true } });
+        enqueueDispatch(tx, { taskId, nodeId: n.id, targetSessionId: assigneeSession, targetRole: n.assignee_agent_instance_id === tx.prepare('SELECT l1_agent_instance_id FROM tasks WHERE id=?').get(taskId)?.l1_agent_instance_id ? 'L1' : 'L2', type: 'node.ready', causeId, payload: { nodeName: n.name, requires: 'self', rework: true } });
       }
     });
     reconcileTasks(db);
@@ -3350,8 +3379,12 @@ export class PilineService {
       tx.prepare(`INSERT INTO node_runs (id,node_id,agent_instance_id,iteration,status,started_at,prompt_snapshot,skills_snapshot)
         VALUES (?,?,?,?, 'running', ?,?,?)`)
         .run(randomUUID(), n.id, actor.agentInstanceId || null, iteration, now, promptSnapshot, JSON.stringify(runtime.skills));
-      recordRevision(tx, { taskId: t.id, eventType: `node.claimed:${n.display_id}`, payload: { nodeId: n.id, by: actor.role, iteration } });
-      this.event(tx, { taskId: t.id, nodeId: n.id, type: 'node.claim', to: 'running', note: `${actor.role} 领取租约（第 ${iteration} 次尝试）`, actorSession: actor.sessionId, actorKind: 'agent' });
+      recordRevision(tx, {
+        taskId: t.id, nodeId: n.id, eventType: 'node.claim', to: 'running',
+        note: `${actor.role} 领取租约（第 ${iteration} 次尝试）`,
+        payload: { nodeId: n.id, displayId: n.display_id, by: actor.role, iteration },
+        actorSession: actor.sessionId, actorKind: 'agent',
+      });
     });
     this.noteChange();
     const node = this.db.prepare('SELECT * FROM nodes WHERE id=?').get(n.id);
@@ -3399,8 +3432,12 @@ export class PilineService {
              'rework-limit' stays on tasks.status_reason. */
           tx.prepare("UPDATE nodes SET status='blocked', is_ready=0, blocked_reason='failed', updated_at=CAST(strftime('%s','now') AS INTEGER)*1000 WHERE id=?").run(n.id);
           tx.prepare("UPDATE tasks SET status='blocked', status_reason='rework-limit', updated_at=CAST(strftime('%s','now') AS INTEGER)*1000 WHERE id=?").run(t.id);
-          recordRevision(tx, { taskId: t.id, eventType: `node.rejected:${n.display_id}`, payload: { reason: reason.slice(0, 300), limit: edge.max_iterations } });
-          this.event(tx, { taskId: t.id, nodeId: n.id, type: 'node.reject', from: n.status, to: 'blocked', note: `打回超限（${edge.max_iterations} 次）：Task blocked`, actorSession: actor.sessionId, actorKind: 'agent' });
+          recordRevision(tx, {
+            taskId: t.id, nodeId: n.id, eventType: 'node.reject', from: n.status, to: 'blocked',
+            note: `打回超限（${edge.max_iterations} 次）：Task blocked`,
+            payload: { displayId: n.display_id, reason: reason.slice(0, 300), limit: edge.max_iterations },
+            actorSession: actor.sessionId, actorKind: 'agent',
+          });
           /* E2E-2: L0 cannot be messaged directly - surface as a UI notice. */
           this.notifyUI(tx, { taskId: t.id, nodeId: n.id, summary: `打回超限（${edge.max_iterations} 次）：${n.name} 已阻塞，拒绝原因：${reason.slice(0, 200)}` });
         });
@@ -3417,24 +3454,28 @@ export class PilineService {
        人说可以就行，也可以在界面点。两条通道都归 applyHumanGate，这里只负责把节点
        停在人工闸门上，并叫 L1 去取人的裁决——Agent 自己不能替人放行。 */
     if (n.kind === 'collab') {
-      if (run) {
-        this.db.prepare("UPDATE node_runs SET status='completed', ended_at=CAST(strftime('%s','now') AS INTEGER)*1000, result_json=? WHERE id=?")
-          .run(JSON.stringify({ verdict: 'pass', evidence: evidence.slice(0, 2000), pendingHuman: true, by: String(actor.agentInstanceId || actor.sessionId || '') }), run.id);
-      }
       withImmediateTx(this.db, tx => {
+        if (run) {
+          tx.prepare("UPDATE node_runs SET status='completed', ended_at=CAST(strftime('%s','now') AS INTEGER)*1000, result_json=? WHERE id=?")
+            .run(JSON.stringify({ verdict: 'pass', evidence: evidence.slice(0, 2000), pendingHuman: true, by: String(actor.agentInstanceId || actor.sessionId || '') }), run.id);
+        }
         tx.prepare("UPDATE nodes SET status='blocked', is_ready=0, blocked_reason='human', updated_at=CAST(strftime('%s','now') AS INTEGER)*1000 WHERE id=?").run(n.id);
         tx.prepare('DELETE FROM node_leases WHERE node_id=?').run(n.id);
-        recordRevision(tx, { taskId: t.id, eventType: `node.collab-wait:${n.display_id}`, payload: { nodeId: n.id, evidence: evidence.slice(0, 300) } });
-        this.event(tx, { taskId: t.id, nodeId: n.id, type: 'node.collab-wait', from: n.status, to: 'blocked', note: '人机节点交付，等人工确认', actorSession: actor.sessionId, actorKind: 'agent' });
+        const rev = recordRevision(tx, {
+          taskId: t.id, nodeId: n.id, eventType: 'node.collab-wait', from: n.status, to: 'blocked',
+          note: '人机节点交付，等人工确认',
+          payload: { nodeId: n.id, displayId: n.display_id, evidence: evidence.slice(0, 300) },
+          actorSession: actor.sessionId, actorKind: 'agent',
+        });
         this.notifyUI(tx, { taskId: t.id, nodeId: n.id, summary: `人机节点「${n.name}」已交付，等你确认：界面点选，或在对话里说一声` });
+        const gateSession = this.l1SessionOf(t.id, tx);
+        if (gateSession) {
+          /* 2026-12-10：闸门推送带上返工目的地（{nodeId,name}，最多 5 条），界面
+             打回按钮直接展示目标名。 */
+          const reworkTargets = tx.prepare(`SELECT no.id AS nodeId, no.name AS name FROM node_edges ne JOIN nodes no ON no.id=ne.to_node_id AND no.task_id=? WHERE ne.task_id=? AND ne.from_node_id=? AND ne.kind='rework' ORDER BY ne.id LIMIT 5`).all(t.id, t.id, n.id);
+          enqueueDispatch(tx, { taskId: t.id, nodeId: n.id, targetSessionId: gateSession, targetRole: 'L1', type: 'node.human-gate', causeId: `collab:${run?.id || rev}`, payload: { nodeName: n.name, nodeKind: 'collab', reworkTargets } });
+        }
       });
-      const gateSession = this.l1SessionOf(t.id);
-      if (gateSession) {
-        /* 2026-12-10：闸门推送带上返工目的地（{nodeId,name}，最多 5 条），界面
-           打回按钮直接展示目标名。 */
-        const reworkTargets = this.db.prepare(`SELECT no.id AS nodeId, no.name AS name FROM node_edges ne JOIN nodes no ON no.id=ne.to_node_id AND no.task_id=? WHERE ne.task_id=? AND ne.from_node_id=? AND ne.kind='rework' ORDER BY ne.id LIMIT 5`).all(t.id, t.id, n.id);
-        enqueueDispatch(this.db, { taskId: t.id, nodeId: n.id, targetSessionId: gateSession, targetRole: 'L1', type: 'node.human-gate', payload: { nodeName: n.name, nodeKind: 'collab', reworkTargets } });
-      }
       this.noteChange();
       return { pendingHuman: true, nodeId: n.id, evidenceBytes: evidence.length, state: this.scopedState(t.id) };
     }
@@ -3460,10 +3501,13 @@ export class PilineService {
     withImmediateTx(this.db, tx => {
       tx.prepare("UPDATE nodes SET status='blocked', is_ready=0, blocked_reason=?, updated_at=CAST(strftime('%s','now') AS INTEGER)*1000 WHERE id=?").run(reason, n.id);
       tx.prepare('DELETE FROM node_leases WHERE node_id=?').run(n.id);
-      recordRevision(tx, { taskId: t.id, eventType: `node.blocked:${n.display_id}`, payload: { nodeId: n.id, reason, note: String(p.note || '').slice(0, 300) } });
-      this.event(tx, { taskId: t.id, nodeId: n.id, type: 'node.block', from: n.status, to: 'blocked', note: reason });
+      const rev = recordRevision(tx, {
+        taskId: t.id, nodeId: n.id, eventType: 'node.block', from: n.status, to: 'blocked', note: reason,
+        payload: { nodeId: n.id, displayId: n.display_id, reason, note: String(p.note || '').slice(0, 300) },
+        actorSession: actor.sessionId, actorKind: 'agent',
+      });
       const l1 = this.l1SessionOf(t.id, tx);
-      if (l1) enqueueDispatch(tx, { taskId: t.id, nodeId: n.id, targetSessionId: l1, targetRole: 'L1', type: 'node.blocked', payload: { nodeName: n.name, reason } });
+      if (l1) enqueueDispatch(tx, { taskId: t.id, nodeId: n.id, targetSessionId: l1, targetRole: 'L1', type: 'node.blocked', causeId: `rev:${rev}`, payload: { nodeName: n.name, reason } });
     });
     this.noteChange();
     return this.scopedState(t.id);
@@ -3641,7 +3685,8 @@ export class PilineService {
       if (refilled.length) {
         withImmediateTx(this.db, tx => {
           for (const n of refilled) {
-            enqueueDispatch(tx, { taskId: t.id, nodeId: n.id, targetSessionId, targetRole: 'L2', type: 'node.ready', payload: { nodeName: n.name, requires: 'self' } });
+            const causeId = nodeDispatchCause(tx, t.id, n.id);
+            enqueueDispatch(tx, { taskId: t.id, nodeId: n.id, targetSessionId, targetRole: 'L2', type: 'node.ready', causeId, payload: { nodeName: n.name, requires: 'self' } });
           }
         });
       }
@@ -3699,8 +3744,7 @@ export class PilineService {
     if (!t || t.status !== 'blocked' || t.status_reason !== 'l1-exited') return false;
     withImmediateTx(this.db, tx => {
       tx.prepare("UPDATE tasks SET status='running', status_reason=NULL, updated_at=CAST(strftime('%s','now') AS INTEGER)*1000 WHERE id=?").run(taskId);
-      recordRevision(tx, { taskId, eventType: 'task.resumed', payload: { reason: 'l1-active-again' } });
-      this.event(tx, { taskId, type: 'task.resumed', to: 'running', note: 'L1 恢复活动，Task 自动恢复推进' });
+      recordRevision(tx, { taskId, eventType: 'task.resumed', to: 'running', note: 'L1 恢复活动，Task 自动恢复推进', payload: { reason: 'l1-active-again' } });
     });
     this.noteChange();
     return true;
@@ -3756,8 +3800,7 @@ export class PilineService {
           const t = tx.prepare('SELECT * FROM tasks WHERE id=?').get(row.task_id);
           if (t && !['completed', 'terminated'].includes(t.status)) {
             tx.prepare("UPDATE tasks SET status='blocked', status_reason='l1-exited', updated_at=CAST(strftime('%s','now') AS INTEGER)*1000 WHERE id=?").run(t.id);
-            recordRevision(tx, { taskId: t.id, eventType: 'agent.exited', payload: { role: 'L1', stopReason: info.stopReason || '' } });
-            this.event(tx, { taskId: t.id, type: 'agent.exited', note: `L1 退出（${info.stopReason || 'unknown'}），Task blocked` });
+            recordRevision(tx, { taskId: t.id, eventType: 'agent.exited', note: `L1 退出（${info.stopReason || 'unknown'}），Task blocked`, payload: { role: 'L1', stopReason: info.stopReason || '' } });
             /* E2E-2: L0 notices do not go through sendMessage (a root session
                cannot message itself) - write a UI-facing notice instead. */
             this.notifyUI(tx, { taskId: t.id, summary: `L1 已退出（${info.stopReason || 'unknown'}），Task 已阻塞，需要人工介入` });
@@ -3765,7 +3808,7 @@ export class PilineService {
         }
         if (row.role === 'L2' && row.task_id) {
           const l1 = tx.prepare("SELECT session_id FROM agent_sessions WHERE task_id=? AND role='L1' AND status='active' ORDER BY bound_at LIMIT 1").get(row.task_id)?.session_id;
-          if (l1) enqueueDispatch(tx, { taskId: row.task_id, targetSessionId: l1, targetRole: 'L1', type: 'agent.exited', payload: { role: 'L2', stopReason: info.stopReason || '' } });
+          if (l1) enqueueDispatch(tx, { taskId: row.task_id, targetSessionId: l1, targetRole: 'L1', type: 'agent.exited', causeId: `exit:${childId}:${Date.now()}`, payload: { role: 'L2', stopReason: info.stopReason || '' } });
         }
       });
       this.noteChange();
@@ -3803,36 +3846,17 @@ export class PilineService {
     this.closed = true;
     if (this.statusPushTimer) { clearTimeout(this.statusPushTimer); this.statusPushTimer = null; }
     try { this.dispatcher?.stop(); } catch {}
-    for (const onClose of [...this.closeListeners]) { try { onClose(); } catch {} }
-    this.closeListeners.clear();
-    for (const fn of [...this.changeListeners]) { try { fn(this.revision); } catch {} }
-    this.changeListeners.clear();
-    for (const store of this.stores.values()) { try { store.db.close(); } catch {} }
-    this.stores.clear();
-    for (const lock of this.locks.reverse()) { try { lock.release(); } catch {} }
-    this.locks = [];
-    try { this.global?.close(); } catch {}
+    this.changeBus.close();
+    this.storeManager.close();
+    this.globalReady = false;
     this.global = null;
     this.db = null;
   }
 
-  /* Change feed for the SSE route: a monotone revision bumped after every
-     committed write, so any writer (UI, Agent tool, external HTTP) can wake
-     every connected client. Pure in-memory notification; no state semantics. */
-  currentRevision() { return this.revision; }
-  noteChange() {
-    this.revision += 1;
-    for (const fn of [...this.changeListeners]) { try { fn(this.revision); } catch {} }
-    return this.revision;
-  }
-  subscribeChanges(fn, onClose?) {
-    this.changeListeners.add(fn);
-    if (typeof onClose === 'function') this.closeListeners.add(onClose);
-    return () => {
-      this.changeListeners.delete(fn);
-      if (typeof onClose === 'function') this.closeListeners.delete(onClose);
-    };
-  }
+  /* Change feed for the SSE route: delegates to ChangeBus. */
+  currentRevision() { return this.changeBus.currentRevision(); }
+  noteChange() { return this.changeBus.noteChange(); }
+  subscribeChanges(fn, onClose?) { return this.changeBus.subscribeChanges(fn, onClose); }
 
   /* RP R4 §10 / D10=B: flattened top-level slash commands. Each action is
      its own command (no /piline subcommand grammar) so input-box suggestions
@@ -3979,22 +4003,20 @@ export class PilineService {
       WHERE n.task_id=? ORDER BY CASE n.node_role WHEN 'start' THEN 0 WHEN 'end' THEN 3 ELSE 1 END, n.display_id`).all(id)
       .map(n => this.attachNodeSession({ ...n, status: statusOf(n.status), statusLabel: statusOf(n.status) }));
     const edges = db.prepare('SELECT id,from_node_id fromId,to_node_id toId,kind,label,current_iterations currentIterations,max_iterations maxIterations FROM node_edges WHERE task_id=? ORDER BY created_at').all(id);
-    const events = db.prepare('SELECT id,type,note,actor_kind actorKind,actor_session actorSession,created_at createdAt FROM events WHERE task_id=? ORDER BY created_at DESC, rowid DESC LIMIT 10').all(id).reverse();
-    const notices = db.prepare("SELECT id,summary,options_json optionsJson,created_at createdAt FROM agent_messages WHERE task_id=? AND kind IN ('notify','escalate') ORDER BY created_at DESC LIMIT 8").all(id)
-      .map(m => { let body = '', level = 'info'; try { const v = JSON.parse(m.optionsJson || '{}'); body = v.body || ''; level = v.level || 'info'; } catch {} return { id: m.id, summary: m.summary, body, level, createdAt: m.createdAt }; });
-    const consults = db.prepare(`SELECT m.id,m.summary question,m.status,m.created_at createdAt,
-        m.reply_text replyText,m.replied_at repliedAt,
+    const events = db.prepare("SELECT id,type,note,actor_kind actorKind,actor_session actorSession,created_at createdAt FROM task_events WHERE task_id=? AND type<>'task.l1-start-prompt' ORDER BY created_at DESC, rowid DESC LIMIT 10").all(id).reverse();
+    const notices = db.prepare("SELECT id,title summary,body,level,created_at createdAt FROM task_notices WHERE task_id=? AND kind IN ('notify','escalate') ORDER BY created_at DESC LIMIT 8").all(id);
+    const consults = db.prepare(`SELECT c.id,c.question,c.status,c.created_at createdAt,
+        c.reply_text replyText,c.replied_at repliedAt,
         COALESCE(NULLIF(fa.display_name,''),fa.name,'Agent') fromName,
         fn.name fromNodeName,tn.name targetNodeName,
-        r.summary reply
-      FROM agent_messages m
-      LEFT JOIN nodes fn ON fn.id=m.node_id
-      LEFT JOIN nodes tn ON tn.id=m.target_node_id
-      LEFT JOIN agent_instances fi ON fi.id=m.from_agent_instance_id
-      LEFT JOIN agents fa ON fa.id=fi.agent_id
-      LEFT JOIN agent_messages r ON r.reply_to_message_id=m.id AND r.kind='consult_reply'
-      WHERE m.task_id=? AND m.kind='consult'
-      ORDER BY m.created_at DESC LIMIT 10`).all(id);
+        c.reply_text reply
+      FROM agent_consults c
+      LEFT JOIN nodes fn ON fn.id=c.from_node_id
+      LEFT JOIN nodes tn ON tn.id=c.target_node_id
+      LEFT JOIN agent_instances fi ON fi.id=c.from_agent_instance_id
+      LEFT JOIN agents fa ON fa.id=COALESCE(c.from_agent_id, fi.agent_id)
+      WHERE c.task_id=?
+      ORDER BY c.created_at DESC LIMIT 10`).all(id);
     const instances = db.prepare(`SELECT ai.id,ai.kind,ai.runtime_name runtimeName,ai.display_name displayName,ai.status,
         ai.session_id sessionId,ai.agent_id agentId,
         COALESCE(NULLIF(a.display_name,''),a.name) agentName
@@ -4090,27 +4112,25 @@ export class PilineService {
          that feeds the terminate confirmation copy. */
       t.runningAgents = db.prepare("SELECT count(*) n FROM agent_instances WHERE task_id=? AND status='active' AND session_id IS NOT NULL").get(t.id)?.n || 0;
       /* RP R3: consult threads (ask + reply) for the drawer dynamics area. */
-      t.consults = db.prepare(`SELECT m.id,m.summary question,m.status,m.created_at createdAt,
-          m.reply_text replyText,m.replied_at repliedAt,
+      t.consults = db.prepare(`SELECT c.id,c.question,c.status,c.created_at createdAt,
+          c.reply_text replyText,c.replied_at repliedAt,
           COALESCE(NULLIF(fa.display_name,''),fa.name,'Agent') fromName,
           fn.name fromNodeName,tn.name targetNodeName,
-          r.summary reply
-        FROM agent_messages m
-        LEFT JOIN nodes fn ON fn.id=m.node_id
-        LEFT JOIN nodes tn ON tn.id=m.target_node_id
-        LEFT JOIN agent_instances fi ON fi.id=m.from_agent_instance_id
-        LEFT JOIN agents fa ON fa.id=fi.agent_id
-        LEFT JOIN agent_messages r ON r.reply_to_message_id=m.id AND r.kind='consult_reply'
-        WHERE m.task_id=? AND m.kind='consult'
-        ORDER BY m.created_at DESC LIMIT 5`).all(t.id);
+          c.reply_text reply
+        FROM agent_consults c
+        LEFT JOIN nodes fn ON fn.id=c.from_node_id
+        LEFT JOIN nodes tn ON tn.id=c.target_node_id
+        LEFT JOIN agent_instances fi ON fi.id=c.from_agent_instance_id
+        LEFT JOIN agents fa ON fa.id=COALESCE(c.from_agent_id, fi.agent_id)
+        WHERE c.task_id=?
+        ORDER BY c.created_at DESC LIMIT 5`).all(t.id);
       /* RP R2: notify-style messages render in the drawer dynamics area. */
-      t.notices = db.prepare("SELECT id,summary,options_json optionsJson,created_at createdAt FROM agent_messages WHERE task_id=? AND kind IN ('notify','escalate') ORDER BY created_at DESC LIMIT 8").all(t.id)
-        .map(m => { let body = '', level = 'info'; try { const v = JSON.parse(m.optionsJson || '{}'); body = v.body || ''; level = v.level || 'info'; } catch {} return { id: m.id, summary: m.summary, body, level, createdAt: m.createdAt }; });
+      t.notices = db.prepare("SELECT id,title summary,body,level,created_at createdAt FROM task_notices WHERE task_id=? AND kind IN ('notify','escalate') ORDER BY created_at DESC LIMIT 8").all(t.id);
       t.events = db.prepare(`SELECT id,type,note,actor_kind actorKind,actor_session actorSession,created_at createdAt
-        FROM events WHERE task_id=? ORDER BY created_at DESC, rowid DESC LIMIT 5`).all(t.id).reverse();
+        FROM task_events WHERE task_id=? AND type<>'task.l1-start-prompt' ORDER BY created_at DESC, rowid DESC LIMIT 5`).all(t.id).reverse();
       /* 2026-12-10：人做过的裁决单独给（最近 8 条），供决策面板的「决策记录」使用；
          动态区只留最近 5 条事件，会把早先的人工裁决挤掉。 */
-      t.decisions = db.prepare(`SELECT type,note,created_at createdAt FROM events
+      t.decisions = db.prepare(`SELECT type,note,created_at createdAt FROM task_events
         WHERE task_id=? AND actor_kind='human' AND type IN ('node.complete','task.rework','task.terminate') ORDER BY created_at DESC, rowid DESC LIMIT 8`).all(t.id).reverse();
       if (String(t.graphId).startsWith('clone:graph:')) t.graphId = `shared:graph:${String(t.graphId).slice('clone:graph:'.length)}`;
     }
@@ -4126,17 +4146,17 @@ export class PilineService {
       ORDER BY ai.spawned_at DESC`).all();
     /* RP R2 decision inbox: open questions (pending / expired) with task and
        node context. Human-gate nodes come from the task rows above. */
-    const asks = db.prepare(`SELECT m.id,m.task_id taskId,m.node_id nodeId,m.summary question,m.options_json optionsJson,m.multi,
-        m.status,m.created_at createdAt,m.timeout_at timeoutAt,
+    const asks = db.prepare(`SELECT a.id,a.task_id taskId,a.node_id nodeId,a.question,a.options_json optionsJson,a.multi,
+        a.status,a.created_at createdAt,a.timeout_at timeoutAt,
         COALESCE(NULLIF(ag.display_name,''),ag.name,NULLIF(ai.display_name,''),ai.runtime_name,'Agent') fromName,
         t.title taskTitle, n.name nodeName
-      FROM agent_messages m
-      LEFT JOIN tasks t ON t.id=m.task_id
-      LEFT JOIN nodes n ON n.id=m.node_id
-      LEFT JOIN agent_instances ai ON ai.id=m.from_agent_instance_id
-      LEFT JOIN agents ag ON ag.id=ai.agent_id
-      WHERE m.kind='ask' AND m.status IN ('pending','expired')
-      ORDER BY m.created_at DESC LIMIT 50`).all()
+      FROM human_asks a
+      LEFT JOIN tasks t ON t.id=a.task_id
+      LEFT JOIN nodes n ON n.id=a.node_id
+      LEFT JOIN agent_instances ai ON ai.id=a.actor_agent_instance_id
+      LEFT JOIN agents ag ON ag.id=COALESCE(a.actor_agent_id, ai.agent_id)
+      WHERE a.status IN ('pending','expired')
+      ORDER BY a.created_at DESC LIMIT 50`).all()
       .map(m => {
         let options: any[] = [];
         if (m.optionsJson) {
@@ -4223,7 +4243,7 @@ export class PilineService {
       return { ...state, result };
     }
     if (type === 'task.complete') return this.completeTask(p);
-    if (type === 'task.terminate') return this.terminateTask({ ...p, actorSession: body?.sessionId || this.currentSessionId || null, actorKind: 'ui' });
+    if (type === 'task.terminate') return this.terminateTask({ ...p, actorSession: body?.sessionId || this.currentSessionId || null, actorKind: 'human' });
     if (type === 'task.rework') return this.reworkTask(p);
     if (type === 'agent.avatar') return this.setAvatar(p);
     if (type === 'graph.create') return this.createGraph(p);
@@ -4426,26 +4446,41 @@ export class PilineService {
      session and actor_kind='human'; agent paths pass actor_kind='agent'.
      Engine writes leave both NULL. */
   /* ===== RP R2: questions and notices to the human =====
-     agent_messages is the carrier (kind ask/notify, from agent_instance,
-     to human). One write surface (this service), one answer entry point
-     (answerAsk) shared by the Tool, the inbox and chat cards. */
+     Stored in dedicated orthogonal tables: human_asks and task_notices.
+     One answer entry point (answerAsk) is shared by the Tool, inbox, and chat cards. */
 
-  insertAgentMessage(tx, { taskId, nodeId, fromInstanceId, fromSessionId, kind, summary, optionsJson = null, multi = 0, timeoutAt = null, status = null }) {
-    /* The to-CHECK requires a human agent id for to_kind='human'; fall back to
-       an L0 session target when the workspace has no human agent row. */
-    const humanAgent = tx.prepare("SELECT id FROM agents WHERE kind='human' AND deleted_at IS NULL ORDER BY created_at LIMIT 1").get();
-    const toKind = humanAgent ? 'human' : 'l0';
-    const toSession = humanAgent ? null : (tx.prepare("SELECT session_id FROM agent_sessions WHERE task_id=? AND role='L0' ORDER BY bound_at LIMIT 1").get(taskId)?.session_id || 'piline');
-    const fromKind = fromInstanceId ? 'agent_instance' : 'l0';
+  insertHumanAsk(tx, { taskId, nodeId, actorAgentId = null, actorInstanceId = null, actorSessionId = null, question, options = [], multi = 0, timeoutAt = null, status = 'pending' }) {
     const id = randomUUID();
-    tx.prepare(`INSERT INTO agent_messages
-        (id,root_session_id,task_id,node_id,from_kind,from_agent_instance_id,from_session_id,from_agent_id,to_kind,to_agent_instance_id,to_session_id,to_agent_id,kind,summary,options_json,multi,timeout_at,status)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
-      .run(id, taskId ? (tx.prepare('SELECT root_session_id FROM tasks WHERE id=?').get(taskId)?.root_session_id || 'piline') : 'piline',
-        taskId ?? null, nodeId ?? null, fromKind, fromInstanceId || null, fromInstanceId ? null : (fromSessionId || 'piline'), null,
-        toKind, null, toKind === 'human' ? null : toSession, humanAgent?.id || null,
-        kind, String(summary || '').slice(0, 2000),
-        optionsJson ? JSON.stringify(optionsJson).slice(0, 8000) : null, multi ? 1 : 0, timeoutAt, status);
+    const rootSessionId = taskId
+      ? (tx.prepare('SELECT root_session_id FROM tasks WHERE id=?').get(taskId)?.root_session_id || 'piline')
+      : 'piline';
+    const resolvedAgentId = actorAgentId
+      || (actorInstanceId ? tx.prepare('SELECT agent_id FROM agent_instances WHERE id=?').get(actorInstanceId)?.agent_id || null : null);
+    const optionsJson = JSON.stringify(Array.isArray(options) ? options : []).slice(0, 8000);
+    tx.prepare(`INSERT INTO human_asks
+        (id,root_session_id,task_id,node_id,actor_agent_id,actor_agent_instance_id,actor_session_id,question,options_json,multi,status,timeout_at)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`)
+      .run(id, rootSessionId, taskId ?? null, nodeId ?? null, resolvedAgentId, actorInstanceId || null,
+        actorSessionId ? String(actorSessionId) : null, String(question || '').slice(0, 2000),
+        optionsJson, multi ? 1 : 0, status, timeoutAt);
+    return id;
+  }
+
+  insertTaskNotice(tx, { taskId, nodeId = null, actorAgentId = null, actorInstanceId = null, actorSessionId = null, kind = 'notify', level = 'info', title = '', body = '' }) {
+    const id = randomUUID();
+    const rootSessionId = taskId
+      ? (tx.prepare('SELECT root_session_id FROM tasks WHERE id=?').get(taskId)?.root_session_id || 'piline')
+      : 'piline';
+    const resolvedAgentId = actorAgentId
+      || (actorInstanceId ? tx.prepare('SELECT agent_id FROM agent_instances WHERE id=?').get(actorInstanceId)?.agent_id || null : null);
+    const safeLevel = ['info', 'warn', 'error'].includes(level) ? level : 'info';
+    const safeKind = ['notify', 'escalate', 'report'].includes(kind) ? kind : 'notify';
+    tx.prepare(`INSERT INTO task_notices
+        (id,root_session_id,task_id,node_id,actor_agent_id,actor_agent_instance_id,actor_session_id,kind,level,title,body)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?)`)
+      .run(id, rootSessionId, taskId ?? null, nodeId ?? null, resolvedAgentId, actorInstanceId || null,
+        actorSessionId ? String(actorSessionId) : null, safeKind, safeLevel,
+        String(title || '').slice(0, 2000), String(body || '').slice(0, 4000));
     return id;
   }
 
@@ -4467,10 +4502,11 @@ export class PilineService {
     const note = String(p.note || '').trim().slice(0, 1000);
     const timeoutMs = Number(process.env.PILINE_ASK_TIMEOUT_MS) > 0 ? Number(process.env.PILINE_ASK_TIMEOUT_MS) : 24 * 60 * 60 * 1000;
     const now = Date.now();
-    const messageId = withImmediateTx(this.db, tx => this.insertAgentMessage(tx, {
-      taskId: actor.taskId, nodeId: actor.nodeId, fromInstanceId: actor.agentInstanceId || null, fromSessionId: actor.sessionId,
-      kind: 'ask', summary: note ? `${question}（${note}）` : question,
-      optionsJson: options.length ? options : null, multi: multi ? 1 : 0, timeoutAt: now + timeoutMs, status: 'pending',
+    const messageId = withImmediateTx(this.db, tx => this.insertHumanAsk(tx, {
+      taskId: actor.taskId, nodeId: actor.nodeId, actorAgentId: actor.agentId || null,
+      actorInstanceId: actor.agentInstanceId || null, actorSessionId: actor.sessionId,
+      question: note ? `${question}（${note}）` : question,
+      options, multi: multi ? 1 : 0, timeoutAt: now + timeoutMs, status: 'pending',
     }));
     this.noteChange();
     const finish = answer => this.answerAsk(messageId, answer, actor.sessionId);
@@ -4480,7 +4516,7 @@ export class PilineService {
        immediately no matter which entry answered. */
     const waitInbox = new Promise(resolve => { this.askWaiters.set(messageId, resolve); });
     const cleanup = () => { this.askWaiters.delete(messageId); };
-    const answerInDb = () => (this.db.prepare('SELECT status,answer FROM agent_messages WHERE id=?').get(messageId) || {});
+    const answerInDb = () => (this.db.prepare('SELECT status,answer FROM human_asks WHERE id=?').get(messageId) || {});
     const uq = this.runtime?.userQuestions;
     if (!uq?.ask) {
       /* No interactive channel: the question still lives in the inbox; when it
@@ -4545,7 +4581,7 @@ export class PilineService {
     return finish(answer);
   }
 
-  /* 多题追问（A1）：每题在待决策收件箱各占一行（kind=ask），弹窗一次问完；
+  /* 多题追问（A1）：每题在待决策收件箱各占一行（human_asks），弹窗一次问完；
      弹窗被关掉时各行仍是 pending，可在收件箱逐题补答。答案统一经 answerAsk 落库。 */
   async askMany(actor, p, exec = null) {
     const header = String(p.header || 'PiLine 提问').trim().slice(0, 40) || 'PiLine 提问';
@@ -4558,13 +4594,14 @@ export class PilineService {
     if (qs.some(q => !q.question)) throw new PilineError('ask/question', 'every question needs its question text.');
     const timeoutMs = Number(process.env.PILINE_ASK_TIMEOUT_MS) > 0 ? Number(process.env.PILINE_ASK_TIMEOUT_MS) : 24 * 60 * 60 * 1000;
     const now = Date.now();
-    const ids: string[] = withImmediateTx(this.db, tx => qs.map(q => this.insertAgentMessage(tx, {
-      taskId: actor.taskId, nodeId: actor.nodeId, fromInstanceId: actor.agentInstanceId || null, fromSessionId: actor.sessionId,
-      kind: 'ask', summary: q.note ? `${q.question}（${q.note}）` : q.question,
-      optionsJson: q.options.length ? q.options.map(o => o.label) : null, multi: q.multi ? 1 : 0, timeoutAt: now + timeoutMs, status: 'pending',
+    const ids: string[] = withImmediateTx(this.db, tx => qs.map(q => this.insertHumanAsk(tx, {
+      taskId: actor.taskId, nodeId: actor.nodeId, actorAgentId: actor.agentId || null,
+      actorInstanceId: actor.agentInstanceId || null, actorSessionId: actor.sessionId,
+      question: q.note ? `${q.question}（${q.note}）` : q.question,
+      options: q.options.map(o => o.label), multi: q.multi ? 1 : 0, timeoutAt: now + timeoutMs, status: 'pending',
     })));
     this.noteChange();
-    const rowOf = id => (this.db.prepare('SELECT status,answer FROM agent_messages WHERE id=?').get(id) || {});
+    const rowOf = id => (this.db.prepare('SELECT status,answer FROM human_asks WHERE id=?').get(id) || {});
     const uq = this.runtime?.userQuestions;
     if (!uq?.ask) {
       return { pending: true, messageIds: ids, reason: '问题已进入待决策收件箱，答案到达后会以消息推送给你；期间可继续做不依赖答案的工作。' };
@@ -4605,33 +4642,34 @@ export class PilineService {
   /* The single answer entry point (Tool / inbox / chat card). Idempotent:
      answering twice is a conflict, never an overwrite. */
   answerAsk(messageId, answer, session = null) {
-    const row = this.db.prepare('SELECT * FROM agent_messages WHERE id=?').get(String(messageId));
-    if (!row || row.kind !== 'ask') throw new PilineError('ask/not-found', 'Ask message not found.', 404);
+    const row = this.db.prepare('SELECT * FROM human_asks WHERE id=?').get(String(messageId));
+    if (!row) throw new PilineError('ask/not-found', 'Ask message not found.', 404);
     if (row.status === 'answered') throw new PilineError('ask/answered', 'This question has already been answered.', 409);
     const text = String(answer ?? '').trim();
     if (!text) throw new PilineError('ask/answer', 'answer is required.');
     const wasExpired = row.status === 'expired';
     withImmediateTx(this.db, tx => {
-      tx.prepare("UPDATE agent_messages SET status='answered', answer=?, answered_at=CAST(strftime('%s','now') AS INTEGER)*1000, answered_by_session=? WHERE id=?")
+      tx.prepare("UPDATE human_asks SET status='answered', answer=?, answered_at=CAST(strftime('%s','now') AS INTEGER)*1000, answered_by_session=? WHERE id=?")
         .run(text.slice(0, 2000), session ? String(session) : null, row.id);
       /* E2E-4: any answer arriving OUTSIDE the hanging tool call (inbox, chat
          card, later session) must reach the asking instance. A registered
          waiter means the hanging call consumes the answer directly; otherwise
          push ask.answered to the asker (expired or still-pending). */
-      const shouldPush = row.from_agent_instance_id && (wasExpired || (row.status === 'pending' && !this.askWaiters.has(row.id)));
+      const shouldPush = row.actor_agent_instance_id && (wasExpired || (row.status === 'pending' && !this.askWaiters.has(row.id)));
       if (shouldPush) {
-        const fromSession = tx.prepare('SELECT session_id,kind FROM agent_instances WHERE id=?').get(row.from_agent_instance_id);
+        const fromSession = tx.prepare('SELECT session_id,kind FROM agent_instances WHERE id=?').get(row.actor_agent_instance_id);
         if (fromSession?.session_id) {
           enqueueDispatch(tx, {
             taskId: row.task_id, nodeId: row.node_id, targetSessionId: fromSession.session_id,
             targetRole: fromSession.kind === 'L1' ? 'L1' : 'L2', type: 'ask.answered',
-            payload: { messageId: row.id, question: String(row.summary || '').slice(0, 300), answer: text.slice(0, 500) },
+            causeId: `ask:${row.id}`,
+            payload: { messageId: row.id, question: String(row.question || '').slice(0, 300), answer: text.slice(0, 500) },
             actorSession: session || null,
           });
         }
       }
     });
-    const finalAnswer = (this.db.prepare('SELECT answer FROM agent_messages WHERE id=?').get(row.id)?.answer) || text.slice(0, 2000);
+    const finalAnswer = (this.db.prepare('SELECT answer FROM human_asks WHERE id=?').get(row.id)?.answer) || text.slice(0, 2000);
     /* Wake a hanging piline_ask_user (if any) with the final DB answer. */
     const waiter = this.askWaiters.get(row.id);
     if (waiter) {
@@ -4642,14 +4680,17 @@ export class PilineService {
     return { ok: true, messageId: row.id, answer: finalAnswer, late: wasExpired };
   }
 
-  expireAsk(messageId) {
-    const row = this.db.prepare("SELECT * FROM agent_messages WHERE id=? AND kind='ask'").get(String(messageId));
+  /* Accepts an explicit workspace db so multi-workspace expiry sweeps never
+     write into the wrong workspace store. */
+  expireAsk(messageId, db = this.db) {
+    const targetDb = db || this.db;
+    const row = targetDb.prepare('SELECT * FROM human_asks WHERE id=?').get(String(messageId));
     if (!row) throw new PilineError('ask/not-found', 'Ask message not found.', 404);
     if (row.status !== 'pending') return { expired: row.status === 'expired' };
-    withImmediateTx(this.db, tx => {
-      tx.prepare("UPDATE agent_messages SET status='expired' WHERE id=?").run(row.id);
+    withImmediateTx(targetDb, tx => {
+      tx.prepare("UPDATE human_asks SET status='expired' WHERE id=?").run(row.id);
       /* E2E-2: L0 cannot be messaged directly - surface as a UI notice. */
-      this.notifyUI(tx, { taskId: row.task_id, nodeId: row.node_id, summary: `提问已超时未答：${String(row.summary || '').slice(0, 150)}（收件箱仍可补答）` });
+      this.notifyUI(tx, { taskId: row.task_id, nodeId: row.node_id, summary: `提问已超时未答：${String(row.question || '').slice(0, 150)}（收件箱仍可补答）` });
     });
     this.noteChange();
     return { expired: true };
@@ -4663,9 +4704,10 @@ export class PilineService {
     const level = String(p.level || 'info').trim() || 'info';
     if (!['info', 'warn'].includes(level)) throw new PilineError('notify/level', 'level must be info | warn.');
     const body = String(p.body || '').trim().slice(0, 4000);
-    const id = withImmediateTx(this.db, tx => this.insertAgentMessage(tx, {
-      taskId: actor.taskId, nodeId: actor.nodeId, fromInstanceId: actor.agentInstanceId || null, fromSessionId: actor.sessionId,
-      kind: 'notify', summary: `[${level}] ${title}`, optionsJson: { body, level }, status: null,
+    const id = withImmediateTx(this.db, tx => this.insertTaskNotice(tx, {
+      taskId: actor.taskId, nodeId: actor.nodeId, actorAgentId: actor.agentId || null,
+      actorInstanceId: actor.agentInstanceId || null, actorSessionId: actor.sessionId,
+      kind: 'notify', level, title: `[${level}] ${title}`, body,
     }));
     this.noteChange();
     return { ok: true, messageId: id };
@@ -4697,8 +4739,8 @@ export class PilineService {
        caller's own task, so a foreign task's node can never resolve. */
     const target = this.db.prepare('SELECT * FROM nodes WHERE task_id=? AND template_node_key=?').get(t.id, targetKey);
     if (!target) throw new PilineError('consult/target', `Target node ${targetKey} not found in this task.`, 404);
-    const open = this.db.prepare("SELECT id FROM agent_messages WHERE kind='consult' AND from_agent_instance_id=? AND target_node_id=? AND status='pending'")
-      .get(actor.agentInstanceId || '', target.id);
+    const open = this.db.prepare("SELECT id FROM agent_consults WHERE task_id=? AND from_agent_instance_id=? AND target_node_id=? AND status='pending'")
+      .get(t.id, actor.agentInstanceId || '', target.id);
     if (open) throw new PilineError('consult/open', 'You already have an unanswered consult to this node.', 409);
     /* The target must have produced output at least once (RP 7.3): route
        candidates come from completed node_runs only. */
@@ -4706,40 +4748,41 @@ export class PilineService {
     if (!hasOutput) throw new PilineError('consult/no-output', `Target node ${targetKey} has no completed attempt to consult.`, 409);
     const messageId = withImmediateTx(this.db, tx => {
       const route = this.consultRoute(tx, target.id);
+      const fromAgentId = actor.agentId
+        || (actor.agentInstanceId ? tx.prepare('SELECT agent_id FROM agent_instances WHERE id=?').get(actor.agentInstanceId)?.agent_id || null : null);
+      const fullQuestion = (note ? `${question}（${note}）` : question).slice(0, 2000);
+      const id = randomUUID();
       if (!route || !route.sessionId || !route.active) {
         /* Unroutable: no completed attempt runner with a live session. */
-        const humanAgent = tx.prepare("SELECT id FROM agents WHERE kind='human' AND deleted_at IS NULL ORDER BY created_at LIMIT 1").get();
-        const id = randomUUID();
-        tx.prepare(`INSERT INTO agent_messages
-            (id,root_session_id,task_id,node_id,from_kind,from_agent_instance_id,from_session_id,from_agent_id,to_kind,to_agent_instance_id,to_agent_id,kind,summary,target_node_id,status)
-          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
-          .run(id, t.root_session_id || 'piline', t.id, actor.nodeId || null, 'agent_instance', actor.agentInstanceId || null, null, null,
-            humanAgent ? 'human' : 'l0', null, humanAgent?.id || null, 'consult',
-            (note ? `${question}（${note}）` : question).slice(0, 2000), target.id, 'unroutable');
+        tx.prepare(`INSERT INTO agent_consults
+            (id,root_session_id,task_id,from_node_id,from_agent_id,from_agent_instance_id,from_session_id,target_node_id,question,status)
+          VALUES (?,?,?,?,?,?,?,?,?, 'unroutable')`)
+          .run(id, t.root_session_id || 'piline', t.id, actor.nodeId || null, fromAgentId, actor.agentInstanceId || null,
+            actor.sessionId || null, target.id, fullQuestion);
         return id;
       }
-      const id = randomUUID();
-      tx.prepare(`INSERT INTO agent_messages
-          (id,root_session_id,task_id,node_id,from_kind,from_agent_instance_id,from_session_id,from_agent_id,to_kind,to_agent_instance_id,to_agent_id,kind,summary,target_node_id,target_session_id,status)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
-        .run(id, t.root_session_id || 'piline', t.id, actor.nodeId || null, 'agent_instance', actor.agentInstanceId || null, null, null,
-          'agent_instance', route.instance.id, null, 'consult',
-          (note ? `${question}（${note}）` : question).slice(0, 2000), target.id, route.sessionId, 'pending');
+      tx.prepare(`INSERT INTO agent_consults
+          (id,root_session_id,task_id,from_node_id,from_agent_id,from_agent_instance_id,from_session_id,target_node_id,target_agent_id,target_agent_instance_id,target_session_id,question,status)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?, 'pending')`)
+        .run(id, t.root_session_id || 'piline', t.id, actor.nodeId || null, fromAgentId, actor.agentInstanceId || null,
+          actor.sessionId || null, target.id, route.instance.agent_id || null, route.instance.id, route.sessionId, fullQuestion);
       enqueueDispatch(tx, {
         taskId: t.id, nodeId: target.id, targetSessionId: route.sessionId,
         targetRole: route.instance.id === t.l1_agent_instance_id ? 'L1' : 'L2', type: 'consult.incoming',
-        payload: { messageId: id, question: question.slice(0, 500), fromNodeName: this.db.prepare('SELECT name FROM nodes WHERE id=?').get(actor.nodeId || '')?.name || '', targetNodeName: target.name },
+        causeId: `consult:${id}`,
+        payload: { messageId: id, question: question.slice(0, 500), fromNodeName: tx.prepare('SELECT name FROM nodes WHERE id=?').get(actor.nodeId || '')?.name || '', targetNodeName: target.name },
       });
       return id;
     });
     /* Unroutable follow-up lives outside the insert tx: notify the L1 to
        re-derive the target node's instance. */
-    const row = this.db.prepare('SELECT status FROM agent_messages WHERE id=?').get(messageId);
+    const row = this.db.prepare('SELECT status FROM agent_consults WHERE id=?').get(messageId);
     if (row?.status === 'unroutable') {
       withImmediateTx(this.db, tx => {
-        const l1 = this.l1SessionOf(t.id);
+        const l1 = this.l1SessionOf(t.id, tx);
         if (l1) enqueueDispatch(tx, {
           taskId: t.id, nodeId: target.id, targetSessionId: l1, targetRole: 'L1', type: 'node.needsInstance',
+          causeId: `consult:${messageId}`,
           payload: { messageId, targetNodeName: target.name, reason: 'consult-unroutable' }, actorSession: actor.sessionId,
         });
       });
@@ -4750,7 +4793,7 @@ export class PilineService {
 
   consultReply(sessionId, p) {
     const actor = this.requireTaskActor(sessionId, ['L1', 'L2'], p.taskId || null);
-    const row = this.db.prepare("SELECT * FROM agent_messages WHERE id=? AND kind='consult'").get(String(p.messageId || ''));
+    const row = this.db.prepare('SELECT * FROM agent_consults WHERE id=?').get(String(p.messageId || ''));
     if (!row) throw new PilineError('consult/not-found', 'Consult message not found.', 404);
     if (row.status === 'replied') throw new PilineError('consult/replied', 'This consult has already been replied to.', 409);
     /* Only the routed session (or an agent bound to the target node) answers. */
@@ -4761,28 +4804,18 @@ export class PilineService {
     if (!reply) throw new PilineError('consult/reply', 'reply is required.');
     const asker = row.from_agent_instance_id
       ? this.db.prepare('SELECT * FROM agent_instances WHERE id=?').get(row.from_agent_instance_id) : null;
-    const askerSession = asker;
     withImmediateTx(this.db, tx => {
-      tx.prepare("UPDATE agent_messages SET status='replied', reply_text=?, replied_at=CAST(strftime('%s','now') AS INTEGER)*1000 WHERE id=?")
+      tx.prepare("UPDATE agent_consults SET status='replied', reply_text=?, replied_at=CAST(strftime('%s','now') AS INTEGER)*1000 WHERE id=?")
         .run(reply.slice(0, 4000), row.id);
-      /* The reply is itself a message row: from the routed instance back to
-         the asking instance, linked by reply_to_message_id. */
-      const replier = actor.agentInstanceId || null;
       const target = row.target_node_id ? tx.prepare('SELECT name FROM nodes WHERE id=?').get(row.target_node_id) : null;
-      tx.prepare(`INSERT INTO agent_messages
-          (id,root_session_id,task_id,node_id,from_kind,from_agent_instance_id,from_session_id,from_agent_id,to_kind,to_agent_instance_id,to_agent_id,kind,summary,reply_to_message_id,target_node_id,target_session_id,status)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
-        .run(randomUUID(), row.root_session_id, row.task_id, row.node_id,
-          replier ? 'agent_instance' : 'l0', replier, replier ? null : actor.sessionId, null,
-          asker ? 'agent_instance' : 'l0', asker?.id || null, null,
-          'consult_reply', reply.slice(0, 2000), row.id, row.target_node_id, row.target_session_id, 'replied');
-      /* Push the answer back to the asking instance (dedupe_key idempotent). */
-      if (askerSession?.session_id) {
+      /* Push the answer back to the asking instance (causal dedupe_key). */
+      if (asker?.session_id) {
         enqueueDispatch(tx, {
-          taskId: row.task_id, nodeId: row.target_node_id, targetSessionId: askerSession.session_id,
-          targetRole: asker?.id === tx.prepare('SELECT l1_agent_instance_id FROM tasks WHERE id=?').get(row.task_id)?.l1_agent_instance_id ? 'L1' : 'L2',
+          taskId: row.task_id, nodeId: row.target_node_id, targetSessionId: asker.session_id,
+          targetRole: asker.id === tx.prepare('SELECT l1_agent_instance_id FROM tasks WHERE id=?').get(row.task_id)?.l1_agent_instance_id ? 'L1' : 'L2',
           type: 'consult.answered',
-          payload: { messageId: row.id, question: String(row.summary || '').slice(0, 300), reply: reply.slice(0, 500), targetNodeName: target?.name || '' },
+          causeId: `consult:${row.id}`,
+          payload: { messageId: row.id, question: String(row.question || '').slice(0, 300), reply: reply.slice(0, 500), targetNodeName: target?.name || '' },
           actorSession: actor.sessionId,
         });
       }
@@ -4795,23 +4828,20 @@ export class PilineService {
   consultGet(sessionId, p) {
     const actor = this.requireTaskActor(sessionId, ['L1', 'L2'], p.taskId || null);
     const me = actor.agentInstanceId || '';
-    const rows = this.db.prepare(`SELECT m.id,m.task_id taskId,m.summary question,m.status,m.created_at createdAt,
-        m.reply_text replyText,m.replied_at repliedAt,m.target_session_id targetSessionId,
+    const rows = this.db.prepare(`SELECT c.id,c.task_id taskId,c.question,c.status,c.created_at createdAt,
+        c.reply_text replyText,c.replied_at repliedAt,c.target_session_id targetSessionId,
         fn.name fromNodeName,tn.name targetNodeName,
-        r.id replyId,r.summary reply,r.replied_at replyAt
-      FROM agent_messages m
-      LEFT JOIN nodes fn ON fn.id=m.node_id
-      LEFT JOIN nodes tn ON tn.id=m.target_node_id
-      LEFT JOIN agent_messages r ON r.reply_to_message_id=m.id AND r.kind='consult_reply'
-      WHERE m.kind='consult' AND (m.from_agent_instance_id=? OR m.target_session_id=?)
-        ${p.messageId ? 'AND m.id=?' : ''}
-      ORDER BY m.created_at DESC LIMIT 50`).all(...(p.messageId ? [me, actor.sessionId, String(p.messageId)] : [me, actor.sessionId]));
+        c.reply_text reply,c.replied_at replyAt
+      FROM agent_consults c
+      LEFT JOIN nodes fn ON fn.id=c.from_node_id
+      LEFT JOIN nodes tn ON tn.id=c.target_node_id
+      WHERE (c.from_agent_instance_id=? OR c.target_session_id=?)
+        ${p.messageId ? 'AND c.id=?' : ''}
+      ORDER BY c.created_at DESC LIMIT 50`).all(...(p.messageId ? [me, actor.sessionId, String(p.messageId)] : [me, actor.sessionId]));
     return { consults: rows };
   }
 
-  /* N1: agent_messages rows written as from_kind='agent_instance' need the
-     caller's instance id; without it the DB CHECK would blow up raw. Bind the
-     L2 (piline_agent_bind) before asking/notifying. */
+  /* N1: caller must be bound to an Agent instance before asking/notifying/consulting. */
   requireActorInstance(actor, tool) {
     if (!actor.agentInstanceId) {
       throw new PilineError('actor/no-instance', `${tool}: 本会话未绑定 Agent 实例；请先由 L1 调用 piline_agent_bind 绑定后再使用。`, 409);
@@ -4822,9 +4852,9 @@ export class PilineService {
      root session cannot message itself - those dispatches would die as dead
      noise). Write an escalate notice the UI can render instead. */
   notifyUI(tx, { taskId, nodeId = null, summary }) {
-    this.insertAgentMessage(tx, {
-      taskId, nodeId, fromInstanceId: null, fromSessionId: 'engine',
-      kind: 'escalate', summary: String(summary || '').slice(0, 2000), status: null,
+    this.insertTaskNotice(tx, {
+      taskId, nodeId, actorSessionId: 'engine',
+      kind: 'escalate', level: 'warn', title: String(summary || '').slice(0, 2000), body: '',
     });
   }
 
@@ -4833,15 +4863,16 @@ export class PilineService {
     return this.db.prepare("SELECT count(*) n FROM agent_instances WHERE task_id=? AND status='active' AND session_id IS NOT NULL").get(String(taskId))?.n || 0;
   }
 
-  /* 2026-12-09 返修：node:sqlite 拒绝把 undefined 绑定为参数——taskId 缺省时
-     原实现直接把 undefined 传进 run()，导致 workspace.prompt.save 这类
-     无任务事件整笔失败。所有可空列一律 `?? null` 兜底，杜绝 undefined 进绑定。
-     subject：显式传 'workspace' 表示工作区级事件（v15 CHECK 支持）；
-     缺省按 nodeId 推导（node→'node'，否则 'task'）。 */
-  event(tx, { taskId, nodeId, type, note = '', from = null, to = null, actorSession = null, actorKind = null, subject = null }: any = {}) {
-    tx.prepare('INSERT INTO events (id,task_id,node_id,subject_kind,type,from_status,to_status,note,actor_session,actor_kind) VALUES (?,?,?,?,?,?,?,?,?,?)')
-      .run(randomUUID(), taskId ?? null, nodeId ?? null, String(subject || (nodeId ? 'node' : 'task')), String(type), from ?? null, to ?? null, String(note ?? ''),
-        actorSession ? String(actorSession) : null, actorKind ? String(actorKind) : null);
+  /* Write a non-revision event row into unified task_events (seq=0).
+     All nullable columns default to null for node:sqlite compatibility. */
+  event(tx, { taskId, nodeId, type, note = '', from = null, to = null, actorSession = null, actorKind = null, subject = null, payload = null }: any = {}) {
+    tx.prepare(`INSERT INTO task_events
+        (id,task_id,seq,node_id,subject_kind,type,from_status,to_status,note,actor_session,actor_kind,payload_json)
+      VALUES (?,?,0,?,?,?,?,?,?,?,?,?)`)
+      .run(randomUUID(), taskId ?? null, nodeId ?? null, String(subject || (nodeId ? 'node' : 'task')), String(type),
+        from ?? null, to ?? null, String(note ?? ''),
+        actorSession ? String(actorSession) : null, normalizeActorKind(actorKind),
+        JSON.stringify(payload ?? {}));
   }
 
   createTask(p) {
@@ -4954,8 +4985,7 @@ export class PilineService {
         tx.prepare("UPDATE nodes SET is_ready=1, updated_at=CAST(strftime('%s','now') AS INTEGER)*1000 WHERE id=? AND status='not_started'").run(start.id);
       }
       const ready = start ? [tx.prepare('SELECT * FROM nodes WHERE id=?').get(start.id)] : [];
-      this.dispatchForTargets(tx, { ...t, status: 'running' }, ready, { completedNode: null });
-      this.event(tx, { taskId: t.id, nodeId: start?.id, type: 'task.start', note: '开始推进' });
+      this.dispatchForTargets(tx, { ...t, status: 'running' }, ready, { completedNode: null, startNodeId: start?.id });
       return this.state(this.currentSessionId);
     });
   }
@@ -4970,7 +5000,11 @@ export class PilineService {
       const finishingEnd = n.node_role === 'end';
       tx.prepare("UPDATE nodes SET status='completed', is_ready=0, blocked_reason=NULL, updated_at=CAST(strftime('%s','now') AS INTEGER)*1000 WHERE id=?").run(n.id);
       tx.prepare('DELETE FROM node_leases WHERE node_id=?').run(n.id);
-      this.event(tx, { taskId: t.id, nodeId: n.id, type: 'node.complete', from: n.status, to: 'completed', actorSession: p.actorSession ?? null, actorKind: p.actorKind ?? null });
+      recordRevision(tx, {
+        taskId: t.id, nodeId: n.id, eventType: 'node.complete', from: n.status, to: 'completed',
+        payload: { nodeId: n.id, displayId: n.display_id || '', name: n.name, evidence: String(p.evidence || '').slice(0, 500) },
+        actorSession: p.actorSession ?? null, actorKind: p.actorKind ?? null,
+      });
       const outs = tx.prepare("SELECT e.to_node_id toId, n.* FROM node_edges e JOIN nodes n ON n.id=e.to_node_id WHERE e.task_id=? AND e.from_node_id=? AND e.kind='flow'").all(t.id, n.id);
       const advanced = [];
       for (const target of outs) {
@@ -4994,10 +5028,10 @@ export class PilineService {
            此前实例永远是 active，Agent 树与在跑计数会把已收口任务算成在跑。 */
         tx.prepare("UPDATE agent_instances SET status='closed', closed_at=CAST(strftime('%s','now') AS INTEGER)*1000 WHERE task_id=? AND status='active'").run(t.id);
         this.event(tx, { taskId: t.id, nodeId: n.id, type: 'task.complete', note: '收尾节点由任务负责人完成' });
-        this.dispatchForTargets(tx, fresh, [], { completedNode: n, evidence: p.evidence || '' });
+        this.dispatchForTargets(tx, fresh, [], { completedNode: n, evidence: p.evidence || '', skipRevision: true });
         return this.state(this.currentSessionId);
       }
-      this.dispatchForTargets(tx, fresh, advanced, { completedNode: n, evidence: p.evidence || '' });
+      this.dispatchForTargets(tx, fresh, advanced, { completedNode: n, evidence: p.evidence || '', skipRevision: true });
       tx.prepare("UPDATE tasks SET updated_at=CAST(strftime('%s','now') AS INTEGER)*1000 WHERE id=?").run(t.id);
       return this.state(this.currentSessionId);
     });
@@ -5024,8 +5058,7 @@ export class PilineService {
       sessionsToStop = liveInstances.map(inst => String(inst.session_id)).filter(Boolean);
       tx.prepare("UPDATE agent_instances SET status='closed' WHERE task_id=? AND status='active'").run(t.id);
       tx.prepare("UPDATE dispatches SET state='dead', last_error='task terminated', updated_at=CAST(strftime('%s','now') AS INTEGER)*1000 WHERE task_id=? AND state='pending'").run(t.id);
-      recordRevision(tx, { taskId: t.id, eventType: 'task.terminate', payload: {} });
-      this.event(tx, { taskId: t.id, type: 'task.terminate', note: '手动终止', actorSession, actorKind });
+      recordRevision(tx, { taskId: t.id, eventType: 'task.terminate', note: '手动终止', payload: {}, actorSession, actorKind });
       /* RP §9.3: notify every live instance to wind down. Only open tasks
          notify; re-terminating a completed/terminated task never re-enqueues
          (guard above + dedupe_key). */
@@ -5054,7 +5087,7 @@ export class PilineService {
   }
 
   reworkTask(p) {
-    return this.applyRework({ taskId: p.taskId, targetNodeId: p.nodeId, reason: String(p.reason || p.note || '显式返工').slice(0, 500), by: 'engine', actorSession: this.currentSessionId || null, actorKind: 'ui' });
+    return this.applyRework({ taskId: p.taskId, targetNodeId: p.nodeId, reason: String(p.reason || p.note || '显式返工').slice(0, 500), by: 'engine', actorSession: this.currentSessionId || null, actorKind: 'human' });
   }
 
   setAvatar(p) {

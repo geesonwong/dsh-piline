@@ -444,14 +444,17 @@ test('P1-6: decisions includes human task.rework, completeTask clears leases, ma
     assert.ok(afterRework.decisions.some(d => d.type === 'task.rework'), 'task.decisions includes human task.rework');
     const graph = s0.graphs[0];
 
-    /* 3. malformed options_json in agent_messages does not crash state() */
-    env.svc.db.prepare(`INSERT INTO agent_messages (id,root_session_id,task_id,node_id,from_kind,from_session_id,to_kind,to_session_id,kind,summary,options_json,multi,status)
-      VALUES ('bad-ask',?, ?, ?, 'l0', ?, 'l0', ?, 'ask', '坏 JSON', '{broken json', 0, 'pending')`)
-      .run(SESSION, t.id, n1.id, SESSION, SESSION);
+    /* 3. invalid JSON is blocked by human_asks CHECK; non-array JSON degrades cleanly in state() */
+    assert.throws(() => env.svc.db.prepare(`INSERT INTO human_asks (id,root_session_id,task_id,node_id,actor_session_id,question,options_json,multi,status)
+      VALUES ('bad-ask-invalid',?, ?, ?, ?, '坏 JSON', '{broken json', 0, 'pending')`)
+      .run(SESSION, t.id, n1.id, SESSION), /CHECK constraint failed/, 'human_asks CHECK rejects malformed JSON');
+    env.svc.db.prepare(`INSERT INTO human_asks (id,root_session_id,task_id,node_id,actor_session_id,question,options_json,multi,status)
+      VALUES ('bad-ask',?, ?, ?, ?, '非数组选项', '{"oops":1}', 0, 'pending')`)
+      .run(SESSION, t.id, n1.id, SESSION);
     const safeState = env.svc.state(SESSION);
     const badAsk = safeState.asks.find(a => a.id === 'bad-ask');
     assert.ok(badAsk);
-    assert.deepEqual(badAsk.options, [], 'broken options_json degrades to []');
+    assert.deepEqual(badAsk.options, [], 'non-array options_json degrades to []');
 
     /* 4. Global agent.create persists skills into global_agent_skills */
     const gDesign = env.svc.globalAction({

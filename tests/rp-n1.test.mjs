@@ -94,8 +94,8 @@ test('bound L2 full chain: bind by agent NAME lands the session on the instance;
     // L1 consults the completed L2 node → pending, consult.incoming reaches dev-live
     const c = svc.consult(run.l1SessionId, { targetNodeKey: 'n2', question: '怎么实现的？' });
     assert.equal(c.status, 'pending');
-    const m = svc.db.prepare('SELECT * FROM agent_messages WHERE id=?').get(c.messageId);
-    assert.equal(m.from_agent_instance_id !== null || true, true);
+    const m = svc.db.prepare('SELECT * FROM agent_consults WHERE id=?').get(c.messageId);
+    assert.ok(m.from_agent_instance_id, 'consult row carries the asking instance');
     assert.equal(m.target_session_id, 'dev-live');
     const incoming = svc.db.prepare("SELECT * FROM dispatches WHERE task_id=? AND type='consult.incoming' AND state='pending'").all(run.taskId);
     assert.equal(incoming.length, 1);
@@ -123,12 +123,11 @@ svc.bindL2(run.l1SessionId, { childSessionId: 'dev-live', nodeId: n2.id, agentId
     const role = svc.roleOf('dev-live');
     assert.ok(role.agentInstanceId, 'L2 instance bound');
 
-    // No userQuestions channel → pending; from_agent_instance_id must be set
+    // No userQuestions channel → pending; actor_agent_instance_id must be set
     const result = await svc.askUser('dev-live', { question: '用哪个库？' });
     assert.equal(result.pending, true);
-    const m = svc.db.prepare('SELECT * FROM agent_messages WHERE id=?').get(result.messageId);
-    assert.equal(m.from_kind, 'agent_instance');
-    assert.ok(m.from_agent_instance_id, 'N1: ask rows carry the asking instance');
+    const m = svc.db.prepare('SELECT * FROM human_asks WHERE id=?').get(result.messageId);
+    assert.ok(m.actor_agent_instance_id, 'N1: ask rows carry the asking instance');
 
     // Inbox answer (no hanging tool call) → ask.answered pushed to dev-live
     svc.answerAsk(result.messageId, '用 pg', 'ui-session-4');
@@ -160,7 +159,10 @@ test('unbound session calling consult/ask_user/notify_user gets actor/no-instanc
       try { await call(); assert.fail('must throw'); }
       catch (e) { assert.equal(e.code, 'actor/no-instance'); }
     }
-    assert.equal(svc.db.prepare("SELECT count(*) n FROM agent_messages WHERE task_id=? AND kind IN ('consult','ask','notify')").get(run.taskId).n, 0, 'nothing written');
+    assert.equal(
+      svc.db.prepare('SELECT (SELECT count(*) FROM agent_consults WHERE task_id=?) + (SELECT count(*) FROM human_asks WHERE task_id=?) + (SELECT count(*) FROM task_notices WHERE task_id=?) n').get(run.taskId, run.taskId, run.taskId).n,
+      0, 'nothing written',
+    );
   } finally { close(svc, root); }
 });
 

@@ -13,6 +13,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { PilineService } from '../lib/host/service.js';
 import { ensureDatabase, SCHEMA_VERSION } from '../lib/host/lifecycle.js';
+import { createLegacyWorkspaceDb, createLegacyGlobalDb } from './helpers/legacy-db.mjs';
 import { registerAutomation } from '../lib/host/tools.js';
 import { newTestService, TEST_LEAD } from './helpers/seed-fixture.mjs';
 import { openDemo } from './helpers/demo-fixture.mjs';
@@ -26,7 +27,6 @@ import { skillRefsExceptOwners } from '../lib/shared/owned-skills.js';
 const here = fileURLToPath(new URL('.', import.meta.url));
 const workspaceSchemaPath = join(here, '..', 'db', 'workspace', 'schema.sql');
 const globalSchemaPath = join(here, '..', 'db', 'global', 'schema.sql');
-const globalDesignPath = join(here, '..', 'db', 'global', 'design.sql');
 const SESSION = 'main-1';
 
 const skillFile = (name, description = 'fixture') => `---\nname: ${name}\ndescription: ${description}\n---\nbody of ${name}`;
@@ -134,22 +134,17 @@ test('writeOwnedSkills: 写到 .agents/skills/<文件头 name>/，已存在同�
 
 /* ===== 3. 迁移 016 → 017（两库） ===== */
 
-test('migration v17: 两库都新增 owned_skills_json，默认 []，数据保留', () => {
+test('migration v17->v18: 两库都新增 owned_skills_json，默认 []，数据保留且全局库技能包落库', () => {
   const root = mkdtempSync(join(tmpdir(), 'piline-v17-'));
   try {
     const wsPath = join(root, 'ws', '.piline', 'piline.db');
-    mkdirSync(join(root, 'ws', '.piline'), { recursive: true });
-    const legacyWs = readFileSync(workspaceSchemaPath, 'utf8')
-      .replace(/^\s*owned_skills_json TEXT NOT NULL DEFAULT '\[\]',\n/gm, '');
-    assert.ok(!legacyWs.includes('owned_skills_json TEXT NOT NULL'), 'fixture 真的去掉了 v17 列');
-    const wsDb = new DatabaseSync(wsPath);
-    wsDb.exec(legacyWs);
+    const wsDb = createLegacyWorkspaceDb(wsPath, 16, 'ws-1', join(root, 'ws'));
+    assert.equal(wsDb.prepare("SELECT count(*) n FROM pragma_table_info('agents') WHERE name='owned_skills_json'").get().n, 0, 'v16 has no owned_skills_json');
     wsDb.prepare("INSERT INTO agents (id,workspace_id,kind,name) VALUES ('old-agent','ws-1','agent','old-agent')").run();
-    wsDb.prepare("INSERT INTO workspace_meta (id,schema_version,workspace_id,workspace_path,next_task_seq) VALUES (1,16,'ws-1',?,1)").run(join(root, 'ws'));
     wsDb.close();
     const upWs = ensureDatabase(wsPath, { kind: 'workspace', schemaPath: workspaceSchemaPath, workspaceId: 'ws-1', workspacePath: join(root, 'ws') });
     assert.equal(upWs.schemaVersion, SCHEMA_VERSION);
-    assert.equal(SCHEMA_VERSION, 17, 'schema bumped to 17 (owned_skills_json)');
+    assert.equal(SCHEMA_VERSION, 18, 'schema bumped to 18 (v2 restructure)');
     for (const table of ['agents', 'graph_nodes']) {
       const col = upWs.db.prepare(`SELECT dflt_value d FROM pragma_table_info('${table}') WHERE name='owned_skills_json'`).get();
       assert.ok(col, `${table}.owned_skills_json exists after migration`);
@@ -159,15 +154,8 @@ test('migration v17: 两库都新增 owned_skills_json，默认 []，数据保�
     upWs.db.close();
 
     const globalPath = join(root, 'global', 'global.db');
-    mkdirSync(join(root, 'global'), { recursive: true });
-    const legacyGlobal = readFileSync(globalSchemaPath, 'utf8');
-    const legacyDesign = readFileSync(globalDesignPath, 'utf8')
-      .replace(/^\s*owned_skills_json TEXT NOT NULL DEFAULT '\[\]',\n/gm, '');
-    assert.ok(!legacyDesign.includes('owned_skills_json TEXT NOT NULL'), 'global fixture 真的去掉了 v17 列');
-    const gDb = new DatabaseSync(globalPath);
-    gDb.exec(legacyGlobal);
-    gDb.exec(legacyDesign);
-    gDb.prepare("INSERT INTO global_meta (id,schema_version,instance_id,plugin_version) VALUES (1,16,'test','0.9.0')").run();
+    const gDb = createLegacyGlobalDb(globalPath, 16, { instanceId: 'test' });
+    assert.equal(gDb.prepare("SELECT count(*) n FROM pragma_table_info('global_agents') WHERE name='owned_skills_json'").get().n, 0, 'global v16 has no owned_skills_json');
     gDb.close();
     const upGlobal = ensureDatabase(globalPath, { kind: 'global', schemaPath: globalSchemaPath, instanceId: 'test' });
     assert.equal(upGlobal.schemaVersion, SCHEMA_VERSION);
@@ -176,6 +164,7 @@ test('migration v17: 两库都新增 owned_skills_json，默认 []，数据保�
       assert.ok(col, `${table}.owned_skills_json exists after migration`);
       assert.equal(String(col.d), "'[]'");
     }
+    assert.equal(upGlobal.db.prepare("SELECT count(*) n FROM sqlite_master WHERE type='table' AND name IN ('skill_packages','skill_package_files')").get().n, 2, 'v18 creates skill_packages + skill_package_files');
     upGlobal.db.close();
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
@@ -248,8 +237,8 @@ function seedGlobalTemplate(h, { nodeSkill = owned('node-skill', { 'references/x
     .run(JSON.stringify([agentSkill]));
   g.prepare("INSERT INTO global_agent_skills (id,agent_id,skill_key) VALUES ('gas-dev-base','ga-dev','base-skill')").run();
   g.prepare("INSERT INTO global_graphs (id,key,name,description) VALUES ('gg-1','gg','全局模板','测试')").run();
-  g.prepare(`INSERT INTO global_graph_versions (id,graph_id,version,status,default_l1_agent_id,published_at,published_by)
-    VALUES ('ggv-1','gg-1',1,'published','ga-lead',?, 'test')`).run(Date.now());
+  g.prepare(`INSERT INTO global_graph_versions (id,graph_id,version,status,default_l1_agent_id,published_by)
+    VALUES ('ggv-1','gg-1',1,'draft','ga-lead','test')`).run();
   const node = g.prepare(`INSERT INTO global_graph_nodes (id,graph_version_id,key,name,kind,node_role,layout_x,layout_y,prompt,owned_skills_json,sort_order)
     VALUES (?,?,?,?,?,?,?,?,?,?,?)`);
   node.run('gg-s', 'ggv-1', 'start', '开始', 'marker', 'start', 0, 0, '', '[]', 0);
@@ -260,6 +249,7 @@ function seedGlobalTemplate(h, { nodeSkill = owned('node-skill', { 'references/x
   const edge = g.prepare("INSERT INTO global_graph_edges (id,graph_version_id,from_key,to_key,kind) VALUES (?,?,?,?,'flow')");
   edge.run('gg-e1', 'ggv-1', 'start', 'n1');
   edge.run('gg-e2', 'ggv-1', 'n1', 'end');
+  g.prepare("UPDATE global_graph_versions SET status='published', published_at=? WHERE id='ggv-1'").run(Date.now());
 }
 
 test('piline_workflow_instantiate: 复制 Agent/指派/归属技能，工作区只记名字', async () => {

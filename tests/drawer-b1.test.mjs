@@ -16,6 +16,7 @@ import { PilineService } from '../lib/host/service.js';
 import { newTestService } from './helpers/seed-fixture.mjs';
 import { openDemo, seedDemo } from './helpers/demo-fixture.mjs';
 import { ensureDatabase, SCHEMA_VERSION } from '../lib/host/lifecycle.js';
+import { createLegacyWorkspaceDb } from './helpers/legacy-db.mjs';
 import { fitCenter, taskFlowLayout, FIT_MIN_SCALE } from '../lib/shared/canvas-fit.js';
 import { readClientSource } from './helpers/client-source.mjs';
 
@@ -52,24 +53,12 @@ const rejects = async (fn, match) => {
     void probeA;
     a.db.close();
 
-    /* 路径 B：v11 升级库——先建 v11 形态（v12 schema 去掉 note 列不可行，直接用
-       迁移链：从 v1 schema 全量迁移到 12 与既有守卫一致；这里退一步：按 v11 快照
-       建（schema.sql + 手工 DROP note 模拟 v11），再跑 ensureDatabase 升级。 */
+    /* 路径 B：真实 v11 升级库（经 schema-v1.sql + 002..011 构建），再跑 ensureDatabase 升级到 v18。 */
     const dirB = join(root, 'b', '.piline');
     mkdirSync(dirB, { recursive: true });
     const dbPathB = join(dirB, 'piline.db');
     {
-      const old = new DatabaseSync(dbPathB);
-      old.exec('PRAGMA foreign_keys=ON');
-      old.exec(workspaceSchema);
-      /* 还原为 v11 形态：去掉后续迁移新增的列（note=v12、nodes.skills_json=v13、
-         graph_nodes.sort_order=v16） */
-      old.exec('ALTER TABLE tasks DROP COLUMN note');
-      old.exec('ALTER TABLE nodes DROP COLUMN skills_json');
-      old.exec('ALTER TABLE graph_nodes DROP COLUMN sort_order');
-      old.exec('ALTER TABLE agents DROP COLUMN owned_skills_json');
-      old.exec('ALTER TABLE graph_nodes DROP COLUMN owned_skills_json');
-      old.prepare("INSERT INTO workspace_meta (id,schema_version,workspace_id,workspace_path,next_task_seq) VALUES (1,11,?,?,1)").run('ws-b', join(root, 'b'));
+      const old = createLegacyWorkspaceDb(dbPathB, 11, 'ws-b', join(root, 'b'));
       old.close();
     }
     const b = ensureDatabase(dbPathB, { kind: 'workspace', schemaPath: join(ROOT, 'db/workspace/schema.sql'), seedPath: join(ROOT, 'db/workspace/seed.sql'), workspaceId: 'ws-b', workspacePath: join(root, 'b') });

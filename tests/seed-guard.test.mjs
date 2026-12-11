@@ -65,8 +65,7 @@ test('种子落库后：全局库只有真人 Boss、没有任何图；工作区
   const gdb = new DatabaseSync(':memory:');
   gdb.exec('PRAGMA foreign_keys=ON');
   gdb.exec(readFileSync(join(DB, 'global/schema.sql'), 'utf8'));
-  gdb.prepare('INSERT INTO global_meta (id,schema_version,instance_id,plugin_version) VALUES (1,1,?,?)').run('guard', '0.9.0');
-  gdb.exec(readFileSync(join(DB, 'global/design.sql'), 'utf8'));
+  gdb.prepare('INSERT INTO global_meta (id,schema_version,instance_id,plugin_version) VALUES (1,18,?,?)').run('guard', '0.9.0');
   gdb.exec(readFileSync(SEEDS.global, 'utf8'));
   /* 算式：全局 Agent 1 行＝Boss；机器 Agent 0；图 0；版本 0；节点 0；指派 0；边 0。 */
   assert.deepEqual(gdb.prepare('SELECT id, kind FROM global_agents').all().map(r => [r.id, r.kind]), [['Boss', 'human']]);

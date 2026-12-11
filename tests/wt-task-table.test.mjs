@@ -13,7 +13,8 @@ import { DatabaseSync } from 'node:sqlite';
 import { PilineService } from '../lib/host/service.js';
 import { newTestService, seedLocalTestWorkflow } from './helpers/seed-fixture.mjs';
 import { openDemo, seedDemo } from './helpers/demo-fixture.mjs';
-import { ensureDatabase, SCHEMA_VERSION } from '../lib/host/lifecycle.js';
+import { ensureDatabase, SCHEMA_VERSION, GLOBAL_SCHEMA_VERSION } from '../lib/host/lifecycle.js';
+import { createLegacyGlobalDb } from './helpers/legacy-db.mjs';
 import { registerAutomation } from '../lib/host/tools.js';
 import {
   DEFAULT_TASK_COLUMNS, TASK_COLUMN_IDS, TASK_REQUIRED_COLUMNS,
@@ -60,7 +61,7 @@ test('migration 011/012 upgrades to the current schema with the module default',
     const upgraded = ensureDatabase(dbPath, { kind: 'workspace', schemaPath: workspaceSchema, workspaceId: 'ws-1', workspacePath: ws });
     const db = upgraded.db;
     assert.equal(db.prepare('SELECT schema_version FROM workspace_meta WHERE id=1').get().schema_version, SCHEMA_VERSION);
-    assert.equal(SCHEMA_VERSION, 17, 'schema version bumped to 17 (owned_skills_json)');
+    assert.equal(SCHEMA_VERSION, 18, 'schema version bumped to 18 (v2 restructure)');
     const col = db.prepare("SELECT * FROM pragma_table_info('tasks') WHERE name='module'").get();
     assert.ok(col, 'tasks.module exists after migration');
     assert.equal(col.type, 'TEXT');
@@ -71,24 +72,19 @@ test('migration 011/012 upgrades to the current schema with the module default',
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
-test('global chain has a placeholder 011 so both databases reach the same version', () => {
+test('global independent migration chain upgrades v10 -> v18 cleanly without placeholder files', () => {
   const { root } = make();
   const dbPath = join(root, 'global.db');
   try {
-    const old = new DatabaseSync(dbPath);
-    old.exec(readFileSync(globalSchema, 'utf8'));
-    /* 真实 global.db 一定带 design 表（service 每次打开都会 exec design.sql），
-       模拟 v10 时同样要先建出来，否则 012 迁移无处加列。 */
-    old.exec(readFileSync(join(here, 'db/global/design.sql'), 'utf8'));
-    /* design.sql 已是 v12 形态，回到 v10 就把 v12 新增的列摘掉。 */
-    old.exec('ALTER TABLE global_graph_nodes DROP COLUMN sort_order');
-    old.exec('ALTER TABLE global_agents DROP COLUMN owned_skills_json');
-    old.exec('ALTER TABLE global_graph_nodes DROP COLUMN owned_skills_json');
-    old.prepare("INSERT INTO global_meta (id,schema_version,instance_id,plugin_version) VALUES (1,10,'test','0.9.0')").run();
+    const old = createLegacyGlobalDb(dbPath, 10, { instanceId: 'test' });
     old.close();
     const upgraded = ensureDatabase(dbPath, { kind: 'global', schemaPath: globalSchema, instanceId: 'test' });
-    assert.equal(upgraded.db.prepare('SELECT schema_version FROM global_meta WHERE id=1').get().schema_version, SCHEMA_VERSION);
-    assert.equal(upgraded.db.prepare("SELECT count(*) n FROM sqlite_master WHERE type='table' AND name='tasks'").get().n, 0, 'placeholder adds no table');
+    assert.equal(upgraded.db.prepare('SELECT schema_version FROM global_meta WHERE id=1').get().schema_version, GLOBAL_SCHEMA_VERSION);
+    const applied = upgraded.db.prepare('SELECT version, name FROM schema_migrations ORDER BY version').all();
+    assert.ok(applied.some(r => r.version === 12 && r.name === '012_node_sort_order.sql'), '012 ran and recorded');
+    assert.ok(applied.some(r => r.version === 17 && r.name === '017_owned_skills.sql'), '017 ran and recorded');
+    assert.ok(applied.some(r => r.version === 18 && r.name === '018_v2_restructure.sql'), '018 ran and recorded');
+    assert.equal(upgraded.db.prepare("SELECT count(*) n FROM sqlite_master WHERE type='table' AND name='tasks'").get().n, 0, 'global has no workspace tasks table');
     assert.equal(upgraded.db.prepare('PRAGMA foreign_key_check').all().length, 0);
     upgraded.db.close();
   } finally { rmSync(root, { recursive: true, force: true }); }
@@ -180,9 +176,17 @@ test('task column config action: round-trip, catalog flags, persistence and 400 
         e => e.code === 'task.columns/invalid' && /unknown/.test(e.message), 'unknown columns are rejected');
       assert.deepEqual(again.state().taskColumns, columns, 'a rejected write leaves the stored order untouched');
 
-      /* 脏数据（人为写坏 global_settings）不得把面板打空：读回落默认顺序。 */
-      again.global.prepare('INSERT OR REPLACE INTO global_settings (key,value,updated_at) VALUES (?,?,?)').run(again.taskColumnsKey(), '{not json', Date.now());
+      /* 脏数据（人为写坏 workspace_settings）不得把面板打空：读回落默认顺序。 */
+      again.db.prepare("INSERT OR REPLACE INTO workspace_settings (key,value,updated_at) VALUES ('task_columns',?,?)").run('{not json', Date.now());
       assert.deepEqual(again.state().taskColumns, DEFAULT_TASK_COLUMNS, 'corrupt stored value falls back to the default');
+
+      /* 平滑迁回：若 workspace_settings 缺行而 global_settings 存在旧键，自动迁回并清旧键。 */
+      again.db.prepare("DELETE FROM workspace_settings WHERE key='task_columns'").run();
+      const legacyCols = ['id', 'title', 'stage', 'status', 'owner'];
+      again.global.prepare('INSERT OR REPLACE INTO global_settings (key,value,updated_at) VALUES (?,?,?)').run(again.taskColumnsKey(), JSON.stringify(legacyCols), Date.now());
+      assert.deepEqual(again.state().taskColumns, legacyCols, 'legacy global_settings task.columns migrates seamlessly');
+      assert.equal(again.db.prepare("SELECT value FROM workspace_settings WHERE key='task_columns'").get()?.value, JSON.stringify(legacyCols), 'migrated into workspace_settings');
+      assert.equal(again.global.prepare('SELECT value FROM global_settings WHERE key=?').get(again.taskColumnsKey()), undefined, 'legacy key cleaned up from global_settings');
     } finally { again.close(); }
   } finally { rmSync(root, { recursive: true, force: true }); }
 });

@@ -100,7 +100,7 @@ test('collab: the human verdict from a UI click or a spoken "可以" both advanc
     assert.equal(done.blocked_reason, null);
     const endNode = svc.db.prepare("SELECT * FROM nodes WHERE task_id=? AND template_node_key='end'").get(run.taskId);
     assert.equal(endNode.is_ready, 1, 'the graph advances only after the human verdict');
-    const ev = svc.db.prepare("SELECT * FROM events WHERE task_id=? AND type='node.complete' AND node_id=?").get(run.taskId, node.id);
+    const ev = svc.db.prepare("SELECT * FROM task_events WHERE task_id=? AND type='node.complete' AND node_id=?").get(run.taskId, node.id);
     assert.equal(ev.actor_kind, 'human', 'the verdict is attributed to the human, not the agent');
   } finally { close(svc, root); }
 });

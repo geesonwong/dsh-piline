@@ -3,7 +3,7 @@
 // handles. No MCP. Callers are identified by exec.agent.id; argument taskIds
 // are never trusted (service.requireTaskActor enforces the binding).
 
-import { PilineError } from './service.js';
+import { PilineError } from './core/errors.js';
 import { PILINE_SKILLS } from './skills.js';
 import { createDispatcher } from './dispatch.js';
 import type { ActorRole } from '../shared/contracts.js';

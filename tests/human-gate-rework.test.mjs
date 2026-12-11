@@ -79,7 +79,7 @@ test('human gate: rework follows the rework edge drawn FROM the human node', asy
     assert.notEqual(after.status, 'completed', '终点节点不再处于已完成态');
     const h = svc.db.prepare('SELECT * FROM nodes WHERE id=?').get(h1.id);
     assert.notEqual(h.status, 'completed', '人节点没有被当成通过');
-    const ev = svc.db.prepare("SELECT * FROM events WHERE task_id=? AND type='task.rework'").get(run.taskId);
+    const ev = svc.db.prepare("SELECT * FROM task_events WHERE task_id=? AND type='task.rework'").get(run.taskId);
     assert.ok(ev, '打回落事件，可追溯');
     assert.equal(ev.actor_kind, 'human', '归因给人');
     const edge = svc.db.prepare("SELECT * FROM node_edges WHERE task_id=? AND kind='rework'").get(run.taskId);

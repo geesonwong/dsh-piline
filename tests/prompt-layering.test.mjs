@@ -117,14 +117,14 @@ function assertThreeLayers(text, nodeMarker = null) {
 
 /* ---------- ②③ 三处调用点 + 落库 ---------- */
 
-test('L1 启动 prompt 三层按序，且落 task_revisions 可读回', async () => {
+test('L1 启动 prompt 三层按序，且落 task_events 可读回', async () => {
   const { root, svc } = await setup();
   try {
     const run = await runSyntheticTask(svc);
     const activation = svc.runtime.calls.activations[0];
     const text = activation.prompt[0].text;
     assertThreeLayers(text);
-    const row = svc.db.prepare("SELECT payload_json FROM task_revisions WHERE task_id=? AND event_type='task.l1-start-prompt' ORDER BY revision DESC LIMIT 1").get(run.taskId);
+    const row = svc.db.prepare("SELECT payload_json FROM task_events WHERE task_id=? AND type='task.l1-start-prompt' ORDER BY seq DESC LIMIT 1").get(run.taskId);
     assert.ok(row, 'task.l1-start-prompt revision 落库');
     const saved = JSON.parse(row.payload_json).prompt;
     assert.equal(saved, text, '库里读回的 prompt ＝ 实际发出的 prompt');
