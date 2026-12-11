@@ -4,12 +4,10 @@
 
 import { createHash, randomUUID } from 'node:crypto';
 import { spawn } from 'node:child_process';
-import {
-  existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync,
-} from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path';
-import { PilineError } from '../core/errors.js';
+import { PilineError, assertCond, mustGet } from '../core/errors.js';
 import { readSchemaVersion, withImmediateTx } from '../core/db.js';
 import { resolveWorkspaceDataDir, resolveWorkspaceDbPath } from '../core/paths.js';
 import { type WorkspaceContext } from '../core/store-manager.js';
@@ -22,10 +20,7 @@ import {
 import { sanitizeNodeList } from '../../shared/wf-validate.js';
 import { SCOPE_TABLES, Scope, agentModels, readVersionExportData } from '../repo/design-repo.js';
 import { deleteSetting, getSetting, insertTaskEvent, setSetting } from '../repo/collab-repo.js';
-import {
-  DEFAULT_TASK_COLUMNS, PROMPT_LAYER_NODE_TITLE, assertInsideTaskDir,
-  normalizeTaskColumns, padDisplayId, promptLayers, taskDirRoot,
-} from './task-engine.js';
+import { DEFAULT_TASK_COLUMNS, PROMPT_LAYER_NODE_TITLE, assertInsideTaskDir, normalizeTaskColumns, padDisplayId, promptLayers, taskDirRoot } from './task-engine.js';
 
 export * from '../../shared/owned-skills.js';
 
@@ -37,21 +32,16 @@ export const WORKFLOW_FILE_FORMAT = 'piline.workflow';
 const GARBAGE_FILES = new Set(['.DS_Store', 'Thumbs.db']);
 
 export function normalizeProjectPrompt(input: any): string {
-  if (typeof input !== 'string') throw new PilineError('workspace.prompt/invalid', `项目提示词必须是字符串，收到 ${input === null ? 'null' : typeof input}。`, 400);
-  if (input.length > PROJECT_PROMPT_MAX_CHARS) throw new PilineError('workspace.prompt/invalid', `项目提示词超过上限：${input.length}/${PROJECT_PROMPT_MAX_CHARS} 字符（UTF-16 计长）。`, 400);
+  assertCond(typeof input === 'string', 'workspace.prompt/invalid', `项目提示词必须是字符串，收到 ${input === null ? 'null' : typeof input}。`);
+  assertCond(input.length <= PROJECT_PROMPT_MAX_CHARS, 'workspace.prompt/invalid', `项目提示词超过上限：${input.length}/${PROJECT_PROMPT_MAX_CHARS} 字符（UTF-16 计长）。`);
   return input.trim() === '' ? '' : input;
 }
 
 export const projectPromptOfDb = (db: any) => getSetting(db, 'workspace_settings', PROJECT_PROMPT_KEY);
 export const agentBasePrompt = (a: any) => (typeof (a?.base_prompt ?? a?.basePrompt) === 'string' ? String(a.base_prompt ?? a.basePrompt).trim() : '');
 
-// ===== Config file primitives (.piline/config/) =====
-
 export const resolveConfigDir = (wsRoot: string) => join(resolveWorkspaceDataDir(wsRoot), 'config');
-export const resolveConfigDirs = (wsRoot: string) => {
-  const dir = resolveConfigDir(wsRoot);
-  return { dir, agents: join(dir, 'agents'), workflows: join(dir, 'workflows') };
-};
+export const resolveConfigDirs = (wsRoot: string) => { const dir = resolveConfigDir(wsRoot); return { dir, agents: join(dir, 'agents'), workflows: join(dir, 'workflows') }; };
 export function ensureConfigDirs(wsRoot: string) {
   const dirs = resolveConfigDirs(wsRoot);
   for (const p of [dirs.dir, dirs.agents, dirs.workflows]) mkdirSync(p, { recursive: true });
@@ -66,17 +56,16 @@ export function writeJsonAtomic(file: string, data: any, hooks: any = {}) {
   mkdirSync(dirname(file), { recursive: true });
   const temp = `${file}.tmp-${randomUUID()}`;
   (hooks.writeFileSync || writeFileSync)(temp, JSON.stringify(data, null, 2) + '\n', 'utf8');
-  try { (hooks.renameSync || renameSync)(temp, file); } catch (err) { try { unlinkSync(temp); } catch {} throw err; }
+  try { (hooks.renameSync || renameSync)(temp, file); } catch (e) { try { unlinkSync(temp); } catch {} throw e; }
 }
 export const removeJsonFile = (file: string) => { try { unlinkSync(file); return true; } catch { return false; } };
 export const listConfigFiles = (dir: string) => { try { return readdirSync(dir).filter(f => f.endsWith('.json') && !f.includes('.tmp-')).sort(); } catch { return []; } };
 export const readConfigFile = (dir: string, file: string) => JSON.parse(readFileSync(join(dir, file), 'utf8'));
 export const fileExists = (p: string) => existsSync(p);
 
-// ===== Unified skill scanning & frontmatter-name lookup =====
+// ===== Single unified skill directory walker (frontmatter-name aware) =====
 
 export const protocolSkillNames = (): string[] => PILINE_SKILLS.map(s => s.name);
-
 export function defaultSystemSkillDirs(env: any = process.env, home = homedir()): string[] {
   const dirs = [join(home, '.agents', 'skills'), join(home, '.dsh', 'skills')];
   if (typeof env?.DSH_BUNDLED_SKILL_DIR === 'string' && env.DSH_BUNDLED_SKILL_DIR.trim()) dirs.push(resolve(env.DSH_BUNDLED_SKILL_DIR));
@@ -92,36 +81,52 @@ function readSkillHeader(dir: string, fallback: string) {
   } catch { return { name: fallback, description: '' }; }
 }
 
-function scanSkillDirs(dirs: Array<{ path: string; source: string }>, includeSelf: boolean) {
-  const byName = new Map<string, { name: string; description: string; source: string; path: string }>();
-  const add = (dir: string, source: string, fallback: string) => {
-    const info = readSkillHeader(dir, fallback);
-    if (info && info.name && !byName.has(info.name)) byName.set(info.name, { ...info, source, path: dir });
-  };
+function walkSkillBases(dirs: Array<{ path: string; source: string }>, includeSelf: boolean, onHit: (info: { name: string; description: string; source: string; path: string }) => boolean | void) {
   for (const { path: base, source } of dirs) {
     if (!base) continue;
     try { if (!statSync(base).isDirectory()) continue; } catch { continue; }
-    if (includeSelf) add(base, source, basename(base));
+    if (includeSelf) {
+      const h = readSkillHeader(base, basename(base));
+      if (h && onHit({ ...h, source, path: base }) === true) return;
+    }
     let entries: any[] = [];
     try { entries = readdirSync(base, { withFileTypes: true }); } catch { continue; }
     for (const e of entries) {
       if (!e.isDirectory() || e.name === '.system' || (!includeSelf && e.name.startsWith('.'))) continue;
-      add(join(base, e.name), source, e.name);
+      const cand = join(base, e.name);
+      const h = readSkillHeader(cand, e.name);
+      if (h && onHit({ ...h, source, path: cand }) === true) return;
     }
   }
+}
+
+function scanSkillDirs(dirs: Array<{ path: string; source: string }>, includeSelf: boolean) {
+  const byName = new Map<string, { name: string; description: string; source: string; path: string }>();
+  walkSkillBases(dirs, includeSelf, info => { if (info.name && !byName.has(info.name)) byName.set(info.name, info); });
   return [...byName.values()].sort((a, b) => a.name.localeCompare(b.name));
+}
+
+function findSkillDirIn(dirs: Iterable<string>, name: string, includeSelf: boolean): string | null {
+  const clean = String(name || '').trim();
+  if (!SKILL_NAME_RE.test(clean)) return null;
+  const list = [...dirs].filter(Boolean);
+  for (const base of list) {
+    const direct = join(base, clean);
+    if (readSkillHeader(direct, clean)?.name === clean) return direct;
+  }
+  let found: string | null = null;
+  walkSkillBases(list.map(path => ({ path, source: '' })), includeSelf, info => {
+    if (info.name === clean) { found = info.path; return true; }
+  });
+  return found;
 }
 
 export const discoverSystemSkills = (dirs = defaultSystemSkillDirs().map(path => ({
   path,
   source: path === join(homedir(), '.agents', 'skills') ? 'agents' : path === join(homedir(), '.dsh', 'skills') ? 'dsh' : 'bundled',
 }))) => scanSkillDirs(dirs, true);
-
-export const discoverSystemSkillNames = (dirs: Iterable<string> = defaultSystemSkillDirs()) =>
-  scanSkillDirs([...dirs].map(path => ({ path, source: 'sys' })), true).map(s => s.name);
-
-export const fallbackReservedSkillNames = (env: any = process.env, home = homedir()) =>
-  [...new Set([...discoverSystemSkillNames(defaultSystemSkillDirs(env, home)), ...protocolSkillNames()])].sort();
+export const discoverSystemSkillNames = (dirs: Iterable<string> = defaultSystemSkillDirs()) => scanSkillDirs([...dirs].map(path => ({ path, source: 'sys' })), true).map(s => s.name);
+export const fallbackReservedSkillNames = (env: any = process.env, home = homedir()) => [...new Set([...discoverSystemSkillNames(defaultSystemSkillDirs(env, home)), ...protocolSkillNames()])].sort();
 
 export function findProjectRoot(start: string): { root: string; found: boolean } {
   const fallback = resolve(String(start || '.'));
@@ -136,29 +141,7 @@ export function findProjectRoot(start: string): { root: string; found: boolean }
 
 export const workspaceSkillDir = (root: string) => join(root, '.agents', 'skills');
 export const workspaceSkillDirs = (root: string) => [workspaceSkillDir(root), join(root, '.dsh', 'skills')];
-export const discoverWorkspaceSkills = (root: string) =>
-  scanSkillDirs(workspaceSkillDirs(root).map(path => ({ path, source: 'ws' })), false).map(({ name, description, path }) => ({ name, description, path }));
-
-function findSkillDirIn(dirs: Iterable<string>, name: string, includeSelf: boolean): string | null {
-  const clean = String(name || '').trim();
-  if (!SKILL_NAME_RE.test(clean)) return null;
-  for (const base of dirs) {
-    if (!base) continue;
-    try { if (!statSync(base).isDirectory()) continue; } catch { continue; }
-    const direct = join(base, clean);
-    if (readSkillHeader(direct, clean)?.name === clean) return direct;
-    if (includeSelf && readSkillHeader(base, basename(base))?.name === clean) return base;
-    let entries: any[] = [];
-    try { entries = readdirSync(base, { withFileTypes: true }); } catch { continue; }
-    for (const e of entries) {
-      if (!e.isDirectory() || e.name === '.system' || (!includeSelf && e.name.startsWith('.'))) continue;
-      const cand = join(base, e.name);
-      if (readSkillHeader(cand, e.name)?.name === clean) return cand;
-    }
-  }
-  return null;
-}
-
+export const discoverWorkspaceSkills = (root: string) => scanSkillDirs(workspaceSkillDirs(root).map(path => ({ path, source: 'ws' })), false).map(({ name, description, path }) => ({ name, description, path }));
 export const findSystemSkillDir = (dirs: Iterable<string>, name: string) => findSkillDirIn(dirs, name, true);
 export const findWorkspaceSkillDir = (root: string, name: string) => findSkillDirIn(workspaceSkillDirs(root), name, false);
 
@@ -174,13 +157,10 @@ function readDirFiles(dir: string, rejectBinary: boolean) {
       if (!e.isFile()) continue;
       let raw: any;
       try { raw = readFileSync(childAbs); } catch { continue; }
-      const ext = String(e.name.split('.').pop() || '').toLowerCase();
-      if (raw.includes(0) || (!rejectBinary && BINARY_EXTENSIONS.has(ext))) {
+      if (raw.includes(0) || (!rejectBinary && BINARY_EXTENSIONS.has(String(e.name.split('.').pop() || '').toLowerCase()))) {
         if (rejectBinary) throw new Error(`owned skill: binary file not editable: ${rel}`);
         binaries.push(rel);
-        continue;
-      }
-      files[rel] = raw.toString('utf8');
+      } else files[rel] = raw.toString('utf8');
     }
   };
   walk(dir, '');
@@ -188,14 +168,14 @@ function readDirFiles(dir: string, rejectBinary: boolean) {
 }
 
 export function readSkillDirContents(baseDir: string, name: string) {
-  const resolvedBase = resolve(baseDir), clean = String(name || '').trim();
+  const base = resolve(baseDir), clean = String(name || '').trim();
   if (!SKILL_NAME_RE.test(clean)) return null;
-  let dir = join(resolvedBase, clean);
-  if (!existsSync(join(dir, 'SKILL.md'))) dir = findSkillDirIn([resolvedBase], clean, false) || '';
-  if (!dir || dir === resolvedBase || !dir.startsWith(resolvedBase + sep) || !existsSync(dir) || !statSync(dir).isDirectory()) return null;
+  let dir = join(base, clean);
+  if (!existsSync(join(dir, 'SKILL.md'))) dir = findSkillDirIn([base], clean, false) || '';
+  if (!dir || dir === base || !dir.startsWith(base + sep) || !existsSync(dir) || !statSync(dir).isDirectory()) return null;
   const { files, binaries } = readDirFiles(dir, false);
-  const header = parseSkillFrontmatter(files['SKILL.md'] || '');
-  return { name: String(header?.name || clean).trim() || clean, description: String(header?.description || '').trim(), files, binaries };
+  const h = parseSkillFrontmatter(files['SKILL.md'] || '');
+  return { name: String(h?.name || clean).trim() || clean, description: String(h?.description || '').trim(), files, binaries };
 }
 
 export function writeSkillDirAtomic(base: string, skill: OwnedSkill, hooks: any = {}): string {
@@ -218,7 +198,7 @@ export function writeSkillDirAtomic(base: string, skill: OwnedSkill, hooks: any 
     }
     const moved = existsSync(target);
     if (moved) rename(target, backup);
-    try { rename(temp, target); } catch (e) { if (moved) { try { rename(backup, target); } catch {} } throw e; }
+    try { rename(temp, target); } catch (e) { if (moved) try { rename(backup, target); } catch {} throw e; }
     if (moved) rmSync(backup, { recursive: true, force: true });
     return target;
   } catch (e) { rmSync(temp, { recursive: true, force: true }); throw e; }
@@ -229,14 +209,13 @@ export function writeOwnedSkills(root: string, skills: OwnedSkill[], hooks: any 
   for (const s of skills) {
     if (!SKILL_NAME_RE.test(s.name) || seen.has(s.name)) continue;
     seen.add(s.name);
-    if (findSkillDirIn([base], s.name, false)) { skipped.push(s.name); continue; }
-    written.push(writeSkillDirAtomic(base, s, hooks));
+    if (findSkillDirIn([base], s.name, false)) skipped.push(s.name);
+    else written.push(writeSkillDirAtomic(base, s, hooks));
   }
   return { written, skipped };
 }
 
-export const writeWorkspaceSkill = (root: string, skill: OwnedSkill, hooks: any = {}) =>
-  writeSkillDirAtomic(workspaceSkillDir(root), skill, hooks);
+export const writeWorkspaceSkill = (root: string, skill: OwnedSkill, hooks: any = {}) => writeSkillDirAtomic(workspaceSkillDir(root), skill, hooks);
 
 export function removeWorkspaceSkill(root: string, name: string): boolean {
   const clean = String(name || '').trim();
@@ -257,12 +236,20 @@ export function readWorkspaceSkill(root: string, name: string): OwnedSkill {
   return { name: String(parseSkillFrontmatter(files['SKILL.md'] || '')?.name || clean).trim() || clean, files };
 }
 
-// ===== Host catalog & validation =====
+export function readWorkspaceSkillForUi(wctx: WorkspaceContext, p: any = {}) {
+  try { return { skill: readWorkspaceSkill(findProjectRoot(wctx.workspace.path).root, String(p?.name || '').trim()) }; }
+  catch (e: any) {
+    if (String(e?.message || '').includes('binary file not editable')) throw new PilineError('skills/binary', `Skill「${p?.name}」里有二进制文件，界面暂不支持编辑；请直接修改磁盘上的目录。`, 409);
+    throw new PilineError('skills/not-found', `Skill「${p?.name}」在工作区里不存在或不可读。`, 404);
+  }
+}
+
+// ===== Host catalog & 4-source skill stats / read / CRUD =====
 
 export async function listHostSkills(ctx: any, sessionId?: string, cwd?: string): Promise<any[]> {
   let svc: any = null;
   try { const s = ctx?.get?.('skills') || ctx?.skills; if (s?.list) svc = s; } catch {}
-  if (!svc) throw new PilineError('skills/catalog-unavailable', '无法取得宿主 Skill 清单（宿主 Skill 服务缺失），不能继续。请重启宿主或检查插件状态后重试。', 503);
+  assertCond(svc, 'skills/catalog-unavailable', '无法取得宿主 Skill 清单（宿主 Skill 服务缺失），不能继续。请重启宿主或检查插件状态后重试。', 503);
   let scope: any, lease: any = null;
   const agents = ctx?.get?.('agents') || ctx?.agents;
   if (sessionId && agents?.get) try { const live = agents.get(sessionId); if (live !== undefined) scope = live; } catch {}
@@ -279,8 +266,7 @@ export async function listHostSkills(ctx: any, sessionId?: string, cwd?: string)
 
 export async function requireSkillCatalog(ctx: any, purpose: string, args: any = {}): Promise<Set<string>> {
   try {
-    const list = await listHostSkills(ctx, args?.sessionId, args?.cwd);
-    return new Set((Array.isArray(list) ? list : []).map(e => String(e?.name || '')).filter(Boolean));
+    return new Set(((await listHostSkills(ctx, args?.sessionId, args?.cwd)) || []).map(e => String(e?.name || '')).filter(Boolean));
   } catch (e: any) {
     if (e instanceof PilineError) throw e;
     throw new PilineError('skills/catalog-unavailable', `${purpose}：无法取得宿主 Skill 清单（${e?.message || e}），不能继续。`, 503);
@@ -300,56 +286,47 @@ export async function hostReservedSkillNames(ctx: any, cwd?: string): Promise<st
 
 export function validateOwnedSkillListSync(input: any, label: string, refsOnly: boolean, reservedNames = fallbackReservedSkillNames()) {
   const res = refsOnly ? validateOwnedSkillRefs(input, { reservedNames, label }) : validateOwnedSkills(input, { reservedNames, label });
-  if (!res.ok) throw new PilineError('skills/invalid', res.errors.join('；'), 400);
+  assertCond(res.ok, 'skills/invalid', res.errors.join('；'));
   return res.skills;
 }
 
 export const validateOwnedSkillListAsync = async (ctx: any, input: any, label: string, refsOnly: boolean, cwd?: string) =>
   validateOwnedSkillListSync(input, label, refsOnly, await hostReservedSkillNames(ctx, cwd));
 
-// ===== Unified 4-source skill stats & reader =====
-
-function addUniqueEntry(map: Map<string, any[]>, name: string, item: any) {
-  if (!name) return;
-  const key = `${item.scope}:${item.kind}:${item.kind === 'agent' ? item.name : `${item.graphName}/${item.nodeKey}`}`;
-  const list = map.get(name) || [];
-  if (!list.some(x => x.key === key)) list.push({ ...item, key });
-  map.set(name, list);
-}
-
-function collectScopeSkills(db: any, scope: Scope, workspaceId: string | null, refs: Map<string, any[]>) {
-  const t = SCOPE_TABLES[scope];
-  const owners = new Map<string, any[]>(), desc = new Map<string, string>();
+function collectScopeSkills(db: any, scope: Scope, wsId: string | null, refs: Map<string, any[]>) {
+  const t = SCOPE_TABLES[scope], owners = new Map<string, any[]>(), desc = new Map<string, string>();
+  const add = (map: Map<string, any[]>, name: string, item: any) => {
+    if (!name) return;
+    const key = `${item.scope}:${item.kind}:${item.kind === 'agent' ? item.name : `${item.graphName}/${item.nodeKey}`}`;
+    const list = map.get(name) || [];
+    if (!list.some(x => x.key === key)) list.push({ ...item, key });
+    map.set(name, list);
+  };
   const scanDesc = (json: any) => { for (const s of parseOwnedSkills(json)) if (!desc.has(s.name)) desc.set(s.name, skillDescriptionOf(s.files)); };
-  const aWhere = t.hasWorkspaceId ? 'workspace_id=? AND deleted_at IS NULL' : 'deleted_at IS NULL';
-  const agents = db.prepare(`SELECT id,name,display_name,owned_skills_json FROM ${t.agents} WHERE ${aWhere} ORDER BY name`).all(...(t.hasWorkspaceId ? [workspaceId] : []));
+  const params = t.hasWorkspaceId ? [wsId] : [];
+  const agents = db.prepare(`SELECT id,name,display_name,owned_skills_json FROM ${t.agents} WHERE ${t.hasWorkspaceId ? 'workspace_id=? AND ' : ''}deleted_at IS NULL ORDER BY name`).all(...params);
   const skillsByAgent = new Map<string, string[]>();
   for (const r of db.prepare(`SELECT agent_id,skill_key FROM ${t.agentSkills}`).all()) {
     const arr = skillsByAgent.get(r.agent_id) || []; arr.push(String(r.skill_key)); skillsByAgent.set(r.agent_id, arr);
   }
-  const gWhere = t.hasWorkspaceId ? 'g.workspace_id=? AND g.archived_at IS NULL' : 'g.archived_at IS NULL';
-  const nodes = db.prepare(
-    `SELECT g.name graphName,n.key nodeKey,n.name nodeName,n.skills_json,n.owned_skills_json
-     FROM ${t.nodes} n JOIN ${t.versions} v ON v.id=n.graph_version_id JOIN ${t.graphs} g ON g.id=v.graph_id WHERE ${gWhere}`,
-  ).all(...(t.hasWorkspaceId ? [workspaceId] : []));
+  const nodes = db.prepare(`SELECT g.name graphName,n.key nodeKey,n.name nodeName,n.skills_json,n.owned_skills_json FROM ${t.nodes} n JOIN ${t.versions} v ON v.id=n.graph_version_id JOIN ${t.graphs} g ON g.id=v.graph_id WHERE ${t.hasWorkspaceId ? 'g.workspace_id=? AND ' : ''}g.archived_at IS NULL`).all(...params);
   for (const n of nodes) {
     const ref = { scope, kind: 'node', graphName: n.graphName, nodeName: n.nodeName || '', nodeKey: n.nodeKey };
-    for (const name of ownedSkillNames(n.owned_skills_json)) { addUniqueEntry(owners, name, ref); addUniqueEntry(refs, name, ref); }
-    for (const name of sanitizeNodeList(n.skills_json)) addUniqueEntry(refs, name, ref);
+    for (const nm of ownedSkillNames(n.owned_skills_json)) { add(owners, nm, ref); add(refs, nm, ref); }
+    for (const nm of sanitizeNodeList(n.skills_json)) add(refs, nm, ref);
     scanDesc(n.owned_skills_json);
   }
   for (const a of agents) {
     const ref = { scope, kind: 'agent', name: a.name, displayName: a.display_name || '' };
-    for (const name of ownedSkillNames(a.owned_skills_json)) { addUniqueEntry(owners, name, ref); addUniqueEntry(refs, name, ref); }
-    for (const name of skillsByAgent.get(a.id) || []) addUniqueEntry(refs, name, ref);
+    for (const nm of ownedSkillNames(a.owned_skills_json)) { add(owners, nm, ref); add(refs, nm, ref); }
+    for (const nm of skillsByAgent.get(a.id) || []) add(refs, nm, ref);
     scanDesc(a.owned_skills_json);
   }
   return { owners, desc };
 }
 
 export function skillsStats(globalDb: any, wctx: WorkspaceContext | null, systemDirs?: Array<{ path: string; source: string }>) {
-  const protocol = new Set(protocolSkillNames());
-  const refs = new Map<string, any[]>();
+  const protocol = new Set(protocolSkillNames()), refs = new Map<string, any[]>();
   const strip = (list?: any[]) => (list || []).map(({ key: _k, ...rest }) => rest);
   const srcOf = (owners: any[]) => ['C', 'D'].filter(s => owners.some(o => (o.kind === 'node' ? 'C' : 'D') === s));
   const gData = collectScopeSkills(globalDb, 'global', null, refs);
@@ -360,8 +337,7 @@ export function skillsStats(globalDb: any, wctx: WorkspaceContext | null, system
   });
   if (!wctx) return { system: systemList.map(s => ({ ...s, sources: ['A'], refs: strip(refs.get(s.name)) })), globalOwned, workspace: null };
 
-  const target = findProjectRoot(wctx.workspace?.path || '.');
-  const dir = workspaceSkillDir(target.root);
+  const target = findProjectRoot(wctx.workspace?.path || '.'), dir = workspaceSkillDir(target.root);
   const diskByName = new Map(discoverWorkspaceSkills(target.root).map(s => [s.name, s]));
   const wData = collectScopeSkills(wctx.db, 'workspace', wctx.workspaceId, refs);
   const sysNames = new Set(systemList.map(s => s.name));
@@ -369,8 +345,7 @@ export function skillsStats(globalDb: any, wctx: WorkspaceContext | null, system
     const disk = diskByName.get(name), owners = strip(wData.owners.get(name));
     return {
       name, description: disk ? disk.description : (wData.desc.get(name) || ''),
-      sources: [...(disk ? ['B'] : []), ...srcOf(owners)], path: disk ? disk.path : join(dir, name),
-      owners, refs: strip(refs.get(name)),
+      sources: [...(disk ? ['B'] : []), ...srcOf(owners)], path: disk ? disk.path : join(dir, name), owners, refs: strip(refs.get(name)),
       ...(disk && sysNames.has(name) ? { shadowed: 'by-system' } : {}),
       ...(disk ? {} : owners.length ? { missing: true } : {}),
     };
@@ -382,20 +357,15 @@ export function skillsStats(globalDb: any, wctx: WorkspaceContext | null, system
   };
 }
 
-export function workspaceSkillEntries(db: any, workspaceId: string, name: string, includeRefs: boolean) {
+function workspaceSkillEntries(db: any, wsId: string, name: string, includeRefs: boolean) {
   const needle = String(name || '').trim();
   if (!needle) return [];
   const entries: any[] = [];
-  for (const a of db.prepare('SELECT id,name,display_name,owned_skills_json FROM agents WHERE workspace_id=? AND deleted_at IS NULL ORDER BY name').all(workspaceId)) {
-    const set = new Set(ownedSkillNames(a.owned_skills_json));
-    if (includeRefs) for (const r of db.prepare('SELECT skill_key FROM agent_skills WHERE agent_id=?').all(a.id)) set.add(String(r.skill_key));
+  for (const a of db.prepare('SELECT id,name,display_name,owned_skills_json FROM agents WHERE workspace_id=? AND deleted_at IS NULL ORDER BY name').all(wsId)) {
+    const set = new Set([...ownedSkillNames(a.owned_skills_json), ...(includeRefs ? db.prepare('SELECT skill_key FROM agent_skills WHERE agent_id=?').all(a.id).map((r: any) => String(r.skill_key)) : [])]);
     if (set.has(needle)) entries.push({ scope: 'workspace', kind: 'agent', agentId: a.id, agentName: a.name, name: a.name, displayName: a.display_name || '', label: `Agent ${a.display_name || a.name}` });
   }
-  for (const n of db.prepare(
-    `SELECT g.name graphName,n.key nodeKey,n.name nodeName,n.skills_json,n.owned_skills_json
-     FROM graph_nodes n JOIN graph_versions v ON v.id=n.graph_version_id JOIN graphs g ON g.id=v.graph_id
-     WHERE g.workspace_id=? AND g.archived_at IS NULL ORDER BY g.name, n.sort_order, n.id`,
-  ).all(workspaceId)) {
+  for (const n of db.prepare('SELECT g.name graphName,n.key nodeKey,n.name nodeName,n.skills_json,n.owned_skills_json FROM graph_nodes n JOIN graph_versions v ON v.id=n.graph_version_id JOIN graphs g ON g.id=v.graph_id WHERE g.workspace_id=? AND g.archived_at IS NULL ORDER BY g.name, n.sort_order, n.id').all(wsId)) {
     const set = new Set([...ownedSkillNames(n.owned_skills_json), ...(includeRefs ? sanitizeNodeList(n.skills_json) : [])]);
     if (set.has(needle)) entries.push({ scope: 'workspace', kind: 'node', graphName: n.graphName, nodeName: n.nodeName || '', nodeKey: n.nodeKey, label: `工作流 ${n.graphName} / 节点 ${n.nodeName || n.nodeKey}` });
   }
@@ -404,50 +374,38 @@ export function workspaceSkillEntries(db: any, workspaceId: string, name: string
 
 function readSkillBySource(globalDb: any, wctx: WorkspaceContext | null, p: any = {}, systemDirs?: Array<{ path: string; source: string }>) {
   const name = String(p?.name || '').trim(), source = String(p?.source || '').trim().toUpperCase();
-  if (!SKILL_NAME_RE.test(name)) throw new PilineError('skills/not-found', `Skill 名「${name}」不合法或不存在。`, 404);
-  if (source === 'A') {
-    const dir = findSystemSkillDir((systemDirs || defaultSystemSkillDirs()).map((d: any) => (typeof d === 'string' ? d : d.path)), name);
-    if (!dir) throw new PilineError('skills/not-found', `系统 Skill 目录里没有「${name}」。`, 404);
-    const content = readSkillDirContents(dirname(dir), basename(dir));
-    if (!content) throw new PilineError('skills/not-found', `Skill「${name}」不可读。`, 404);
-    return { ...content, path: dir };
+  assertCond(SKILL_NAME_RE.test(name), 'skills/not-found', `Skill 名「${name}」不合法或不存在。`, 404);
+  if (source === 'A' || (wctx && source === 'B')) {
+    const dir = source === 'A'
+      ? findSystemSkillDir((systemDirs || defaultSystemSkillDirs()).map((d: any) => (typeof d === 'string' ? d : d.path)), name)
+      : findWorkspaceSkillDir(findProjectRoot(wctx!.workspace?.path || '.').root, name);
+    const hit = mustGet(dir, 'skills/not-found', source === 'A' ? `系统 Skill 目录里没有「${name}」。` : `工作区里没有「${name}」的 Skill 目录。`);
+    return { ...mustGet(readSkillDirContents(dirname(hit), basename(hit)), 'skills/not-found', `Skill「${name}」不可读。`), path: hit };
   }
+  assertCond(source === 'C' || source === 'D', 'skills/source', `skill.read 的 source 必须是 ${wctx ? 'A/B/C/D' : 'A/C/D'}。`);
   if (wctx) {
     const target = findProjectRoot(wctx.workspace?.path || '.');
-    if (source === 'B') {
-      const dir = findWorkspaceSkillDir(target.root, name);
-      if (!dir) throw new PilineError('skills/not-found', `工作区里没有「${name}」的 Skill 目录。`, 404);
-      const content = readSkillDirContents(dirname(dir), basename(dir));
-      if (!content) throw new PilineError('skills/not-found', `Skill「${name}」不可读。`, 404);
-      return { ...content, path: dir };
-    }
-    if (source === 'C' || source === 'D') {
-      const owners = workspaceSkillEntries(wctx.db, wctx.workspaceId, name, false).map(({ agentId: _a, agentName: _n, label: _l, ...o }) => o);
-      const dir = findWorkspaceSkillDir(target.root, name);
-      if (dir) { const content = readSkillDirContents(dirname(dir), basename(dir)); if (content) return { ...content, path: dir, owners }; }
-      if (!owners.length) throw new PilineError('skills/not-found', `工作区里没有「${name}」的 Skill 目录，也没有主人认领它。`, 404);
-      return { name, description: '', files: {}, binaries: [], owners, missing: true, path: join(workspaceSkillDir(target.root), name) };
-    }
-    throw new PilineError('skills/source', 'skill.read 的 source 必须是 A/B/C/D。', 400);
+    const owners = workspaceSkillEntries(wctx.db, wctx.workspaceId, name, false).map(({ agentId: _a, agentName: _n, label: _l, ...o }) => o);
+    const dir = findWorkspaceSkillDir(target.root, name);
+    const content = dir && readSkillDirContents(dirname(dir), basename(dir));
+    if (content) return { ...content, path: dir, owners };
+    assertCond(owners.length > 0, 'skills/not-found', `工作区里没有「${name}」的 Skill 目录，也没有主人认领它。`, 404);
+    return { name, description: '', files: {}, binaries: [], owners, missing: true, path: join(workspaceSkillDir(target.root), name) };
   }
-  if (source === 'C' || source === 'D') {
-    const owners: any[] = [], declared: Array<{ owner: any; skill: any }> = [];
-    for (const row of globalDb.prepare('SELECT name,display_name,owned_skills_json FROM global_agents WHERE deleted_at IS NULL ORDER BY name').all()) {
-      const skill = parseOwnedSkills(row.owned_skills_json).find(s => s.name === name);
-      if (skill) { const o = { scope: 'global', kind: 'agent', name: row.name, displayName: row.display_name || '' }; owners.push(o); declared.push({ owner: o, skill }); }
-    }
-    for (const row of globalDb.prepare('SELECT g.name graphName,n.key nodeKey,n.name nodeName,n.owned_skills_json FROM global_graph_nodes n JOIN global_graph_versions v ON v.id=n.graph_version_id JOIN global_graphs g ON g.id=v.graph_id WHERE g.archived_at IS NULL ORDER BY g.name').all()) {
-      const skill = parseOwnedSkills(row.owned_skills_json).find(s => s.name === name);
-      if (skill) { const o = { scope: 'global', kind: 'node', graphName: row.graphName, nodeName: row.nodeName || '', nodeKey: row.nodeKey }; owners.push(o); declared.push({ owner: o, skill }); }
-    }
-    const wanted = p?.owner && typeof p.owner === 'object' ? p.owner : null;
-    const match = (wanted && declared.find(d => d.owner.kind === wanted.kind && (wanted.kind === 'agent' ? d.owner.name === wanted.name : d.owner.graphName === wanted.graphName && d.owner.nodeKey === wanted.nodeKey))) || declared[0];
-    if (!match) throw new PilineError('skills/not-found', `全局模板里没有 Skill「${name}」。`, 404);
-    const files: Record<string, string> = {}, binaries: string[] = [];
-    for (const [rel, c] of Object.entries(match.skill.files)) { if (looksBinary(rel, String(c))) binaries.push(rel); else files[rel] = String(c); }
-    return { name, description: skillDescriptionOf(match.skill.files), owners, files, binaries };
+  const owners: any[] = [], declared: Array<{ owner: any; skill: any }> = [];
+  for (const r of globalDb.prepare('SELECT name,display_name,owned_skills_json FROM global_agents WHERE deleted_at IS NULL ORDER BY name').all()) {
+    const skill = parseOwnedSkills(r.owned_skills_json).find(s => s.name === name);
+    if (skill) { const o = { scope: 'global', kind: 'agent', name: r.name, displayName: r.display_name || '' }; owners.push(o); declared.push({ owner: o, skill }); }
   }
-  throw new PilineError('skills/source', 'skill.read 的 source 必须是 A/C/D。', 400);
+  for (const r of globalDb.prepare('SELECT g.name graphName,n.key nodeKey,n.name nodeName,n.owned_skills_json FROM global_graph_nodes n JOIN global_graph_versions v ON v.id=n.graph_version_id JOIN global_graphs g ON g.id=v.graph_id WHERE g.archived_at IS NULL ORDER BY g.name').all()) {
+    const skill = parseOwnedSkills(r.owned_skills_json).find(s => s.name === name);
+    if (skill) { const o = { scope: 'global', kind: 'node', graphName: r.graphName, nodeName: r.nodeName || '', nodeKey: r.nodeKey }; owners.push(o); declared.push({ owner: o, skill }); }
+  }
+  const wanted = p?.owner && typeof p.owner === 'object' ? p.owner : null;
+  const match = mustGet((wanted && declared.find(d => d.owner.kind === wanted.kind && (wanted.kind === 'agent' ? d.owner.name === wanted.name : d.owner.graphName === wanted.graphName && d.owner.nodeKey === wanted.nodeKey))) || declared[0], 'skills/not-found', `全局模板里没有 Skill「${name}」。`);
+  const files: Record<string, string> = {}, binaries: string[] = [];
+  for (const [rel, c] of Object.entries(match.skill.files)) { if (looksBinary(rel, String(c))) binaries.push(rel); else files[rel] = String(c); }
+  return { name, description: skillDescriptionOf(match.skill.files), owners, files, binaries };
 }
 
 export const skillReadWorkspace = (wctx: WorkspaceContext, p: any = {}, systemDirs?: any) => readSkillBySource(wctx.globalDb, wctx, p, systemDirs);
@@ -455,47 +413,25 @@ export const skillReadGlobal = (globalDb: any, p: any = {}, systemDirs?: any) =>
 
 export async function saveWorkspaceSkillDomain(hostCtx: any, wctx: WorkspaceContext, p: any = {}) {
   const checked = validateOwnedSkills([{ name: String(p?.name || '').trim() || '__pending-name__', files: p?.files }], { reservedNames: await hostReservedSkillNames(hostCtx, wctx.workspace.path), label: 'Skill' });
-  if (!checked.ok) throw new PilineError('skills/invalid', checked.errors.join('；'), 400);
+  assertCond(checked.ok, 'skills/invalid', checked.errors.join('；'));
   const skill = checked.skills[0], target = findProjectRoot(wctx.workspace.path);
-  return {
-    skill: { name: skill.name, description: skillDescriptionOf(skill.files) },
-    dir: writeWorkspaceSkill(target.root, skill),
-    skills: discoverWorkspaceSkills(target.root),
-    warnings: target.found ? [] : [`未找到含 .git 的项目根，Skill 写到工作区路径：${target.root}`],
-  };
-}
-
-export function readWorkspaceSkillForUi(wctx: WorkspaceContext, p: any = {}) {
-  try {
-    return { skill: readWorkspaceSkill(findProjectRoot(wctx.workspace.path).root, String(p?.name || '').trim()) };
-  } catch (e: any) {
-    if (String(e?.message || '').includes('binary file not editable')) {
-      throw new PilineError('skills/binary', `Skill「${p?.name}」里有二进制文件，界面暂不支持编辑；请直接修改磁盘上的目录。`, 409);
-    }
-    throw new PilineError('skills/not-found', `Skill「${p?.name}」在工作区里不存在或不可读。`, 404);
-  }
+  return { skill: { name: skill.name, description: skillDescriptionOf(skill.files) }, dir: writeWorkspaceSkill(target.root, skill), skills: discoverWorkspaceSkills(target.root), warnings: target.found ? [] : [`未找到含 .git 的项目根，Skill 写到工作区路径：${target.root}`] };
 }
 
 export function deleteWorkspaceSkillDomain(wctx: WorkspaceContext, p: any = {}, syncCb: { syncAgent: (id: string) => void; syncGraph: (id: string) => void }) {
   const name = String(p?.name || '').trim();
-  if (!SKILL_NAME_RE.test(name)) throw new PilineError('skills/invalid', `Skill 名不合法：${name || '(空)'}。`, 400);
+  assertCond(SKILL_NAME_RE.test(name), 'skills/invalid', `Skill 名不合法：${name || '(空)'}。`);
   const entries = workspaceSkillEntries(wctx.db, wctx.workspaceId, name, true);
   if (entries.length) {
     const match = (e: any, o: any) => o && typeof o === 'object' && (e.kind === 'agent'
       ? (o.kind === 'agent' && String(o.name || '') === String(e.agentName || ''))
       : (o.kind === 'node' && String(o.graphName || '') === String(e.graphName || '') && String(o.nodeKey || '') === String(e.nodeKey || '')));
     const ownerEntry = p?.owner ? entries.find(e => match(e, p.owner)) : null;
-    if (!ownerEntry || entries.some(e => e !== ownerEntry)) {
-      throw new PilineError('skills/in-use', `Skill「${name}」仍被引用，不能删除：${[...new Set(entries.map(e => e.label))].join('；')}。`, 409);
-    }
+    assertCond(ownerEntry && !entries.some(e => e !== ownerEntry), 'skills/in-use', `Skill「${name}」仍被引用，不能删除：${[...new Set(entries.map(e => e.label))].join('；')}。`, 409);
     const drop = (json: any) => { try { const arr = JSON.parse(json || '[]'); return JSON.stringify(Array.isArray(arr) ? arr.filter((i: any) => String(typeof i === 'string' ? i : i?.name || '') !== name) : []); } catch { return json; } };
     if (ownerEntry.kind === 'agent') {
       const a = wctx.db.prepare('SELECT id,owned_skills_json FROM agents WHERE id=? AND deleted_at IS NULL').get(ownerEntry.agentId);
-      if (a) {
-        wctx.db.prepare('UPDATE agents SET owned_skills_json=? WHERE id=?').run(drop(a.owned_skills_json), a.id);
-        wctx.db.prepare('DELETE FROM agent_skills WHERE agent_id=? AND skill_key=?').run(a.id, name);
-        syncCb.syncAgent(a.id);
-      }
+      if (a) { wctx.db.prepare('UPDATE agents SET owned_skills_json=? WHERE id=?').run(drop(a.owned_skills_json), a.id); wctx.db.prepare('DELETE FROM agent_skills WHERE agent_id=? AND skill_key=?').run(a.id, name); syncCb.syncAgent(a.id); }
     } else {
       const gids = new Set<string>();
       for (const r of wctx.db.prepare('SELECT n.id,n.skills_json,n.owned_skills_json,v.graph_id FROM graph_nodes n JOIN graph_versions v ON v.id=n.graph_version_id JOIN graphs g ON g.id=v.graph_id WHERE g.workspace_id=? AND g.archived_at IS NULL AND g.name=? AND n.key=?').all(wctx.workspaceId, ownerEntry.graphName, ownerEntry.nodeKey)) {
@@ -506,7 +442,7 @@ export function deleteWorkspaceSkillDomain(wctx: WorkspaceContext, p: any = {}, 
     }
   }
   const target = findProjectRoot(wctx.workspace.path);
-  if (!removeWorkspaceSkill(target.root, name)) throw new PilineError('skills/not-found', `Skill「${name}」在工作区里不存在。`, 404);
+  assertCond(removeWorkspaceSkill(target.root, name), 'skills/not-found', `Skill「${name}」在工作区里不存在。`, 404);
   return { deleted: name, skills: discoverWorkspaceSkills(target.root) };
 }
 
@@ -543,14 +479,12 @@ export function setProjectPromptDomain(wctx: WorkspaceContext, p: any = {}): str
 
 export function previewProjectPromptDomain(wctx: WorkspaceContext, p: any = {}) {
   const agentId = String(p.agentId ?? '').trim();
-  if (!agentId) throw new PilineError('workspace.prompt/invalid', '缺少 agentId。', 400);
-  const agentRow = wctx.db.prepare("SELECT * FROM agents WHERE id=? AND deleted_at IS NULL AND kind='agent'").get(agentId);
-  if (!agentRow) throw new PilineError('workspace.prompt/invalid', `Agent 不存在或不可选：${agentId}`, 400);
+  assertCond(agentId, 'workspace.prompt/invalid', '缺少 agentId。');
+  const agentRow = mustGet(wctx.db.prepare("SELECT * FROM agents WHERE id=? AND deleted_at IS NULL AND kind='agent'").get(agentId), 'workspace.prompt/invalid', `Agent 不存在或不可选：${agentId}`, 400);
   let nodePrompt = '';
   const nodeId = String(p.nodeId ?? '').trim();
   if (nodeId) {
-    const row = wctx.db.prepare("SELECT n.prompt FROM graph_nodes n JOIN graph_versions gv ON gv.id=n.graph_version_id JOIN graphs g ON g.id=gv.graph_id WHERE n.id=? AND gv.status='published' AND g.workspace_id=? AND g.archived_at IS NULL").get(nodeId, wctx.workspaceId);
-    if (!row) throw new PilineError('workspace.prompt/invalid', `节点不存在或不属于本工作区已发布工作流：${nodeId}`, 400);
+    const row = mustGet(wctx.db.prepare("SELECT n.prompt FROM graph_nodes n JOIN graph_versions gv ON gv.id=n.graph_version_id JOIN graphs g ON g.id=gv.graph_id WHERE n.id=? AND gv.status='published' AND g.workspace_id=? AND g.archived_at IS NULL").get(nodeId, wctx.workspaceId), 'workspace.prompt/invalid', `节点不存在或不属于本工作区已发布工作流：${nodeId}`, 400);
     nodePrompt = typeof row.prompt === 'string' ? row.prompt : '';
   }
   return { text: promptLayers({ projectPrompt: projectPromptOfDb(wctx.db), agentPrompt: agentBasePrompt(agentRow), mission: nodePrompt, missionTitle: PROMPT_LAYER_NODE_TITLE }) };
@@ -580,14 +514,14 @@ export function buildTaskDirsView(wctx: WorkspaceContext) {
   return { root, tasks };
 }
 
-function resolveSafeTaskPath(dir: string, raw: string, allowAbsolute: boolean, errCode: string) {
-  if (!allowAbsolute && isAbsolute(raw)) throw new PilineError(errCode, 'path 必须是任务目录内的相对路径。', 400);
+function resolveSafeTaskPath(dir: string, raw: string, allowAbs: boolean, errCode: string) {
+  assertCond(allowAbs || !isAbsolute(raw), errCode, 'path 必须是任务目录内的相对路径。');
   let realBase: string, target: string, realTarget: string;
   try { realBase = realpathSync(dir); } catch { throw new PilineError(errCode.replace('/path', '/dir'), '任务目录不可访问。', 400); }
   if (isAbsolute(raw)) target = raw;
   else { try { target = assertInsideTaskDir(dir, raw); } catch { throw new PilineError(errCode, 'path 越出任务目录，已拒绝。', 400); } }
   try { realTarget = realpathSync(target); } catch { throw new PilineError(errCode, existsSync(target) ? '子路径不可访问。' : '路径不存在。', 404); }
-  if (realTarget !== realBase && !realTarget.startsWith(realBase + '/')) throw new PilineError(errCode, 'path 经符号链接越出任务目录，已拒绝。', 400);
+  assertCond(realTarget === realBase || realTarget.startsWith(realBase + '/'), errCode, 'path 经符号链接越出任务目录，已拒绝。');
   return { realBase, realTarget };
 }
 
@@ -625,9 +559,7 @@ export function taskDirListingDomain(wctx: WorkspaceContext, p: any = {}) {
     for (const item of list) {
       if (total >= 500) { truncated = true; break; }
       total++;
-      const entry: any = { name: item.name, kind: item.kind, size: item.size, mtime: item.mtime };
-      if (item.kind === 'dir' && d < depth) entry.children = walk(item.absPath, d + 1);
-      out.push(entry);
+      out.push({ name: item.name, kind: item.kind, size: item.size, mtime: item.mtime, ...(item.kind === 'dir' && d < depth ? { children: walk(item.absPath, d + 1) } : {}) });
     }
     return out;
   };
@@ -636,15 +568,14 @@ export function taskDirListingDomain(wctx: WorkspaceContext, p: any = {}) {
 
 export function fileOpenDomain(wctx: WorkspaceContext, p: any = {}) {
   const taskId = String(p.taskId || '').trim(), raw = String(p.path ?? '').trim(), mode = String(p.mode || 'probe');
-  const row = taskId ? wctx.db.prepare('SELECT id,temp_dir FROM tasks WHERE id=?').get(taskId) : null;
-  if (!row) throw new PilineError('file.open/not-found', '任务不存在。', 404);
+  const row = mustGet(taskId ? wctx.db.prepare('SELECT id,temp_dir FROM tasks WHERE id=?').get(taskId) : null, 'file.open/not-found', '任务不存在。');
   const dir = String(row.temp_dir || '').trim();
-  if (!dir || !existsSync(dir)) throw new PilineError('file.open/dir', '任务尚未分配工作空间目录，或目录不存在。', 400);
-  if (!raw) throw new PilineError('file.open/path', '缺少要打开的路径。', 400);
+  assertCond(dir && existsSync(dir), 'file.open/dir', '任务尚未分配工作空间目录，或目录不存在。');
+  assertCond(raw, 'file.open/path', '缺少要打开的路径。');
   const { realTarget } = resolveSafeTaskPath(dir, raw, true, 'file.open/path');
   if (mode === 'probe') return { taskId, path: raw, channels: { dsh: true, system: true } };
   if (mode === 'system') {
-    if (process.platform !== 'darwin') throw new PilineError('file.open/unsupported', `当前平台（${process.platform}）暂不支持系统打开。`, 400);
+    assertCond(process.platform === 'darwin', 'file.open/unsupported', `当前平台（${process.platform}）暂不支持系统打开。`);
     spawn('open', [realTarget], { detached: true, stdio: 'ignore' }).unref();
     return { taskId, path: raw, opened: true };
   }
@@ -662,12 +593,10 @@ export async function loadCatalog(hostCtx: any, sessionId: string | undefined, w
       providers.push({ id: p.id, name: p.name || p.id, models: (models || []).map((m: any) => ({ id: m.id, name: m.name || m.id, description: m.description || '' })) });
     }
   }
-  let skillList: any[] = [], ownedSkills: any[] = [];
-  try {
-    skillList = ((await listHostSkills(hostCtx, sessionId, workspacePath || undefined)) || []).map((s: any) => ({ name: s.name, description: s.description || '', source: s.source || '', whenToUse: s.whenToUse || '' }));
-  } catch {}
+  let skills: any[] = [], ownedSkills: any[] = [];
+  try { skills = ((await listHostSkills(hostCtx, sessionId, workspacePath || undefined)) || []).map((s: any) => ({ name: s.name, description: s.description || '', source: s.source || '', whenToUse: s.whenToUse || '' })); } catch {}
   if (workspacePath) try { ownedSkills = discoverWorkspaceSkills(findProjectRoot(workspacePath).root); } catch {}
-  return { providers, skills: skillList, ownedSkills };
+  return { providers, skills, ownedSkills };
 }
 
 export function recordConfigError(store: any, kind: string, error: any) {
@@ -678,8 +607,7 @@ export function recordConfigError(store: any, kind: string, error: any) {
 }
 
 export function syncConfigSafe(store: any, kind: string, fn: () => void) {
-  try { fn(); if (store?.configDiag) store.configDiag.errors = []; }
-  catch (err) { recordConfigError(store, kind, err); }
+  try { fn(); if (store?.configDiag) store.configDiag.errors = []; } catch (e) { recordConfigError(store, kind, e); }
 }
 
 const agentFileData = (db: any, a: any) => ({
@@ -716,8 +644,7 @@ export function syncGraphFile(wctx: WorkspaceContext, graphId: string) {
     format: WORKFLOW_FILE_FORMAT, formatVersion: 1, exportedAt: new Date().toISOString(),
     graph: { key: g.key, name: g.name, description: g.description || '' }, status: baseSnap.status,
     version: { number: baseSnap.number, defaultL1Agent: baseSnap.defaultL1Agent },
-    defaultL1Agent: baseSnap.defaultL1Agent, nodes: baseSnap.nodes, edges: baseSnap.edges,
-    assignments: baseSnap.assignments, agents: baseSnap.agents,
+    defaultL1Agent: baseSnap.defaultL1Agent, nodes: baseSnap.nodes, edges: baseSnap.edges, assignments: baseSnap.assignments, agents: baseSnap.agents,
     draft: draftSnap ? { number: draftSnap.number, defaultL1Agent: draftSnap.defaultL1Agent, nodes: draftSnap.nodes, edges: draftSnap.edges, assignments: draftSnap.assignments, agents: draftSnap.agents } : null,
   });
 }
@@ -742,8 +669,7 @@ export function configExportAllDomain(wctx: WorkspaceContext) {
 
 export function configStatusView(wctx: WorkspaceContext, full: boolean) {
   try {
-    const dirs = resolveConfigDirs(wctx.workspace.path);
-    const aFiles = listConfigFiles(dirs.agents), wFiles = listConfigFiles(dirs.workflows), diag = wctx.store?.configDiag || {};
+    const dirs = resolveConfigDirs(wctx.workspace.path), aFiles = listConfigFiles(dirs.agents), wFiles = listConfigFiles(dirs.workflows), diag = wctx.store?.configDiag || {};
     return full
       ? { dir: dirs.dir, agents: { count: aFiles.length, files: aFiles }, workflows: { count: wFiles.length, files: wFiles }, lastExportAt: diag.lastExportAt || null, lastImportAt: diag.lastImportAt || null, bootstrappedAt: diag.bootstrappedAt || null, lastError: (diag.errors || []).at(-1) || null, errorCount: (diag.errors || []).length }
       : { dir: dirs.dir, agentCount: aFiles.length, workflowCount: wFiles.length, lastExportAt: diag.lastExportAt || null, lastImportAt: diag.lastImportAt || null, lastError: (diag.errors || []).at(-1) || null };

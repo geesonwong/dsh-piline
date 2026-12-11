@@ -1,15 +1,12 @@
 // Unified dual-scope Agent domain service + instance naming & scope guards.
 
 import { randomUUID } from 'node:crypto';
-import { PilineError } from '../core/errors.js';
+import { PilineError, assertCond, mustGet } from '../core/errors.js';
 import { insertRow, withImmediateTx } from '../core/db.js';
 import { syncGlobalSkillPackages } from '../core/migrator.js';
 import { type WorkspaceContext } from '../core/store-manager.js';
 import { compactOwnedSkills, ownedSkillNames } from '../../shared/owned-skills.js';
-import {
-  SCOPE_TABLES, Scope, agentModels, countAgentReferences, listDesignAgents,
-  replaceAgentSkills, sanitizeModels,
-} from '../repo/design-repo.js';
+import { SCOPE_TABLES, Scope, agentModels, countAgentReferences, listDesignAgents, replaceAgentSkills, sanitizeModels } from '../repo/design-repo.js';
 import { deleteSetting, getSetting, insertTaskEvent, setSetting } from '../repo/collab-repo.js';
 import { DEFAULT_L1_AGENT_KEY, validateOwnedSkillListSync } from './skills-config.js';
 
@@ -37,15 +34,12 @@ export const l1DisplayName = (displayId: any, title: any) => {
 export function normalizeScope(raw: any): Scope {
   const s = String(raw ?? '').trim().toLowerCase();
   if (!s) return 'workspace';
-  if (s !== 'workspace' && s !== 'global') {
-    throw new PilineError('scope/invalid', `scope 只能是 workspace 或 global（省略＝workspace），收到「${raw}」`, 400);
-  }
-  return s;
+  assertCond(s === 'workspace' || s === 'global', 'scope/invalid', `scope 只能是 workspace 或 global（省略＝workspace），收到「${raw}」`);
+  return s as Scope;
 }
 
 export function templateGuardError(kind: 'graph' | 'agent', raw: any): never {
-  const label = kind === 'graph' ? '全局工作流' : '全局 Agent';
-  throw new PilineError('template/global', `${label} 是模板，不能直接使用：请先在全局面板点「复制到工作区」。（收到：${raw}）`, 400);
+  throw new PilineError('template/global', `${kind === 'graph' ? '全局工作流' : '全局 Agent'} 是模板，不能直接使用：请先在全局面板点「复制到工作区」。（收到：${raw}）`, 400);
 }
 
 export function assertWorkspaceGraphId(raw: any): string {
@@ -56,7 +50,7 @@ export function assertWorkspaceGraphId(raw: any): string {
 
 export function assertWorkspaceAgentId(raw: any): string {
   const id = String(raw ?? '').trim();
-  if (id.startsWith('shared:agent:') || id.startsWith('clone:agent:')) templateGuardError('agent', id);
+  if (/^(shared|clone):agent:/.test(id)) templateGuardError('agent', id);
   return id;
 }
 
@@ -70,18 +64,15 @@ export function firstAvailableAgent(db: any, scope: Scope = 'workspace'): string
   const sql = scope === 'global'
     ? "SELECT id FROM global_agents WHERE deleted_at IS NULL AND kind='agent' ORDER BY created_at, rowid"
     : "SELECT id FROM agents WHERE deleted_at IS NULL AND kind='agent' AND id NOT LIKE 'clone:%' ORDER BY created_at, rowid";
-  const row = db.prepare(sql).get();
-  if (row) return row.id;
-  throw new PilineError('agent/none-available', scope === 'global'
+  const msg = scope === 'global'
     ? '没有可用的共享 Agent：请先新建一个共享 Agent，再新建工作流。'
-    : '没有可用的 Agent：请先在 Agent 页新建一个 Agent，或从全局面板把模板复制到工作区，再新建工作流或任务。', 400);
+    : '没有可用的 Agent：请先在 Agent 页新建一个 Agent，或从全局面板把模板复制到工作区，再新建工作流或任务。';
+  return mustGet(db.prepare(sql).get(), 'agent/none-available', msg, 400).id;
 }
 
 export function assertDefaultL1Agent(db: any, id: any): string {
   assertWorkspaceAgentId(id);
-  if (!db.prepare("SELECT kind FROM agents WHERE id=? AND deleted_at IS NULL AND kind='agent'").get(String(id))) {
-    throw new PilineError('workspace.defaultL1Agent/invalid', `默认任务负责人必须是本工作区未删除的机器 Agent：${id}`, 400);
-  }
+  mustGet(db.prepare("SELECT kind FROM agents WHERE id=? AND deleted_at IS NULL AND kind='agent'").get(String(id)), 'workspace.defaultL1Agent/invalid', `默认任务负责人必须是本工作区未删除的机器 Agent：${id}`, 400);
   return String(id);
 }
 
@@ -110,24 +101,21 @@ export const sharedAgentsProjection = (globalDb: any) =>
 export function createAgentDomain(db: any, scope: Scope, workspaceId: string | null, p: any = {}) {
   const t = SCOPE_TABLES[scope];
   const name = String(p.name || '').trim();
-  if (!name) throw new PilineError('agent/name', 'Agent name is required.');
+  assertCond(name, 'agent/name', 'Agent name is required.');
   const kind = p.kind === 'human' ? 'human' : 'agent';
   const models = kind === 'human' ? [] : sanitizeModels(p.models ?? (p.model ? [p.model] : []));
   const owned = validateOwnedSkillListSync(p.ownedSkills, `Agent ${name}`, scope === 'workspace');
   const id = randomUUID();
-  const skillKeys = new Set<string>([
-    ...(Array.isArray(p.skills) ? p.skills : []).map((k: any) => String(k || '').trim()).filter(Boolean),
-    ...(scope === 'workspace' ? owned.map((s: any) => s.name) : []),
-  ]);
+  const skillKeys = [...(Array.isArray(p.skills) ? p.skills : []), ...(scope === 'workspace' ? owned.map((s: any) => s.name) : [])];
   withImmediateTx(db, tx => {
     insertRow(tx, t.agents, {
-      id, ...(t.hasWorkspaceId ? { workspace_id: workspaceId } : {}),
-      kind, name, display_name: p.displayName || name, role: p.role || '',
-      avatar_color: p.avatarColor || '#64748b', avatar_seed: p.avatarSeed || name, base_prompt: p.basePrompt || '',
-      model: models[0] || '', models_json: JSON.stringify(models),
+      id, ...(t.hasWorkspaceId ? { workspace_id: workspaceId } : {}), kind, name,
+      display_name: p.displayName || name, role: p.role || '', avatar_color: p.avatarColor || '#64748b',
+      avatar_seed: p.avatarSeed || name, base_prompt: p.basePrompt || '', model: models[0] || '',
+      models_json: JSON.stringify(models),
       owned_skills_json: JSON.stringify(scope === 'workspace' ? compactOwnedSkills(owned) : owned),
     });
-    if (skillKeys.size) replaceAgentSkills(tx, scope, id, skillKeys);
+    if (skillKeys.length) replaceAgentSkills(tx, scope, id, skillKeys);
     if (scope === 'global') syncGlobalSkillPackages(tx);
   });
   return { id, name };
@@ -136,11 +124,10 @@ export function createAgentDomain(db: any, scope: Scope, workspaceId: string | n
 export function saveAgentDomain(db: any, scope: Scope, p: any = {}) {
   const t = SCOPE_TABLES[scope];
   const rawId = scope === 'global' ? globalBareId(p.agentId, 'shared:agent:') : String(p.agentId || '');
-  const a = db.prepare(`SELECT * FROM ${t.agents} WHERE id=?`).get(rawId);
-  if (!a) throw new PilineError('agent/not-found', scope === 'global' ? 'Shared agent not found.' : 'Agent not found.', 404);
-  if (scope === 'workspace' && String(a.id).startsWith('clone:')) throw new PilineError('agent/shared', 'Shared agents are read-only; copy them into the workspace first.', 409);
+  const a = mustGet(db.prepare(`SELECT * FROM ${t.agents} WHERE id=?`).get(rawId), 'agent/not-found', scope === 'global' ? 'Shared agent not found.' : 'Agent not found.');
+  assertCond(!(scope === 'workspace' && String(a.id).startsWith('clone:')), 'agent/shared', 'Shared agents are read-only; copy them into the workspace first.', 409);
   const name = String(p.name || a.name).trim();
-  if (!name) throw new PilineError('agent/name', 'Agent name is required.');
+  assertCond(name, 'agent/name', 'Agent name is required.');
   const owned = p.ownedSkills !== undefined ? validateOwnedSkillListSync(p.ownedSkills, `Agent ${name}`, scope === 'workspace') : null;
   const ownedJson = owned ? JSON.stringify(scope === 'workspace' ? compactOwnedSkills(owned) : owned) : null;
   const models = a.kind === 'human' ? []
@@ -150,9 +137,7 @@ export function saveAgentDomain(db: any, scope: Scope, p: any = {}) {
       .run(name, p.displayName || name, p.role ?? a.role, models[0] || '', JSON.stringify(models), p.avatarColor || a.avatar_color, p.avatarSeed || a.avatar_seed, p.basePrompt ?? a.base_prompt, ownedJson, Date.now(), a.id);
     if (Array.isArray(p.skills) || (scope === 'workspace' && owned)) {
       const base = Array.isArray(p.skills) ? p.skills : tx.prepare(`SELECT skill_key FROM ${t.agentSkills} WHERE agent_id=?`).all(a.id).map((r: any) => r.skill_key);
-      const merged = new Set<string>(base.map((k: any) => String(k || '').trim()).filter(Boolean));
-      if (scope === 'workspace') for (const on of ownedSkillNames(ownedJson ?? a.owned_skills_json)) merged.add(on);
-      replaceAgentSkills(tx, scope, a.id, merged);
+      replaceAgentSkills(tx, scope, a.id, [...base, ...(scope === 'workspace' ? ownedSkillNames(ownedJson ?? a.owned_skills_json) : [])]);
     }
     if (scope === 'global') syncGlobalSkillPackages(tx);
   });
@@ -161,10 +146,9 @@ export function saveAgentDomain(db: any, scope: Scope, p: any = {}) {
 
 export function setAvatarDomain(db: any, scope: Scope, p: any = {}) {
   const t = SCOPE_TABLES[scope];
-  const a = db.prepare(`SELECT * FROM ${t.agents} WHERE id=?`).get(p.agentId);
-  if (!a) throw new PilineError('agent/not-found', scope === 'global' ? 'Shared agent not found.' : 'Agent not found.', 404);
+  const a = mustGet(db.prepare(`SELECT id FROM ${t.agents} WHERE id=?`).get(p.agentId), 'agent/not-found', scope === 'global' ? 'Shared agent not found.' : 'Agent not found.');
   const seed = String(p.seed || '').trim();
-  if (!seed) throw new PilineError('agent/seed', 'Seed is required.');
+  assertCond(seed, 'agent/seed', 'Seed is required.');
   db.prepare(`UPDATE ${t.agents} SET avatar_seed=?, updated_at=? WHERE id=?`).run(seed, Date.now(), a.id);
   return { id: a.id };
 }
@@ -172,12 +156,11 @@ export function setAvatarDomain(db: any, scope: Scope, p: any = {}) {
 export function deleteAgentDomain(db: any, scope: Scope, p: any = {}) {
   const t = SCOPE_TABLES[scope];
   const rawId = scope === 'global' ? globalBareId(p.agentId, 'shared:agent:') : String(p.agentId || '');
-  const a = db.prepare(`SELECT * FROM ${t.agents} WHERE id=? AND deleted_at IS NULL`).get(rawId);
-  if (!a) throw new PilineError('agent/not-found', scope === 'global' ? 'Shared agent not found.' : 'Agent not found.', 404);
-  if (scope === 'workspace' && /^(clone|shared):/.test(String(a.id))) throw new PilineError('agent/shared', 'Shared agents are read-only; copy them into the workspace first.', 409);
+  const a = mustGet(db.prepare(`SELECT * FROM ${t.agents} WHERE id=? AND deleted_at IS NULL`).get(rawId), 'agent/not-found', scope === 'global' ? 'Shared agent not found.' : 'Agent not found.');
+  assertCond(!(scope === 'workspace' && /^(clone|shared):/.test(String(a.id))), 'agent/shared', 'Shared agents are read-only; copy them into the workspace first.', 409);
   if (!p.confirm) return { confirmationNeeded: true, message: scope === 'global' ? `将软删共享 Agent ${a.name}；请向用户确认后带 confirm:true 重试。` : `将软删 Agent ${a.name}；请确认后带 confirm:true 重试。` };
   const refs = countAgentReferences(db, scope, a.id);
-  if (refs) throw new PilineError('agent/in-use', scope === 'global' ? `被 ${refs} 处引用（共享图版本默认 L1/节点指派），禁止删除。` : `被 ${refs} 处引用（版本默认 L1/Task/节点指派/任务实例），禁止删除。`, 409);
+  assertCond(!refs, 'agent/in-use', scope === 'global' ? `被 ${refs} 处引用（共享图版本默认 L1/节点指派），禁止删除。` : `被 ${refs} 处引用（版本默认 L1/Task/节点指派/任务实例），禁止删除。`, 409);
   db.prepare(`UPDATE ${t.agents} SET deleted_at=? WHERE id=?`).run(Date.now(), a.id);
   return { deleted: a.id, name: a.name };
 }

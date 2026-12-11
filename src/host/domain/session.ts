@@ -2,7 +2,7 @@
 // Keys dshTreeSnapshot by canonicalRoot to isolate concurrent workspaces.
 
 import { randomUUID } from 'node:crypto';
-import { PilineError } from '../core/errors.js';
+import { assertCond, mustGet } from '../core/errors.js';
 import { insertRow, withImmediateTx } from '../core/db.js';
 import { BoundedMap } from '../core/change-bus.js';
 import { type StoreManager, type WorkspaceContext } from '../core/store-manager.js';
@@ -39,8 +39,6 @@ export function roleOfDb(db: any, sessionId: any) {
 export const classifyRunEnd = (stopReason: any): 'turn-end' | 'exit' =>
   (['completed', 'max-tokens'].includes(String(stopReason || '')) ? 'turn-end' : 'exit');
 
-/* Coalesce running/idle flips inside a trailing 1s window so an L2 churn burst
-   costs a single revision bump instead of one push per hook tick. */
 export function onAgentStatusDomain(state: SessionRuntimeState, timer: { current: any }, payload: any, onChange: () => void, isClosed: () => boolean) {
   const id = payload?.agent?.id;
   if (!id) return;
@@ -48,7 +46,7 @@ export function onAgentStatusDomain(state: SessionRuntimeState, timer: { current
   state.dshActivity.set(key, { running, at: Date.now() });
   if ((prev && prev.running === running) || timer.current || isClosed()) return;
   timer.current = setTimeout(() => { timer.current = null; if (!isClosed()) try { onChange(); } catch {} }, 1000);
-  if (typeof timer.current?.unref === 'function') timer.current.unref();
+  timer.current?.unref?.();
 }
 
 export function auditWriteDomain(state: SessionRuntimeState, db: any, role: string, sessionId: any, tool: string, args: any, ok: boolean, error = '', callId: any = null) {
@@ -70,11 +68,11 @@ export function resumeIfL1ExitedInDb(db: any, taskId: any): boolean {
 export function requireTaskActorInDb(db: any, sessionId: any, roles: string[], taskId: string | null = null, onResumed?: () => void) {
   const actor = roleOfDb(db, sessionId);
   if (actor.taskId) try { if (resumeIfL1ExitedInDb(db, actor.taskId) && onResumed) onResumed(); } catch {}
-  if (actor.status === 'closed' || actor.status === 'failed') throw new PilineError('actor/inactive', 'This session binding is closed or failed.', 403);
-  if (!roles.includes(actor.role)) throw new PilineError('actor/role', `This tool requires role ${roles.join(' or ')}.`, 403);
+  assertCond(actor.status !== 'closed' && actor.status !== 'failed', 'actor/inactive', 'This session binding is closed or failed.', 403);
+  assertCond(roles.includes(actor.role), 'actor/role', `This tool requires role ${roles.join(' or ')}.`, 403);
   if (actor.role !== 'L0') {
-    if (!actor.taskId) throw new PilineError('actor/unbound', 'This session is not bound to a task.', 403);
-    if (taskId && taskId !== actor.taskId) throw new PilineError('actor/task', 'Cross-task access is forbidden.', 403);
+    assertCond(actor.taskId, 'actor/unbound', 'This session is not bound to a task.', 403);
+    assertCond(!taskId || taskId === actor.taskId, 'actor/task', 'Cross-task access is forbidden.', 403);
   }
   return actor;
 }
@@ -82,7 +80,7 @@ export function requireTaskActorInDb(db: any, sessionId: any, roles: string[], t
 export async function bindL2Domain(wctx: WorkspaceContext, actor: any, p: any, callerAgent: any, runtime: any, state: SessionRuntimeState) {
   const t = getTaskById(wctx.db, actor.taskId);
   let childId = String(p.childSessionId || '').trim();
-  if (!childId) throw new PilineError('bind/child', 'childSessionId is required.');
+  assertCond(childId, 'bind/child', 'childSessionId is required.');
 
   const runtimeKids = state.dshChildren.get(actor.sessionId) || [];
   const known = runtimeKids.some(c => c.id === childId)
@@ -92,37 +90,31 @@ export async function bindL2Domain(wctx: WorkspaceContext, actor: any, p: any, c
     let resolved: any = null;
     if (sub?.resolveName && callerAgent) try { resolved = await sub.resolveName(callerAgent, childId); } catch {}
     if (!resolved && sub?.listDescendants) {
-      try {
-        const hit = (await sub.listDescendants(wctx.workspace.sessionIds?.[0] || actor.sessionId)).find((d: any) => String(d.id) === childId || String(d.name || '') === childId);
-        if (hit) resolved = hit.id;
-      } catch {}
+      try { resolved = (await sub.listDescendants(wctx.workspace.sessionIds?.[0] || actor.sessionId)).find((d: any) => String(d.id) === childId || String(d.name || '') === childId)?.id || null; } catch {}
     }
     if (!resolved) {
       let names = '';
       try { const nm = sub?.namesOf?.(callerAgent); if (nm) names = JSON.stringify(nm); } catch {}
-      throw new PilineError('bind/unknown-child', 'childSessionId 不是本 L1 的已知子会话；可用子 Agent：' + (names || '(运行时未提供名单)') + '。如果传的是名字（如 luna-t002），请改传派生子会话的 id，不是名字。', 403);
+      assertCond(false, 'bind/unknown-child', 'childSessionId 不是本 L1 的已知子会话；可用子 Agent：' + (names || '(运行时未提供名单)') + '。如果传的是名字（如 luna-t002），请改传派生子会话的 id，不是名字。', 403);
     }
-    const kids = [...runtimeKids];
-    if (!kids.some(c => c.id === resolved)) kids.push({ id: String(resolved), name: childId, at: Date.now() });
-    state.dshChildren.set(actor.sessionId, kids);
+    state.dshChildren.set(actor.sessionId, [...runtimeKids.filter(c => c.id !== resolved), { id: String(resolved), name: childId, at: Date.now() }]);
     childId = String(resolved);
   }
 
   let agentRow: any = null;
   if (p.agentId) {
     const want = String(p.agentId);
-    agentRow = wctx.db.prepare("SELECT * FROM agents WHERE deleted_at IS NULL AND kind='agent' AND (id=? OR name=? OR display_name=?)").get(want, want, want);
-    if (!agentRow) throw new PilineError('bind/agent', 'agentId must be a workspace agent (id, name or display name).', 400);
+    agentRow = mustGet(wctx.db.prepare("SELECT * FROM agents WHERE deleted_at IS NULL AND kind='agent' AND (id=? OR name=? OR display_name=?)").get(want, want, want), 'bind/agent', 'agentId must be a workspace agent (id, name or display name).', 400);
   }
   const nodeId = p.nodeId ? String(p.nodeId) : null;
   const nodeRow = nodeId ? wctx.db.prepare('SELECT * FROM nodes WHERE id=? AND task_id=?').get(nodeId, t.id) : null;
-  if (nodeId && (!nodeRow || (nodeRow.kind !== 'agent' && nodeRow.kind !== 'collab'))) throw new PilineError('bind/node', 'nodeId must be an agent node of this task.', 400);
+  if (nodeId) assertCond(nodeRow && (nodeRow.kind === 'agent' || nodeRow.kind === 'collab'), 'bind/node', 'nodeId must be an agent node of this task.');
   if (!agentRow && nodeRow) {
     const derivedId = nodeRow.assignee_agent_id
       || (nodeRow.template_node_key && wctx.db.prepare('SELECT assignee_kind FROM node_assignments WHERE graph_version_id=? AND node_key=?').get(t.graph_version_id, nodeRow.template_node_key)?.assignee_kind === 'l1_owner' ? t.l1_agent_id : null);
     if (derivedId) agentRow = wctx.db.prepare("SELECT * FROM agents WHERE deleted_at IS NULL AND kind='agent' AND id=?").get(derivedId) || null;
   }
-  if (!agentRow) throw new PilineError('agent/unresolved', '无法确定该 L2 的 Agent 身份：请补传 agentId，或传 nodeId（按节点指派自动推导指派 Agent / 任务负责人 Agent）。', 400);
+  agentRow = mustGet(agentRow, 'agent/unresolved', '无法确定该 L2 的 Agent 身份：请补传 agentId，或传 nodeId（按节点指派自动推导指派 Agent / 任务负责人 Agent）。', 400);
 
   const instance = wctx.db.prepare('SELECT * FROM agent_instances WHERE task_id=? AND agent_id=?').get(t.id, agentRow.id);
   const reusedSessionId = instance?.session_id && wctx.db.prepare("SELECT 1 FROM agent_sessions WHERE session_id=? AND status NOT IN ('closed','failed')").get(instance.session_id)
@@ -218,7 +210,8 @@ export async function refreshAgentTreeDomain(wctx: WorkspaceContext, runtime: an
     for (const rootId of rootIds) try { next.set(rootId, (await sub.listDescendants(rootId)) || []); } catch {}
     const sig = [...next].map(([r, list]) => r + ':' + [...list].sort((x, y) => String(x.id).localeCompare(String(y.id))).map(e => `${e.id}<${e.parentId || ''}`).join(',')).join('|');
     const had = slot.map.size > 0;
-    slot.map = next; slot.refreshedAt = Date.now();
+    slot.map = next;
+    slot.refreshedAt = Date.now();
     if (sig !== slot.sig) { slot.sig = sig; if (had) onChange(); }
   } finally { slot.refreshing = false; }
 }
@@ -244,18 +237,13 @@ export function buildAgentTreeFromContext(wctx: WorkspaceContext, state: Session
   const instances = preloaded?.instances ? [...preloaded.instances].filter((i: any) => i.task_id).reverse() : db.prepare('SELECT ai.*, t.display_id taskDisplay FROM agent_instances ai LEFT JOIN tasks t ON t.id=ai.task_id WHERE ai.task_id IS NOT NULL ORDER BY ai.spawned_at').all();
   const instById = new Map<string, any>(instances.map((i: any) => [i.id, i]));
   const nodesByInst = new Map<string, number[]>();
-  for (const nn of nodeList) {
-    if (!nn.assigneeAgentInstanceId) continue;
-    const arr = nodesByInst.get(nn.assigneeAgentInstanceId) || []; arr.push(Number(nn.updatedAt) || 0); nodesByInst.set(nn.assigneeAgentInstanceId, arr);
-  }
+  for (const nn of nodeList) if (nn.assigneeAgentInstanceId) (nodesByInst.get(nn.assigneeAgentInstanceId) || nodesByInst.set(nn.assigneeAgentInstanceId, []).get(nn.assigneeAgentInstanceId)!).push(Number(nn.updatedAt) || 0);
 
   const nodes = new Map<string, any>();
   const push = (openId: any, key?: string) => {
     if (!openId) return null;
     const k = key || normId(openId);
-    let node = nodes.get(k);
-    if (!node) { node = { key: k, openId: String(openId), name: '', role: null, tier: null, parentKey: null, taskId: null, nodeId: null, status: 'inactive', boundAt: 0, children: [], planned: false, runtime: false, depth: 0 }; nodes.set(k, node); }
-    return node;
+    return nodes.get(k) || nodes.set(k, { key: k, openId: String(openId), name: '', role: null, tier: null, parentKey: null, taskId: null, nodeId: null, status: 'inactive', boundAt: 0, children: [], planned: false, runtime: false, depth: 0 }).get(k);
   };
 
   const snapshot = state.treeSnapshots.get(wctx.canonicalRoot)?.map || null;
@@ -263,8 +251,10 @@ export function buildAgentTreeFromContext(wctx: WorkspaceContext, state: Session
   if (snapshot && snapshot.size > 0) {
     for (const [rootId, entries] of snapshot) {
       if (!Array.isArray(entries)) continue;
-      const root = push(rootId); root.role = 'L0'; root.tier = 'L0'; root.runtime = true; rootIds.push(root.key);
-      for (const e of entries) { const n = push(e.id); n.runtime = true; n.parentKey = e.parentId ? normId(e.parentId) : root.key; n.depth = Number(e.depth) || 0; n.runtimeName = e.path || e.name || e.label || ''; }
+      const root = push(rootId);
+      Object.assign(root, { role: 'L0', tier: 'L0', runtime: true });
+      rootIds.push(root.key);
+      for (const e of entries) Object.assign(push(e.id), { runtime: true, parentKey: e.parentId ? normId(e.parentId) : root.key, depth: Number(e.depth) || 0, runtimeName: e.path || e.name || e.label || '' });
     }
   } else {
     for (const sid of wctx.workspace?.sessionIds || []) { const r = push(sid); r.role = 'L0'; r.tier = 'L0'; rootIds.push(r.key); }
@@ -274,17 +264,19 @@ export function buildAgentTreeFromContext(wctx: WorkspaceContext, state: Session
     let n = nodes.get(normId(r.session_id));
     if (!n) {
       if (snapshot && snapshot.size > 0 && (!r.task_id || taskClosed.has(r.task_id))) continue;
-      n = push(r.session_id); n.parentKey = r.parent_session_id ? normId(r.parent_session_id) : null;
+      n = push(r.session_id);
+      n.parentKey = r.parent_session_id ? normId(r.parent_session_id) : null;
     }
-    n.binding = r; n.role = r.role || n.role; n.tier = n.tier || r.role;
-    n.taskId = n.taskId || r.task_id || null; n.nodeId = n.nodeId || r.node_id || leaseBySession.get(r.session_id)?.node_id || null;
+    Object.assign(n, { binding: r, role: r.role || n.role, tier: n.tier || r.role, taskId: n.taskId || r.task_id || null, nodeId: n.nodeId || r.node_id || leaseBySession.get(r.session_id)?.node_id || null, boundAt: r.bound_at || n.boundAt });
     if (r.parent_session_id && !n.runtime) n.parentKey = normId(r.parent_session_id);
-    n.boundAt = r.bound_at || n.boundAt;
   }
   for (const ai of instances) {
     if (ai.session_id && nodes.has(normId(ai.session_id))) {
       const n = nodes.get(normId(ai.session_id));
-      n.instanceId = ai.id; n.tier = n.tier || ai.kind; n.role = n.role || ai.kind; n.taskId = n.taskId || ai.task_id;
+      Object.assign(n, { instanceId: ai.id, tier: n.tier || ai.kind, role: n.role || ai.kind, taskId: n.taskId || ai.task_id });
+    } else if (!ai.session_id) {
+      const pSid = ai.parent_agent_instance_id ? instById.get(ai.parent_agent_instance_id)?.session_id : null;
+      Object.assign(push(`planned:${ai.id}`, `planned:${ai.id}`), { role: ai.kind, tier: ai.kind, taskId: ai.task_id, taskDisplayId: ai.taskDisplay || null, displayName: ai.display_name || '', runtimeName: ai.runtime_name, status: 'unbound', planned: true, instanceId: ai.id, parentKey: pSid && nodes.has(normId(pSid)) ? normId(pSid) : null });
     }
   }
 
@@ -292,48 +284,35 @@ export function buildAgentTreeFromContext(wctx: WorkspaceContext, state: Session
   for (const n of nodes.values()) {
     if (!n.taskId) continue;
     if (n.role === 'L0' && !l0ByTask.has(n.taskId)) l0ByTask.set(n.taskId, n);
-    if (n.role === 'L1') { const arr = l1ByTask.get(n.taskId) || []; arr.push(n); l1ByTask.set(n.taskId, arr); }
+    if (n.role === 'L1') (l1ByTask.get(n.taskId) || l1ByTask.set(n.taskId, []).get(n.taskId)!).push(n);
   }
   for (const n of nodes.values()) {
-    if (n.role === 'L0' || (n.parentKey && nodes.has(n.parentKey) && nodes.get(n.parentKey) !== n)) continue;
-    n.parentKey = null;
-    if (n.role === 'L1') n.parentKey = (n.taskId && l0ByTask.get(n.taskId)?.key) || (rootIds.length === 1 ? rootIds[0] : null);
-    else if (n.role === 'L2' || n.role === 'L3') {
-      const l1s = n.taskId ? (l1ByTask.get(n.taskId) || []) : [];
-      const lease = l1s.length > 1 && n.nodeId ? [...leaseBySession.values()].find(l => l.node_id === n.nodeId && l1s.some(p => p.key === normId(l.session_id))) : null;
-      const pick = (lease && l1s.find(p => p.key === normId(lease.session_id))) || l1s[0];
-      if (pick) n.parentKey = pick.key;
+    if (n.role !== 'L0' && (!n.parentKey || !nodes.has(n.parentKey) || nodes.get(n.parentKey) === n)) {
+      n.parentKey = null;
+      if (n.role === 'L1') n.parentKey = (n.taskId && l0ByTask.get(n.taskId)?.key) || (rootIds.length === 1 ? rootIds[0] : null);
+      else if (n.role === 'L2' || n.role === 'L3') {
+        const l1s = n.taskId ? (l1ByTask.get(n.taskId) || []) : [];
+        const lease = l1s.length > 1 && n.nodeId ? [...leaseBySession.values()].find(l => l.node_id === n.nodeId && l1s.some(p => p.key === normId(l.session_id))) : null;
+        n.parentKey = ((lease && l1s.find(p => p.key === normId(lease.session_id))) || l1s[0])?.key || null;
+      }
     }
-  }
-  for (const ai of instances) {
-    if (ai.session_id) continue;
-    const pSid = ai.parent_agent_instance_id ? instById.get(ai.parent_agent_instance_id)?.session_id : null;
-    const n = push(`planned:${ai.id}`, `planned:${ai.id}`);
-    Object.assign(n, { role: ai.kind, tier: ai.kind, taskId: ai.task_id, taskDisplayId: ai.taskDisplay || null, displayName: ai.display_name || '', runtimeName: ai.runtime_name, status: 'unbound', planned: true, instanceId: ai.id, parentKey: pSid && nodes.has(normId(pSid)) ? normId(pSid) : null });
-  }
-
-  for (const n of nodes.values()) {
     const ai = n.instanceId ? instById.get(n.instanceId) : null;
     const agentId = ai?.agent_id || n.binding?.agent_id || null;
     const ag = agentId ? agentsById.get(agentId) : null;
     const task = n.taskId ? tasksById.get(n.taskId) : null;
     const act = state.dshActivity.get(n.openId) || state.dshActivity.get(n.key);
-    n.agentId = agentId || undefined;
-    n.avatarSeed = ag?.avatarSeed || ai?.display_name || ag?.name || n.runtimeName || n.key;
-    n.avatarColor = ag?.avatarColor || undefined;
-    n.displayName = ai?.display_name || ag?.displayName || ag?.name || '';
-    n.instanceHandle = ai?.runtime_name || null;
-    n.taskDisplayId = task?.displayId || n.taskDisplayId || null;
-    n.taskTitle = task?.title || null;
-    n.nodeName = n.nodeId ? (nodesById.get(n.nodeId)?.name || null) : null;
+    Object.assign(n, {
+      agentId: agentId || undefined, avatarSeed: ag?.avatarSeed || ai?.display_name || ag?.name || n.runtimeName || n.key,
+      avatarColor: ag?.avatarColor || undefined, displayName: ai?.display_name || ag?.displayName || ag?.name || '',
+      instanceHandle: ai?.runtime_name || null, taskDisplayId: task?.displayId || n.taskDisplayId || null,
+      taskTitle: task?.title || null, nodeName: n.nodeId ? (nodesById.get(n.nodeId)?.name || null) : null,
+      bound: Boolean(ai || n.binding?.agent_id), agentRole: ag?.role || null, instanceClosed: ai?.status === 'closed',
+      lastActive: Math.max(Number(n.binding?.updated_at) || 0, Number(ai?.spawned_at) || 0, ...(n.instanceId ? (nodesByInst.get(n.instanceId) || []) : [])),
+      status: n.planned ? (act?.running === true ? 'running' : 'unbound')
+        : (n.runtime && !n.binding) ? (act?.running === true ? 'running' : 'idle')
+        : (n.openId === String(wctx.sessionId || '') ? 'running' : treeStatusOf(n.binding, act)),
+    });
     n.name = n.displayName || n.runtimeName || '';
-    n.bound = Boolean(ai || n.binding?.agent_id);
-    n.agentRole = ag?.role || null;
-    n.instanceClosed = ai?.status === 'closed';
-    n.lastActive = Math.max(Number(n.binding?.updated_at) || 0, Number(ai?.spawned_at) || 0, ...(n.instanceId ? (nodesByInst.get(n.instanceId) || []) : []));
-    n.status = n.planned ? (act?.running === true ? 'running' : 'unbound')
-      : (n.runtime && !n.binding) ? (act?.running === true ? 'running' : 'idle')
-      : (n.openId === String(wctx.sessionId || '') ? 'running' : treeStatusOf(n.binding, act));
     delete n.binding;
   }
 
@@ -344,9 +323,12 @@ export function buildAgentTreeFromContext(wctx: WorkspaceContext, state: Session
     if (parent && parent !== n) parent.children.push(n); else roots.push(n);
   }
   const touch = (n: any): number => { for (const c of n.children) n.lastActive = Math.max(n.lastActive || 0, touch(c)); return n.lastActive || 0; };
-  const order = (list: any[]) => { list.sort((a, b) => (b.lastActive || 0) - (a.lastActive || 0) || (a.boundAt || 0) - (b.boundAt || 0) || a.key.localeCompare(b.key)); for (const n of list) order(n.children); };
-  const setDepth = (n: any, d: number) => { n.depth = d; for (const c of n.children) setDepth(c, d + 1); };
-  roots.forEach(touch); order(roots); roots.forEach(r => setDepth(r, 0));
+  const sortTree = (list: any[], d = 0) => {
+    list.sort((a, b) => (b.lastActive || 0) - (a.lastActive || 0) || (a.boundAt || 0) - (b.boundAt || 0) || a.key.localeCompare(b.key));
+    for (const n of list) { n.depth = d; sortTree(n.children, d + 1); }
+  };
+  roots.forEach(touch);
+  sortTree(roots);
 
   const serialize = (n: any): any => ({
     sessionId: n.openId, key: n.key, name: n.name || '', label: n.name || null, role: n.role, tier: n.tier, depth: n.depth,
