@@ -98,6 +98,36 @@ export function ownedSkillNames(raw: any): string[] {
   return out;
 }
 
+/** 发布清单核验用的名字：主人自带且内容已嵌入（files 非空）的技能天然存在，豁免；
+    只记名字（工作区副本形态）的才需要对照宿主清单。 */
+export function ownedSkillNamesNeedingCatalog(raw: any): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const skill of parseOwnedSkills(raw)) {
+    const name = String(skill.name || '').trim();
+    if (!name || seen.has(name)) continue;
+    if (skill.files && Object.keys(skill.files).length) continue;
+    seen.add(name);
+    out.push(name);
+  }
+  return out;
+}
+
+/** 内容已嵌入（files 非空）的归属技能名：发布校验把这一组整体视为已存在，
+    即使同名也出现在 skills 引用列表或负责人技能字段里。 */
+export function embeddedOwnedSkillNames(raw: any): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const skill of parseOwnedSkills(raw)) {
+    const name = String(skill.name || '').trim();
+    if (!name || seen.has(name)) continue;
+    if (!skill.files || !Object.keys(skill.files).length) continue;
+    seen.add(name);
+    out.push(name);
+  }
+  return out;
+}
+
 /** 单个文件键的拒绝规则；合法返回 null。宿主写盘与客户端上传共用同一份。 */
 export function skillFilePathError(path: string): string | null {
   const value = String(path ?? '');
@@ -186,12 +216,12 @@ export function validateOwnedSkills(input: any, options: { reservedNames?: Itera
       return;
     }
     if (seenNames.has(effectiveName)) {
-      errors.push(`${where} 技能名「${effectiveName}」在同一主人内重复。`);
+      errors.push(`${where} Skill 名「${effectiveName}」在同一主人内重复。`);
       return;
     }
     seenNames.add(effectiveName);
     if (reserved.has(effectiveName)) {
-      errors.push(`${where} 技能名「${effectiveName}」与宿主已有技能同名（系统目录 / 运行时注册），会静默覆盖或失效。`);
+      errors.push(`${where} Skill 名「${effectiveName}」与宿主已有 Skill 同名（系统目录 / 运行时注册），会静默覆盖或失效。`);
     }
     if (!filesOk) return;
     skills.push({ name: effectiveName, files: { ...(files as Record<string, string>) } });
@@ -233,7 +263,7 @@ export function validateOwnedSkillRefs(input: any, options: { label?: string; re
       const skill = checked.skills[0];
       if (!skill) return;
       if (seen.has(skill.name)) {
-        errors.push(`${where} 技能名「${skill.name}」在同一主人内重复。`);
+        errors.push(`${where} Skill 名「${skill.name}」在同一主人内重复。`);
         return;
       }
       seen.add(skill.name);
@@ -246,11 +276,11 @@ export function validateOwnedSkillRefs(input: any, options: { label?: string; re
       return;
     }
     if (!SKILL_NAME_RE.test(name)) {
-      errors.push(`${where} 技能名「${name}」不合法：只允许小写字母、数字与单个连字符（${SKILL_NAME_RE}）。`);
+      errors.push(`${where} Skill 名「${name}」不合法：只允许小写字母、数字与单个连字符（${SKILL_NAME_RE}）。`);
       return;
     }
     if (seen.has(name)) {
-      errors.push(`${where} 技能名「${name}」在同一主人内重复。`);
+      errors.push(`${where} Skill 名「${name}」在同一主人内重复。`);
       return;
     }
     seen.add(name);
@@ -280,7 +310,7 @@ export function ownedSkillsConflictErrors(owners: Array<{ label: string; skills:
         continue;
       }
       if (hit.signature !== signature) {
-        errors.push(`技能「${skill.name}」在本次复制中由 ${hit.label} 与 ${owner.label} 同时声明，且内容不同；写盘会撞目录，请改成不同名字或统一内容。`);
+        errors.push(`Skill「${skill.name}」在本次复制中由 ${hit.label} 与 ${owner.label} 同时声明，且内容不同；写盘会撞目录，请改成不同名字或统一内容。`);
       }
     }
   }
@@ -334,7 +364,7 @@ export function skillFromUpload(entries: Array<{ path?: string; content?: string
     const pathError = skillFilePathError(relative);
     if (pathError) { errors.push(pathError); continue; }
     /* 弹框只能编辑文本；二进制内容按 utf8 读再写回会损坏文件，直接拒绝上传。 */
-    if (looksBinary(relative, entry.content)) { errors.push(`文件「${relative}」不是文本文件，暂不支持带二进制内容的技能。`); continue; }
+    if (looksBinary(relative, entry.content)) { errors.push(`文件「${relative}」不是文本文件，暂不支持带二进制内容的 Skill。`); continue; }
     files[relative] = entry.content;
   }
   if (errors.length) return { ok: false, errors, name: '', files };

@@ -85,12 +85,16 @@ export function pilineClientFactory(require) {
      任务行 = 头像 18 + 姓名（可省略）+ L1 徽标；节点行不放 L1 徽标（层级由
      Agent 树与任务行表达），只保留头像 + 完成/确认按钮，保证中档 96px 内零溢出。 */
 }
-.pl-root{position:relative;height:100%;overflow:auto;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font:var(--pl-font-sm)/var(--pl-line-height) -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB",sans-serif;padding:var(--pl-space-5) 26px 44px;box-sizing:border-box}
+.pl-root{position:relative;height:100%;display:flex;flex-direction:column;overflow:hidden;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font:var(--pl-font-sm)/var(--pl-line-height) -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB",sans-serif;padding:var(--pl-space-5) 26px 44px;box-sizing:border-box}
+/* 页签栏与工具条固定：头部不随内容滚动，滚动只发生在各页的内容区（窄屏回退为整页滚动）。 */
+.pl-root.narrow{overflow:auto}
+.pl-root.narrow .pl-page{flex:none;overflow:visible}
 .pl-root *{box-sizing:border-box}
 .pl-root button,.pl-root input,.pl-root select,.pl-root textarea{font:inherit;color:inherit}
 .pl-root button,.pl-root input,.pl-root select,.pl-root textarea,
 .pl-overlay-host button,.pl-overlay-host input,.pl-overlay-host select,.pl-overlay-host textarea{font:inherit;font-size:var(--pl-font-sm)}
-.pl-head{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:18px}
+.pl-head{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:18px;flex:none}
+.pl-page{display:flex;flex-direction:column;flex:1 1 auto;min-height:0;min-width:0;overflow:hidden}
 .pl-brand{display:flex;align-items:center;gap:10px}
 /* G3：页头最左 16px PiLine 图标（复用 Icon 组件，icon.svg C 字形，单色 currentColor）。 */
 .pl-brand>svg{flex:none;color:var(--dsw-alias-brand-primary)}
@@ -557,7 +561,7 @@ export function pilineClientFactory(require) {
 .pl-textarea:focus{border-color:var(--dsw-alias-brand-primary)}
 .pl-edit-actions{display:flex;align-items:center;gap:6px;margin-top:var(--pl-space-3)}
 .pl-error{background:color-mix(in srgb,var(--dsw-alias-state-error-primary) 9%,var(--dsw-alias-bg-layer-1));border:1px solid color-mix(in srgb,var(--dsw-alias-state-error-primary) 30%,var(--dsw-alias-border-l1));color:var(--dsw-alias-state-error-primary);border-radius:10px;padding:var(--pl-space-3) 14px;font-size:var(--pl-font-md)}
-.pl-fresh{display:flex;align-items:center;gap:var(--pl-space-2);padding:var(--pl-space-2) var(--pl-space-3);border:1px solid color-mix(in srgb,var(--dsw-alias-brand-primary) 35%,var(--dsw-alias-border-l1));background:color-mix(in srgb,var(--dsw-alias-brand-primary) 8%,var(--dsw-alias-bg-layer-1));color:var(--dsw-alias-brand-primary);border-radius:10px;font-size:var(--pl-font-sm);margin-bottom:10px}
+.pl-fresh{display:flex;align-items:center;gap:var(--pl-space-2);flex:none;padding:var(--pl-space-2) var(--pl-space-3);border:1px solid color-mix(in srgb,var(--dsw-alias-brand-primary) 35%,var(--dsw-alias-border-l1));background:color-mix(in srgb,var(--dsw-alias-brand-primary) 8%,var(--dsw-alias-bg-layer-1));color:var(--dsw-alias-brand-primary);border-radius:10px;font-size:var(--pl-font-sm);margin-bottom:10px}
 .pl-toast{position:fixed;left:50%;bottom:26px;transform:translateX(-50%);z-index:120;background:var(--dsw-alias-label-primary);color:var(--dsw-alias-bg-base);border-radius:9px;padding:9px 14px;font-size:var(--pl-font-sm);box-shadow:0 8px 24px rgba(0,0,0,.15);max-width:min(520px,80vw);text-align:center}
 .pl-toast.error{background:var(--dsw-alias-state-error-primary);color:var(--dsw-alias-bg-base)}
 .pl-theme-btn{display:inline-flex;align-items:center;gap:5px;height:26px;padding:0 7px;border:1px solid var(--dsw-alias-border-l1);border-radius:var(--pl-radius-2);background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);font-family:inherit;font-size:var(--pl-font-xs);white-space:nowrap;flex:none;cursor:pointer}
@@ -667,7 +671,7 @@ export function pilineClientFactory(require) {
 /* WS 设置页布局（§6.30 重构）：一级菜单（.pl-ws-menu）＋ 右侧单栏正文（.pl-ws-stage）；
    宽面板左右分栏（168px 竖向菜单 ＋ 正文），窄面板顶部吸顶横向菜单栏 ＋ 正文；
    卡片间距统一 --pl-space-3，严格分离输入项与只读信息展示。 */
-.pl-page-settings{display:flex;flex-direction:column;gap:var(--pl-space-3);min-width:0;min-height:0}
+.pl-page-settings{display:flex;flex-direction:column;gap:var(--pl-space-3);min-width:0;min-height:0;overflow:auto}
 .pl-page-settings .pl-card{min-width:0}
 .pl-ws-shell{display:grid;grid-template-columns:168px minmax(0,1fr);gap:var(--pl-space-4);align-items:start;min-width:0}
 .pl-ws-menu{display:flex;flex-direction:column;gap:4px;padding:6px;border:1px solid var(--dsw-alias-border-l1);border-radius:var(--pl-radius-3);background:var(--dsw-alias-bg-layer-1);min-width:0}
@@ -1085,9 +1089,9 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
        system-Agent block; SA is the same page without the workspace half. */
     const CSS4 = `
 /* R22 B3 A1/D11A：Agent 页自身滚动（不再整页顶出面板） */
-.pl-page-agents{display:flex;flex-direction:column;height:calc(100% - 54px);min-height:0;overflow-y:auto;min-width:0}
-.pl-agent-page{display:flex;flex-direction:column;gap:12px;min-width:0}
-.pl-agent-toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.pl-agent-page{display:flex;flex-direction:column;gap:12px;min-width:0;flex:1 1 auto;min-height:0}
+.pl-agent-toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;flex:none}
+.pl-agent-body{display:flex;flex-direction:column;gap:12px;flex:1 1 auto;min-height:0;overflow:auto}
 .pl-agent-search{width:200px;height:28px;padding:0 9px;border:1px solid var(--dsw-alias-border-l1);border-radius:8px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font:inherit;font-size:var(--pl-font-sm)!important;outline:none}
 .pl-agent-search::placeholder{font-size:var(--pl-font-sm)!important}
 .pl-agent-search:focus{border-color:var(--dsw-alias-brand-primary)}
@@ -1102,24 +1106,29 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
 .pl-agent-section-head .count{font-size:var(--pl-font-xs);color:var(--dsw-alias-label-secondary);opacity:.8}
 .pl-agent-section-head .note{font-size:var(--pl-font-xs);color:var(--dsw-alias-label-secondary);font-weight:400;letter-spacing:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 /* ---------- skills stats pages（阶段 3，只读）：SS 系统技能 / WS 工作区技能 ---------- */
-.pl-skills-note{font-size:var(--pl-font-sm);color:var(--dsw-alias-label-secondary);background:var(--dsw-alias-bg-layer-2);border:1px solid var(--dsw-alias-border-l1);border-radius:8px;padding:8px 12px;margin:10px 0 0;word-break:break-all}
+.pl-skills-note{font-size:var(--pl-font-sm);color:var(--dsw-alias-label-secondary);background:var(--dsw-alias-bg-layer-2);border:1px solid var(--dsw-alias-border-l1);border-radius:8px;padding:8px 12px;margin:10px 0 0;word-break:break-all;flex:none}
 .pl-skills-note.warn{color:var(--dsw-alias-state-warn-primary)}
 /* 技能统计页（SS/WS）左清单 ＋ 右预览侧栏：行样式与密度沿用工作流页左列表（.pl-wf-node 系），
    预览沿用 .pl-wf-preview-card；颜色间距全走既有令牌。 */
-.pl-sk-list{display:flex;flex-direction:column;flex:1;min-height:0;overflow:auto;border:1px solid var(--dsw-alias-border-l1);border-radius:var(--pl-radius-2);background:var(--dsw-alias-bg-layer-1)}
-.pl-sk-row{display:flex;align-items:center;column-gap:8px;min-width:0;padding:8px 10px;border-bottom:1px dashed var(--dsw-alias-border-l1);cursor:pointer;transition:background .12s}
-.pl-sk-row:last-child{border-bottom:none}
-.pl-sk-row:hover{background:var(--dsw-alias-bg-layer-2)}
-.pl-sk-row.on{background:var(--dsw-alias-bg-layer-2)}
-.pl-sk-row:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:-2px}
-.pl-sk-row .main{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1 1 auto}
-.pl-sk-row .n{font-family:ui-monospace,Menlo,monospace;font-size:var(--pl-font-sm);font-weight:650;color:var(--dsw-alias-label-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.pl-sk-row .d{font-size:var(--pl-font-xs);color:var(--dsw-alias-label-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.pl-sk-row .b{display:inline-flex;flex-wrap:wrap;gap:4px;flex:none;justify-content:flex-end}
+.pl-skill-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:10px;align-items:start;min-width:0}
+.pl-skill-card{display:flex;flex-direction:column;gap:6px;border:1px solid var(--dsw-alias-border-l1);border-radius:10px;background:var(--dsw-alias-bg-layer-1);padding:10px 12px;min-width:0;cursor:pointer;transition:border-color .12s,background .12s,box-shadow .12s}
+.pl-skill-card:hover{border-color:color-mix(in srgb,var(--dsw-alias-brand-primary) 38%,var(--dsw-alias-border-l1));background:var(--dsw-alias-bg-layer-2)}
+.pl-skill-card:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}
+.pl-skill-card.on{border-color:var(--dsw-alias-brand-primary);background:var(--dsw-alias-bg-layer-2);box-shadow:0 0 0 1px var(--dsw-alias-brand-primary) inset}
+.pl-skill-card .head{display:flex;align-items:flex-start;gap:8px;flex-wrap:wrap}
+.pl-skill-card .name{font-family:ui-monospace,Menlo,monospace;font-size:var(--pl-font-md);font-weight:650;word-break:break-all;min-width:0;flex:1 1 auto}
+.pl-skill-card .badges{display:inline-flex;flex-wrap:wrap;gap:4px;flex:none}
+.pl-skill-card .desc{font-size:var(--pl-font-sm);color:var(--dsw-alias-label-secondary);line-height:1.5;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.pl-skill-card.open .desc{display:block}
+.pl-skill-card .foot{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin-top:auto}
 .pl-seg .cnt{opacity:.7;font-size:var(--pl-font-micro);margin-left:4px}
 .pl-skill-owner{font-size:var(--pl-font-xs);color:var(--dsw-alias-label-secondary);background:var(--dsw-alias-bg-layer-2);border:1px solid var(--dsw-alias-border-l1);border-radius:6px;padding:1px 8px;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pl-skill-owner.warn{color:var(--dsw-alias-state-warn-primary);word-break:break-all;white-space:normal;max-width:none}
-.pl-sk-preview{gap:10px}
+.pl-sk-preview{gap:10px;flex:1 1 auto;min-height:0}
+.pl-sk-preview-body{flex:1 1 auto;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:10px}
+.pl-sk-subject{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0;font-size:var(--pl-font-lg);font-weight:700}
+.pl-sk-subject .t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pl-sk-subject .badges{display:inline-flex;flex-wrap:wrap;gap:4px;flex:none}
 .pl-sk-preview .badges{display:inline-flex;flex-wrap:wrap;gap:4px;flex:none}
 .pl-sk-desc{margin:0;font-size:var(--pl-font-sm);color:var(--dsw-alias-label-primary);line-height:1.55;word-break:break-word}
 .pl-sk-sec{display:flex;flex-direction:column;gap:4px;min-width:0}
@@ -1234,15 +1243,14 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
     /* ---------- workflow workspace: library / preview / full-screen editor ---------- */
     const CSS5 = `
 /* ---------- workflow page: toolbar → grouped cards → preview → in-tab editor ---------- */
-.pl-wfws-bar{display:flex;align-items:center;gap:var(--pl-space-2);flex-wrap:wrap}
+.pl-wfws-bar{display:flex;align-items:center;gap:var(--pl-space-2);flex-wrap:wrap;flex:none}
 .pl-wf-search{height:28px;padding:0 9px;border:1px solid var(--dsw-alias-border-l1);border-radius:var(--pl-radius-2);background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font-family:inherit;font-size:var(--pl-font-sm);min-width:140px;flex:0 1 220px;outline:none}
 .pl-wf-search:focus{border-color:var(--dsw-alias-brand-primary)}
 /* 第 10 轮（spec v2 §1）：左弹性卡片区 + 右固定 320 预览列；宽窄只认容器实测宽度。
    第 14 轮（spec §8.3.2）：WW 主体撑满到页面底部，两列各自内部滚动、底部对齐；
    预览列与左列分组共用同一标题行形态（.pl-agent-section-head）。 */
-.pl-page-workflows{display:flex;flex-direction:column;height:calc(100% - 54px);min-height:0;overflow-y:auto;min-width:0}
 .pl-wfws{display:flex;flex-direction:column;gap:var(--pl-space-3);min-width:0;flex:1;min-height:0}
-.pl-wfws-body{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:12px;align-items:stretch;min-width:0;flex:1;min-height:0}
+.pl-wfws-body{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:12px;align-items:stretch;min-width:0;flex:1;min-height:0;overflow:hidden}
 .pl-wf-libcol{display:flex;flex-direction:column;gap:var(--pl-space-3);min-width:0;min-height:0;overflow:auto}
 .pl-wf-maincol{display:flex;flex-direction:column;gap:var(--pl-space-3);width:320px;min-width:320px;min-height:0}
 .pl-wf-maincol-scroll{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column}
@@ -1250,7 +1258,6 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
 .pl-wf-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));justify-content:start;gap:10px;min-width:0}
 .pl-root.narrow .pl-wfws-body{grid-template-columns:1fr}
 /* R22 B3 W1：页面自身滚动（narrow 不再放开高度；预览随页内滚动永远可达） */
-.pl-root.narrow .pl-page-workflows{overflow-y:auto}
 .pl-root.narrow .pl-wfws-body{flex:none}
 .pl-root.narrow .pl-wf-libcol,.pl-root.narrow .pl-wf-maincol-scroll{overflow:visible;flex:none}
 .pl-root.narrow .pl-wf-maincol{width:auto;min-width:0;position:static}
@@ -1359,9 +1366,10 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
 .pl-wf-foot-hint{font-size:var(--pl-font-micro);color:var(--dsw-alias-label-secondary);opacity:.85;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pl-wfc-foot{position:sticky;bottom:0;z-index:3;display:flex;align-items:center;gap:var(--pl-space-2);flex-wrap:wrap;padding:4px 8px;background:var(--dsw-alias-bg-layer-1);border-top:1px solid var(--dsw-alias-border-l1);font-size:var(--pl-font-xs);color:var(--dsw-alias-label-secondary)}
 /* editor：标签页内临时页面（普通块级卡片，不是浮层、不是模态） */
-.pl-wf-editor{position:relative;display:flex;flex-direction:column;min-height:520px;overflow:hidden;border:1px solid var(--dsw-alias-border-l1);border-radius:var(--pl-radius-3);background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font-size:var(--pl-font-sm)}
+.pl-wf-editor{position:relative;display:flex;flex-direction:column;flex:1 1 auto;min-height:0;overflow:hidden;border:1px solid var(--dsw-alias-border-l1);border-radius:var(--pl-radius-3);background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font-size:var(--pl-font-sm)}
 /* 编辑器全屏：宿主 openRightbar 在部分容器里不生效，这里再保证一层视口覆盖（按钮是开关，非常态）。 */
 .pl-wf-editor.fs{position:fixed;inset:0;z-index:96;border:0;border-radius:0;min-height:0;background:var(--dsw-alias-bg-base)}
+.pl-wf-editor:not(.fs){min-height:340px}
 .pl-wf-editor *{box-sizing:border-box}
 .pl-wf-editor-head{display:flex;align-items:center;gap:var(--pl-space-2);flex-wrap:wrap;padding:9px 12px;border-bottom:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1)}
 .pl-wf-editor-title{display:flex;align-items:center;gap:7px;min-width:0;max-width:46vw}
@@ -1697,7 +1705,7 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
     "agents.kindHuman": "真人",
     "agents.noRole": "未填写角色",
     "agents.noModel": "未配置模型",
-    "agents.skillCount": "{n} 个 Skill",
+    "agents.skillCount": "{n} 个 Skills",
     "agents.usageCount": "{n} 个节点使用",
     "agents.addToken": "添加 “{v}”",
     "agents.maxModels": "最多 12 个模型",
@@ -1857,7 +1865,7 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
     "workflows.inspector.promptField": "提示词（必填）",
     "workflows.inspector.modelPlaceholder": "搜索模型",
     "workflows.inspector.emptyModels": "未配置模型（沿用 Agent 的）",
-    "workflows.inspector.skillsLabel": "Skills",
+    "workflows.inspector.skillsLabel": "Skill",
     "workflows.inspector.skillPlaceholder": "添加 Skill",
     "workflows.inspector.emptySkills": "未配置 Skills",
     "workflows.inspector.promptPlaceholder": "这个节点要完成什么",
@@ -2118,7 +2126,7 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
     "plural.taskOne": "1 个任务",
     "plural.task": "{n} 个任务",
     "plural.skillOne": "1 个 Skill",
-    "plural.skill": "{n} 个 Skill",
+    "plural.skill": "{n} 个 Skills",
     "workflows.preview.startRow": "开始节点",
     "workflows.preview.endRow": "结束节点",
     "tasks.emptyValue": "-",
@@ -2126,7 +2134,7 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
     "toast.taskStartFilled": "启动指令已填入输入框，回车即启动",
     "workflows.inspector.startPromptPlaceholder": "开始时要做什么？例如：建 work/ 与 spec/ 目录，把目标写进 Task Note 的 goal",
     "workflows.inspector.endPromptPlaceholder": "收尾时要做什么？例如：把结论写进 Task Note 的 outcome，清理临时文件",
-    "workflows.inspector.markerRunsByL1": "这个节点由任务负责人（L1）执行：就绪后会派给它，它完成后流程才继续。Skills 与模型和普通节点一致。",
+    "workflows.inspector.markerRunsByL1": "这个节点由任务负责人（L1）执行：就绪后会派给它，它完成后流程才继续。Skill 与模型和普通节点一致。",
     "ws.toastCopied": "已复制到剪贴板",
     "ws.previewAgentPlaceholder": "选择 Agent…",
     "ws.columnsTitle": "任务表列配置",
@@ -2237,58 +2245,57 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
     "agents.tree.popNode": "环节",
     "agents.tree.st.planned": "未开始",
     "agents.tree.noAgents": "本工作区还没有派生的 Agent；启动任务后 L1/L2 会挂在这里",
-    "skills.configTitle": "配置技能",
-    "skills.refTitle": "引用底座技能",
-    "skills.refHint": "系统技能目录里的技能，勾选即引用。",
-    "skills.ownTitle": "本主人的技能",
-    "skills.ownHintGlobal": "技能内容随模板保存；复制到工作区后随工作区保存。",
-    "skills.ownHintWorkspace": "技能内容保存在本工作区，供这里的 Agent 与节点使用。",
+    "skills.configTitle": "配置 Skill",
+    "skills.refTitle": "引用底座 Skill",
+    "skills.refHint": "系统 Skill 目录里的 Skill，勾选即引用。",
+    "skills.ownTitle": "本主人的 Skill",
+    "skills.ownHintGlobal": "Skill 内容随模板保存；复制到工作区后随工作区保存。",
+    "skills.ownHintWorkspace": "Skill 内容保存在本工作区，供这里的 Agent 与节点使用。",
     "skills.tagRef": "引用",
     "skills.tagOwn": "自己的",
-    "skills.emptyRef": "系统里还没有可引用的技能",
-    "skills.emptyOwn": "还没有自己的技能",
-    "skills.upload": "上传技能",
-    "skills.uploadAria": "选择一个技能目录（需含 SKILL.md）",
-    "skills.editingNew": "上传技能",
-    "skills.editingExisting": "编辑技能",
-    "skills.nameLabel": "技能名",
+    "skills.emptyRef": "系统里还没有可引用的 Skill",
+    "skills.emptyOwn": "还没有自己的 Skill",
+    "skills.upload": "上传 Skill",
+    "skills.uploadAria": "选择一个 Skill 目录（需含 SKILL.md）",
+    "skills.editingNew": "上传 Skill",
+    "skills.editingExisting": "编辑 Skill",
+    "skills.nameLabel": "Skill 名",
     "skills.descLabel": "简介",
     "skills.fileAdd": "新增文件",
     "skills.fileAddPlaceholder": "相对路径，如 references/x.md",
     "skills.fileRemove": "删除文件",
     "skills.fileExists": "这个文件已经存在",
-    "skills.save": "保存技能",
+    "skills.save": "保存 Skill",
     "skills.back": "返回列表",
     "skills.confirmDelete": "确认删除",
     "skills.ownNames": "自己的：{names}",
-    "skills.unavailable": "当前页面不能修改技能，请在工作区里操作。",
-    "agents.skillField": "技能",
-    "nav.tabSkills": "技能",
-    "skills.pageSystemTitle": "系统技能",
-    "skills.pageWorkspaceTitle": "工作区技能",
-    "skills.systemNote": "底座技能是文件，放在系统技能目录里，不在这里管理。",
+    "skills.unavailable": "当前页面不能修改 Skill，请在工作区里操作。",
+    "agents.skillField": "Skill",
+    "nav.tabSkills": "Skills",
+    "skills.pageSystemTitle": "系统 Skills",
+    "skills.pageWorkspaceTitle": "工作区 Skills",
     "skills.wsRootHint": "没有找到含 .git 的项目根，以下路径按当前工作区解析：{path}",
     "skills.workspaceUnavailable": "当前没有绑定的工作区会话，只显示全局引用。",
-    "skills.loadError": "技能统计读取失败：{error}",
+    "skills.loadError": "Skill 统计读取失败：{error}",
     "skills.count": "{n} 项",
     "skills.refsCount": "{n} 处引用",
     "skills.refsNone": "没有被引用",
     "skills.scopeGlobal": "全局",
     "skills.scopeWorkspace": "工作区",
     "skills.refNode": "工作流 {graph} · 节点 {node}",
-    "skills.statusMissing": "Missing on disk",
-    "skills.missingPath": "磁盘上没有这个技能目录：{path}",
-    "skills.emptySystem": "系统技能目录里还没有技能",
-    "skills.emptyWorkspace": "本工作区还没有归属技能",
+    "skills.statusMissing": "目录不在",
+    "skills.missingPath": "磁盘上没有这个 Skill 目录：{path}",
+    "skills.emptySystem": "系统 Skill 目录里还没有 Skill",
+    "skills.emptyWorkspace": "本工作区还没有归属 Skill",
     "skills.sortLabel": "排序",
     "skills.typeAll": "全部",
-    "skills.typeAgent": "Agent 技能",
-    "skills.typeNode": "Node skills",
+    "skills.typeAgent": "Pi Agent Skills",
+    "skills.typeNode": "Pi 节点 Skills",
     "skills.sortName": "按名字",
     "skills.sortRefs": "按引用数",
     "skills.ownerChip": "属于 {who}",
-    "skills.emptySearch": "没有匹配「{q}」的技能",
-    "skills.emptyFiltered": "没有符合当前筛选条件的技能",
+    "skills.emptySearch": "没有匹配「{q}」的 Skill",
+    "skills.emptyFiltered": "没有符合当前筛选条件的 Skill",
     "workflows.templateGroup": "模板",
     "workflows.templateTag": "模板",
     "workflows.templateNote": "全局定义都是模板：不能直接建任务或指派，先复制到工作区再使用。",
@@ -2298,27 +2305,28 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
     "instantiate.workflowCreated": "新工作流",
     "instantiate.agentCreated": "新建 Agent",
     "instantiate.agentReused": "复用已有 Agent",
-    "instantiate.skills": "写入技能",
+    "instantiate.skills": "写入 Skill",
     "instantiate.skipped": "跳过（同名已存在）",
     "instantiate.warnings": "警告",
     "instantiate.open": "打开工作区",
-    "toast.instantiateDone": "已复制到工作区：工作流 1 · Agent {agents} · 技能 {skills}（跳过 {skipped}）",
+    "toast.instantiateDone": "已复制到工作区：工作流 1 · Agent {agents} · Skill {skills}（跳过 {skipped}）",
     "skills.disown": "取消归属",
     "skills.confirmDeleteOwn": "确认删除（同时从本主人移除）",
     "skills.workspaceRefsFallback": "工作区引用暂不可用，仅显示全局引用。",
-    "skills.typeSystem": "System global",
-    "skills.typeWorkspace": "Workspace",
-    "skills.sourceFilterLabel": "Filter by source",
-    "skills.shadowedTag": "Shadow",
-    "skills.shadowedByWorkspace": "Shadowed by a workspace skill with the same name",
-    "skills.shadowedBySystem": "Shadows a system skill with the same name",
-    "skills.previewEmpty": "Select a skill to preview",
-    "skills.previewError": "Failed to load the preview",
-    "skills.filesTitle": "Files",
-    "skills.binariesNote": "Binary files are listed by name only: {names}",
-    "skills.ownersTitle": "Owners",
-    "skills.refsTitle": "References",
-    "skills.pathLabel": "Path"
+    "skills.typeSystem": "系统 Skills",
+    "skills.typeWorkspace": "工作区 Skills",
+    "skills.sourceFilterLabel": "按来源筛选",
+    "skills.shadowedTag": "同名覆盖",
+    "skills.shadowedByWorkspace": "被同名的工作区 Skill 覆盖",
+    "skills.shadowedBySystem": "覆盖同名的系统 Skill",
+    "skills.previewEmpty": "选择一个 Skill 查看预览",
+    "skills.previewError": "预览读取失败",
+    "skills.previewTitle": "预览",
+    "skills.filesTitle": "文件",
+    "skills.binariesNote": "二进制文件只按文件名列出：{names}",
+    "skills.ownersTitle": "归属",
+    "skills.refsTitle": "引用",
+    "skills.pathLabel": "路径"
   },
   "en": {
     "prompt.diffSummary": "+{added} / -{removed} lines",
@@ -3106,7 +3114,6 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
     "nav.tabSkills": "Skills",
     "skills.pageSystemTitle": "System Skills",
     "skills.pageWorkspaceTitle": "Workspace Skills",
-    "skills.systemNote": "Base skills are files inside the system skill directories; they are not managed here.",
     "skills.wsRootHint": "No project root containing .git was found; paths below resolve against the workspace: {path}",
     "skills.workspaceUnavailable": "No workspace session is bound; only global references are shown.",
     "skills.loadError": "Failed to load skill stats: {error}",
@@ -3122,8 +3129,8 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
     "skills.emptyWorkspace": "No workspace skills yet",
     "skills.sortLabel": "Sort",
     "skills.typeAll": "All",
-    "skills.typeAgent": "Agent skills",
-    "skills.typeNode": "Node skills",
+    "skills.typeAgent": "Pi Agent Skills",
+    "skills.typeNode": "Pi Node Skills",
     "skills.sortName": "By name",
     "skills.sortRefs": "By references",
     "skills.ownerChip": "Owned by {who}",
@@ -3146,14 +3153,15 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
     "skills.disown": "Disown",
     "skills.confirmDeleteOwn": "Confirm delete (also removed from this owner)",
     "skills.workspaceRefsFallback": "Workspace references are temporarily unavailable; showing global references only.",
-    "skills.typeSystem": "System global",
-    "skills.typeWorkspace": "Workspace",
+    "skills.typeSystem": "System Skills",
+    "skills.typeWorkspace": "WorkSpace Skills",
     "skills.sourceFilterLabel": "Filter by source",
     "skills.shadowedTag": "Shadow",
     "skills.shadowedByWorkspace": "Shadowed by a workspace skill with the same name",
     "skills.shadowedBySystem": "Shadows a system skill with the same name",
     "skills.previewEmpty": "Select a skill to preview",
     "skills.previewError": "Failed to load the preview",
+    "skills.previewTitle": "Preview",
     "skills.filesTitle": "Files",
     "skills.binariesNote": "Binary files are listed by name only: {names}",
     "skills.ownersTitle": "Owners",
@@ -8293,20 +8301,22 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
         h('span', { className: 'pl-sk-sec-label' }, scopeLabel(sk)),
         h('ul', { className: 'pl-sk-refs' }, list.map((r, i) => h('li', { key: `${r.kind}:${i}` }, whoLabel(r))))) : null;
       const previewBody = (() => {
-        if (!selected) return h('div', { className: 'pl-wf-empty pl-wf-preview-empty' }, h('strong', null, tr('skills.previewEmpty')));
-        if (previewState === 'error') return h('div', { className: 'pl-wf-empty pl-wf-preview-empty' }, h('span', null, tr('skills.previewError')));
-        const groups = groupSkillRefs(selected.refs || []);
-        const ownerGroups = groupSkillOwners(selected.owners || []);
-        const ownerList = [...ownerGroups.global, ...ownerGroups.workspace];
-        const skillMd = preview && preview.files ? String(preview.files['SKILL.md'] || '') : '';
-        const fileNames = preview && preview.files ? Object.keys(preview.files) : [];
-        const binaries = preview && Array.isArray(preview.binaries) ? preview.binaries : [];
-        return h('div', { className: 'pl-wf-preview-card pl-sk-preview' },
-          h('div', { className: 'pl-wf-preview-head' },
-            h('div', { className: 'pl-wf-preview-title' },
-              h('span', { className: 't' }, selected.name),
-              h('span', { className: 'badges' },
-                normalizeSkillSources(selected.sources).map(s => h('span', { key: s, className: 'pl-badge' }, sourceBadge(s)))))),
+        /* 预览窗固定在右列不随页面滚动；标题「预览」常驻，内容过长时在预览窗内部滚动。 */
+        let inner;
+        if (!selected) inner = h('div', { className: 'pl-wf-empty pl-wf-preview-empty' }, h('strong', null, tr('skills.previewEmpty')));
+        else if (previewState === 'error') inner = h('div', { className: 'pl-wf-empty pl-wf-preview-empty' }, h('span', null, tr('skills.previewError')));
+        else {
+          const groups = groupSkillRefs(selected.refs || []);
+          const ownerGroups = groupSkillOwners(selected.owners || []);
+          const ownerList = [...ownerGroups.global, ...ownerGroups.workspace];
+          const skillMd = preview && preview.files ? String(preview.files['SKILL.md'] || '') : '';
+          const fileNames = preview && preview.files ? Object.keys(preview.files) : [];
+          const binaries = preview && Array.isArray(preview.binaries) ? preview.binaries : [];
+          inner = h(React.Fragment, null,
+          h('div', { className: 'pl-sk-subject' },
+            h('span', { className: 't' }, selected.name),
+            h('span', { className: 'badges' },
+              normalizeSkillSources(selected.sources).map(s => h('span', { key: s, className: 'pl-badge' }, sourceBadge(s))))),
           selected.shadowed ? h('div', { className: 'pl-skills-note' }, shadowLabel(selected.shadowed)) : null,
           selected.missing ? h('div', { className: 'pl-skills-note warn' }, tr('skills.missingPath', { path: selected.path || '' })) : null,
           selected.description ? h('p', { className: 'pl-sk-desc' }, selected.description) : null,
@@ -8323,6 +8333,11 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
             binaries.length ? h('div', { className: 'pl-skills-note' }, tr('skills.binariesNote', { names: binaries.join('、') })) : null) : null,
           previewState === 'loading' ? h('div', { className: 'pl-muted', style: { padding: '8px 0' } }, tr('common.loading')) : null,
           previewState === 'ok' && skillMd ? h('div', { className: 'pl-md pl-ws-preview-md pl-sk-body', dangerouslySetInnerHTML: { __html: renderMarkdown(skillMd) } }) : null);
+        }
+        return h('div', { className: 'pl-wf-preview-card pl-sk-preview' },
+          h('div', { className: 'pl-wf-preview-head' },
+            h('div', { className: 'pl-wf-preview-title' }, h('span', { className: 't' }, tr('skills.previewTitle')))),
+          h('div', { className: 'pl-sk-preview-body' }, inner));
       })();
       return h('div', { className: 'pl-agent-page pl-skills-page' },
         h('div', { className: 'pl-agent-toolbar' },
@@ -8335,7 +8350,6 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
           h('div', { className: 'pl-spacer' }),
           h('span', { className: 'pl-agent-count' }, tr('skills.count', { n: filtered.length })),
           h('button', { className: 'pl-button', disabled: loading, onClick: load }, tr('common.refresh'))),
-        scope === 'global' ? h('div', { className: 'pl-skills-note' }, tr('skills.systemNote')) : null,
         scope === 'workspace' && ws && !ws.projectRootFound ? h('div', { className: 'pl-skills-note warn' }, tr('skills.wsRootHint', { path: ws.projectRoot })) : null,
         error ? h('div', { className: 'pl-skills-note warn' }, tr('skills.loadError', { error })) : null,
         !error && !loading && scope === 'global' && !latestWorkspaceSessionId() ? h('div', { className: 'pl-skills-note' }, tr('skills.workspaceUnavailable')) : null,
@@ -8344,24 +8358,27 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
           h('div', { className: 'pl-wf-libcol' },
             h('section', { className: 'pl-agent-section' },
               h('div', { className: 'pl-agent-section-head' }, h('h3', null, title), h('span', { className: 'count' }, filtered.length)),
-              filtered.length ? h('div', { className: 'pl-sk-list', role: 'list' }, filtered.map(s => {
+              filtered.length ? h('div', { className: 'pl-skill-grid', role: 'list' }, filtered.map(s => {
                 const key = `${scope}:${s.name}`;
                 const on = selectedKey === key;
+                /* 点卡片选中（再点一次取消/换卡切换），选中态描边明显；选中的卡片简介不再截两行（可展开）。 */
                 return h('div', {
-                  className: on ? 'pl-sk-row on' : 'pl-sk-row', key, role: 'listitem', 'aria-selected': on, tabIndex: 0,
+                  className: (on ? 'pl-skill-card on open' : 'pl-skill-card'), key, role: 'listitem', 'aria-selected': on, tabIndex: 0,
+                  title: s.description || '',
                   onClick: () => openKey(key),
                   onKeyDown: e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openKey(key); } },
                 },
-                  h('div', { className: 'main' },
-                    h('span', { className: 'n' }, s.name),
-                    h('span', { className: 'd', title: s.description || '' }, s.description || '')),
-                  h('span', { className: 'b' },
-                    normalizeSkillSources(s.sources).map(x => h('span', { key: x, className: 'pl-badge' }, sourceBadge(x))),
-                    s.missing ? h('span', { key: 'missing', className: 'pl-badge both' }, tr('skills.statusMissing')) : null,
-                    s.shadowed ? h('span', { key: 'shadow', className: 'pl-badge' }, tr('skills.shadowedTag')) : null));
+                  h('div', { className: 'head' },
+                    h('span', { className: 'name' }, s.name),
+                    h('span', { className: 'badges' },
+                      normalizeSkillSources(s.sources).map(x => h('span', { key: x, className: 'pl-badge' }, sourceBadge(x))),
+                      s.missing ? h('span', { key: 'missing', className: 'pl-badge both' }, tr('skills.statusMissing')) : null,
+                      s.shadowed ? h('span', { key: 'shadow', className: 'pl-badge' }, tr('skills.shadowedTag')) : null)),
+                  s.description ? h('div', { className: 'desc' }, s.description) : null,
+                  (s.owners || []).length ? h('div', { className: 'foot' },
+                    (s.owners || []).map((o, i) => h('span', { key: `o-${i}`, className: 'pl-skill-owner' }, tr('skills.ownerChip', { who: whoLabel(o) })))) : null);
               })) : h('div', { className: 'pl-empty', style: { padding: '18px 0' } }, loading ? tr('common.loading') : tr(emptyKey)))),
-          h('div', { className: 'pl-wf-maincol' },
-            h('div', { className: 'pl-wf-maincol-scroll' }, previewBody))));
+          h('div', { className: 'pl-wf-maincol' }, previewBody)));
     }
 
     function AgentPage({ scope, agents, graphs, act, busy, copyAgent, sessionId }) {
@@ -8385,7 +8402,9 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
       const usageCount = id => usageOf(id, graphs).length;
       const open = (agent, isNew = false, initialKind = 'agent') => setDetail({ agent, isNew, initialKind });
       const onCopy = agent => { if (copyAgent) copyAgent(agent); };
-      if (detail) return h(AgentProfile, { agent: detail.agent, isNew: detail.isNew, initialKind: detail.initialKind, scope, graphs, act, busy, catalog, sessionId, onClose: () => setDetail(null), onCopy });
+      if (detail) return h('div', { className: 'pl-agent-page' },
+        h('div', { className: 'pl-agent-body' },
+          h(AgentProfile, { agent: detail.agent, isNew: detail.isNew, initialKind: detail.initialKind, scope, graphs, act, busy, catalog, sessionId, onClose: () => setDetail(null), onCopy })));
       const total = local.length + global.length;
       const groups = scope === 'global'
         ? [{ key: 'global', title: tr('workflows.templateGroup'), list: globalList }]
@@ -8415,9 +8434,10 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
           h('span', { className: 'pl-agent-count' }, tr('agents.count', { n: total })),
           h('button', { className: 'pl-button primary', disabled: busy, onClick: () => open(null, true, 'agent') }, scope === 'global' ? tr('agents.newShared') : tr('agents.newAgent')),
           h('button', { className: 'pl-button', disabled: busy, onClick: () => open(null, true, 'human') }, tr('agents.newHuman'))),
-        groups.map(g => h('section', { className: 'pl-agent-section', key: g.key },
-          h('div', { className: 'pl-agent-section-head' }, h('h3', null, g.title), h('span', { className: 'count' }, g.list.length)),
-          groupBody(g))));
+        h('div', { className: 'pl-agent-body' },
+          groups.map(g => h('section', { className: 'pl-agent-section', key: g.key },
+            h('div', { className: 'pl-agent-section-head' }, h('h3', null, g.title), h('span', { className: 'count' }, g.list.length)),
+            groupBody(g)))));
     }
 
     function GlobalPanel({ ctx }) {

@@ -148,7 +148,7 @@ test('validateOwnedSkillRefs: 只记名字的条目合法；名字不合法/重�
 
   const full = validateOwnedSkillRefs([{ name: 'alias', files: { 'SKILL.md': skillFile('real-name') } }], { reservedNames: ['real-name'] });
   assert.equal(full.ok, false);
-  assert.match(full.errors.join('；'), /与宿主已有技能同名/);
+  assert.match(full.errors.join('；'), /与宿主已有 Skill 同名/);
   assert.equal(validateOwnedSkills([{ name: 'alias', files: { 'SKILL.md': skillFile('real-name') } }]).skills[0].name, 'real-name');
 });
 

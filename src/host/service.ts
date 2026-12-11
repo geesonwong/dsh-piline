@@ -13,7 +13,7 @@ import { ensureDatabase } from './lifecycle.js';
 import { enqueueDispatch, recordRevision } from './dispatch.js';
 import { buildAgentTree } from './tree.js';
 import {
-  ownedSkillNames, ownedSkillsConflictErrors, parseOwnedSkills, RESERVED_SKILL_SOURCES, looksBinary,
+  ownedSkillNames, ownedSkillNamesNeedingCatalog, embeddedOwnedSkillNames, ownedSkillsConflictErrors, parseOwnedSkills, RESERVED_SKILL_SOURCES, looksBinary,
   fallbackReservedSkillNames, findProjectRoot, validateOwnedSkills, writeOwnedSkills,
   validateOwnedSkillRefs, compactOwnedSkills, skillDescriptionOf, discoverWorkspaceSkills,
   writeWorkspaceSkill, removeWorkspaceSkill, readWorkspaceSkill, SKILL_NAME_RE,
@@ -1208,7 +1208,7 @@ export class PilineService {
     });
     const target = findProjectRoot(this.workspaceObj.path);
     const warnings = [];
-    if (!target.found) warnings.push(`未找到含 .git 的项目根，归属技能改用工作区路径落盘：${target.root}`);
+    if (!target.found) warnings.push(`未找到含 .git 的项目根，归属 Skill 改用工作区路径落盘：${target.root}`);
     const written = writeOwnedSkills(target.root, skills);
     this.syncConfig('workflow.instantiate', () => this.syncGraphFile(clone.graphId));
     return {
@@ -1234,7 +1234,7 @@ export class PilineService {
     withImmediateTx(this.db, tx => { result = this.instantiateGlobalAgent(tx, globalId); });
     const target = findProjectRoot(this.workspaceObj.path);
     const warnings = [];
-    if (!target.found) warnings.push(`未找到含 .git 的项目根，归属技能改用工作区路径落盘：${target.root}`);
+    if (!target.found) warnings.push(`未找到含 .git 的项目根，归属 Skill 改用工作区路径落盘：${target.root}`);
     const written = writeOwnedSkills(target.root, validated);
     this.syncConfig('agent.instantiate', () => this.syncAgentFile(result.agent.id));
     return {
@@ -1456,22 +1456,22 @@ export class PilineService {
     this.ensure(this.currentSessionId);
     const name = String(p?.name || '').trim();
     const source = String(p?.source || '').trim().toUpperCase();
-    if (!SKILL_NAME_RE.test(name)) throw new PilineError('skills/not-found', `技能名「${name}」不合法或不存在。`, 404);
+    if (!SKILL_NAME_RE.test(name)) throw new PilineError('skills/not-found', `Skill 名「${name}」不合法或不存在。`, 404);
     const target = this.workspaceSkillRoot();
     const dirs: string[] = (systemDirs || defaultSystemSkillDirs()).map(d => typeof d === 'string' ? d : d.path);
 
     if (source === 'A') {
       const dir = findSystemSkillDir(dirs, name);
-      if (!dir) throw new PilineError('skills/not-found', `系统技能目录里没有「${name}」。`, 404);
+      if (!dir) throw new PilineError('skills/not-found', `系统 Skill 目录里没有「${name}」。`, 404);
       const content = readSkillDirContents(dirname(dir), basename(dir));
-      return content ? { ...content, path: dir } : (() => { throw new PilineError('skills/not-found', `技能「${name}」不可读。`, 404); })();
+      return content ? { ...content, path: dir } : (() => { throw new PilineError('skills/not-found', `Skill「${name}」不可读。`, 404); })();
     }
     if (source === 'B') {
       for (const base of workspaceSkillDirs(target.root)) {
         const content = readSkillDirContents(base, name);
         if (content) return { ...content, path: join(base, name) };
       }
-      throw new PilineError('skills/not-found', `工作区里没有「${name}」的技能目录。`, 404);
+      throw new PilineError('skills/not-found', `工作区里没有「${name}」的 Skill 目录。`, 404);
     }
     if (source === 'C' || source === 'D') {
       const owners = this.workspaceSkillOwnerEntries(name);
@@ -1480,7 +1480,7 @@ export class PilineService {
         const content = readSkillDirContents(dirname(dir), basename(dir));
         if (content) return { ...content, path: dir, owners };
       }
-      if (!owners.length) throw new PilineError('skills/not-found', `工作区里没有「${name}」的技能目录，也没有主人认领它。`, 404);
+      if (!owners.length) throw new PilineError('skills/not-found', `工作区里没有「${name}」的 Skill 目录，也没有主人认领它。`, 404);
       return { name, description: '', files: {}, binaries: [], owners, missing: true, path: join(workspaceSkillDir(target.root), name) };
     }
     throw new PilineError('skills/source', `skill.read 的 source 必须是 A/B/C/D。`, 400);
@@ -1513,12 +1513,12 @@ export class PilineService {
     this.ensureGlobal();
     const name = String(p?.name || '').trim();
     const source = String(p?.source || '').trim().toUpperCase();
-    if (!SKILL_NAME_RE.test(name)) throw new PilineError('skills/not-found', `技能名「${name}」不合法或不存在。`, 404);
+    if (!SKILL_NAME_RE.test(name)) throw new PilineError('skills/not-found', `Skill 名「${name}」不合法或不存在。`, 404);
     if (source === 'A') {
       const dir = findSystemSkillDir((systemDirs || defaultSystemSkillDirs()).map(d => typeof d === 'string' ? d : d.path), name);
-      if (!dir) throw new PilineError('skills/not-found', `系统技能目录里没有「${name}」。`, 404);
+      if (!dir) throw new PilineError('skills/not-found', `系统 Skill 目录里没有「${name}」。`, 404);
       const content = readSkillDirContents(dirname(dir), basename(dir));
-      if (!content) throw new PilineError('skills/not-found', `技能「${name}」不可读。`, 404);
+      if (!content) throw new PilineError('skills/not-found', `Skill「${name}」不可读。`, 404);
       return { ...content, path: dir };
     }
     if (source === 'C' || source === 'D') {
@@ -1545,7 +1545,7 @@ export class PilineService {
       const match = (wanted && declared.find(d => d.owner.kind === wanted.kind
         && (wanted.kind === 'agent' ? d.owner.name === wanted.name : d.owner.graphName === wanted.graphName && d.owner.nodeKey === wanted.nodeKey)))
         || declared[0];
-      if (!match) throw new PilineError('skills/not-found', `全局模板里没有技能「${name}」。`, 404);
+      if (!match) throw new PilineError('skills/not-found', `全局模板里没有 Skill「${name}」。`, 404);
       const files: Record<string, string> = {};
       const binaries: string[] = [];
       for (const [relative, content] of Object.entries(match.skill.files)) {
@@ -1563,12 +1563,12 @@ export class PilineService {
     const files = p?.files;
     const reserved = await this.hostReservedSkillNames(this.workspaceObj.path);
     const candidate = { name: String(p?.name || '').trim() || '__pending-name__', files };
-    const checked = validateOwnedSkills([candidate], { reservedNames: reserved, label: '技能' });
+    const checked = validateOwnedSkills([candidate], { reservedNames: reserved, label: 'Skill' });
     if (!checked.ok) throw new PilineError('skills/invalid', checked.errors.join('；'), 400);
     const skill = checked.skills[0];
     const target = this.workspaceSkillRoot();
     const dir = writeWorkspaceSkill(target.root, skill);
-    const warnings = target.found ? [] : [`未找到含 .git 的项目根，技能写到工作区路径：${target.root}`];
+    const warnings = target.found ? [] : [`未找到含 .git 的项目根，Skill 写到工作区路径：${target.root}`];
     this.noteChange();
     return {
       skill: { name: skill.name, description: skillDescriptionOf(skill.files) },
@@ -1586,9 +1586,9 @@ export class PilineService {
       return { skill: readWorkspaceSkill(target.root, name) };
     } catch (error) {
       if (String(error?.message || '').includes('binary file not editable')) {
-        throw new PilineError('skills/binary', `技能「${name}」里有二进制文件，界面暂不支持编辑；请直接修改磁盘上的目录。`, 409);
+        throw new PilineError('skills/binary', `Skill「${name}」里有二进制文件，界面暂不支持编辑；请直接修改磁盘上的目录。`, 409);
       }
-      throw new PilineError('skills/not-found', `技能「${name}」在工作区里不存在或不可读。`, 404);
+      throw new PilineError('skills/not-found', `Skill「${name}」在工作区里不存在或不可读。`, 404);
     }
   }
 
@@ -1636,7 +1636,7 @@ export class PilineService {
   deleteWorkspaceSkill(p: any = {}, sessionId = undefined) {
     this.ensure(sessionId ?? this.currentSessionId);
     const name = String(p?.name || '').trim();
-    if (!SKILL_NAME_RE.test(name)) throw new PilineError('skills/invalid', `技能名不合法：${name || '(空)'}。`, 400);
+    if (!SKILL_NAME_RE.test(name)) throw new PilineError('skills/invalid', `Skill 名不合法：${name || '(空)'}。`, 400);
     const entries = this.workspaceSkillReferenceEntries(name);
     /* 缺陷二：弹框在「本主人的技能」一栏删除时带上当前主人标识。引用者只有当前主人
        自己时放行，并在同一次删除里把主人身上的归属与技能字段一并摘掉；还有别的
@@ -1646,14 +1646,14 @@ export class PilineService {
       const others = ownerEntry ? entries.filter(entry => entry !== ownerEntry) : entries;
       if (others.length || !ownerEntry) {
         const labels = [...new Set(entries.map(entry => entry.label))];
-        throw new PilineError('skills/in-use', `技能「${name}」仍被引用，不能删除：${labels.join('；')}。`, 409);
+        throw new PilineError('skills/in-use', `Skill「${name}」仍被引用，不能删除：${labels.join('；')}。`, 409);
       }
       if (ownerEntry.kind === 'agent') this.detachAgentOwnedSkill(ownerEntry.agentId!, name);
       else this.detachNodeOwnedSkill(ownerEntry.graphName!, ownerEntry.nodeKey!, name);
     }
     const target = this.workspaceSkillRoot();
     const removed = removeWorkspaceSkill(target.root, name);
-    if (!removed) throw new PilineError('skills/not-found', `技能「${name}」在工作区里不存在。`, 404);
+    if (!removed) throw new PilineError('skills/not-found', `Skill「${name}」在工作区里不存在。`, 404);
     this.noteChange();
     return { deleted: name, skills: discoverWorkspaceSkills(target.root) };
   }
@@ -2777,11 +2777,11 @@ export class PilineService {
   async requireSkillCatalog(purpose, args) {
     const skillsService = this.skillCatalogService();
     if (!skillsService) {
-      throw new PilineError('skills/catalog-unavailable', `${purpose}：无法取得宿主技能清单（宿主技能服务缺失），不能继续。请重启宿主或检查插件状态后重试。`, 503);
+      throw new PilineError('skills/catalog-unavailable', `${purpose}：无法取得宿主 Skill 清单（宿主 Skill 服务缺失），不能继续。请重启宿主或检查插件状态后重试。`, 503);
     }
     let list: any[] = [];
     try { list = await skillsService.list(args); } catch (error: any) {
-      throw new PilineError('skills/catalog-unavailable', `${purpose}：无法取得宿主技能清单（${error?.message || error}），不能继续。`, 503);
+      throw new PilineError('skills/catalog-unavailable', `${purpose}：无法取得宿主 Skill 清单（${error?.message || error}），不能继续。`, 503);
     }
     return new Set((Array.isArray(list) ? list : []).map(entry => String(entry?.name || '')).filter(Boolean));
   }
@@ -2813,7 +2813,7 @@ export class PilineService {
     const available = await this.requireSkillCatalog('任务不能启动', { cwd: this.workspaceObj.path });
     const missing = pending.filter(name => !available.has(name));
     if (missing.length) {
-      throw new PilineError('skills/missing', `任务不能启动：宿主技能清单里找不到以下技能：${missing.join('、')}。请先补齐技能，或修正节点/Agent 的技能配置。`, 400);
+      throw new PilineError('skills/missing', `任务不能启动：宿主 Skill 清单里找不到以下 Skill：${missing.join('、')}。请先补齐 Skill，或修正节点/Agent 的 Skill 配置。`, 400);
     }
   }
 
@@ -2822,7 +2822,11 @@ export class PilineService {
      默认 L1 的 Agent skills（含归属技能名），对照宿主清单；缺了拒绝发布并点名。
      同一平台运行两条入口（工作区 graph.publish 与全局模板发布）。 */
 
-  /* 同步汇总版本要用的技能名（脏 JSON 交给结构校验管，这里不抛）。 */
+  /* 同步汇总版本要用的技能名（脏 JSON 交给结构校验管，这里不抛）。
+     主人自带且内容已嵌入（ownedSkills 带 files）的技能视为天然存在：本版本任一
+     节点或参与 Agent（默认负责人、节点指派）嵌入的技能名整体豁免清单核验——
+     无论该名字同时出现在 skills 引用列表还是负责人技能字段里；只记名字、内容
+     在磁盘上的（工作区副本形态）照旧核验。 */
   publishWantedSkills(versionId, rawScope = 'workspace') {
     const global = this.normalizeScope(rawScope) === 'global';
     const db = global ? this.global : this.db;
@@ -2830,10 +2834,12 @@ export class PilineService {
     const v = db.prepare(`SELECT * FROM ${global ? 'global_graph_versions' : 'graph_versions'} WHERE id=?`).get(String(versionId));
     if (!v) return new Set<string>();
     const wanted = new Set<string>();
+    const embedded = new Set<string>();
     const addJson = json => { try { for (const n of JSON.parse(json || '[]')) if (n) wanted.add(String(n)); } catch { /* 脏数据交给结构校验 */ } };
     for (const n of db.prepare(`SELECT skills_json, owned_skills_json FROM ${global ? 'global_graph_nodes' : 'graph_nodes'} WHERE graph_version_id=?`).all(v.id)) {
       addJson(n.skills_json);
-      for (const s of ownedSkillNames(n.owned_skills_json)) wanted.add(s);
+      for (const s of ownedSkillNamesNeedingCatalog(n.owned_skills_json)) wanted.add(s);
+      for (const s of embeddedOwnedSkillNames(n.owned_skills_json)) embedded.add(s);
     }
     const agentTable = global ? 'global_agents' : 'agents';
     const skillTable = global ? 'global_agent_skills' : 'agent_skills';
@@ -2843,9 +2849,11 @@ export class PilineService {
     for (const id of agentIds) {
       const row = db.prepare(`SELECT owned_skills_json FROM ${agentTable} WHERE id=? AND deleted_at IS NULL`).get(id);
       if (!row) continue;
-      for (const s of ownedSkillNames(row.owned_skills_json)) wanted.add(s);
+      for (const s of ownedSkillNamesNeedingCatalog(row.owned_skills_json)) wanted.add(s);
+      for (const s of embeddedOwnedSkillNames(row.owned_skills_json)) embedded.add(s);
       for (const r of db.prepare(`SELECT skill_key FROM ${skillTable} WHERE agent_id=?`).all(id)) if (r.skill_key) wanted.add(String(r.skill_key));
     }
+    for (const s of embedded) wanted.delete(s);
     return wanted;
   }
 
@@ -2864,7 +2872,7 @@ export class PilineService {
       const available = await this.requireSkillCatalog(purpose, global ? {} : { cwd: this.workspaceObj.path });
       const missing = pending.filter(name => !available.has(name));
       if (missing.length) {
-        throw new PilineError('skills/missing', `${purpose}：宿主技能清单里找不到以下技能：${missing.join('、')}。请先补齐技能，或修正节点/Agent 的技能配置。`, 400);
+        throw new PilineError('skills/missing', `${purpose}：宿主 Skill 清单里找不到以下 Skill：${missing.join('、')}。请先补齐 Skill，或修正节点/Agent 的 Skill 配置。`, 400);
       }
     })();
   }

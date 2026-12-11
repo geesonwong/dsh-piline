@@ -56,8 +56,8 @@ test('client bundle: 技能统计页（SS/WS）进了产物', () => {
   assert.ok(src.includes('skills.workspaceRefsFallback'), 'fallback note i18n key must be embedded');
 });
 
-test('client bundle: 技能统计页重做（四来源筛选、左清单、预览侧栏）都进了产物', () => {
-  assert.ok(src.includes('pl-sk-list') && src.includes('pl-sk-row'), 'left list styles must be in the bundle');
+test('client bundle: 技能统计页重做（四来源筛选、左卡片网格、固定预览侧栏）都进了产物', () => {
+  assert.ok(src.includes('pl-skill-grid') && src.includes('pl-skill-card'), 'left card-grid styles must be in the bundle');
   assert.ok(src.includes('pl-sk-preview'), 'preview sidebar style must be in the bundle');
   assert.ok(src.includes('skillMatchesSource') && src.includes('groupSkillRefs') && src.includes('groupSkillOwners') && src.includes('countSkillSources'),
     'shared source filter/group logic must be bundled');
@@ -68,6 +68,37 @@ test('client bundle: 技能统计页重做（四来源筛选、左清单、预�
   assert.ok(src.includes('skills.shadowedByWorkspace') && src.includes('skills.shadowedBySystem'),
     'shadow notes i18n keys must be embedded');
   assert.ok(src.includes('skills.ownerChip'), 'owner chip label must be embedded');
+  assert.ok(src.includes('skills.previewTitle'), 'preview pane title key must be embedded');
+});
+
+test('client bundle: 页签栏与工具条固定的弹性布局样式进了产物', () => {
+  assert.ok(/\.pl-root\{[^}]*display:flex;flex-direction:column;overflow:hidden/.test(src), 'page root must be a fixed-head flex column');
+  assert.ok(/\.pl-page\{[^}]*flex:1 1 auto;min-height:0/.test(src), 'page container must own the scrolling region');
+  assert.ok(src.includes('.pl-agent-body') && src.includes('.pl-skill-preview-scroll') === false && src.includes('.pl-sk-preview-body'),
+    'agent/skills pages must scroll inside their content wrappers');
+  assert.ok(src.includes('.pl-skill-grid') && src.includes('.pl-skill-card.on'), 'card grid with selected state must be in the bundle');
+});
+
+test('client/host 产物：用户可见文案不再出现中文「技能」二字（注释与代码标识符不算）', () => {
+  /* 2026-12-11 Geeson 定稿：界面一律用 Skill／Skills。构建产物里剩下的「技能」
+     只允许出现在注释里，因此剥掉注释后再查；宿主报错消息会直接上界面，同样纳入。 */
+  const stripComments = s => s
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/(^|[^:'"])\/\/[^\n]*/g, '$1');
+  for (const f of ['lib/client.js', 'lib/host/service.js', 'lib/shared/owned-skills.js']) {
+    const src = readFileSync(new URL('../' + f, import.meta.url), 'utf8');
+    const hits = [...new Set((stripComments(src).match(/[\u4e00-\u9fff]*技能[\u4e00-\u9fff]*/g) || []))];
+    assert.deepEqual(hits, [], `${f} user-visible copy must not contain 技能: ${hits.join(', ')}`);
+  }
+});
+
+test('client bundle: 四来源定稿叫法进了产物，被删的提示键不再出现', () => {
+  assert.ok(src.includes('系统 Skills') && src.includes('System Skills'), 'source A label (zh+en) must be embedded');
+  assert.ok(src.includes('工作区 Skills') && src.includes('WorkSpace Skills'), 'source B label (zh+en) must be embedded');
+  assert.ok(src.includes('Pi 节点 Skills') && src.includes('Pi Node Skills'), 'source C label (zh+en) must be embedded');
+  assert.ok(src.includes('Pi Agent Skills'), 'source D label must be embedded');
+  assert.ok(!src.includes('skills.systemNote'), 'deleted hint key must not appear in the bundle');
+  assert.ok(!src.includes('底座技能是文件'), 'deleted hint text must not appear in the bundle');
 });
 
 test('client bundle: skill.read 只读动作接线，旧版被删筛选的文案键不再出现', () => {

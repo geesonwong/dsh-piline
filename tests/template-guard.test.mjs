@@ -77,10 +77,10 @@ test('fail-closed：宿主技能服务缺失或 list() 抛错时，task.start / 
     x.svc.ctx.skills = undefined;
     await assert.rejects(
       () => x.svc.action({ sessionId: 's1', type: 'task.start', payload: { taskId: t.id } }),
-      error => { assert.equal(error.code, 'skills/catalog-unavailable'); assert.match(error.message, /无法取得宿主技能清单/); return true; });
+      error => { assert.equal(error.code, 'skills/catalog-unavailable'); assert.match(error.message, /无法取得宿主 Skill 清单/); return true; });
     await assert.rejects(
       () => x.svc.runTask({ graphId: g.id, title: '清单故障 run', description: 'x' }, { id: 's1' }),
-      error => { assert.equal(error.code, 'skills/catalog-unavailable'); assert.match(error.message, /宿主技能服务缺失/); return true; });
+      error => { assert.equal(error.code, 'skills/catalog-unavailable'); assert.match(error.message, /宿主 Skill 服务缺失/); return true; });
     assert.equal(x.svc.db.prepare('SELECT status FROM tasks WHERE id=?').get(t.id).status, 'not_started');
     /* list() 抛错：同样不放行，且原始原因保留在消息里。 */
     x.svc.ctx.skills = { list: async () => { throw new Error('catalog db locked'); } };
@@ -130,7 +130,7 @@ test('发布也校验技能存在：工作区与全局模板缺技能都被拒�
     x.svc.ctx.skills = undefined;
     await assert.rejects(
       () => x.svc.action({ sessionId: 's1', type: 'graph.publish', payload: { versionId: draft.versionId } }),
-      error => { assert.equal(error.code, 'skills/catalog-unavailable'); assert.match(error.message, /无法取得宿主技能清单/); return true; });
+      error => { assert.equal(error.code, 'skills/catalog-unavailable'); assert.match(error.message, /无法取得宿主 Skill 清单/); return true; });
     /* 全局模板：缺技能拒绝发布（skills.list 不带 cwd）。 */
     x.restoreCatalog();
     x.setAvailable(['pub-missing']);

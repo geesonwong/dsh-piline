@@ -47,7 +47,7 @@ test('skill.read source A：从系统技能目录读，简介取文件头；穿�
     assert.throws(() => h.svc.skillRead({ name: '../evil', source: 'A' }, [{ path: join(h.root, 'sys-agents'), source: 'agents' }]),
       /不合法或不存在/, '路径穿越一律拒绝');
     assert.throws(() => h.svc.skillRead({ name: 'no-such', source: 'A' }, [{ path: join(h.root, 'sys-agents'), source: 'agents' }]),
-      /系统技能目录/, '不存在的技能报 not-found');
+      /系统 Skill 目录/, '不存在的技能报 not-found');
   } finally { h.teardown(); }
 });
 

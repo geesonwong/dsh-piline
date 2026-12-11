@@ -70,7 +70,7 @@ test('ownedSkills: 文件键拒绝穿越、绝对路径、反斜杠、空字节�
 
 test('ownedSkills: 同一主人内重名拒绝；与宿主技能同名拒绝', () => {
   assert.match(errorsOf([owned('a-b'), owned('a-b')]), /同一主人内重复/);
-  assert.match(errorsOf([owned('kit-git-ops')], { reservedNames: ['kit-git-ops'] }), /与宿主已有技能同名/);
+  assert.match(errorsOf([owned('kit-git-ops')], { reservedNames: ['kit-git-ops'] }), /与宿主已有 Skill 同名/);
   assert.equal(validateOwnedSkills([owned('mine')], { reservedNames: ['other'] }).ok, true);
 });
 
@@ -329,7 +329,7 @@ test('piline_workflow_instantiate: 与宿主清单里的技能同名 → 拒绝�
     h.setSkills([{ name: 'node-skill', source: 'user-agents' }]);
     await assert.rejects(
       () => h.call('piline_workflow_instantiate', { graphId: 'gg-1' }),
-      /与宿主已有技能同名/,
+      /与宿主已有 Skill 同名/,
     );
   } finally { h.teardown(); }
 });
@@ -380,8 +380,91 @@ test('piline_workflow_validate/publish 也跑归属技能校验（含协议技�
 
     const checked = await h.call('piline_workflow_validate', { versionId: 'g-bad-v1' });
     assert.equal(checked.ok, false);
-    assert.ok(checked.errors.some(e => /piline-node/.test(e) && /宿主已有技能同名/.test(e)), checked.errors.join('；'));
-    await assert.rejects(() => h.call('piline_workflow_publish', { versionId: 'g-bad-v1' }), /宿主已有技能同名/);
+    assert.ok(checked.errors.some(e => /piline-node/.test(e) && /宿主已有 Skill 同名/.test(e)), checked.errors.join('；'));
+    await assert.rejects(() => h.call('piline_workflow_publish', { versionId: 'g-bad-v1' }), /宿主已有 Skill 同名/);
+  } finally { h.teardown(); }
+});
+
+test('发布校验：主人自带且内容嵌入的技能豁免清单核验；只记名字的仍要核验', async () => {
+  const h = makeHarness();
+  try {
+    /* 全局模板（草稿）：节点自带 node-skill、默认 L1 自带 agent-skill（内容都嵌在 ownedSkills 里），
+       宿主清单里没有这两个名字——它们天然存在，不进核验集合；L1 引用的 base-skill 仍要核验。 */
+    const g = h.svc.global;
+    g.prepare(`INSERT INTO global_agents (id,kind,name,display_name,role,base_prompt,owned_skills_json)
+      VALUES ('ga-lead','agent','tpl-lead','模板负责人','负责人','x',?)`).run(JSON.stringify([{ name: 'agent-skill', files: { 'SKILL.md': skillFile('agent-skill') } }]));
+    g.prepare("INSERT INTO global_agent_skills (id,agent_id,skill_key) VALUES ('gas-lead-base','ga-lead','base-skill')").run();
+    g.prepare("INSERT INTO global_graphs (id,key,name,description) VALUES ('gg-ex','gg-ex','豁免模板','测试')").run();
+    g.prepare(`INSERT INTO global_graph_versions (id,graph_id,version,status,default_l1_agent_id)
+      VALUES ('gg-ex-v1','gg-ex',1,'draft','ga-lead')`).run();
+    const gnode = g.prepare(`INSERT INTO global_graph_nodes (id,graph_version_id,key,name,kind,node_role,layout_x,layout_y,prompt,owned_skills_json,sort_order)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?)`);
+    gnode.run('ggx-s', 'gg-ex-v1', 'start', '开始', 'marker', 'start', 0, 0, '', '[]', 0);
+    gnode.run('ggx-n1', 'gg-ex-v1', 'n1', '执行', 'agent', 'normal', 0, 100, '做', JSON.stringify([{ name: 'node-skill', files: { 'SKILL.md': skillFile('node-skill') } }]), 1);
+    gnode.run('ggx-e', 'gg-ex-v1', 'end', '完成', 'marker', 'end', 0, 200, '', '[]', 2);
+    g.prepare("INSERT INTO global_node_assignments (id,graph_version_id,node_key,node_kind,assignee_kind,agent_id,agent_snapshot_json) VALUES ('ggx-a1','gg-ex-v1','n1','agent','agent','ga-lead','{}')").run();
+    g.prepare("INSERT INTO global_graph_edges (id,graph_version_id,from_key,to_key,kind) VALUES ('ggx-e1','gg-ex-v1','start','n1','flow')").run();
+    g.prepare("INSERT INTO global_graph_edges (id,graph_version_id,from_key,to_key,kind) VALUES ('ggx-e2','gg-ex-v1','n1','end','flow')").run();
+    h.setSkills([{ name: 'base-skill', source: 'user-agents' }]);
+    const wanted = h.svc.publishWantedSkills('gg-ex-v1', 'global');
+    assert.deepEqual([...wanted].sort(), ['base-skill'], '嵌入内容的自带技能不进核验集合，引用名仍要核验');
+    await h.svc.globalAction({ type: 'graph.publish', payload: { versionId: 'gg-ex-v1' } });
+    assert.equal(g.prepare("SELECT status FROM global_graph_versions WHERE id='gg-ex-v1'").get().status, 'published',
+      '清单里没有的自带技能不挡发布');
+
+    /* 工作区副本形态：节点只记名字、磁盘上没有 → 发布仍被拒。 */
+    const wsId = h.svc.workspaceId;
+    h.svc.db.prepare("INSERT INTO graphs (id,workspace_id,key,name) VALUES ('g-ref',?,'g-ref','名字副本图')").run(wsId);
+    h.svc.db.prepare("INSERT INTO graph_versions (id,graph_id,version,status,default_l1_agent_id) VALUES ('g-ref-v1','g-ref',1,'draft',?)").run(TEST_LEAD);
+    const node = h.svc.db.prepare(`INSERT INTO graph_nodes (id,graph_version_id,key,name,kind,node_role,prompt,owned_skills_json,sort_order)
+      VALUES (?,?,?,?,?,?,?,?,?)`);
+    node.run('g-ref-s', 'g-ref-v1', 'start', '开始', 'marker', 'start', '', '[]', 0);
+    node.run('g-ref-n1', 'g-ref-v1', 'n1', '执行', 'agent', 'normal', '做事', JSON.stringify([{ name: 'ws-missing' }]), 1);
+    node.run('g-ref-e', 'g-ref-v1', 'end', '完成', 'marker', 'end', '', '[]', 2);
+    const edge = h.svc.db.prepare("INSERT INTO graph_edges (id,graph_version_id,from_key,to_key,kind) VALUES (?,?,?,?,'flow')");
+    edge.run('g-ref-e1', 'g-ref-v1', 'start', 'n1');
+    edge.run('g-ref-e2', 'g-ref-v1', 'n1', 'end');
+    const refWanted = h.svc.publishWantedSkills('g-ref-v1', 'workspace');
+    assert.ok(refWanted.has('ws-missing'), '只记名字的副本形态仍进核验集合');
+    await assert.rejects(
+      () => h.svc.publishSkillsCheck('g-ref-v1', 'workspace'),
+      error => { assert.match(error.message, /ws-missing/); assert.match(error.message, /工作流不能发布/); return true; },
+      '磁盘上没有的名字副本仍拒绝发布');
+  } finally { h.teardown(); }
+});
+
+test('发布校验：嵌入的自带技能名与 skills 引用同名并存也豁免（同图任一节点嵌入即算存在）', async () => {
+  const h = makeHarness();
+  try {
+    const g = h.svc.global;
+    g.prepare(`INSERT INTO global_agents (id,kind,name,display_name,role,base_prompt,owned_skills_json)
+      VALUES ('ga-lead','agent','tpl-lead2','模板负责人','负责人','x','[]')`).run();
+    g.prepare("INSERT INTO global_graphs (id,key,name,description) VALUES ('gg-dup','gg-dup','并存模板','测试')").run();
+    g.prepare(`INSERT INTO global_graph_versions (id,graph_id,version,status,default_l1_agent_id)
+      VALUES ('gg-dup-v1','gg-dup',1,'draft','ga-lead')`).run();
+    const gnode = g.prepare(`INSERT INTO global_graph_nodes (id,graph_version_id,key,name,kind,node_role,layout_x,layout_y,prompt,skills_json,owned_skills_json,sort_order)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`);
+    gnode.run('ggd-s', 'gg-dup-v1', 'start', '开始', 'marker', 'start', 0, 0, '', '[]', '[]', 0);
+    /* A 节点：skills 引用与 ownedSkills 嵌入同名并存（Lead 迁移的真实形态）。 */
+    gnode.run('ggd-n1', 'gg-dup-v1', 'n1', '执行', 'agent', 'normal', 0, 100, '做',
+      JSON.stringify(['kit-git-ops', 'node-own']), JSON.stringify([{ name: 'node-own', files: { 'SKILL.md': skillFile('node-own') } }]), 1);
+    /* B 节点：只在 skills 里引用同一个名字，自己不带 ownedSkills。 */
+    gnode.run('ggd-n2', 'gg-dup-v1', 'n2', '复核', 'agent', 'normal', 0, 200, '查',
+      JSON.stringify(['node-own']), '[]', 2);
+    gnode.run('ggd-e', 'gg-dup-v1', 'end', '完成', 'marker', 'end', 0, 300, '', '[]', '[]', 3);
+    g.prepare("INSERT INTO global_node_assignments (id,graph_version_id,node_key,node_kind,assignee_kind,agent_id,agent_snapshot_json) VALUES ('ggd-a1','gg-dup-v1','n1','agent','agent','ga-lead','{}')").run();
+    g.prepare("INSERT INTO global_node_assignments (id,graph_version_id,node_key,node_kind,assignee_kind,agent_id,agent_snapshot_json) VALUES ('ggd-a2','gg-dup-v1','n2','agent','agent','ga-lead','{}')").run();
+    const edge = g.prepare("INSERT INTO global_graph_edges (id,graph_version_id,from_key,to_key,kind) VALUES (?,?,?,?,'flow')");
+    edge.run('ggd-e1', 'gg-dup-v1', 'start', 'n1');
+    edge.run('ggd-e2', 'gg-dup-v1', 'n1', 'n2');
+    edge.run('ggd-e3', 'gg-dup-v1', 'n2', 'end');
+    /* 宿主清单只有 kit-git-ops：node-own 因 A 节点嵌入全文而豁免，B 节点的引用不再挡发布。 */
+    h.setSkills([{ name: 'kit-git-ops', source: 'user-agents' }]);
+    const wanted = h.svc.publishWantedSkills('gg-dup-v1', 'global');
+    assert.deepEqual([...wanted].sort(), ['kit-git-ops'], '嵌入名从引用列表与节点 skills 里一并豁免');
+    await h.svc.globalAction({ type: 'graph.publish', payload: { versionId: 'gg-dup-v1' } });
+    assert.equal(g.prepare("SELECT status FROM global_graph_versions WHERE id='gg-dup-v1'").get().status, 'published',
+      'skills 与 ownedSkills 同名并存（嵌入全文）发布通过');
   } finally { h.teardown(); }
 });
 
@@ -451,7 +534,7 @@ test('ownedSkills: 宿主清单里非协议名的 runtime 技能同名也拒绝�
     h.setSkills([{ name: 'runtime-custom', source: 'runtime' }]);
     await assert.rejects(
       () => h.call('piline_agent_create', { name: '运行时撞名', ownedSkills: [owned('runtime-custom')] }),
-      /与宿主已有技能同名/,
+      /与宿主已有 Skill 同名/,
     );
   } finally { h.teardown(); }
 });
@@ -461,7 +544,7 @@ test('ownedSkills: 与系统目录同名的 Agent 归属技能在保存时被拒
   try {
     await assert.rejects(
       () => h.call('piline_agent_create', { name: '撞名主人', ownedSkills: [owned('piline-node')] }),
-      /与宿主已有技能同名/,
+      /与宿主已有 Skill 同名/,
     );
     assert.equal(h.svc.db.prepare("SELECT count(*) n FROM agents WHERE name='撞名主人'").get().n, 0, '拒绝时不落库');
   } finally { h.teardown(); }
@@ -535,7 +618,7 @@ test('piline_skill_save：缺 SKILL.md、路径穿越、与宿主技能同名一
     h.setSkills([{ name: 'kit-git-ops', source: 'user-agents' }]);
     await assert.rejects(() => h.call('piline_skill_save', { files: { 'README.md': 'x' } }), /必须有 SKILL\.md/);
     await assert.rejects(() => h.call('piline_skill_save', { files: { 'SKILL.md': skillFile('ok-skill'), '../evil.md': 'x' } }), /路径穿越/);
-    await assert.rejects(() => h.call('piline_skill_save', { files: { 'SKILL.md': skillFile('kit-git-ops') } }), /与宿主已有技能同名/);
+    await assert.rejects(() => h.call('piline_skill_save', { files: { 'SKILL.md': skillFile('kit-git-ops') } }), /与宿主已有 Skill 同名/);
     assert.equal(existsSync(join(h.root, '.agents', 'skills')), false, '被拒时不创建目录');
   } finally { h.teardown(); }
 });
