@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { tr } from '../../i18n';
-import { strListOf, wfGuardText, wfGuardJson } from '../../lib/format';
+import { strListOf, wfGuardText, wfGuardJson, isShared } from '../../lib/format';
 import { catalogModelOptions } from '../../lib/format';
 import * as FK from '../../components/FormKit';
 import { Avatar } from '../../components/Avatar';
@@ -11,9 +11,11 @@ import { l1OwnerOf } from '../../../shared/l1-owner';
 
 /* v0.4 M7：Fld 改为 FormKit.Field 别名（label/hint/error 位统一），调用语法保持不变。 */
 const Fld = ({ label, children, hint, error }: any) => <FK.Field label={label} hint={hint} error={error}>{children}</FK.Field>;
-const AgentSelectField = ({ label, agent, fallback, name, desc, placeholder, onOpen }: any) => (
-  <Fld label={label}><FK.SearchPick onOpen={onOpen} name={name || ''} desc={desc || ''} placeholder={placeholder || ''}
-    ariaLabel={label} avatar={agent ? <Avatar agent={agent} size={18} /> : null} fallback={fallback || '·'} /></Fld>
+const AgentSelectField = ({ label, agent, fallback, name, desc, placeholder, onOpen, compact }: any) => (
+  compact
+    ? <FK.SearchPick compact onOpen={onOpen} ariaLabel={label} />
+    : <Fld label={label}><FK.SearchPick onOpen={onOpen} name={name || ''} desc={desc || ''} placeholder={placeholder || ''}
+        ariaLabel={label} avatar={agent ? <Avatar agent={agent} size={18} /> : null} fallback={fallback || '·'} /></Fld>
 );
 
 export function WorkflowInspector({ draft, agents, catalog, checks, sel, onSelect, mutate, patchNode, patchEdge, addNode, addEdge, removeSelection, onOpenPicker, onOpenSkillConfig, onError, onNewSession, renameSession, removeSession }: any) {
@@ -169,7 +171,7 @@ export function WorkflowInspector({ draft, agents, catalog, checks, sel, onSelec
     <FK.FieldBlock label={tr('tasks.descLabel')} control={<FK.TextArea value={draft.description} rows={4} placeholder={tr('workflows.inspector.namePlaceholder')} onChange={(v: string) => mutate((d: any) => ({ ...d, description: v }))} ariaLabel={tr('tasks.descLabel')} />} />
     <FK.FieldBlock label={tr('workflows.inspector.ownerLabel')}
       value={ownerAgent ? <FK.ValueEntity avatar={<Avatar agent={ownerAgent} size={22} />} name={agentName(ownerAgent)} slug={ownerAgent.name} /> : <FK.ValueText primary={tr('workflows.inspector.assignedShared')} />}
-      control={<AgentSelectField label={tr('workflows.inspector.ownerLabel')} agent={ownerAgent} name={ownerAgent ? agentName(ownerAgent) : (draft.defaultL1AgentId ? (draft.defaultL1Name || tr('workflows.inspector.assignedShared')) : '')} desc={ownerAgent ? roleOf(ownerAgent) : ''} placeholder={tr('workflows.inspector.pickAgent')} onOpen={() => onOpenPicker({ mode: 'owner' })} />} />
+      control={<AgentSelectField compact label={tr('workflows.inspector.ownerLabel')} agent={ownerAgent} name={ownerAgent ? agentName(ownerAgent) : (draft.defaultL1AgentId ? (draft.defaultL1Name || tr('workflows.inspector.assignedShared')) : '')} desc={ownerAgent ? roleOf(ownerAgent) : ''} placeholder={tr('workflows.inspector.pickAgent')} onOpen={() => onOpenPicker({ mode: 'owner' })} />} />
     <div className="stat" style={{ fontSize: 'var(--pl-font-micro)' }}><span className="pill">{tr('workflows.nodeCount', { n: draft.nodes.length })}</span><span className="pill">{tr('workflows.reworkCount', { n: draft.edges.filter((e: any) => (e.kind || 'flow') === 'rework').length })}</span></div>
     {renderSessions()}
     <FK.FieldBlock label={tr('workflows.inspector.validationTitle')} value={<div className="check">{checks.map((c: any) => <span key={c.key} className={c.ok ? 'ok' : 'bad'} title={c.reason}>{`${c.ok ? '✓' : '✗'} ${c.label}`}</span>)}</div>} />
@@ -186,7 +188,16 @@ export function WorkflowInspector({ draft, agents, catalog, checks, sel, onSelec
               <FK.Row key={s.key} keyId={s.key}
                 primary={<SessionName name={sessionLabel(s)} editable={true} onCommit={(v: string) => renameSession(s.key, v)} />}
                 secondary={<>
-                  {s.kind === 'agent' && agent ? <><Avatar agent={agent} size={16} /><span>{agentName(agent)}</span><span className="pl-mono">{agent.name}</span></> : (fixed ? tr('canvas.l1Badge') : (s.kind === 'human' ? tr('agents.kindHuman') : ''))}
+                  {(() => {
+                    /* 每种会话都要能看出「它属于哪个 Agent」：agent 会话看自己的 Agent，
+                       l1 会话看任务负责人，真人会话看真人。 */
+                    const shown = agent || (fixed ? l1Owner.agent : null) || (s.kind === 'human' ? (list.find((a: any) => a.kind === 'human' && !isShared(a.id)) || null) : null);
+                    return <>
+                      {shown ? <><Avatar agent={shown} size={16} /><span>{agentName(shown)}</span><span className="pl-mono">{shown.name}</span></> : null}
+                      {fixed ? <span className="pl-badge L1">{tr('canvas.l1Badge')}</span> : null}
+                      {s.kind === 'human' && !shown ? <span>{tr('agents.kindHuman')}</span> : null}
+                    </>;
+                  })()}
                   <span>{tr('workflows.sessionUsedBy', { n: used })}</span></>}
                 trailing={<button className="pl-mini danger" disabled={fixed || used > 0} title={fixed ? tr('workflows.sessionL1Fixed') : (used > 0 ? tr('workflows.sessionDeleteBlocked', { n: used }) : tr('common.delete'))}
                   onClick={() => removeSession(s.key)} aria-label={tr('common.delete')}>{tr('common.delete')}</button>} />);

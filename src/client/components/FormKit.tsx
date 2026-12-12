@@ -65,13 +65,22 @@ export function Select({ value, onChange, children, ariaLabel, disabled, id }: a
       onChange={(e: any) => onChange?.(e.target.value)}>{children}</select>);
 }
 
-export function SearchPick({ onOpen, avatar, name, desc, placeholder, fallback, ariaLabel }: any) {
+/* 箭头统一用 SVG（不再用 ▾ 字符，避免字体缺字或错位）。 */
+const Caret = () => <svg className="pl-fk-caret" width="10" height="6" viewBox="0 0 10 6" aria-hidden="true"><path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" /></svg>;
+
+export function SearchPick({ onOpen, avatar, name, desc, placeholder, fallback, ariaLabel, compact }: any) {
+  /* compact：值区已经展示过当前实体（ValueEntity）时，控件区只留一个「更换」动作，
+     不再重复一遍同样的头像/名字，符合「先值后控件、同一语义只出现一次」。 */
+  if (compact) return (
+    <button type="button" className="pl-fk-searchpick pl-fk-action" aria-haspopup="dialog" aria-label={ariaLabel || tr('common.change')} onClick={onOpen}>
+      <span className="n">{tr('common.change')}</span><Caret />
+    </button>);
   return (
     <button type="button" className="pl-fk-searchpick pl-wf-agentctl" aria-haspopup="dialog" aria-label={ariaLabel || name || placeholder || ''} onClick={onOpen}>
       {avatar || null}
       {name ? <span className="n">{name}</span> : <span className="ph">{placeholder || tr('common.unset')}</span>}
       {name && desc ? <span className="d">{desc}</span> : null}
-      <span className="caret" aria-hidden="true">▾</span>
+      <Caret />
       {!name && fallback ? <span className="pl-avatar pl-avatar-fallback">{fallback}</span> : null}
     </button>);
 }

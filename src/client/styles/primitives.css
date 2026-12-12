@@ -224,3 +224,8 @@
 .pl-fk-radio-opt .pl-kind-ico,.pl-fk-radio-opt svg{vertical-align:-3px;margin-right:5px}
 /* 提示词多行框加大：min-height 200px、垂直可拖。 */
 .pl-fk-prompt textarea{min-height:200px;resize:vertical}
+
+/* 紧凑动作型选择入口（值区已展示实体，控件区只留「更换」）：不要占满整行。 */
+.pl-fk-searchpick.pl-fk-action{align-self:flex-start;display:inline-flex;align-items:center;gap:5px;width:auto;height:28px;padding:0 10px;border:1px solid var(--dsw-alias-border-l1);border-radius:var(--pl-radius-2);background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-secondary);font-size:var(--pl-font-xs);cursor:pointer}
+.pl-fk-searchpick.pl-fk-action:hover{color:var(--dsw-alias-label-primary);border-color:var(--dsw-alias-border-l2)}
+.pl-fk-caret{flex:0 0 auto;opacity:.7}
