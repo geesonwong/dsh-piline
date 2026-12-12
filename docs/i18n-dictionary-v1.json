@@ -10,8 +10,8 @@
     "excluded": "品牌名 PiLine、DSH、Start/End/flow/rework 等协议词保留原文不设键；动态数据（Agent 名、任务标题、工作流名、模型名、Skill 名、工作区名、Cycle 名）不翻译",
     "combos": "组合行由键以 “ · ” 拼接，不单设键：工作流元信息「{n} 节点 · {n} 返工边 · {n} 个任务 · 更新 {age}」= workflows.nodeCount + workflows.reworkCount + workflows.taskCount + common.updatedAge；出边行「{target} · {kind}」= workflows.inspector.outEdgeItem；共享后缀 = common.sharedSuffix",
     "totals": {
-      "zh": 868,
-      "en": 868
+      "zh": 878,
+      "en": 878
     }
   },
   "zh": {
@@ -882,7 +882,17 @@
     "workflows.templateWillCreate": "将新建",
     "workflows.templateReused": "复用已有：{names}",
     "workflows.templateIntroSectionWorkflow": "工作流",
-    "workflows.templateIntroSectionAgents": "Agent"
+    "workflows.templateIntroSectionAgents": "Agent",
+    "workflows.sessionField": "会话",
+    "workflows.sessionNew": "＋ 新建会话",
+    "workflows.sessionUnassigned": "未选择会话",
+    "workflows.sessionReuse": "复用 {name} 的会话",
+    "workflows.sessionGroupL1": "任务负责人（{name}）",
+    "workflows.sessionsTitle": "会话",
+    "workflows.sessionUsedBy": "被 {n} 个节点使用",
+    "workflows.sessionDeleteBlocked": "先解绑 {n} 个节点",
+    "workflows.sessionL1Fixed": "任务负责人会话固定存在，不可删除",
+    "workflows.sessionAgentDeleted": "指派的 Agent 已删除，请重新选择会话"
   },
   "en": {
     "prompt.diffSummary": "+{added} / -{removed} lines",
@@ -1752,6 +1762,16 @@
     "workflows.templateWillCreate": "New",
     "workflows.templateReused": "Reusing existing: {names}",
     "workflows.templateIntroSectionWorkflow": "Workflow",
-    "workflows.templateIntroSectionAgents": "Agents"
+    "workflows.templateIntroSectionAgents": "Agents",
+    "workflows.sessionField": "Session",
+    "workflows.sessionNew": "＋ New session",
+    "workflows.sessionUnassigned": "No session picked",
+    "workflows.sessionReuse": "Reusing session {name}",
+    "workflows.sessionGroupL1": "Task owner ({name})",
+    "workflows.sessionsTitle": "Sessions",
+    "workflows.sessionUsedBy": "used by {n} nodes",
+    "workflows.sessionDeleteBlocked": "unbind {n} nodes first",
+    "workflows.sessionL1Fixed": "The task-owner session is built-in and cannot be deleted",
+    "workflows.sessionAgentDeleted": "The assigned agent was deleted, pick a session again"
   }
 }

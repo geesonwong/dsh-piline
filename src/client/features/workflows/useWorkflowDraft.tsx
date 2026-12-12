@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { tr } from '../../i18n';
-import { agentById, isShared, strListOf, wfGuardText } from '../../lib/format';
+import { agentById, graphSessionKeyOf, isShared, strListOf, wfGuardText } from '../../lib/format';
 import { latestStateOf } from '../../store/piline-store';
 import { wfAxisX } from '../../components/FlowCanvasCore';
 import { wfNormalizeCoords, wfRelayoutAll } from '../../../shared/wf-coords';
@@ -43,9 +43,9 @@ export function wfValidate(draft: any, agents: any[]) {
 }
 
 function initDraft(graph: any) {
-  const nodes = (graph.nodes || []).map((n: any) => ({ key: n.key, name: n.name || '', nodeRole: n.nodeRole || 'normal', kind: n.nodeRole === 'normal' ? (['agent', 'human', 'collab'].includes(n.kind) ? n.kind : 'agent') : 'marker', prompt: n.prompt || '', outcome: n.outcome || '', assigneeKind: n.assigneeKind || (n.kind === 'human' ? 'human' : 'agent'), agentId: n.agentId || null, agentName: n.agentName || '', x: Number(n.x) || 0, y: Number(n.y) || 0, skills: strListOf(n.skills), models: strListOf(n.models), ownedSkills: parseOwnedSkills(n.ownedSkills), configJson: n.configJson || '{}' }));
+  const nodes = (graph.nodes || []).map((n: any) => ({ key: n.key, name: n.name || '', nodeRole: n.nodeRole || 'normal', kind: n.nodeRole === 'normal' ? (['agent', 'human', 'collab'].includes(n.kind) ? n.kind : 'agent') : 'marker', prompt: n.prompt || '', outcome: n.outcome || '', assigneeKind: n.assigneeKind || (n.kind === 'human' ? 'human' : 'agent'), agentId: n.agentId || null, agentName: n.agentName || '', sessionKey: n.sessionKey || null, x: Number(n.x) || 0, y: Number(n.y) || 0, skills: strListOf(n.skills), models: strListOf(n.models), ownedSkills: parseOwnedSkills(n.ownedSkills), configJson: n.configJson || '{}' }));
   const norm = wfNormalizeCoords(nodes, graph.edges || []);
-  return { changed: norm.changed, draft: { name: graph.name || '', description: graph.description || '', defaultL1AgentId: graph.defaultL1AgentId || '', defaultL1Name: graph.defaultL1Name || '', nodes: norm.nodes, edges: (graph.edges || []).map((e: any) => ({ fromKey: e.fromKey, toKey: e.toKey, kind: e.kind || 'flow', label: e.label || '', guardJson: e.guardJson || '', maxIterations: Number(e.maxIterations) || 0 })) } };
+  return { changed: norm.changed, draft: { name: graph.name || '', description: graph.description || '', defaultL1AgentId: graph.defaultL1AgentId || '', defaultL1Name: graph.defaultL1Name || '', sessions: (graph.sessions || []).map((s: any) => ({ key: String(s.key || ''), name: String(s.name || s.key || ''), kind: s.kind || 'agent', agentId: s.agentId || null })), nodes: norm.nodes, edges: (graph.edges || []).map((e: any) => ({ fromKey: e.fromKey, toKey: e.toKey, kind: e.kind || 'flow', label: e.label || '', guardJson: e.guardJson || '', maxIterations: Number(e.maxIterations) || 0 })) } };
 }
 
 export function useWorkflowDraft({ scope, graph, agents, act, setToast, onPublished }: any) {
@@ -94,10 +94,12 @@ export function useWorkflowDraft({ scope, graph, agents, act, setToast, onPublis
     nodes: d.nodes.map((n: any) => ({
       key: n.key, name: n.name || n.key, nodeRole: n.nodeRole, kind: n.nodeRole === 'normal' ? n.kind : 'marker', x: Math.round(Number(n.x) || 0), y: Math.round(Number(n.y) || 0),
       prompt: n.prompt || '', outcome: n.outcome || undefined, assigneeKind: n.nodeRole === 'normal' ? (n.assigneeKind || (n.kind === 'human' ? 'human' : 'agent')) : undefined,
-      agentId: n.nodeRole === 'normal' && n.assigneeKind !== 'l1_owner' ? (n.agentId || undefined) : undefined, skills: strListOf(n.skills), models: strListOf(n.models),
+      agentId: n.nodeRole === 'normal' && n.assigneeKind !== 'l1_owner' ? (n.agentId || undefined) : undefined, sessionKey: n.nodeRole === 'normal' ? (n.sessionKey || undefined) : undefined, skills: strListOf(n.skills), models: strListOf(n.models),
       ownedSkills: (n.ownedSkills || []).map((s: any) => (s.files && Object.keys(s.files).length ? { name: s.name, files: s.files } : { name: s.name })), configJson: n.configJson || '{}',
     })),
     edges: d.edges.map((e: any) => ({ fromKey: e.fromKey, toKey: e.toKey, kind: e.kind || 'flow', label: e.label || '', guardJson: isRework(e) ? (e.guardJson || undefined) : undefined, maxIterations: isRework(e) ? Math.max(1, Number(e.maxIterations) || 1) : undefined })),
+    /* v0.4 M3：始终随保存提交 sessions——否则 Host 会按指派自动重生成，覆盖用户自定义会话。 */
+    sessions: (d.sessions || []).map((s: any) => ({ key: s.key, name: s.name, kind: s.kind, agentId: s.agentId || undefined })),
   });
   const persist = async () => {
     const next = relayout(draftRef.current); draftRef.current = next; setDraft(next);
@@ -116,6 +118,19 @@ export function useWorkflowDraft({ scope, graph, agents, act, setToast, onPublis
     setBusy(true); const s = await persist(); if (!s.ok) { setBusy(false); return; }
     const pr = await act('graph.publish', { versionId: versionRef.current }, false); setBusy(false); if (pr.ok) { setDirty(false); onPublished?.(graph.id); }
   };
+  /* v0.4 M3：会话操作——同 Agent 重名自动 _2/_3；l1 会话固定不可删。 */
+  const nextSessionKey = (agentId: any) => {
+    const taken = new Set(draftRef.current.sessions.map((s: any) => s.key)), base = graphSessionKeyOf(agentId);
+    let k = base, i = 2; while (taken.has(k)) k = base + '_' + i++; return k;
+  };
+  const addSession = (agent: any, nodeKey?: string) => {
+    const key = nextSessionKey(agent.id), name = agent.displayName || agent.name || key;
+    mutate(d => ({ ...d, sessions: [...(d.sessions || []), { key, name, kind: 'agent', agentId: agent.id }] }));
+    if (nodeKey) patchNode(nodeKey, { sessionKey: key, assigneeKind: 'agent', agentId: agent.id });
+    return key;
+  };
+  const renameSession = (key: string, name: string) => mutate(d => ({ ...d, sessions: d.sessions.map((s: any) => s.key === key ? { ...s, name } : s) }));
+  const removeSession = (key: string) => mutate(d => ({ ...d, sessions: d.sessions.filter((s: any) => s.key !== key) }));
   const { checks } = useMemo(() => wfValidate(draft, agents || []), [draft, agents]);
-  return { draft, sel, setSel, dirty, busy, version, status, baseVersion, checks, canUndo: undoRef.current.length > 0, canRedo: redoRef.current.length > 0, mutate, undo, redo, beginDrag, moveNode, patchNode, patchEdge, addNode, addEdge, removeSelection, autoLayout, saveDraft, publish };
+  return { draft, sel, setSel, dirty, busy, version, status, baseVersion, checks, canUndo: undoRef.current.length > 0, canRedo: redoRef.current.length > 0, mutate, undo, redo, beginDrag, moveNode, patchNode, patchEdge, addNode, addEdge, removeSelection, autoLayout, saveDraft, publish, addSession, renameSession, removeSession };
 }
