@@ -34,7 +34,7 @@ test('session guard ②: 节点面板会话优先——已有会话只读复用�
   assert.match(inspector, /isHuman \? humanSessions\(\)/, 'human nodes pick from human sessions only');
   assert.ok(!/value="__new">\{tr\('workflows\.sessionNew'\)\}<\/option>\)\}/.test(inspector), 'no new-session entry inside the human branch');
   assert.match(inspector, /workflows\.sessionReuse/, 'existing session shows the reuse hint (agent selector hidden)');
-  assert.match(inspector, /curSession \? renderBoundAgent\(curSession/, 'bound nodes show the read-only agent card instead of the agent picker');
+  assert.match(inspector, /value=\{cur \? renderBoundAgent\(cur/, 'bound nodes show the read-only agent card as the value slot');
   assert.match(inspector, /bindSession\(n, s\)/, 'picking a session binds the node to it');
 });
 

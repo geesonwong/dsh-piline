@@ -187,7 +187,7 @@
 .pl-fk-row-main{flex:1 1 auto;display:flex;align-items:center;gap:6px;overflow:hidden}
 .pl-fk-row-sec{flex:none;display:flex;align-items:center;gap:6px;font-size:var(--pl-font-micro);color:var(--dsw-alias-label-secondary)}
 .pl-fk-row-actions{flex:none;display:flex;gap:4px}
-.pl-fk-section{display:flex;flex-direction:column;gap:10px;margin-top:16px}
+.pl-fk-section{display:flex;flex-direction:column;gap:10px;margin-top:20px}
 .pl-fk-section-head{display:flex;align-items:center;gap:8px}
 .pl-fk-section-head h4{margin:0;font-size:var(--pl-font-sm)}
 .pl-fk-section .pl-fk-field + .pl-fk-field{margin-top:0}
@@ -195,3 +195,27 @@
 /* 兜底：任何遗漏 className 的原生 select 也套统一箭头/内边距（防回归）。 */
 .pl-root select:not(.pl-fk-select){appearance:none;-webkit-appearance:none;height:25px;padding:0 26px 0 var(--pl-space-2);border:1px solid var(--dsw-alias-border-l1);border-radius:var(--pl-radius-1);background:var(--dsw-alias-bg-base);background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%237c8797' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 8px center;color:var(--dsw-alias-label-primary);font-family:inherit;font-size:var(--pl-font-sm);max-width:100%}
 [data-pl-theme="dark"] .pl-root select:not(.pl-fk-select){background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23a8b3c0' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")}
+
+/* ===== v0.4 M8 字段三槽位（尺寸规范：控件高 30 / 描述 96 / 提示词 200 / 块内 6 / 块间 20 / chip 24,6）===== */
+.pl-fk-block{display:flex;flex-direction:column;gap:6px;min-width:0}
+/* Geeson 2026-12-13 规则：块内 6px、块间 20px、只用间距不加分隔线。
+   块间用兄弟 margin 精确定义 20px，宿主容器需 gap:0（见 .pl-wf-editor-body / .pl-fk-stack）。 */
+.pl-fk-block + .pl-fk-block{margin-top:20px}
+.pl-fk-btnrow + .pl-fk-block,.pl-fk-block + .pl-fk-btnrow{margin-top:20px}
+.pl-fk-block > .pl-fk-label{font-size:var(--pl-font-xs);color:var(--dsw-alias-label-secondary);display:flex;align-items:center;gap:4px}
+.pl-fk-required{color:var(--dsw-alias-state-error-primary)}
+.pl-fk-block > .pl-fk-value,.pl-fk-block > .pl-fk-control{display:flex;flex-direction:column;gap:6px;min-width:0}
+.pl-fk-block > .pl-fk-control{align-items:stretch}
+.pl-fk-block > .pl-fk-control:has(.pl-fk-addaction){flex-direction:row;align-items:center;gap:8px}
+.pl-fk-addaction{height:28px;padding:0 10px;border:1px dashed var(--dsw-alias-border-l2);border-radius:var(--pl-radius-1);background:transparent;color:var(--dsw-alias-label-secondary);font-family:inherit;font-size:var(--pl-font-xs);cursor:pointer;flex:none}
+.pl-fk-addaction:hover:not(:disabled){color:var(--dsw-alias-label-primary);border-color:var(--dsw-alias-label-secondary)}
+.pl-fk-addaction:disabled{opacity:.5;cursor:default}
+.pl-fk-valuetext{display:flex;flex-direction:column;gap:2px}
+.pl-fk-valuetext-primary{font-size:var(--pl-font-sm);color:var(--dsw-alias-label-primary);line-height:1.45}
+.pl-fk-valuetext-sec{font-size:var(--pl-font-micro);color:var(--dsw-alias-label-secondary);line-height:1.4}
+.pl-fk-valueentity{min-width:0}
+.pl-fk-valuechips{display:flex;flex-direction:column;gap:6px}
+.pl-fk-chipgroup-label{font-size:var(--pl-font-micro);color:var(--dsw-alias-label-secondary)}
+.pl-fk-radio-opt .pl-kind-ico,.pl-fk-radio-opt svg{vertical-align:-3px;margin-right:5px}
+/* 提示词多行框加大：min-height 200px、垂直可拖。 */
+.pl-fk-prompt textarea{min-height:200px;resize:vertical}

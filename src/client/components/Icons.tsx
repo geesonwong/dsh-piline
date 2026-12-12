@@ -78,6 +78,9 @@ export function ThemeIcon({ mode }: { mode?: string }) {
   if (mode === 'dark') return <PathIcon name="moon" />;
   return <Svg><circle cx={7} cy={7} r={5.5} /><path d="M7 1.5a5.5 5.5 0 0 1 0 11z" fill="currentColor" stroke="none" /></Svg>;
 }
+export const KindAgentIco = ({ size = 16 }: { size?: number }) => <PathIcon name="kindAgent" size={size} />;
+export const KindHumanIco = ({ size = 16 }: { size?: number }) => <PathIcon name="kindHuman" size={size} />;
+export const KindCollabIco = ({ size = 16 }: { size?: number }) => <PathIcon name="kindCollab" size={size} />;
 export const LangIcon = () => <Svg><circle cx={7} cy={7} r={5.5} /><ellipse cx={7} cy={7} rx={2.5} ry={5.5} />{PATH_ICONS.lang.paths.map(S)}</Svg>;
 export const FolderGlyph = ({ open, size = 16 }: { open?: boolean; size?: number }) => <PathIcon name={open ? 'folderOpen' : 'folder'} size={size} />;
 export const ChevronsIcon = ({ up, size = 14 }: { up?: boolean; size?: number }) => <Svg size={size} viewBox="0 0 24 24" strokeWidth={2.2}>{PATH_ICONS[up ? 'chevronsClose' : 'chevronsOpen'].paths.map(S)}</Svg>;

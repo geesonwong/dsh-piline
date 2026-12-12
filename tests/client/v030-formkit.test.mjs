@@ -14,6 +14,15 @@ const draft = readClientFile('features/workflows/useWorkflowDraft.tsx');
 const css = readFileSync(`${here}src/client/styles/primitives.css`, 'utf8');
 const wfCss = readFileSync(`${here}src/client/styles/workflow.css`, 'utf8');
 
+test('FK guard ⑧ (M8): 块间精确 20px —— 不由宿主容器 gap 承担', () => {
+  /* 真机事故：块间距写在 .pl-fk-section 上，但检查器直接挂 .pl-fk-block，
+     父级 gap:9px 导致块间实际只有 9px。现在块间距由兄弟 margin 精确定义，
+     并要求检查器自身 gap:0，杜绝「规则写了但没生效」。 */
+  assert.match(css, /\.pl-fk-block \+ \.pl-fk-block\{margin-top:20px\}/, 'block-to-block spacing is exactly 20px');
+  const wfCss = readFileSync(`${here}src/client/styles/workflow.css`, 'utf8');
+  assert.match(wfCss, /\.pl-wf-inspector\{[^}]*gap:0;/, 'inspector must not add its own gap (block margins own the spacing)');
+});
+
 test('M7 guard ①: FormKit 落地且覆盖两个编辑面（Field/TextInput/TextArea/RadioRow/Select/RowList/ButtonRow）', () => {
   for (const c of ['Field', 'TextInput', 'TextArea', 'RadioRow', 'Select', 'SearchPick', 'Chips', 'ReadonlyCard', 'RowList', 'Section', 'ButtonRow']) {
     assert.match(kit, new RegExp(`export function ${c}\\(`), `FormKit exports ${c}`);
@@ -21,7 +30,7 @@ test('M7 guard ①: FormKit 落地且覆盖两个编辑面（Field/TextInput/Tex
   assert.match(inspector, /import \* as FK from '\.\.\/\.\.\/components\/FormKit';/, 'inspector imports FormKit');
   assert.match(inspector, /<FK\.TextInput/, 'workflow/node names use FK.TextInput');
   assert.match(inspector, /<FK\.TextArea/, 'description uses FK.TextArea');
-  assert.match(inspector, /<FK\.RadioRow/, 'node type uses FK.RadioRow');
+  assert.match(inspector, /<FK\.Segment/, 'node type uses FK.Segment (icon radio row)');
   assert.match(inspector, /<FK\.Select/, 'all inspector dropdowns use FK.Select');
   assert.match(inspector, /<FK\.RowList/, 'sessions and edge lists use FK.RowList');
   assert.match(inspector, /<FK\.ButtonRow/, 'inspector actions use FK.ButtonRow');

@@ -9,7 +9,7 @@ export const modelDisplayName = modelTitleOf;
 
 type ComboOption = { value: string; label: string; group?: string; sub?: string; keywords?: string; free?: boolean };
 
-function AgentCombo({ value, onChange, options, placeholder, onPick, ariaLabel, disabled }: {
+export function AgentCombo({ value, onChange, options, placeholder, onPick, ariaLabel, disabled }: {
   value: string; onChange: (v: string) => void; options: ComboOption[]; placeholder?: string; onPick: (o: ComboOption) => void; ariaLabel?: string; disabled?: boolean;
 }) {
   const [open, setOpen] = useState(false), [active, setActive] = useState(0), boxRef = useRef<HTMLDivElement | null>(null);

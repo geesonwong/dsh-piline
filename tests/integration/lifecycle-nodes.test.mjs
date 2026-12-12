@@ -196,14 +196,17 @@ test('editor exposes prompt + skills for start/end and serializes them', () => {
   const inspector = sliceBetween(readClientFile('features/workflows/WorkflowInspector.tsx'), 'const renderNode = (n: any) =>', 'const ownerAgent = ');
   /* v0.4 M6：属性面板按「名称→类型→会话→提示词→Skill→默认模型→出边」重排，AssetFields 收成一行调用；
      判据随之改为「条件含 marker 且同时传 models/skills」——意图（开始/结束节点也能配 Skill 与模型）不变。 */
-  assert.match(inspector, /\{marker \|\| n\.kind !== 'human' \? <AssetFields showModels=\{true\} skillsFirst=\{true\} models=\{strListOf\(n\.models\)\} skills=\{strListOf\(n\.skills\)\}/,
-    'marker inspector renders nodeAssets (skills/models)');
+  /* v0.4 M8：Skill/模型改为 FieldBlock 直渲染；marker 仍包含（marker || n.kind !== 'human' 条件不变）。 */
+  assert.match(inspector, /\{marker \|\| n\.kind !== 'human' \? \(<>\s*<FK\.FieldBlock label=\{tr\('workflows\.inspector\.skillsLabel'\)\} value=\{<FK\.ValueChips groups=\{\[/,
+    'marker nodes use the FieldBlock skills/models block');
+  assert.match(inspector, /tr\('workflows\.inspector\.ownedGroup'\), items: \(n\.ownedSkills \|\| \[\]\)\.map/, 'owned skills come first as chips');
   assert.doesNotMatch(inspector, /\{!marker && n\.kind !== 'human' \? <AssetFields/, 'marker nodes must not be excluded from the skills/models block');
   /* 2026-12-10：提示词输入统一改为 PromptField（内联 Markdown 预览 + 编辑弹框），
      判据对象随之改成「挂载 PromptField 且写回走 patchNode」——两条都在，比旧断言更严。 */
   const labelAt = inspector.indexOf("const promptLabel = tr(!marker && n.kind === 'human' ? 'workflows.inspector.noteField' : 'workflows.inspector.promptField');");
-  assert.ok(labelAt > 0 && inspector.indexOf('<Fld label={promptLabel}><PromptField') > labelAt, 'marker inspector mounts the prompt editor');
-  assert.match(inspector, /<PromptField value=\{n\.prompt \|\| ''\} height=\{160\} onChange=\{\(v: string\) => patchNode\(n\.key, \{ prompt: v \}\)\}/, 'prompt editor writes back through patchNode');
+  /* v0.4 M8：提示词改走 FieldBlock（值区省略、200px 大框），PromptField 仍由 patchNode 写回。 */
+  assert.ok(labelAt > 0 && inspector.indexOf('<div className="pl-fk-prompt"><PromptField') > labelAt, 'marker inspector mounts the prompt editor');
+  assert.match(inspector, /<PromptField value=\{n\.prompt \|\| ''\} height=\{200\} onChange=\{\(v: string\) => patchNode\(n\.key, \{ prompt: v \}\)\}/, 'prompt editor writes back through patchNode');
   /* 保存载荷：skills/models 紧跟在一起且不再带 nodeRole 条件。 */
   assert.match(readClientFile('features/workflows/useWorkflowDraft.tsx'), /skills: strListOf\(n\.skills\), ?\s*models: strListOf\(n\.models\),/, 'save payload keeps skills/models for every node');
   assert.ok(!/skills: n\.nodeRole === 'normal' && n\.kind === 'agent'/.test(src), 'no role-based filtering of node skills on save');

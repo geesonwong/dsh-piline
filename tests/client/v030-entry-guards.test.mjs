@@ -35,7 +35,9 @@ test('entry guard ②: AssetFields exposes showModels and both editors pass show
   assert.match(agentProfile, /<AssetFields showModels=\{false\}/, 'Agent editing hides the model entry');
   const inspector = readClientFile('features/workflows/WorkflowInspector.tsx');
   /* v0.4 M6：节点编辑器重新露出「默认模型」（showModels=true + skillsFirst 排序），Agent 编辑仍隐藏。 */
-  assert.match(inspector, /<AssetFields showModels=\{true\} skillsFirst=\{true\}/, 'workflow node editing shows model entry in skills-first order');
+  /* v0.4 M8：节点编辑器改为 FieldBlock 直渲染（Skill=chips、模型=combo+空态沿用 L1），不再经 AssetFields。 */
+  assert.match(inspector, /<AgentCombo value=\{modelInput\}/, 'node model entry uses the AgentCombo search picker');
+  assert.match(inspector, /tr\('workflows\.inspector\.modelInherit'\)/, 'node model empty value = inherit-L1 copy');
   /* 除了这两处调用点，客户端不允许出现省略 showModels 的 AssetFields 用法（防止新增入口默认露出模型）。 */
   const callers = [...src.matchAll(/<AssetFields(?![^>]*showModels)/g)].length;
   assert.equal(callers, 0, `every AssetFields call site must pass showModels explicitly (found ${callers} without it)`);
