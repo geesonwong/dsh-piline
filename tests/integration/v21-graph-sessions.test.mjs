@@ -62,17 +62,18 @@ test('021 迁移回填：同 Agent 同会话、l1/human 固定 key、实例回�
     const keyOf = id => `s_${id.toLowerCase().replace(/-/g, '').slice(0, 8)}`;
     const sessions = db.prepare("SELECT key,kind,agent_id FROM graph_sessions WHERE graph_version_id='gv-21' ORDER BY key").all();
     const before = sessions.map(s => [s.key, s.kind, s.agent_id]);
-    assert.deepEqual(sessions.map(s => [s.key, s.kind]), [['human', 'human'], ['l1', 'l1_owner'], [keyOf(dev1), 'agent'], [keyOf(dev2), 'agent']], 'per-version sessions');
+    /* v0.4 M2 返工：dev1 是本版本 default_l1，其 agent 指派归 l1 会话，不生成 agent 会话。 */
+    assert.deepEqual(sessions.map(s => [s.key, s.kind]), [['human', 'human'], ['l1', 'l1_owner'], ['s_dev2', 'agent']], 'per-version sessions (dev1=L1 归 l1，dev2 独立 agent 会话)');
     assert.equal(sessions.filter(s => s.key === 'l1' && s.kind === 'l1_owner').length, 1, 'exactly one l1 session');
     const na = db.prepare('SELECT node_key,assignee_kind,session_key FROM node_assignments ORDER BY node_key').all();
-    assert.equal(na.find(r => r.node_key === 'a1').session_key, keyOf(dev1), 'same agent -> same session');
-    assert.equal(na.find(r => r.node_key === 'a2').session_key, keyOf(dev1), 'same agent -> same session (second node)');
+    assert.equal(na.find(r => r.node_key === 'a1').session_key, 'l1', 'explicit L1-agent assignment -> l1 session (v0.4 M2 rework)');
+    assert.equal(na.find(r => r.node_key === 'a2').session_key, 'l1', 'explicit L1-agent assignment -> l1 session (second node)');
     assert.equal(na.find(r => r.node_key === 'b1').session_key, keyOf(dev2), 'other agent -> own session');
     assert.equal(na.find(r => r.node_key === 'h1').session_key, 'human', 'human -> human');
     assert.equal(db.prepare("SELECT count(*) n FROM node_assignments WHERE graph_version_id='gv-21' AND session_key IS NULL").get().n, 0, 'no NULL session_key');
     const ai = db.prepare('SELECT kind,session_key FROM agent_instances ORDER BY kind').all();
     assert.equal(ai.find(r => r.kind === 'L1').session_key, 'l1', 'L1 instance -> l1');
-    assert.equal(ai.find(r => r.kind === 'L2').session_key, keyOf(dev2), 'L2 instance -> agent session');
+    assert.equal(ai.find(r => r.kind === 'L2').session_key, 's_dev2', 'L2 instance -> agent session');
     assert.equal(db.prepare('PRAGMA foreign_key_check').all().length, 0, 'FK check clean');
     assert.deepEqual(db.prepare('SELECT key,name,kind,agent_id FROM graph_sessions ORDER BY key').all().map(s => [s.key, s.kind, s.agent_id]), before, 'idempotent re-run zero change');
   } finally { try { db.close(); } catch {} rmSync(dbPath, { force: true }); }
@@ -88,8 +89,8 @@ test('保存路径：不传 sessions 自动生成（旧客户端兼容），grap
       versionId: g.versionId, name: g.name, defaultL1AgentId: TEST_LEAD,
       nodes: [
         { key: 'start', name: '开始', nodeRole: 'start', kind: 'marker', x: 0, y: 0 },
-        { key: 'n1', name: '工作', nodeRole: 'normal', kind: 'agent', assigneeKind: 'agent', agentId: TEST_LEAD, prompt: 'a', x: 200, y: 0 },
-        { key: 'n2', name: '工作2', nodeRole: 'normal', kind: 'agent', assigneeKind: 'agent', agentId: TEST_LEAD, prompt: 'b', x: 400, y: 0 },
+        { key: 'n1', name: '工作', nodeRole: 'normal', kind: 'agent', assigneeKind: 'agent', agentId: TEST_DEV, prompt: 'a', x: 200, y: 0 },
+        { key: 'n2', name: '工作2', nodeRole: 'normal', kind: 'agent', assigneeKind: 'agent', agentId: TEST_DEV, prompt: 'b', x: 400, y: 0 },
         { key: 'h1', name: '拍板', nodeRole: 'normal', kind: 'human', assigneeKind: 'human', agentId: 'Boss', prompt: '拍板', x: 600, y: 0 },
         { key: 'end', name: '完成', nodeRole: 'end', kind: 'marker', x: 800, y: 0 },
       ],
@@ -99,8 +100,8 @@ test('保存路径：不传 sessions 自动生成（旧客户端兼容），grap
     assert.equal(view.sessions.length, 3, 'l1 + 同 Agent 合并 + human = 3 sessions');
     const l1 = view.sessions.find(s => s.key === 'l1');
     assert.ok(l1 && l1.kind === 'l1_owner', 'l1 session present');
-    const agentKey = `s_${TEST_LEAD.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 8)}`; // 与 sessionKeyBase 同规则（非字母数字全部剥除）
-    assert.ok(view.sessions.find(s => s.key === agentKey && s.agentId === TEST_LEAD), 'agent session merged');
+    const agentKey = `s_${TEST_DEV.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 8)}`; // 与 sessionKeyBase 同规则（非字母数字全部剥除）
+    assert.ok(view.sessions.find(s => s.key === agentKey && s.agentId === TEST_DEV), 'agent session merged');
     assert.ok(view.sessions.find(s => s.key === 'human' && s.kind === 'human'), 'human session');
     const n1 = view.nodes.find(n => n.key === 'n1'), n2 = view.nodes.find(n => n.key === 'n2');
     assert.equal(n1.sessionKey, agentKey, 'node carries sessionKey');
@@ -187,9 +188,10 @@ test('021 撞名兜底：clone:agent: 前缀剥离 + 前 8 位撞名追加 _2，
     const WS_021 = readFileSync(`${here}db/workspace/021_graph_sessions.sql`, 'utf8');
     db.exec(WS_021);
     const sessions = db.prepare("SELECT key, agent_id FROM graph_sessions WHERE graph_version_id='gvc' AND kind='agent' ORDER BY key").all();
-    assert.deepEqual(sessions.map(s => s.key), ['s_2f35b399', 's_9308a6ad', 's_9308a6ad_2', 's_98ccf5ac'], 'clone prefix stripped; collision gets _2');
+    /* v0.4 M2 返工：c1 显式指派了 default_l1（clone:agent:2f35…），归 l1 会话，不再生成 s_2f35b399。 */
+    assert.deepEqual(sessions.map(s => s.key), ['s_9308a6ad', 's_9308a6ad_2', 's_98ccf5ac'], 'clone prefix stripped; collision gets _2');
     const na = db.prepare('SELECT node_key, session_key FROM node_assignments ORDER BY node_key').all();
-    assert.equal(na.find(r => r.node_key === 'c1').session_key, 's_2f35b399', 'clone agent A points to own session');
+    assert.equal(na.find(r => r.node_key === 'c1').session_key, 'l1', 'clone L1-agent assignment -> l1 session (v0.4 M2 rework)');
     assert.equal(na.find(r => r.node_key === 'c2').session_key, 's_98ccf5ac', 'clone agent B points to own session');
     assert.equal(na.find(r => r.node_key === 'd1').session_key, 's_9308a6ad', 'collision first keeps base key');
     assert.equal(na.find(r => r.node_key === 'd2').session_key, 's_9308a6ad_2', 'collision second gets _2 and still points to its own session');

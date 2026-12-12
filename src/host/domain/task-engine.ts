@@ -4,6 +4,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } fr
 import { join, resolve, sep } from 'node:path';
 import { PilineError, assertCond, mustGet } from '../core/errors.js';
 import { insertRow, withImmediateTx } from '../core/db.js';
+import { sessionKeyOf } from '../repo/design-repo.js';
 import { ensureWorkspaceDataDir } from '../core/paths.js';
 import { type WorkspaceContext } from '../core/store-manager.js';
 import { enqueueDispatch, recordRevision } from '../dispatch.js';
@@ -211,6 +212,15 @@ export function dispatchForTargets(tx: any, globalDb: any, task: any, targets: a
     if (!(target.kind !== 'human' && (target.is_ready === 1 || target.status === 'running')) && !isHuman) continue;
     const causeId = nodeDispatchCause(tx, task.id, target.id), rt = effectiveNodeRuntime(tx, globalDb, task.id, target);
     const payload = { nodeName: target.name, nodeRole: target.node_role, prompt: target.prompt || '', requires: isHuman ? 'human' : (isMarker ? 'L1' : 'L2'), skills: rt.skills, model: rt.model, nodeSkills: rt.nodeSkills, nodeModels: rt.nodeModels };
+    /* v0.4 M2：无实例的非人机器节点＝指派 Agent 已删除（session_key NULL 或会话无实例）——
+       不可启动：标 blocked 并给 L1 明确通知，而不是兜底让 L1 代跑。 */
+    if (!isHuman && !isMarker && target.kind !== 'human' && !target.assignee_agent_instance_id) {
+      /* blocked_reason 枚举受 nodes CHECK 约束（human/external/failed），复用 external；
+         具体文案进 L1 通知。 */
+      setNodeState(tx, target.id, 'blocked', 0, 'external', Date.now());
+      dispatchToL1(tx, task.id, target.id, 'node.blocked', { nodeName: target.name, requires: 'human', note: `节点 ${target.name} 的指派 Agent 已删除，请在工作流里重新指派后再推进。` }, causeId);
+      continue;
+    }
     if (isHuman || isMarker || !target.assignee_agent_instance_id) { dispatchToL1(tx, task.id, target.id, target.node_role === 'end' ? 'task.nearing-end' : 'node.ready', payload, causeId); continue; }
     const assigneeSess = sessionIdOfInstance(tx, target.assignee_agent_instance_id);
     if (assigneeSess) {
@@ -267,6 +277,21 @@ export function updateTaskFieldsDomain(wctx: WorkspaceContext, actor: any, p: an
   applyTaskPatchDomain(wctx, t, pickTaskPatch(rest), actor.role);
 }
 
+/* v0.4 M2：任务的会话清单。M1 起每个版本都应有 graph_sessions（迁移回填 + 写路径生成）；
+   缺失时（防御）按指派在内存里推导，不回写（已发布版本不可变）。 */
+function effectiveSessionsFor(tx: any, versionId: string): Array<{ key: string; kind: string; agent_id: string | null }> {
+  const l1AgentId = tx.prepare('SELECT default_l1_agent_id l FROM graph_versions WHERE id=?').get(versionId)?.l || null;
+  const rows = tx.prepare('SELECT * FROM graph_sessions WHERE graph_version_id=? ORDER BY created_at, key').all(versionId);
+  if (rows.length) return rows;
+  const out: Array<{ key: string; kind: string; agent_id: string | null }> = [{ key: 'l1', kind: 'l1_owner', agent_id: null }];
+  const seen = new Set<string>();
+  for (const a of tx.prepare('SELECT * FROM node_assignments WHERE graph_version_id=? ORDER BY created_at, node_key').all(versionId)) {
+    if (a.assignee_kind === 'agent' && a.agent_id && a.agent_id !== l1AgentId) { const k = sessionKeyOf(a.agent_id); if (!seen.has(k)) { seen.add(k); out.push({ key: k, kind: 'agent', agent_id: a.agent_id }); } }
+    else if (a.assignee_kind === 'human' && !out.some(x => x.kind === 'human')) out.push({ key: 'human', kind: 'human', agent_id: a.agent_id || null });
+  }
+  return out;
+}
+
 export function createTaskRowDomain(wctx: WorkspaceContext, p: any) {
   const { graph, version, title, description, priority, cycle, module } = validateCreateTaskInput(wctx, p), taskId = randomUUID();
   const created = withImmediateTx(wctx.db, tx => {
@@ -276,27 +301,47 @@ export function createTaskRowDomain(wctx: WorkspaceContext, p: any) {
     const displayId = `T${String(seq).padStart(3, '0')}`, rootSession = `piline:${taskId}`, l1Agent = tx.prepare('SELECT * FROM agents WHERE id=?').get(l1AgentId);
     const addInst = (extra: Record<string, any>) => { const id = randomUUID(); insertRow(tx, 'agent_instances', { id, workspace_id: wctx.workspaceId, root_session_id: rootSession, task_id: taskId, status: 'active', ...extra }); return id; };
     insertRow(tx, 'tasks', { id: taskId, workspace_id: wctx.workspaceId, display_id: displayId, root_session_id: 'piline', graph_id: graph.id, graph_version_id: version.id, title, description, l1_agent_id: l1AgentId, priority, cycle, module });
-    const l1InstId = addInst({ agent_id: l1AgentId, kind: 'L1', is_task_owner: 1, depth: 1, seq: 0, runtime_name: instanceHandleOf(displayId, instanceRoleToken(l1Agent)), display_name: l1DisplayName(displayId, title), path: 'root' });
+    const l1Handle = instanceHandleOf(displayId, instanceRoleToken(l1Agent));
+    const l1InstId = addInst({ agent_id: l1AgentId, kind: 'L1', is_task_owner: 1, depth: 1, seq: 0, runtime_name: l1Handle, display_name: l1DisplayName(displayId, title), path: 'root', session_key: 'l1' });
     tx.prepare('UPDATE tasks SET l1_agent_instance_id=? WHERE id=?').run(l1InstId, taskId);
-    const l2ByAgent = new Map<string, string>();
-    const l2Inst = (aid: string) => {
-      if (!aid || aid === l1AgentId) return l1InstId;
-      if (l2ByAgent.has(aid)) return l2ByAgent.get(aid)!;
+    /* v0.4 M2：按会话实例化——会话是实体，Agent 是会话的属性。
+       每个会话定义一个实例：l1_owner 复用 L1；human 不建实例（真人无 instance）；
+       agent 会话各建一个 L2。session_key 为 NULL 的指派（指向已软删 Agent 的老数据）
+       不建实例、节点按「指派缺失」blocked，任务照常创建。 */
+    const sessRows = effectiveSessionsFor(tx, version.id);
+    const instBySession = new Map<string, string | null>(), usedHandles = new Set<string>([l1Handle]);
+    let l2Seq = 1;
+    for (const s of sessRows) {
+      if (s.kind === 'l1_owner') { instBySession.set(s.key, l1InstId); continue; }
+      const aid = s.agent_id;
+      /* v0.4 M2 返工：agent 会话一律建 L2，即使 agent_id === l1AgentId——「一个 Agent 可以对应多个会话」
+         不给 L1 Agent 开例外；老工作流里显式指派 L1 Agent 的节点在会话生成时已归 l1 会话。 */
+      if (s.kind === 'human' || !aid) { instBySession.set(s.key, null); continue; }
       const a = tx.prepare('SELECT * FROM agents WHERE id=?').get(aid);
-      if (a?.kind !== 'agent') return l1InstId;
-      const handle = instanceHandleOf(displayId, instanceRoleToken(a));
-      const id = addInst({ agent_id: aid, parent_agent_instance_id: l1InstId, kind: 'L2', is_task_owner: 0, depth: 2, seq: 1, runtime_name: handle, display_name: a.display_name || a.name, path: `root/${handle}` });
-      return (l2ByAgent.set(aid, id), id);
-    };
+      if (a?.kind !== 'agent' || a.deleted_at) { instBySession.set(s.key, null); continue; }
+      const base = instanceHandleOf(displayId, instanceRoleToken(a));
+      let handle = base;
+      for (let i = 2; usedHandles.has(handle); i++) handle = `${base}_${i}`;
+      usedHandles.add(handle);
+      const id = addInst({ agent_id: aid, parent_agent_instance_id: l1InstId, kind: 'L2', is_task_owner: 0, depth: 2, seq: l2Seq++, runtime_name: handle, display_name: a.display_name || a.name, path: `root/${handle}`, session_key: s.key });
+      instBySession.set(s.key, id);
+    }
     const assign = new Map<string, any>(tx.prepare('SELECT * FROM node_assignments WHERE graph_version_id=?').all(version.id).map((a: any) => [a.node_key, a])), ids = new Map<string, string>();
     let normal = 0;
     for (const n of tx.prepare('SELECT * FROM graph_nodes WHERE graph_version_id=? ORDER BY sort_order, id').all(version.id)) {
       const id = randomUUID(), a = assign.get(n.key); ids.set(n.key, id);
       assertCond(n.node_role !== 'normal' || a, 'graph/assignment', `Node ${n.key} has no assignment.`);
       const aid = n.node_role === 'normal' ? (a.assignee_kind === 'l1_owner' ? l1AgentId : a.agent_id) : null;
+      /* 节点按自己的 session_key 拿实例；human 节点恒无实例；l1_owner 指派兜底 L1。 */
+      /* 指派没带 session_key（防御）时按 agent_id 推导，与会话生成同规则。 */
+      const sk = n.node_role === 'normal' ? (a.session_key || null) : null;
+      /* 显式指派 L1 Agent 的 agent 指派（老数据/防御）也归 l1 会话 → L1 实例，与迁移/保存路径同规则。 */
+      const isL1AgentAssign = n.node_role === 'normal' && a.assignee_kind === 'agent' && a.agent_id === l1AgentId;
+      const skEff = sk || (isL1AgentAssign ? 'l1' : (n.node_role === 'normal' && a.assignee_kind === 'agent' && a.agent_id ? sessionKeyOf(a.agent_id) : null));
+      const inst = skEff ? (instBySession.get(skEff) ?? null) : (n.node_role === 'normal' && a.assignee_kind === 'l1_owner' ? l1InstId : null);
       insertRow(tx, 'nodes', {
         id, task_id: taskId, display_id: n.node_role === 'start' ? 'S' : n.node_role === 'end' ? 'E' : String(++normal), template_node_key: n.key, name: n.name, kind: n.kind,
-        node_role: n.node_role, status: 'not_started', is_ready: 0, assignee_agent_id: aid, assignee_agent_instance_id: aid ? l2Inst(aid) : null,
+        node_role: n.node_role, status: 'not_started', is_ready: 0, assignee_agent_id: aid, assignee_agent_instance_id: inst,
         prompt: n.prompt, skills_json: n.skills_json || '[]', layout_x: n.layout_x, layout_y: n.layout_y,
       });
     }

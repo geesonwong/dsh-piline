@@ -87,7 +87,11 @@ export async function bindL2Domain(wctx: WorkspaceContext, actor: any, p: any, c
     if (derivedId) agentRow = wctx.db.prepare("SELECT * FROM agents WHERE deleted_at IS NULL AND kind='agent' AND id=?").get(derivedId) || null;
   }
   agentRow = mustGet(agentRow, 'agent/unresolved', '无法确定该 L2 的 Agent 身份：请补传 agentId，或传 nodeId（按节点指派自动推导指派 Agent / 任务负责人 Agent）。', 400);
-  const instance = wctx.db.prepare('SELECT * FROM agent_instances WHERE task_id=? AND agent_id=?').get(t.id, agentRow.id);
+  /* v0.4 M2：优先按节点的 session_key 找实例（同 Agent 多会话各自独立）；
+     拿不到 session_key 或该键无实例（老数据）时回落 (task_id, agent_id)，保持兼容。 */
+  const nodeSessKey = nodeRow ? (wctx.db.prepare('SELECT session_key FROM node_assignments WHERE graph_version_id=? AND node_key=?').get(t.graph_version_id, nodeRow.template_node_key)?.session_key || null) : null;
+  const instance = (nodeSessKey ? wctx.db.prepare('SELECT * FROM agent_instances WHERE task_id=? AND session_key=?').get(t.id, nodeSessKey) : null)
+    || wctx.db.prepare('SELECT * FROM agent_instances WHERE task_id=? AND agent_id=?').get(t.id, agentRow.id) || null;
   const reusedSessionId = instance?.session_id && wctx.db.prepare("SELECT 1 FROM agent_sessions WHERE session_id=? AND status NOT IN ('closed','failed')").get(instance.session_id) ? String(instance.session_id) : null;
   let refilled: any[] = [];
   withImmediateTx(wctx.db, tx => {

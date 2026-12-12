@@ -82,10 +82,15 @@ export interface SkillStatsResult {
   system: SkillStatsEntry[]; globalOwned: SkillStatsEntry[];
   workspace: { projectRoot: string; projectRootFound: boolean; dir: string; skills: SkillStatsEntry[] } | null;
 }
+export interface AgentInstanceView {
+  id: string; kind: 'L1' | 'L2'; runtimeName: string; displayName: string; status: string;
+  sessionId?: string | null; taskId?: string | null; agentId: string; isTaskOwner: number | boolean;
+  agentName?: string | null; taskDisplay?: string | null; sessionKey?: string | null; sessionName?: string | null;
+}
 export interface WorkspaceState {
   workspace: { id: string; name: string; path: string };
   agents: AgentView[]; graphs: GraphView[]; tasks: TaskView[];
-  asks: Dict[]; instances: Dict[]; agentTree: Dict;
+  asks: Dict[]; instances: AgentInstanceView[]; agentTree: Dict;
   taskColumns: TaskColumnId[]; taskColumnCatalog: Array<{ id: TaskColumnId; required: boolean }>;
   workspaceSettings: Dict; workspaceInfo: Dict; configFiles: Dict; serverTime: string | null;
 }

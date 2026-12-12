@@ -43,7 +43,7 @@ export function loadWorkspaceSnapshot(db: any) {
   const tasks = db.prepare(`SELECT t.id,t.display_id displayId,t.title,t.description,t.graph_id graphId,t.graph_version_id graphVersionId,t.l1_agent_id l1AgentId,t.status,t.status_reason statusReason,t.outcome,t.priority,t.cycle,t.module,t.temp_dir tempDir,t.revision,t.archived_at archivedAt,t.note,t.created_at createdAt,t.updated_at updatedAt,g.name graphName,gv.version graphVersion,ag.display_name ownerName FROM tasks t JOIN graphs g ON g.id=t.graph_id JOIN graph_versions gv ON gv.id=t.graph_version_id LEFT JOIN agents ag ON ag.id=t.l1_agent_id ORDER BY t.created_at DESC, t.display_id DESC`).all();
   const nodeRows = db.prepare(`${NODE_SELECT} ${NODE_ORDER}`).all();
   const edgeRows = db.prepare('SELECT id,task_id taskId,from_node_id fromId,to_node_id toId,kind,label,current_iterations currentIterations,max_iterations maxIterations FROM node_edges ORDER BY created_at').all();
-  const instanceRows = db.prepare("SELECT ai.*, COALESCE(NULLIF(a.display_name,''),a.name) agentName, t.display_id taskDisplay, t.status taskStatus FROM agent_instances ai JOIN agents a ON a.id=ai.agent_id LEFT JOIN tasks t ON t.id=ai.task_id ORDER BY ai.spawned_at DESC").all();
+  const instanceRows = db.prepare("SELECT ai.*, COALESCE(NULLIF(a.display_name,''),a.name) agentName, t.display_id taskDisplay, t.status taskStatus, gs.name sessionName FROM agent_instances ai JOIN agents a ON a.id=ai.agent_id LEFT JOIN tasks t ON t.id=ai.task_id LEFT JOIN graph_sessions gs ON ai.session_key IS NOT NULL AND gs.graph_version_id=t.graph_version_id AND gs.key=ai.session_key ORDER BY ai.spawned_at DESC").all();
   const sessionRows = db.prepare('SELECT * FROM agent_sessions ORDER BY bound_at DESC').all();
   const leaseRows = db.prepare('SELECT * FROM node_leases').all();
   const consultRows = db.prepare(`${CONSULT_SELECT} ORDER BY c.created_at DESC`).all();
@@ -74,7 +74,7 @@ export function loadWorkspaceSnapshot(db: any) {
         events: (eventsByTask.get(t.id) || []).slice().reverse(), decisions: (decisionsByTask.get(t.id) || []).slice().reverse(),
       };
     }),
-    instances: instanceRows.map((ai: any) => ({ id: ai.id, kind: ai.kind, runtimeName: ai.runtime_name, displayName: ai.display_name, status: ai.status, sessionId: ai.session_id, taskId: ai.task_id, agentId: ai.agent_id, isTaskOwner: ai.is_task_owner, agentName: ai.agentName, taskDisplay: ai.taskDisplay })),
+    instances: instanceRows.map((ai: any) => ({ id: ai.id, kind: ai.kind, runtimeName: ai.runtime_name, displayName: ai.display_name, status: ai.status, sessionId: ai.session_id, taskId: ai.task_id, agentId: ai.agent_id, isTaskOwner: ai.is_task_owner, agentName: ai.agentName, taskDisplay: ai.taskDisplay, sessionKey: ai.session_key ?? null, sessionName: ai.sessionName ?? null })),
     asks: askRows.map((m: any) => { let options: any[] = []; try { const p = JSON.parse(m.optionsJson || '[]'); if (Array.isArray(p)) options = p; } catch {} return { ...m, options, multi: !!m.multi }; }),
     settings, raw: { tasks, nodes: nodeRows, instances: instanceRows, sessions: sessionRows, leases: leaseRows },
   };

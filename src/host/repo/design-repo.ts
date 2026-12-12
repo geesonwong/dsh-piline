@@ -120,7 +120,9 @@ export function autoGraphSessions(tx: any, scope: Scope, versionId: string) {
   /* 撞名兜底：前 8 位相同的 Agent 依次追加 _2/_3…，绝不静默丢会话（与迁移的 ROW_NUMBER 同序：按 agent_id）。 */
   const taken = new Set(tx.prepare(`SELECT key FROM ${t.sessions} WHERE graph_version_id=?`).all(versionId).map((r: any) => r.key));
   const nextKey = (aid: string) => { let k = sessionKeyOf(aid), i = 2; while (taken.has(k)) k = sessionKeyOf(aid) + '_' + i++; taken.add(k); return k; };
-  for (const r of tx.prepare(`SELECT DISTINCT na.agent_id aid, COALESCE(NULLIF(a.display_name,''), a.name) name FROM ${t.assignments} na JOIN ${t.agents} a ON a.id=na.agent_id AND a.deleted_at IS NULL WHERE na.graph_version_id=? AND na.assignee_kind='agent' AND na.agent_id IS NOT NULL ORDER BY na.agent_id`).all(versionId))
+  /* v0.4 M2 返工：显式指派版本 default_l1 Agent 的节点归 l1 会话，不生成多余 agent 会话（与 021 迁移同规则）。 */
+  const l1Id = tx.prepare(`SELECT default_l1_agent_id l FROM ${t.versions} WHERE id=?`).get(versionId)?.l || null;
+  for (const r of tx.prepare(`SELECT DISTINCT na.agent_id aid, COALESCE(NULLIF(a.display_name,''), a.name) name FROM ${t.assignments} na JOIN ${t.agents} a ON a.id=na.agent_id AND a.deleted_at IS NULL WHERE na.graph_version_id=? AND na.assignee_kind='agent' AND na.agent_id IS NOT NULL AND na.agent_id <> ? ORDER BY na.agent_id`).all(versionId, l1Id))
     ins.run(randomUUID(), versionId, nextKey(r.aid), r.name || sessionKeyOf(r.aid), 'agent', r.aid, now, now);
   for (const r of tx.prepare(`SELECT DISTINCT na.agent_id aid, COALESCE(NULLIF(a.display_name,''), a.name) name FROM ${t.assignments} na JOIN ${t.agents} a ON a.id=na.agent_id WHERE na.graph_version_id=? AND na.assignee_kind='human' AND na.agent_id IS NOT NULL`).all(versionId))
     ins.run(randomUUID(), versionId, 'human', r.name || '真人', 'human', r.aid, now, now);
@@ -132,6 +134,8 @@ export function autoGraphSessions(tx: any, scope: Scope, versionId: string) {
 export function backfillAssignmentSessionKeys(tx: any, scope: Scope, versionId: string) {
   const t = SCOPE_TABLES[scope];
   tx.prepare(`UPDATE ${t.assignments} SET session_key='l1' WHERE graph_version_id=? AND assignee_kind='l1_owner' AND session_key IS NULL`).run(versionId);
+  /* v0.4 M2 返工：显式指派 default_l1 Agent 的 agent 指派直接归 l1 会话（与 021 迁移同规则）。 */
+  tx.prepare(`UPDATE ${t.assignments} SET session_key='l1' WHERE graph_version_id=? AND assignee_kind='agent' AND session_key IS NULL AND agent_id = (SELECT gv.default_l1_agent_id FROM ${t.versions} gv WHERE gv.id=${t.assignments}.graph_version_id)`).run(versionId);
   tx.prepare(`UPDATE ${t.assignments} SET session_key=(SELECT gs.key FROM ${t.sessions} gs WHERE gs.graph_version_id=${t.assignments}.graph_version_id AND gs.agent_id=${t.assignments}.agent_id AND gs.kind='agent' LIMIT 1) WHERE graph_version_id=? AND assignee_kind='agent' AND session_key IS NULL AND agent_id IS NOT NULL`).run(versionId);
   tx.prepare(`UPDATE ${t.assignments} SET session_key=(SELECT gs.key FROM ${t.sessions} gs WHERE gs.graph_version_id=${t.assignments}.graph_version_id AND gs.kind='human' LIMIT 1) WHERE graph_version_id=? AND assignee_kind='human' AND session_key IS NULL`).run(versionId);
 }

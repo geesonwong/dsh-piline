@@ -62,6 +62,8 @@ WITH stripped AS (
          lower(substr(replace(replace(replace(replace(na.agent_id, 'clone:agent:', ''), ':', ''), '-', ''), '_', ''), 1, 8)) AS base
   FROM node_assignments na
   WHERE na.assignee_kind = 'agent' AND na.agent_id IS NOT NULL
+    -- v0.4 M2 返工：显式指派了版本 default_l1 Agent 的节点归 l1 会话，不生成多余 agent 会话
+    AND na.agent_id <> (SELECT gv.default_l1_agent_id FROM graph_versions gv WHERE gv.id = na.graph_version_id)
 ),
 bases AS (
   SELECT DISTINCT s.vid, s.aid, 's_' || CASE WHEN s.base = '' THEN 'x' ELSE s.base END AS base,
@@ -88,6 +90,11 @@ WHERE na.assignee_kind = 'human' AND na.agent_id IS NOT NULL;
 -- ===== Step 4a: 回填 node_assignments.session_key =====
 UPDATE node_assignments SET session_key = 'l1'
 WHERE assignee_kind = 'l1_owner' AND session_key IS NULL;
+
+-- v0.4 M2 返工：显式指派 L1 Agent 的节点直接归 l1 会话（与 3b 的排除规则配套）。
+UPDATE node_assignments SET session_key = 'l1'
+WHERE assignee_kind = 'agent' AND session_key IS NULL
+  AND agent_id = (SELECT gv.default_l1_agent_id FROM graph_versions gv WHERE gv.id = node_assignments.graph_version_id);
 
 UPDATE node_assignments SET session_key = (
   SELECT gs.key FROM graph_sessions gs

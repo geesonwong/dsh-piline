@@ -67,7 +67,7 @@ test('a node opens a conversation only for work bound to it; a human node never 
     /* Creation pre-assigns the task owner's instance to the human node too; that
      * must not turn into a clickable conversation. */
     for (const n of byKey('n2')) {
-      assert.ok(n.assigneeAgentInstanceId, '前提成立：真人节点上预填了实例');
+      assert.equal(n.assigneeAgentInstanceId, null, 'v0.4 M2：真人节点不建实例');
       assert.equal(n.assigneeKind, 'human');
       assert.equal(n.assigneeSessionId, null, '真人节点没有可打开的 Agent 会话');
     }
