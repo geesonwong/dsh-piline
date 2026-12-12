@@ -43,6 +43,7 @@ export function wfValidate(draft: any, agents: any[]) {
     { const m = msg.match(/^Node (.+) session (.+) kind mismatch\.$/); if (m) { mark('sessions', tr('validation.session.kindMismatch.fail', { node: labelOf(m[1]), session: m[2] })); continue; } }
     { const m = msg.match(/^Session (.+) \((agent)\) must bind an agent\.$/); if (m) { mark('sessions', tr('validation.session.bindAgent.fail', { session: m[1] })); continue; } }
     { const m = msg.match(/^Session (.+) \(l1_owner\) must not bind an agent\.$/); if (m) { mark('sessions', tr('validation.session.l1Agent.fail', { session: m[1] })); continue; } }
+    { const m = msg.match(/^Session (.+) model (.+) must be in provider\/model format\.$/); if (m) { mark('sessions', tr('validation.session.model.fail', { session: m[1], model: m[2] })); continue; } }
     if (msg === "Exactly one L1 owner session with key 'l1' is required.") { mark('sessions', tr('validation.session.l1.fail')); continue; }
     if (msg === 'Session keys must be unique within a version.') { mark('sessions', tr('validation.session.dupKey.fail')); continue; }
     extra.push({ key: `extra-${extra.length}`, label: msg, ok: false, reason: msg });
@@ -53,9 +54,9 @@ export function wfValidate(draft: any, agents: any[]) {
 }
 
 function initDraft(graph: any) {
-  const nodes = (graph.nodes || []).map((n: any) => ({ key: n.key, name: n.name || '', nodeRole: n.nodeRole || 'normal', kind: n.nodeRole === 'normal' ? (['agent', 'human', 'collab'].includes(n.kind) ? n.kind : 'agent') : 'marker', prompt: n.prompt || '', outcome: n.outcome || '', assigneeKind: n.assigneeKind || (n.kind === 'human' ? 'human' : 'agent'), agentId: n.agentId || null, agentName: n.agentName || '', sessionKey: n.sessionKey || null, x: Number(n.x) || 0, y: Number(n.y) || 0, skills: strListOf(n.skills), models: strListOf(n.models), ownedSkills: parseOwnedSkills(n.ownedSkills), configJson: n.configJson || '{}' }));
+  const nodes = (graph.nodes || []).map((n: any) => ({ key: n.key, name: n.name || '', nodeRole: n.nodeRole || 'normal', kind: n.nodeRole === 'normal' ? (['agent', 'human', 'collab'].includes(n.kind) ? n.kind : 'agent') : 'marker', prompt: n.prompt || '', outcome: n.outcome || '', assigneeKind: n.assigneeKind || (n.kind === 'human' ? 'human' : 'agent'), agentId: n.agentId || null, agentName: n.agentName || '', sessionKey: n.sessionKey || null, x: Number(n.x) || 0, y: Number(n.y) || 0, skills: strListOf(n.skills), ownedSkills: parseOwnedSkills(n.ownedSkills), configJson: n.configJson || '{}' }));
   const norm = wfNormalizeCoords(nodes, graph.edges || []);
-  return { changed: norm.changed, draft: { name: graph.name || '', description: graph.description || '', defaultL1AgentId: graph.defaultL1AgentId || '', defaultL1Name: graph.defaultL1Name || '', sessions: (graph.sessions || []).map((s: any) => ({ key: String(s.key || ''), name: String(s.name || s.key || ''), kind: s.kind || 'agent', agentId: s.agentId || null })), nodes: norm.nodes, edges: (graph.edges || []).map((e: any) => ({ fromKey: e.fromKey, toKey: e.toKey, kind: e.kind || 'flow', label: e.label || '', guardJson: e.guardJson || '', maxIterations: Number(e.maxIterations) || 0 })) } };
+  return { changed: norm.changed, draft: { name: graph.name || '', description: graph.description || '', defaultL1AgentId: graph.defaultL1AgentId || '', defaultL1Name: graph.defaultL1Name || '', sessions: (graph.sessions || []).map((s: any) => ({ key: String(s.key || ''), name: String(s.name || s.key || ''), kind: s.kind || 'agent', agentId: s.agentId || null, model: String(s.model || '') })), nodes: norm.nodes, edges: (graph.edges || []).map((e: any) => ({ fromKey: e.fromKey, toKey: e.toKey, kind: e.kind || 'flow', label: e.label || '', guardJson: e.guardJson || '', maxIterations: Number(e.maxIterations) || 0 })) } };
 }
 
 export function useWorkflowDraft({ scope, graph, agents, act, setToast, onPublished }: any) {
@@ -86,7 +87,7 @@ export function useWorkflowDraft({ scope, graph, agents, act, setToast, onPublis
     const pool = (agents || []).filter((a: any) => !isShared(a.id) && (kind === 'human' ? a.kind === 'human' : a.kind !== 'human'));
     const a = pool[0], cur = draftRef.current.nodes, maxY = cur.reduce((m: number, n: any) => Math.max(m, Number(n.y) || 0), 0), endNode = cur.find((n: any) => n.nodeRole === 'end');
     const beforeEnd = !!endNode && Number(endNode.y) >= maxY - 1, y = beforeEnd ? Number(endNode.y) : maxY + 148;
-    const node = { key, name: tr(kind === 'human' ? 'workflows.editor.humanNodeLabel' : 'workflows.editor.newNodeLabel'), nodeRole: 'normal', kind, prompt: '', outcome: '', assigneeKind: kind === 'human' ? 'human' : 'agent', agentId: a?.id || null, x: wfAxisX(cur, draftRef.current.edges), y, skills: [], models: [], ownedSkills: [], configJson: '{}' };
+    const node = { key, name: tr(kind === 'human' ? 'workflows.editor.humanNodeLabel' : 'workflows.editor.newNodeLabel'), nodeRole: 'normal', kind, prompt: '', outcome: '', assigneeKind: kind === 'human' ? 'human' : 'agent', agentId: a?.id || null, x: wfAxisX(cur, draftRef.current.edges), y, skills: [], ownedSkills: [], configJson: '{}' };
     mutate(d => ({ ...d, nodes: [...d.nodes.map((n: any) => beforeEnd && n.key === endNode.key ? { ...n, y: y + 148 } : n), node] }));
     setSel({ kind: 'node', key }); if (!a) setToast({ text: tr(kind === 'human' ? 'workflows.editor.noHumans' : 'workflows.editor.noAgents'), kind: 'error' });
   };
@@ -109,12 +110,12 @@ export function useWorkflowDraft({ scope, graph, agents, act, setToast, onPublis
     nodes: d.nodes.map((n: any) => ({
       key: n.key, name: n.name || n.key, nodeRole: n.nodeRole, kind: n.nodeRole === 'normal' ? n.kind : 'marker', x: Math.round(Number(n.x) || 0), y: Math.round(Number(n.y) || 0),
       prompt: n.prompt || '', outcome: n.outcome || undefined, assigneeKind: n.nodeRole === 'normal' ? (n.assigneeKind || (n.kind === 'human' ? 'human' : 'agent')) : undefined,
-      agentId: n.nodeRole === 'normal' && n.assigneeKind !== 'l1_owner' ? (n.agentId || undefined) : undefined, sessionKey: n.nodeRole === 'normal' ? (n.sessionKey || undefined) : undefined, skills: strListOf(n.skills), models: strListOf(n.models),
+      agentId: n.nodeRole === 'normal' && n.assigneeKind !== 'l1_owner' ? (n.agentId || undefined) : undefined, sessionKey: n.nodeRole === 'normal' ? (n.sessionKey || undefined) : undefined, skills: strListOf(n.skills),
       ownedSkills: (n.ownedSkills || []).map((s: any) => (s.files && Object.keys(s.files).length ? { name: s.name, files: s.files } : { name: s.name })), configJson: n.configJson || '{}',
     })),
     edges: d.edges.map((e: any) => ({ fromKey: e.fromKey, toKey: e.toKey, kind: e.kind || 'flow', label: e.label || '', guardJson: isRework(e) ? (e.guardJson || undefined) : undefined, maxIterations: isRework(e) ? Math.max(1, Number(e.maxIterations) || 1) : undefined })),
     /* v0.4 M3：始终随保存提交 sessions——否则 Host 会按指派自动重生成，覆盖用户自定义会话。 */
-    sessions: (d.sessions || []).map((s: any) => ({ key: s.key, name: s.name, kind: s.kind, agentId: s.agentId || undefined })),
+    sessions: (d.sessions || []).map((s: any) => ({ key: s.key, name: s.name, kind: s.kind, agentId: s.agentId || undefined, model: String(s.model || '').trim() })),
   });
   const persist = async () => {
     const next = relayout(draftRef.current); draftRef.current = next; setDraft(next);
@@ -146,12 +147,13 @@ export function useWorkflowDraft({ scope, graph, agents, act, setToast, onPublis
     const isHuman = agent.kind === 'human';
     const siblings = draftRef.current.sessions.filter((s: any) => s.agentId === agent.id).length;
     const name = isHuman ? 'human' : (siblings === 0 ? `L2 ${slug}` : `L2 ${slug} ${siblings + 1}`);
-    mutate(d => ({ ...d, sessions: [...(d.sessions || []), { key, name, kind: 'agent', agentId: agent.id }] }));
+    mutate(d => ({ ...d, sessions: [...(d.sessions || []), { key, name, kind: 'agent', agentId: agent.id, model: '' }] }));
     if (nodeKey) patchNode(nodeKey, { sessionKey: key, assigneeKind: 'agent', agentId: agent.id });
     return key;
   };
   const renameSession = (key: string, name: string) => mutate(d => ({ ...d, sessions: d.sessions.map((s: any) => s.key === key ? { ...s, name } : s) }));
   const removeSession = (key: string) => mutate(d => ({ ...d, sessions: d.sessions.filter((s: any) => s.key !== key) }));
+  const setSessionModel = (key: string, model: string) => mutate(d => ({ ...d, sessions: d.sessions.map((s: any) => s.key === key ? { ...s, model: String(model || '').trim() } : s) }));
   const { checks } = useMemo(() => wfValidate(draft, agents || []), [draft, agents]);
-  return { draft, sel, setSel, dirty, busy, version, status, baseVersion, checks, canUndo: undoRef.current.length > 0, canRedo: redoRef.current.length > 0, mutate, undo, redo, beginDrag, moveNode, patchNode, patchEdge, addNode, addEdge, removeSelection, autoLayout, saveDraft, publish, addSession, renameSession, removeSession, resetBaseline };
+  return { draft, sel, setSel, dirty, busy, version, status, baseVersion, checks, canUndo: undoRef.current.length > 0, canRedo: redoRef.current.length > 0, mutate, undo, redo, beginDrag, moveNode, patchNode, patchEdge, addNode, addEdge, removeSelection, autoLayout, saveDraft, publish, addSession, renameSession, removeSession, setSessionModel, resetBaseline };
 }

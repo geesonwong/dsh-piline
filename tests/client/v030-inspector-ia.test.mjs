@@ -9,7 +9,7 @@ const inspector = readClientFile('features/workflows/WorkflowInspector.tsx');
 const assetFields = readClientFile('components/AssetFields.tsx');
 
 const sliceNode = () => inspector.slice(inspector.indexOf('  const renderNode = (n: any) => {'), inspector.indexOf('  const ownerAgent ='));
-const sliceGraph = () => inspector.slice(inspector.indexOf('  const renderGraph = () => (<>'), inspector.indexOf('  /* v0.4 M3：会话管理区'));
+const sliceGraph = () => inspector.slice(inspector.indexOf('  const renderGraph = () => (<>'), inspector.indexOf('  /* v0.4 M10：Workflow Edit 会话区'));
 
 test('IA guard ①: Node Edit 有「编辑整个工作流」入口（onSelect(null) 切回 Workflow Edit）', () => {
   assert.match(inspector, /workflows\.inspector\.toWorkflowEdit/, 'copy key exists');
@@ -43,7 +43,7 @@ test('IA guard ③: Workflow Edit 段落顺序——名称→描述→任务负�
   assert.ok(!g.includes('workflows.inspector.startEndFixed'), 'startEndFixed hint removed from the inspector');
 });
 
-test('IA guard ④: Node Edit 段落顺序——名称→类型→会话→提示词→Skill→默认模型→出边→添加出边', () => {
+test('IA guard ④: Node Edit 段落顺序——名称→类型→会话→提示词→Skills→出边（无模型块）', () => {
   const n = sliceNode();
   const anchors = [
     ['名称', "<FK.FieldBlock label={tr('agents.nameField')}"],
@@ -51,25 +51,25 @@ test('IA guard ④: Node Edit 段落顺序——名称→类型→会话→提�
     ['会话', '<SessionField n={n}'],
     ['提示词', '<PromptField value={n.prompt'],
     ['Skills', "tr('workflows.inspector.skillsLabel')"],
-    ['默认模型', "tr('workflows.inspector.modelInherit')"],
     ['出边（合并块：value 列表 + control 添加）', "tr('workflows.inspector.addOutEdge')"],
   ].map(([label, needle]) => ({ label, i: n.indexOf(needle) }));
   const bad = anchors.filter(a => a.i < 0).map(a => a.label);
   assert.deepEqual(bad, [], `missing anchors: ${bad}`);
   assert.ok(anchors.every((a, i) => i === 0 || a.i > anchors[i - 1].i),
-    `node edit order must be 名称→类型→会话→提示词→Skill+默认模型→出边→添加出边, got ${anchors.map(a => `${a.label}@${a.i}`)}`);
+    `node edit order must be 名称→类型→会话→提示词→Skills→出边, got ${anchors.map(a => `${a.label}@${a.i}`)}`);
+  assert.ok(!n.includes("tr('agents.modelField')") && !n.includes('ModelCombo') && !n.includes('n.models'), 'Node Edit must not render any model block');
 });
 
 test('IA guard ⑤: 只读 Agent 卡含头像、显示名、Slug 与会话名上下文（ValueEntity）', () => {
   const card = inspector.slice(inspector.indexOf('const renderBoundAgent'), inspector.indexOf('  const renderNode ='));
   assert.match(card, /<Avatar agent=\{agent\} size=\{22\} \/>/, 'avatar at 22px');
-  assert.match(card, /\{agent \? agentName\(agent\)/, 'agent display name shown');
+  assert.match(card, /<span>\{agentName\(agent\)\}<\/span>/, 'agent display name shown unconditionally via displayAgentForSession');
   assert.match(card, /className="pl-muted pl-mono"[^>]*>\{agent\.name\}/, 'slug in mono secondary colour');
   assert.match(card, /\{tr\('workflows\.sessionField'\)\} \{s\.name \|\| s\.key\}/, 'session name gives the context line');
   assert.match(card, /isL1Session \? <span className="pl-badge L1"/, 'l1 session gets the L1 badge');
 });
 
-test('IA guard ⑦ (M8): 三槽位归一化——无裸 .field、Skill 分组 owned 在前、模型空态、出边单 label、块间 20px', () => {
+test('IA guard ⑦ (M8/M10): 三槽位归一化——无裸 .field、Skill owned 无无效×、无节点模型、出边单 label、块间 20px', () => {
   const css = readFileSync(new URL('../../src/client/styles/primitives.css', import.meta.url), 'utf8');
   assert.match(css, /\.pl-fk-section\{display:flex;flex-direction:column;gap:10px;margin-top:20px\}/, 'block gap is 20px (no border separators)');
   assert.ok(!/\.pl-fk-section\{[^}]*border/.test(css), 'no border separators between blocks');
@@ -79,14 +79,14 @@ test('IA guard ⑦ (M8): 三槽位归一化——无裸 .field、Skill 分组 ow
   const fk = readClientFile('components/FormKit.tsx');
   const labelRow = fk.slice(fk.indexOf('export function FieldBlock'), fk.indexOf('export function ValueText'));
   assert.ok(!labelRow.includes('<button'), 'label row must not contain buttons');
-  /* Skill 值区分组：owned 在前、ref 在后。 */
   const nodeSlice = inspector.slice(inspector.indexOf('  const renderNode = (n: any) => {'), inspector.indexOf('  const ownerAgent ='));
-  /* v0.4 M9：分组取消——所有 Skill 平铺 chips，owned 带主题色边框（'own:' 前缀键）在前。 */
+  /* v0.4 M9/M10：所有 Skill 平铺 chips，owned 带主题色边框（'own:' 前缀键）且不传 onRemove（无无效 ×）。 */
   const ownChipAt = nodeSlice.indexOf("key: 'own:'"), refAt = nodeSlice.indexOf('ownedGroup');
   assert.ok(ownChipAt > 0, 'owned chips rendered as themed-border chips');
   assert.ok(refAt === -1, 'no group titles left');
-  /* 模型空态 = 默认 · 沿用 L1 Agent。 */
-  assert.match(nodeSlice, /<FK\.ValueText primary=\{tr\('workflows\.inspector\.modelInherit'\)/, 'model empty value = inherit-L1 text');
+  assert.match(nodeSlice, /\(n\.ownedSkills \|\| \[\]\)\.map\(\(o: any\) => \(\{ key: 'own:' \+ o\.name, label: o\.name, owned: true \}\)\)/, 'owned skill chips omit onRemove (no useless ×)');
+  /* v0.4 M10：模型空态移至会话表（沿用 Agent）。 */
+  assert.match(inspector, /tr\('workflows\.sessionModelInherit'\)/, 'session table shows inherit-Agent copy when model is empty');
   /* 出边块只有一个 label，且不含独立「添加出边」label 段。 */
   assert.equal([...nodeSlice.matchAll(/<FK\.FieldBlock label=\{tr\('workflows\.inspector\.outEdges'\)/g)].length, 1, 'out-edge block has exactly one FieldBlock label');
   assert.ok(!nodeSlice.includes("<Fld label={tr('workflows.inspector.addOutEdge')}"), 'no standalone add-out-edge label section');

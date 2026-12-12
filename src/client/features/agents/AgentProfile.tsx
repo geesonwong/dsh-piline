@@ -1,6 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { tr, errText } from '../../i18n';
-import { agentKeyOf, AGENT_SLUG_RE, avatarBg, isShared, MACARON_COLORS, macaronFor, modelsOf, randomSeed, slugifyName, usageOf } from '../../lib/format';
+import { agentKeyOf, AGENT_SLUG_RE, avatarBg, isShared, MACARON_COLORS, macaronFor, randomSeed, slugifyName, usageOf } from '../../lib/format';
 import { skillAction } from '../../store/api';
 import { latestWorkspaceSessionId } from '../../store/piline-store';
 import { BackIcon } from '../../components/Icons';
@@ -15,7 +15,7 @@ export function AgentProfile({ agent, isNew, scope, graphs, act, busy, catalog, 
   const shared = scope !== 'global' && agent && isShared(agent.id), readOnly = Boolean(shared);
   const [f, setF] = useState(() => {
     const displayName = agent?.displayName || agent?.name || '', avatarSeed = agent?.avatarSeed || agent?.name || '';
-    return { displayName, role: agent?.role || '', kind: agent?.kind || initialKind || 'agent', slug: agent?.name || slugifyName(displayName), models: modelsOf(agent), basePrompt: agent?.basePrompt || '', avatarSeed, avatarColor: avatarBg({ avatarColor: agent?.avatarColor, avatarSeed: avatarSeed || displayName }), skills: Array.isArray(agent?.skills) ? [...agent.skills] : [], ownedSkills: parseOwnedSkills(agent?.ownedSkills) };
+    return { displayName, role: agent?.role || '', kind: agent?.kind || initialKind || 'agent', slug: agent?.name || slugifyName(displayName), basePrompt: agent?.basePrompt || '', avatarSeed, avatarColor: avatarBg({ avatarColor: agent?.avatarColor, avatarSeed: avatarSeed || displayName }), skills: Array.isArray(agent?.skills) ? [...agent.skills] : [], ownedSkills: parseOwnedSkills(agent?.ownedSkills) };
   });
   const human = f.kind === 'human', [skillDialog, setSkillDialog] = useState(false), [error, setError] = useState<string | null>(null), [slugTouched, setSlugTouched] = useState(false);
   const [dirty, setDirty] = useState(false), [leave, setLeave] = useState(false), usage = useMemo(() => agent ? usageOf(agent.id, graphs) : [], [agent, graphs]);
@@ -28,7 +28,7 @@ export function AgentProfile({ agent, isNew, scope, graphs, act, busy, catalog, 
     if (!String(f.displayName).trim()) { setError(tr('agents.nameEmpty')); return; }
     if (slugInvalid) { setError(tr('agents.slugInvalid')); return; }
     const payload: any = {
-      name: human ? 'human' : (f.slug || agent?.name || agentKeyOf(f.displayName)), displayName: f.displayName.trim(), role: f.role, models: human ? [] : f.models, basePrompt: f.basePrompt,
+      name: human ? 'human' : (f.slug || agent?.name || agentKeyOf(f.displayName)), displayName: f.displayName.trim(), role: f.role, basePrompt: f.basePrompt,
       avatarSeed: f.avatarSeed || agentKeyOf(f.displayName), avatarColor: f.avatarColor || macaronFor(f.avatarSeed || f.displayName),
       ...(!human ? { skills: f.skills, ownedSkills: f.ownedSkills } : {}), ...(isNew ? { kind: human ? 'human' : 'agent' } : { agentId: agent.agentId || agent.id }),
     };
@@ -64,9 +64,9 @@ export function AgentProfile({ agent, isNew, scope, graphs, act, busy, catalog, 
           {isNew && !human && !slugTouched ? <p className="pl-agent-hint" style={{ marginTop: 0 }}>{tr('agents.slugHint')}</p> : null}
           {slugInvalid ? <div className="pl-error">{tr('agents.slugInvalid')}</div> : null}
           {human ? null : (<>
-            <AssetFields showModels={false} models={f.models} skills={f.skills} ownedSkills={f.ownedSkills} catalog={catalog} readOnly={readOnly} busy={busy}
+            <AssetFields showModels={false} models={[]} skills={f.skills} ownedSkills={f.ownedSkills} catalog={catalog} readOnly={readOnly} busy={busy}
               emptyModelsText={tr('empty.models')} emptySkillsText={tr('empty.skills')} modelPlaceholder={tr('agents.modelPlaceholder')} skillsLabel={tr('agents.skillField')}
-              onChangeModels={(models: string[]) => set('models', models)} onChangeSkills={(skills: string[]) => set('skills', skills)} onOpenSkillConfig={() => setSkillDialog(true)} onError={setError} />
+              onChangeModels={() => {}} onChangeSkills={(skills: string[]) => set('skills', skills)} onOpenSkillConfig={() => setSkillDialog(true)} onError={setError} />
             <div className="field"><label>{tr('agents.promptField')}</label><PromptField value={f.basePrompt} onChange={(v: string) => set('basePrompt', v)} disabled={readOnly} height={180} ariaLabel={tr('agents.promptField')} /></div></>)}</div></div>
       <div className="pl-agent-block">
         <h4>{tr('agents.usedByTitle')}</h4><p className="pl-agent-hint">{tr('agents.usedByHint')}</p>

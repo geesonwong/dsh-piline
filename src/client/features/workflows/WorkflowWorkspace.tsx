@@ -8,7 +8,7 @@ import { Avatar } from '../../components/Avatar';
 import { ConfirmButton, Modal } from '../../components/Modal';
 import { EmptyState, FilterBar, SectionHead } from '../../components/FormPrimitives';
 import { toastError } from '../shells/PanelShell';
-import { l1OwnerOf } from '../../../shared/l1-owner';
+import { l1OwnerOf, resolveNodeAgent } from '../../../shared/l1-owner';
 import { wfValidate } from './useWorkflowDraft';
 import { WorkflowEditor } from './WorkflowEditor';
 
@@ -139,7 +139,7 @@ export function WorkflowWorkspace({ scope, graphs, agents, sessionId, act, busy,
       {nodes.length ? <div className="pl-wf-nodes" role="list">{nodes.map((n: any, i: number) => {
         const marker = n.nodeRole === 'start' || n.nodeRole === 'end', title = n.name || (marker ? tr(n.nodeRole === 'start' ? 'canvas.startLabel' : 'canvas.endLabel') : tr('workflows.editor.unnamedNode'));
         if (marker) return <div className="pl-wf-node" key={n.key}><span className="idx">{String(i + 1)}</span><div className="n" title={title}>{title}</div><span className="st">{tr(n.nodeRole === 'start' ? 'workflows.preview.startRow' : 'workflows.preview.endRow')}</span></div>;
-        const human = n.kind === 'human', agent = n.agentId ? agentMap.get(n.agentId) : null, status = (n.assigneeKind === 'l1_owner' ? l1Name : (agent ? (agent.displayName || agent.name) : (human ? (n.agentName || '') : ''))) || tr(human ? 'workflows.editor.humanGate' : 'common.unassigned');
+        const human = n.kind === 'human', resolved = resolveNodeAgent(n, active, agentMap, active.sessions), status = resolved.name || tr(human ? 'workflows.editor.humanGate' : 'common.unassigned');
         return <div className="pl-wf-node" key={n.key}><span className="idx">{String(i + 1)}</span><div className="n" title={title}>{title}</div><NodeKindIcon kind={human ? 'human' : 'agent'} /><span className="st" title={status}>{status}</span></div>;
       })}</div> : <div className="pl-wf-empty"><strong>{tr('workflows.editor.emptyNodes')}</strong></div>}
       {active.versionStatus !== 'published' && checks.errors.length === 0 ? <div className="pl-wf-valid"><div className="row ok">{tr('workflows.publishable')}</div></div>

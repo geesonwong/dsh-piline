@@ -5,7 +5,7 @@ import { insertRow, withImmediateTx } from '../core/db.js';
 import { syncGlobalSkillPackages } from '../core/migrator.js';
 import { type WorkspaceContext } from '../core/store-manager.js';
 import { compactOwnedSkills, ownedSkillNames } from '../../shared/owned-skills.js';
-import { SCOPE_TABLES, Scope, agentModels, countAgentReferences, listDesignAgents, replaceAgentSkills, sanitizeModels } from '../repo/design-repo.js';
+import { SCOPE_TABLES, Scope, countAgentReferences, listDesignAgents, replaceAgentSkills } from '../repo/design-repo.js';
 import { deleteSetting, getSetting, insertTaskEvent, setSetting } from '../repo/collab-repo.js';
 import { DEFAULT_L1_AGENT_KEY, validateOwnedSkillListSync } from './skills-config.js';
 
@@ -83,7 +83,6 @@ export function createAgentDomain(db: any, scope: Scope, workspaceId: string | n
   const name = kind === 'human' ? 'human' : String(p.name || '').trim();
   assertCond(name, 'agent/name', 'Agent name is required.');
   assertCond(SLUG_RE.test(name), 'agent/slug-invalid', 'Slug 只能包含小写英文字母、数字和下划线，长度 1–48。', 400);
-  const models = kind === 'human' ? [] : sanitizeModels(p.models ?? (p.model ? [p.model] : []));
   const owned = validateOwnedSkillListSync(p.ownedSkills, `Agent ${name}`, scope === 'workspace'), id = randomUUID();
   const skillKeys = [...(Array.isArray(p.skills) ? p.skills : []), ...(scope === 'workspace' ? owned.map((s: any) => s.name) : [])];
   try {
@@ -91,7 +90,7 @@ export function createAgentDomain(db: any, scope: Scope, workspaceId: string | n
       insertRow(tx, t.agents, {
         id, ...(t.hasWorkspaceId ? { workspace_id: workspaceId } : {}), kind, name, display_name: p.displayName || p.name || name, role: p.role || '',
         avatar_color: p.avatarColor || '#64748b', avatar_seed: p.avatarSeed || name, base_prompt: p.basePrompt || '',
-        model: models[0] || '', models_json: JSON.stringify(models), owned_skills_json: ownedJsonFor(scope, owned),
+        owned_skills_json: ownedJsonFor(scope, owned),
       });
       if (skillKeys.length) replaceAgentSkills(tx, scope, id, skillKeys);
       if (scope === 'global') syncGlobalSkillPackages(tx);
@@ -109,10 +108,9 @@ export function saveAgentDomain(db: any, scope: Scope, p: any = {}) {
   /* v0.3.0 M1：Slug 不可变——save 一律沿用库里的 name；传入不同 name 时静默忽略（Lead 选定口径）。 */
   const name = String(a.name);
   const owned = p.ownedSkills !== undefined ? validateOwnedSkillListSync(p.ownedSkills, `Agent ${name}`, scope === 'workspace') : null, ownedJson = owned ? ownedJsonFor(scope, owned) : null;
-  const models = a.kind === 'human' ? [] : (Array.isArray(p.models) ? sanitizeModels(p.models) : (p.model !== undefined ? sanitizeModels([p.model]) : agentModels(a)));
   withImmediateTx(db, tx => {
-    tx.prepare(`UPDATE ${t.agents} SET name=?,display_name=?,role=?,model=?,models_json=?,avatar_color=?,avatar_seed=?,base_prompt=?,owned_skills_json=COALESCE(?,owned_skills_json),updated_at=? WHERE id=?`)
-      .run(name, p.displayName || name, p.role ?? a.role, models[0] || '', JSON.stringify(models), p.avatarColor || a.avatar_color, p.avatarSeed || a.avatar_seed, p.basePrompt ?? a.base_prompt, ownedJson, Date.now(), a.id);
+    tx.prepare(`UPDATE ${t.agents} SET name=?,display_name=?,role=?,avatar_color=?,avatar_seed=?,base_prompt=?,owned_skills_json=COALESCE(?,owned_skills_json),updated_at=? WHERE id=?`)
+      .run(name, p.displayName || name, p.role ?? a.role, p.avatarColor || a.avatar_color, p.avatarSeed || a.avatar_seed, p.basePrompt ?? a.base_prompt, ownedJson, Date.now(), a.id);
     if (Array.isArray(p.skills) || (scope === 'workspace' && owned)) {
       const base = Array.isArray(p.skills) ? p.skills : tx.prepare(`SELECT skill_key FROM ${t.agentSkills} WHERE agent_id=?`).all(a.id).map((r: any) => r.skill_key);
       replaceAgentSkills(tx, scope, a.id, [...base, ...(scope === 'workspace' ? ownedSkillNames(ownedJson ?? a.owned_skills_json) : [])]);

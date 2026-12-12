@@ -28,7 +28,7 @@ test('config files: 保存 Agent 后文件出现且内容完整，删除后消�
   try {
     const { svc, close } = open(root);
     svc.state(SESSION);
-    svc.action({ sessionId: SESSION, type: 'agent.create', payload: { name: 'cfg_writer', displayName: '写手', role: '写作', basePrompt: '写清楚。', models: ['prov/model-x'], skills: ['kit-git-ops'] } });
+    svc.action({ sessionId: SESSION, type: 'agent.create', payload: { name: 'cfg_writer', displayName: '写手', role: '写作', basePrompt: '写清楚。', skills: ['kit-git-ops'] } });
     const file = join(agentsDir(root), 'cfg_writer.json');
     assert.ok(existsSync(file), 'agent file written on create');
     const data = JSON.parse(readFileSync(file, 'utf8'));
@@ -37,7 +37,7 @@ test('config files: 保存 Agent 后文件出现且内容完整，删除后消�
     assert.equal(data.agent.displayName, '写手');
     assert.equal(data.agent.role, '写作');
     assert.equal(data.agent.basePrompt, '写清楚。');
-    assert.deepEqual(data.agent.models, ['prov/model-x']);
+    assert.equal('models' in data.agent, false, 'v24: agent config no longer carries models');
     assert.deepEqual(data.agent.skills, ['kit-git-ops']);
 
     /* 保存（改提示词）后文件跟随更新；v0.3.0 M1 起 slug 不可变，传入不同 name 被静默忽略，文件名保持。 */

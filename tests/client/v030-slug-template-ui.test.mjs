@@ -22,9 +22,9 @@ test('slug guard ①: Agent 编辑页的 Slug 输入三态——新建可编辑�
 });
 
 test('slug guard ②: Agent 页只列自有分组、无 newHuman、两入口顺序「空白创建 → 模板创建」', () => {
-  /* 工作区分支的分组数组只剩 local 一项；全局页保持原样。 */
-  assert.match(agentPage, /groups = scope === 'global' \? \[\{ key: 'global'[^}]+\}\] : \[\{ key: 'local', title: tr\('workflows\.groupOwn'\), list: localList \}\]/,
-    'workspace agent page renders exactly one own group');
+  /* 工作区分支的分组数组只剩 local 一项，标题使用 agents.groupOwn（Agents）；全局页保持原样。 */
+  assert.match(agentPage, /groups = scope === 'global' \? \[\{ key: 'global'[^}]+\}\] : \[\{ key: 'local', title: tr\('agents\.groupOwn'\), list: localList \}\]/,
+    'workspace agent page renders exactly one own group titled Agents');
   assert.ok(!agentPage.includes("{ key: 'global', title: tr('workflows.srcGlobal')"), 'no global group on the workspace agent page');
   assert.ok(!agentPage.includes('agents.newHuman'), 'no new-human entry');
   /* 两入口顺序：createBtns 字面量里 blankBtn 在 tplBtn 之前。 */

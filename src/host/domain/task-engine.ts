@@ -9,8 +9,7 @@ import { ensureWorkspaceDataDir } from '../core/paths.js';
 import { type WorkspaceContext } from '../core/store-manager.js';
 import { enqueueDispatch, recordRevision } from '../dispatch.js';
 import { DEFAULT_TASK_COLUMNS as SHARED_DEF_COLS, TASK_COLUMN_IDS as SHARED_COL_IDS, TASK_REQUIRED_COLUMNS as SHARED_REQ_COLS } from '../../shared/contracts.js';
-import { isProviderModel, mergeSkills, nodeModels, nodeSkills } from '../../shared/wf-validate.js';
-import { agentModels } from '../repo/design-repo.js';
+import { isProviderModel, mergeSkills, nodeSkills } from '../../shared/wf-validate.js';
 import { getTaskById, insertArtifact, listReworkTargets, loadScopedTaskState, padDisplayId, parseTaskNote, statusOf } from '../repo/task-repo.js';
 import { insertTaskEvent, insertTaskNotice, l1SessionOf, sessionIdOfInstance, upsertSessionBinding } from '../repo/collab-repo.js';
 import { assertWorkspaceGraphId, dshSpawnNameOf, firstAvailableAgent, instanceHandleOf, instanceRoleToken, l1DisplayName, templateGuardError } from './agent.js';
@@ -121,7 +120,7 @@ export const l1ProtocolLines = (): string[] => [
   '1b. 开始节点（S）与结束节点（E）也归你：就绪后由你 claim → 按节点提示词与 Skills 完成 → piline_node_complete 附证据。S 未完成前业务节点不会就绪；E 未完成前任务不算完成。',
   '2. 指派给具名 Agent 的节点用 subagent 工具派生 L2 child 并调用 piline_agent_bind 转交 l2Prompt；同一 Agent 只派生一次（reused:true 时复用 reusedSessionId）。',
   '3. human Node 不能代做：验收结论写进 note，闸门卡由 PiLine 自动给出；完成节点必调 piline_node_complete 并附 evidence；下一 Node 由引擎自动 dispatch，不要自己猜推进顺序。',
-  '4. 节点运行可用 Skills ＝ Agent Skills ∪ 节点 Skills；派发 payload 的 `skills` 已经是并集。模型优先用节点 `models[0]`，派生 L2 时把 `payload.model` 作为 `agentOptions.model` 传入。',
+  '4. 节点运行可用 Skills ＝ Agent Skills ∪ 节点 Skills；派发 payload 的 `skills` 已经是并集。模型取自节点所属会话的默认模型（空则沿用默认），派生 L2 时若 `payload.model` 非空则作为 `agentOptions.model` 传入。',
   '5. 可正常结束回合等引擎唤醒；可用 skill 工具加载 piline-l1 查看完整规程。',
 ];
 export const l2HandoffLines = (node: any): string[] => [
@@ -181,28 +180,46 @@ export function reconcileTasks(db: any): number {
 }
 export function agentRuntimeRow(tx: any, globalDb: any, agentId: any) {
   const id = agentId ? String(agentId) : '';
-  if (!id) return { id: null, name: null, models: [] as string[], skills: [] as string[] };
+  if (!id) return { id: null, name: null, skills: [] as string[] };
   if (id.startsWith('shared:agent:') && globalDb) {
-    const gid = id.slice(13), row = globalDb.prepare('SELECT id,name,model,models_json FROM global_agents WHERE id=?').get(gid);
-    return { id, name: row?.name || null, models: agentModels(row), skills: row ? skillKeysOf(globalDb, 'global_agent_skills', gid) : [] };
+    const gid = id.slice(13), row = globalDb.prepare('SELECT id,name FROM global_agents WHERE id=?').get(gid);
+    return { id, name: row?.name || null, skills: row ? skillKeysOf(globalDb, 'global_agent_skills', gid) : [] };
   }
-  const row = tx.prepare('SELECT id,name,model,models_json FROM agents WHERE id=?').get(id);
-  let skills = row ? skillKeysOf(tx, 'agent_skills', id) : [], models = agentModels(row);
+  const row = tx.prepare('SELECT id,name FROM agents WHERE id=?').get(id);
+  let skills = row ? skillKeysOf(tx, 'agent_skills', id) : [];
   if (id.startsWith('clone:agent:') && globalDb) {
     const gid = id.slice(12);
-    if (!models.length) models = agentModels(globalDb.prepare('SELECT model,models_json FROM global_agents WHERE id=?').get(gid));
     if (!skills.length) skills = skillKeysOf(globalDb, 'global_agent_skills', gid);
   }
-  return { id: row?.id || id, name: row?.name || null, models, skills };
+  return { id: row?.id || id, name: row?.name || null, skills };
+}
+/** 读取工作流版本内指定会话的默认模型（空串表示沿用默认 → 返回 null）。 */
+export function sessionModelOf(tx: any, versionId: any, sessionKey: any): string | null {
+  if (!versionId || !sessionKey) return null;
+  const row = tx.prepare('SELECT model FROM graph_sessions WHERE graph_version_id=? AND key=?').get(String(versionId), String(sessionKey));
+  const m = String(row?.model || '').trim();
+  return m || null;
 }
 export function effectiveNodeRuntime(tx: any, globalDb: any, taskId: string, nodeRow: any) {
   const task = tx.prepare('SELECT * FROM tasks WHERE id=?').get(String(taskId)) || null, vid = task?.graph_version_id || null;
   const nodeKey = nodeRow?.template_node_key ?? nodeRow?.templateNodeKey ?? nodeRow?.key ?? null;
+  const isMarker = nodeRow?.node_role === 'start' || nodeRow?.node_role === 'end' || nodeRow?.nodeRole === 'start' || nodeRow?.nodeRole === 'end';
   const assignment = vid && nodeKey ? tx.prepare('SELECT * FROM node_assignments WHERE graph_version_id=? AND node_key=?').get(vid, nodeKey) : null;
   const graphNode = vid && nodeKey ? tx.prepare('SELECT * FROM graph_nodes WHERE graph_version_id=? AND key=?').get(vid, nodeKey) : null;
-  const agentId = assignment?.assignee_kind === 'l1_owner' ? (task?.l1_agent_id || null) : (assignment?.agent_id || nodeRow?.assignee_agent_id || nodeRow?.assigneeAgentId || null);
-  const agent = agentRuntimeRow(tx, globalDb, agentId), nSkills = nodeSkills(graphNode || {}), nModels = nodeModels(graphNode || {});
-  return { agentId: agent.id, agentName: agent.name, skills: mergeSkills(agent.skills, nSkills), model: nModels[0] || agent.models[0] || null, nodeSkills: nSkills, nodeModels: nModels };
+  const agentId = isMarker || assignment?.assignee_kind === 'l1_owner'
+    ? (task?.l1_agent_id || null)
+    : (assignment?.agent_id || nodeRow?.assignee_agent_id || nodeRow?.assigneeAgentId || null);
+  const instSessKey = nodeRow?.assignee_agent_instance_id
+    ? (tx.prepare('SELECT session_key FROM agent_instances WHERE id=?').get(nodeRow.assignee_agent_instance_id)?.session_key || null)
+    : null;
+  const sessionKey = isMarker || assignment?.assignee_kind === 'l1_owner'
+    ? 'l1'
+    : (assignment?.session_key || instSessKey || (assignment?.assignee_kind === 'agent' && assignment?.agent_id === task?.l1_agent_id ? 'l1' : null));
+  const agent = agentRuntimeRow(tx, globalDb, agentId), nSkills = nodeSkills(graphNode || {});
+  /* v0.4 M10：模型唯一来源为节点所属会话的 graph_sessions.model；为空或非 provider/model 则返回 null（沿用 DSH Agent/全局默认）。 */
+  const rawModel = sessionModelOf(tx, vid, sessionKey);
+  const model = rawModel && isProviderModel(rawModel) ? rawModel : null;
+  return { agentId: agent.id, agentName: agent.name, sessionKey, skills: mergeSkills(agent.skills, nSkills), model, nodeSkills: nSkills };
 }
 export function dispatchForTargets(tx: any, globalDb: any, task: any, targets: any[], { completedNode = null, evidence = '', startNodeId = null, skipRevision = false }: any = {}) {
   const l1Session = l1SessionOf(tx, task.id);
@@ -211,7 +228,7 @@ export function dispatchForTargets(tx: any, globalDb: any, task: any, targets: a
     const isMarker = target.node_role === 'start' || target.node_role === 'end', isHuman = target.kind === 'human' && target.status === 'blocked';
     if (!(target.kind !== 'human' && (target.is_ready === 1 || target.status === 'running')) && !isHuman) continue;
     const causeId = nodeDispatchCause(tx, task.id, target.id), rt = effectiveNodeRuntime(tx, globalDb, task.id, target);
-    const payload = { nodeName: target.name, nodeRole: target.node_role, prompt: target.prompt || '', requires: isHuman ? 'human' : (isMarker ? 'L1' : 'L2'), skills: rt.skills, model: rt.model, nodeSkills: rt.nodeSkills, nodeModels: rt.nodeModels };
+    const payload = { nodeName: target.name, nodeRole: target.node_role, prompt: target.prompt || '', requires: isHuman ? 'human' : (isMarker ? 'L1' : 'L2'), skills: rt.skills, model: rt.model, nodeSkills: rt.nodeSkills };
     /* v0.4 M2：无实例的非人机器节点＝指派 Agent 已删除（session_key NULL 或会话无实例）——
        不可启动：标 blocked 并给 L1 明确通知，而不是兜底让 L1 代跑。 */
     if (!isHuman && !isMarker && target.kind !== 'human' && !target.assignee_agent_instance_id) {
@@ -382,7 +399,9 @@ export async function runTaskDomain(hostCtx: any, wctx: WorkspaceContext, runtim
   const provider = resolveContinuableProvider(runtime);
   if (!provider) return pending('未发现支持 continuable child 的 subagent provider，L1 未启动（待证项）');
   const l1Inst = task.l1_agent_instance_id ? wctx.db.prepare('SELECT * FROM agent_instances WHERE id=?').get(task.l1_agent_instance_id) : null;
-  const l1Agent = wctx.db.prepare('SELECT * FROM agents WHERE id=?').get(task.l1_agent_id), candModel = agentModels(l1Agent)[0] || null;
+  const l1Agent = wctx.db.prepare('SELECT * FROM agents WHERE id=?').get(task.l1_agent_id);
+  const l1SessKey = l1Inst?.session_key || 'l1';
+  const candModel = sessionModelOf(wctx.db, task.graph_version_id, l1SessKey);
   const l1Model = candModel && isProviderModel(candModel) ? candModel : null;
   const promptText = layeredPrompt({ projectPrompt: projectPromptOfDb(wctx.db), agentPrompt: agentBasePrompt(l1Agent), task, dir: task.temp_dir, role: 'L1', agentName: l1Agent?.display_name || l1Agent?.name || 'L1', extraLines: l1ProtocolLines() });
   withImmediateTx(wctx.db, tx => recordRevision(tx, { taskId: task.id, eventType: 'task.l1-start-prompt', payload: { prompt: promptText } }));

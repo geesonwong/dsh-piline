@@ -5,7 +5,7 @@ import { basename, dirname, join } from 'node:path';
 import { backupDatabase, openDatabase, readSchemaVersion, withImmediateTx } from './db.js';
 import { prepareGlobalDbPath, prepareWorkspaceDbPath } from './paths.js';
 
-export const GLOBAL_SCHEMA_VERSION = 23, WORKSPACE_SCHEMA_VERSION = 23, SCHEMA_VERSION = WORKSPACE_SCHEMA_VERSION;
+export const GLOBAL_SCHEMA_VERSION = 24, WORKSPACE_SCHEMA_VERSION = 24, SCHEMA_VERSION = WORKSPACE_SCHEMA_VERSION;
 const MIGRATIONS_DDL = 'CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY NOT NULL, name TEXT NOT NULL, checksum TEXT NOT NULL, applied_at INTEGER NOT NULL) STRICT;';
 const GLOBAL_COL_REPAIRS: Array<[number, string, string, string]> = [
   [3, 'global_agents', 'models_json', "TEXT NOT NULL DEFAULT '[]'"],
@@ -78,7 +78,7 @@ function preflightGlobal(db: any, current: number, schemaPath: string) {
       tx.exec(schemaSql); createdDesignTables = true; effectiveCurrent = GLOBAL_SCHEMA_VERSION;
       return recordMigration(tx, GLOBAL_SCHEMA_VERSION, 'preflight_v18_design_tables', sha256Short(schemaSql), 'global_meta');
     }
-    for (const [minVer, tbl, col, def] of GLOBAL_COL_REPAIRS) if (current >= minVer && tableExists(tx, tbl) && !hasColumn(tx, tbl, col)) tx.exec(`ALTER TABLE ${tbl} ADD COLUMN ${col} ${def}`);
+    for (const [minVer, tbl, col, def] of GLOBAL_COL_REPAIRS) if (current < 18 && current >= minVer && tableExists(tx, tbl) && !hasColumn(tx, tbl, col)) tx.exec(`ALTER TABLE ${tbl} ADD COLUMN ${col} ${def}`);
     if (current >= 12 && tableExists(tx, 'global_graph_nodes') && !hasColumn(tx, 'global_graph_nodes', 'sort_order')) {
       tx.exec('ALTER TABLE global_graph_nodes ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0');
       tx.exec('DROP TRIGGER IF EXISTS trg_global_gn_published_upd');

@@ -26,12 +26,12 @@ function make() {
   return { root, ws, ctx };
 }
 
-test('fresh database includes workspace_settings (v14) and SCHEMA_VERSION is 23', () => {
+test('fresh database includes workspace_settings (v14) and SCHEMA_VERSION is 24', () => {
   const { root, ws } = make();
   try {
     const up = ensureDatabase(join(ws, '.piline', 'piline.db'), { kind: 'workspace', schemaPath: workspaceSchemaPath, workspaceId: 'ws-1', workspacePath: ws });
     assert.equal(up.schemaVersion, SCHEMA_VERSION);
-    assert.equal(SCHEMA_VERSION, 23, 'schema bumped to 23 (v23 陈旧指针修复)');
+    assert.equal(SCHEMA_VERSION, 24, 'schema bumped to 24 (v24 默认模型归属会话)');
     const db = up.db;
     const cols = db.prepare("SELECT name,type,\"notnull\",pk FROM pragma_table_info('workspace_settings') ORDER BY name").all();
     assert.deepEqual(cols.map(c => c.name), ['key', 'updated_at', 'value']);

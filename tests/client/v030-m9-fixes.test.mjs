@@ -9,19 +9,20 @@ import { listClientFiles, readClientFile } from '../fixtures/client-source.mjs';
 const here = new URL('../..', import.meta.url).pathname;
 const dict = JSON.parse(readFileSync(`${here}docs/i18n-dictionary-v1.json`, 'utf8'));
 const inspector = readClientFile('features/workflows/WorkflowInspector.tsx');
+const sessModal = readClientFile('features/workflows/SessionManageModal.tsx');
+const canvas = readClientFile('features/workflows/WorkflowCanvas.tsx');
 const kit = readClientFile('components/FormKit.tsx');
 const css = readFileSync(`${here}src/client/styles/primitives.css`, 'utf8');
 const dlg = readClientFile('components/SkillConfigDialog.tsx');
 const wCss = readFileSync(`${here}src/client/styles/workflow.css`, 'utf8');
 
-test('M9 ①: 会话行 = grid 两行结构 + min-width:0 + 省略号 + 删除列固定 + 会话名 ≥140px', () => {
-  assert.match(css, /\.pl-session-row\{display:grid;grid-template-columns:minmax\(0,1fr\) auto;column-gap:8px;align-items:center/, 'two-column grid with fixed action column');
-  assert.match(css, /\.pl-session-row > \.pl-fk-row-main\{display:flex;flex-direction:column;gap:2px;min-width:0\}/, 'left column two-line with min-width:0');
-  assert.match(css, /\.pl-session-row \.pl-session-name\{min-width:140px/, 'session name keeps ≥140px readability');
-  assert.match(css, /\.pl-session-row .*text-overflow:ellipsis;white-space:nowrap/, 'ellipsis on overflow');
-  assert.match(css, /\.pl-session-row > \.pl-fk-row-actions\{grid-column:2;grid-row:1 \/ span 2/, 'delete button pinned to its own column across both rows');
-  assert.match(inspector, /className="pl-session-row"/, 'session rows use the two-line grid class');
-  assert.match(inspector, /className="pl-mini danger" disabled=\{fixed \|\| used > 0\}/, 'delete stays danger + disabled rules');
+test('M9/M10 ①: 会话只读表 + 管理会话弹框（4列 grid + 省略号 + 删除保护 + 改名输入框左对齐透明底同高）', () => {
+  assert.match(css, /\.pl-session-table\{width:100%;border-collapse:collapse;table-layout:fixed/, 'Workflow Edit renders a read-only table');
+  assert.match(css, /\.pl-session-modal-head,\.pl-session-modal-row\{display:grid;grid-template-columns:minmax\(140px,1\.1fr\)/, 'manage modal uses 4-column grid with min-width 140px name');
+  assert.match(css, /\.pl-session-name,\.pl-session-name-input\{[^}]*min-width:140px;height:24px;line-height:22px;[^}]*background:transparent;[^}]*text-align:left/, 'rename input is left-aligned, transparent, same height as read-only');
+  assert.match(css, /\.pl-session-name\{[^}]*overflow:hidden;text-overflow:ellipsis;white-space:nowrap\}/, 'ellipsis on overflow');
+  assert.match(inspector, /className="pl-session-table"/, 'Workflow Edit uses read-only session table');
+  assert.match(sessModal, /className="pl-mini danger" disabled=\{fixed \|\| used > 0\}/, 'delete stays danger + disabled rules in modal');
 });
 
 test('M9 ②: 任务负责人 = 只读值（左对齐）+ 普通按钮「更换」（无 caret、非 SearchPick）', () => {
@@ -64,9 +65,9 @@ test('M9 ⑦: Skill 配置弹框搜索 + 高亮 + Esc 清空', () => {
   assert.match(css, /\.pl-fk-hl\{background:color-mix/, 'highlight uses a token-based background');
 });
 
-test('M9 ⑧: nodeAgentOf 解析入口——l1_owner 实时走 l1Owner', () => {
-  assert.match(inspector, /if \(n\.assigneeKind === 'l1_owner' \|\| sess\?\.kind === 'l1_owner'\) return l1Owner\.agent \|\| null;/, 'l1_owner resolves live from l1Owner');
-  assert.match(inspector, /const currentAgent = \(n: any\) => \{/, 'single resolution entry used by all displays');
+test('M9/M10 ⑧: resolveNodeAgent 统一解析入口——Inspector 与 Canvas 同步随 defaultL1AgentId 实时更新', () => {
+  assert.match(inspector, /const currentAgent = \(n: any\) => resolveNodeAgent\(n, draft, list, sessions\)\.agent;/, 'inspector delegates to shared resolveNodeAgent');
+  assert.match(canvas, /const resolved = resolveNodeAgent\(n, defaultL1, agentMap, sessions\);/, 'canvas delegates to the same shared resolveNodeAgent');
 });
 
 test('M9 ⑨: Edge Edit 走 FieldBlock（无裸 .field）', () => {

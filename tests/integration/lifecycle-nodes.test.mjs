@@ -170,7 +170,7 @@ test('migration v13 adds nodes.skills_json and keeps old rows at []', () => {
     mkdirSync(join(root, '.piline'), { recursive: true });
     const up = ensureDatabase(dbPath, { kind: 'workspace', schemaPath: workspaceSchema, workspaceId: 'ws-1', workspacePath: root });
     assert.equal(up.schemaVersion, SCHEMA_VERSION);
-    assert.equal(SCHEMA_VERSION, 23, 'schema bumped to 23');
+    assert.equal(SCHEMA_VERSION, 24, 'schema bumped to 24');
     const col = up.db.prepare("SELECT * FROM pragma_table_info('nodes') WHERE name='skills_json'").get();
     assert.ok(col, 'nodes.skills_json exists');
     assert.equal(col.dflt_value, "'[]'");
@@ -197,9 +197,9 @@ test('editor exposes prompt + skills for start/end and serializes them', () => {
   /* v0.4 M6：属性面板按「名称→类型→会话→提示词→Skill→默认模型→出边」重排，AssetFields 收成一行调用；
      判据随之改为「条件含 marker 且同时传 models/skills」——意图（开始/结束节点也能配 Skill 与模型）不变。 */
   /* v0.4 M8：Skill/模型改为 FieldBlock 直渲染；marker 仍包含（marker || n.kind !== 'human' 条件不变）。 */
-  /* v0.4 M9：Skill 值区从分组 ValueChips 改为平铺 Chips（owned 带主题边框），marker 条件不变。 */
-  assert.match(inspector, /\{marker \|\| n\.kind !== 'human' \? \(<>\s*<FK\.FieldBlock label=\{tr\('workflows\.inspector\.skillsLabel'\)\}\s*value=\{<FK\.Chips items=\{\(n\.ownedSkills \|\| \[\]\)\.map/, 'marker nodes use the FieldBlock skills/models block');
-  /* v0.4 M9：owned chips（'own:' 前缀键 + 主题色边框）排在引用 chips 之前，无分组标题。 */
+  /* v0.4 M10：模型迁至会话；Node Edit 只留 Skills（owned 带主题边框且无 ×），marker 条件不变。 */
+  assert.match(inspector, /\{marker \|\| n\.kind !== 'human' \? \(\s*<FK\.FieldBlock label=\{tr\('workflows\.inspector\.skillsLabel'\)\}\s*value=\{<FK\.Chips items=\{\(n\.ownedSkills \|\| \[\]\)\.map/, 'marker nodes use the FieldBlock skills block');
+  /* v0.4 M9/M10：owned chips（'own:' 前缀键 + 主题色边框）排在引用 chips 之前，无分组标题。 */
   assert.match(inspector, /key: 'own:'/, 'owned skills come first as themed-border chips');
   assert.doesNotMatch(inspector, /\{!marker && n\.kind !== 'human' \? <AssetFields/, 'marker nodes must not be excluded from the skills/models block');
   /* 2026-12-10：提示词输入统一改为 PromptField（内联 Markdown 预览 + 编辑弹框），
@@ -208,8 +208,8 @@ test('editor exposes prompt + skills for start/end and serializes them', () => {
   /* v0.4 M8：提示词改走 FieldBlock（值区省略、200px 大框），PromptField 仍由 patchNode 写回。 */
   assert.ok(labelAt > 0 && inspector.indexOf('<div className="pl-fk-prompt"><PromptField') > labelAt, 'marker inspector mounts the prompt editor');
   assert.match(inspector, /<PromptField value=\{n\.prompt \|\| ''\} height=\{200\} onChange=\{\(v: string\) => patchNode\(n\.key, \{ prompt: v \}\)\}/, 'prompt editor writes back through patchNode');
-  /* 保存载荷：skills/models 紧跟在一起且不再带 nodeRole 条件。 */
-  assert.match(readClientFile('features/workflows/useWorkflowDraft.tsx'), /skills: strListOf\(n\.skills\), ?\s*models: strListOf\(n\.models\),/, 'save payload keeps skills/models for every node');
+  /* 保存载荷：skills 不带 nodeRole 条件（v24 起节点不再携带 models）。 */
+  assert.match(readClientFile('features/workflows/useWorkflowDraft.tsx'), /sessionKey: n\.nodeRole === 'normal' \? \(n\.sessionKey \|\| undefined\) : undefined, skills: strListOf\(n\.skills\),/, 'save payload keeps skills for every node without models');
   assert.ok(!/skills: n\.nodeRole === 'normal' && n\.kind === 'agent'/.test(src), 'no role-based filtering of node skills on save');
 });
 

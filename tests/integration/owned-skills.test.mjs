@@ -144,7 +144,7 @@ test('migration v17->v18: 两库都新增 owned_skills_json，默认 []，数据
     wsDb.close();
     const upWs = ensureDatabase(wsPath, { kind: 'workspace', schemaPath: workspaceSchemaPath, workspaceId: 'ws-1', workspacePath: join(root, 'ws') });
     assert.equal(upWs.schemaVersion, SCHEMA_VERSION);
-    assert.equal(SCHEMA_VERSION, 23, 'schema bumped to 23 (v23 陈旧指针修复)');
+    assert.equal(SCHEMA_VERSION, 24, 'schema bumped to 24 (v24 默认模型归属会话)');
     for (const table of ['agents', 'graph_nodes']) {
       const col = upWs.db.prepare(`SELECT dflt_value d FROM pragma_table_info('${table}') WHERE name='owned_skills_json'`).get();
       assert.ok(col, `${table}.owned_skills_json exists after migration`);
@@ -230,10 +230,10 @@ function makeHarness({ projectRoot = true } = {}) {
    ga-dev 自带 agent-skill 与 base-skill；默认 L1 是 ga-lead。 */
 function seedGlobalTemplate(h, { nodeSkill = owned('node-skill', { 'references/x.md': 'ref' }), agentSkill = owned('agent-skill'), conflict = false } = {}) {
   const g = h.svc.global;
-  g.prepare(`INSERT INTO global_agents (id,kind,name,display_name,role,avatar_color,avatar_seed,base_prompt,model,owned_skills_json)
-    VALUES ('ga-lead','agent','ga-lead','全局负责人','负责人','#123456','leadseed','你是负责人','', '[]')`).run();
-  g.prepare(`INSERT INTO global_agents (id,kind,name,display_name,role,avatar_color,avatar_seed,base_prompt,model,owned_skills_json)
-    VALUES ('ga-dev','agent','ga-dev','全局开发','开发','#654321','devseed','你是开发','', ?)`)
+  g.prepare(`INSERT INTO global_agents (id,kind,name,display_name,role,avatar_color,avatar_seed,base_prompt,owned_skills_json)
+    VALUES ('ga-lead','agent','ga-lead','全局负责人','负责人','#123456','leadseed','你是负责人','[]')`).run();
+  g.prepare(`INSERT INTO global_agents (id,kind,name,display_name,role,avatar_color,avatar_seed,base_prompt,owned_skills_json)
+    VALUES ('ga-dev','agent','ga-dev','全局开发','开发','#654321','devseed','你是开发',?)`)
     .run(JSON.stringify([agentSkill]));
   g.prepare("INSERT INTO global_agent_skills (id,agent_id,skill_key) VALUES ('gas-dev-base','ga-dev','base-skill')").run();
   g.prepare("INSERT INTO global_graphs (id,key,name,description) VALUES ('gg-1','gg','全局模板','测试')").run();

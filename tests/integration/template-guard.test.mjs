@@ -136,8 +136,8 @@ test('发布也校验技能存在：工作区与全局模板缺技能都被拒�
     x.restoreCatalog();
     x.setAvailable(['pub-missing']);
     x.svc.ensureGlobal();
-    x.svc.global.prepare(`INSERT INTO global_agents (id,kind,name,display_name,role,avatar_color,avatar_seed,base_prompt,model,owned_skills_json)
-      VALUES ('tpl-lead','agent','tpl-lead','模板负责人','负责人','#123456','lead01','你是负责人','', '[]')`).run();
+    x.svc.global.prepare(`INSERT INTO global_agents (id,kind,name,display_name,role,avatar_color,avatar_seed,base_prompt,owned_skills_json)
+      VALUES ('tpl-lead','agent','tpl-lead','模板负责人','负责人','#123456','lead01','你是负责人','[]')`).run();
     x.svc.global.prepare(`INSERT INTO global_graphs (id,key,name,description) VALUES ('tpl-pub','tpl-pub','发布校验模板','x')`).run();
     x.svc.global.prepare(`INSERT INTO global_graph_versions (id,graph_id,version,status,default_l1_agent_id,published_by)
       VALUES ('tpl-pub-v1','tpl-pub',1,'draft','tpl-lead','test')`).run();
@@ -209,8 +209,8 @@ test('面板 action 接线：workflow/agent.instantiate 返回 state + result', 
   const x = make();
   try {
     x.svc.ensureGlobal();
-    x.svc.global.prepare(`INSERT INTO global_agents (id,kind,name,display_name,role,avatar_color,avatar_seed,base_prompt,model,owned_skills_json)
-      VALUES ('tpl-lead','agent','tpl-lead','模板负责人','负责人','#123456','lead01','你是负责人','', '[]')`).run();
+    x.svc.global.prepare(`INSERT INTO global_agents (id,kind,name,display_name,role,avatar_color,avatar_seed,base_prompt,owned_skills_json)
+      VALUES ('tpl-lead','agent','tpl-lead','模板负责人','负责人','#123456','lead01','你是负责人','[]')`).run();
     x.svc.global.prepare(`INSERT INTO global_graphs (id,key,name,description) VALUES ('tpl-graph','tpl','模板流程','x')`).run();
     x.svc.global.prepare(`INSERT INTO global_graph_versions (id,graph_id,version,status,default_l1_agent_id,published_by)
       VALUES ('tpl-v1','tpl-graph',1,'draft','tpl-lead','test')`).run();

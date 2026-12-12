@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { tr } from '../../i18n';
-import { isShared, modelsOf, usageOf } from '../../lib/format';
+import { isShared, usageOf } from '../../lib/format';
 import { fetchCatalog } from '../../store/api';
 import { EmptyState, FilterBar, SectionHead } from '../../components/FormPrimitives';
 import { Modal } from '../../components/Modal';
@@ -17,14 +17,14 @@ export function AgentPage({ scope, agents, graphs, act, busy, copyAgent, session
   /* v0.3.0 M2：模板创建弹框的数据源＝全局 Agent 模板。 */
   /* 真人不是模板：v20 起全局库已无真人，这里再挡一道，避免旧库或投影残留把真人列进来。 */
   const tplPool = all.filter((a: any) => isShared(a.id) && a.kind !== 'human'), tplAgent = tplPool.find((a: any) => a.id === tplPicked) || null;
-  const needle = query.trim().toLowerCase(), match = (a: any) => !needle || [a.displayName, a.name, a.role, ...modelsOf(a), ...(a.skills || [])].join(' ').toLowerCase().includes(needle);
+  const needle = query.trim().toLowerCase(), match = (a: any) => !needle || [a.displayName, a.name, a.role, ...(a.skills || [])].join(' ').toLowerCase().includes(needle);
   const sortList = (list: any[]) => [...list].sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')) || String(a.displayName || a.name || '').localeCompare(String(b.displayName || b.name || '')));
   const localList = sortList(local.filter(match)), globalList = sortList(global.filter(match));
   const open = (agent: any, isNew = false, initialKind = 'agent') => setDetail({ agent, isNew, initialKind }), onCopy = (agent: any) => copyAgent?.(agent);
   if (detail) return <div className="pl-agent-page"><div className="pl-agent-body"><AgentProfile agent={detail.agent} isNew={detail.isNew} initialKind={detail.initialKind} scope={scope} graphs={graphs} act={act} busy={busy} catalog={catalog} sessionId={sessionId} onClose={() => setDetail(null)} onCopy={onCopy} /></div></div>;
 
-  /* v0.3.0 M2：工作区只列自有 Agent，不再显示全局分组（全局模板走「模板创建」弹框）。 */
-  const groups = scope === 'global' ? [{ key: 'global', title: tr('workflows.templateGroup'), list: globalList }] : [{ key: 'local', title: tr('workflows.groupOwn'), list: localList }];
+  /* v0.3.0 M2 / v0.4 M10：工作区只列自有 Agent，分组标题为 Agents（不误用工作流的 workflows.groupOwn）。 */
+  const groups = scope === 'global' ? [{ key: 'global', title: tr('workflows.templateGroup'), list: globalList }] : [{ key: 'local', title: tr('agents.groupOwn'), list: localList }];
   const grid = (list: any[]) => <div className="pl-agent-grid">{list.map((a: any) => <AgentCard key={a.id} agent={a} scope={scope} usage={usageOf(a.id, graphs).length} busy={busy} catalog={catalog} onOpen={() => open(a)} onCopy={onCopy} />)}</div>;
   /* 真人只能有一个：工作区种子已带一个，界面不再提供新建入口（2026-12-12 Geeson）。
      既有真人的改名、头像与删除仍走 AgentProfile；Host 的 agent.create 能力保留。 */

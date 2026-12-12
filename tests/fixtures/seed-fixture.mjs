@@ -29,8 +29,8 @@ export function seedTestAgents(db, workspaceId, ids = [TEST_LEAD, TEST_DEV]) {
   for (const id of ids) {
     const m = AGENT_META[id];
     if (!m) throw new Error(`unknown test agent: ${id}`);
-    db.prepare(`INSERT OR IGNORE INTO agents (id,workspace_id,kind,name,display_name,role,avatar_color,avatar_seed,base_prompt,model)
-      VALUES (?,?,'agent',?,?,?,?,?,?, '')`).run(id, ws, id, id, m.role, m.color, m.seed, m.prompt);
+    db.prepare(`INSERT OR IGNORE INTO agents (id,workspace_id,kind,name,display_name,role,avatar_color,avatar_seed,base_prompt)
+      VALUES (?,?,'agent',?,?,?,?,?,?)`).run(id, ws, id, id, m.role, m.color, m.seed, m.prompt);
   }
   return ids;
 }
@@ -39,8 +39,8 @@ export function seedSharedTestAgents(globalDb, ids = ALL_TEST_AGENTS) {
   for (const id of ids) {
     const m = AGENT_META[id];
     if (!m) throw new Error(`unknown test agent: ${id}`);
-    globalDb.prepare(`INSERT OR IGNORE INTO global_agents (id,kind,name,display_name,role,avatar_color,avatar_seed,base_prompt,model)
-      VALUES (?,'agent',?,?,?,?,?,?,'')`).run(id, id, id, m.role, m.color, m.seed, m.prompt);
+    globalDb.prepare(`INSERT OR IGNORE INTO global_agents (id,kind,name,display_name,role,avatar_color,avatar_seed,base_prompt)
+      VALUES (?,'agent',?,?,?,?,?,?)`).run(id, id, id, m.role, m.color, m.seed, m.prompt);
   }
   return ids;
 }

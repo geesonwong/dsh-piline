@@ -74,7 +74,9 @@ test('v1 database migrates to the current schema once, keeps rows, and reopens c
     assert.equal(db.prepare('SELECT schema_version FROM workspace_meta WHERE id=1').get().schema_version, SCHEMA_VERSION);
     const cols = db.prepare("SELECT name FROM pragma_table_info('tasks')").all().map(c => c.name);
     for (const c of ['priority', 'cycle', 'temp_dir', 'revision', 'archived_at']) assert.ok(cols.includes(c), `tasks.${c} added`);
-    assert.ok(db.prepare("SELECT name FROM pragma_table_info('agents')").all().map(c => c.name).includes('models_json'), 'agents.models_json added');
+    const agentCols = db.prepare("SELECT name FROM pragma_table_info('agents')").all().map(c => c.name);
+    assert.ok(!agentCols.includes('model') && !agentCols.includes('models_json'), 'v24 dropped agents.model/models_json');
+    assert.ok(db.prepare("SELECT name FROM pragma_table_info('graph_sessions')").all().map(c => c.name).includes('model'), 'v24 added graph_sessions.model');
     for (const table of ['agent_sessions', 'node_leases', 'dispatches', 'task_events', 'human_asks', 'agent_consults', 'task_notices', 'agent_tool_audit', 'schema_migrations']) {
       assert.ok(db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name=?").get(table), `${table} created`);
     }

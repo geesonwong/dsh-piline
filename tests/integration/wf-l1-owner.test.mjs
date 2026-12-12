@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { stripSharedId, l1OwnerOf } from '../../lib/shared/l1-owner.js';
+import { stripSharedId, l1OwnerOf, resolveNodeAgent, resolveSessionAgent } from '../../lib/shared/l1-owner.js';
 import { readClientFile, readClientSource } from '../fixtures/client-source.mjs';
 
 const source = readClientSource();
@@ -56,17 +56,51 @@ test('accepts an id→agent Map as well as an array', () => {
 });
 
 test('workflow canvas and inspector render the resolved L1 with a badge', () => {
-  /* 画布：l1_owner 走 l1OwnerOf 的解析结果，拿不到才退回「当前任务 L1」。 */
-  assert.match(source, /const l1Node = n\.assigneeKind === 'l1_owner';/);
-  assert.match(source, /const agent = l1Node \? \(l1\.agent \|\| null\) : agentMap\.get\(n\.agentId\);/);
+  /* v0.4 M10：画布与 Inspector 共用 resolveNodeAgent——l1_owner 与绑定 l1 会话的节点实时走当前 L1 负责人。 */
+  assert.match(source, /const resolved = resolveNodeAgent\(n, defaultL1, agentMap, sessions\);/);
+  assert.match(source, /const l1Node = resolved\.isL1; const agent = resolved\.agent;/);
   assert.match(source, /\{l1Node \? <span className="l1">\{tr\('canvas\.l1Badge'\)\}<\/span> : null\}/);
-  assert.match(source, /\(l1\.name \|\| tr\('workflows\.editor\.currentL1'\)\)/, 'unresolved L1 falls back to the old copy');
+  assert.match(source, /\(resolved\.name \|\| tr\('workflows\.editor\.currentL1'\)\)/, 'unresolved L1 falls back to the old copy');
   assert.match(source, /defaultL1=\{draft\}/, 'editor passes the graph default L1 into the canvas');
+  assert.match(source, /sessions=\{draft\.sessions\}/, 'editor passes draft.sessions into the canvas');
   /* Inspector：同一个解析结果，徽标文字进描述行。 */
   assert.match(source, /const l1Agent = isL1 \? l1Owner\.agent : null;/);
   assert.match(source, /desc=\{isL1 \? tr\('canvas\.l1Badge'\) : /);
   /* 头像不是空白：有 Agent 就渲染 Avatar 组件（32px 画布 / 18px Inspector）。 */
   assert.match(source, /<Avatar agent=\{agent\} size=\{32\} \/>/);
+});
+
+test('B6: 换 defaultL1AgentId 后画布节点视图函数立即返回新 Agent（含 l1_owner 与 sessionKey=l1 两类节点）', () => {
+  const dev = { id: 'dev_1', name: 'developer', displayName: 'Larry（Dev）', avatarColor: '#2563eb', avatarSeed: 'dev1' };
+  const pm = { id: 'pm_1', name: 'pm', displayName: 'Luna（PM）', avatarColor: '#7c3aed', avatarSeed: 'pm1' };
+  const agents = [auditor, dev, pm];
+  const sessions = [
+    { key: 'l1', name: 'L1 auditor', kind: 'l1_owner', agentId: null, model: '' },
+    { key: 's_pm', name: 'L2 pm', kind: 'agent', agentId: pm.id, model: '' },
+  ];
+  const l1OwnerNode = { key: 'n1', kind: 'agent', assigneeKind: 'l1_owner', agentId: null, sessionKey: 'l1' };
+  const l1SessionLegacyNode = { key: 'n2', kind: 'agent', assigneeKind: 'agent', agentId: auditor.id, sessionKey: 'l1' };
+  const l2Node = { key: 'n3', kind: 'agent', assigneeKind: 'agent', agentId: pm.id, sessionKey: 's_pm' };
+
+  const draftBefore = { defaultL1AgentId: auditor.id, defaultL1Name: auditor.displayName, sessions };
+  assert.equal(resolveNodeAgent(l1OwnerNode, draftBefore, agents, sessions).agent.id, auditor.id);
+  assert.equal(resolveNodeAgent(l1SessionLegacyNode, draftBefore, agents, sessions).agent.id, auditor.id);
+  assert.equal(resolveSessionAgent(sessions[0], draftBefore, agents).id, auditor.id);
+
+  // 换负责人为 dev，不保存不刷新，节点视图函数与 L1 会话行立即返回 dev
+  const draftAfter = { defaultL1AgentId: dev.id, defaultL1Name: dev.displayName, sessions };
+  const r1 = resolveNodeAgent(l1OwnerNode, draftAfter, agents, sessions);
+  const r2 = resolveNodeAgent(l1SessionLegacyNode, draftAfter, agents, sessions);
+  const r3 = resolveNodeAgent(l2Node, draftAfter, agents, sessions);
+  assert.equal(r1.isL1, true);
+  assert.equal(r1.agent.id, dev.id, 'l1_owner node switches live to new L1');
+  assert.equal(r1.name, 'Larry（Dev）');
+  assert.equal(r2.isL1, true);
+  assert.equal(r2.agent.id, dev.id, 'legacy sessionKey=l1 node switches live to new L1');
+  assert.equal(r2.name, 'Larry（Dev）');
+  assert.equal(r3.isL1, false);
+  assert.equal(r3.agent.id, pm.id, 'non-L2 node stays on pm');
+  assert.equal(resolveSessionAgent(sessions[0], draftAfter, agents).id, dev.id, 'l1 session resolves live to new L1');
 });
 
 test('badge copy exists in zh and en dictionaries', () => {

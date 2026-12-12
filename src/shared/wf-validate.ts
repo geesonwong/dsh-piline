@@ -25,17 +25,15 @@ function dedupeStrings(items: any[], limit: number): string[] {
 export const sanitizeNodeList = (input: any): string[] => dedupeStrings(parseNodeList(input), 50);
 export const nodeListJson = (input: any): string => JSON.stringify(sanitizeNodeList(input));
 export const nodeSkills = (node: any): string[] => sanitizeNodeList(node?.skills_json ?? node?.skillsJson ?? node?.skills);
-export const nodeModels = (node: any): string[] => sanitizeNodeList(node?.models_json ?? node?.modelsJson ?? node?.models);
 export const mergeSkills = (a: any, b: any): string[] =>
   dedupeStrings([...(Array.isArray(a) ? a : []), ...(Array.isArray(b) ? b : [])], 200);
 
 function projectNode(row: any, withRole: boolean) {
-  const { skillsJson, modelsJson, ownedSkillsJson, skills_json, models_json, owned_skills_json, ...rest } = row || {};
+  const { skillsJson, ownedSkillsJson, skills_json, owned_skills_json, ...rest } = row || {};
   return {
     ...rest,
     ...(withRole ? { role: row?.nodeRole } : {}),
     skills: sanitizeNodeList(skillsJson ?? skills_json),
-    models: sanitizeNodeList(modelsJson ?? models_json),
     ownedSkills: parseOwnedSkills(ownedSkillsJson ?? owned_skills_json),
   };
 }
@@ -54,9 +52,6 @@ export function graphConfigWarnings(input: any = {}): string[] {
   const warnings: string[] = [];
   for (const node of Array.isArray(input.nodes) ? input.nodes : []) {
     const label = node?.key || node?.name || '?';
-    for (const m of nodeModels(node)) {
-      if (!isProviderModel(m)) warnings.push(`节点 ${label} 的模型 ${m} 不是 provider/model 形态（仅警告，不阻塞发布）。`);
-    }
     if (parseNodeList(node?.skills_json ?? node?.skillsJson).some(i => !String(i ?? '').trim())) {
       warnings.push(`节点 ${label} 的 Skills 含空项，运行时会忽略。`);
     }
@@ -138,6 +133,8 @@ export function validateGraphDefinition(input: any = {}): string[] {
       if (x.kind === 'l1_owner' && x.agentId) errors.push(`Session ${x.key} (l1_owner) must not bind an agent.`);
       if (x.kind === 'agent' && !x.agentId) errors.push(`Session ${x.key} (agent) must bind an agent.`);
       if (x.kind !== 'l1_owner' && !x.agentId && String(input.scope || 'workspace') === 'workspace') errors.push(`Session ${x.key} (${x.kind}) must bind an agent.`);
+      const m = String(x.model ?? '').trim();
+      if (m && !isProviderModel(m)) errors.push(`Session ${x.key} model ${m} must be in provider/model format.`);
     }
   }
   const sessionByKey = new Map(sessions.map(x => [x.key, x]));

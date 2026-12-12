@@ -1,8 +1,7 @@
-// Node-level Skills and models (workflow spec v1 §8.1.1): the node list columns
-// (skills_json / models_json), effective runtime resolution (Agent ∪ node Skills,
-// node model wins), the effective values on the dispatch payload, the L1
-// agentOptions.model rule and copyGlobal persistence. Real PilineService over
-// SQLite; only the DSH subagent transport is faked.
+// Node-level Skills & Session-level default model (v24 / M10): node skills_json,
+// graph_sessions.model, effective runtime resolution (Agent ∪ node Skills, session
+// model with fallback to DSH default), dispatch payload, L1 agentOptions.model rule
+// and instantiate/newDraft persistence. Real PilineService over SQLite.
 
 import { test } from 'node:test';
 import { passStartNode, passEndNode } from '../fixtures/lifecycle.mjs';
@@ -11,7 +10,7 @@ import { mkdtempSync, mkdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-  PilineService, sanitizeNodeList, nodeListJson, nodeSkills, nodeModels, mergeSkills, isProviderModel, nodeView,
+  PilineService, sanitizeNodeList, nodeListJson, nodeSkills, mergeSkills, isProviderModel, nodeView,
 } from '../../lib/host/service.js';
 import { newTestService } from '../fixtures/seed-fixture.mjs';
 
@@ -49,10 +48,10 @@ function fakeRuntime() {
   return fake;
 }
 
-async function publishGraph(svc, name, nodes, edges) {
+async function publishGraph(svc, name, nodes, edges, sessions) {
   const created = svc.action({ type: 'graph.create', payload: { name } });
   const graph = created.graphs.find(g => g.name === name);
-  svc.action({ type: 'graph.save', payload: { versionId: graph.versionId, nodes, edges } });
+  svc.action({ type: 'graph.save', payload: { versionId: graph.versionId, nodes, edges, ...(sessions ? { sessions } : {}) } });
   await svc.action({ type: 'graph.publish', payload: { versionId: graph.versionId } });
   return svc.state().graphs.find(g => g.id === graph.id);
 }
@@ -62,8 +61,8 @@ function createTask(svc, graphId, title) {
   return state.tasks.find(t => t.title === title);
 }
 
-const setAgentRuntime = (svc, agentId, { skills, models }) =>
-  svc.action({ type: 'agent.save', payload: { agentId, skills, models } });
+const setAgentRuntime = (svc, agentId, { skills }) =>
+  svc.action({ type: 'agent.save', payload: { agentId, skills } });
 
 test('sanitizeNodeList/nodeListJson: trim, drop empty, de-duplicate, cap, always a JSON array string', () => {
   assert.deepEqual(sanitizeNodeList(['kit-mail', ' kit-mail ', '', '   ', 'x'.repeat(200), null]), ['kit-mail', 'x'.repeat(120)]);
@@ -80,31 +79,33 @@ test('sanitizeNodeList/nodeListJson: trim, drop empty, de-duplicate, cap, always
   assert.equal(isProviderModel('a/b/c'), false);
 });
 
-test('nodeSkills/nodeModels read the node list columns and tolerate broken data', () => {
-  const row = { key: 'n1', skillsJson: '["kit-mail","kit-mail",""]', modelsJson: '["zai/glm-5.3-flash","bailian/qwen-plus"]' };
+test('nodeSkills reads the node list column and tolerates broken data', () => {
+  const row = { key: 'n1', skillsJson: '["kit-mail","kit-mail",""]' };
   assert.deepEqual(nodeSkills(row), ['kit-mail']);
-  assert.deepEqual(nodeModels(row), ['zai/glm-5.3-flash', 'bailian/qwen-plus']);
   assert.deepEqual(nodeSkills({ skills_json: '{oops' }), [], 'bad JSON is an empty list, never a throw');
-  assert.deepEqual(nodeModels({}), []);
-  const view = nodeView({ key: 'n1', nodeRole: 'normal', skillsJson: '["a"]', modelsJson: '["a/b"]' });
-  assert.deepEqual([view.role, view.skills, view.models], ['normal', ['a'], ['a/b']]);
+  const view = nodeView({ key: 'n1', nodeRole: 'normal', skillsJson: '["a"]' });
+  assert.deepEqual([view.role, view.skills], ['normal', ['a']]);
+  assert.equal('models' in view, false, 'v24: nodeView no longer exposes models');
   assert.equal('skillsJson' in view, false, 'raw list columns do not leak to the panel');
 });
 
-test('graph nodes persist skills/models and state exposes them as arrays', async () => {
+test('graph nodes persist skills and sessions persist model', async () => {
   const { root, ctx } = make(); const svc = newTestService(ctx, {});
   try {
     const graph = await publishGraph(svc, '持久化流', [
       { key: 'start', name: '开始', nodeRole: 'start', kind: 'marker' },
-      { key: 'n1', name: '开发', nodeRole: 'normal', kind: 'agent', assigneeKind: 'agent', agentId: 'test_dev', prompt: '实现', skills: ['kit-mail', 'kit-report', 'kit-mail'], models: ['zai/glm-5.3-flash'] },
+      { key: 'n1', name: '开发', nodeRole: 'normal', kind: 'agent', assigneeKind: 'agent', agentId: 'test_dev', sessionKey: 's_dev', prompt: '实现', skills: ['kit-mail', 'kit-report', 'kit-mail'] },
       { key: 'end', name: '完成', nodeRole: 'end', kind: 'marker' },
-    ], [{ fromKey: 'start', toKey: 'n1' }, { fromKey: 'n1', toKey: 'end' }]);
+    ], [{ fromKey: 'start', toKey: 'n1' }, { fromKey: 'n1', toKey: 'end' }], [
+      { key: 'l1', name: 'L1 test_lead', kind: 'l1_owner', model: '' },
+      { key: 's_dev', name: 'L2 test_dev', kind: 'agent', agentId: 'test_dev', model: 'zai/glm-5.3-flash' },
+    ]);
     const n1 = graph.nodes.find(n => n.key === 'n1');
     assert.deepEqual(n1.skills, ['kit-mail', 'kit-report']);
-    assert.deepEqual(n1.models, ['zai/glm-5.3-flash']);
-    const stored = svc.db.prepare("SELECT skills_json s, models_json m FROM graph_nodes WHERE graph_version_id=? AND key='n1'").get(graph.versionId);
+    assert.equal('models' in n1, false);
+    const stored = svc.db.prepare("SELECT skills_json s FROM graph_nodes WHERE graph_version_id=? AND key='n1'").get(graph.versionId);
     assert.equal(stored.s, '["kit-mail","kit-report"]', 'stored as a JSON array string');
-    assert.equal(stored.m, '["zai/glm-5.3-flash"]');
+    assert.equal(graph.sessions.find(s => s.key === 's_dev')?.model, 'zai/glm-5.3-flash');
     const start = svc.db.prepare("SELECT skills_json s FROM graph_nodes WHERE graph_version_id=? AND key='start'").get(graph.versionId);
     assert.equal(start.s, '[]', 'nodes without skills keep the empty default');
   } finally { close(svc, root); }
@@ -113,7 +114,7 @@ test('graph nodes persist skills/models and state exposes them as arrays', async
 test('effective Skills are the union of the Agent Skills and the node Skills', async () => {
   const { root, ctx } = make(); const svc = newTestService(ctx, {});
   try {
-    setAgentRuntime(svc, 'test_dev', { skills: ['skill-a', 'skill-b'], models: ['zai/glm-5.3-flash'] });
+    setAgentRuntime(svc, 'test_dev', { skills: ['skill-a', 'skill-b'] });
     const graph = await publishGraph(svc, '求并集流', [
       { key: 'start', name: '开始', nodeRole: 'start', kind: 'marker' },
       { key: 'n1', name: '开发', nodeRole: 'normal', kind: 'agent', assigneeKind: 'agent', agentId: 'test_dev', prompt: '实现', skills: ['skill-b', 'skill-c'] },
@@ -128,36 +129,41 @@ test('effective Skills are the union of the Agent Skills and the node Skills', a
   } finally { close(svc, root); }
 });
 
-test('effective model: node models[0] wins, otherwise the Agent models[0]', async () => {
+test('effective model: session model wins, empty falls back to null (DSH default)', async () => {
   const { root, ctx } = make(); const svc = newTestService(ctx, {});
   try {
-    setAgentRuntime(svc, 'test_dev', { skills: [], models: ['zai/glm-5.3-flash', 'bailian/qwen-max'] });
     const graph = await publishGraph(svc, '模型优先流', [
       { key: 'start', name: '开始', nodeRole: 'start', kind: 'marker' },
-      { key: 'withModel', name: '带模型', nodeRole: 'normal', kind: 'agent', assigneeKind: 'agent', agentId: 'test_dev', prompt: '实现', models: ['bailian/qwen-plus'] },
-      { key: 'withoutModel', name: '无模型', nodeRole: 'normal', kind: 'agent', assigneeKind: 'agent', agentId: 'test_dev', prompt: '实现' },
+      { key: 'withModel', name: '带模型', nodeRole: 'normal', kind: 'agent', assigneeKind: 'agent', agentId: 'test_dev', sessionKey: 's_m', prompt: '实现' },
+      { key: 'withoutModel', name: '无模型', nodeRole: 'normal', kind: 'agent', assigneeKind: 'agent', agentId: 'test_dev', sessionKey: 's_def', prompt: '实现' },
       { key: 'end', name: '完成', nodeRole: 'end', kind: 'marker' },
     ], [
       { fromKey: 'start', toKey: 'withModel' }, { fromKey: 'withModel', toKey: 'withoutModel' }, { fromKey: 'withoutModel', toKey: 'end' },
+    ], [
+      { key: 'l1', name: 'L1 test_lead', kind: 'l1_owner', model: '' },
+      { key: 's_m', name: 'L2 test_dev', kind: 'agent', agentId: 'test_dev', model: 'bailian/qwen-plus' },
+      { key: 's_def', name: 'L2 test_dev 2', kind: 'agent', agentId: 'test_dev', model: '' },
     ]);
     const task = createTask(svc, graph.id, '模型任务');
     const withModel = svc.db.prepare("SELECT * FROM nodes WHERE task_id=? AND template_node_key='withModel'").get(task.id);
     const withoutModel = svc.db.prepare("SELECT * FROM nodes WHERE task_id=? AND template_node_key='withoutModel'").get(task.id);
-    assert.equal(svc.effectiveNodeRuntime(svc.db, task.id, withModel).model, 'bailian/qwen-plus', 'node model wins');
-    assert.equal(svc.effectiveNodeRuntime(svc.db, task.id, withoutModel).model, 'zai/glm-5.3-flash', 'agent model is the fallback');
+    assert.equal(svc.effectiveNodeRuntime(svc.db, task.id, withModel).model, 'bailian/qwen-plus', 'session model used');
+    assert.equal(svc.effectiveNodeRuntime(svc.db, task.id, withoutModel).model, null, 'empty session model falls back to null (DSH default)');
   } finally { close(svc, root); }
 });
 
-test('dispatch payload carries the effective skills and model plus the raw node lists', async () => {
+test('dispatch payload carries the effective skills and session model', async () => {
   const { root, ctx } = make(); const svc = newTestService(ctx, {});
   const fake = fakeRuntime(); svc.attachRuntime(fake);
   try {
-    setAgentRuntime(svc, 'test_lead', { skills: ['skill-a', 'skill-b'], models: ['zai/glm-5.3-flash'] });
+    setAgentRuntime(svc, 'test_lead', { skills: ['skill-a', 'skill-b'] });
     const graph = await publishGraph(svc, '派发载荷流', [
       { key: 'start', name: '开始', nodeRole: 'start', kind: 'marker' },
-      { key: 'n1', name: '澄清', nodeRole: 'normal', kind: 'agent', assigneeKind: 'l1_owner', prompt: '澄清需求', skills: ['node-skill'], models: ['bailian/qwen-plus'] },
+      { key: 'n1', name: '澄清', nodeRole: 'normal', kind: 'agent', assigneeKind: 'l1_owner', sessionKey: 'l1', prompt: '澄清需求', skills: ['node-skill'] },
       { key: 'end', name: '完成', nodeRole: 'end', kind: 'marker' },
-    ], [{ fromKey: 'start', toKey: 'n1' }, { fromKey: 'n1', toKey: 'end' }]);
+    ], [{ fromKey: 'start', toKey: 'n1' }, { fromKey: 'n1', toKey: 'end' }], [
+      { key: 'l1', name: 'L1 test_lead', kind: 'l1_owner', model: 'bailian/qwen-plus' },
+    ]);
     const run = await svc.runTask({ graphId: graph.id, title: '载荷任务', description: '载荷任务正文' }, { id: 'main-1' });
     /* 2026-12-08：开始节点由任务负责人执行，先完成 S 再进入业务节点。 */
     passStartNode(svc, run.l1SessionId, run.taskId);
@@ -168,36 +174,43 @@ test('dispatch payload carries the effective skills and model plus the raw node 
     assert.ok(row, 'the business node.ready is queued');
     const payload = JSON.parse(row.payload_json);
     assert.deepEqual(payload.skills, ['skill-a', 'skill-b', 'node-skill'], 'payload.skills is the effective union');
-    assert.equal(payload.model, 'bailian/qwen-plus', 'payload.model is the effective model');
+    assert.equal(payload.model, 'bailian/qwen-plus', 'payload.model is the session model');
     assert.deepEqual(payload.nodeSkills, ['node-skill']);
-    assert.deepEqual(payload.nodeModels, ['bailian/qwen-plus']);
+    assert.equal('nodeModels' in payload, false, 'v24: payload no longer carries nodeModels');
   } finally { close(svc, root); }
 });
 
-test('L1 startActivation gets agentOptions.model only for a usable provider/model', async () => {
+test('L1 startActivation gets agentOptions.model from l1 session model when valid, omits when empty', async () => {
   const { root, ctx } = make(); const svc = newTestService(ctx, {});
   const fake = fakeRuntime(); svc.attachRuntime(fake);
   try {
-    const graph = await publishGraph(svc, 'L1模型流', [
+    const graphWithModel = await publishGraph(svc, 'L1带模型流', [
       { key: 'start', name: '开始', nodeRole: 'start', kind: 'marker' },
-      { key: 'n1', name: '澄清', nodeRole: 'normal', kind: 'agent', assigneeKind: 'l1_owner', prompt: '澄清需求' },
+      { key: 'n1', name: '澄清', nodeRole: 'normal', kind: 'agent', assigneeKind: 'l1_owner', sessionKey: 'l1', prompt: '澄清需求' },
       { key: 'end', name: '完成', nodeRole: 'end', kind: 'marker' },
-    ], [{ fromKey: 'start', toKey: 'n1' }, { fromKey: 'n1', toKey: 'end' }]);
+    ], [{ fromKey: 'start', toKey: 'n1' }, { fromKey: 'n1', toKey: 'end' }], [
+      { key: 'l1', name: 'L1 test_lead', kind: 'l1_owner', model: 'zai/glm-5.3-flash' },
+    ]);
 
-    setAgentRuntime(svc, 'test_lead', { skills: [], models: ['zai/glm-5.3-flash'] });
-    await svc.runTask({ graphId: graph.id, title: 'L1带模型', description: 'L1 带模型正文' }, { id: 'main-1' });
-    assert.deepEqual(fake.calls.activations[0].agentOptions, { model: 'zai/glm-5.3-flash' }, 'L1 keeps its own models[0]');
+    await svc.runTask({ graphId: graphWithModel.id, title: 'L1带模型', description: 'L1 带模型正文' }, { id: 'main-1' });
+    assert.deepEqual(fake.calls.activations[0].agentOptions, { model: 'zai/glm-5.3-flash' }, 'L1 gets model from l1 session');
     const prompt = fake.calls.activations[0].prompt[0].text;
     assert.ok(prompt.includes('派发 payload 的 `skills` 已经是并集'), 'protocol states Skills are already the union');
     assert.ok(prompt.includes('`payload.model`') && prompt.includes('agentOptions.model'), 'protocol tells the L1 how to model the derived L2');
 
-    setAgentRuntime(svc, 'test_lead', { skills: [], models: ['glm-5.3-flash'] });
-    await svc.runTask({ graphId: graph.id, title: 'L1裸模型', description: 'L1 裸模型正文' }, { id: 'main-1' });
-    assert.equal('agentOptions' in fake.calls.activations[1], false, 'unparseable model is not passed to the Host');
+    const graphDefault = await publishGraph(svc, 'L1默认模型流', [
+      { key: 'start', name: '开始', nodeRole: 'start', kind: 'marker' },
+      { key: 'n1', name: '澄清', nodeRole: 'normal', kind: 'agent', assigneeKind: 'l1_owner', sessionKey: 'l1', prompt: '澄清需求' },
+      { key: 'end', name: '完成', nodeRole: 'end', kind: 'marker' },
+    ], [{ fromKey: 'start', toKey: 'n1' }, { fromKey: 'n1', toKey: 'end' }], [
+      { key: 'l1', name: 'L1 test_lead', kind: 'l1_owner', model: '' },
+    ]);
+    await svc.runTask({ graphId: graphDefault.id, title: 'L1沿用默认', description: 'L1 沿用默认正文' }, { id: 'main-1' });
+    assert.equal('agentOptions' in fake.calls.activations[1], false, 'empty session model omits agentOptions (falls back to DSH default)');
   } finally { close(svc, root); }
 });
 
-test('workflow.instantiate keeps each node skills/models in the workspace copy', async () => {
+test('workflow.instantiate and newDraft keep node skills and session models', async () => {
   const { root, ctx } = make(); const svc = newTestService(ctx, {}, { globalAgents: true });
   try {
     const created = svc.globalAction({ type: 'graph.create', payload: { name: '带节点配置的共享流' } });
@@ -206,10 +219,14 @@ test('workflow.instantiate keeps each node skills/models in the workspace copy',
       versionId: graph.versionId,
       nodes: [
         { key: 'start', name: '开始', nodeRole: 'start', kind: 'marker' },
-        { key: 'n1', name: '开发', nodeRole: 'normal', kind: 'agent', assigneeKind: 'agent', agentId: 'test_dev', prompt: '实现', skills: ['kit-mail', 'kit-report'], models: ['bailian/qwen-plus'] },
+        { key: 'n1', name: '开发', nodeRole: 'normal', kind: 'agent', assigneeKind: 'agent', agentId: 'test_dev', sessionKey: 's_dev', prompt: '实现', skills: ['kit-mail', 'kit-report'] },
         { key: 'end', name: '完成', nodeRole: 'end', kind: 'marker' },
       ],
       edges: [{ fromKey: 'start', toKey: 'n1' }, { fromKey: 'n1', toKey: 'end' }],
+      sessions: [
+        { key: 'l1', name: 'L1 test_lead', kind: 'l1_owner', model: 'zai/glm-5.4' },
+        { key: 's_dev', name: 'L2 test_dev', kind: 'agent', agentId: 'test_dev', model: 'bailian/qwen-plus' },
+      ],
     } });
     await svc.globalAction({ type: 'graph.publish', payload: { versionId: graph.versionId } });
 
@@ -218,13 +235,16 @@ test('workflow.instantiate keeps each node skills/models in the workspace copy',
     assert.ok(copy, 'the workspace copy exists');
     const n1 = copy.nodes.find(n => n.key === 'n1');
     assert.deepEqual(n1.skills, ['kit-mail', 'kit-report'], 'node skills survive the copy');
-    assert.deepEqual(n1.models, ['bailian/qwen-plus'], 'node models survive the copy');
+    assert.equal(copy.sessions.find(s => s.key === 'l1')?.model, 'zai/glm-5.4', 'l1 session model survives copy');
+    assert.equal(copy.sessions.find(s => s.key === 's_dev')?.model, 'bailian/qwen-plus', 'agent session model survives copy');
 
-    /* A fresh draft copies node lists too. */
+    /* Publish then open a fresh draft: node skills and session models survive cloneVersionAsDraft. */
+    await svc.action({ type: 'graph.publish', payload: { versionId: copy.versionId } });
     const drafted = svc.action({ type: 'graph.newDraft', payload: { graphId: copy.id } });
     const draft = drafted.graphs.find(g => g.id === copy.id);
     const draftNode = draft.nodes.find(n => n.key === 'n1');
     assert.deepEqual(draftNode.skills, ['kit-mail', 'kit-report'], 'newDraft keeps node skills');
-    assert.deepEqual(draftNode.models, ['bailian/qwen-plus'], 'newDraft keeps node models');
+    assert.equal(draft.sessions.find(s => s.key === 'l1')?.model, 'zai/glm-5.4', 'newDraft keeps l1 session model');
+    assert.equal(draft.sessions.find(s => s.key === 's_dev')?.model, 'bailian/qwen-plus', 'newDraft keeps agent session model');
   } finally { close(svc, root); }
 });

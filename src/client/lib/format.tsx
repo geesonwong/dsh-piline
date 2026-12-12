@@ -111,13 +111,14 @@ export const srcTagOf = (a: any, scope: string): string => (scope === 'global' |
 
 export const normalizeModelName = (raw: any): string => { const s = String(raw || ''), i = s.lastIndexOf('|'); return (i >= 0 ? s.slice(i + 1).trim() : s.trim()) || String(raw || ''); };
 export const catalogModelOptions = (catalog: any) => (catalog?.providers || []).flatMap((p: any) => (p.models || []).map((m: any) => ({
-  value: `${p.id}:${m.id}`, label: normalizeModelName(m.name || m.id), group: p.name || p.id, keywords: `${p.id} ${p.name || ''} ${m.id} ${m.name || ''}`,
+  value: `${p.id}/${m.id}`, label: normalizeModelName(m.name || m.id), sub: `${p.id}/${m.id}`, group: p.name || p.id, keywords: `${p.id} ${p.name || ''} ${m.id} ${m.name || ''}`,
 })));
 export const formatModelOption = (v: any): string => String(v || '').replace(':', '/');
 export function modelDisplayLabel(v: any, catalogOrOptions?: any): string {
   const s = String(v || '');
   if (Array.isArray(catalogOrOptions)) { const o = catalogOrOptions.find((x: any) => x.value === s); if (o) return o.label; }
-  const i = s.indexOf(':'), provider = i > 0 ? s.slice(0, i) : '', id = i > 0 ? s.slice(i + 1) : s;
+  const slash = s.indexOf('/'), colon = s.indexOf(':'), i = slash > 0 ? slash : colon;
+  const provider = i > 0 ? s.slice(0, i) : '', id = i > 0 ? s.slice(i + 1) : s;
   for (const p of (catalogOrOptions?.providers || [])) {
     if (provider && p.id !== provider) continue;
     const m = (p.models || []).find((x: any) => x.id === id);

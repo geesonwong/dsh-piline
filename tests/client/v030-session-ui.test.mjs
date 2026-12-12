@@ -15,14 +15,15 @@ const here = new URL('../..', import.meta.url).pathname;
 const dict = JSON.parse(readFileSync(`${here}docs/i18n-dictionary-v1.json`, 'utf8'));
 const draft = readClientFile('features/workflows/useWorkflowDraft.tsx');
 const inspector = readClientFile('features/workflows/WorkflowInspector.tsx');
+const sessModal = readClientFile('features/workflows/SessionManageModal.tsx');
 const editor = readClientFile('features/workflows/WorkflowEditor.tsx');
 const format = readClientFile('lib/format.tsx');
 
 test('session guard ①: 草稿模型与保存路径始终携带 sessions（不覆盖自定义会话）', () => {
   assert.match(draft, /sessions: \(graph\.sessions \|\| \[\]\)\.map/, 'draft init loads sessions from the graph');
   assert.match(draft, /sessionKey: n\.sessionKey \|\| null/, 'nodes keep their sessionKey in the draft');
-  assert.match(draft, /sessions: \(d\.sessions \|\| \[\]\)\.map\(\(s: any\) => \(\{ key: s\.key, name: s\.name, kind: s\.kind, agentId: s\.agentId \|\| undefined \}\)\)/,
-    'flatten always submits sessions with graph.save');
+  assert.match(draft, /sessions: \(d\.sessions \|\| \[\]\)\.map\(\(s: any\) => \(\{ key: s\.key, name: s\.name, kind: s\.kind, agentId: s\.agentId \|\| undefined, model: String\(s\.model \|\| ''\)\.trim\(\) \}\)\)/,
+    'flatten always submits sessions (including model) with graph.save');
   assert.match(draft, /sessionKey: n\.nodeRole === 'normal' \? \(n\.sessionKey \|\| undefined\) : undefined/,
     'flattened nodes carry sessionKey');
   assert.match(format, /graphSessionKeyOf = \(agentId: any\): string => 's_' \+/, 'client derives stable session keys (host rule sync)');
@@ -40,10 +41,12 @@ test('session guard ②: 节点面板会话优先——已有会话只读复用�
 
 test('session guard ③: 会话管理区——改名同步、被引用不可删、l1 固定', () => {
   assert.match(inspector, /workflows\.sessionsTitle/, 'sessions management section exists');
-  assert.match(inspector, /renameSession\(s\.key, v\)/, 'rename commits through the draft (syncs every referencing node)');
-  assert.match(inspector, /disabled=\{fixed \|\| used > 0\}/, 'delete disabled while referenced or fixed');
-  assert.match(inspector, /workflows\.sessionDeleteBlocked/, 'blocked delete explains how many nodes to unbind');
-  assert.match(inspector, /fixed = s\.kind === 'l1_owner' \|\| s\.key === 'l1'/, 'l1 session is fixed');
+  assert.match(inspector, /workflows\.manageSessions/, 'manage sessions button opens the modal');
+  assert.match(sessModal, /renameSession\(s\.key, v\)/, 'rename commits through the draft (syncs every referencing node)');
+  assert.match(sessModal, /setSessionModel\(s\.key, m\)/, 'session model edits commit through the draft');
+  assert.match(sessModal, /disabled=\{fixed \|\| used > 0\}/, 'delete disabled while referenced or fixed');
+  assert.match(sessModal, /workflows\.sessionDeleteBlocked/, 'blocked delete explains how many nodes to unbind');
+  assert.match(sessModal, /fixed = s\.kind === 'l1_owner' \|\| s\.key === 'l1'/, 'l1 session is fixed');
   assert.match(editor, /mode === 'newSession'\) \{ wf\.addSession\(choice\.agent, cur\.nodeKey\)/, 'new-session pick creates a session and binds the node');
 });
 
@@ -53,13 +56,14 @@ test('session guard ⑤ (M4): 同 Agent 第 N 个会话默认名带序号；显�
   assert.match(draft, /const slug = agent\.name \|\| agent\.displayName \|\| key;/, 'slug (agent.name) drives the default name, not the display name');
   /* v0.4.2：v22 起名字自带层级与 slug（L1 auditor / L2 developer / human），显示直接用存下来的名字；
      Agent 身份由管理区/下拉的 Agent 列表达，不再拼「名字 · 显示名」（否则出现 L2 pm · Luna（PM））。 */
-  assert.match(inspector, /const sessionLabel = \(s: any\) => String\(s\.name \|\| s\.key \|\| ''\);/,
+  assert.match(sessModal, /export const sessionLabelOf = \(s: any\) => String\(s\?\.name \|\| s\?\.key \|\| ''\);/,
     'session display uses the stored Ln+slug name and no longer appends the agent display name');
   assert.doesNotMatch(inspector, /secondary: dn/, 'no agent-name suffix in the session label');
   /* 统一排序：l1 → human → agent（按 Agent 名再按 key）。 */
-  assert.match(inspector, /const rank = \(x: any\) => x\.kind === 'l1_owner' \? 0 : x\.kind === 'human' \? 1 : 2;/, 'ordering: l1 → human → agent');
+  assert.match(sessModal, /const rank = \(x: any\) => x\.kind === 'l1_owner' \? 0 : x\.kind === 'human' \? 1 : 2;/, 'ordering: l1 → human → agent');
   assert.match(inspector, /agentSessions\(\)\.sort\(sessionOrder\)/, 'dropdown options use the shared order');
-  assert.match(inspector, /\[\.\.\.sessions\]\.sort\(sessionOrder\)/, 'management rows use the shared order');
+  assert.match(inspector, /\[\.\.\.sessions\]\.sort\(sessionOrder\)/, 'read-only table rows use the shared order');
+  assert.match(sessModal, /\[\.\.\.sessions\]\.sort\(order\)/, 'management modal rows use the shared order');
 });
 
 test('session guard ④: 悬空 Agent 标红 + 字典新键齐备', () => {
@@ -90,9 +94,9 @@ test('session guard ⑥ (M5): 预览/校验传 sessions、类型联动过滤、L
   /* ①-补 客户端可读文案映射在位。 */
   assert.match(wfValidateSrc, /validation\.session\.missing\.fail/, 'missing-session failure maps to readable zh');
   /* ③ L1 会话常驻、可改名、不可删。 */
-  assert.match(inspector, /<SessionName name=\{sessionLabel\(s\)\} editable=\{true\}/, 'l1 session is renameable');
-  assert.match(inspector, /disabled=\{fixed \|\| used > 0\}/, 'l1 delete still locked');
-  assert.ok(!/editable=\{!fixed\}/.test(inspector), 'l1 row no longer un-editable');
+  assert.match(sessModal, /<SessionName name=\{sessionLabelOf\(s\)\} editable=\{true\}/, 'l1 session is renameable in manage modal');
+  assert.match(sessModal, /disabled=\{fixed \|\| used > 0\}/, 'l1 delete still locked');
+  assert.ok(!/editable=\{!fixed\}/.test(sessModal), 'l1 row no longer un-editable');
   /* ④ Agent 树带会话名与 L1/L2 徽标。 */
   assert.match(taskWs, /instances=\{props\.state\.instances \|\| \[\]\}/, 'tree receives instance views');
   assert.match(tree, /instBySession/, 'tree maps sessionId → session');

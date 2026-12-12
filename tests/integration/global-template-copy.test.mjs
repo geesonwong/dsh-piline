@@ -77,30 +77,32 @@ test('global agent edits persist in the shared profile', () => {
   } finally { close(svc, root); }
 });
 
-test('agents keep an ordered model list; the first model stays the legacy primary', async () => {
+test('v24: agents drop model/models; session model survives global -> workspace instantiate', async () => {
   const { root, ctx } = make(); const svc = newTestService(ctx, {}, SHARED);
   try {
-    /* 阶段 4：夹具工作区已有同名 test_dev（会走复用），这里用没有同名工作区
-       Agent 的 test_arch 来证明「复制保留模型」。 */
-    const g = svc.globalAction({ type: 'agent.save', payload: {
-      agentId: 'test_arch',
-      models: ['glm-5.3-flash', 'deepseek-v4.1-flash', 'glm-5.3-flash'],
+    const shared = svc.globalDesignState().agents.find(x => x.id === 'test_arch');
+    assert.equal('model' in shared, false, 'v24 agent has no model field');
+    assert.equal('models' in shared, false, 'v24 agent has no models field');
+    const created = svc.globalAction({ type: 'graph.create', payload: { name: '带会话模型的共享流' } });
+    const g = created.graphs.find(x => x.name === '带会话模型的共享流');
+    svc.globalAction({ type: 'graph.save', payload: {
+      versionId: g.versionId, name: g.name, defaultL1AgentId: 'test_lead',
+      nodes: [
+        { key: 'start', name: '开始', nodeRole: 'start', kind: 'marker' },
+        { key: 'n1', name: '设计', nodeRole: 'normal', kind: 'agent', assigneeKind: 'agent', agentId: 'test_arch', sessionKey: 's_arch', prompt: '写方案' },
+        { key: 'end', name: '完成', nodeRole: 'end', kind: 'marker' },
+      ],
+      edges: [{ fromKey: 'start', toKey: 'n1' }, { fromKey: 'n1', toKey: 'end' }],
+      sessions: [
+        { key: 'l1', name: 'L1 test_lead', kind: 'l1_owner', model: 'zai/glm-5.4' },
+        { key: 's_arch', name: 'L2 test_arch', kind: 'agent', agentId: 'test_arch', model: 'bailian/qwen-plus' },
+      ],
     } });
-    const shared = g.agents.find(x => x.id === 'test_arch');
-    assert.deepEqual(shared.models, ['glm-5.3-flash', 'deepseek-v4.1-flash'], 'trimmed, deduped, ordered');
-    assert.equal(shared.model, 'glm-5.3-flash');
-
-    const copied = await svc.action({ sessionId: 's1', type: 'agent.instantiate', payload: { agentId: 'shared:agent:test_arch' } });
-    const local = copied.agents.find(x => x.name === 'test_arch' && !x.id.startsWith('shared:'));
-    assert.deepEqual(local.models, ['glm-5.3-flash', 'deepseek-v4.1-flash'], 'copy keeps models');
-    assert.equal(local.model, 'glm-5.3-flash');
-
-    const saved = svc.action({ sessionId: 's1', type: 'agent.save', payload: {
-      agentId: local.id, models: ['deepseek-v4.1-flash'],
-    } });
-    const local2 = saved.agents.find(x => x.id === local.id);
-    assert.deepEqual(local2.models, ['deepseek-v4.1-flash']);
-    assert.equal(local2.model, 'deepseek-v4.1-flash');
+    svc.globalAction({ type: 'graph.publish', payload: { versionId: g.versionId } });
+    const copied = await svc.action({ sessionId: 's1', type: 'workflow.instantiate', payload: { graphId: `shared:graph:${g.id}` } });
+    const localGraph = copied.graphs.find(x => x.id === copied.result.graphId);
+    assert.equal(localGraph.sessions.find(s => s.key === 'l1')?.model, 'zai/glm-5.4', 'l1 session model copied');
+    assert.equal(localGraph.sessions.find(s => s.key === 's_arch')?.model, 'bailian/qwen-plus', 'agent session model copied');
   } finally { close(svc, root); }
 });
 
@@ -421,13 +423,13 @@ test('publish enforces prompt/assignment/cycle/rework rules while save allows ha
 
 /* ===== 真人指派模板复制（缺陷修复：真人节点不再走 Agent 复制路径）===== *//* ===== 真人指派模板复制（缺陷修复：真人节点不再走 Agent 复制路径）===== */
 function seedGlobalHuman(globalDb, name) {
-  globalDb.prepare(`INSERT OR IGNORE INTO global_agents (id,kind,name,display_name,role,avatar_color,avatar_seed,base_prompt,model)
-    VALUES (?,'human',?,?,?,'人工裁决','#c92a2a','','')`).run(name, name, name, name);
+  globalDb.prepare(`INSERT OR IGNORE INTO global_agents (id,kind,name,display_name,role,avatar_color,avatar_seed,base_prompt)
+    VALUES (?,'human',?,?,?,'人工裁决','#c92a2a','')`).run(name, name, name, name);
 }
 function seedWorkspaceHuman(db, { id, name, displayName }) {
   const ws = db.prepare('SELECT workspace_id FROM workspace_meta WHERE id=1').get()?.workspace_id;
-  db.prepare(`INSERT OR IGNORE INTO agents (id,workspace_id,kind,name,display_name,role,avatar_color,avatar_seed,base_prompt,model)
-    VALUES (?,?,'human',?,?,?,'人工裁决','human01','','')`).run(id, ws, name, displayName, name);
+  db.prepare(`INSERT OR IGNORE INTO agents (id,workspace_id,kind,name,display_name,role,avatar_color,avatar_seed,base_prompt)
+    VALUES (?,?,'human',?,?,?,'人工裁决','human01','')`).run(id, ws, name, displayName, name);
 }
 /* 一张已发布全局模板：n1 真人节点（v20：不指派全局真人，快照带名字）→ n2 Agent 节点（test_dev）。 */
 async function publishHumanTemplate(svc) {

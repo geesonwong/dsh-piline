@@ -23,7 +23,7 @@ export { PilineError };
 export { reconcileTasks } from './domain/task-engine.js';
 export { instanceRoleToken, taskNumOf, instanceHandleOf, dshSpawnNameOf } from './domain/agent.js';
 export { PROJECT_PROMPT_KEY, PROJECT_PROMPT_MAX_CHARS, normalizeProjectPrompt, projectPromptOfDb, DEFAULT_L1_AGENT_KEY, agentBasePrompt } from './domain/skills-config.js';
-export { sanitizeNodeList, nodeListJson, nodeSkills, nodeModels, mergeSkills, nodeExportView, nodeView, isProviderModel, graphConfigWarnings } from '../shared/wf-validate.js';
+export { sanitizeNodeList, nodeListJson, nodeSkills, mergeSkills, nodeExportView, nodeView, isProviderModel, graphConfigWarnings } from '../shared/wf-validate.js';
 const GLOBAL_PATHS = { globalDbPath: resolveGlobalDbPath, profileDir: resolveProfileDir, workspaceDbPath: resolveWorkspaceDbPath };
 
 export class PilineService {

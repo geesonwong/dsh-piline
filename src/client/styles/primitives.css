@@ -160,6 +160,8 @@
 .pl-fk-input{height:30px;padding:0 10px}
 /* Geeson 2026-12-13：多行框不能太小——描述 96px 起、提示词 200px 起，均可垂直拉伸。 */
 .pl-fk-area{min-height:96px;padding:8px 10px;resize:vertical}
+/* v0.4 M10 B5：Workflow Edit 描述框高度 ×2（192px），仍可垂直拉伸。 */
+.pl-fk-area.pl-wf-desc{min-height:192px;resize:vertical}
 .pl-fk-input:focus,.pl-fk-area:focus,.pl-fk-select:focus{box-shadow:0 0 0 2px color-mix(in srgb,var(--pl-scope-own) 35%,transparent)}
 .pl-fk-input:disabled,.pl-fk-area:disabled,.pl-fk-select:disabled{opacity:.6}
 .pl-fk-select{appearance:none;-webkit-appearance:none;height:30px;padding:0 28px 0 10px;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%237c8797' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 8px center}
@@ -245,14 +247,43 @@
 .pl-fk-radio-opt.on svg{color:#fff}
 /* Skill chip：环节独有带主题色边框 */
 .pl-fk-chip.owned{border-color:var(--pl-scope-own)}
-/* 会话管理行：固定两行 grid、右侧动作固定列、任何宽度不挤压不换行 */
-.pl-fk-rows:has(.pl-session-row){display:flex;flex-direction:column}
-.pl-session-row{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:8px;align-items:center;padding:7px 0;border-bottom:1px solid var(--dsw-alias-border-l1)}
-.pl-session-row:last-child{border-bottom:0}
-.pl-session-row > .pl-fk-row-main{display:flex;flex-direction:column;gap:2px;min-width:0}
-.pl-session-row .pl-session-name,.pl-session-row .pl-session-agent,.pl-session-row .pl-session-agent span,.pl-session-row .pl-session-agent .pl-mono{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.pl-session-row .pl-session-name{min-width:140px;text-align:left}
-.pl-session-row > .pl-fk-row-actions{grid-column:2;grid-row:1 / span 2;display:flex;justify-content:flex-end}
+/* ===== v0.4 M10 会话只读表格 + 管理会话弹框 + 改名输入框修正 ===== */
+.pl-fk-section-head .pl-manage-sessions-btn{margin-left:auto}
+.pl-session-table{width:100%;border-collapse:collapse;table-layout:fixed;border:1px solid var(--dsw-alias-border-l1);border-radius:var(--pl-radius-2);background:var(--dsw-alias-bg-layer-1);font-size:var(--pl-font-xs)}
+.pl-session-table th{padding:6px 8px;text-align:left;font-size:var(--pl-font-micro);font-weight:600;color:var(--dsw-alias-label-secondary);background:var(--dsw-alias-bg-layer-2);border-bottom:1px solid var(--dsw-alias-border-l1)}
+.pl-session-table th:last-child{width:40%}
+.pl-session-table td{padding:7px 8px;border-bottom:1px solid var(--dsw-alias-border-l1);vertical-align:middle}
+.pl-session-table tbody tr:last-child td{border-bottom:0}
+.pl-session-td-main{min-width:0}
+.pl-session-tr-name{display:flex;align-items:center;gap:5px;min-width:0;font-size:var(--pl-font-sm);font-weight:600;color:var(--dsw-alias-label-primary)}
+.pl-session-tr-name .txt{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pl-session-td-model{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dsw-alias-label-secondary)}
+.pl-session-agent{display:flex;align-items:center;gap:5px;min-width:0;margin-top:2px;font-size:var(--pl-font-xs);color:var(--dsw-alias-label-secondary)}
+.pl-session-agent .nm{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dsw-alias-label-primary)}
+.pl-session-agent .slug{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dsw-alias-label-secondary);font-size:var(--pl-font-micro)}
+/* B3 会话改名输入框：左对齐、透明底、仅 hover/focus 显边框、与只读态同高同字号零行高跳变 */
+.pl-session-name,.pl-session-name-input{display:block;width:100%;min-width:140px;height:24px;line-height:22px;padding:0 6px;margin:0;box-sizing:border-box;border:1px solid transparent;border-radius:var(--pl-radius-1);background:transparent;color:var(--dsw-alias-label-primary);font-family:inherit;font-size:var(--pl-font-sm);font-weight:500;text-align:left;outline:none}
+.pl-session-name{cursor:text;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pl-session-name:hover{border-color:var(--dsw-alias-border-l1)}
+.pl-session-name-input:hover{border-color:var(--dsw-alias-border-l2)}
+.pl-session-name-input:focus{border-color:var(--dsw-alias-brand-primary);background:transparent}
+/* B2 管理会话弹框：4 列 grid + 底部留白避免下拉菜单裁切 */
+.pl-session-modal-body{min-height:260px}
+.pl-session-modal-list{display:flex;flex-direction:column;border:1px solid var(--dsw-alias-border-l1);border-radius:var(--pl-radius-2);background:var(--dsw-alias-bg-layer-1);margin-bottom:140px}
+.pl-session-modal-head,.pl-session-modal-row{display:grid;grid-template-columns:minmax(140px,1.1fr) minmax(150px,1.2fr) minmax(180px,1.4fr) auto;column-gap:10px;align-items:center;padding:8px 10px}
+.pl-session-modal-head{font-size:var(--pl-font-micro);font-weight:600;color:var(--dsw-alias-label-secondary);background:var(--dsw-alias-bg-layer-2);border-bottom:1px solid var(--dsw-alias-border-l1);border-radius:var(--pl-radius-2) var(--pl-radius-2) 0 0}
+.pl-session-modal-row{border-bottom:1px solid var(--dsw-alias-border-l1)}
+.pl-session-modal-row:last-child{border-bottom:0}
+.pl-session-modal-name,.pl-session-modal-agent,.pl-session-modal-model{min-width:0}
+.pl-session-modal-agent .pl-session-agent{margin-top:0}
+.pl-session-modal-actions{display:flex;align-items:center;gap:8px;justify-content:flex-end;white-space:nowrap}
+.pl-session-used{font-size:var(--pl-font-micro);color:var(--dsw-alias-label-secondary)}
+.pl-session-model-picker{position:relative;min-width:0}
+.pl-session-model-wrap{position:relative;display:flex;align-items:center}
+.pl-session-model-input{height:28px;padding-right:24px;font-family:ui-monospace,Menlo,monospace;font-size:var(--pl-font-xs)}
+.pl-session-model-input.invalid{border-color:var(--dsw-alias-state-error-primary)}
+.pl-session-model-clear{position:absolute;right:5px;border:0;background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer;font-size:var(--pl-font-sm);line-height:1;padding:2px 4px}
+.pl-session-model-clear:hover{color:var(--dsw-alias-label-primary)}
 /* v0.4 M9：Skill 配置弹框搜索——命中片段高亮（主题色底），无结果空态由列表自身渲染 */
 .pl-skill-search{margin-bottom:10px}
 .pl-fk-hl{background:color-mix(in srgb,var(--pl-scope-own) 30%,transparent);color:var(--dsw-alias-label-primary);border-radius:3px;padding:0 2px;font-weight:700}

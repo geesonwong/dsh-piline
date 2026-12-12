@@ -32,8 +32,8 @@ export function TextInput({ value, onChange, placeholder, disabled, ariaLabel, i
     maxLength={maxLength} aria-label={ariaLabel || placeholder} onChange={(e: any) => onChange?.(e.target.value)} />;
 }
 
-export function TextArea({ value, onChange, placeholder, rows = 3, disabled, ariaLabel, id }: any) {
-  return <textarea id={id} className="pl-fk-area" rows={rows} value={value ?? ''} placeholder={placeholder} disabled={disabled}
+export function TextArea({ value, onChange, placeholder, rows = 3, disabled, ariaLabel, id, className }: any) {
+  return <textarea id={id} className={'pl-fk-area' + (className ? ' ' + className : '')} rows={rows} value={value ?? ''} placeholder={placeholder} disabled={disabled}
     aria-label={ariaLabel || placeholder} onChange={(e: any) => onChange?.(e.target.value)} />;
 }
 

@@ -1,4 +1,4 @@
--- PiLine SQLite global schema v21 (v20 + 021_graph_sessions: 会话成为设计层一等实体；global_node_assignments.session_key 由迁移回填)
+-- PiLine SQLite global schema v24 (v23 + 024_session_model: 默认模型归属改到会话)
 -- One file per DSH profile at $DSH_PROFILE_DIR/.piline/db/global.db.
 -- Combines plugin-level metadata/settings, shared template design tables
 -- (global_agents / global_graphs / ...), normalized skill_packages, and
@@ -37,8 +37,6 @@ CREATE TABLE global_agents (
   avatar_color      TEXT NOT NULL DEFAULT '#475569',
   avatar_seed       TEXT NOT NULL DEFAULT 'default' CHECK (length(avatar_seed) BETWEEN 1 AND 64),
   base_prompt       TEXT NOT NULL DEFAULT '',
-  model             TEXT NOT NULL DEFAULT '',
-  models_json       TEXT NOT NULL DEFAULT '[]',
   owned_skills_json TEXT NOT NULL DEFAULT '[]',
   deleted_at        INTEGER,
   created_at        INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER) * 1000),
@@ -97,7 +95,6 @@ CREATE TABLE global_graph_nodes (
   outcome           TEXT CHECK (outcome IS NULL OR outcome IN ('success','cancel','abort')),
   config_json       TEXT NOT NULL DEFAULT '{}',
   skills_json       TEXT NOT NULL DEFAULT '[]',
-  models_json       TEXT NOT NULL DEFAULT '[]',
   owned_skills_json TEXT NOT NULL DEFAULT '[]',
   created_at        INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER) * 1000),
   updated_at        INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER) * 1000),
@@ -153,6 +150,7 @@ CREATE TABLE global_graph_sessions (
   name             TEXT NOT NULL CHECK (length(trim(name)) > 0),
   kind             TEXT NOT NULL CHECK (kind IN ('agent','human','l1_owner')),
   agent_id         TEXT,
+  model            TEXT NOT NULL DEFAULT '',
   created_at       INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER) * 1000),
   updated_at       INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER) * 1000),
   UNIQUE (graph_version_id, key),

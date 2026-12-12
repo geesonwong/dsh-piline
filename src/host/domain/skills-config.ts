@@ -11,7 +11,7 @@ import { type WorkspaceContext } from '../core/store-manager.js';
 import { PILINE_SKILLS } from '../skills.js';
 import { BINARY_EXTENSIONS, OwnedSkill, RESERVED_SKILL_SOURCES, SKILL_NAME_RE, looksBinary, ownedSkillNames, parseOwnedSkills, parseSkillFrontmatter, skillDescriptionOf, skillFilePathError, validateOwnedSkillRefs, validateOwnedSkills } from '../../shared/owned-skills.js';
 import { sanitizeNodeList } from '../../shared/wf-validate.js';
-import { SCOPE_TABLES, Scope, agentModels, readVersionExportData } from '../repo/design-repo.js';
+import { SCOPE_TABLES, Scope, readVersionExportData } from '../repo/design-repo.js';
 import { deleteSetting, getSetting, insertTaskEvent, setSetting } from '../repo/collab-repo.js';
 import { DEFAULT_TASK_COLUMNS, PROMPT_LAYER_NODE_TITLE, assertInsideTaskDir, normalizeTaskColumns, padDisplayId, promptLayers, taskDirRoot } from './task-engine.js';
 
@@ -459,7 +459,7 @@ const agentFileData = (db: any, a: any) => ({
   format: AGENT_FILE_FORMAT, formatVersion: 1, exportedAt: new Date().toISOString(),
   agent: {
     name: a.name, displayName: a.display_name, role: a.role || '', kind: a.kind, avatarColor: a.avatar_color, avatarSeed: a.avatar_seed, basePrompt: a.base_prompt || '',
-    models: agentModels(a), skills: db.prepare('SELECT skill_key FROM agent_skills WHERE agent_id=? ORDER BY skill_key').all(a.id).map((x: any) => x.skill_key), ownedSkills: ownedSkillNames(a.owned_skills_json),
+    skills: db.prepare('SELECT skill_key FROM agent_skills WHERE agent_id=? ORDER BY skill_key').all(a.id).map((x: any) => x.skill_key), ownedSkills: ownedSkillNames(a.owned_skills_json),
   },
 });
 /* v0.4 M4：镜像带会话（key/name/kind/agentName），供人工查看、排障与往返导入。 */

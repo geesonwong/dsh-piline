@@ -56,8 +56,8 @@ async function withHarness(fn) {
   try { return await fn(h); } finally { h.teardown(); }
 }
 
-/* 改动前的列表投影（工作区 Agent），作为回归基准逐字照抄旧实现。 */
-const legacyAgentSummary = a => ({ id: a.id, name: a.name, displayName: a.displayName, role: a.role, kind: a.kind, model: a.model, models: a.models, skills: a.skills });
+/* 改动后的列表投影（工作区 Agent，v24 移除 model/models）。 */
+const legacyAgentSummary = a => ({ id: a.id, name: a.name, displayName: a.displayName, role: a.role, kind: a.kind, skills: a.skills });
 const legacyGraphSummary = g => ({ id: g.id, key: g.key, name: g.name, versionId: g.versionId, version: g.version, status: g.versionStatus, nodes: g.nodes?.length || 0 });
 
 test('scope 省略＝workspace：Agent 列表/详情与改动前逐字段一致', async () => {
@@ -70,8 +70,8 @@ test('scope 省略＝workspace：Agent 列表/详情与改动前逐字段一致'
     const omit = await call('piline_agent_get', { agentId: target.id });
     assert.deepEqual(omit, { agent: target }, '详情返回完整对象，与改动前一致');
     assert.deepEqual(await call('piline_agent_get', { agentId: target.id, scope: 'workspace' }), omit);
-    /* 列表投影仍是七个字段，不多不少。 */
-    const expectedKeys = ['displayName', 'id', 'kind', 'model', 'models', 'name', 'role', 'skills'];
+    /* v24 起模型归属会话，Agent 列表投影为六个字段。 */
+    const expectedKeys = ['displayName', 'id', 'kind', 'name', 'role', 'skills'];
     for (const a of before.agents) assert.deepEqual(Object.keys(a).sort(), expectedKeys);
   });
 });

@@ -30,15 +30,16 @@ test('entry guard ①: ws settings menu has no prompt category while PromptSecti
   assert.ok(!/activeGroup === 'prompt'/.test(wsPage), 'prompt stage must not mount');
 });
 
-test('entry guard ②: AssetFields exposes showModels and both editors pass showModels={false}', () => {
+test('entry guard ②: AssetFields exposes showModels, AgentProfile hides models, Node Edit has no model, SessionManageModal owns session model', () => {
   assert.match(assetFields, /showModels = true/, 'AssetFields defaults to showing models (switch exists)');
   assert.match(agentProfile, /<AssetFields showModels=\{false\}/, 'Agent editing hides the model entry');
   const inspector = readClientFile('features/workflows/WorkflowInspector.tsx');
-  /* v0.4 M6：节点编辑器重新露出「默认模型」（showModels=true + skillsFirst 排序），Agent 编辑仍隐藏。 */
-  /* v0.4 M8：节点编辑器改为 FieldBlock 直渲染（Skill=chips、模型=combo+空态沿用 L1），不再经 AssetFields。 */
-  assert.match(inspector, /<AgentCombo value=\{modelInput\}/, 'node model entry uses the AgentCombo search picker');
-  assert.match(inspector, /tr\('workflows\.inspector\.modelInherit'\)/, 'node model empty value = inherit-L1 copy');
-  /* 除了这两处调用点，客户端不允许出现省略 showModels 的 AssetFields 用法（防止新增入口默认露出模型）。 */
+  const sessModal = readClientFile('features/workflows/SessionManageModal.tsx');
+  /* v0.4 M10：默认模型归属会话——Node Edit 彻底移除模型字段，模型单选移入「管理会话」弹框。 */
+  assert.ok(!inspector.includes('AgentCombo') && !inspector.includes("tr('agents.modelField')"), 'Node Edit has no model entry');
+  assert.match(sessModal, /export function SessionModelPicker/, 'SessionManageModal hosts the single-select session model picker');
+  assert.match(inspector, /tr\('workflows\.sessionModelInherit'\)/, 'session table shows inherit-Agent copy when model is empty');
+  /* 客户端不允许出现省略 showModels 的 AssetFields 用法（防止新增入口默认露出模型）。 */
   const callers = [...src.matchAll(/<AssetFields(?![^>]*showModels)/g)].length;
   assert.equal(callers, 0, `every AssetFields call site must pass showModels explicitly (found ${callers} without it)`);
 });

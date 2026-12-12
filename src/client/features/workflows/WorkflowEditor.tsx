@@ -8,6 +8,7 @@ import { useWorkflowDraft } from './useWorkflowDraft';
 import { WorkflowCanvas } from './WorkflowCanvas';
 import { WorkflowInspector } from './WorkflowInspector';
 import { AgentPicker } from './AgentPicker';
+import { SessionManageModal } from './SessionManageModal';
 
 function isTypingTarget(el: any) {
   if (!el) return false; const tag = String(el.tagName || '').toLowerCase();
@@ -19,7 +20,7 @@ export function WorkflowEditor({ scope, graph, agents, act, setToast, onClose, o
   useLang();
   const wf = useWorkflowDraft({ scope, graph, agents, act, setToast, onPublished }), { draft, sel, setSel, dirty, busy, version, status, baseVersion, checks } = wf;
   const [confirmExit, setConfirmExit] = useState(false), [fullscreen, setFullscreen] = useState(false), [picker, setPicker] = useState<{ mode: string; nodeKey?: string } | null>(null);
-  const [catalog, setCatalog] = useState<{ providers: any[]; skills: any[] }>({ providers: [], skills: [] }), [skillTarget, setSkillTarget] = useState<string | null>(null), [width, setWidth] = useState(1200);
+  const [catalog, setCatalog] = useState<{ providers: any[]; skills: any[] }>({ providers: [], skills: [] }), [skillTarget, setSkillTarget] = useState<string | null>(null), [sessionModalOpen, setSessionModalOpen] = useState(false), [width, setWidth] = useState(1200);
   const rootRef = useRef<HTMLDivElement>(null), fsRef = useRef(false);
 
   useEffect(() => {
@@ -31,7 +32,7 @@ export function WorkflowEditor({ scope, graph, agents, act, setToast, onClose, o
   const layoutApi = typeof ctx?.layout?.openRightbar === 'function' ? ctx.layout : null;
   const toggleFs = (next: boolean) => { if (layoutApi) try { layoutApi.openRightbar(!next, next); } catch {} fsRef.current = next; setFullscreen(next); };
   useEffect(() => () => { if (fsRef.current) toggleFs(false); }, []);
-  useEffect(() => { if (!fullscreen) return; const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !picker && !skillTarget) { e.stopPropagation(); toggleFs(false); } }; window.addEventListener('keydown', onKey, true); return () => window.removeEventListener('keydown', onKey, true); }, [fullscreen, picker, skillTarget]);
+  useEffect(() => { if (!fullscreen) return; const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !picker && !skillTarget && !sessionModalOpen) { e.stopPropagation(); toggleFs(false); } }; window.addEventListener('keydown', onKey, true); return () => window.removeEventListener('keydown', onKey, true); }, [fullscreen, picker, skillTarget, sessionModalOpen]);
   useEffect(() => { setPicker(null); }, [sel]);
   useEffect(() => { let alive = true; fetchCatalog(sessionId).then(d => { if (alive && d) setCatalog(d); }).catch(() => {}); return () => { alive = false; }; }, [sessionId]);
 
@@ -39,12 +40,12 @@ export function WorkflowEditor({ scope, graph, agents, act, setToast, onClose, o
   useEffect(() => {
     const inEditor = () => { const r = rootRef.current, a = document.activeElement; return !!(r && a && (r === a || r.contains(a))); };
     const onKey = (e: KeyboardEvent) => {
-      if (picker || skillTarget) return; const typing = isTypingTarget(document.activeElement) || isTypingTarget(e.target);
+      if (picker || skillTarget || sessionModalOpen) return; const typing = isTypingTarget(document.activeElement) || isTypingTarget(e.target);
       if (e.key === 'Escape') { if (typing || (!confirmExit && !inEditor())) return; e.preventDefault(); confirmExit ? setConfirmExit(false) : requestClose(); }
       else if ((e.key === 'Delete' || e.key === 'Backspace') && !typing && inEditor() && sel) { e.preventDefault(); wf.removeSelection(); }
     };
     window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey);
-  }, [dirty, sel, confirmExit, draft, picker, skillTarget]);
+  }, [dirty, sel, confirmExit, draft, picker, skillTarget, sessionModalOpen]);
 
   const agentName = (a: any) => a ? (a.displayName || a.name) : '';
   const applyPick = (choice: any) => {
@@ -89,9 +90,10 @@ export function WorkflowEditor({ scope, graph, agents, act, setToast, onClose, o
         <button className="pl-mini" onClick={() => wf.addNode('agent')}>{tr('workflows.inspector.addAgentNode')}</button><button className="pl-mini" onClick={() => wf.addNode('human')}>{tr('workflows.inspector.addHumanNode')}</button>
         <span className="pl-kind-legend" role="list" aria-label={tr('workflows.kindLegend')}><NodeKindIcon kind="agent" size={10} /><NodeKindIcon kind="human" size={10} /><NodeKindIcon kind="collab" size={10} /></span><span className="pl-spacer" />
         <button className={'pl-wf-check-pill ' + (allOk ? 'ok' : 'bad')} onClick={() => setSel(null)} title={allOk ? tr('workflows.publishable') : tr('workflows.fixCount', { n: failCount, first: firstFail?.reason || '' })}>{allOk ? tr('workflows.publishable') : `${tr('workflows.inspector.validationTitle')} ${failCount}`}</button></div>
-      <WorkflowCanvas nodes={draft.nodes} edges={draft.edges} agents={agents || []} editable={true} selected={sel} onSelect={setSel} defaultL1={draft} onMoveStart={wf.beginDrag} onMove={wf.moveNode} onConnect={(from: string, to: string) => wf.addEdge(from, to, 'flow')} onAvatarPick={(key: string) => setPicker({ mode: 'agent', nodeKey: key })} /></div>
-      <WorkflowInspector draft={draft} agents={agents || []} catalog={catalog} checks={checks} sel={sel} onSelect={setSel} mutate={wf.mutate} patchNode={wf.patchNode} patchEdge={wf.patchEdge} addNode={wf.addNode} addEdge={wf.addEdge} removeSelection={wf.removeSelection} onOpenPicker={setPicker} onOpenSkillConfig={setSkillTarget} onError={(text: string) => setToast({ text, kind: 'error' })} onNewSession={(nodeKey: string) => setPicker({ mode: 'newSession', nodeKey })} renameSession={wf.renameSession} removeSession={wf.removeSession} /></div>
+      <WorkflowCanvas nodes={draft.nodes} edges={draft.edges} agents={agents || []} sessions={draft.sessions} editable={true} selected={sel} onSelect={setSel} defaultL1={draft} onMoveStart={wf.beginDrag} onMove={wf.moveNode} onConnect={(from: string, to: string) => wf.addEdge(from, to, 'flow')} onAvatarPick={(key: string) => setPicker({ mode: 'agent', nodeKey: key })} /></div>
+      <WorkflowInspector draft={draft} agents={agents || []} checks={checks} sel={sel} onSelect={setSel} mutate={wf.mutate} patchNode={wf.patchNode} patchEdge={wf.patchEdge} addEdge={wf.addEdge} removeSelection={wf.removeSelection} onOpenPicker={setPicker} onOpenSkillConfig={setSkillTarget} onError={(text: string) => setToast({ text, kind: 'error' })} onNewSession={(nodeKey: string) => setPicker({ mode: 'newSession', nodeKey })} onManageSessions={() => setSessionModalOpen(true)} /></div>
     {picker ? <AgentPicker title={tr(picker.mode === 'owner' ? 'workflows.inspector.ownerLabel' : (picker.mode === 'human' ? 'workflows.inspector.assignHumanLabel' : (picker.mode === 'newSession' ? 'workflows.sessionNew' : 'workflows.inspector.assignField')))} scope={scope} agents={agents || []} mode={picker.mode} currentL1={defaultL1Agent ? agentName(defaultL1Agent) : (draft.defaultL1Name || '')} currentKey={pickerCurrentKey} onPick={applyPick} onClose={() => setPicker(null)} /> : null}
+    {sessionModalOpen ? <SessionManageModal draft={draft} agents={agents || []} catalog={catalog} renameSession={wf.renameSession} removeSession={wf.removeSession} setSessionModel={wf.setSessionModel} onClose={() => setSessionModalOpen(false)} /> : null}
     {skillNode ? <SkillConfigDialog scope={scope} skills={strListOf(skillNode.skills)} ownedSkills={skillNode.ownedSkills || []} catalog={catalog} ownerRef={ws ? { kind: 'node', graphName: graph.name, nodeKey: skillNode.key } : null}
       getWorkspaceSkill={ws ? (name: string) => skillAction('workspace', 'skill.get', { name }, sessionId) : undefined} saveWorkspaceSkill={ws ? (payload: any) => skillAction('workspace', 'skill.save', payload, sessionId) : undefined}
       deleteWorkspaceSkill={ws ? (name: string) => skillAction('workspace', 'skill.delete', { name, owner: { kind: 'node', graphName: graph.name, nodeKey: skillNode.key } }, sessionId) : undefined}

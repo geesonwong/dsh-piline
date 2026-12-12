@@ -32,16 +32,16 @@ export function isReadonlyAction(scope: Scope, type: string | undefined | null, 
 export interface OwnedSkillRef { name: string; files?: Record<string, string>; }
 export interface AgentView {
   id: string; sourceId?: string; kind: 'agent' | 'human'; name: string; displayName: string; role: string;
-  avatarColor: string; avatarSeed: string; basePrompt: string; model: string; models: string[];
+  avatarColor: string; avatarSeed: string; basePrompt: string;
   skills: string[]; ownedSkills: OwnedSkillRef[]; shared?: boolean; scope?: Scope;
 }
 export interface GraphSessionView {
   key: string; name: string; kind: 'agent' | 'human' | 'l1_owner';
-  agentId?: string | null; agentName?: string | null;
+  agentId?: string | null; agentName?: string | null; model: string;
 }
 export interface GraphNodeView {
   id?: string; key: string; name: string; kind: NodeKind; nodeRole: NodeRole; x: number; y: number;
-  prompt: string; outcome?: string | null; configJson?: string; skills: string[]; models: string[];
+  prompt: string; outcome?: string | null; configJson?: string; skills: string[];
   ownedSkills: OwnedSkillRef[]; assigneeKind?: 'agent' | 'human' | 'l1_owner' | null; agentId?: string | null;
   sessionKey?: string | null;
 }
@@ -59,7 +59,7 @@ export interface TaskNodeView {
   id: string; displayId: string; templateKey?: string; name: string; nodeRole: NodeRole; kind: NodeKind;
   status: NodeUiStatus; statusLabel?: string; isReady: number | boolean; blockedReason?: string | null;
   prompt?: string; outcome?: string | null; assigneeKind?: string | null; assigneeAgentId?: string | null;
-  assigneeName?: string | null; assigneeSessionId?: string | null; skills?: string[]; models?: string[];
+  assigneeName?: string | null; assigneeSessionId?: string | null; skills?: string[];
 }
 export interface TaskEdgeView {
   id: string; fromId: string; toId: string; kind: EdgeKind; label?: string;
