@@ -62,10 +62,15 @@ export function useWorkflowDraft({ scope, graph, agents, act, setToast, onPublis
   const boot = useRef<{ changed: boolean; draft: any } | null>(null); if (!boot.current) boot.current = initDraft(graph);
   const [draft, setDraft] = useState(boot.current.draft), draftRef = useRef(draft); draftRef.current = draft;
   const undoRef = useRef<any[]>([]), redoRef = useRef<any[]>([]), dragHistRef = useRef(false), [, bump] = useState(0), syncHist = () => bump(x => x + 1);
+  /* v0.4 M7：dirty 改为「与基线比对」——加载时取规范化之后的快照作基线，wfNormalizeCoords 的
+     changed 只是坐标规整，不再置 dirty；撤销回到初始状态会自动回到 false。 */
+  const baselineRef = useRef<any>(JSON.parse(JSON.stringify(boot.current.draft)));
+  const snapshotOf = (d: any) => JSON.stringify(d);
   const [sel, setSel] = useState<any>(null), [dirty, setDirty] = useState(false), [busy, setBusy] = useState(false), versionRef = useRef(graph.versionId);
   const [version, setVersion] = useState(graph.version), [status, setStatus] = useState(graph.versionStatus), [baseVersion, setBaseVersion] = useState(graph.versionStatus === 'published' ? graph.version : null);
   const scopeKey = scope === 'global' ? 'globalDesign' : 'workspace';
-  useEffect(() => { if (boot.current?.changed) setDirty(true); }, []);
+  useEffect(() => { setDirty(snapshotOf(draftRef.current) !== snapshotOf(baselineRef.current)); }, [draft]);
+  const resetBaseline = () => { baselineRef.current = JSON.parse(JSON.stringify(draftRef.current)); setDirty(false); };
 
   const applyDraft = (next: any) => { draftRef.current = next; setDraft(next); setDirty(true); };
   const pushUndo = () => { undoRef.current = [...undoRef.current.slice(-49), draftRef.current]; redoRef.current = []; syncHist(); };
@@ -122,11 +127,11 @@ export function useWorkflowDraft({ scope, graph, agents, act, setToast, onPublis
     }
     return r;
   };
-  const saveDraft = async () => { setBusy(true); const r = await persist(); setBusy(false); if (r.ok) { setDirty(false); setToast({ text: tr('toast.draftSaved') }); } return r; };
+  const saveDraft = async () => { setBusy(true); const r = await persist(); setBusy(false); if (r.ok) { resetBaseline(); setToast({ text: tr('toast.draftSaved') }); } return r; };
   const publish = async () => {
     const { errors } = wfValidate(draftRef.current, agents || []); if (errors.length) { setToast({ text: tr('workflows.editor.publishBlockedToast', { first: errors[0] }), kind: 'error' }); return; }
     setBusy(true); const s = await persist(); if (!s.ok) { setBusy(false); return; }
-    const pr = await act('graph.publish', { versionId: versionRef.current }, false); setBusy(false); if (pr.ok) { setDirty(false); onPublished?.(graph.id); }
+    const pr = await act('graph.publish', { versionId: versionRef.current }, false); setBusy(false); if (pr.ok) { resetBaseline(); onPublished?.(graph.id); }
   };
   /* v0.4 M3：会话操作——同 Agent 重名自动 _2/_3；l1 会话固定不可删。 */
   const nextSessionKey = (agentId: any) => {
@@ -148,5 +153,5 @@ export function useWorkflowDraft({ scope, graph, agents, act, setToast, onPublis
   const renameSession = (key: string, name: string) => mutate(d => ({ ...d, sessions: d.sessions.map((s: any) => s.key === key ? { ...s, name } : s) }));
   const removeSession = (key: string) => mutate(d => ({ ...d, sessions: d.sessions.filter((s: any) => s.key !== key) }));
   const { checks } = useMemo(() => wfValidate(draft, agents || []), [draft, agents]);
-  return { draft, sel, setSel, dirty, busy, version, status, baseVersion, checks, canUndo: undoRef.current.length > 0, canRedo: redoRef.current.length > 0, mutate, undo, redo, beginDrag, moveNode, patchNode, patchEdge, addNode, addEdge, removeSelection, autoLayout, saveDraft, publish, addSession, renameSession, removeSession };
+  return { draft, sel, setSel, dirty, busy, version, status, baseVersion, checks, canUndo: undoRef.current.length > 0, canRedo: redoRef.current.length > 0, mutate, undo, redo, beginDrag, moveNode, patchNode, patchEdge, addNode, addEdge, removeSelection, autoLayout, saveDraft, publish, addSession, renameSession, removeSession, resetBaseline };
 }
