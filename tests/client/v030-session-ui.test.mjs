@@ -53,7 +53,7 @@ test('session guard ⑤ (M4): 同 Agent 第 N 个会话默认名带序号；显�
   assert.match(draft, /const slug = agent\.name \|\| agent\.displayName \|\| key;/, 'slug (agent.name) drives the default name, not the display name');
   /* v0.4.2：v22 起名字自带层级与 slug（L1 auditor / L2 developer / human），显示直接用存下来的名字；
      Agent 身份由管理区/下拉的 Agent 列表达，不再拼「名字 · 显示名」（否则出现 L2 pm · Luna（PM））。 */
-  assert.match(inspector, /const sessionParts = \(s: any\) => \(\{ primary: String\(s\.name \|\| s\.key \|\| ''\), secondary: '' \}\);/,
+  assert.match(inspector, /const sessionLabel = \(s: any\) => String\(s\.name \|\| s\.key \|\| ''\);/,
     'session display uses the stored Ln+slug name and no longer appends the agent display name');
   assert.doesNotMatch(inspector, /secondary: dn/, 'no agent-name suffix in the session label');
   /* 统一排序：l1 → human → agent（按 Agent 名再按 key）。 */

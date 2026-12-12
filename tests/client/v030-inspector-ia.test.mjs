@@ -50,7 +50,7 @@ test('IA guard ④: Node Edit 段落顺序——名称→类型→会话→提�
     ['类型', "<FK.Segment value={n.kind}"],
     ['会话', '<SessionField n={n}'],
     ['提示词', '<PromptField value={n.prompt'],
-    ['Skill', "tr('workflows.inspector.ownedGroup')"],
+    ['Skills', "tr('workflows.inspector.skillsLabel')"],
     ['默认模型', "tr('workflows.inspector.modelInherit')"],
     ['出边（合并块：value 列表 + control 添加）', "tr('workflows.inspector.addOutEdge')"],
   ].map(([label, needle]) => ({ label, i: n.indexOf(needle) }));
@@ -81,8 +81,10 @@ test('IA guard ⑦ (M8): 三槽位归一化——无裸 .field、Skill 分组 ow
   assert.ok(!labelRow.includes('<button'), 'label row must not contain buttons');
   /* Skill 值区分组：owned 在前、ref 在后。 */
   const nodeSlice = inspector.slice(inspector.indexOf('  const renderNode = (n: any) => {'), inspector.indexOf('  const ownerAgent ='));
-  const ownedAt = nodeSlice.indexOf("tr('workflows.inspector.ownedGroup')"), refAt = nodeSlice.indexOf("tr('workflows.inspector.refGroup')");
-  assert.ok(ownedAt > 0 && refAt > ownedAt, `skill groups order owned→ref (${ownedAt}, ${refAt})`);
+  /* v0.4 M9：分组取消——所有 Skill 平铺 chips，owned 带主题色边框（'own:' 前缀键）在前。 */
+  const ownChipAt = nodeSlice.indexOf("key: 'own:'"), refAt = nodeSlice.indexOf('ownedGroup');
+  assert.ok(ownChipAt > 0, 'owned chips rendered as themed-border chips');
+  assert.ok(refAt === -1, 'no group titles left');
   /* 模型空态 = 默认 · 沿用 L1 Agent。 */
   assert.match(nodeSlice, /<FK\.ValueText primary=\{tr\('workflows\.inspector\.modelInherit'\)/, 'model empty value = inherit-L1 text');
   /* 出边块只有一个 label，且不含独立「添加出边」label 段。 */

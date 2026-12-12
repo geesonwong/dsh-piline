@@ -197,9 +197,10 @@ test('editor exposes prompt + skills for start/end and serializes them', () => {
   /* v0.4 M6：属性面板按「名称→类型→会话→提示词→Skill→默认模型→出边」重排，AssetFields 收成一行调用；
      判据随之改为「条件含 marker 且同时传 models/skills」——意图（开始/结束节点也能配 Skill 与模型）不变。 */
   /* v0.4 M8：Skill/模型改为 FieldBlock 直渲染；marker 仍包含（marker || n.kind !== 'human' 条件不变）。 */
-  assert.match(inspector, /\{marker \|\| n\.kind !== 'human' \? \(<>\s*<FK\.FieldBlock label=\{tr\('workflows\.inspector\.skillsLabel'\)\} value=\{<FK\.ValueChips groups=\{\[/,
-    'marker nodes use the FieldBlock skills/models block');
-  assert.match(inspector, /tr\('workflows\.inspector\.ownedGroup'\), items: \(n\.ownedSkills \|\| \[\]\)\.map/, 'owned skills come first as chips');
+  /* v0.4 M9：Skill 值区从分组 ValueChips 改为平铺 Chips（owned 带主题边框），marker 条件不变。 */
+  assert.match(inspector, /\{marker \|\| n\.kind !== 'human' \? \(<>\s*<FK\.FieldBlock label=\{tr\('workflows\.inspector\.skillsLabel'\)\}\s*value=\{<FK\.Chips items=\{\(n\.ownedSkills \|\| \[\]\)\.map/, 'marker nodes use the FieldBlock skills/models block');
+  /* v0.4 M9：owned chips（'own:' 前缀键 + 主题色边框）排在引用 chips 之前，无分组标题。 */
+  assert.match(inspector, /key: 'own:'/, 'owned skills come first as themed-border chips');
   assert.doesNotMatch(inspector, /\{!marker && n\.kind !== 'human' \? <AssetFields/, 'marker nodes must not be excluded from the skills/models block');
   /* 2026-12-10：提示词输入统一改为 PromptField（内联 Markdown 预览 + 编辑弹框），
      判据对象随之改成「挂载 PromptField 且写回走 patchNode」——两条都在，比旧断言更严。 */

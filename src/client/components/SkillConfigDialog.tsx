@@ -33,7 +33,17 @@ export function SkillConfigDialog({ scope, skills, ownedSkills, catalog, getWork
   const [refs, setRefs] = useState<Set<string>>(() => new Set((skills || []).filter(n => baseNames.includes(n))));
   const [wsSkills, setWsSkills] = useState(() => (catalog?.ownedSkills || []).map((i: any) => ({ name: String(i.name || ''), description: String(i.description || '') })));
   const [owned, setOwned] = useState<Owned[]>(() => parseOwnedSkills(ownedSkills).map(s => (workspace ? { name: s.name } : { name: s.name, files: { ...s.files } })).sort(byName));
-  const [editing, setEditing] = useState<Editing | null>(null);
+  const [editing, setEditing] = useState<Editing | null>(null), [skillQuery, setSkillQuery] = useState('');
+  /* v0.4 M9：配置弹框搜索——按 name/description 不区分大小写筛选，命中片段高亮。 */
+  const q = skillQuery.trim().toLowerCase();
+  const matches = (item: any) => !q || String(item.name || '').toLowerCase().includes(q) || String(item.description || '').toLowerCase().includes(q);
+  const hl = (text: any) => {
+    const raw = String(text || '');
+    if (!q || !raw.toLowerCase().includes(q)) return raw;
+    const i = raw.toLowerCase().indexOf(q);
+    return <>{raw.slice(0, i)}<mark className="pl-fk-hl">{raw.slice(i, i + q.length)}</mark>{raw.slice(i + q.length)}</>;
+  };
+
   const [filePath, setFilePath] = useState(''), [confirmName, setConfirmName] = useState(''), [error, setError] = useState<string | null>(null), [busy, setBusy] = useState(false);
 
   const descOf = (name: string, files?: Record<string, string>) => files?.['SKILL.md'] ? skillDescriptionOf(files) : (wsSkills.find((i: any) => i.name === name)?.description || '');
@@ -129,15 +139,17 @@ export function SkillConfigDialog({ scope, skills, ownedSkills, catalog, getWork
         </div>
       ) : (
         <div className="pl-skill-cols">
+          <input className="pl-input pl-skill-search" value={skillQuery} placeholder={tr('skills.configSearchPlaceholder')} aria-label={tr('skills.configSearchPlaceholder')}
+            onKeyDown={e => { if (e.key === 'Escape') { setSkillQuery(''); } }} onChange={e => setSkillQuery(e.target.value)} />
           <section className="pl-skill-col">
             <div className="pl-skill-col-head"><h3>{tr('skills.refTitle')}</h3></div>
             <span className="pl-muted">{tr('skills.refHint')}</span>
-            <div className="pl-skill-list">{baseSkills.length ? baseSkills.map(item => (
+            <div className="pl-skill-list">{baseSkills.filter(matches).length ? baseSkills.filter(matches).map(item => (
               <label className="pl-skill-row" key={item.name}>
                 <input type="checkbox" checked={refs.has(item.name)} onChange={e => toggleRef(item.name, e.target.checked)} aria-label={item.name} />
                 <div className="pl-skill-row-main">
-                  <div className="pl-skill-name">{item.name}<span className="pl-skill-tag">{tr('skills.tagRef')}</span></div>
-                  {item.description ? <div className="pl-skill-desc">{item.description}</div> : null}</div>
+                  <div className="pl-skill-name">{hl(item.name)}<span className="pl-skill-tag">{tr('skills.tagRef')}</span></div>
+                  {item.description ? <div className="pl-skill-desc">{hl(item.description)}</div> : null}</div>
               </label>)) : <div className="pl-agent-note">{tr('skills.emptyRef')}</div>}</div>
           </section>
           <section className="pl-skill-col">

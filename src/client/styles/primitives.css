@@ -229,3 +229,30 @@
 .pl-fk-searchpick.pl-fk-action{align-self:flex-start;display:inline-flex;align-items:center;gap:5px;width:auto;height:28px;padding:0 10px;border:1px solid var(--dsw-alias-border-l1);border-radius:var(--pl-radius-2);background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-secondary);font-size:var(--pl-font-xs);cursor:pointer}
 .pl-fk-searchpick.pl-fk-action:hover{color:var(--dsw-alias-label-primary);border-color:var(--dsw-alias-border-l2)}
 .pl-fk-caret{flex:0 0 auto;opacity:.7}
+
+/* ===== v0.4 M9 走查修正 ===== */
+/* 任务负责人：值左对齐自适应、按钮普通样式（无 caret/箭头），值与按钮都不拉满整行 */
+.pl-owner-value{align-self:flex-start;width:auto;max-width:100%;min-width:0}
+.pl-owner-value .pl-fk-valueentity,.pl-owner-value .pl-fk-valuetext{align-self:flex-start;width:auto}
+.pl-owner-change{align-self:flex-start;height:28px}
+/* 概览 pills 与上方字段衔接 12px */
+.pl-wf-inspector .stat{margin-top:12px}
+/* 优先级/类型分段：不换行、等宽、高 30 */
+.pl-fk-radio{display:flex;flex-wrap:nowrap;gap:6px}
+.pl-fk-radio-opt{flex:1 1 0;min-width:0;height:30px;white-space:nowrap;display:inline-flex;align-items:center;justify-content:center}
+.pl-fk-radio-opt svg,.pl-fk-radio-opt .pl-kind-badge{flex:0 0 auto}
+.pl-fk-radio-opt.on{color:#fff}
+.pl-fk-radio-opt.on svg{color:#fff}
+/* Skill chip：环节独有带主题色边框 */
+.pl-fk-chip.owned{border-color:var(--pl-scope-own)}
+/* 会话管理行：固定两行 grid、右侧动作固定列、任何宽度不挤压不换行 */
+.pl-fk-rows:has(.pl-session-row){display:flex;flex-direction:column}
+.pl-session-row{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:8px;align-items:center;padding:7px 0;border-bottom:1px solid var(--dsw-alias-border-l1)}
+.pl-session-row:last-child{border-bottom:0}
+.pl-session-row > .pl-fk-row-main{display:flex;flex-direction:column;gap:2px;min-width:0}
+.pl-session-row .pl-session-name,.pl-session-row .pl-session-agent,.pl-session-row .pl-session-agent span,.pl-session-row .pl-session-agent .pl-mono{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pl-session-row .pl-session-name{min-width:140px;text-align:left}
+.pl-session-row > .pl-fk-row-actions{grid-column:2;grid-row:1 / span 2;display:flex;justify-content:flex-end}
+/* v0.4 M9：Skill 配置弹框搜索——命中片段高亮（主题色底），无结果空态由列表自身渲染 */
+.pl-skill-search{margin-bottom:10px}
+.pl-fk-hl{background:color-mix(in srgb,var(--pl-scope-own) 30%,transparent);color:var(--dsw-alias-label-primary);border-radius:3px;padding:0 2px;font-weight:700}

@@ -89,7 +89,7 @@ export function Chips({ items, emptyText }: any) {
   return (
     <div className="pl-fk-chips">
       {items.length ? items.map((it: any) => (
-        <span key={it.key} className="pl-fk-chip" title={it.title || ''}>
+        <span key={it.key} className={'pl-fk-chip' + (it.owned ? ' owned' : '')} title={it.title || ''}>
           {it.def ? <span className="def">{it.def}</span> : null}
           <span className="txt">{it.label}</span>
           {it.onRemove ? <button type="button" aria-label={it.removeLabel || tr('common.delete')} onClick={it.onRemove}>×</button> : null}
@@ -114,9 +114,9 @@ export function RowList({ children, ariaLabel }: any) {
   return <div className="pl-fk-rows" role="list" aria-label={ariaLabel}>{children}</div>;
 }
 
-export function Row({ keyId, primary, secondary, trailing }: any) {
+export function Row({ keyId, primary, secondary, trailing, className }: any) {
   return (
-    <div className="pl-fk-row" role="listitem" data-row={keyId}>
+    <div className={'pl-fk-row' + (className ? ' ' + className : '')} role="listitem" data-row={keyId}>
       <div className="pl-fk-row-main">{primary}</div>
       {secondary ? <div className="pl-fk-row-sec">{secondary}</div> : null}
       {trailing ? <div className="pl-fk-row-actions">{trailing}</div> : null}
@@ -186,7 +186,7 @@ export function ValueChips({ groups, emptyText }: any) {
           {g.label ? <div className="pl-fk-chipgroup-label">{g.label}</div> : null}
           <div className="pl-fk-chips">
             {(g.items || []).map((it: any) => (
-              <span key={it.key} className="pl-fk-chip" title={it.title || ''}>
+              <span key={it.key} className={'pl-fk-chip' + (it.owned ? ' owned' : '')} title={it.title || ''}>
                 {it.def ? <span className="def">{it.def}</span> : null}
                 <span className="txt">{it.label}</span>
                 {it.onRemove ? <button type="button" aria-label={it.removeLabel || tr('common.delete')} onClick={it.onRemove}>×</button> : null}
