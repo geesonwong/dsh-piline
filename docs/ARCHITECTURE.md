@@ -1,6 +1,6 @@
 # dsh-piline 架构正典（Architecture）
 
-> 适用版本：`dsh-piline` v0.3.0（SQLite Schema v19 / D1=A 双库架构）  
+> 适用版本：`dsh-piline` v0.3.0（SQLite Schema v24 / D1=A 双库架构）  
 > 目标读者：维护或二次开发 `dsh-piline` 的工程师与 AI Agent——拿到本文即可快速定位任意模块、理解关键不变量并按门禁安全改码。
 
 ---
@@ -143,13 +143,13 @@ core_storage_layer: 基础设施与双库存储层 (src/host/core/ + db/) {
     style.border-radius: 8
     style.shadow: true
   }
-  global_db: Global SQLite v19\nglobal.db\n12 表 · 8 索引 · 19 触发器 {
+  global_db: Global SQLite v24\nglobal.db\n13 表 · 9 索引 · 22 触发器 {
     shape: cylinder
     width: 228
     style.border-radius: 8
     style.shadow: true
   }
-  ws_db: Workspace SQLite v19\npiline.db\n24 表 · 38 索引 · 25 触发器 {
+  ws_db: Workspace SQLite v24\npiline.db\n25 表 · 40 索引 · 28 触发器 {
     shape: cylinder
     width: 228
     style.border-radius: 8
@@ -170,7 +170,7 @@ core_storage_layer: 基础设施与双库存储层 (src/host/core/ + db/) {
 | `src/host/` | Host 后端源码（经 `esbuild` 逐文件转译为 ESM 至 `lib/host/*.js`，不打包，供测试与运行时按模块导入）。 |
 | `src/shared/` | Host 与 Client 共享的纯 TypeScript 契约、校验与工具函数（10 个模块）。 |
 | `src/client/` | Web Client 源码（Classic TSX，经 `esbuild` 单文件打包为 `lib/client.js`）。 |
-| `db/` | Global 与 Workspace 两套 SQLite v19 DDL、种子脚本、历史增量迁移 SQL 与五维验证门禁 `db/verify.mjs`。 |
+| `db/` | Global 与 Workspace 两套 SQLite v24 DDL、种子脚本、历史增量迁移 SQL 与五维验证门禁 `db/verify.mjs`。 |
 | `scripts/` | 构建与代码生成脚本：`build.mjs`（全量构建）、`gen-file-icons.mjs`（从 `assets/file-icons/` 生成 `src/client/file-icons.ts`）、`export-presets.mjs`（从全局库导出内建预置工作流）。 |
 | `tests/` | 72 个 `*.test.mjs`，按 `unit/`（纯函数）、`protocol/`（RP 验收）、`integration/`（真实 SQLite）、`client/`（前端与产物守卫）四类组织 + `fixtures/` 6 个公共夹具；约定见 `tests/README.md`。 |
 | `presets/` | 开箱自带的预置工作流 JSON（当前含 `getting-started.json`：「入门示例：把一件事做完」）。 |
@@ -239,9 +239,9 @@ core_storage_layer: 基础设施与双库存储层 (src/host/core/ + db/) {
 
 ---
 
-## 3. 双库 v21 数据架构与迁移体系
+## 3. 双库 v24 数据架构与迁移体系
 
-PiLine 采用 **Global DB + Workspace DB 物理隔离** 的双 SQLite（`STRICT` 表 + `WAL` + `PRAGMA foreign_keys=ON`）架构。两库各自独立维护 `schema_migrations`，当前目标版本均为 **v21**（`GLOBAL_SCHEMA_VERSION = 21`、`WORKSPACE_SCHEMA_VERSION = 21`）。
+PiLine 采用 **Global DB + Workspace DB 物理隔离** 的双 SQLite（`STRICT` 表 + `WAL` + `PRAGMA foreign_keys=ON`）架构。两库各自独立维护 `schema_migrations`，当前目标版本均为 **v24**（`GLOBAL_SCHEMA_VERSION = 24`、`WORKSPACE_SCHEMA_VERSION = 24`）。
 
 > **v19（v0.3.0）**：`019_agent_slug.sql` 是纯数据步——把两库 `agents.name` / `global_agents.name` 清洗为合法 Slug（`[a-z0-9_]{1,48}`，真人固定 `human`），并把同库多个真人收敛为一个（按引用数→创建时间保留，其余软删、活动指派列重定向）。迁移不新增表/索引/触发器，`agents.name` 自此即 Agent 的不可变 Slug ID，也是跨模板判重的唯一键。
 
@@ -565,19 +565,22 @@ DSH Web 宿主通过 `window.__ModuleLoader__.load({ id, factory(require) { ... 
 
 ### 5.7 会话：设计层一等实体（v0.4）
 
-**会话是实体、Agent 是会话的属性**。`graph_sessions`（`key`/`name`/`kind ∈ agent|human|l1_owner`/`agent_id`）挂在图版本上；`node_assignments.session_key` 把每个 normal 节点绑到一个会话，任务实例化按会话派生 `agent_instances`（`session_key` 随行）——同 Agent 的多个会话在运行时是**独立实例**，互不共享上下文与并行额度。
+**会话是实体、Agent 与默认模型都是会话的属性**。`graph_sessions`（`key`/`name`/`kind ∈ agent|human|l1_owner`/`agent_id`/`model`）挂在图版本上；`node_assignments.session_key` 把每个 normal 节点绑到一个会话，任务实例化按会话派生 `agent_instances`（`session_key` 随行）——同 Agent 的多个会话在运行时是**独立实例**，互不共享上下文与并行额度。
 
 - **稳定 key 规则**（`design-repo.sessionKeyOf`，与 `021` 迁移逐字对应）：`s_` + `agent_id` 剥 `clone:agent:` 前缀、小写去非 `[a-z0-9]`、取前 8 位；同图撞名追加 `_2/_3`。`l1` 与 `human` 是两个保留 key：`l1`（任务负责人会话）固定存在、不可删；`human` 全库唯一（真人会话）。
 - **保存契约（红线 R14）**：`graph.save` 传 `sessions` 数组即整体替换（客户端编辑器始终随保存提交）；不传则 Host 按指派自动重生成——会覆盖用户自定义会话，因此客户端**禁止**回退到不传 `sessions` 的旧路径。
 - **编辑器（M3）**：节点面板会话字段会话优先——选已有会话即绑定（Agent 只读显示「复用 XX」）；「＋ 新建会话」经 AgentPicker 选 Agent 后自动建会话（同 Agent 第 N 个默认名 = 显示名 + 空格 + 序号）；检查器底部会话管理区支持改名（即时同步所有引用节点）与删除保护（被引用或 `l1` 不可删）。
 - **模板复制**：`workflow.instantiate` 复制会话集合（`replaceGraphSessions`）并把节点 `session_key` 原样带回，跨模板判重仍以 Agent Slug 为准。
 
+- **默认模型归属（v24 / M10）**：模型只存在于会话（`graph_sessions.model`，单值 `provider/model`），Agent 与节点上不再有模型字段（v24 迁移删除了 `agents.model`、`agents.models_json`、`graph_nodes.models_json`）。会话 `model` 为空表示**沿用宿主默认**（Agent / 全局默认），UI 显示「沿用 Agent」。运行时：L1 启动与节点派发都按「节点所属会话」取模型，同 Agent 的多个会话可各自配不同模型。
+- **编辑器分工**：Node Edit 不再有模型块；Workflow Edit 的会话区是**只读表格**（头像 + Agent Name + Agent ID + 默认模型），改名 / 删除 / 配模型都在「管理会话」弹框里完成。
+
 ## 6. 二次开发极速修改指南（“改什么去哪里”）
 
 | # | 常见需求变更 | 首选修改文件（1–3 个） | 必跑验证命令 |
 |---|---|---|---|
 | 1 | **新增任务字段**（如增加标签/截止时间） | ① `db/workspace/schema.sql` + 新增量迁移 `db/workspace/019_*.sql`（并升 `migrator.ts` 版本号）<br>② `src/shared/contracts.ts`（`TaskView`）+ `src/host/repo/task-repo.ts`（水合查询）<br>③ `src/host/domain/task-engine.ts`（`TASK_EDITABLE_FIELDS` / `pickTaskPatch` / `createTaskRowDomain`） | `npx tsc --noEmit`<br>`node scripts/build.mjs`<br>`node db/verify.mjs`<br>`node --test tests/integration/service.test.mjs tests/integration/wt-task-table.test.mjs` |
-| 2 | **新增或修改会话（graph_sessions）** | ① 数据层：`src/host/repo/design-repo.ts`（`sessionKeyOf`/`replaceGraphSessions`/`autoGraphSessions`，key 规则与 `db/*/021_graph_sessions.sql` 逐字同步）<br>② 编辑器：`src/client/features/workflows/useWorkflowDraft.tsx`（草稿 `sessions` 与保存路径）+ `WorkflowInspector.tsx`（会话字段与管理区）<br>③ 保存契约：`graph.save` 必须随 `sessions` 提交，见 AGENTS.md R14 | `npx tsc --noEmit`<br>`node scripts/build.mjs`<br>`node --test tests/integration/wf-l1-owner.test.mjs tests/client/v030-session-ui.test.mjs` |
+| 2 | **新增或修改会话（graph_sessions）** | ① 数据层：`src/host/repo/design-repo.ts`（`sessionKeyOf`/`replaceGraphSessions`/`autoGraphSessions`，key 规则与 `db/*/021_graph_sessions.sql` 逐字同步）<br>② 编辑器：`src/client/features/workflows/useWorkflowDraft.tsx`（草稿 `sessions` 与保存路径）+ `WorkflowInspector.tsx`（会话只读表与节点会话字段）+ `SessionManageModal.tsx`（改名 / 删除 / 会话默认模型）<br>③ 保存契约：`graph.save` 必须随 `sessions` 提交，见 AGENTS.md R14 | `npx tsc --noEmit`<br>`node scripts/build.mjs`<br>`node --test tests/integration/wf-l1-owner.test.mjs tests/client/v030-session-ui.test.mjs` |
 | 3 | **新增工作流校验规则** | ① `src/shared/wf-validate.ts`（`validateGraphDefinition` / `graphConfigWarnings`，Host 与 Client 共用）<br>② 如需前端草稿即时标红，同步检查 `src/client/features/workflows/useWorkflowDraft.tsx`（`wfValidate`）<br>③ 如需库层兜底，更新 `db/{global,workspace}/schema.sql` 约束或触发器 | `npx tsc --noEmit`<br>`node scripts/build.mjs`<br>`node --test tests/integration/shared.test.mjs tests/integration/graph-partial-update.test.mjs` |
 | 4 | **新增原生 Tool** | ① `src/host/domain/*.ts`（实现领域方法，接收不可变 `WorkspaceContext`）<br>② `src/host/service.ts`（在 `PilineService` 暴露薄委托方法）<br>③ `src/host/transport/tools.ts`（在 `runtimeSpecs` / `wfTool` / `agTool` 追加声明，严禁在 `tools.ts` 写 `.prepare(`） | `npx tsc --noEmit`<br>`node scripts/build.mjs`<br>`node --test tests/integration/tools-scope.test.mjs tests/integration/tool-schema-items.test.mjs tests/integration/wave2-architecture.test.mjs` |
 | 5 | **新增 HTTP 路由或 Action** | ① `src/host/transport/actions.ts`（在 `WORKSPACE` 或 `GLOBAL` 路由表登记）或 `src/host/transport/routes.ts`（新 HTTP 端点）<br>② 若为**只读 Action**，必须在 `src/shared/contracts.ts` 的 `READONLY_*_ACTIONS` 登记，避免误推 SSE `rev`<br>③ 前端在 `src/client/store/api.tsx` 或目标 feature 中通过 `queryAction` / `postAction` 调用 | `npx tsc --noEmit`<br>`node scripts/build.mjs`<br>`node --test tests/integration/routes.test.mjs tests/integration/service.test.mjs` |
