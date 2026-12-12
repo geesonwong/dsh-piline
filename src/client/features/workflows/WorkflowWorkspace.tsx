@@ -158,10 +158,11 @@ export function WorkflowWorkspace({ scope, graphs, agents, sessionId, act, busy,
               <div className="row"><span className="name" title={g.name}>{g.name}</span>{globalCard ? <span className="pl-badge shared">{tr('workflows.templateTag')}</span> : null}</div>
               {g.description ? <div className="desc">{g.description}</div> : null}<div className="meta">{wfMetaLine(g, scope)}</div></div>); })}</div> : groupEmpty()}</section>))}</div>
       <div className="pl-wf-maincol"><SectionHead title={tr('workflows.previewTitle')} /><div className="pl-wf-maincol-scroll">{renderPreview()}</div></div>
-      {tplOpen && !isGlobal ? <Modal onClose={() => setTplOpen(false)} label={tr('workflows.templatePickerTitle')} scope={true}>
-        <div className="pl-agent-tpl"><h2>{tr('workflows.templatePickerTitle')}</h2>
+      {tplOpen && !isGlobal ? <Modal onClose={() => setTplOpen(false)} label={tr('workflows.templatePickerTitle')} scope={true} wide={true}>
+        <div className="pl-modal-col"><h2>{tr('workflows.templatePickerTitle')}</h2>
+          <div className="pl-modal-body">
           {tplStep === 'pick' ? <>
-            <p className="pl-ws-desc">{tr('workflows.templatePickerDesc')}</p>
+            <p className="pl-ws-desc" style={{ marginTop: 0 }}>{tr('workflows.templatePickerDesc')}</p>
             {templates.length ? <div className="pl-wf-grid">
               {templates.map((g: any) => (
                 <div key={g.id} className={'pl-wf-card' + (tplPicked === g.id ? ' on' : '')} data-tpl={g.id}
@@ -173,13 +174,10 @@ export function WorkflowWorkspace({ scope, graphs, agents, sessionId, act, busy,
                     <span className="pill">{tr('workflows.reworkCount', { n: (g.edges || []).filter((e: any) => e.kind === 'rework').length })}</span></div>
                 </div>))}
             </div> : <div className="pl-wf-empty"><strong>{tr('workflows.templateEmpty')}</strong></div>}
-            <div className="pl-modal-actions" style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 12 }}>
-              <button className="pl-button" disabled={busy} onClick={() => setTplOpen(false)}>{tr('common.cancel')}</button>
-              <button className="pl-button primary" disabled={busy || !tplPicked} onClick={() => setTplStep('confirm')}>{tr('workflows.templateUse')}</button>
-            </div></>
+          </>
           : tplIntro ? <>
-            <div className="pl-ws-subhead" style={{ marginBottom: 6 }}><h3 style={{ margin: 0 }}>{tr('workflows.templateIntroTitle')}</h3></div>
-            <div className="pl-card" style={{ marginBottom: 8 }}>
+            <div className="pl-ws-subhead" style={{ marginBottom: 0 }}><h3 style={{ margin: 0 }}>{tr('workflows.templateIntroTitle')}</h3></div>
+            <div className="pl-card">
               <div className="pl-ws-subhead" style={{ marginBottom: 4 }}><h4 style={{ margin: 0 }}>{tr('workflows.templateIntroSectionWorkflow')}</h4><span className="pl-badge shared">1</span></div>
               <div className="pl-wf-card" data-tpl-intro="workflow"><div className="row"><span className="name" title={tplIntro.g.name}>{tplIntro.g.name}</span><span className="pl-badge shared">{tr('workflows.templateTag')}</span></div>
                 {tplIntro.g.description ? <div className="desc">{tplIntro.g.description}</div> : null}<div className="meta">{wfMetaLine(tplIntro.g, scope)}</div></div>
@@ -194,10 +192,16 @@ export function WorkflowWorkspace({ scope, graphs, agents, sessionId, act, busy,
               </div> : <div className="pl-agent-note">{tr('workflows.templateIntroNoAgents')}</div>}
               {tplIntro.reused.length ? <div className="pl-agent-note" style={{ marginTop: 6 }}>{tr('workflows.templateReused', { names: tplIntro.reused.join('、') })}</div> : null}
             </div>
-            <div className="pl-modal-actions" style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 12 }}>
+          </>
+          : null}
+          </div>
+          <div className="pl-modal-actions">
+            {tplStep === 'pick' ? <>
+              <button className="pl-button" disabled={busy} onClick={() => setTplOpen(false)}>{tr('common.cancel')}</button>
+              <button className="pl-button primary" disabled={busy || !tplPicked} onClick={() => setTplStep('confirm')}>{tr('workflows.templateUse')}</button></>
+            : <>
               <button className="pl-button" disabled={busy} onClick={() => setTplStep('pick')}>{tr('workflows.templateBack')}</button>
-              <button className="pl-button primary" disabled={busy} onClick={confirmTemplate}>{tr('workflows.templateConfirm')}</button>
-            </div></>
-          : null}</div></Modal> : null}
-    </div></div>);
+              <button className="pl-button primary" disabled={busy} onClick={confirmTemplate}>{tr('workflows.templateConfirm')}</button></>}
+          </div></div></Modal> : null}
+</div></div>);
 }

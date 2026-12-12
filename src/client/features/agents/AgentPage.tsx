@@ -15,7 +15,8 @@ export function AgentPage({ scope, agents, graphs, act, busy, copyAgent, session
 
   const all = Array.isArray(agents) ? agents : [], local = scope === 'global' ? [] : all.filter((a: any) => !isShared(a.id)), global = all.filter((a: any) => scope === 'global' || isShared(a.id));
   /* v0.3.0 M2：模板创建弹框的数据源＝全局 Agent 模板。 */
-  const tplPool = all.filter((a: any) => isShared(a.id)), tplAgent = tplPool.find((a: any) => a.id === tplPicked) || null;
+  /* 真人不是模板：v20 起全局库已无真人，这里再挡一道，避免旧库或投影残留把真人列进来。 */
+  const tplPool = all.filter((a: any) => isShared(a.id) && a.kind !== 'human'), tplAgent = tplPool.find((a: any) => a.id === tplPicked) || null;
   const needle = query.trim().toLowerCase(), match = (a: any) => !needle || [a.displayName, a.name, a.role, ...modelsOf(a), ...(a.skills || [])].join(' ').toLowerCase().includes(needle);
   const sortList = (list: any[]) => [...list].sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')) || String(a.displayName || a.name || '').localeCompare(String(b.displayName || b.name || '')));
   const localList = sortList(local.filter(match)), globalList = sortList(global.filter(match));
@@ -45,17 +46,19 @@ export function AgentPage({ scope, agents, graphs, act, busy, copyAgent, session
     <FilterBar className="pl-agent-toolbar" search={query} onSearchChange={setQuery} searchType="text" searchClassName="pl-agent-search" searchPlaceholder={tr('workflows.palette.searchPlaceholder')} searchAriaLabel={tr('workflows.palette.searchPlaceholder')} countText={<span className="pl-agent-count">{tr('agents.count', { n: scope === 'global' ? global.length : local.length })}</span>}>{createBtns}</FilterBar>
     <div className="pl-agent-body">{groups.map(g => <section className="pl-agent-section" key={g.key}><SectionHead title={g.title} count={g.list.length} />{groupBody(g)}</section>)}</div>
     {tplOpen ? <Modal onClose={() => setTplOpen(false)} label={tr('agents.templatePickerTitle')} scope={true}>
-      <div className="pl-agent-tpl"><h2>{tr('agents.templatePickerTitle')}</h2>
-        <p className="pl-ws-desc">{tr('agents.templatePickerDesc')}</p>
-        <div className="pl-wf-agentsel-list" role="listbox" aria-label={tr('agents.templatePickerTitle')}>
-          {tplPool.length ? tplPool.map((a: any) => (
-            <button key={a.id} type="button" role="option" aria-selected={tplPicked === a.id} className={'pl-wf-agentsel-row' + (tplPicked === a.id ? ' on' : '')}
-              onClick={() => setTplPicked(a.id)}>
-              <Avatar agent={a} size={32} />
-              <span className="who"><span className="n">{a.displayName || a.name || '?'}</span><span className="r">{a.name || ''}</span></span>
-              <span className="tag">{tr('workflows.templateTag')}</span></button>))
-            : <div className="empty"><strong>{tr('agents.templateEmpty')}</strong></div>}</div>
-        <div className="pl-modal-actions" style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 12 }}>
+      <div className="pl-modal-col"><h2>{tr('agents.templatePickerTitle')}</h2>
+        <div className="pl-modal-body">
+          <p className="pl-ws-desc" style={{ marginTop: 0 }}>{tr('agents.templatePickerDesc')}</p>
+          <div className="pl-wf-agentsel-list" role="listbox" aria-label={tr('agents.templatePickerTitle')}>
+            {tplPool.length ? tplPool.map((a: any) => (
+              <button key={a.id} type="button" role="option" aria-selected={tplPicked === a.id} className={'pl-wf-agentsel-row' + (tplPicked === a.id ? ' on' : '')}
+                onClick={() => setTplPicked(a.id)}>
+                <Avatar agent={a} size={32} />
+                <span className="who"><span className="n">{a.displayName || a.name || '?'}</span><span className="r">{a.name || ''}</span></span>
+                <span className="tag">{tr('workflows.templateTag')}</span></button>))
+              : <div className="empty"><strong>{tr('agents.templateEmpty')}</strong></div>}</div>
+        </div>
+        <div className="pl-modal-actions">
           <button className="pl-button" disabled={busy} onClick={() => setTplOpen(false)}>{tr('common.cancel')}</button>
           <button className="pl-button primary" disabled={busy || !tplAgent} onClick={async () => { if (!tplAgent) return; setTplOpen(false); await copyAgent?.(tplAgent); }}>{tr('agents.templateUse')}</button>
         </div></div></Modal> : null}</div>);

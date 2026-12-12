@@ -1,7 +1,7 @@
 /* v0.3.0 v20：全局库去真人 + Agent Slug 改角色全称（2026-12-12 Geeson）。
    覆盖：
-   ① db/global/020_no_global_human.sql：活真人软删改名、human 指派 agent_id=NULL、幂等可重跑；
-   ② db/{global,workspace}/020_role_slugs.sql：五类角色全称 slug、冲突跳过、幂等双跑；
+   ① db/global/020_global_cleanup.sql：活真人软删改名、human 指派 agent_id=NULL（两段 SQL 已合并为一个迁移文件）；
+   ② db/{global,workspace}/020_role_slugs.sql：五类角色全称 slug、冲突跳过、幂等双跑（全局段已并入 020_global_cleanup.sql）；
    ③ Host：sharedAgentsProjection 过滤真人（含反向探针）。
    链路升级、迁移原子性与回滚由 db/verify.mjs Dim 1/5a 覆盖。 */
 import { test } from 'node:test';
@@ -13,8 +13,9 @@ import { join } from 'node:path';
 import { newTestService } from '../fixtures/seed-fixture.mjs';
 
 const here = new URL('../..', import.meta.url).pathname;
-const GLOBAL_NO_HUMAN = readFileSync(`${here}db/global/020_no_global_human.sql`, 'utf8');
-const GLOBAL_SLUGS = readFileSync(`${here}db/global/020_role_slugs.sql`, 'utf8');
+/* 全局的两段 SQL 合并进 020_global_cleanup.sql（schema_migrations 以 version 为主键）。 */
+const GLOBAL_NO_HUMAN = readFileSync(`${here}db/global/020_global_cleanup.sql`, 'utf8');
+const GLOBAL_SLUGS = GLOBAL_NO_HUMAN;
 const WS_SLUGS = readFileSync(`${here}db/workspace/020_role_slugs.sql`, 'utf8');
 
 function make() {

@@ -101,6 +101,13 @@
 .pl-modal.pl-modal-scope .pl-modal-panel,.pl-modal-panel.pl-modal-wide{display:flex;flex-direction:column;overflow:hidden}
 .pl-modal.pl-modal-scope .pl-modal-panel{width:min(440px,calc(100% - 32px));max-height:min(78%,560px)} .pl-modal.pl-modal-scope .pl-wf-agentsel-list{max-height:none;flex:1 1 auto;min-height:0}
 .pl-modal.pl-modal-scope .pl-modal-panel.pl-modal-wide{width:min(920px,calc(100% - 24px));max-height:min(88%,760px)}
+/* v0.3.0 M3.5：标准弹框布局——面板 flex 列，内容区滚动、按钮区固定（P0：模板弹框按钮被 560px 裁掉）。
+   用法：<Modal wide?> <div className="pl-modal-col"><h2/><div className="pl-modal-body">内容</div><div className="pl-modal-actions">按钮</div></div> */
+.pl-modal-col{display:flex;flex-direction:column;min-height:0;flex:1 1 auto}
+.pl-modal-body{flex:1 1 auto;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:var(--pl-space-2)}
+.pl-modal-actions{display:flex;gap:var(--pl-space-2);justify-content:flex-end;flex:none;padding-top:var(--pl-space-3)}
+.pl-modal-body .pl-wf-agentsel-list{max-height:none;overflow:visible}
+.pl-modal-body .pl-wf-grid{grid-template-columns:repeat(auto-fill,minmax(210px,1fr))}
 .pl-kv,.pl-global-ws-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px solid var(--dsw-alias-border-l1);font-size:var(--pl-font-sm)}
 .pl-kv strong,.pl-kv code{font-size:var(--pl-font-xs);font-weight:550;max-width:65%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pl-skel{display:grid;gap:var(--pl-space-3);padding:var(--pl-space-2) 0} .pl-skel-row{height:38px;border-radius:var(--pl-radius-2);background:var(--dsw-alias-bg-layer-2);position:relative;overflow:hidden}
