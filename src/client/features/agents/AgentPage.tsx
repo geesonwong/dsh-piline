@@ -3,26 +3,33 @@ import { tr } from '../../i18n';
 import { isShared, modelsOf, usageOf } from '../../lib/format';
 import { fetchCatalog } from '../../store/api';
 import { EmptyState, FilterBar, SectionHead } from '../../components/FormPrimitives';
+import { Modal } from '../../components/Modal';
 import { AgentCard } from './AgentCard';
 import { AgentProfile } from './AgentProfile';
 
 export function AgentPage({ scope, agents, graphs, act, busy, copyAgent, sessionId }: any) {
   const [query, setQuery] = useState(''), [detail, setDetail] = useState<{ agent: any; isNew: boolean; initialKind: string } | null>(null);
-  const [catalog, setCatalog] = useState<{ providers: any[]; skills: any[] }>({ providers: [], skills: [] });
+  const [catalog, setCatalog] = useState<{ providers: any[]; skills: any[] }>({ providers: [], skills: [] }), [tplOpen, setTplOpen] = useState(false), [tplPicked, setTplPicked] = useState<string | null>(null);
   useEffect(() => { let alive = true; fetchCatalog(sessionId).then(d => { if (alive && d) setCatalog(d); }).catch(() => {}); return () => { alive = false; }; }, [sessionId]);
 
   const all = Array.isArray(agents) ? agents : [], local = scope === 'global' ? [] : all.filter((a: any) => !isShared(a.id)), global = all.filter((a: any) => scope === 'global' || isShared(a.id));
+  /* v0.3.0 M2：模板创建弹框的数据源＝全局 Agent 模板。 */
+  const tplPool = all.filter((a: any) => isShared(a.id)), tplAgent = tplPool.find((a: any) => a.id === tplPicked) || null;
   const needle = query.trim().toLowerCase(), match = (a: any) => !needle || [a.displayName, a.name, a.role, ...modelsOf(a), ...(a.skills || [])].join(' ').toLowerCase().includes(needle);
   const sortList = (list: any[]) => [...list].sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')) || String(a.displayName || a.name || '').localeCompare(String(b.displayName || b.name || '')));
   const localList = sortList(local.filter(match)), globalList = sortList(global.filter(match));
   const open = (agent: any, isNew = false, initialKind = 'agent') => setDetail({ agent, isNew, initialKind }), onCopy = (agent: any) => copyAgent?.(agent);
   if (detail) return <div className="pl-agent-page"><div className="pl-agent-body"><AgentProfile agent={detail.agent} isNew={detail.isNew} initialKind={detail.initialKind} scope={scope} graphs={graphs} act={act} busy={busy} catalog={catalog} sessionId={sessionId} onClose={() => setDetail(null)} onCopy={onCopy} /></div></div>;
 
-  const groups = scope === 'global' ? [{ key: 'global', title: tr('workflows.templateGroup'), list: globalList }] : [{ key: 'local', title: tr('workflows.groupOwn'), list: localList }, { key: 'global', title: tr('workflows.srcGlobal'), list: globalList }];
+  /* v0.3.0 M2：工作区只列自有 Agent，不再显示全局分组（全局模板走「模板创建」弹框）。 */
+  const groups = scope === 'global' ? [{ key: 'global', title: tr('workflows.templateGroup'), list: globalList }] : [{ key: 'local', title: tr('workflows.groupOwn'), list: localList }];
   const grid = (list: any[]) => <div className="pl-agent-grid">{list.map((a: any) => <AgentCard key={a.id} agent={a} scope={scope} usage={usageOf(a.id, graphs).length} busy={busy} catalog={catalog} onOpen={() => open(a)} onCopy={onCopy} />)}</div>;
   /* 真人只能有一个：工作区种子已带一个，界面不再提供新建入口（2026-12-12 Geeson）。
      既有真人的改名、头像与删除仍走 AgentProfile；Host 的 agent.create 能力保留。 */
-  const createBtns = <button className="pl-button primary" disabled={busy} onClick={() => open(null, true, 'agent')}>{tr(scope === 'global' ? 'agents.newShared' : 'agents.newAgent')}</button>;
+  const blankBtn = <button className="pl-button primary" disabled={busy} onClick={() => open(null, true, 'agent')}>{tr(scope === 'global' ? 'agents.newShared' : 'agents.newAgent')}</button>;
+  /* v0.3.0 M2：工作区 Agent 页两个入口＝空白创建 → 模板创建（无导入）。 */
+  const tplBtn = scope === 'global' ? null : <button className="pl-button" disabled={busy} onClick={() => { setTplPicked(null); setTplOpen(true); }} aria-haspopup="dialog">{tr('agents.newFromTemplate')}</button>;
+  const createBtns = <>{blankBtn}{tplBtn}</>;
   const groupBody = (g: { key: string; list: any[] }) => {
     if (!g.list.length) return (<EmptyState className="pl-agent-empty"
       title={tr(g.key === 'local' ? 'empty.agentsOwn' : (scope === 'global' ? 'empty.agentsShared' : 'empty.agentsGlobal'))}
@@ -34,6 +41,20 @@ export function AgentPage({ scope, agents, graphs, act, busy, copyAgent, session
 
   return (<div className="pl-agent-page">
     {scope === 'global' ? <div className="pl-skills-note">{tr('workflows.templateNote')}</div> : null}
-    <FilterBar className="pl-agent-toolbar" search={query} onSearchChange={setQuery} searchType="text" searchClassName="pl-agent-search" searchPlaceholder={tr('workflows.palette.searchPlaceholder')} searchAriaLabel={tr('workflows.palette.searchPlaceholder')} countText={<span className="pl-agent-count">{tr('agents.count', { n: local.length + global.length })}</span>}>{createBtns}</FilterBar>
-    <div className="pl-agent-body">{groups.map(g => <section className="pl-agent-section" key={g.key}><SectionHead title={g.title} count={g.list.length} />{groupBody(g)}</section>)}</div></div>);
+    <FilterBar className="pl-agent-toolbar" search={query} onSearchChange={setQuery} searchType="text" searchClassName="pl-agent-search" searchPlaceholder={tr('workflows.palette.searchPlaceholder')} searchAriaLabel={tr('workflows.palette.searchPlaceholder')} countText={<span className="pl-agent-count">{tr('agents.count', { n: scope === 'global' ? global.length : local.length })}</span>}>{createBtns}</FilterBar>
+    <div className="pl-agent-body">{groups.map(g => <section className="pl-agent-section" key={g.key}><SectionHead title={g.title} count={g.list.length} />{groupBody(g)}</section>)}</div>
+    {tplOpen ? <Modal onClose={() => setTplOpen(false)} label={tr('agents.templatePickerTitle')} scope={true}>
+      <div className="pl-agent-tpl"><h2>{tr('agents.templatePickerTitle')}</h2>
+        <p className="pl-ws-desc">{tr('agents.templatePickerDesc')}</p>
+        <div className="pl-wf-agentsel-list" role="listbox" aria-label={tr('agents.templatePickerTitle')}>
+          {tplPool.length ? tplPool.map((a: any) => (
+            <button key={a.id} type="button" role="option" aria-selected={tplPicked === a.id} className={'pl-wf-agentsel-row' + (tplPicked === a.id ? ' on' : '')}
+              onClick={() => setTplPicked(a.id)}>
+              <span className="who"><span className="n">{a.displayName || a.name || '?'}</span><span className="r">{a.name || ''}</span></span>
+              <span className="tag">{tr('workflows.templateTag')}</span></button>))
+            : <div className="empty"><strong>{tr('agents.templateEmpty')}</strong></div>}</div>
+        <div className="pl-modal-actions" style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 12 }}>
+          <button className="pl-button" disabled={busy} onClick={() => setTplOpen(false)}>{tr('common.cancel')}</button>
+          <button className="pl-button primary" disabled={busy || !tplAgent} onClick={async () => { if (!tplAgent) return; setTplOpen(false); await copyAgent?.(tplAgent); }}>{tr('agents.templateUse')}</button>
+        </div></div></Modal> : null}</div>);
 }

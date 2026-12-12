@@ -18,6 +18,6 @@ export function AgentPicker({ title, scope, agents, mode, currentL1, currentKey,
     <input className="pl-wf-agentsel-search" value={q} placeholder={tr('workflows.palette.searchPlaceholder')} aria-label={tr('workflows.palette.searchPlaceholder')} onChange={e => setQ(e.target.value)} />
     <div className="pl-wf-agentsel-list" role="listbox" aria-label={title}>
       {mode === 'agent' ? row('__l1', null, tr('workflows.editor.currentL1'), currentL1 || '', null, currentKey === '__l1', () => onPick({ l1: true })) : null}
-      {list.map((a: any) => row(a.id, a, a.displayName || a.name || '?', String(a.role || '').trim() || tr('workflows.inspector.noRole'), srcTagOf(a, scope), currentKey === a.id, () => onPick({ agent: a })))}
+      {list.map((a: any) => row(a.id, a, a.displayName || a.name || '?', String(a.name || '').trim() || tr('workflows.inspector.noRole'), srcTagOf(a, scope), currentKey === a.id, () => onPick({ agent: a })))}
       {list.length ? null : <div className="empty"><strong>{emptyText}</strong>{mode === 'human' ? null : <span>{tr('empty.agentsGlobalHint')}</span>}</div>}</div></div></Modal>);
 }

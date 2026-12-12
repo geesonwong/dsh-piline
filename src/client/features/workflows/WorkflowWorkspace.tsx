@@ -4,7 +4,7 @@ import { agentById, isShared, instantiateSummary, pressable, wfMetaLine } from '
 import { call } from '../../store/api';
 import { adoptState, latestStateOf, latestWorkspaceSessionId } from '../../store/piline-store';
 import { NodeKindIcon } from '../../components/Icons';
-import { ConfirmButton } from '../../components/Modal';
+import { ConfirmButton, Modal } from '../../components/Modal';
 import { EmptyState, FilterBar, SectionHead } from '../../components/FormPrimitives';
 import { toastError } from '../shells/PanelShell';
 import { l1OwnerOf } from '../../../shared/l1-owner';
@@ -15,7 +15,7 @@ export function WorkflowWorkspace({ scope, graphs, agents, sessionId, act, busy,
   const isGlobal = scope === 'global', scopeKey = isGlobal ? 'globalDesign' : 'workspace';
   const inputRef = useRef<HTMLInputElement>(null), libColRef = useRef<HTMLDivElement>(null);
   const [query, setQuery] = useState(''), [filter, setFilter] = useState('all'), [activeId, setActiveId] = useState<string | null>(selectedId || null);
-  const [editorGraph, setEditorGraph] = useState<any>(null), [importing, setImporting] = useState(false), [tplOpen, setTplOpen] = useState(false);
+  const [editorGraph, setEditorGraph] = useState<any>(null), [importing, setImporting] = useState(false), [tplOpen, setTplOpen] = useState(false), [tplPicked, setTplPicked] = useState<string | null>(null), [tplStep, setTplStep] = useState<'pick' | 'confirm'>('pick');
 
   useEffect(() => { if (selectedId && selectedId !== activeId) setActiveId(selectedId); }, [selectedId]);
   useEffect(() => {
@@ -83,11 +83,34 @@ export function WorkflowWorkspace({ scope, graphs, agents, sessionId, act, busy,
   /* 工作区三入口固定顺序：空白创建 → 模板创建 → 导入（2026-12-12 Geeson）。 */
   const createBtns = isGlobal
     ? <><button className="pl-button" disabled={importing} onClick={importClick}>{importing ? tr('workflows.importing') : tr('common.import')}</button><button className="pl-button primary" disabled={busy} onClick={createWorkflow}>{tr('workflows.newShared')}</button></>
-    : <><button className="pl-button primary" disabled={busy} onClick={createWorkflow}>{tr('workflows.newBlank')}</button><button className="pl-button" disabled={busy} onClick={() => setTplOpen(v => !v)} aria-expanded={tplOpen}>{tr('workflows.newFromTemplate')}</button><button className="pl-button" disabled={importing} onClick={importClick}>{importing ? tr('workflows.importing') : tr('common.import')}</button></>;
+    : <><button className="pl-button primary" disabled={busy} onClick={createWorkflow}>{tr('workflows.newBlank')}</button><button className="pl-button" disabled={busy} onClick={() => { setTplPicked(null); setTplStep('pick'); setTplOpen(true); }} aria-haspopup="dialog">{tr('workflows.newFromTemplate')}</button><button className="pl-button" disabled={importing} onClick={importClick}>{importing ? tr('workflows.importing') : tr('common.import')}</button></>;
   const groupEmpty = () => filtering ? <div className="pl-wf-group-empty">{tr('empty.workflowSearch')}</div>
     : isGlobal ? <EmptyState className="pl-agent-empty" title={tr('empty.workflows')} hint={<span>{tr('empty.workflowsSwHint')}</span>} actions={createBtns} />
     : <EmptyState className="pl-agent-empty" title={tr('empty.workflowsOwn')} hint={<span>{tr('empty.workflowsWwHint')}</span>} actions={createBtns} />;
   const groups = isGlobal ? [{ key: 'global', title: tr('workflows.templateGroup'), list: filtered }] : [{ key: 'own', title: tr('workflows.groupOwn'), list: own }];
+  /* v0.3.0 M2：模板引入清单——节点 agentId + 版本默认 L1（shared:agent:<id>）映射全局 Agent 的
+     slug（name），排除真人，再与工作区本地 slug 比对求缺失；选中模板变化即实时重算。 */
+  const tplIntro = useMemo(() => {
+    const g = templates.find((x: any) => x.id === tplPicked);
+    if (!g) return null;
+    const sharedMap = new Map<string, any>((agents || []).filter((a: any) => isShared(a.id)).map((a: any) => [a.id as string, a]));
+    const localSlugs = new Set((agents || []).filter((a: any) => !isShared(a.id)).map((a: any) => String(a.name || '')));
+    const ids = new Set<string>([g.defaultL1AgentId, ...(g.nodes || []).map((n: any) => n.agentId)].filter(Boolean));
+    const missing: any[] = [], seen = new Set<string>();
+    for (const id of ids) {
+      const a = sharedMap.get(id);
+      if (!a || a.kind === 'human' || seen.has(String(a.name || ''))) continue;
+      seen.add(String(a.name || ''));
+      if (!localSlugs.has(String(a.name || ''))) missing.push(a);
+    }
+    return { g, missing };
+  }, [tplPicked, templates, agents]);
+  const confirmTemplate = async () => {
+    const g = tplIntro?.g;
+    if (!g) return;
+    setTplOpen(false);
+    await useTemplate(g);
+  };
   const useTemplate = async (g: any) => {
     const id = g.sourceId || String(g.id).replace(/^shared:graph:/, ''), before = snapIds();
     const r = await act('workflow.instantiate', { graphId: id }, false);
@@ -124,16 +147,6 @@ export function WorkflowWorkspace({ scope, graphs, agents, sessionId, act, busy,
       <input ref={inputRef} type="file" accept="application/json" style={{ display: 'none' }} onChange={e => importFile(e.target.files?.[0])} /></FilterBar>
     <div className="pl-wfws-body"><div className="pl-wf-libcol" ref={libColRef}>
       {isGlobal ? <div className="pl-wf-notice">{tr('workflows.templateNote')}</div> : null}
-      {!isGlobal && tplOpen ? <div className="pl-card" style={{ marginBottom: 12, padding: 12 }}>
-        <div className="pl-ws-subhead" style={{ marginBottom: 6 }}><h3 style={{ margin: 0 }}>{tr('workflows.templatePickerTitle')}</h3>
-          <button className="pl-mini" type="button" onClick={() => setTplOpen(false)}>{tr('common.cancel')}</button></div>
-        <p className="pl-ws-desc" style={{ marginTop: 0 }}>{tr('workflows.templatePickerDesc')}</p>
-        {templates.length ? <div className="pl-wf-grid">{templates.map((g: any) => (
-          <div key={g.id} className="pl-wf-card shared" data-tpl={g.id}>
-            <div className="row"><span className="name" title={g.name}>{g.name}</span><span className="pl-badge shared">{tr('workflows.templateTag')}</span></div>
-            {g.description ? <div className="desc">{g.description}</div> : null}<div className="meta">{wfMetaLine(g, scope)}</div>
-            <button className="pl-button primary" style={{ marginTop: 6 }} disabled={busy} onClick={() => useTemplate(g)}>{tr('workflows.templateUse')}</button></div>))}</div>
-          : <div className="pl-wf-empty"><strong>{tr('workflows.templateEmpty')}</strong></div>}</div> : null}
       {filtering && !pool.length ? <EmptyState className="pl-wf-empty" title={tr('empty.workflowSearch')} hint={<span>{tr('empty.workflowSearchHint')}</span>} actions={<button className="pl-button" onClick={() => { setQuery(''); setFilter('all'); }}>{tr('workflows.clearSearch')}</button>} />
         : groups.map(gr => (<section className="pl-agent-section" key={gr.key}><SectionHead title={gr.title} count={gr.list.length} />
           {gr.list.length ? <div className="pl-wf-grid">{gr.list.map((g: any) => {
@@ -141,5 +154,34 @@ export function WorkflowWorkspace({ scope, graphs, agents, sessionId, act, busy,
             return (<div key={g.id} className={'pl-wf-card' + (globalCard ? ' shared' : '') + (activeId === g.id ? ' on' : '')} data-gid={g.id} {...pressable(() => selectGraph(g.id), { 'aria-pressed': activeId === g.id, 'aria-label': g.name, onDoubleClick: () => { editGraph(g); } })}>
               <div className="row"><span className="name" title={g.name}>{g.name}</span>{globalCard ? <span className="pl-badge shared">{tr('workflows.templateTag')}</span> : null}</div>
               {g.description ? <div className="desc">{g.description}</div> : null}<div className="meta">{wfMetaLine(g, scope)}</div></div>); })}</div> : groupEmpty()}</section>))}</div>
-      <div className="pl-wf-maincol"><SectionHead title={tr('workflows.previewTitle')} /><div className="pl-wf-maincol-scroll">{renderPreview()}</div></div></div></div>);
+      <div className="pl-wf-maincol"><SectionHead title={tr('workflows.previewTitle')} /><div className="pl-wf-maincol-scroll">{renderPreview()}</div></div>
+      {tplOpen && !isGlobal ? <Modal onClose={() => setTplOpen(false)} label={tr('workflows.templatePickerTitle')} scope={true}>
+        <div className="pl-agent-tpl"><h2>{tr('workflows.templatePickerTitle')}</h2>
+          {tplStep === 'pick' ? <>
+            <p className="pl-ws-desc">{tr('workflows.templatePickerDesc')}</p>
+            <div className="pl-wf-agentsel-list" role="listbox" aria-label={tr('workflows.templatePickerTitle')}>
+              {templates.length ? templates.map((g: any) => (
+                <button key={g.id} type="button" role="option" aria-selected={tplPicked === g.id} className={'pl-wf-agentsel-row' + (tplPicked === g.id ? ' on' : '')}
+                  onClick={() => setTplPicked(g.id)}>
+                  <span className="who"><span className="n">{g.name}</span><span className="r">{g.description || wfMetaLine(g, scope)}</span></span>
+                  <span className="tag">{tr('workflows.templateTag')}</span></button>))
+                : <div className="empty"><strong>{tr('workflows.templateEmpty')}</strong></div>}</div>
+            <div className="pl-modal-actions" style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 12 }}>
+              <button className="pl-button" disabled={busy} onClick={() => setTplOpen(false)}>{tr('common.cancel')}</button>
+              <button className="pl-button primary" disabled={busy || !tplPicked} onClick={() => setTplStep('confirm')}>{tr('workflows.templateUse')}</button>
+            </div></>
+          : tplIntro ? <>
+            <div className="pl-wf-preview-card" style={{ marginTop: 8 }}>
+              <div className="row"><strong>{tr('workflows.templateIntroTitle')}</strong></div>
+              <div className="pl-wf-meta" style={{ margin: '6px 0' }}><span className="pill">{tr('workflows.templateIntroWorkflow', { name: tplIntro.g.name })}</span></div>
+              {tplIntro.missing.length
+                ? <div className="pl-agent-note">{tr('workflows.templateIntroAgents', { n: tplIntro.missing.length, agents: tplIntro.missing.map((a: any) => `${a.name}（${a.displayName || a.name}）`).join('、') })}</div>
+                : <div className="pl-agent-note">{tr('workflows.templateIntroNoAgents')}</div>}
+            </div>
+            <div className="pl-modal-actions" style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 12 }}>
+              <button className="pl-button" disabled={busy} onClick={() => setTplStep('pick')}>{tr('workflows.templateBack')}</button>
+              <button className="pl-button primary" disabled={busy} onClick={confirmTemplate}>{tr('workflows.templateConfirm')}</button>
+            </div></>
+          : null}</div></Modal> : null}
+    </div></div>);
 }

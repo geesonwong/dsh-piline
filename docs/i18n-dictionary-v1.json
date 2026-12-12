@@ -10,8 +10,8 @@
     "excluded": "品牌名 PiLine、DSH、Start/End/flow/rework 等协议词保留原文不设键；动态数据（Agent 名、任务标题、工作流名、模型名、Skill 名、工作区名、Cycle 名）不翻译",
     "combos": "组合行由键以 “ · ” 拼接，不单设键：工作流元信息「{n} 节点 · {n} 返工边 · {n} 个任务 · 更新 {age}」= workflows.nodeCount + workflows.reworkCount + workflows.taskCount + common.updatedAge；出边行「{target} · {kind}」= workflows.inspector.outEdgeItem；共享后缀 = common.sharedSuffix",
     "totals": {
-      "zh": 849,
-      "en": 849
+      "zh": 864,
+      "en": 864
     }
   },
   "zh": {
@@ -863,7 +863,22 @@
     "skills.fromOwner": "来自 {who}",
     "skills.fromMore": "来自 {who} 等 {n} 处",
     "skills.refsOnlyNone": "没有其它引用",
-    "skills.noneValue": "无"
+    "skills.noneValue": "无",
+    "agents.slugField": "Slug ID",
+    "agents.slugPlaceholder": "小写字母、数字或下划线",
+    "agents.slugHint": "Slug 是跨模板判重的唯一标志，创建后不可修改；默认按显示名生成。",
+    "agents.slugInvalid": "Slug 只能包含小写英文字母、数字和下划线，长度 1–48。",
+    "agents.templatePickerTitle": "从模板创建 Agent",
+    "agents.templatePickerDesc": "选一个全局 Agent 模板，复制一份到本工作区。",
+    "agents.templateEmpty": "还没有可用的全局 Agent 模板。",
+    "agents.templateUse": "使用这个模板",
+    "workflows.templateIntroTitle": "将引入以下内容",
+    "workflows.templateIntroWorkflow": "将引入 1 个工作流：{name}",
+    "workflows.templateIntroAgents": "同时引入 {n} 个 Agent：{agents}",
+    "workflows.templateIntroNoAgents": "工作区已有全部 Agent，无需新建",
+    "workflows.templateConfirm": "确认引入",
+    "workflows.templateBack": "返回重选",
+    "agents.newFromTemplate": "模板创建"
   },
   "en": {
     "prompt.diffSummary": "+{added} / -{removed} lines",
@@ -1714,6 +1729,21 @@
     "skills.fromOwner": "From {who}",
     "skills.fromMore": "From {who} and {n} more places",
     "skills.refsOnlyNone": "No other references",
-    "skills.noneValue": "None"
+    "skills.noneValue": "None",
+    "agents.slugField": "Slug ID",
+    "agents.slugPlaceholder": "lowercase letters, digits or underscores",
+    "agents.slugHint": "The slug is the cross-template identity and cannot be changed after creation; it is derived from the display name by default.",
+    "agents.slugInvalid": "Slug may only contain lowercase letters, digits and underscores, length 1–48.",
+    "agents.templatePickerTitle": "Create Agent from template",
+    "agents.templatePickerDesc": "Pick a global Agent template and copy it into this workspace.",
+    "agents.templateEmpty": "No global Agent templates yet.",
+    "agents.templateUse": "Use this template",
+    "workflows.templateIntroTitle": "About to import",
+    "workflows.templateIntroWorkflow": "Importing 1 workflow: {name}",
+    "workflows.templateIntroAgents": "Also importing {n} Agents: {agents}",
+    "workflows.templateIntroNoAgents": "All Agents already exist in this workspace, nothing to create",
+    "workflows.templateConfirm": "Import",
+    "workflows.templateBack": "Back to picking",
+    "agents.newFromTemplate": "From template"
   }
 }

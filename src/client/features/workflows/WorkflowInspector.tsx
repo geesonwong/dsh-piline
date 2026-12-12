@@ -16,7 +16,7 @@ const AgentSelectField = ({ label, agent, fallback, name, desc, placeholder, onO
 export function WorkflowInspector({ draft, agents, catalog, checks, sel, onSelect, mutate, patchNode, patchEdge, addNode, addEdge, removeSelection, onOpenPicker, onOpenSkillConfig, onError }: any) {
   const [addTarget, setAddTarget] = useState(''); useEffect(() => { setAddTarget(''); }, [sel]);
   const list = agents || [], l1Owner = useMemo(() => l1OwnerOf(draft, list), [draft, list]);
-  const agentName = (a: any) => a ? (a.displayName || a.name) : '', roleOf = (a: any) => String(a?.role || '').trim() || tr('workflows.inspector.noRole');
+  const agentName = (a: any) => a ? (a.displayName || a.name) : '', roleOf = (a: any) => String(a?.name || '').trim() || tr('workflows.inspector.noRole');
   const currentAgent = (n: any) => list.find((a: any) => a.id === n.agentId) || null, nodeName = (key: string) => (draft.nodes.find((n: any) => n.key === key) || {}).name || key;
   const selectedNode = sel?.kind === 'node' ? draft.nodes.find((n: any) => n.key === sel.key) : null, selectedEdge = sel?.kind === 'edge' ? draft.edges[sel.index] : null;
   const changeKind = (n: any, kind: string) => {

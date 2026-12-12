@@ -64,8 +64,9 @@ test('entry guard ④: workspace workflow page is own-only with the fixed 3-entr
   }
   assert.ok(!src.includes('workflows.globalReadonlyHint'), 'globalReadonlyHint is no longer rendered anywhere');
   assert.ok(dict.zh['workflows.globalReadonlyHint'] && dict.en['workflows.globalReadonlyHint'], 'retired key may stay in the dictionary');
-  /* 模板创建是列表上方内联选择区（不是弹窗）：tplOpen 内联卡片。 */
-  assert.match(wfws, /!isGlobal && tplOpen \? <div className="pl-card"/, 'template picker is an inline card above the list');
+  /* v0.3.0 M2：模板创建改为弹框（pick/confirm 两步），不再有内联卡片。 */
+  assert.match(wfws, /tplOpen && !isGlobal \? <Modal/, 'workflow template picker is a Modal');
+  assert.ok(!wfws.includes('data-tpl={g.id}'), 'inline template card removed');
 });
 
 test('entry guard ⑤: human agents get no delete button in AgentProfile', () => {
