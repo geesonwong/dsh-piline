@@ -41,6 +41,19 @@ test('session guard ③: 会话管理区——改名同步、被引用不可删�
   assert.match(editor, /mode === 'newSession'\) \{ wf\.addSession\(choice\.agent, cur\.nodeKey\)/, 'new-session pick creates a session and binds the node');
 });
 
+test('session guard ⑤ (M4): 同 Agent 第 N 个会话默认名带序号；显示去重；下拉/管理区统一排序', () => {
+  /* 默认命名：siblings 计数 → 首个裸显示名，后续「显示名 N」。 */
+  assert.match(draft, /const siblings = draftRef\.current\.sessions\.filter\(\(s: any\) => s\.agentId === agent\.id\)\.length;/, 'sibling count drives the default name');
+  assert.match(draft, /const name = siblings === 0 \? displayName : `\$\{displayName\} \$\{siblings \+ 1\}`;/, 'Nth session defaults to "DisplayName N"');
+  /* 显示去重：name === Agent 显示名 → 只显示名字；不同 → 「名字 · Agent显示名」。 */
+  assert.match(inspector, /s\.name && dn && s\.name !== dn \? \{ primary: s\.name \|\| s\.key, secondary: dn \} : \{ primary: s\.name \|\| s\.key, secondary: '' \}/,
+    'session display dedupes the agent display name');
+  /* 统一排序：l1 → human → agent（按 Agent 名再按 key）。 */
+  assert.match(inspector, /const rank = \(x: any\) => x\.kind === 'l1_owner' \? 0 : x\.kind === 'human' \? 1 : 2;/, 'ordering: l1 → human → agent');
+  assert.match(inspector, /agentSessions\(\)\.sort\(sessionOrder\)/, 'dropdown options use the shared order');
+  assert.match(inspector, /\[\.\.\.sessions\]\.sort\(sessionOrder\)/, 'management rows use the shared order');
+});
+
 test('session guard ④: 悬空 Agent 标红 + 字典新键齐备', () => {
   assert.match(inspector, /dangling = !cur && n\.agentId && !list\.find\(\(a: any\) => a\.id === n\.agentId\)/, 'dangling assignment detected (no session + missing agent)');
   assert.match(inspector, /workflows\.sessionAgentDeleted/, 'dangling nodes show the red re-pick hint');

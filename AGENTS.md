@@ -1,7 +1,7 @@
 # AGENTS.md · dsh-piline 开发指南
 
 > **读者**：接手本仓的 Agent。**目标**：3 分钟内知道这是什么、改哪里、怎么验、踩什么会炸。
-> **本文件只写入口与硬约束**；分层架构全景、双库 v20 数据模型、48 个工具清单与完整「改什么去哪里」速查表见 **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)**，不在此复述。
+> **本文件只写入口与硬约束**；分层架构全景、双库 v21 数据模型、48 个工具清单与完整「改什么去哪里」速查表见 **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)**，不在此复述。
 > **书写规范**：祈使句 ＋ 判据 ＋ 表格。不写解释、举例、沿革、辩解。
 
 ---
@@ -13,7 +13,7 @@
 | 是什么 | **PiLine 的 DSH 插件**（DeepSeek Harness 插件）。任务编排、工作流、Agent、Skill 与人工闸门，全部跑在本机 SQLite。 |
 | 不是什么 | 不是 PiLine 产品主仓（`/Volumes/WorkSpace/CodeProjects/piline`，Python/Vue/PostgreSQL）。**本仓无 Alembic、无 PG、无 Vue**。 |
 | 与主仓关系 | 主仓的研发宪法（角色、任务流水线、验收门禁）管**主仓**；本仓只承接其中的提交纪律与门禁思想，不复述角色体系。 |
-| 语言 | TypeScript（Host ESM ＋ Client 单文件 Bundle）、SQLite v20、React（宿主提供的 React，不自带）。 |
+| 语言 | TypeScript（Host ESM ＋ Client 单文件 Bundle）、SQLite v21、React（宿主提供的 React，不自带）。 |
 | 运行时 | Node.js ≥ 22.5（依赖内置 `node:sqlite`）；DSH `>=0.2.2-rc.5`（已在 0.3.0-alpha.1 上运行）。 |
 | 数据位置 | 全局库 `<DSH profile>/.piline/db/global.db`；工作区库 `<工作区>/.piline/db/piline.db`。 |
 
@@ -45,7 +45,7 @@
 | `src/host/service.ts` | 组合根 ＋ 薄门面（228 行）。宿主只认它 | 只做装配与委托，禁写业务逻辑 |
 | `src/host/*.ts`（根） | 兼容 re-export 薄壳（多为 1–7 行） | 不要往里加新逻辑 |
 | `src/client/` | `index.tsx`（65 行入口）＋ `features/`（tasks/workflows/agents/skills/settings/gate/shells）＋ `components/`（公共组件）＋ `store/`（api、状态缓存、SSE）＋ `bridge/`（宿主桥）＋ `styles/` | 一域一目录；跨域复用上提 `components/` |
-| `db/global/`、`db/workspace/` | `schema.sql`（终态）＋ 编号增量迁移（`018_*`、`019_*`…） | 新增迁移必须同步三处，见 §5-R6 |
+| `db/global/`、`db/workspace/` | `schema.sql`（终态）＋ 编号增量迁移（`019_*`、`021_*`…；会话表见 `021_graph_sessions.sql`） | 新增迁移必须同步三处，见 §5-R6 |
 | `db/verify.mjs` | 五维数据库不变量门禁 | 改 schema 必须同步其表/索引/触发器计数与 EQP 探针 |
 | `scripts/` | `build.mjs`、`gen-file-icons.mjs`、`export-presets.mjs` | — |
 | `tests/` | 72 个套件，按 `unit/`（纯函数）、`protocol/`（RP 验收）、`integration/`（真实 SQLite）、`client/`（前端与产物守卫）分类 ＋ `fixtures/` 夹具 | 跑的是 `lib/` 产物，**必须在 build 之后**；约定见 `tests/README.md` |
@@ -79,7 +79,7 @@ export PATH="/opt/homebrew/bin:$PATH"
 npx tsc --noEmit               # 门禁 1：strict 类型检查
 node scripts/build.mjs         # 门禁 2：重建 lib/（Host ESM + Client Bundle）
 node --test tests/*/*.test.mjs # 门禁 3：72 个套件（跑的是 lib/ 产物）
-node db/verify.mjs             # 门禁 4：双库 v20 五维不变量
+node db/verify.mjs             # 门禁 4：双库 v21 五维不变量
 ```
 
 - **顺序不可颠倒**：门禁 3、4 读 `lib/` 产物，未 build 的测试结果无效。
@@ -106,6 +106,7 @@ node db/verify.mjs             # 门禁 4：双库 v20 五维不变量
 | R11 | `lib/` 是入仓产物：改源码必须重建后再提交，禁手改 `lib/` | 仓库与运行态不一致，装到 DSH 里跑旧代码 |
 | R12 | 状态批量查询走 `repo` 的批量水合，禁在循环里逐条查 | `state()` 退化为约 1000 次 SQL 的 N+1 |
 | R13 | Agent 的 `name` 就是 **Slug ID**（`^[a-z0-9_]{1,48}$`），创建后不可变；真人恒为 `human` | 改名会让模板判重、配置镜像与历史归因全部错位；Host 侧 `save` 已忽略 name，禁在 UI 另开改名入口 |
+| R14 | 节点绑定的是**会话**（`node_assignments.session_key`），不是 Agent；会话 key 版本内唯一、不可随意改；`l1` 会话固定存在、不可删；保存必须带 `sessions`，否则 Host 会按指派自动重生成并覆盖自定义会话 | 会话错位会让同 Agent 多会话并行、运行时实例化与历史归因全部失真 |
 
 ---
 
@@ -113,7 +114,7 @@ node db/verify.mjs             # 门禁 4：双库 v20 五维不变量
 
 | 内容 | 位置 |
 |---|---|
-| 分层架构全景、双库 v20 数据模型、Host 四层与 Client 组件体系、**完整修改速查表** | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) |
+| 分层架构全景、双库 v21 数据模型、Host 四层与 Client 组件体系、**完整修改速查表** | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) |
 | 归属 Skill、模板复制与四来源统计 | [docs/DETAIL.md](docs/DETAIL.md) |
 | 自动化控制面与派发协议 | [docs/automation-protocol.md](docs/automation-protocol.md) |
 | 运行时协作协议 RP v1 | [docs/runtime-protocol-v1.md](docs/runtime-protocol-v1.md) |

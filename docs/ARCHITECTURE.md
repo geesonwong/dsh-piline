@@ -239,11 +239,15 @@ core_storage_layer: 基础设施与双库存储层 (src/host/core/ + db/) {
 
 ---
 
-## 3. 双库 v19 数据架构与迁移体系
+## 3. 双库 v21 数据架构与迁移体系
 
-PiLine 采用 **Global DB + Workspace DB 物理隔离** 的双 SQLite（`STRICT` 表 + `WAL` + `PRAGMA foreign_keys=ON`）架构。两库各自独立维护 `schema_migrations`，当前目标版本均为 **v19**（`GLOBAL_SCHEMA_VERSION = 19`、`WORKSPACE_SCHEMA_VERSION = 19`）。
+PiLine 采用 **Global DB + Workspace DB 物理隔离** 的双 SQLite（`STRICT` 表 + `WAL` + `PRAGMA foreign_keys=ON`）架构。两库各自独立维护 `schema_migrations`，当前目标版本均为 **v21**（`GLOBAL_SCHEMA_VERSION = 21`、`WORKSPACE_SCHEMA_VERSION = 21`）。
 
 > **v19（v0.3.0）**：`019_agent_slug.sql` 是纯数据步——把两库 `agents.name` / `global_agents.name` 清洗为合法 Slug（`[a-z0-9_]{1,48}`，真人固定 `human`），并把同库多个真人收敛为一个（按引用数→创建时间保留，其余软删、活动指派列重定向）。迁移不新增表/索引/触发器，`agents.name` 自此即 Agent 的不可变 Slug ID，也是跨模板判重的唯一键。
+
+> **v20（v0.4 M1/M2）**：全局库去真人（人工节点只落 `assignee_kind='human'` + 快照，`agent_id` 置空），`global_agents.name` / 角色派生全面 Slug 化。
+
+> **v21（v0.4 M1）**：`021_graph_sessions.sql` 让**会话成为设计层一等实体**——两库各新增 `graph_sessions`（`key`/`name`/`kind ∈ agent|human|l1_owner`/`agent_id`，`UNIQUE(graph_version_id, key)`，不可变触发器），`node_assignments.session_key` 与 `agent_instances.session_key` 回填（`l1` 固定、真人会话恒 `human`）。会话是节点绑定的对象，Agent 是会话的属性。
 
 ### 3.1 双库数据域结构图
 
@@ -320,21 +324,21 @@ workspace_db: Workspace DB · <workspace>/.piline/db/piline.db (24 表 · 38 索
 
 ### 3.2 两库表清单与职责边界
 
-#### Global DB（`db/global/schema.sql`：12 表、8 个命名索引、19 个触发器）
+#### Global DB（`db/global/schema.sql`：13 表、9 个命名索引、22 个触发器）
 
 | 数据域 | 表清单 | 职责与核心约束 |
 |---|---|---|
 | 元数据与配置（3） | `global_meta`、`schema_migrations`、`global_settings` | 单例实例元数据（`id=1`）、迁移版本号/校验和记录、全局 KV 设置（如 `builtin_presets` 已导入标记）。 |
-| 共享模板设计（7） | `global_agents`、`global_agent_skills`、`global_graphs`、`global_graph_versions`、`global_graph_nodes`、`global_graph_edges`、`global_node_assignments` | 跨工作区复用的模板资产。`ux_global_agents_name`（`WHERE deleted_at IS NULL`）保障活跃名唯一；`ux_global_gv_draft` 限制每图至多 1 份草稿；19 个触发器强制默认 L1 必须为机器 Agent、边不可出 End/入 Start、返工边必带 guard 与 `max_iterations >= 1`、指派类型匹配，以及**已发布版本全表（含全部列与增删改）不可变**。 |
+| 共享模板设计（8） | `global_agents`、`global_agent_skills`、`global_graphs`、`global_graph_versions`、`global_graph_nodes`、`global_graph_edges`、`global_node_assignments`、`global_graph_sessions` | 跨工作区复用的模板资产。`ux_global_agents_name`（`WHERE deleted_at IS NULL`）保障活跃名唯一；`ux_global_gv_draft` 限制每图至多 1 份草稿；22 个触发器强制默认 L1 必须为机器 Agent、边不可出 End/入 Start、返工边必带 guard 与 `max_iterations >= 1`、指派类型匹配，以及**已发布版本全表（含全部列与增删改）不可变**。 |
 | 规范化 Skill 包（2） | `skill_packages`、`skill_package_files` | v18 新增，由 `syncGlobalSkillPackages(tx)` 在迁移与模板写入时从 `owned_skills_json` 自动抽取并按 SHA-256 `content_hash` 幂等同步，避免重复大文本扫描。 |
 
-#### Workspace DB（`db/workspace/schema.sql`：24 表、38 个命名索引、25 个触发器）
+#### Workspace DB（`db/workspace/schema.sql`：25 表、40 个命名索引、28 个触发器）
 
 | 数据域 | 表清单 | 职责与核心约束 |
 |---|---|---|
 | 元数据与配置（3） | `workspace_meta`、`schema_migrations`、`workspace_settings` | 工作区标识、任务递增发号器 `next_task_seq`、迁移记录、工作区配置（`project_prompt`、`default_l1_agent`、`task_columns`）。 |
-| 工作区设计（7） | `agents`、`agent_skills`、`graphs`、`graph_versions`、`graph_nodes`、`graph_edges`、`node_assignments` | 本工作区可执行的 Agent 与工作流定义。结构与 Global 7 表对称；v18 新增模板血缘列与 `draft_revision`；25 个触发器除与全局对称的设计守卫外，还校验 `tasks.l1_agent_id` 必为机器 Agent、`tasks.graph_version_id` 必为已发布且归属同图、`nodes.assignee_agent_id` 类型匹配与 `node_edges` 同任务端点合法性。 |
-| 任务运行时（6） | `tasks`、`nodes`、`node_edges`、`node_runs`、`agent_instances`、`task_artifacts` | 创建任务时将已发布图版本冻结为运行时实例图（`nodes` / `node_edges`）与规划实例树（`agent_instances`，L1 `depth=1` + L2 `depth=2`）；`ux_run_active` 保证每节点至多 1 条 `running` 的 `node_runs`；`node_edges.current_iterations <= max_iterations` 兜底返工上限。 |
+| 工作区设计（8） | `agents`、`agent_skills`、`graphs`、`graph_versions`、`graph_nodes`、`graph_edges`、`node_assignments`（含 `session_key`）、`graph_sessions` | 本工作区可执行的 Agent 与工作流定义。结构与 Global 7 表对称；v18 新增模板血缘列与 `draft_revision`，v21 新增 `graph_sessions`；28 个触发器除与全局对称的设计守卫外，还校验 `tasks.l1_agent_id` 必为机器 Agent、`tasks.graph_version_id` 必为已发布且归属同图、`nodes.assignee_agent_id` 类型匹配与 `node_edges` 同任务端点合法性。 |
+| 任务运行时（6） | `tasks`、`nodes`、`node_edges`、`node_runs`、`agent_instances`（含 `session_key`）、`task_artifacts` | 创建任务时按会话实例化（同 Agent 多会话各自独立实例）并冻结为运行时实例图（`nodes` / `node_edges`）与规划实例树（`agent_instances`，L1 `depth=1` + L2 `depth=2`）；`ux_run_active` 保证每节点至多 1 条 `running` 的 `node_runs`；`node_edges.current_iterations <= max_iterations` 兜底返工上限。 |
 | 正交交互与统一事件（4） | `human_asks`、`agent_consults`、`task_notices`、`task_events` | v18 将旧 28 列宽表 `agent_messages` 拆分为 3 张语义正交表，合并旧 `events` + `task_revisions` 为统一 `task_events`（并删除无用表 `reminders`）。 |
 | 自动化控制面（4） | `agent_sessions`、`node_leases`、`dispatches`、`agent_tool_audit` | 会话角色绑定（`L0`/`L1`/`L2`）、节点排他租约（`UNIQUE(node_id)`）、Outbox 派发队列（`UNIQUE(dedupe_key)`）、全量 `piline_*` 工具审计日志。 |
 
@@ -559,20 +563,30 @@ DSH Web 宿主通过 `window.__ModuleLoader__.load({ id, factory(require) { ... 
 
 ---
 
+### 5.7 会话：设计层一等实体（v0.4）
+
+**会话是实体、Agent 是会话的属性**。`graph_sessions`（`key`/`name`/`kind ∈ agent|human|l1_owner`/`agent_id`）挂在图版本上；`node_assignments.session_key` 把每个 normal 节点绑到一个会话，任务实例化按会话派生 `agent_instances`（`session_key` 随行）——同 Agent 的多个会话在运行时是**独立实例**，互不共享上下文与并行额度。
+
+- **稳定 key 规则**（`design-repo.sessionKeyOf`，与 `021` 迁移逐字对应）：`s_` + `agent_id` 剥 `clone:agent:` 前缀、小写去非 `[a-z0-9]`、取前 8 位；同图撞名追加 `_2/_3`。`l1` 与 `human` 是两个保留 key：`l1`（任务负责人会话）固定存在、不可删；`human` 全库唯一（真人会话）。
+- **保存契约（红线 R14）**：`graph.save` 传 `sessions` 数组即整体替换（客户端编辑器始终随保存提交）；不传则 Host 按指派自动重生成——会覆盖用户自定义会话，因此客户端**禁止**回退到不传 `sessions` 的旧路径。
+- **编辑器（M3）**：节点面板会话字段会话优先——选已有会话即绑定（Agent 只读显示「复用 XX」）；「＋ 新建会话」经 AgentPicker 选 Agent 后自动建会话（同 Agent 第 N 个默认名 = 显示名 + 空格 + 序号）；检查器底部会话管理区支持改名（即时同步所有引用节点）与删除保护（被引用或 `l1` 不可删）。
+- **模板复制**：`workflow.instantiate` 复制会话集合（`replaceGraphSessions`）并把节点 `session_key` 原样带回，跨模板判重仍以 Agent Slug 为准。
+
 ## 6. 二次开发极速修改指南（“改什么去哪里”）
 
 | # | 常见需求变更 | 首选修改文件（1–3 个） | 必跑验证命令 |
 |---|---|---|---|
 | 1 | **新增任务字段**（如增加标签/截止时间） | ① `db/workspace/schema.sql` + 新增量迁移 `db/workspace/019_*.sql`（并升 `migrator.ts` 版本号）<br>② `src/shared/contracts.ts`（`TaskView`）+ `src/host/repo/task-repo.ts`（水合查询）<br>③ `src/host/domain/task-engine.ts`（`TASK_EDITABLE_FIELDS` / `pickTaskPatch` / `createTaskRowDomain`） | `npx tsc --noEmit`<br>`node scripts/build.mjs`<br>`node db/verify.mjs`<br>`node --test tests/integration/service.test.mjs tests/integration/wt-task-table.test.mjs` |
-| 2 | **新增工作流校验规则** | ① `src/shared/wf-validate.ts`（`validateGraphDefinition` / `graphConfigWarnings`，Host 与 Client 共用）<br>② 如需前端草稿即时标红，同步检查 `src/client/features/workflows/useWorkflowDraft.tsx`（`wfValidate`）<br>③ 如需库层兜底，更新 `db/{global,workspace}/schema.sql` 约束或触发器 | `npx tsc --noEmit`<br>`node scripts/build.mjs`<br>`node --test tests/integration/shared.test.mjs tests/integration/graph-partial-update.test.mjs` |
-| 3 | **新增原生 Tool** | ① `src/host/domain/*.ts`（实现领域方法，接收不可变 `WorkspaceContext`）<br>② `src/host/service.ts`（在 `PilineService` 暴露薄委托方法）<br>③ `src/host/transport/tools.ts`（在 `runtimeSpecs` / `wfTool` / `agTool` 追加声明，严禁在 `tools.ts` 写 `.prepare(`） | `npx tsc --noEmit`<br>`node scripts/build.mjs`<br>`node --test tests/integration/tools-scope.test.mjs tests/integration/tool-schema-items.test.mjs tests/integration/wave2-architecture.test.mjs` |
-| 4 | **新增 HTTP 路由或 Action** | ① `src/host/transport/actions.ts`（在 `WORKSPACE` 或 `GLOBAL` 路由表登记）或 `src/host/transport/routes.ts`（新 HTTP 端点）<br>② 若为**只读 Action**，必须在 `src/shared/contracts.ts` 的 `READONLY_*_ACTIONS` 登记，避免误推 SSE `rev`<br>③ 前端在 `src/client/store/api.tsx` 或目标 feature 中通过 `queryAction` / `postAction` 调用 | `npx tsc --noEmit`<br>`node scripts/build.mjs`<br>`node --test tests/integration/routes.test.mjs tests/integration/service.test.mjs` |
-| 5 | **新增数据库迁移** | ① 同步更新 `db/workspace/schema.sql`（和/或 `db/global/schema.sql`）目标终态<br>② 新增编号脚本 `db/{workspace,global}/019_<name>.sql`（适配 `PRAGMA foreign_keys=OFF` 与增量升级）<br>③ 更新 `src/host/core/migrator.ts` 的 `*_SCHEMA_VERSION` 常量，并同步 `db/verify.mjs` 的表/索引/触发器计数与 EQP 探针 | `npx tsc --noEmit`<br>`node scripts/build.mjs`<br>`node db/verify.mjs`<br>`node --test tests/integration/db.test.mjs tests/integration/lifecycle.test.mjs` |
-| 6 | **新增前端页面或弹窗** | ① 在 `src/client/features/<域>/` 新建组件（浮层类统一使用 `Modal` + `PanelShell` 的 `overlays` 或 `OverlaySlot`）<br>② 在 `src/client/features/shells/WorkspacePanel.tsx` 或 `GlobalPanel.tsx` 挂载页签/浮层<br>③ 补充样式至对应 `src/client/styles/*.css` 与文案至 `docs/i18n-dictionary-v1.json` | `npx tsc --noEmit`<br>`node scripts/build.mjs`<br>`node --test tests/client/client-bundle.test.mjs tests/client/i18n.test.mjs` |
-| 7 | **修改主题、字号或样式** | ① 主题色/字号/间距令牌：`src/client/styles/tokens.css`<br>② 对应业务域样式：`primitives.css` / `tasks.css` / `workflow.css` / `agents-skills.css` / `settings-gate.css`<br>③ 切记受排版守卫约束（字体与行高规则见 `tests/client/typography.test.mjs`） | `node scripts/build.mjs`<br>`node --test tests/client/typography.test.mjs tests/client/client-bundle.test.mjs` |
-| 8 | **修改或新增双语文案** | ① 编辑唯一字典正本 `docs/i18n-dictionary-v1.json`（`zh` 与 `en` 必须成对增删，用户可见文案统一使用 `Skill`/`Skills` 而非中文「技能」）<br>② 在前端通过 `tr('key', vars)` 引用；若新增 Host 错误码映射，更新 `src/client/i18n/index.tsx` 的 `ERROR_CODE_KEY` | `npx tsc --noEmit`<br>`node scripts/build.mjs`<br>`node --test tests/client/i18n.test.mjs tests/client/client-bundle.test.mjs` |
-| 9 | **修改 Skill 扫描或校验规则** | ① 纯校验与筛选规则：`src/shared/owned-skills.ts`（双端共享）<br>② 磁盘扫描（A/B 来源）、frontmatter 寻址与原子读写：`src/host/domain/skills-config.ts`<br>③ 发布/启动存在性核验：`src/host/domain/workflow.ts`（`publishSkillsCheck`）与 `src/host/domain/task-engine.ts`（`assertTaskSkillsAvailableDomain`） | `npx tsc --noEmit`<br>`node scripts/build.mjs`<br>`node --test tests/integration/owned-skills.test.mjs tests/integration/skill-read.test.mjs tests/integration/skills-stats.test.mjs tests/integration/wave2-architecture.test.mjs` |
-| 10 | **修改任务目录命名或 Git 忽略规则** | ① `.piline/.gitignore` 内容与工作区数据路径：`src/host/core/paths.ts`（`WORKSPACE_GITIGNORE_CONTENT`、`ensureWorkspaceDataDir`）<br>② 任务子目录命名（`<YYMMDD>-T<三位>`）、`.piline-task.json` 与仓库 `.gitignore` 自动追加：`src/host/domain/task-engine.ts`（`ensureTaskDirIgnored`、`ensureTaskDir`）<br>③ 安全路径校验与列表遍历过滤：`src/host/domain/skills-config.ts`（`resolveSafeTaskPath`、`taskDirListingDomain`） | `npx tsc --noEmit`<br>`node scripts/build.mjs`<br>`node --test tests/integration/paths.test.mjs tests/integration/task-dir.test.mjs tests/integration/config-files.test.mjs` |
+| 2 | **新增或修改会话（graph_sessions）** | ① 数据层：`src/host/repo/design-repo.ts`（`sessionKeyOf`/`replaceGraphSessions`/`autoGraphSessions`，key 规则与 `db/*/021_graph_sessions.sql` 逐字同步）<br>② 编辑器：`src/client/features/workflows/useWorkflowDraft.tsx`（草稿 `sessions` 与保存路径）+ `WorkflowInspector.tsx`（会话字段与管理区）<br>③ 保存契约：`graph.save` 必须随 `sessions` 提交，见 AGENTS.md R14 | `npx tsc --noEmit`<br>`node scripts/build.mjs`<br>`node --test tests/integration/wf-l1-owner.test.mjs tests/client/v030-session-ui.test.mjs` |
+| 3 | **新增工作流校验规则** | ① `src/shared/wf-validate.ts`（`validateGraphDefinition` / `graphConfigWarnings`，Host 与 Client 共用）<br>② 如需前端草稿即时标红，同步检查 `src/client/features/workflows/useWorkflowDraft.tsx`（`wfValidate`）<br>③ 如需库层兜底，更新 `db/{global,workspace}/schema.sql` 约束或触发器 | `npx tsc --noEmit`<br>`node scripts/build.mjs`<br>`node --test tests/integration/shared.test.mjs tests/integration/graph-partial-update.test.mjs` |
+| 4 | **新增原生 Tool** | ① `src/host/domain/*.ts`（实现领域方法，接收不可变 `WorkspaceContext`）<br>② `src/host/service.ts`（在 `PilineService` 暴露薄委托方法）<br>③ `src/host/transport/tools.ts`（在 `runtimeSpecs` / `wfTool` / `agTool` 追加声明，严禁在 `tools.ts` 写 `.prepare(`） | `npx tsc --noEmit`<br>`node scripts/build.mjs`<br>`node --test tests/integration/tools-scope.test.mjs tests/integration/tool-schema-items.test.mjs tests/integration/wave2-architecture.test.mjs` |
+| 5 | **新增 HTTP 路由或 Action** | ① `src/host/transport/actions.ts`（在 `WORKSPACE` 或 `GLOBAL` 路由表登记）或 `src/host/transport/routes.ts`（新 HTTP 端点）<br>② 若为**只读 Action**，必须在 `src/shared/contracts.ts` 的 `READONLY_*_ACTIONS` 登记，避免误推 SSE `rev`<br>③ 前端在 `src/client/store/api.tsx` 或目标 feature 中通过 `queryAction` / `postAction` 调用 | `npx tsc --noEmit`<br>`node scripts/build.mjs`<br>`node --test tests/integration/routes.test.mjs tests/integration/service.test.mjs` |
+| 6 | **新增数据库迁移** | ① 同步更新 `db/workspace/schema.sql`（和/或 `db/global/schema.sql`）目标终态<br>② 新增编号脚本 `db/{workspace,global}/019_<name>.sql`（适配 `PRAGMA foreign_keys=OFF` 与增量升级）<br>③ 更新 `src/host/core/migrator.ts` 的 `*_SCHEMA_VERSION` 常量，并同步 `db/verify.mjs` 的表/索引/触发器计数与 EQP 探针 | `npx tsc --noEmit`<br>`node scripts/build.mjs`<br>`node db/verify.mjs`<br>`node --test tests/integration/db.test.mjs tests/integration/lifecycle.test.mjs` |
+| 7 | **新增前端页面或弹窗** | ① 在 `src/client/features/<域>/` 新建组件（浮层类统一使用 `Modal` + `PanelShell` 的 `overlays` 或 `OverlaySlot`）<br>② 在 `src/client/features/shells/WorkspacePanel.tsx` 或 `GlobalPanel.tsx` 挂载页签/浮层<br>③ 补充样式至对应 `src/client/styles/*.css` 与文案至 `docs/i18n-dictionary-v1.json` | `npx tsc --noEmit`<br>`node scripts/build.mjs`<br>`node --test tests/client/client-bundle.test.mjs tests/client/i18n.test.mjs` |
+| 8 | **修改主题、字号或样式** | ① 主题色/字号/间距令牌：`src/client/styles/tokens.css`<br>② 对应业务域样式：`primitives.css` / `tasks.css` / `workflow.css` / `agents-skills.css` / `settings-gate.css`<br>③ 切记受排版守卫约束（字体与行高规则见 `tests/client/typography.test.mjs`） | `node scripts/build.mjs`<br>`node --test tests/client/typography.test.mjs tests/client/client-bundle.test.mjs` |
+| 9 | **修改或新增双语文案** | ① 编辑唯一字典正本 `docs/i18n-dictionary-v1.json`（`zh` 与 `en` 必须成对增删，用户可见文案统一使用 `Skill`/`Skills` 而非中文「技能」）<br>② 在前端通过 `tr('key', vars)` 引用；若新增 Host 错误码映射，更新 `src/client/i18n/index.tsx` 的 `ERROR_CODE_KEY` | `npx tsc --noEmit`<br>`node scripts/build.mjs`<br>`node --test tests/client/i18n.test.mjs tests/client/client-bundle.test.mjs` |
+| 10 | **修改 Skill 扫描或校验规则** | ① 纯校验与筛选规则：`src/shared/owned-skills.ts`（双端共享）<br>② 磁盘扫描（A/B 来源）、frontmatter 寻址与原子读写：`src/host/domain/skills-config.ts`<br>③ 发布/启动存在性核验：`src/host/domain/workflow.ts`（`publishSkillsCheck`）与 `src/host/domain/task-engine.ts`（`assertTaskSkillsAvailableDomain`） | `npx tsc --noEmit`<br>`node scripts/build.mjs`<br>`node --test tests/integration/owned-skills.test.mjs tests/integration/skill-read.test.mjs tests/integration/skills-stats.test.mjs tests/integration/wave2-architecture.test.mjs` |
+| 11 | **修改任务目录命名或 Git 忽略规则** | ① `.piline/.gitignore` 内容与工作区数据路径：`src/host/core/paths.ts`（`WORKSPACE_GITIGNORE_CONTENT`、`ensureWorkspaceDataDir`）<br>② 任务子目录命名（`<YYMMDD>-T<三位>`）、`.piline-task.json` 与仓库 `.gitignore` 自动追加：`src/host/domain/task-engine.ts`（`ensureTaskDirIgnored`、`ensureTaskDir`）<br>③ 安全路径校验与列表遍历过滤：`src/host/domain/skills-config.ts`（`resolveSafeTaskPath`、`taskDirListingDomain`） | `npx tsc --noEmit`<br>`node scripts/build.mjs`<br>`node --test tests/integration/paths.test.mjs tests/integration/task-dir.test.mjs tests/integration/config-files.test.mjs` |
 
 ---
 

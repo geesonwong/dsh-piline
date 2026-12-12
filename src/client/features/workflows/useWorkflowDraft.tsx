@@ -124,7 +124,11 @@ export function useWorkflowDraft({ scope, graph, agents, act, setToast, onPublis
     let k = base, i = 2; while (taken.has(k)) k = base + '_' + i++; return k;
   };
   const addSession = (agent: any, nodeKey?: string) => {
-    const key = nextSessionKey(agent.id), name = agent.displayName || agent.name || key;
+    const key = nextSessionKey(agent.id);
+    /* v0.4 M4：同 Agent 第 N 个会话默认名 = 显示名 + 空格 + 序号（Larry（Dev） 2），裸 Agent 名只在第 1 个。 */
+    const displayName = agent.displayName || agent.name || key;
+    const siblings = draftRef.current.sessions.filter((s: any) => s.agentId === agent.id).length;
+    const name = siblings === 0 ? displayName : `${displayName} ${siblings + 1}`;
     mutate(d => ({ ...d, sessions: [...(d.sessions || []), { key, name, kind: 'agent', agentId: agent.id }] }));
     if (nodeKey) patchNode(nodeKey, { sessionKey: key, assigneeKind: 'agent', agentId: agent.id });
     return key;

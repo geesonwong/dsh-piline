@@ -45,7 +45,25 @@ export function WorkflowInspector({ draft, agents, catalog, checks, sel, onSelec
   const sessionOf = (n: any) => sessions.find((s: any) => s.key === n.sessionKey) || null;
   const bindSession = (n: any, s: any) => patchNode(n.key, s.kind === 'l1_owner' ? { sessionKey: 'l1', assigneeKind: 'l1_owner', agentId: null }
     : { sessionKey: s.key, assigneeKind: s.kind === 'human' ? 'human' : 'agent', agentId: s.agentId || null });
-  const sessionLabel = (s: any) => s.kind === 'l1_owner' ? tr('workflows.sessionGroupL1', { name: l1Owner.name || tr('workflows.editor.currentL1') }) : (s.name || s.key);
+  /* v0.4 M4：显示去重——会话名与 Agent 显示名相同只显示名字；不同则「名字 · Agent显示名」
+     （名字主文本色、Agent 名次要色，在下拉里用同一拼装、在管理区分主次两行渲染）。 */
+  const sessionAgent = (s: any) => list.find((a: any) => a.id === s.agentId) || null;
+  const sessionParts = (s: any) => {
+    if (s.kind === 'l1_owner') return { primary: tr('workflows.sessionGroupL1', { name: l1Owner.name || tr('workflows.editor.currentL1') }), secondary: '' };
+    const ag = sessionAgent(s), dn = ag ? agentName(ag) : (s.agentName || '');
+    return s.name && dn && s.name !== dn ? { primary: s.name || s.key, secondary: dn } : { primary: s.name || s.key, secondary: '' };
+  };
+  const sessionLabel = (s: any) => { const p = sessionParts(s); return p.secondary ? `${p.primary} · ${p.secondary}` : p.primary; };
+  /* v0.4 M4：下拉与管理区统一排序——l1 → human → agent（按 Agent 显示名，再按创建序 key）。 */
+  const sessionOrder = (a: any, b: any) => {
+    const rank = (x: any) => x.kind === 'l1_owner' ? 0 : x.kind === 'human' ? 1 : 2;
+    if (rank(a) !== rank(b)) return rank(a) - rank(b);
+    if (a.kind === 'agent' && b.kind === 'agent') {
+      const an = agentName(sessionAgent(a)) || '', bn = agentName(sessionAgent(b)) || '';
+      if (an !== bn) return an.localeCompare(bn);
+    }
+    return String(a.key).localeCompare(String(b.key));
+  };
   const agentSessions = () => sessions.filter((s: any) => s.kind === 'agent' || s.kind === 'l1_owner');
   const humanSessions = () => sessions.filter((s: any) => s.kind === 'human');
   const SessionField = ({ n }: { n: any }) => {
@@ -57,8 +75,8 @@ export function WorkflowInspector({ draft, agents, catalog, checks, sel, onSelec
           onChange={e => { const v = e.target.value; if (v === '__new') { onNewSession?.(n.key); return; } const s = sessions.find((x: any) => x.key === v); if (s) bindSession(n, s); }}>
           <option value="">{tr('workflows.sessionUnassigned')}</option>
           {cur ? <option value={cur.key}>{sessionLabel(cur)}</option> : null}
-          {isHuman ? humanSessions().filter((s: any) => s.key !== cur?.key).map((s: any) => <option key={s.key} value={s.key}>{sessionLabel(s)}</option>)
-            : <>{agentSessions().filter((s: any) => s.key !== cur?.key).map((s: any) => <option key={s.key} value={s.key}>{(s.kind === 'agent' ? (s.name || s.key) : sessionLabel(s)) + (s.kind === 'agent' && s.agentId ? ` · ${(list.find((a: any) => a.id === s.agentId) || {}).displayName || ''}` : '')}</option>)}
+          {isHuman ? humanSessions().sort(sessionOrder).filter((s: any) => s.key !== cur?.key).map((s: any) => <option key={s.key} value={s.key}>{sessionLabel(s)}</option>)
+            : <>{agentSessions().sort(sessionOrder).filter((s: any) => s.key !== cur?.key).map((s: any) => <option key={s.key} value={s.key}>{sessionLabel(s)}</option>)}
               <option value="__new">{tr('workflows.sessionNew')}</option></>}
         </select></Fld>
       {cur ? <div className="hint">{tr('workflows.sessionReuse', { name: sessionLabel(cur) })}</div> : null}
@@ -120,12 +138,12 @@ export function WorkflowInspector({ draft, agents, catalog, checks, sel, onSelec
     const usageOf = (key: string) => draft.nodes.filter((n: any) => n.sessionKey === key).length;
     return (<div className="sec pl-session-mgr" aria-label={tr('workflows.sessionsTitle')}>
       <div className="sec">{tr('workflows.sessionsTitle')}</div>
-      {sessions.map((s: any) => {
+      {[...sessions].sort(sessionOrder).map((s: any) => {
         const used = usageOf(s.key), fixed = s.kind === 'l1_owner' || s.key === 'l1', agent = list.find((a: any) => a.id === s.agentId) || null;
         return (
           <div key={s.key} className="pl-session-row" data-session={s.key}>
             <SessionName name={sessionLabel(s)} editable={!fixed} onCommit={(v: string) => renameSession(s.key, v)} />
-            <span className="pl-session-agent">{s.kind === 'agent' && agent ? <><Avatar agent={agent} size={16} />{agentName(agent)}<span className="pl-muted pl-mono">{agent.name}</span></> : (fixed ? tr('canvas.l1Badge') : (s.kind === 'human' ? tr('agents.kindHuman') : ''))}</span>
+            <span className="pl-session-agent">{s.kind === 'agent' && agent ? <><Avatar agent={agent} size={16} />{s.name !== agentName(agent) ? <span className="pl-muted">{agentName(agent)}</span> : null}<span className="pl-muted pl-mono">{agent.name}</span></> : (fixed ? tr('canvas.l1Badge') : (s.kind === 'human' ? tr('agents.kindHuman') : ''))}</span>
             <span className="hint">{tr('workflows.sessionUsedBy', { n: used })}</span>
             <button className="pl-mini" disabled={fixed || used > 0} title={fixed ? tr('workflows.sessionL1Fixed') : (used > 0 ? tr('workflows.sessionDeleteBlocked', { n: used }) : tr('common.delete'))}
               onClick={() => removeSession(s.key)} aria-label={tr('common.delete')}>{tr('common.delete')}</button>
