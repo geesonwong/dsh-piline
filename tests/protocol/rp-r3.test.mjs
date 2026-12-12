@@ -57,7 +57,7 @@ function publishGraph(svc, name) {
     nodes: [
       { key: 'start', name: '开始', nodeRole: 'start', kind: 'marker' },
       { key: 'n1', name: '定义', nodeRole: 'normal', kind: 'agent', assigneeKind: 'l1_owner', prompt: '定义' },
-      { key: 'n2', name: '实现', nodeRole: 'normal', kind: 'agent', assigneeKind: 'agent', agentId: 'test-dev', prompt: '实现' },
+      { key: 'n2', name: '实现', nodeRole: 'normal', kind: 'agent', assigneeKind: 'agent', agentId: 'test_dev', prompt: '实现' },
       { key: 'end', name: '完成', nodeRole: 'end', kind: 'marker' },
     ],
     edges: [{ fromKey: 'start', toKey: 'n1' }, { fromKey: 'n1', toKey: 'n2' }, { fromKey: 'n2', toKey: 'end' }],

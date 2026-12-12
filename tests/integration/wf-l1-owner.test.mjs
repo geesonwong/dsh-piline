@@ -11,21 +11,21 @@ import { readClientFile, readClientSource } from '../fixtures/client-source.mjs'
 const source = readClientSource();
 const dict = JSON.parse(readFileSync(new URL('../../docs/i18n-dictionary-v1.json', import.meta.url), 'utf8'));
 
-const auditor = { id: 'test-lead', name: 'test-lead', displayName: 'Neo（Aud）', avatarColor: '#0b7285', avatarSeed: 'aud1' };
-const sharedAuditor = { ...auditor, id: 'shared:agent:test-lead' };
+const auditor = { id: 'test_lead', name: 'test_lead', displayName: 'Neo（Aud）', avatarColor: '#0b7285', avatarSeed: 'aud1' };
+const sharedAuditor = { ...auditor, id: 'shared:agent:test_lead' };
 
 test('stripSharedId removes the shared library prefixes and keeps local ids', () => {
-  assert.equal(stripSharedId('shared:agent:test-lead'), 'test-lead');
+  assert.equal(stripSharedId('shared:agent:test_lead'), 'test_lead');
   assert.equal(stripSharedId('shared:graph:g-test-flow'), 'g-test-flow');
   assert.equal(stripSharedId('shared:version:v1'), 'v1');
-  assert.equal(stripSharedId('test-lead'), 'test-lead');
+  assert.equal(stripSharedId('test_lead'), 'test_lead');
   assert.equal(stripSharedId(null), '');
   assert.equal(stripSharedId(undefined), '');
 });
 
 test('workspace graph: default L1 resolves to the local agent (avatar + display name)', () => {
-  const { agent, name } = l1OwnerOf({ defaultL1AgentId: 'test-lead', defaultL1Name: 'test-lead' }, [auditor]);
-  assert.equal(agent.id, 'test-lead');
+  const { agent, name } = l1OwnerOf({ defaultL1AgentId: 'test_lead', defaultL1Name: 'test_lead' }, [auditor]);
+  assert.equal(agent.id, 'test_lead');
   assert.equal(agent.avatarColor, '#0b7285');
   assert.equal(agent.avatarSeed, 'aud1');
   assert.equal(name, 'Neo（Aud）');
@@ -33,10 +33,10 @@ test('workspace graph: default L1 resolves to the local agent (avatar + display 
 
 test('global graph: shared:agent: prefix on either side still matches', () => {
   /* 图 id 带前缀、Agent 表是裸 id（全局编辑页） */
-  assert.equal(l1OwnerOf({ defaultL1AgentId: 'shared:agent:test-lead' }, [auditor]).agent.id, 'test-lead');
+  assert.equal(l1OwnerOf({ defaultL1AgentId: 'shared:agent:test_lead' }, [auditor]).agent.id, 'test_lead');
   /* 图 id 裸、Agent 表带前缀（工作区页把共享 Agent 投影成 shared:agent:） */
-  assert.equal(l1OwnerOf({ defaultL1AgentId: 'test-lead' }, [sharedAuditor]).agent.id, 'shared:agent:test-lead');
-  assert.equal(l1OwnerOf({ defaultL1AgentId: 'test-lead' }, [sharedAuditor]).name, 'Neo（Aud）');
+  assert.equal(l1OwnerOf({ defaultL1AgentId: 'test_lead' }, [sharedAuditor]).agent.id, 'shared:agent:test_lead');
+  assert.equal(l1OwnerOf({ defaultL1AgentId: 'test_lead' }, [sharedAuditor]).name, 'Neo（Aud）');
 });
 
 test('missing agent degrades to defaultL1Name, then to an empty name (no throw)', () => {
@@ -52,7 +52,7 @@ test('missing agent degrades to defaultL1Name, then to an empty name (no throw)'
 
 test('accepts an id→agent Map as well as an array', () => {
   const map = new Map([[auditor.id, auditor]]);
-  assert.equal(l1OwnerOf({ defaultL1AgentId: 'test-lead' }, map).agent.id, 'test-lead');
+  assert.equal(l1OwnerOf({ defaultL1AgentId: 'test_lead' }, map).agent.id, 'test_lead');
 });
 
 test('workflow canvas and inspector render the resolved L1 with a badge', () => {

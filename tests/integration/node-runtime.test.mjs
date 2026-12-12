@@ -96,7 +96,7 @@ test('graph nodes persist skills/models and state exposes them as arrays', async
   try {
     const graph = await publishGraph(svc, '持久化流', [
       { key: 'start', name: '开始', nodeRole: 'start', kind: 'marker' },
-      { key: 'n1', name: '开发', nodeRole: 'normal', kind: 'agent', assigneeKind: 'agent', agentId: 'test-dev', prompt: '实现', skills: ['kit-mail', 'kit-report', 'kit-mail'], models: ['zai/glm-5.3-flash'] },
+      { key: 'n1', name: '开发', nodeRole: 'normal', kind: 'agent', assigneeKind: 'agent', agentId: 'test_dev', prompt: '实现', skills: ['kit-mail', 'kit-report', 'kit-mail'], models: ['zai/glm-5.3-flash'] },
       { key: 'end', name: '完成', nodeRole: 'end', kind: 'marker' },
     ], [{ fromKey: 'start', toKey: 'n1' }, { fromKey: 'n1', toKey: 'end' }]);
     const n1 = graph.nodes.find(n => n.key === 'n1');
@@ -113,10 +113,10 @@ test('graph nodes persist skills/models and state exposes them as arrays', async
 test('effective Skills are the union of the Agent Skills and the node Skills', async () => {
   const { root, ctx } = make(); const svc = newTestService(ctx, {});
   try {
-    setAgentRuntime(svc, 'test-dev', { skills: ['skill-a', 'skill-b'], models: ['zai/glm-5.3-flash'] });
+    setAgentRuntime(svc, 'test_dev', { skills: ['skill-a', 'skill-b'], models: ['zai/glm-5.3-flash'] });
     const graph = await publishGraph(svc, '求并集流', [
       { key: 'start', name: '开始', nodeRole: 'start', kind: 'marker' },
-      { key: 'n1', name: '开发', nodeRole: 'normal', kind: 'agent', assigneeKind: 'agent', agentId: 'test-dev', prompt: '实现', skills: ['skill-b', 'skill-c'] },
+      { key: 'n1', name: '开发', nodeRole: 'normal', kind: 'agent', assigneeKind: 'agent', agentId: 'test_dev', prompt: '实现', skills: ['skill-b', 'skill-c'] },
       { key: 'end', name: '完成', nodeRole: 'end', kind: 'marker' },
     ], [{ fromKey: 'start', toKey: 'n1' }, { fromKey: 'n1', toKey: 'end' }]);
     const task = createTask(svc, graph.id, '并集任务');
@@ -124,18 +124,18 @@ test('effective Skills are the union of the Agent Skills and the node Skills', a
     const runtime = svc.effectiveNodeRuntime(svc.db, task.id, node);
     assert.deepEqual(runtime.skills, ['skill-a', 'skill-b', 'skill-c'], 'agent first, then node, de-duplicated');
     assert.deepEqual(runtime.nodeSkills, ['skill-b', 'skill-c']);
-    assert.equal(runtime.agentId, 'test-dev');
+    assert.equal(runtime.agentId, 'test_dev');
   } finally { close(svc, root); }
 });
 
 test('effective model: node models[0] wins, otherwise the Agent models[0]', async () => {
   const { root, ctx } = make(); const svc = newTestService(ctx, {});
   try {
-    setAgentRuntime(svc, 'test-dev', { skills: [], models: ['zai/glm-5.3-flash', 'bailian/qwen-max'] });
+    setAgentRuntime(svc, 'test_dev', { skills: [], models: ['zai/glm-5.3-flash', 'bailian/qwen-max'] });
     const graph = await publishGraph(svc, '模型优先流', [
       { key: 'start', name: '开始', nodeRole: 'start', kind: 'marker' },
-      { key: 'withModel', name: '带模型', nodeRole: 'normal', kind: 'agent', assigneeKind: 'agent', agentId: 'test-dev', prompt: '实现', models: ['bailian/qwen-plus'] },
-      { key: 'withoutModel', name: '无模型', nodeRole: 'normal', kind: 'agent', assigneeKind: 'agent', agentId: 'test-dev', prompt: '实现' },
+      { key: 'withModel', name: '带模型', nodeRole: 'normal', kind: 'agent', assigneeKind: 'agent', agentId: 'test_dev', prompt: '实现', models: ['bailian/qwen-plus'] },
+      { key: 'withoutModel', name: '无模型', nodeRole: 'normal', kind: 'agent', assigneeKind: 'agent', agentId: 'test_dev', prompt: '实现' },
       { key: 'end', name: '完成', nodeRole: 'end', kind: 'marker' },
     ], [
       { fromKey: 'start', toKey: 'withModel' }, { fromKey: 'withModel', toKey: 'withoutModel' }, { fromKey: 'withoutModel', toKey: 'end' },
@@ -152,7 +152,7 @@ test('dispatch payload carries the effective skills and model plus the raw node 
   const { root, ctx } = make(); const svc = newTestService(ctx, {});
   const fake = fakeRuntime(); svc.attachRuntime(fake);
   try {
-    setAgentRuntime(svc, 'test-lead', { skills: ['skill-a', 'skill-b'], models: ['zai/glm-5.3-flash'] });
+    setAgentRuntime(svc, 'test_lead', { skills: ['skill-a', 'skill-b'], models: ['zai/glm-5.3-flash'] });
     const graph = await publishGraph(svc, '派发载荷流', [
       { key: 'start', name: '开始', nodeRole: 'start', kind: 'marker' },
       { key: 'n1', name: '澄清', nodeRole: 'normal', kind: 'agent', assigneeKind: 'l1_owner', prompt: '澄清需求', skills: ['node-skill'], models: ['bailian/qwen-plus'] },
@@ -184,14 +184,14 @@ test('L1 startActivation gets agentOptions.model only for a usable provider/mode
       { key: 'end', name: '完成', nodeRole: 'end', kind: 'marker' },
     ], [{ fromKey: 'start', toKey: 'n1' }, { fromKey: 'n1', toKey: 'end' }]);
 
-    setAgentRuntime(svc, 'test-lead', { skills: [], models: ['zai/glm-5.3-flash'] });
+    setAgentRuntime(svc, 'test_lead', { skills: [], models: ['zai/glm-5.3-flash'] });
     await svc.runTask({ graphId: graph.id, title: 'L1带模型', description: 'L1 带模型正文' }, { id: 'main-1' });
     assert.deepEqual(fake.calls.activations[0].agentOptions, { model: 'zai/glm-5.3-flash' }, 'L1 keeps its own models[0]');
     const prompt = fake.calls.activations[0].prompt[0].text;
     assert.ok(prompt.includes('派发 payload 的 `skills` 已经是并集'), 'protocol states Skills are already the union');
     assert.ok(prompt.includes('`payload.model`') && prompt.includes('agentOptions.model'), 'protocol tells the L1 how to model the derived L2');
 
-    setAgentRuntime(svc, 'test-lead', { skills: [], models: ['glm-5.3-flash'] });
+    setAgentRuntime(svc, 'test_lead', { skills: [], models: ['glm-5.3-flash'] });
     await svc.runTask({ graphId: graph.id, title: 'L1裸模型', description: 'L1 裸模型正文' }, { id: 'main-1' });
     assert.equal('agentOptions' in fake.calls.activations[1], false, 'unparseable model is not passed to the Host');
   } finally { close(svc, root); }
@@ -206,7 +206,7 @@ test('workflow.instantiate keeps each node skills/models in the workspace copy',
       versionId: graph.versionId,
       nodes: [
         { key: 'start', name: '开始', nodeRole: 'start', kind: 'marker' },
-        { key: 'n1', name: '开发', nodeRole: 'normal', kind: 'agent', assigneeKind: 'agent', agentId: 'test-dev', prompt: '实现', skills: ['kit-mail', 'kit-report'], models: ['bailian/qwen-plus'] },
+        { key: 'n1', name: '开发', nodeRole: 'normal', kind: 'agent', assigneeKind: 'agent', agentId: 'test_dev', prompt: '实现', skills: ['kit-mail', 'kit-report'], models: ['bailian/qwen-plus'] },
         { key: 'end', name: '完成', nodeRole: 'end', kind: 'marker' },
       ],
       edges: [{ fromKey: 'start', toKey: 'n1' }, { fromKey: 'n1', toKey: 'end' }],

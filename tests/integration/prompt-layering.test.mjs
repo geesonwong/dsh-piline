@@ -78,7 +78,7 @@ async function setup() {
   svc.attachRuntime(fakeRuntime());
   // 项目提示词与 Agent 提示词都带特征字符串（含标题冲突内容 {{x}} 无关，此处只测文本）
   svc.setProjectPrompt({ prompt: PROJ });
-  svc.db.prepare("UPDATE agents SET base_prompt=? WHERE name IN ('test-lead','test-dev')").run(AGT);
+  svc.db.prepare("UPDATE agents SET base_prompt=? WHERE name IN ('test_lead','test_dev')").run(AGT);
   return { root, ws, svc };
 }
 
@@ -90,7 +90,7 @@ async function runSyntheticTask(svc) {
     nodes: [
       { key: 'start', name: '开始', nodeRole: 'start', kind: 'marker', x: 0, y: 0 },
       { key: 'n1', name: '需求澄清', nodeRole: 'normal', kind: 'agent', assigneeKind: 'l1_owner', prompt: '澄清需求并拆出验收点', x: 100, y: 80 },
-      { key: 'n2', name: '编码实现', nodeRole: 'normal', kind: 'agent', assigneeKind: 'agent', agentId: 'test-dev', prompt: 'NODE-MARKER-按需求实现并自测', x: 100, y: 160 },
+      { key: 'n2', name: '编码实现', nodeRole: 'normal', kind: 'agent', assigneeKind: 'agent', agentId: 'test_dev', prompt: 'NODE-MARKER-按需求实现并自测', x: 100, y: 160 },
       { key: 'end', name: '完成', nodeRole: 'end', kind: 'marker', x: 0, y: 240 },
     ],
     edges: [{ fromKey: 'start', toKey: 'n1' }, { fromKey: 'n1', toKey: 'n2' }, { fromKey: 'n2', toKey: 'end' }],
@@ -143,7 +143,7 @@ test('l2Prompt 与 prompt_snapshot 均含三层且顺序正确', async () => {
     svc.completeNode(l1, { nodeId: nodes.find(n => n.template_node_key === 'n1').id, evidence: 'ok' });
     const l2 = svc.runtime.startChild(l1);
     svc.onSubagentStart({ id: l2, parentSessionId: l1, provider: 'spawn' });
-    const bind = await svc.bindL2(l1, { childSessionId: l2, agentId: 'test-dev', nodeId: n2.id });
+    const bind = await svc.bindL2(l1, { childSessionId: l2, agentId: 'test_dev', nodeId: n2.id });
     assertThreeLayers(bind.l2Prompt, 'NODE-MARKER-按需求实现并自测');
     svc.claimNode(l2, { nodeId: n2.id });
     const snap = svc.db.prepare('SELECT prompt_snapshot FROM node_runs WHERE node_id=? ORDER BY iteration DESC LIMIT 1').get(n2.id).prompt_snapshot;
@@ -212,14 +212,14 @@ test('分区文本：绑定后三层 / 绑定无节点两层；标题与派工�
     svc.completeNode(l1, { nodeId: nodes.find(n => n.template_node_key === 'n1').id, evidence: 'ok' });
     const l2 = svc.runtime.startChild(l1);
     svc.onSubagentStart({ id: l2, parentSessionId: l1, provider: 'spawn' });
-    await svc.bindL2(l1, { childSessionId: l2, agentId: 'test-dev' }); // 带 Agent、不带 nodeId → 绑定行 node_id 为空
+    await svc.bindL2(l1, { childSessionId: l2, agentId: 'test_dev' }); // 带 Agent、不带 nodeId → 绑定行 node_id 为空
     // 绑定但无节点：两层（项目 + Agent）
     const two = projectContextSectionText(sectionService(svc, ws), { session: { id: l2, header: { cwd: ws } } });
     assert.ok(two.includes(PROJ), '绑定有第 1 层');
     assert.ok(two.includes(PROMPT_LAYER_AGENT_TITLE) && two.includes(AGT), '绑定有 Agent 层');
     assert.ok(!two.includes(PROMPT_LAYER_NODE_TITLE), '无绑定节点 → 无环节层');
     // 真正绑定节点：三层
-    await svc.bindL2(l1, { childSessionId: l2, agentId: 'test-dev', nodeId: n2.id });
+    await svc.bindL2(l1, { childSessionId: l2, agentId: 'test_dev', nodeId: n2.id });
     const three = projectContextSectionText(sectionService(svc, ws), { session: { id: l2, header: { cwd: ws } } });
     const i1 = three.indexOf(PROMPT_LAYER_PROJECT_TITLE);
     const i2 = three.indexOf(PROMPT_LAYER_AGENT_TITLE);
@@ -241,7 +241,7 @@ test('分区文本：多工作区互不串线（按 session_id 在各自库里�
     const ctx2 = { profileContext: { dir: join(root2, 'profile') }, workspaceRegistry: { list: () => [{ id: 'ws-2', path: ws2, sessionIds: ['main-2'] }] } };
     const svc2 = newTestService(ctx2, {});
     svc2.setProjectPrompt({ prompt: 'WS2-MARKER-第二工作区规则' });
-    svc2.db.prepare("UPDATE agents SET base_prompt='WS2-AGT-MARKER' WHERE name='test-dev'").run();
+    svc2.db.prepare("UPDATE agents SET base_prompt='WS2-AGT-MARKER' WHERE name='test_dev'").run();
     // 双工作区合并视图（真实场景：service.stores 同时持有多个已打开工作区）
     const both = { stores: new Map([[ws, storeOf(svc, ws)], [ws2, storeOf(svc2, ws2)]]) };
     const ws1View = projectContextSectionText(both, { session: { id: 'main-1', header: { cwd: ws } } });
@@ -254,7 +254,7 @@ test('分区文本：多工作区互不串线（按 session_id 在各自库里�
     const l1 = run.l1SessionId;
     const l2 = svc.runtime.startChild(l1);
     svc.onSubagentStart({ id: l2, parentSessionId: l1, provider: 'spawn' });
-    await svc.bindL2(l1, { childSessionId: l2, agentId: 'test-dev', nodeId: nodes.find(n => n.template_node_key === 'n2').id });
+    await svc.bindL2(l1, { childSessionId: l2, agentId: 'test_dev', nodeId: nodes.find(n => n.template_node_key === 'n2').id });
     const view1 = projectContextSectionText(both, { session: { id: l2, header: { cwd: ws } } });
     assert.ok(view1.includes(AGT), 'ws1 绑定读到 ws1 的 Agent 提示词');
     const view2 = projectContextSectionText(both, { session: { id: l2, header: { cwd: ws2 } } });
@@ -288,7 +288,7 @@ test('bindL2：未传 agentId 时按 nodeId 指派自动推导；两者都缺 �
     const child1 = svc.runtime.startChild(l1);
     svc.onSubagentStart({ id: child1, parentSessionId: l1, provider: 'spawn' });
     const bind1 = await svc.bindL2(l1, { childSessionId: child1, nodeId: n2.id });
-    assert.equal(bind1.agentId, 'test-dev', '按节点指派推导出 developer');
+    assert.equal(bind1.agentId, 'test_dev', '按节点指派推导出 developer');
     // ② 指派给 L1 负责人的节点 → 推导任务 l1_agent_id
     const child2 = svc.runtime.startChild(l1);
     svc.onSubagentStart({ id: child2, parentSessionId: l1, provider: 'spawn' });

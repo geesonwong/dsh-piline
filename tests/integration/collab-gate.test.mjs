@@ -42,7 +42,7 @@ function collabGraph(svc) {
     versionId: graph.versionId,
     nodes: [
       { key: 'start', name: '开始', nodeRole: 'start', kind: 'marker' },
-      { key: 'c1', name: '需求共创', nodeRole: 'normal', kind: 'collab', assigneeKind: 'agent', agentId: 'test-dev', prompt: '与人一起把需求问清楚' },
+      { key: 'c1', name: '需求共创', nodeRole: 'normal', kind: 'collab', assigneeKind: 'agent', agentId: 'test_dev', prompt: '与人一起把需求问清楚' },
       { key: 'end', name: '完成', nodeRole: 'end', kind: 'marker' },
     ],
     edges: [{ fromKey: 'start', toKey: 'c1' }, { fromKey: 'c1', toKey: 'end' }],
@@ -57,7 +57,7 @@ async function startOnCollab(svc) {
   passStartNode(svc, run.l1SessionId, run.taskId);
   const node = svc.db.prepare("SELECT * FROM nodes WHERE task_id=? AND template_node_key='c1'").get(run.taskId);
   /* collab 节点的指派对象是机器 Agent（DB CHECK 如此），所以要绑定一个 L2 来领活。 */
-  svc.bindTaskSession({ taskId: run.taskId, role: 'L2', sessionId: 'dev1', parentSessionId: run.l1SessionId, nodeId: node.id, agentId: 'test-dev' });
+  svc.bindTaskSession({ taskId: run.taskId, role: 'L2', sessionId: 'dev1', parentSessionId: run.l1SessionId, nodeId: node.id, agentId: 'test_dev' });
   return { run, l1: run.l1SessionId, dev: 'dev1', node };
 }
 

@@ -22,7 +22,7 @@ test('demo fixture: a task with an agent node and a human gate completes to End'
     assert.equal(s0.tasks.length, 1);
     /* Agent 计数算式（2026-12-11 种子清理后）：
      *   全局 2＝种子真人 Boss 1 ＋内置示例（presets/getting-started.json）的助手 pilot 1；
-     *   工作区 3＝种子真人 Boss 1 ＋测试夹具 test-lead / test-dev 2；
+     *   工作区 3＝种子真人 Boss 1 ＋测试夹具 test_lead / test_dev 2；
      *   合计 2 ＋ 3 ＝ 5。旧看板体系的 5 个通用 Agent 与共享研发流程已不在种子里。 */
     assert.equal(s0.agents.length, 5);
     assert.equal(s0.agents.filter(a => a.kind === 'human' && a.scope === 'global').length, 1, '全局只有一个真人');
@@ -69,7 +69,7 @@ test('export is self-contained and import creates a draft with key suffix', () =
     const exported = svc.exportWorkflow({ graphId: graph.id });
     assert.equal(exported.format, 'piline.workflow');
     assert.equal(exported.formatVersion, 1);
-    assert.equal(exported.defaultL1Agent, 'test-lead');
+    assert.equal(exported.defaultL1Agent, 'test_lead');
     assert.ok(!JSON.stringify(exported).includes('workspace_id'));
     assert.ok(!JSON.stringify(exported).includes('root_session_id'));
     const s1 = svc.importWorkflow({ workflow: exported });
@@ -96,8 +96,8 @@ test('graph create/publish and avatar seed update', () => {
     } });
     const s1 = svc.action({ type: 'graph.publish', payload: { versionId: g.versionId } });
     assert.equal(s1.graphs.find(x => x.id === g.id).versionStatus, 'published');
-    const s2 = svc.action({ type: 'agent.avatar', payload: { agentId: 'test-lead', seed: 'new-seed' } });
-    assert.equal(s2.agents.find(a => a.id === 'test-lead').avatarSeed, 'new-seed');
+    const s2 = svc.action({ type: 'agent.avatar', payload: { agentId: 'test_lead', seed: 'new-seed' } });
+    assert.equal(s2.agents.find(a => a.id === 'test_lead').avatarSeed, 'new-seed');
   } finally { close(svc, root); }
 });
 
@@ -108,7 +108,7 @@ test('draft editor save replaces nodes/edges and can publish', () => {
     const g = s0.graphs.find(x => x.name === '可编辑');
     const nodes = [
       { key: 'start', name: '开始', nodeRole: 'start', x: 180, y: 0 },
-      { key: 'n1', name: '调研', nodeRole: 'normal', kind: 'agent', x: 180, y: 90, prompt: '调研', assigneeKind: 'agent', agentId: 'test-researcher' },
+      { key: 'n1', name: '调研', nodeRole: 'normal', kind: 'agent', x: 180, y: 90, prompt: '调研', assigneeKind: 'agent', agentId: 'test_researcher' },
       { key: 'n2', name: '评审', nodeRole: 'normal', kind: 'human', x: 180, y: 180, prompt: '评审', assigneeKind: 'human', agentId: 'Boss' },
       { key: 'end', name: '完成', nodeRole: 'end', x: 180, y: 270 },
     ];
@@ -121,8 +121,8 @@ test('draft editor save replaces nodes/edges and can publish', () => {
     assert.equal(s2.graphs.find(x => x.id === g.id).versionStatus, 'published');
     assert.throws(() => svc.action({ type: 'graph.save', payload: { versionId: g.versionId, nodes, edges } }), /immutable|Published/);
     const s3 = svc.action({ type: 'task.create', payload: { graphId: g.id, title: '从编辑器创建', description: '编辑器保存后创建' } });
-    assert.ok(s3.instances.some(i => i.kind === 'L1' && i.agentName === 'test-lead'));
-    assert.ok(s3.instances.some(i => i.kind === 'L2' && i.agentName === 'test-researcher'));
+    assert.ok(s3.instances.some(i => i.kind === 'L1' && i.agentName === 'test_lead'));
+    assert.ok(s3.instances.some(i => i.kind === 'L2' && i.agentName === 'test_researcher'));
     assert.equal(s3.instances.filter(i => i.kind === 'L1').length, 1);
   } finally { close(svc, root); }
 });

@@ -9,9 +9,9 @@ import { type WorkspaceContext } from '../core/store-manager.js';
 import { embeddedOwnedSkillNames, ownedSkillNames, ownedSkillNamesNeedingCatalog, ownedSkillsConflictErrors, parseOwnedSkills } from '../../shared/owned-skills.js';
 import { graphConfigWarnings, mergeSkills, nodeListJson, nodeSkills, sanitizeNodeList, validateGraphDefinition } from '../../shared/wf-validate.js';
 import { SCOPE_TABLES, Scope, agentModels, cloneVersionAsDraft, listDesignGraphs, loadGraphDefinition, readVersionExportData, sanitizeModels, saveDraftDiff, toDbEdgeRow, toDbNodeRow, writeVersionContents } from '../repo/design-repo.js';
-import { getSetting, setSetting } from '../repo/collab-repo.js';
+import { deleteSetting, getSetting, setSetting } from '../repo/collab-repo.js';
 import { assertWorkspaceAgentId, createAgentDomain, firstAvailableAgent, globalBareId, resolveCreateGraphDefaultL1, saveAgentDomain } from './agent.js';
-import { AGENT_FILE_FORMAT, WORKFLOW_FILE_FORMAT, discoverWorkspaceSkills, fallbackReservedSkillNames, findProjectRoot, listConfigFiles, readConfigFile, recordConfigError, requireSkillCatalog, resolveConfigDirs, validateOwnedSkillListAsync, validateOwnedSkillListSync, writeOwnedSkills } from './skills-config.js';
+import { AGENT_FILE_FORMAT, WORKFLOW_FILE_FORMAT, configExportAllDomain, discoverWorkspaceSkills, fallbackReservedSkillNames, findProjectRoot, listConfigFiles, readConfigFile, recordConfigError, requireSkillCatalog, resolveConfigDirs, validateOwnedSkillListAsync, validateOwnedSkillListSync, writeOwnedSkills } from './skills-config.js';
 import { reconcileTasks } from './task-engine.js';
 
 const KEY_RE = /^[A-Za-z0-9_-]{1,64}$/, BUILTIN_PRESETS_KEY = 'builtin_presets';
@@ -174,7 +174,7 @@ export function importWorkflowDomain(db: any, scope: Scope, workspaceId: string 
     const ensureAgent = (snap: any, fallbackKind?: string) => {
       if (!snap) return null;
       if (snap.name && byName.has(snap.name)) return byName.get(snap.name);
-      if (scope === 'workspace' && fallbackKind === 'human' && human) return human;
+      if (fallbackKind === 'human' && human) return human;
       const id = scope === 'workspace' ? `import-${randomUUID()}` : randomUUID(), kind = snap.kind === 'human' || fallbackKind === 'human' ? 'human' : 'agent';
       const name = snap.name || `${scope === 'global' ? 'shared-' : ''}agent-${id.slice(-6)}`, models = kind === 'human' ? [] : sanitizeModels(snap.models ?? (snap.model ? [snap.model] : []));
       insertRow(tx, t.agents, {
@@ -212,7 +212,7 @@ export function instantiateGlobalAgentInTx(tx: any, globalDb: any, workspaceId: 
     tx.prepare('UPDATE agents SET owned_skills_json=?, origin_template_id=COALESCE(origin_template_id,?), origin_synced_at=?, updated_at=? WHERE id=?').run(JSON.stringify([...new Set([...ownedSkillNames(existing.owned_skills_json), ...ownedNames])].map(name => ({ name }))), globalAgentId, now, now, existing.id);
   } else {
     let name = a.name, n = 2;
-    while (tx.prepare('SELECT 1 FROM agents WHERE workspace_id=? AND name=? AND deleted_at IS NULL').get(workspaceId, name)) name = `${a.name}-copy${n++}`;
+    while (tx.prepare('SELECT 1 FROM agents WHERE workspace_id=? AND name=? AND deleted_at IS NULL').get(workspaceId, name)) name = `${a.name}_copy${n++}`;
     targetId = randomUUID();
     const models = agentModels(a);
     insertRow(tx, 'agents', {
@@ -263,7 +263,10 @@ export async function instantiateWorkflowDomain(hostCtx: any, wctx: WorkspaceCon
       if (ga?.kind === 'human' || a.assignee_kind === 'human') {
         let gname = ga?.name || ''; if (!gname) try { gname = JSON.parse(a.agent_snapshot_json || '{}').name || ''; } catch {}
         const disp = ga?.display_name || gname, findH = (c: string, arg: any) => tx.prepare(`SELECT * FROM agents WHERE workspace_id=? AND kind='human' AND deleted_at IS NULL AND ${c}`).get(wctx.workspaceId, arg);
-        const local = mustGet((ga && findH('id=?', `clone:agent:${ga.id}`)) || (disp && findH('display_name=?', disp)) || (gname && findH('name=?', gname)), 'agent/human-missing', `工作区里没有真人「${disp || gname}」，请先在 Agent 页新建该真人，再复制工作流。`, 400);
+        /* v0.3.0 M1：真人 slug 恒为 human——既有 clone/display_name/name 匹配链之外，
+           兜底映射到工作区唯一的存活真人（真人必然存在且不可新增/删除）。 */
+        const humanFallback = () => tx.prepare("SELECT * FROM agents WHERE workspace_id=? AND kind='human' AND deleted_at IS NULL ORDER BY created_at LIMIT 1").get(wctx.workspaceId);
+        const local = mustGet((ga && findH('id=?', `clone:agent:${ga.id}`)) || (disp && findH('display_name=?', disp)) || (gname && findH('name=?', gname)) || humanFallback(), 'agent/human-missing', `工作区里没有真人「${disp || gname}」，请先在 Agent 页新建该真人，再复制工作流。`, 400);
         humans.push({ name: local.name, agentId: local.id });
         assignments.push({ ...base, assignee_kind: 'human', agent_id: local.id, agent_snapshot_json: JSON.stringify({ name: local.name }) });
       } else {
@@ -310,6 +313,9 @@ export function bootstrapGlobalDb(globalDb: any, instanceId: string, presetsDir:
 export function openWorkspaceDomain(storeManager: any, ws: any) {
   const store = storeManager.openWorkspace(ws, { ...WORKSPACE_DB_OPTS, onOpened: (s: any) => { reconcileTasks(s.db); s.configDiag = { dir: resolveConfigDirs(ws.path).dir, agentFiles: 0, workflowFiles: 0, errors: [], lastExportAt: null, lastImportAt: null, bootstrappedAt: null }; } });
   try { bootstrapConfigImportDomain(storeManager.contextFor(store, null)); } catch {}
+  /* v0.3.0 M1.5：本次升级跨过 019（真人 slug 改名）的工作区，首次打开自动重建一次配置镜像；
+     幂等（只跑一次），失败只记日志不阻断打开，pending 标记保留待下次重试。 */
+  try { rebuildConfigMirrorDomain(storeManager.contextFor(store, null)); } catch {}
   return store;
 }
 
@@ -356,6 +362,21 @@ function runConfigBatch(wctx: WorkspaceContext, overwrite: boolean, onErr: (kind
     for (const f of listConfigFiles(dir)) { try { out[key].push(fn(wctx, readConfigFile(dir, f), overwrite)); } catch (e) { onErr(kind, f, e); } }
   }
   return out as { agents: any[]; workflows: any[] };
+}
+/* v0.3.0 M1.5：v18→v19 升级会改真人 slug（Boss → human），旧配置镜像文件名会变孤儿。
+   迁移在 workspace_settings 里留 pending 标记；本函数在首次打开工作区时消费它：
+   用现有 configExportAllDomain 全量重建（写新名 + 剪孤儿），成功后清除标记；
+   失败只记日志（configDiag），标记保留，下次打开自动重试。 */
+export function rebuildConfigMirrorDomain(wctx: WorkspaceContext) {
+  if (getSetting(wctx.db, 'workspace_settings', 'v19_config_mirror_pending') !== '1') return { rebuilt: false };
+  try {
+    const result = configExportAllDomain(wctx);
+    deleteSetting(wctx.db, 'workspace_settings', 'v19_config_mirror_pending');
+    return { rebuilt: true, ...result };
+  } catch (e: any) {
+    recordConfigError(wctx.store, 'v19.mirror', e);
+    return { rebuilt: false, error: String(e?.message || e).slice(0, 300) };
+  }
 }
 export function bootstrapConfigImportDomain(wctx: WorkspaceContext) {
   if (wctx.db.prepare("SELECT 1 FROM agents WHERE kind='agent' AND deleted_at IS NULL AND id NOT LIKE 'clone:%' LIMIT 1").get() || wctx.db.prepare("SELECT 1 FROM graphs WHERE archived_at IS NULL AND id NOT LIKE 'clone:%' LIMIT 1").get()) return { bootstrapped: false, reason: 'library-not-empty' };

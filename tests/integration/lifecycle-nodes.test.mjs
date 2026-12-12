@@ -170,7 +170,7 @@ test('migration v13 adds nodes.skills_json and keeps old rows at []', () => {
     mkdirSync(join(root, '.piline'), { recursive: true });
     const up = ensureDatabase(dbPath, { kind: 'workspace', schemaPath: workspaceSchema, workspaceId: 'ws-1', workspacePath: root });
     assert.equal(up.schemaVersion, SCHEMA_VERSION);
-    assert.equal(SCHEMA_VERSION, 18, 'schema bumped to 18');
+    assert.equal(SCHEMA_VERSION, 19, 'schema bumped to 19');
     const col = up.db.prepare("SELECT * FROM pragma_table_info('nodes') WHERE name='skills_json'").get();
     assert.ok(col, 'nodes.skills_json exists');
     assert.equal(col.dflt_value, "'[]'");
@@ -208,7 +208,7 @@ test('editor exposes prompt + skills for start/end and serializes them', () => {
 /* L1 派工提示词必须告诉它「开始/结束也归你」，否则真跑时 L1 会跳过 S/E 干等。 */
 test('L1 mission prompt teaches the start/end responsibility', async () => {
   const { taskMissionPrompt, l1ProtocolLines } = await import('../../lib/host/tasks.js');
-  const text = taskMissionPrompt({ title: 't', description: 'd', priority: 2 }, '/tmp/x', 'L1', 'test-lead', l1ProtocolLines());
+  const text = taskMissionPrompt({ title: 't', description: 'd', priority: 2 }, '/tmp/x', 'L1', 'test_lead', l1ProtocolLines());
   assert.match(text, /开始节点（S）与结束节点（E）也归你/, 'protocol names the start/end responsibility');
   assert.match(text, /S 未完成前业务节点不会就绪/, 'protocol states the blocking rule');
   assert.match(text, /E 未完成前任务不算完成/, 'protocol states the closing rule');

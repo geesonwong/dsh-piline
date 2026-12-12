@@ -10,6 +10,9 @@ import { deleteSetting, getSetting, insertTaskEvent, setSetting } from '../repo/
 import { DEFAULT_L1_AGENT_KEY, validateOwnedSkillListSync } from './skills-config.js';
 
 const ROLE_CN_TOKEN: Record<string, string> = { '产品策划': 'pm', '开发': 'dev', '验收': 'aud', '架构': 'arch', '设计': 'design', '调研': 'research' };
+/* v0.3.0 M1：Agent Slug ID 契约——[a-z0-9_]{1,48}，创建后不可变；真人 slug 恒为 human。 */
+export const AGENT_SLUG_RE = /^[a-z0-9_]{1,48}$/;
+const SLUG_RE = AGENT_SLUG_RE;
 const asciiToken = (v: any) => String(v || '').toLowerCase().replace(/[^a-z0-9-]/g, '').replace(/-+/g, '-').replace(/^-+|-+$/g, '');
 const ownedJsonFor = (scope: Scope, owned: any[]) => JSON.stringify(scope === 'workspace' ? compactOwnedSkills(owned) : owned);
 const findAgent = (db: any, scope: Scope, id: any, onlyLive = false) => mustGet(
@@ -71,27 +74,37 @@ export function resolveCreateGraphDefaultL1(tx: any, p: any = {}): string {
 export const sharedAgentsProjection = (globalDb: any) => listDesignAgents(globalDb, 'global').map(a => ({ ...a, id: `shared:agent:${a.id}`, sourceId: a.id }));
 
 export function createAgentDomain(db: any, scope: Scope, workspaceId: string | null, p: any = {}) {
-  const t = SCOPE_TABLES[scope], name = String(p.name || '').trim();
+  const t = SCOPE_TABLES[scope];
+  /* v0.3.0 M1：name 即 Slug ID（[a-z0-9_]{1,48}），创建后不可变；真人 slug 恒为 human。 */
+  const kind = p.kind === 'human' ? 'human' : 'agent';
+  const name = kind === 'human' ? 'human' : String(p.name || '').trim();
   assertCond(name, 'agent/name', 'Agent name is required.');
-  const kind = p.kind === 'human' ? 'human' : 'agent', models = kind === 'human' ? [] : sanitizeModels(p.models ?? (p.model ? [p.model] : []));
+  assertCond(SLUG_RE.test(name), 'agent/slug-invalid', 'Slug 只能包含小写英文字母、数字和下划线，长度 1–48。', 400);
+  const models = kind === 'human' ? [] : sanitizeModels(p.models ?? (p.model ? [p.model] : []));
   const owned = validateOwnedSkillListSync(p.ownedSkills, `Agent ${name}`, scope === 'workspace'), id = randomUUID();
   const skillKeys = [...(Array.isArray(p.skills) ? p.skills : []), ...(scope === 'workspace' ? owned.map((s: any) => s.name) : [])];
-  withImmediateTx(db, tx => {
-    insertRow(tx, t.agents, {
-      id, ...(t.hasWorkspaceId ? { workspace_id: workspaceId } : {}), kind, name, display_name: p.displayName || name, role: p.role || '',
-      avatar_color: p.avatarColor || '#64748b', avatar_seed: p.avatarSeed || name, base_prompt: p.basePrompt || '',
-      model: models[0] || '', models_json: JSON.stringify(models), owned_skills_json: ownedJsonFor(scope, owned),
+  try {
+    withImmediateTx(db, tx => {
+      insertRow(tx, t.agents, {
+        id, ...(t.hasWorkspaceId ? { workspace_id: workspaceId } : {}), kind, name, display_name: p.displayName || p.name || name, role: p.role || '',
+        avatar_color: p.avatarColor || '#64748b', avatar_seed: p.avatarSeed || name, base_prompt: p.basePrompt || '',
+        model: models[0] || '', models_json: JSON.stringify(models), owned_skills_json: ownedJsonFor(scope, owned),
+      });
+      if (skillKeys.length) replaceAgentSkills(tx, scope, id, skillKeys);
+      if (scope === 'global') syncGlobalSkillPackages(tx);
     });
-    if (skillKeys.length) replaceAgentSkills(tx, scope, id, skillKeys);
-    if (scope === 'global') syncGlobalSkillPackages(tx);
-  });
+  } catch (e: any) {
+    if (/UNIQUE constraint failed/.test(String(e?.message || '')) && /\.name|agents\.name|global_agents\.name/.test(String(e?.message || '')))
+      throw new PilineError('agent/slug-taken', `Slug「${name}」已被本库另一个未删除的 Agent 使用。`, 409);
+    throw e;
+  }
   return { id, name };
 }
 export function saveAgentDomain(db: any, scope: Scope, p: any = {}) {
   const t = SCOPE_TABLES[scope], a = findAgent(db, scope, p.agentId);
   assertEditableAgent(scope, a.id);
-  const name = String(p.name || a.name).trim();
-  assertCond(name, 'agent/name', 'Agent name is required.');
+  /* v0.3.0 M1：Slug 不可变——save 一律沿用库里的 name；传入不同 name 时静默忽略（Lead 选定口径）。 */
+  const name = String(a.name);
   const owned = p.ownedSkills !== undefined ? validateOwnedSkillListSync(p.ownedSkills, `Agent ${name}`, scope === 'workspace') : null, ownedJson = owned ? ownedJsonFor(scope, owned) : null;
   const models = a.kind === 'human' ? [] : (Array.isArray(p.models) ? sanitizeModels(p.models) : (p.model !== undefined ? sanitizeModels([p.model]) : agentModels(a)));
   withImmediateTx(db, tx => {

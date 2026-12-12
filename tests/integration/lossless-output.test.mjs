@@ -42,7 +42,7 @@ async function setupTask() {
     nodes: [
       { key: 'start', name: '开始', nodeRole: 'start', kind: 'marker', x: 0, y: 0 },
       { key: 'n1', name: '定义', nodeRole: 'normal', kind: 'agent', assigneeKind: 'l1_owner', prompt: '定义', x: 10, y: 10 },
-      { key: 'n2', name: '实现', nodeRole: 'normal', kind: 'agent', assigneeKind: 'agent', agentId: 'test-dev', prompt: '实现', x: 10, y: 20 },
+      { key: 'n2', name: '实现', nodeRole: 'normal', kind: 'agent', assigneeKind: 'agent', agentId: 'test_dev', prompt: '实现', x: 10, y: 20 },
       { key: 'end', name: '完成', nodeRole: 'end', kind: 'marker', x: 0, y: 30 },
     ],
     edges: [{ fromKey: 'start', toKey: 'n1' }, { fromKey: 'n1', toKey: 'n2' }, { fromKey: 'n2', toKey: 'end' }],
@@ -80,10 +80,10 @@ test('bindL2：首次绑定与复用路径的返回都是无损 JSON（不再出
     const l1 = run.l1SessionId;
     const child = svc.runtime.startChild(l1);
     svc.onSubagentStart({ id: child, parentSessionId: l1, provider: 'spawn' });
-    const first = await svc.bindL2(l1, { childSessionId: child, agentId: 'test-dev', nodeId: n2.id });
+    const first = await svc.bindL2(l1, { childSessionId: child, agentId: 'test_dev', nodeId: n2.id });
     assertLosslessJson(assert, first, 'bindL2 首次绑定');
     assert.ok(!('reused' in first) && !('reusedSessionId' in first), '首次绑定不带 reused/reusedSessionId 键');
-    const again = await svc.bindL2(l1, { childSessionId: child, agentId: 'test-dev', nodeId: n2.id });
+    const again = await svc.bindL2(l1, { childSessionId: child, agentId: 'test_dev', nodeId: n2.id });
     assertLosslessJson(assert, again, 'bindL2 复用');
     assert.equal(again.reused, true, '复用路径 reused=true');
   } finally { try { svc.close(); } finally { rmSync(root, { recursive: true, force: true }); } }
@@ -100,7 +100,7 @@ test('piline_agent_bind 工具包装器实际输出 / piline_task_get / state �
     const l1 = run.l1SessionId;
     const child = svc.runtime.startChild(l1);
     svc.onSubagentStart({ id: child, parentSessionId: l1, provider: 'spawn' });
-    const bindOut = await handlers.piline_agent_bind({ childSessionId: child, agentId: 'test-dev', nodeId: n2.id }, execFor(l1));
+    const bindOut = await handlers.piline_agent_bind({ childSessionId: child, agentId: 'test_dev', nodeId: n2.id }, execFor(l1));
     assertLosslessJson(assert, bindOut, 'piline_agent_bind 首次绑定输出');
     assert.ok(bindOut.l2Prompt, '包装器输出带 l2Prompt');
     const taskGet = await handlers.piline_task_get({}, execFor(child));

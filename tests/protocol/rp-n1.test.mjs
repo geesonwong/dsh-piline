@@ -55,9 +55,9 @@ test('bound L2 full chain: bind by agent NAME lands the session on the instance;
   const { root, ctx } = make(); const svc = newTestService(ctx, {});
   svc.attachRuntime(fakeRuntime());
   try {
-    // test-dev 是测试夹具建的工作区 Agent；L1 用 NAME（真机行为）绑定
-    const agentId = seedAgentId(svc, 'test-dev');
-    assert.ok(agentId, 'fixture test-dev agent exists');
+    // test_dev 是测试夹具建的工作区 Agent；L1 用 NAME（真机行为）绑定
+    const agentId = seedAgentId(svc, 'test_dev');
+    assert.ok(agentId, 'fixture test_dev agent exists');
     const graph = publishGraph(svc, 'N1全链路', [
       { key: 'start', name: '开始', nodeRole: 'start', kind: 'marker' },
       { key: 'n1', name: '定义', nodeRole: 'normal', kind: 'agent', assigneeKind: 'l1_owner', prompt: 'p' },
@@ -73,7 +73,7 @@ test('bound L2 full chain: bind by agent NAME lands the session on the instance;
 
     // bind by NAME (what the L1 actually sent on the real machine)
     svc.onSubagentStart({ id: 'dev-live', parentSessionId: run.l1SessionId });
-    const bind = await svc.bindL2(run.l1SessionId, { childSessionId: 'dev-live', nodeId: n2.id, agentId: 'test-dev' });
+    const bind = await svc.bindL2(run.l1SessionId, { childSessionId: 'dev-live', nodeId: n2.id, agentId: 'test_dev' });
     assert.equal(bind.agentId, agentId);
     const inst = svc.db.prepare('SELECT * FROM agent_instances WHERE id=?').get(bind.agentInstanceId || svc.db.prepare('SELECT id FROM agent_instances WHERE task_id=? AND agent_id=?').get(run.taskId, agentId).id);
     assert.equal(inst.session_id, 'dev-live', 'N1: child session lands on agent_instances.session_id');
@@ -107,7 +107,7 @@ test('L2 ask_user (pending) answered in the inbox queues ask.answered to the L2 
   const { root, ctx } = make(); const svc = newTestService(ctx, {});
   svc.attachRuntime(fakeRuntime());
   try {
-    const agentId = seedAgentId(svc, 'test-dev');
+    const agentId = seedAgentId(svc, 'test_dev');
     const graph = publishGraph(svc, 'N1提问流', [
       { key: 'start', name: '开始', nodeRole: 'start', kind: 'marker' },
       { key: 'n1', name: '定义', nodeRole: 'normal', kind: 'agent', assigneeKind: 'l1_owner', prompt: 'p' },
@@ -119,7 +119,7 @@ test('L2 ask_user (pending) answered in the inbox queues ask.answered to the L2 
     passStartNode(svc, run.l1SessionId, run.taskId);
     const n2 = svc.db.prepare("SELECT * FROM nodes WHERE task_id=? AND template_node_key='n2'").get(run.taskId);
     svc.onSubagentStart({ id: 'dev-live', parentSessionId: run.l1SessionId });
-svc.bindL2(run.l1SessionId, { childSessionId: 'dev-live', nodeId: n2.id, agentId: 'test-dev' });
+svc.bindL2(run.l1SessionId, { childSessionId: 'dev-live', nodeId: n2.id, agentId: 'test_dev' });
     const role = svc.roleOf('dev-live');
     assert.ok(role.agentInstanceId, 'L2 instance bound');
 
@@ -172,7 +172,7 @@ test('N2: a node assigned to the L1 own agent stays claimable by the L1', async 
   try {
     const graph = publishGraph(svc, 'N2自领流', [
       { key: 'start', name: '开始', nodeRole: 'start', kind: 'marker' },
-      { key: 's8', name: '验收', nodeRole: 'normal', kind: 'agent', assigneeKind: 'agent', agentId: 'test-lead', prompt: 'p' },
+      { key: 's8', name: '验收', nodeRole: 'normal', kind: 'agent', assigneeKind: 'agent', agentId: 'test_lead', prompt: 'p' },
       { key: 'end', name: '完成', nodeRole: 'end', kind: 'marker' },
     ], [{ fromKey: 'start', toKey: 's8' }, { fromKey: 's8', toKey: 'end' }]);
     const run = await svc.runTask({ graphId: graph.id, title: 'N2任务', description: 'N2任务正文' }, { id: 'main-1' });

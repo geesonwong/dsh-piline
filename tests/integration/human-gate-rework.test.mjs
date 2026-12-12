@@ -42,7 +42,7 @@ function graphWithHumanRework(svc, { withReworkEdge = true } = {}) {
     versionId: graph.versionId,
     nodes: [
       { key: 'start', name: '开始', nodeRole: 'start', kind: 'marker' },
-      { key: 'b1', name: '施工', nodeRole: 'normal', kind: 'agent', assigneeKind: 'agent', agentId: 'test-dev', prompt: '按 Spec 施工' },
+      { key: 'b1', name: '施工', nodeRole: 'normal', kind: 'agent', assigneeKind: 'agent', agentId: 'test_dev', prompt: '按 Spec 施工' },
       { key: 'h1', name: '人验收', nodeRole: 'normal', kind: 'human', assigneeKind: 'human', agentId: 'Boss' },
       { key: 'end', name: '完成', nodeRole: 'end', kind: 'marker' },
     ],
@@ -57,7 +57,7 @@ async function runToHuman(svc, opts = {}) {
   const run = await svc.runTask({ graphId: graph.id, title: '人验返工', description: '走到人验收' }, { id: 'main-1' });
   passStartNode(svc, run.l1SessionId, run.taskId);
   const b1 = svc.db.prepare("SELECT * FROM nodes WHERE task_id=? AND template_node_key='b1'").get(run.taskId);
-  svc.bindTaskSession({ taskId: run.taskId, role: 'L2', sessionId: 'dev1', parentSessionId: run.l1SessionId, nodeId: b1.id, agentId: 'test-dev' });
+  svc.bindTaskSession({ taskId: run.taskId, role: 'L2', sessionId: 'dev1', parentSessionId: run.l1SessionId, nodeId: b1.id, agentId: 'test_dev' });
   svc.claimNode('dev1', { nodeId: b1.id });
   svc.completeNode('dev1', { nodeId: b1.id, evidence: '按 Spec 做完' });
   const h1 = svc.db.prepare("SELECT * FROM nodes WHERE task_id=? AND template_node_key='h1'").get(run.taskId);

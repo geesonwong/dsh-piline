@@ -459,9 +459,9 @@ test('P1-6: decisions includes human task.rework, completeTask clears leases, ma
     /* 4. Global agent.create persists skills into global_agent_skills */
     const gDesign = env.svc.globalAction({
       type: 'agent.create',
-      payload: { name: 'g-skilled', displayName: '带技能全局', skills: ['kit-git-ops', 'kit-gate-check', 'kit-git-ops'] },
+      payload: { name: 'g_skilled', displayName: '带技能全局', skills: ['kit-git-ops', 'kit-gate-check', 'kit-git-ops'] },
     });
-    const createdGlobal = gDesign.agents.find(a => a.name === 'g-skilled');
+    const createdGlobal = gDesign.agents.find(a => a.name === 'g_skilled');
     assert.ok(createdGlobal);
     assert.deepEqual(createdGlobal.skills.slice().sort(), ['kit-gate-check', 'kit-git-ops']);
 

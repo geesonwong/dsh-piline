@@ -147,7 +147,7 @@ test('R4-C1: bindL2 resolves a spawn-tool NAME handle through subagents.resolveN
   try {
     const graph = publishGraph(svc, '句柄解析流', [
       { key: 'start', name: '开始', nodeRole: 'start', kind: 'marker' },
-      { key: 'n2', name: '实现', nodeRole: 'normal', kind: 'agent', assigneeKind: 'agent', agentId: 'test-dev', prompt: 'p' },
+      { key: 'n2', name: '实现', nodeRole: 'normal', kind: 'agent', assigneeKind: 'agent', agentId: 'test_dev', prompt: 'p' },
       { key: 'end', name: '完成', nodeRole: 'end', kind: 'marker' },
     ], [{ fromKey: 'start', toKey: 'n2' }, { fromKey: 'n2', toKey: 'end' }]);
     const run = await svc.runTask({ graphId: graph.id, title: '句柄解析', description: '句柄解析正文' }, { id: 'main-1' });
@@ -155,8 +155,8 @@ test('R4-C1: bindL2 resolves a spawn-tool NAME handle through subagents.resolveN
     passStartNode(svc, run.l1SessionId, run.taskId);
     const n2 = svc.db.prepare("SELECT * FROM nodes WHERE task_id=? AND template_node_key='n2'").get(run.taskId);
     // the handle is NOT a known session id: resolution must kick in
-    const bind = await svc.bindL2(run.l1SessionId, { childSessionId: 'aud-x/dev-x', nodeId: n2.id, agentId: 'test-dev' }, { id: run.l1SessionId });
-    const inst = svc.db.prepare("SELECT session_id FROM agent_instances WHERE task_id=? AND agent_id='test-dev'").get(run.taskId);
+    const bind = await svc.bindL2(run.l1SessionId, { childSessionId: 'aud-x/dev-x', nodeId: n2.id, agentId: 'test_dev' }, { id: run.l1SessionId });
+    const inst = svc.db.prepare("SELECT session_id FROM agent_instances WHERE task_id=? AND agent_id='test_dev'").get(run.taskId);
     assert.equal(inst.session_id, 'dev-live', 'resolved session bound to the instance');
     assert.equal(svc.roleOf('dev-live').agentInstanceId !== null, true);
     void bind;
@@ -210,7 +210,7 @@ test('R4-C4: derived prompts carry the artifact-registration and end-of-turn con
     /* 2026-12-08：开始节点由任务负责人执行，先完成 S 再进入业务节点。 */
     passStartNode(svc, run.l1SessionId, run.taskId);
     svc.onSubagentStart({ id: 'c1', parentSessionId: run.l1SessionId });
-    const bind = await svc.bindL2(run.l1SessionId, { childSessionId: 'c1', nodeId: svc.db.prepare("SELECT id FROM nodes WHERE task_id=? AND template_node_key='n1'").get(run.taskId).id, agentId: 'test-lead' });
+    const bind = await svc.bindL2(run.l1SessionId, { childSessionId: 'c1', nodeId: svc.db.prepare("SELECT id FROM nodes WHERE task_id=? AND template_node_key='n1'").get(run.taskId).id, agentId: 'test_lead' });
     assert.ok(bind.l2Prompt.includes('piline_artifact_put'), 'L2 prompt requires artifact registration');
     const l1Prompt = svc.db.prepare("SELECT prompt_snapshot FROM node_runs ORDER BY created_at DESC LIMIT 1").get()?.prompt_snapshot || '';
     void l1Prompt;

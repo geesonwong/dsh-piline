@@ -1,4 +1,4 @@
--- PiLine SQLite global schema v18
+-- PiLine SQLite global schema v19 (v18 + 019_agent_slug data cleanup)
 -- One file per DSH profile at $DSH_PROFILE_DIR/.piline/db/global.db.
 -- Combines plugin-level metadata/settings, shared template design tables
 -- (global_agents / global_graphs / ...), normalized skill_packages, and

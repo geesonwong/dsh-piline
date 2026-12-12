@@ -5,7 +5,7 @@ import { basename, dirname, join } from 'node:path';
 import { backupDatabase, openDatabase, readSchemaVersion, withImmediateTx } from './db.js';
 import { prepareGlobalDbPath, prepareWorkspaceDbPath } from './paths.js';
 
-export const GLOBAL_SCHEMA_VERSION = 18, WORKSPACE_SCHEMA_VERSION = 18, SCHEMA_VERSION = WORKSPACE_SCHEMA_VERSION;
+export const GLOBAL_SCHEMA_VERSION = 19, WORKSPACE_SCHEMA_VERSION = 19, SCHEMA_VERSION = WORKSPACE_SCHEMA_VERSION;
 const MIGRATIONS_DDL = 'CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY NOT NULL, name TEXT NOT NULL, checksum TEXT NOT NULL, applied_at INTEGER NOT NULL) STRICT;';
 const GLOBAL_COL_REPAIRS: Array<[number, string, string, string]> = [
   [3, 'global_agents', 'models_json', "TEXT NOT NULL DEFAULT '[]'"],
@@ -116,12 +116,14 @@ export function ensureDatabase(dbPath: string, { kind, schemaPath, seedPath, mig
     const fkOn = Number(db.prepare('PRAGMA foreign_keys').get()?.foreign_keys) !== 0;
     if (fkOn) db.exec('PRAGMA foreign_keys=OFF');
     let effective = current, createdDesign = false;
+    const appliedVersions: number[] = [];
     try {
       if (kind === 'global') ({ effectiveCurrent: effective, createdDesignTables: createdDesign } = preflightGlobal(db, current, schemaPath));
       else withImmediateTx(db, tx => seedBaselineMigration(tx, current));
       const dir = migrationsDir || dirname(schemaPath);
       const files = existsSync(dir) ? readdirSync(dir).filter((n: string) => /^\d+_.*\.sql$/.test(n)).map((name: string) => ({ name, version: Number((/^(\d+)_/.exec(name) || [])[1] || 0) })).filter((e: { name: string; version: number }) => e.version > effective && e.version <= target).sort((a: { name: string; version: number }, b: { name: string; version: number }) => a.version - b.version || a.name.localeCompare(b.name)) : [];
       for (const entry of files) {
+        appliedVersions.push(entry.version);
         const sql = readFileSync(join(dir, entry.name), 'utf8');
         withImmediateTx(db, tx => {
           if (!(kind === 'global' && entry.version < 18 && legacyGlobalStepApplied(tx, entry.version))) tx.exec(sql);
@@ -138,8 +140,12 @@ export function ensureDatabase(dbPath: string, { kind, schemaPath, seedPath, mig
         });
       }
       if (kind === 'global' && createdDesign && seedPath && existsSync(seedPath)) withImmediateTx(db, tx => tx.exec(readFileSync(seedPath, 'utf8')));
+      /* v0.3.0 M1.5：本次升级跨过 019 的工作区，标记「配置镜像待重建」，由 openWorkspace 消费。 */
+      if (kind === 'workspace' && appliedVersions.includes(WORKSPACE_SCHEMA_VERSION)) {
+        withImmediateTx(db, tx => tx.prepare("INSERT OR REPLACE INTO workspace_settings (key,value,updated_at) VALUES ('v19_config_mirror_pending','1',?)").run(Date.now()));
+      }
     } finally { if (fkOn) { try { db.exec('PRAGMA foreign_keys=ON'); } catch {} } }
-    return { db, created: false, schemaVersion: readSchemaVersion(db, meta) ?? target };
+    return { db, created: false, schemaVersion: readSchemaVersion(db, meta) ?? target, upgradedVersions: appliedVersions };
   } catch (error) { try { db.close(); } catch {} throw error; }
 }
 export const openGlobalLifecycle = (ctx: any, schemaPath: string, opts: any = {}) => ensureDatabase((opts.paths?.prepareGlobalDbPath || prepareGlobalDbPath)(ctx), { ...opts, kind: 'global', schemaPath });

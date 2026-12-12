@@ -6,46 +6,128 @@
     "name": "入门示例：把一件事做完",
     "description": "PiLine 自带的最小示例：理清需求 → 动手实现 → 人工验收。每个节点的提示词都可以直接改；改完另存，就是你自己的第一条工作流。"
   },
-  "version": { "number": 1, "defaultL1Agent": "pilot" },
+  "version": {
+    "number": 1,
+    "defaultL1Agent": "pilot"
+  },
   "defaultL1Agent": "pilot",
   "nodes": [
     {
-      "key": "start", "name": "开始", "kind": "marker", "nodeRole": "start", "x": 40, "y": 220,
+      "key": "start",
+      "name": "开始",
+      "kind": "marker",
+      "nodeRole": "start",
+      "x": 40,
+      "y": 220,
       "prompt": "读项目说明（AGENTS.md 或 README），把这次任务的目标和范围写进任务备注的 goal 键。缺信息就问，不猜。",
-      "skills": ["piline-lifecycle"], "models": []
+      "skills": [
+        "piline-lifecycle"
+      ],
+      "models": []
     },
     {
-      "key": "n1", "name": "理清需求", "kind": "agent", "nodeRole": "normal", "x": 260, "y": 220,
+      "key": "n1",
+      "name": "理清需求",
+      "kind": "agent",
+      "nodeRole": "normal",
+      "x": 260,
+      "y": 220,
       "prompt": "把这件事说清楚：做什么、不做什么、怎么算做完。写成一份简短的需求说明，路径记进任务备注的 requirements。拿不准的地方列出来问人。",
-      "skills": [], "models": []
+      "skills": [],
+      "models": []
     },
     {
-      "key": "n2", "name": "动手实现", "kind": "agent", "nodeRole": "normal", "x": 480, "y": 220,
+      "key": "n2",
+      "name": "动手实现",
+      "kind": "agent",
+      "nodeRole": "normal",
+      "x": 480,
+      "y": 220,
       "prompt": "按需求说明实现。每完成一步就跑一次能验证它的命令，记下输出。做完把改了什么、怎么复跑写成交付说明。",
-      "skills": [], "models": []
+      "skills": [],
+      "models": []
     },
     {
-      "key": "n3", "name": "人工验收", "kind": "human", "nodeRole": "normal", "x": 700, "y": 220,
+      "key": "n3",
+      "name": "人工验收",
+      "kind": "human",
+      "nodeRole": "normal",
+      "x": 700,
+      "y": 220,
       "prompt": "看实际效果：通过、打回或终止。",
-      "skills": [], "models": []
+      "skills": [],
+      "models": []
     },
     {
-      "key": "end", "name": "完成", "kind": "marker", "nodeRole": "end", "x": 920, "y": 220,
+      "key": "end",
+      "name": "完成",
+      "kind": "marker",
+      "nodeRole": "end",
+      "x": 920,
+      "y": 220,
       "prompt": "归档证据，确认需求说明、交付说明和复跑命令都在。",
-      "skills": ["piline-lifecycle"], "models": []
+      "skills": [
+        "piline-lifecycle"
+      ],
+      "models": []
     }
   ],
   "edges": [
-    { "fromKey": "start", "toKey": "n1", "kind": "flow", "label": "" },
-    { "fromKey": "n1", "toKey": "n2", "kind": "flow", "label": "需求已说清" },
-    { "fromKey": "n2", "toKey": "n3", "kind": "flow", "label": "已实现，交人看" },
-    { "fromKey": "n3", "toKey": "n2", "kind": "rework", "label": "不通过，退回修改", "guardJson": "{\"reason\":\"人验收不通过\"}", "maxIterations": 3 },
-    { "fromKey": "n3", "toKey": "end", "kind": "flow", "label": "通过" }
+    {
+      "fromKey": "start",
+      "toKey": "n1",
+      "kind": "flow",
+      "label": ""
+    },
+    {
+      "fromKey": "n1",
+      "toKey": "n2",
+      "kind": "flow",
+      "label": "需求已说清"
+    },
+    {
+      "fromKey": "n2",
+      "toKey": "n3",
+      "kind": "flow",
+      "label": "已实现，交人看"
+    },
+    {
+      "fromKey": "n3",
+      "toKey": "n2",
+      "kind": "rework",
+      "label": "不通过，退回修改",
+      "guardJson": "{\"reason\":\"人验收不通过\"}",
+      "maxIterations": 3
+    },
+    {
+      "fromKey": "n3",
+      "toKey": "end",
+      "kind": "flow",
+      "label": "通过"
+    }
   ],
   "assignments": [
-    { "nodeKey": "n1", "nodeKind": "agent", "assigneeKind": "l1_owner", "agentId": null, "agentName": null },
-    { "nodeKey": "n2", "nodeKind": "agent", "assigneeKind": "l1_owner", "agentId": null, "agentName": null },
-    { "nodeKey": "n3", "nodeKind": "human", "assigneeKind": "human", "agentId": null, "agentName": "Boss" }
+    {
+      "nodeKey": "n1",
+      "nodeKind": "agent",
+      "assigneeKind": "l1_owner",
+      "agentId": null,
+      "agentName": null
+    },
+    {
+      "nodeKey": "n2",
+      "nodeKind": "agent",
+      "assigneeKind": "l1_owner",
+      "agentId": null,
+      "agentName": null
+    },
+    {
+      "nodeKey": "n3",
+      "nodeKind": "human",
+      "assigneeKind": "human",
+      "agentId": null,
+      "agentName": "human"
+    }
   ],
   "agents": [
     {

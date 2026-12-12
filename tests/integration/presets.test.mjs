@@ -49,7 +49,7 @@ test('a fresh profile gets the example published and ready to run', () => {
     assert.equal(g.key, 'builtin-getting-started');
     assert.equal(JSON.parse(svc.global.prepare('SELECT value FROM global_settings WHERE key=?').get(MARKER).value).applied.length, 1);
     assert.ok(state.agents.some(a => a.name === 'pilot' && a.kind === 'agent'), '示例 Agent 存在');
-    assert.ok(state.agents.some(a => a.name === 'Boss' && a.kind === 'human'), '真人 Boss 存在');
+    assert.ok(state.agents.some(a => a.name === 'human' && (a.display_name ?? a.displayName) === 'Boss' && a.kind === 'human'), '真人存在（slug 固定 human，显示名 Boss）');
   } finally { close(); }
 });
 

@@ -150,13 +150,13 @@ test('建任务：工作流默认负责人已失效时回落到下一个可用 A
       nodes: [{ key: 'start', name: '开始', nodeRole: 'start' }, { key: 'end', name: '完成', nodeRole: 'end' }],
       edges: [{ fromKey: 'start', toKey: 'end' }] } });
     svc.action({ type: 'graph.publish', payload: { versionId: g.versionId } });
-    /* 默认负责人 test-lead 被删：任务回落到仍可用的 test-dev。 */
+    /* 默认负责人 test_lead 被删：任务回落到仍可用的 test_dev。 */
     svc.db.prepare('UPDATE agents SET deleted_at=1 WHERE id=?').run(TEST_LEAD);
     const t = svc.action({ type: 'task.create', payload: { graphId: g.id, title: '回落', description: '默认负责人失效后的任务' } }).tasks[0];
     assert.equal(t.l1AgentId, TEST_DEV, 'task falls back to the next available agent');
     assert.equal(svc.db.prepare('SELECT agent_id FROM agent_instances WHERE task_id=? AND kind=?').get(t.id, 'L1').agent_id, TEST_DEV, 'L1 实例指向同一个回落 Agent');
 
-    /* test-dev 也删了：再建任务必须报错，任务号与任务行都不动。 */
+    /* test_dev 也删了：再建任务必须报错，任务号与任务行都不动。 */
     svc.db.prepare('UPDATE agents SET deleted_at=1 WHERE id=?').run(TEST_DEV);
     svc.global.prepare("UPDATE global_agents SET deleted_at=1 WHERE kind='agent'").run();
     const before = svc.db.prepare('SELECT count(*) n FROM tasks').get().n;

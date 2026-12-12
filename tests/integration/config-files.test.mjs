@@ -28,27 +28,28 @@ test('config files: 保存 Agent 后文件出现且内容完整，删除后消�
   try {
     const { svc, close } = open(root);
     svc.state(SESSION);
-    svc.action({ sessionId: SESSION, type: 'agent.create', payload: { name: 'cfg-writer', displayName: '写手', role: '写作', basePrompt: '写清楚。', models: ['prov/model-x'], skills: ['kit-git-ops'] } });
-    const file = join(agentsDir(root), 'cfg-writer.json');
+    svc.action({ sessionId: SESSION, type: 'agent.create', payload: { name: 'cfg_writer', displayName: '写手', role: '写作', basePrompt: '写清楚。', models: ['prov/model-x'], skills: ['kit-git-ops'] } });
+    const file = join(agentsDir(root), 'cfg_writer.json');
     assert.ok(existsSync(file), 'agent file written on create');
     const data = JSON.parse(readFileSync(file, 'utf8'));
     assert.equal(data.format, 'piline.agent');
-    assert.equal(data.agent.name, 'cfg-writer');
+    assert.equal(data.agent.name, 'cfg_writer');
     assert.equal(data.agent.displayName, '写手');
     assert.equal(data.agent.role, '写作');
     assert.equal(data.agent.basePrompt, '写清楚。');
     assert.deepEqual(data.agent.models, ['prov/model-x']);
     assert.deepEqual(data.agent.skills, ['kit-git-ops']);
 
-    /* 保存（改提示词）后文件跟随更新；改名后旧文件消失。 */
-    const id = svc.db.prepare('SELECT id FROM agents WHERE name=?').get('cfg-writer').id;
-    svc.action({ sessionId: SESSION, type: 'agent.save', payload: { agentId: id, basePrompt: '写更清楚。', name: 'cfg-author' } });
-    assert.ok(!existsSync(join(agentsDir(root), 'cfg-writer.json')), 'old filename removed after rename');
-    const renamed = JSON.parse(readFileSync(join(agentsDir(root), 'cfg-author.json'), 'utf8'));
-    assert.equal(renamed.agent.basePrompt, '写更清楚。');
+    /* 保存（改提示词）后文件跟随更新；v0.3.0 M1 起 slug 不可变，传入不同 name 被静默忽略，文件名保持。 */
+    const id = svc.db.prepare('SELECT id FROM agents WHERE name=?').get('cfg_writer').id;
+    svc.action({ sessionId: SESSION, type: 'agent.save', payload: { agentId: id, basePrompt: '写更清楚。', name: 'cfg_author2' } });
+    assert.equal(svc.db.prepare('SELECT name FROM agents WHERE id=?').get(id).name, 'cfg_writer', 'slug immutable on save');
+    assert.ok(existsSync(join(agentsDir(root), 'cfg_writer.json')), 'filename unchanged because slug cannot change');
+    const saved = JSON.parse(readFileSync(join(agentsDir(root), 'cfg_writer.json'), 'utf8'));
+    assert.equal(saved.agent.basePrompt, '写更清楚。');
 
     svc.action({ sessionId: SESSION, type: 'agent.delete', payload: { agentId: id, confirm: true } });
-    assert.ok(!existsSync(join(agentsDir(root), 'cfg-author.json')), 'file removed after delete');
+    assert.ok(!existsSync(join(agentsDir(root), 'cfg_writer.json')), 'file removed after delete');
     close(svc);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
@@ -70,7 +71,7 @@ test('config files: 保存草稿与发布后，工作流文件内容分别正确
     assert.equal(data.nodes.length, 2, 'start+end only');
     assert.equal(data.draft, null, 'draft file has no draft field');
 
-    /* 保存草稿：加一个指派给 test-lead 的执行节点。 */
+    /* 保存草稿：加一个指派给 test_lead 的执行节点。 */
     const versionId = svc.db.prepare('SELECT id FROM graph_versions WHERE graph_id=(SELECT id FROM graphs WHERE key=?)').get(key).id;
     const leadId = svc.db.prepare('SELECT id FROM agents WHERE name=?').get(TEST_LEAD).id;
     svc.action({ sessionId: SESSION, type: 'graph.save', payload: { versionId, name: '配置流', description: '阶段 6 夹具', nodes: [
@@ -120,15 +121,18 @@ test('config files: 文件名安全——名字里的 / 与 .. 不逃出目录',
   try {
     const { svc, close } = open(root);
     svc.state(SESSION);
-    svc.action({ sessionId: SESSION, type: 'agent.create', payload: { name: 'a/b' } });
-    svc.action({ sessionId: SESSION, type: 'agent.create', payload: { name: '..' } });
-    svc.action({ sessionId: SESSION, type: 'agent.create', payload: { name: 'c\\d' } });
-    const files = readdirSync(agentsDir(root));
+    /* v0.3.0 M1：slug 校验把非法字符直接挡在域层，连建库都不会发生。 */
+    const beforeN = svc.db.prepare('SELECT count(*) n FROM agents WHERE deleted_at IS NULL').get().n;
+    for (const bad of ['a/b', '..', 'c\\d']) {
+      assert.throws(() => svc.action({ sessionId: SESSION, type: 'agent.create', payload: { name: bad } }),
+        e => e.code === 'agent/slug-invalid', bad);
+    }
+    assert.equal(svc.db.prepare('SELECT count(*) n FROM agents WHERE deleted_at IS NULL').get().n, beforeN, 'no agent row created for illegal slugs');
+    const files = existsSync(agentsDir(root)) ? readdirSync(agentsDir(root)) : [];
     assert.ok(files.every(f => /^[A-Za-z0-9._-]+\.json$/.test(f)), `flat safe names only: ${files}`);
     assert.ok(!files.some(f => f.includes('/')));
     assert.equal(safeFileStem('../../etc/passwd'), 'etc-passwd');
     assert.match(safeFileStem('..'), /^item-[0-9a-f]{8}$/, 'dot-only name falls back to a stable hashed stem');
-    assert.ok(existsSync(join(agentsDir(root), 'a-b.json')));
     close(svc);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
@@ -156,7 +160,7 @@ test('config files: 空库＋有文件 → 打开即导入；非空库不自动�
   try {
     const { svc, close } = open(root);
     svc.state(SESSION);
-    svc.action({ sessionId: SESSION, type: 'agent.create', payload: { name: 'cfg-boot', displayName: '引导', basePrompt: '原提示词' } });
+    svc.action({ sessionId: SESSION, type: 'agent.create', payload: { name: 'cfg_boot', displayName: '引导', basePrompt: '原提示词' } });
     svc.action({ sessionId: SESSION, type: 'graph.create', payload: { name: '引导流' } });
     const g = svc.db.prepare('SELECT id,key FROM graphs ORDER BY created_at DESC LIMIT 1').get();
     const versionId = svc.db.prepare('SELECT id FROM graph_versions WHERE graph_id=?').get(g.id).id;
@@ -179,16 +183,16 @@ test('config files: 空库＋有文件 → 打开即导入；非空库不自动�
          按「库非空不覆盖」正确跳过，测不到目标行为。 */
       const second = newTestService({ profileContext: { dir: join(cloneRoot, 'profile') }, workspaceRegistry: { list: () => [{ id: 'ws-1', path: join(cloneRoot, 'ws'), sessionIds: [SESSION] }] } }, {}, { agents: [] });
       const state = second.state(SESSION);
-      assert.ok(state.agents.some(a => a.name === 'cfg-boot' && a.basePrompt === '原提示词'), 'agent imported on open');
+      assert.ok(state.agents.some(a => a.name === 'cfg_boot' && a.basePrompt === '原提示词'), 'agent imported on open');
       const graph = state.graphs.find(x => x.key === g.key);
       assert.ok(graph, 'workflow imported on open');
       assert.equal(graph.versionStatus, 'published', 'published stays published');
       /* 库里已有东西时，新文件不自动导入。 */
-      writeFileSync(join(agentsDir(cloneRoot), 'late-arrival.json'), JSON.stringify({
-        format: 'piline.agent', formatVersion: 1, agent: { name: 'late-arrival', displayName: '迟到者' },
+      writeFileSync(join(agentsDir(cloneRoot), 'late_arrival.json'), JSON.stringify({
+        format: 'piline.agent', formatVersion: 1, agent: { name: 'late_arrival', displayName: '迟到者' },
       }));
       const again = second.state(SESSION);
-      assert.ok(!again.agents.some(a => a.name === 'late-arrival'), 'non-empty library never auto-overrides');
+      assert.ok(!again.agents.some(a => a.name === 'late_arrival'), 'non-empty library never auto-overrides');
       close(second);
     } finally { rmSync(cloneRoot, { recursive: true, force: true }); }
   } finally { rmSync(root, { recursive: true, force: true }); }
@@ -237,14 +241,14 @@ test('config files: config.status 读数', () => {
   try {
     const { svc, close } = open(root);
     svc.state(SESSION);
-    svc.action({ sessionId: SESSION, type: 'agent.create', payload: { name: 'st-agent' } });
+    svc.action({ sessionId: SESSION, type: 'agent.create', payload: { name: 'st_agent' } });
     svc.action({ sessionId: SESSION, type: 'graph.create', payload: { name: 'st-flow' } });
     svc.action({ sessionId: SESSION, type: 'config.export', payload: {} });
     const status = svc.action({ sessionId: SESSION, type: 'config.status', payload: {} });
     assert.equal(status.dir, join(root, 'ws', '.piline', 'config'));
-    assert.equal(status.agents.count, 4, 'seeded test agents (test-lead/test-dev/Boss) + st-agent');
+    assert.equal(status.agents.count, 4, 'seeded test agents (test_lead/test_dev/Boss) + st_agent');
     assert.equal(status.workflows.count, 1);
-    assert.ok(status.agents.files.includes('st-agent.json'));
+    assert.ok(status.agents.files.includes('st_agent.json'));
     assert.ok(status.lastExportAt, 'export timestamp recorded');
     assert.equal(status.lastError, null);
     close(svc);
@@ -257,9 +261,9 @@ test('config files: 导出失败时保存仍成功，状态里有警告', () => 
     const { svc, close } = open(root);
     svc.state(SESSION);
     svc.syncAgentFile = () => { throw new Error('disk on fire'); };
-    const r = svc.action({ sessionId: SESSION, type: 'agent.create', payload: { name: 'doomed-file' } });
-    assert.ok(r.agents.some(a => a.name === 'doomed-file'), 'agent create still succeeds');
-    assert.ok(svc.db.prepare('SELECT 1 FROM agents WHERE name=?').get('doomed-file'), 'row committed');
+    const r = svc.action({ sessionId: SESSION, type: 'agent.create', payload: { name: 'doomed_file' } });
+    assert.ok(r.agents.some(a => a.name === 'doomed_file'), 'agent create still succeeds');
+    assert.ok(svc.db.prepare('SELECT 1 FROM agents WHERE name=?').get('doomed_file'), 'row committed');
     const status = svc.action({ sessionId: SESSION, type: 'config.status', payload: {} });
     assert.ok(status.lastError, 'warning surfaced');
     assert.match(status.lastError.message, /agent\.create/);
@@ -269,7 +273,7 @@ test('config files: 导出失败时保存仍成功，状态里有警告', () => 
     svc.action({ sessionId: SESSION, type: 'config.export', payload: {} });
     const after = svc.action({ sessionId: SESSION, type: 'config.status', payload: {} });
     assert.equal(after.lastError, null, 'warning cleared by successful export');
-    assert.ok(existsSync(join(agentsDir(root), 'doomed-file.json')));
+    assert.ok(existsSync(join(agentsDir(root), 'doomed_file.json')));
     close(svc);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
