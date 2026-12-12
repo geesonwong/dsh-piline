@@ -50,7 +50,9 @@ export const globalStateView = (db: any, ctx: any, paths: { globalDbPath: (c: an
   serverTime: iso(Date.now()),
 });
 export function listDesignAgents(db: any, scope: Scope): any[] {
-  const t = SCOPE_TABLES[scope], where = scope === 'workspace' ? "deleted_at IS NULL AND id NOT LIKE 'clone:%'" : 'deleted_at IS NULL';
+  /* 工作区：克隆形态的机器 Agent 是模板复制残留，不进列表；但真人必须显示——
+     v19 迁移把保留下来的真人沿用旧克隆 id（clone:agent:...），不豁免会被整条过滤掉。 */
+  const t = SCOPE_TABLES[scope], where = scope === 'workspace' ? "deleted_at IS NULL AND (id NOT LIKE 'clone:%' OR kind='human')" : 'deleted_at IS NULL';
   const rows = db.prepare(`SELECT id,name,display_name,role,kind,avatar_color,avatar_seed,base_prompt,model,models_json modelsJson,owned_skills_json ownedSkillsJson,created_at createdAt FROM ${t.agents} WHERE ${where} ORDER BY created_at DESC, name`).all();
   const skillsByAgent = groupBy<string>(db.prepare(`SELECT agent_id, skill_key FROM ${t.agentSkills} ORDER BY skill_key`).all(), r => r.agent_id, r => r.skill_key);
   return rows.map((a: any) => {
