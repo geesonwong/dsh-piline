@@ -20,12 +20,12 @@ test('demo fixture: a task with an agent node and a human gate completes to End'
   try {
     const s0 = openDemo(svc);
     assert.equal(s0.tasks.length, 1);
-    /* Agent 计数算式（2026-12-11 种子清理后）：
-     *   全局 2＝种子真人 Boss 1 ＋内置示例（presets/getting-started.json）的助手 pilot 1；
+    /* Agent 计数算式（v0.3.0 v20 全局去真人后）：
+     *   全局 1＝内置示例（presets/getting-started.json）的助手 pilot 1；
      *   工作区 3＝种子真人 Boss 1 ＋测试夹具 test_lead / test_dev 2；
-     *   合计 2 ＋ 3 ＝ 5。旧看板体系的 5 个通用 Agent 与共享研发流程已不在种子里。 */
-    assert.equal(s0.agents.length, 5);
-    assert.equal(s0.agents.filter(a => a.kind === 'human' && a.scope === 'global').length, 1, '全局只有一个真人');
+     *   合计 1 ＋ 3 ＝ 4。 */
+    assert.equal(s0.agents.length, 4);
+    assert.equal(s0.agents.filter(a => a.kind === 'human' && a.scope === 'global').length, 0, '全局没有真人（v20）');
     assert.ok(s0.agents.some(a => a.scope === 'global' && a.id.startsWith('shared:agent:')));
     assert.ok(s0.graphs.some(g => g.scope === 'global' && g.id.startsWith('shared:graph:')));
     assert.equal(s0.tasks[0].displayId, 'T001');

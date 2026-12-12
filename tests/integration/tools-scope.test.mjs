@@ -93,8 +93,12 @@ test('scope 省略＝workspace：Workflow 列表/详情/校验与改动前逐字
 test('Agent 全链路（scope=global）：list/get/create/update/delete 且都落全局库', async () => {
   await withHarness(async ({ svc, call }) => {
     const listed = await call('piline_agent_list', { scope: 'global' });
-    /* 计数算式：全局 Agent 7＝种子真人 Boss 1＋内置示例 pilot 1＋夹具共享测试 Agent 5。 */
-    assert.equal(listed.agents.length, 7, `全局 Agent 总数（Boss 1＋pilot 1＋夹具 5），实际 ${listed.agents.length}`);
+    /* 计数算式（v20 全局去真人）：全局 Agent 6＝内置示例 pilot 1＋夹具共享测试 Agent 5。 */
+    assert.equal(listed.agents.length, 6, `全局 Agent 总数（pilot 1＋夹具 5），实际 ${listed.agents.length}`);
+    assert.ok(listed.agents.every(a => a.kind !== 'human'), '全局列表不允许出现真人');
+    /* v20 反向探针：全局 agent.create 造真人必须被拒（agent/human-global-forbidden）。 */
+    await assert.rejects(() => call('piline_agent_create', { scope: 'global', kind: 'human', name: 'boss2', displayName: '第二个真人' }),
+      e => e.code === 'agent/human-global-forbidden' && e.status === 400);
     for (const a of listed.agents) {
       assert.equal(a.scope, 'global', '全局列表项必须带 scope:global');
       assert.equal(a.shared, true, '全局列表项必须带 shared:true');

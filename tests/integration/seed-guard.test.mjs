@@ -1,5 +1,6 @@
-/* 种子清理守卫（2026-12-11 Geeson 拍板：首发前清掉旧看板体系的种子）。
-   ① 种子文本：两库种子不得出现旧体系的词；Agent 只有真人 Boss。
+/* 种子清理守卫（2026-12-11 Geeson 拍板：首发前清掉旧看板体系的种子；
+   2026-12-12 v20 起全局库去真人，全局种子为空）。
+   ① 种子文本：两库种子不得出现旧体系的词；工作区 Agent 只有真人 Boss，全局种子零行。
    ② v1 单库原型文件已删除。
    ③ 默认负责人兜底：取本工作区第一个可用 Agent（全局 Agent 是模板，不进兜底）；
       一个都没有时，建工作流 / 建任务报中文错误（提示先复制模板），不静默塞名字。
@@ -20,8 +21,9 @@ const BANNED = ['auditor', 'architect', 'developer', 'designer', 'researcher', '
 
 const stripComments = sql => sql.split('\n').filter(line => !line.trim().startsWith('--')).join('\n');
 
-/* 供守卫与反向探针共用的种子判据：返回违规说明数组，空数组＝通过。 */
-function seedViolations(sql) {
+/* 供守卫与反向探针共用的种子判据：返回违规说明数组，空数组＝通过。
+   emptySeed=true（全局库，v20 起）：不允许出现任何 Agent 数据行。 */
+function seedViolations(sql, { emptySeed = false } = {}) {
   const body = stripComments(sql);
   const lower = body.toLowerCase();
   const problems = BANNED.filter(word => lower.includes(word.toLowerCase())).map(word => `出现旧体系的词「${word}」`);
@@ -33,16 +35,20 @@ function seedViolations(sql) {
      条件子句里的 SELECT 1 / SELECT * 不以引号开头，不会被数成数据行。 */
   const rows = [...(body.match(/\(\s*'[^']*'\s*,\s*(?:workspace_id\s*,\s*)?'[^']*'/g) || []),
     ...(body.match(/SELECT\s+'[^']*'\s*,\s*(?:workspace_id\s*,\s*)?'[^']*'/g) || [])];
-  if (rows.length !== 1) problems.push(`Agent 行应恰好 1 行，实际 ${rows.length} 行`);
-  const boss = /(?:\(\s*|\bSELECT\s+)'Boss'\s*,\s*(?:workspace_id\s*,\s*)?'human'/i;
-  if (!boss.test(body)) problems.push('Agent 行不是真人 Boss');
+  if (emptySeed) {
+    if (rows.length !== 0) problems.push(`全局种子不允许出现 Agent 行，实际 ${rows.length} 行`);
+  } else {
+    if (rows.length !== 1) problems.push(`Agent 行应恰好 1 行，实际 ${rows.length} 行`);
+    const boss = /(?:\(\s*|\bSELECT\s+)'Boss'\s*,\s*(?:workspace_id\s*,\s*)?'human'/i;
+    if (!boss.test(body)) problems.push('Agent 行不是真人 Boss');
+  }
   return problems;
 }
 
-test('种子文件里不出现旧体系的词；全局与工作区种子的 Agent 都只有真人 Boss', () => {
+test('种子文件里不出现旧体系的词；工作区种子只有真人 Boss，全局种子（v20）为空', () => {
   for (const [name, path] of Object.entries(SEEDS)) {
     const sql = readFileSync(path, 'utf8');
-    assert.deepEqual(seedViolations(sql), [], `${name} seed is clean`);
+    assert.deepEqual(seedViolations(sql, { emptySeed: name === 'global' }), [], `${name} seed is clean`);
   }
 });
 
@@ -59,16 +65,19 @@ test('反向探针：种子副本里塞回一行旧 Agent 或一张旧图，守�
   assert.ok(graphProblems.some(p => p.includes('共享研发流程')), '旧流程名被抓到');
   const humanSwapped = clean.replace("'human'", "'agent'");
   assert.ok(seedViolations(humanSwapped).some(p => p.includes('不是真人 Boss')), 'Boss 被改成机器 Agent 会被抓到');
+  /* v20 反向探针：全局种子塞回一行真人必须被抓到。 */
+  const globalHumanBack = readFileSync(SEEDS.global, 'utf8') + "\nINSERT OR IGNORE INTO global_agents (id,kind,name,display_name) VALUES ('Boss','human','human','Boss');\n";
+  assert.ok(seedViolations(globalHumanBack, { emptySeed: true }).some(p => p.includes('实际 1 行')), '全局种子塞回真人被抓到');
 });
 
-test('种子落库后：全局库只有真人 Boss、没有任何图；工作区库只有真人 Boss', () => {
+test('种子落库后：全局库零 Agent（v20 去真人）、没有任何图；工作区库只有真人 Boss', () => {
   const gdb = new DatabaseSync(':memory:');
   gdb.exec('PRAGMA foreign_keys=ON');
   gdb.exec(readFileSync(join(DB, 'global/schema.sql'), 'utf8'));
   gdb.prepare('INSERT INTO global_meta (id,schema_version,instance_id,plugin_version) VALUES (1,18,?,?)').run('guard', '0.9.0');
   gdb.exec(readFileSync(SEEDS.global, 'utf8'));
-  /* 算式：全局 Agent 1 行＝Boss；机器 Agent 0；图 0；版本 0；节点 0；指派 0；边 0。 */
-  assert.deepEqual(gdb.prepare('SELECT id, kind FROM global_agents').all().map(r => [r.id, r.kind]), [['Boss', 'human']]);
+  /* 算式（v20）：全局 Agent 0 行；图 0；版本 0；节点 0；指派 0；边 0。 */
+  assert.deepEqual(gdb.prepare('SELECT id, kind FROM global_agents').all().map(r => [r.id, r.kind]), []);
   assert.equal(gdb.prepare("SELECT count(*) n FROM global_agents WHERE kind='agent'").get().n, 0);
   assert.equal(gdb.prepare('SELECT count(*) n FROM global_graphs').get().n, 0);
   assert.equal(gdb.prepare('SELECT count(*) n FROM global_graph_versions').get().n, 0);

@@ -71,12 +71,15 @@ export function resolveCreateGraphDefaultL1(tx: any, p: any = {}): string {
   const stored = getSetting(tx, 'workspace_settings', DEFAULT_L1_AGENT_KEY).trim();
   return stored && tx.prepare("SELECT 1 FROM agents WHERE id=? AND deleted_at IS NULL AND kind='agent'").get(stored) ? stored : firstAvailableAgent(tx, 'workspace');
 }
-export const sharedAgentsProjection = (globalDb: any) => listDesignAgents(globalDb, 'global').map(a => ({ ...a, id: `shared:agent:${a.id}`, sourceId: a.id }));
+/* v0.3.0 v20：全局库不允许出现真人——共享 Agent 投影一律过滤 kind='human'。 */
+export const sharedAgentsProjection = (globalDb: any) => listDesignAgents(globalDb, 'global').filter(a => a.kind !== 'human').map(a => ({ ...a, id: `shared:agent:${a.id}`, sourceId: a.id }));
 
 export function createAgentDomain(db: any, scope: Scope, workspaceId: string | null, p: any = {}) {
   const t = SCOPE_TABLES[scope];
   /* v0.3.0 M1：name 即 Slug ID（[a-z0-9_]{1,48}），创建后不可变；真人 slug 恒为 human。 */
   const kind = p.kind === 'human' ? 'human' : 'agent';
+  /* v0.3.0 v20：全局库禁止创建真人（agent/human-global-forbidden），防止再从 API/工具造出全局真人。 */
+  assertCond(!(scope === 'global' && kind === 'human'), 'agent/human-global-forbidden', '全局库不允许创建真人：真人只存在于工作区，模板里的真人节点用 assignee_kind 表达。', 400);
   const name = kind === 'human' ? 'human' : String(p.name || '').trim();
   assertCond(name, 'agent/name', 'Agent name is required.');
   assertCond(SLUG_RE.test(name), 'agent/slug-invalid', 'Slug 只能包含小写英文字母、数字和下划线，长度 1–48。', 400);

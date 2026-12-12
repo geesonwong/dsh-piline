@@ -79,7 +79,7 @@ export function loadGraphDefinition(db: any, scope: Scope, version: any, reserve
   const nodes = db.prepare(`SELECT n.key,n.name,n.kind,n.node_role nodeRole,n.prompt,n.skills_json skillsJson,n.models_json modelsJson,n.owned_skills_json ownedSkillsJson,a.assignee_kind assigneeKind,a.agent_id agentId,ag.kind agentKind,ag.display_name agentName,ag.owned_skills_json agentOwnedSkillsJson FROM ${t.nodes} n LEFT JOIN ${t.assignments} a ON a.graph_version_id=n.graph_version_id AND a.node_key=n.key LEFT JOIN ${t.agents} ag ON ag.id=a.agent_id WHERE n.graph_version_id=? ORDER BY n.sort_order, n.id`).all(version.id);
   const edges = db.prepare(`SELECT from_key fromKey,to_key toKey,kind,guard_json guardJson,max_iterations maxIterations FROM ${t.edges} WHERE graph_version_id=?`).all(version.id);
   const l1 = db.prepare(`SELECT kind,name,owned_skills_json ownedSkillsJson FROM ${t.agents} WHERE id=?`).get(version.default_l1_agent_id);
-  return { nodes, edges, defaultL1Kind: l1?.kind || null, defaultL1AgentId: version.default_l1_agent_id, defaultL1Name: l1?.name || '', defaultL1OwnedSkillsJson: l1?.ownedSkillsJson, reservedSkillNames, ownedSkillsRefs: scope === 'workspace' };
+  return { nodes, edges, defaultL1Kind: l1?.kind || null, defaultL1AgentId: version.default_l1_agent_id, defaultL1Name: l1?.name || '', defaultL1OwnedSkillsJson: l1?.ownedSkillsJson, reservedSkillNames, ownedSkillsRefs: scope === 'workspace', scope };
 }
 export function replaceAgentSkills(tx: any, scope: Scope, agentId: string, keys: Iterable<string>) {
   const t = SCOPE_TABLES[scope];

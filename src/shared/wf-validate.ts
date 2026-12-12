@@ -133,7 +133,10 @@ export function validateGraphDefinition(input: any = {}): string[] {
     if (!['agent', 'human', 'collab'].includes(n.kind)) { errors.push(`Node ${n.key} must be an agent, human or collab node.`); continue; }
     const ak = n.assigneeKind || null;
     if (n.kind === 'human') {
-      if (ak !== 'human' || !n.agentId) errors.push(`Human node ${n.key} needs a human assignee.`);
+      /* v0.3.0 v20：全局库不允许出现真人——global 模板的人工节点允许 agent_id 为空
+         （靠 assignee_kind + agent_snapshot_json 表达，复制到工作区时再映射本地真人）。 */
+      const scope = String(input.scope || 'workspace');
+      if (ak !== 'human' || (!n.agentId && scope === 'workspace')) errors.push(`Human node ${n.key} needs a human assignee.`);
       else if (n.agentKind && n.agentKind !== 'human') errors.push(`Node ${n.key} needs a matching human assignee.`);
     } else {
       if (ak !== 'l1_owner') {

@@ -429,22 +429,26 @@ function seedWorkspaceHuman(db, { id, name, displayName }) {
   db.prepare(`INSERT OR IGNORE INTO agents (id,workspace_id,kind,name,display_name,role,avatar_color,avatar_seed,base_prompt,model)
     VALUES (?,?,'human',?,?,?,'人工裁决','human01','','')`).run(id, ws, name, displayName, name);
 }
-/* 一张已发布全局模板：n1 真人节点（指派全局真人）→ n2 Agent 节点（test_dev）。 */
+/* 一张已发布全局模板：n1 真人节点（v20：不指派全局真人，快照带名字）→ n2 Agent 节点（test_dev）。 */
 async function publishHumanTemplate(svc) {
-  seedGlobalHuman(svc.global, 'boss-human');
   const g0 = svc.globalAction({ type: 'graph.create', payload: { name: '真人模板流' } });
   const g = g0.graphs.find(x => x.name === '真人模板流');
   svc.globalAction({ type: 'graph.save', payload: {
     versionId: g.versionId, name: g.name,
     nodes: [
       { key: 'start', name: '开始', nodeRole: 'start', kind: 'marker' },
-      { key: 'n1', name: '人工拍板', nodeRole: 'normal', kind: 'human', assigneeKind: 'human', agentId: 'boss-human', prompt: '拍板' },
+      { key: 'n1', name: '人工拍板', nodeRole: 'normal', kind: 'human', assigneeKind: 'human', agentName: 'boss-human', prompt: '拍板' },
       { key: 'n2', name: '施工', nodeRole: 'normal', kind: 'agent', assigneeKind: 'agent', agentId: 'test_dev', prompt: '施工' },
       { key: 'end', name: '完成', nodeRole: 'end', kind: 'marker' },
     ],
     edges: [{ fromKey: 'start', toKey: 'n1' }, { fromKey: 'n1', toKey: 'n2' }, { fromKey: 'n2', toKey: 'end' }],
   } });
   await svc.globalAction({ type: 'graph.publish', payload: { versionId: g.versionId } });
+  /* v20 存储判据：模板 human 指派保留 assignee_kind，agent_id 为 NULL，名字进快照。 */
+  const narow = svc.global.prepare("SELECT agent_id, assignee_kind, agent_snapshot_json FROM global_node_assignments WHERE node_key='n1' AND graph_version_id=?").get(g.versionId);
+  assert.equal(narow.assignee_kind, 'human', 'template human assignment keeps assignee_kind');
+  assert.equal(narow.agent_id, null, 'template human assignment agent_id NULL (v20)');
+  assert.deepEqual(JSON.parse(narow.agent_snapshot_json), { name: 'boss-human' }, 'template human snapshot carries the name');
   return g;
 }
 function countGraphs(svc) { return svc.db.prepare('SELECT count(*) n FROM graphs').get().n; }

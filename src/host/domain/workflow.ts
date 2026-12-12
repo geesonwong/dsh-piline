@@ -85,6 +85,14 @@ export function saveGraphDomain(db: any, scope: Scope, p: any = {}) {
     resolveAssignment: (tx2: any, n: any, kind: string) => {
       const assigneeKind = n.assigneeKind || (kind === 'human' ? 'human' : 'agent');
       if (assigneeKind === 'l1_owner') return { assigneeKind, agentId: null, snapshotJson: '{}' };
+      /* v0.3.0 v20：全局库不允许出现真人——global 的人工节点只落 assignee_kind='human'
+         与 agent_snapshot_json（名字来自指派对象或调用方 agentName），agent_id 一律 NULL；
+         复制到工作区时再映射到本地真人。 */
+      if (scope === 'global' && kind === 'human') {
+        const ref = n.agentId ? tx2.prepare(`SELECT kind,name,display_name FROM ${t.agents} WHERE id=?`).get(n.agentId) : null;
+        assertCond(!ref || ref.kind === 'human', 'graph/assignment', `Node ${n.key} needs a matching human assignee.`);
+        return { assigneeKind: 'human', agentId: null, snapshotJson: JSON.stringify({ name: ref?.display_name || ref?.name || n.agentName || '' }) };
+      }
       const agentId = scope === 'workspace' && n.agentId ? assertWorkspaceAgentId(n.agentId) : (n.agentId || null);
       assertCond(agentId, 'graph/assignment', `Node ${n.key} needs an agent.`);
       const agent = tx2.prepare(`SELECT kind,name FROM ${t.agents} WHERE id=?`).get(agentId), wantKind = kind === 'human' ? 'human' : 'agent';
@@ -176,6 +184,9 @@ export function importWorkflowDomain(db: any, scope: Scope, workspaceId: string 
       if (snap.name && byName.has(snap.name)) return byName.get(snap.name);
       if (fallbackKind === 'human' && human) return human;
       const id = scope === 'workspace' ? `import-${randomUUID()}` : randomUUID(), kind = snap.kind === 'human' || fallbackKind === 'human' ? 'human' : 'agent';
+      /* v0.3.0 v20：全局库不允许出现真人——global 导入时 human 节点不建 Agent 行，
+         靠 assignee_kind='human' + agent_snapshot_json 表达，复制到工作区时再映射。 */
+      if (scope === 'global' && kind === 'human') return null;
       const name = snap.name || `${scope === 'global' ? 'shared-' : ''}agent-${id.slice(-6)}`, models = kind === 'human' ? [] : sanitizeModels(snap.models ?? (snap.model ? [snap.model] : []));
       insertRow(tx, t.agents, {
         id, ...(t.hasWorkspaceId ? { workspace_id: workspaceId } : {}), kind, name, display_name: snap.displayName || name, role: snap.role || '',
@@ -193,7 +204,7 @@ export function importWorkflowDomain(db: any, scope: Scope, workspaceId: string 
       nodes: data.nodes.map((n: any, i: number) => toDbNodeRow(n, i)), edges: data.edges.map(toDbEdgeRow),
       assignments: (data.assignments || []).map((a: any) => {
         const agent = a.assigneeKind === 'l1_owner' ? null : ensureAgent(data.agents?.find((x: any) => x.name === a.agentName) || (a.agentName ? { name: a.agentName, kind: a.nodeKind } : null), a.nodeKind);
-        return { node_key: a.nodeKey, node_kind: a.nodeKind, assignee_kind: a.assigneeKind, agent_id: agent?.id || null, agent_snapshot_json: scope === 'workspace' && agent ? JSON.stringify({ name: agent.name, avatarSeed: agent.avatar_seed }) : '{}' };
+        return { node_key: a.nodeKey, node_kind: a.nodeKind, assignee_kind: a.assigneeKind, agent_id: agent?.id || null, agent_snapshot_json: scope === 'workspace' && agent ? JSON.stringify({ name: agent.name, avatarSeed: agent.avatar_seed }) : scope === 'global' && a.assigneeKind === 'human' ? JSON.stringify({ name: a.agentName || '' }) : '{}' };
       }),
     });
     if (scope === 'global') syncGlobalSkillPackages(tx);

@@ -1,4 +1,4 @@
--- PiLine SQLite workspace schema v19 (v18 + 019_agent_slug data cleanup)
+-- PiLine SQLite workspace schema v20 (v19 + 020_role_slugs: Agent Slug 改角色全称，纯数据变更)
 -- One file per canonical workspace at <workspace>/.piline/db/piline.db.
 -- Global meta/settings/templates live in $DSH_PROFILE_DIR/.piline/db/global.db.
 -- Apply inside one explicit write transaction after PRAGMA foreign_keys=ON and WAL.

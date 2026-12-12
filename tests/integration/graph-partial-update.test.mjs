@@ -84,17 +84,21 @@ test('global graph: assigneeAgentId from the tool layer is honoured on save', ()
     const toolShaped = [
       { key: 'start', name: '开始', nodeRole: 'start', kind: 'marker', x: 0, y: 0 },
       { key: 'r1', name: 'R1', nodeRole: 'normal', kind: 'agent', assigneeKind: 'l1_owner', prompt: '建环境', x: 200, y: 0 },
-      { key: 'g1', name: 'G1', nodeRole: 'normal', kind: 'human', assigneeKind: 'human', assigneeAgentId: 'Boss', prompt: '确认', x: 400, y: 0 },
+      { key: 'g1', name: 'G1', nodeRole: 'normal', kind: 'human', assigneeKind: 'human', agentName: 'Boss', prompt: '确认', x: 400, y: 0 },
       { key: 'r2', name: 'R2', nodeRole: 'normal', kind: 'agent', assigneeKind: 'agent', assigneeAgentId: opsId, prompt: '上线', x: 600, y: 0 },
       { key: 'end', name: '完成', nodeRole: 'end', kind: 'marker', x: 800, y: 0 },
     ];
     const out = svc.globalAction({ type: 'graph.save', payload: { versionId: graph.versionId, nodes: toolShaped,
       edges: [{ fromKey: 'start', toKey: 'r1' }, { fromKey: 'r1', toKey: 'g1' }, { fromKey: 'g1', toKey: 'r2' }, { fromKey: 'r2', toKey: 'end' }] } });
     const saved = out.graphs.find(g => g.id === graph.id);
-    assert.equal(saved.nodes.find(n => n.key === 'g1').agentId, 'Boss', 'human node keeps its assignee');
+    /* v20：全局 human 指派 agent_id 必为 NULL，名字进快照。 */
+    assert.equal(saved.nodes.find(n => n.key === 'g1').agentId, null, 'global human assignment stores agent_id NULL');
+    const g1row = svc.global.prepare("SELECT agent_id, agent_snapshot_json FROM global_node_assignments WHERE node_key='g1'").get();
+    assert.equal(g1row.agent_id, null, 'global_node_assignments human row agent_id NULL');
+    assert.deepEqual(JSON.parse(g1row.agent_snapshot_json), { name: 'Boss' }, 'snapshot keeps the human name for workspace mapping');
     assert.equal(saved.nodes.find(n => n.key === 'r2').agentId, opsId, 'agent node keeps its assignee');
 
-    /* 错配仍要被拒：人工节点不能指派给机器 Agent。 */
+    /* 错配仍要被拒：人工节点不能指派给机器 Agent（v20 仍拒绝，只是不再落 agent_id）。 */
     const bad = toolShaped.map(n => n.key === 'g1' ? { ...n, assigneeAgentId: opsId } : n);
     assert.throws(() => svc.globalAction({ type: 'graph.save', payload: { versionId: graph.versionId, nodes: bad } }), /needs a matching human assignee/);
   } finally { close(svc, root); }

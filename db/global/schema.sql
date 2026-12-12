@@ -1,4 +1,4 @@
--- PiLine SQLite global schema v19 (v18 + 019_agent_slug data cleanup)
+-- PiLine SQLite global schema v20 (v19 + 020: 全局库去真人 + Agent Slug 改角色全称)
 -- One file per DSH profile at $DSH_PROFILE_DIR/.piline/db/global.db.
 -- Combines plugin-level metadata/settings, shared template design tables
 -- (global_agents / global_graphs / ...), normalized skill_packages, and
@@ -140,7 +140,7 @@ CREATE TABLE global_node_assignments (
   FOREIGN KEY (graph_version_id, node_key, node_kind) REFERENCES global_graph_nodes(graph_version_id, key, kind) ON DELETE CASCADE ON UPDATE CASCADE,
   FOREIGN KEY (agent_id) REFERENCES global_agents(id) ON DELETE RESTRICT,
   CHECK ((node_kind = 'agent' AND assignee_kind IN ('l1_owner','agent')) OR (node_kind = 'human' AND assignee_kind = 'human') OR (node_kind = 'collab' AND assignee_kind = 'agent')),
-  CHECK ((assignee_kind = 'l1_owner' AND agent_id IS NULL) OR (assignee_kind IN ('agent','human') AND agent_id IS NOT NULL))
+  CHECK ((assignee_kind = 'l1_owner' AND agent_id IS NULL) OR (assignee_kind = 'agent' AND agent_id IS NOT NULL) OR (assignee_kind = 'human' AND agent_id IS NULL))
 ) STRICT;
 
 -- ===== Normalized skill packages (v18) =====
