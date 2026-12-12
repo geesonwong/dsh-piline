@@ -81,23 +81,24 @@ export function saveGraphDomain(db: any, scope: Scope, p: any = {}) {
     defaultL1AgentId = candidate;
   }
   const draftRevision = withImmediateTx(db, tx => saveDraftDiff(tx, scope, v, {
-    nodes, edges, name: p.name, description: p.description, defaultL1AgentId, expectedDraftRevision: p.expectedDraftRevision, ownedByKey,
+    nodes, edges, name: p.name, description: p.description, defaultL1AgentId, expectedDraftRevision: p.expectedDraftRevision, ownedByKey, sessions: p.sessions,
     resolveAssignment: (tx2: any, n: any, kind: string) => {
       const assigneeKind = n.assigneeKind || (kind === 'human' ? 'human' : 'agent');
-      if (assigneeKind === 'l1_owner') return { assigneeKind, agentId: null, snapshotJson: '{}' };
+      if (assigneeKind === 'l1_owner') return { assigneeKind, agentId: null, sessionKey: 'l1', snapshotJson: '{}' };
       /* v0.3.0 v20：全局库不允许出现真人——global 的人工节点只落 assignee_kind='human'
          与 agent_snapshot_json（名字来自指派对象或调用方 agentName），agent_id 一律 NULL；
          复制到工作区时再映射到本地真人。 */
       if (scope === 'global' && kind === 'human') {
         const ref = n.agentId ? tx2.prepare(`SELECT kind,name,display_name FROM ${t.agents} WHERE id=?`).get(n.agentId) : null;
         assertCond(!ref || ref.kind === 'human', 'graph/assignment', `Node ${n.key} needs a matching human assignee.`);
-        return { assigneeKind: 'human', agentId: null, snapshotJson: JSON.stringify({ name: ref?.display_name || ref?.name || n.agentName || '' }) };
+        return { assigneeKind: 'human', agentId: null, sessionKey: 'human', snapshotJson: JSON.stringify({ name: ref?.display_name || ref?.name || n.agentName || '' }) };
       }
       const agentId = scope === 'workspace' && n.agentId ? assertWorkspaceAgentId(n.agentId) : (n.agentId || null);
       assertCond(agentId, 'graph/assignment', `Node ${n.key} needs an agent.`);
       const agent = tx2.prepare(`SELECT kind,name FROM ${t.agents} WHERE id=?`).get(agentId), wantKind = kind === 'human' ? 'human' : 'agent';
       assertCond(agent?.kind === wantKind, 'graph/assignment', `Node ${n.key} needs a matching ${wantKind} assignee.`);
-      return { assigneeKind, agentId, snapshotJson: scope === 'workspace' ? JSON.stringify({ name: agent.name }) : '{}' };
+      /* v0.4 M1：节点显式带 sessionKey 就落库（M3 会话选择器），否则留 NULL 由写路径回填。 */
+      return { assigneeKind, agentId, sessionKey: n.sessionKey ? String(n.sessionKey) : undefined, snapshotJson: scope === 'workspace' ? JSON.stringify({ name: agent.name }) : '{}' };
     },
   }));
   return { graphId: v.graph_id, versionId: v.id, draftRevision };

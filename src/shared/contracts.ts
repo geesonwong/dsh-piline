@@ -35,10 +35,15 @@ export interface AgentView {
   avatarColor: string; avatarSeed: string; basePrompt: string; model: string; models: string[];
   skills: string[]; ownedSkills: OwnedSkillRef[]; shared?: boolean; scope?: Scope;
 }
+export interface GraphSessionView {
+  key: string; name: string; kind: 'agent' | 'human' | 'l1_owner';
+  agentId?: string | null; agentName?: string | null;
+}
 export interface GraphNodeView {
   id?: string; key: string; name: string; kind: NodeKind; nodeRole: NodeRole; x: number; y: number;
   prompt: string; outcome?: string | null; configJson?: string; skills: string[]; models: string[];
   ownedSkills: OwnedSkillRef[]; assigneeKind?: 'agent' | 'human' | 'l1_owner' | null; agentId?: string | null;
+  sessionKey?: string | null;
 }
 export interface GraphEdgeView {
   id?: string; fromKey: string; toKey: string; kind: EdgeKind;
@@ -47,7 +52,7 @@ export interface GraphEdgeView {
 export interface GraphView {
   id: string; key: string; name: string; description: string; versionId: string; version: number;
   versionStatus: 'draft' | 'published'; defaultL1AgentId?: string | null; defaultL1Name?: string;
-  nodes: GraphNodeView[]; edges: GraphEdgeView[]; taskCount?: number | null;
+  nodes: GraphNodeView[]; edges: GraphEdgeView[]; sessions: GraphSessionView[]; taskCount?: number | null;
   updatedAt?: string | null; shared?: boolean; scope?: Scope;
 }
 export interface TaskNodeView {

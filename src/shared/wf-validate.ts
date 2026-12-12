@@ -128,9 +128,27 @@ export function validateGraphDefinition(input: any = {}): string[] {
   }
   if (nodes.length && q.length !== nodes.length) errors.push('Flow edges must not form a cycle.');
 
+  /* v0.4 M1：会话校验——只在版本带 sessions 定义时启用（旧客户端不传则由写路径自动生成）。 */
+  const sessions: any[] = Array.isArray(input.sessions) ? input.sessions : [];
+  if (sessions.length) {
+    const l1s = sessions.filter(x => x.kind === 'l1_owner');
+    if (l1s.length !== 1 || l1s[0].key !== 'l1') errors.push('Exactly one L1 owner session with key \'l1\' is required.');
+    if (new Set(sessions.map(x => x.key)).size !== sessions.length) errors.push('Session keys must be unique within a version.');
+    for (const x of sessions) {
+      if (x.kind === 'l1_owner' && x.agentId) errors.push(`Session ${x.key} (l1_owner) must not bind an agent.`);
+      if (x.kind !== 'l1_owner' && !x.agentId && String(input.scope || 'workspace') === 'workspace') errors.push(`Session ${x.key} (${x.kind}) must bind an agent.`);
+    }
+  }
+  const sessionByKey = new Map(sessions.map(x => [x.key, x]));
   for (const n of nodes) {
     if (n.nodeRole !== 'normal') continue;
     if (!['agent', 'human', 'collab'].includes(n.kind)) { errors.push(`Node ${n.key} must be an agent, human or collab node.`); continue; }
+    /* v0.4 M1：节点显式 sessionKey 必须存在于本版本会话，且 kind 匹配（human 节点只能绑 human 会话）。 */
+    if (n.sessionKey) {
+      const sess = sessionByKey.get(String(n.sessionKey));
+      if (!sess) errors.push(`Node ${n.key} references unknown session ${n.sessionKey}.`);
+      else if (n.kind === 'human' ? sess.kind !== 'human' : sess.kind === 'human') errors.push(`Node ${n.key} session ${n.sessionKey} kind mismatch.`);
+    }
     const ak = n.assigneeKind || null;
     if (n.kind === 'human') {
       /* v0.3.0 v20：全局库不允许出现真人——global 模板的人工节点允许 agent_id 为空
