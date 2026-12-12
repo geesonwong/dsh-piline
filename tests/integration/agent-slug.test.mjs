@@ -290,3 +290,37 @@ test('019 M3.5 历史脏引用：human 指派指向已软删真人 → 重定向
       'exactly one live human');
   } finally { close(svc, root); }
 });
+
+test('M4 新建任务数据源：published + 新 draft 的 graph 仍可选（publishedVersion），纯 draft 不可选', async () => {
+  const { root, ctx } = make();
+  const svc = newTestService(ctx, {});
+  try {
+    svc.ensure('main-1');
+    const db = svc.db;
+    const mk = (name) => {
+      const g = svc.action({ sessionId: 'main-1', type: 'graph.create', payload: { name } });
+      const row = g.graphs.find((x) => x.name === name);
+      // 补 start→end 流程边，否则发布校验不过
+      svc.action({ sessionId: 'main-1', type: 'graph.save', payload: { versionId: row.versionId, name,
+        nodes: [{ key: 'start', name: '开始', nodeRole: 'start', kind: 'marker', x: 0, y: 0 },
+                { key: 'end', name: '完成', nodeRole: 'end', kind: 'marker', x: 100, y: 100 }],
+        edges: [{ fromKey: 'start', toKey: 'end' }] } });
+      return row;
+    };
+    const pub = mk('发布工作流');
+    const iter = mk('迭代工作流');
+    const draftOnly = mk('纯草稿流');
+    const publish = async (row) => { await svc.action({ sessionId: 'main-1', type: 'graph.publish', payload: { versionId: row.versionId } }); };
+    await publish(pub); await publish(iter);
+    // 迭代工作流再开一个草稿（graph.newDraft）
+    await svc.action({ sessionId: 'main-1', type: 'graph.newDraft', payload: { graphId: iter.id } });
+    const graphs = svc.state('main-1').graphs;
+    const byName = Object.fromEntries(graphs.map((x) => [x.name, x]));
+    assert.equal(byName['发布工作流'].publishedVersion, 1, 'published graph exposes publishedVersion');
+    assert.equal(byName['迭代工作流'].publishedVersion, 1, 'published+draft graph still exposes publishedVersion (not the draft version)');
+    assert.ok(byName['迭代工作流'].versionStatus === 'draft', 'precondition: current version is a draft');
+    assert.equal(byName['纯草稿流'].publishedVersion ?? null, null, 'draft-only graph has no publishedVersion');
+    const selectable = graphs.filter((g) => g.publishedVersion != null && !String(g.id).startsWith('shared:')).map((g) => g.name);
+    assert.deepEqual(selectable.sort(), ['发布工作流', '迭代工作流'], 'new-task dropdown includes published+draft, excludes draft-only');
+  } finally { close(svc, root); }
+});

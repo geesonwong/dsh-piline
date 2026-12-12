@@ -27,7 +27,8 @@ export function WorkspacePanel({ sessionId, compact = false, ctx }: any) {
 
   const agents = state ? agentById(state.agents) : new Map();
   const startTask = (id: string) => runTaskFromPanel(act, id, setToast, ctx, sessionId, (state?.tasks || []).find((t: any) => t.id === id) || null);
-  const publishedGraphs = (state?.graphs || []).filter((g: any) => g.versionStatus === 'published');
+  /* v0.3.0 M4：能否建任务看「有没有已发布版本」，而不是当前版本状态——发布过又开出草稿的工作流依然可选。 */
+  const publishedGraphs = (state?.graphs || []).filter((g: any) => g.publishedVersion != null);
 
   const submitNewTask = async (v: any) => {
     const before = new Set((state?.tasks || []).map((t: any) => t.id));

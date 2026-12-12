@@ -66,7 +66,7 @@ export function listDesignAgents(db: any, scope: Scope): any[] {
 }
 export function listDesignGraphs(db: any, scope: Scope, publishedOnly = false): any[] {
   const t = SCOPE_TABLES[scope], gWhere = scope === 'workspace' ? "g.archived_at IS NULL AND g.id NOT LIKE 'clone:%'" : 'g.archived_at IS NULL', vWhere = publishedOnly ? "AND status='published'" : '';
-  const rows = db.prepare(`SELECT g.id,g.key,g.name,g.description,g.updated_at updatedAt,gv.id versionId,gv.version,gv.status versionStatus,gv.draft_revision draftRevision,gv.default_l1_agent_id defaultL1AgentId,ag.display_name defaultL1Name FROM ${t.graphs} g LEFT JOIN ${t.versions} gv ON gv.id=(SELECT id FROM ${t.versions} WHERE graph_id=g.id ${vWhere} ORDER BY version DESC LIMIT 1) LEFT JOIN ${t.agents} ag ON ag.id=gv.default_l1_agent_id WHERE ${gWhere} ORDER BY g.created_at, g.key`).all();
+  const rows = db.prepare(`SELECT g.id,g.key,g.name,g.description,g.updated_at updatedAt,gv.id versionId,gv.version,gv.status versionStatus,gv.draft_revision draftRevision,gv.default_l1_agent_id defaultL1AgentId,ag.display_name defaultL1Name,(SELECT MAX(v.version) FROM ${t.versions} v WHERE v.graph_id=g.id AND v.status='published') publishedVersion FROM ${t.graphs} g LEFT JOIN ${t.versions} gv ON gv.id=(SELECT id FROM ${t.versions} WHERE graph_id=g.id ${vWhere} ORDER BY version DESC LIMIT 1) LEFT JOIN ${t.agents} ag ON ag.id=gv.default_l1_agent_id WHERE ${gWhere} ORDER BY g.created_at, g.key`).all();
   const vids = rows.map((g: any) => g.versionId).filter(Boolean);
   let nodesByVer = new Map<string, any[]>(), edgesByVer = new Map<string, any[]>();
   if (vids.length) {
