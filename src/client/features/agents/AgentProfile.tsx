@@ -59,7 +59,7 @@ export function AgentProfile({ agent, isNew, scope, graphs, act, busy, catalog, 
           <div className="field"><label>{tr('agents.nameField')}</label><input value={f.displayName} disabled={readOnly} placeholder={tr('agents.namePlaceholder')} onChange={e => set('displayName', e.target.value)} /></div>
           <div className="field"><label>{tr('agents.roleField')}</label><input value={f.role} disabled={readOnly} placeholder={tr('agents.rolePlaceholder')} onChange={e => set('role', e.target.value)} /></div>
           {human ? null : (<>
-            <AssetFields models={f.models} skills={f.skills} ownedSkills={f.ownedSkills} catalog={catalog} readOnly={readOnly} busy={busy}
+            <AssetFields showModels={false} models={f.models} skills={f.skills} ownedSkills={f.ownedSkills} catalog={catalog} readOnly={readOnly} busy={busy}
               emptyModelsText={tr('empty.models')} emptySkillsText={tr('empty.skills')} modelPlaceholder={tr('agents.modelPlaceholder')} skillsLabel={tr('agents.skillField')}
               onChangeModels={(models: string[]) => set('models', models)} onChangeSkills={(skills: string[]) => set('skills', skills)} onOpenSkillConfig={() => setSkillDialog(true)} onError={setError} />
             <div className="field"><label>{tr('agents.promptField')}</label><PromptField value={f.basePrompt} onChange={(v: string) => set('basePrompt', v)} disabled={readOnly} height={180} ariaLabel={tr('agents.promptField')} /></div></>)}</div></div>

@@ -56,7 +56,7 @@ export function WorkflowInspector({ draft, agents, catalog, checks, sel, onSelec
           desc={isL1 ? tr('canvas.l1Badge') : (assigned ? roleOf(assigned) : '')} placeholder={tr('workflows.inspector.assignField')} onOpen={() => onOpenPicker({ mode: 'agent', nodeKey: n.key })} />) : null}
       {!marker && n.kind === 'human' ? <AgentSelectField label={tr('workflows.inspector.assignHumanLabel')} agent={assigned} fallback="·" name={assigned ? agentName(assigned) : (n.agentName || '')} desc={assigned ? roleOf(assigned) : ''} placeholder={tr('workflows.inspector.humanPlaceholder')} onOpen={() => onOpenPicker({ mode: 'human', nodeKey: n.key })} /> : null}
       {marker || n.kind !== 'human' ? (<React.Fragment key={n.key}>
-        <AssetFields wrapped={true} models={strListOf(n.models)} skills={strListOf(n.skills)} ownedSkills={n.ownedSkills || []} catalog={catalog}
+        <AssetFields showModels={false} wrapped={true} models={strListOf(n.models)} skills={strListOf(n.skills)} ownedSkills={n.ownedSkills || []} catalog={catalog}
           emptyModelsText={tr('workflows.inspector.emptyModels')} emptySkillsText={tr('workflows.inspector.emptySkills')} modelPlaceholder={tr('workflows.inspector.modelPlaceholder')} skillsLabel={tr('workflows.inspector.skillsLabel')}
           onChangeModels={(models: string[]) => patchNode(n.key, { models })} onChangeSkills={(skills: string[]) => patchNode(n.key, { skills })} onOpenSkillConfig={() => onOpenSkillConfig(n.key)} onError={onError} />
       </React.Fragment>) : null}

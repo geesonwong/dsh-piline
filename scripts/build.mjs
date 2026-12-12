@@ -5,8 +5,13 @@
    resolved ONCE from the host factory require('react'), classic JSX runtime,
    inline .css text + .json, wrapped in window.__ModuleLoader__.load(...). */
 import { build } from 'esbuild';
-import { mkdirSync, readdirSync, rmSync } from 'node:fs';
+import { mkdirSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
+
+/* 版本号唯一真身是 package.json；构建期把它替换进 __PLUGIN_VERSION__，
+   避免 Host 里再硬编码一份（历史上 0.9.0 散落四处，改版本必漏）。 */
+const PLUGIN_VERSION = JSON.parse(readFileSync('package.json', 'utf8')).version;
+const define = { __PLUGIN_VERSION__: JSON.stringify(PLUGIN_VERSION) };
 
 function collectTsFiles(dir) {
   const out = [];
@@ -40,6 +45,7 @@ await build({
   bundle: false,
   sourcemap: false,
   logLevel: 'info',
+  define,
 });
 
 await build({
@@ -51,6 +57,7 @@ await build({
   bundle: false,
   sourcemap: false,
   logLevel: 'info',
+  define,
 });
 
 const singleReactPlugin = {

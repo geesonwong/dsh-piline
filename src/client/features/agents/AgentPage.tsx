@@ -20,7 +20,9 @@ export function AgentPage({ scope, agents, graphs, act, busy, copyAgent, session
 
   const groups = scope === 'global' ? [{ key: 'global', title: tr('workflows.templateGroup'), list: globalList }] : [{ key: 'local', title: tr('workflows.groupOwn'), list: localList }, { key: 'global', title: tr('workflows.srcGlobal'), list: globalList }];
   const grid = (list: any[]) => <div className="pl-agent-grid">{list.map((a: any) => <AgentCard key={a.id} agent={a} scope={scope} usage={usageOf(a.id, graphs).length} busy={busy} catalog={catalog} onOpen={() => open(a)} onCopy={onCopy} />)}</div>;
-  const createBtns = <><button className="pl-button primary" disabled={busy} onClick={() => open(null, true, 'agent')}>{tr(scope === 'global' ? 'agents.newShared' : 'agents.newAgent')}</button><button className="pl-button" disabled={busy} onClick={() => open(null, true, 'human')}>{tr('agents.newHuman')}</button></>;
+  /* 真人只能有一个：工作区种子已带一个，界面不再提供新建入口（2026-12-12 Geeson）。
+     既有真人的改名、头像与删除仍走 AgentProfile；Host 的 agent.create 能力保留。 */
+  const createBtns = <button className="pl-button primary" disabled={busy} onClick={() => open(null, true, 'agent')}>{tr(scope === 'global' ? 'agents.newShared' : 'agents.newAgent')}</button>;
   const groupBody = (g: { key: string; list: any[] }) => {
     if (!g.list.length) return (<EmptyState className="pl-agent-empty"
       title={tr(g.key === 'local' ? 'empty.agentsOwn' : (scope === 'global' ? 'empty.agentsShared' : 'empty.agentsGlobal'))}

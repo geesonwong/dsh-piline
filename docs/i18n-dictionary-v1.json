@@ -10,8 +10,8 @@
     "excluded": "品牌名 PiLine、DSH、Start/End/flow/rework 等协议词保留原文不设键；动态数据（Agent 名、任务标题、工作流名、模型名、Skill 名、工作区名、Cycle 名）不翻译",
     "combos": "组合行由键以 “ · ” 拼接，不单设键：工作流元信息「{n} 节点 · {n} 返工边 · {n} 个任务 · 更新 {age}」= workflows.nodeCount + workflows.reworkCount + workflows.taskCount + common.updatedAge；出边行「{target} · {kind}」= workflows.inspector.outEdgeItem；共享后缀 = common.sharedSuffix",
     "totals": {
-      "zh": 843,
-      "en": 843
+      "zh": 849,
+      "en": 849
     }
   },
   "zh": {
@@ -292,6 +292,12 @@
     "workflows.groupOwn": "工作区独有",
     "workflows.newShared": "新建共享工作流",
     "workflows.new": "新建工作流",
+    "workflows.newBlank": "空白创建",
+    "workflows.newFromTemplate": "模板创建",
+    "workflows.templatePickerTitle": "从模板创建",
+    "workflows.templatePickerDesc": "选一个全局模板，复制一份到本工作区；复制后可自由修改。",
+    "workflows.templateEmpty": "还没有可用的全局模板。",
+    "workflows.templateUse": "使用这个模板",
     "workflows.nameField": "工作流名称",
     "workflows.namePlaceholder": "例如：迭代流水线",
     "workflows.descField": "描述（可选）",
@@ -1137,6 +1143,12 @@
     "workflows.groupOwn": "Workspace-only",
     "workflows.newShared": "New shared workflow",
     "workflows.new": "New workflow",
+    "workflows.newBlank": "Blank workflow",
+    "workflows.newFromTemplate": "From template",
+    "workflows.templatePickerTitle": "Create from a template",
+    "workflows.templatePickerDesc": "Pick a global template; it is copied into this workspace and becomes fully editable.",
+    "workflows.templateEmpty": "No global templates yet.",
+    "workflows.templateUse": "Use this template",
     "workflows.nameField": "Workflow name",
     "workflows.namePlaceholder": "e.g. Sprint pipeline",
     "workflows.descField": "Description (optional)",

@@ -93,7 +93,7 @@ function legacyGlobalStepApplied(tx: any, ver: number): boolean {
   return cols.length > 0 && cols.every(([, tbl, col]) => hasColumn(tx, tbl, col));
 }
 
-export function ensureDatabase(dbPath: string, { kind, schemaPath, seedPath, migrationsDir, instanceId, workspaceId, workspacePath, pluginVersion = '0.9.0', keepBackups = 5 }: any = {}) {
+export function ensureDatabase(dbPath: string, { kind, schemaPath, seedPath, migrationsDir, instanceId, workspaceId, workspacePath, pluginVersion = __PLUGIN_VERSION__, keepBackups = 5 }: any = {}) {
   if (kind !== 'global' && kind !== 'workspace') throw new Error('kind must be global or workspace');
   if (!schemaPath) throw new Error('schemaPath is required');
   const target = kind === 'global' ? GLOBAL_SCHEMA_VERSION : WORKSPACE_SCHEMA_VERSION, meta = kind === 'global' ? 'global_meta' : 'workspace_meta', db = openDatabase(dbPath);

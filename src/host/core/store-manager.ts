@@ -21,7 +21,7 @@ export class StoreManager {
       throw error;
     }
   }
-  openGlobal(ctx: any, { schemaPath, seedPath, instanceId, pluginVersion = '0.9.0' }: any) {
+  openGlobal(ctx: any, { schemaPath, seedPath, instanceId, pluginVersion = __PLUGIN_VERSION__ }: any) {
     if (this.closed) throw new Error('StoreManager is closed');
     if (this.globalReady && this.globalDb) return { db: this.globalDb, created: false };
     return this.withDirLock(ensureGlobalDataDir(ctx), { owner: 'piline-global' }, () => {

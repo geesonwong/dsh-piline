@@ -304,7 +304,7 @@ export function applyBuiltinPresetsDomain(globalDb: any, presetsDir: string) {
 export function bootstrapGlobalDb(globalDb: any, instanceId: string, presetsDir: string) {
   const meta = globalDb.prepare('SELECT instance_id, plugin_version FROM global_meta WHERE id=1').get();
   if (meta && String(meta.instance_id || '').startsWith('/')) globalDb.prepare('UPDATE global_meta SET instance_id=? WHERE id=1').run(instanceId);
-  if (meta && meta.plugin_version !== '0.9.0') globalDb.prepare("UPDATE global_meta SET plugin_version='0.9.0' WHERE id=1").run();
+  if (meta && meta.plugin_version !== __PLUGIN_VERSION__) globalDb.prepare(`UPDATE global_meta SET plugin_version='${__PLUGIN_VERSION__}' WHERE id=1`).run();
   return applyBuiltinPresetsDomain(globalDb, presetsDir);
 }
 export function openWorkspaceDomain(storeManager: any, ws: any) {

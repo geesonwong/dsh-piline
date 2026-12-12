@@ -15,7 +15,7 @@ export function WorkflowWorkspace({ scope, graphs, agents, sessionId, act, busy,
   const isGlobal = scope === 'global', scopeKey = isGlobal ? 'globalDesign' : 'workspace';
   const inputRef = useRef<HTMLInputElement>(null), libColRef = useRef<HTMLDivElement>(null);
   const [query, setQuery] = useState(''), [filter, setFilter] = useState('all'), [activeId, setActiveId] = useState<string | null>(selectedId || null);
-  const [editorGraph, setEditorGraph] = useState<any>(null), [importing, setImporting] = useState(false);
+  const [editorGraph, setEditorGraph] = useState<any>(null), [importing, setImporting] = useState(false), [tplOpen, setTplOpen] = useState(false);
 
   useEffect(() => { if (selectedId && selectedId !== activeId) setActiveId(selectedId); }, [selectedId]);
   useEffect(() => {
@@ -28,8 +28,11 @@ export function WorkflowWorkspace({ scope, graphs, agents, sessionId, act, busy,
   const pickFresh = (before: Set<any>) => { const f = freshGraphs().find((x: any) => !before.has(x.id)); if (f) selectGraph(f.id); return f; };
   const sorted = useMemo(() => [...(graphs || [])].sort((a, b) => (b.updatedAt ? Date.parse(b.updatedAt) : 0) - (a.updatedAt ? Date.parse(a.updatedAt) : 0) || String(a.name || '').localeCompare(String(b.name || ''))), [graphs]);
   const q = query.trim().toLowerCase(), filtered = sorted.filter((g: any) => (!q || `${g.name || ''} ${g.description || ''}`.toLowerCase().includes(q)) && (filter === 'published' ? g.versionStatus === 'published' : filter === 'draft' ? g.versionStatus !== 'published' : true));
-  const own = filtered.filter((g: any) => !isShared(g.id)), shared = filtered.filter((g: any) => isShared(g.id));
-  const active = filtered.find((g: any) => g.id === activeId) || null, filtering = Boolean(q) || filter !== 'all', importClick = () => inputRef.current?.click();
+  const own = filtered.filter((g: any) => !isShared(g.id));
+  /* 工作区只列自己的；全局模板改为「模板创建」里的可选来源（2026-12-12 Geeson）。 */
+  const templates = useMemo(() => (graphs || []).filter((g: any) => isShared(g.id)), [graphs]);
+  const pool = isGlobal ? filtered : own;
+  const active = pool.find((g: any) => g.id === activeId) || null, filtering = Boolean(q) || filter !== 'all', importClick = () => inputRef.current?.click();
 
   const removeGraph = async (g: any) => {
     if (!g || isGlobal || isShared(g.id)) return;
@@ -77,12 +80,20 @@ export function WorkflowWorkspace({ scope, graphs, agents, sessionId, act, busy,
   };
   if (editorGraph) return <div className="pl-wfws"><WorkflowEditor scope={scope} graph={editorGraph} agents={agents || []} act={act} setToast={setToast} ctx={ctx} sessionId={sessionId} surface={surface} onClose={() => setEditorGraph(null)} onPublished={(id: string) => { setEditorGraph(null); selectGraph(id); setToast({ text: tr('toast.published') }); }} /></div>;
 
-  const emptyActs = (lbl: string) => <><button className="pl-button primary" disabled={busy} onClick={createWorkflow}>{lbl}</button><button className="pl-button" disabled={importing} onClick={importClick}>{importing ? tr('workflows.importing') : tr('common.import')}</button></>;
-  const groupEmpty = (key: string) => filtering ? <div className="pl-wf-group-empty">{tr('empty.workflowSearch')}</div>
-    : key === 'own' ? <EmptyState className="pl-agent-empty" title={tr('empty.workflowsOwn')} hint={<span>{tr('empty.workflowsWwHint')}</span>} actions={emptyActs(tr('workflows.new'))} />
-    : isGlobal ? <EmptyState className="pl-agent-empty" title={tr('empty.workflows')} hint={<span>{tr('empty.workflowsSwHint')}</span>} actions={emptyActs(tr('workflows.newShared'))} />
-    : <EmptyState className="pl-agent-empty" title={tr('empty.workflowsGlobal')} hint={<span>{tr('empty.workflowsGlobalHint')}</span>} />;
-  const groups = isGlobal ? [{ key: 'global', title: tr('workflows.templateGroup'), list: filtered }] : [{ key: 'own', title: tr('workflows.groupOwn'), list: own }, { key: 'global', title: tr('workflows.srcGlobal'), list: shared }];
+  /* 工作区三入口固定顺序：空白创建 → 模板创建 → 导入（2026-12-12 Geeson）。 */
+  const createBtns = isGlobal
+    ? <><button className="pl-button" disabled={importing} onClick={importClick}>{importing ? tr('workflows.importing') : tr('common.import')}</button><button className="pl-button primary" disabled={busy} onClick={createWorkflow}>{tr('workflows.newShared')}</button></>
+    : <><button className="pl-button primary" disabled={busy} onClick={createWorkflow}>{tr('workflows.newBlank')}</button><button className="pl-button" disabled={busy} onClick={() => setTplOpen(v => !v)} aria-expanded={tplOpen}>{tr('workflows.newFromTemplate')}</button><button className="pl-button" disabled={importing} onClick={importClick}>{importing ? tr('workflows.importing') : tr('common.import')}</button></>;
+  const groupEmpty = () => filtering ? <div className="pl-wf-group-empty">{tr('empty.workflowSearch')}</div>
+    : isGlobal ? <EmptyState className="pl-agent-empty" title={tr('empty.workflows')} hint={<span>{tr('empty.workflowsSwHint')}</span>} actions={createBtns} />
+    : <EmptyState className="pl-agent-empty" title={tr('empty.workflowsOwn')} hint={<span>{tr('empty.workflowsWwHint')}</span>} actions={createBtns} />;
+  const groups = isGlobal ? [{ key: 'global', title: tr('workflows.templateGroup'), list: filtered }] : [{ key: 'own', title: tr('workflows.groupOwn'), list: own }];
+  const useTemplate = async (g: any) => {
+    const id = g.sourceId || String(g.id).replace(/^shared:graph:/, ''), before = snapIds();
+    const r = await act('workflow.instantiate', { graphId: id }, false);
+    if (!r.ok) return toastError(setToast, r.error, r.code);
+    pickFresh(before); setToast({ text: instantiateSummary(r.data?.result, tr) }); setTplOpen(false);
+  };
 
   const renderPreview = () => {
     if (!active) return <EmptyState className="pl-wf-empty pl-wf-preview-empty" title={tr('empty.preview')} hint={<span>{tr('empty.previewHint')}</span>} />;
@@ -109,18 +120,26 @@ export function WorkflowWorkspace({ scope, graphs, agents, sessionId, act, busy,
 
   return (<div className="pl-wfws">
     <FilterBar className="pl-wfws-bar" search={query} onSearchChange={setQuery} searchType="text" searchClassName="pl-wf-search" searchPlaceholder={tr('workflows.searchPlaceholder')} searchAriaLabel={tr('workflows.searchPlaceholder')} segmentAriaLabel={tr('workflows.filterAria')} activeSegment={filter} onSegmentChange={setFilter} segments={[{ key: 'all', label: tr('common.all') }, { key: 'draft', label: tr('workflows.filterDraft') }, { key: 'published', label: tr('workflows.filterPublished') }]}>
-      <button className="pl-button" disabled={importing || busy} onClick={importClick}>{importing ? tr('workflows.importing') : tr('common.import')}</button>
-      <button className="pl-button primary" disabled={busy} onClick={createWorkflow}>{tr(isGlobal ? 'workflows.newShared' : 'workflows.new')}</button>
+      {createBtns}
       <input ref={inputRef} type="file" accept="application/json" style={{ display: 'none' }} onChange={e => importFile(e.target.files?.[0])} /></FilterBar>
     <div className="pl-wfws-body"><div className="pl-wf-libcol" ref={libColRef}>
       {isGlobal ? <div className="pl-wf-notice">{tr('workflows.templateNote')}</div> : null}
-      {!isGlobal && !own.length && shared.length ? <div className="pl-wf-notice">{tr('workflows.globalReadonlyHint')}</div> : null}
-      {filtering && !filtered.length ? <EmptyState className="pl-wf-empty" title={tr('empty.workflowSearch')} hint={<span>{tr('empty.workflowSearchHint')}</span>} actions={<button className="pl-button" onClick={() => { setQuery(''); setFilter('all'); }}>{tr('workflows.clearSearch')}</button>} />
+      {!isGlobal && tplOpen ? <div className="pl-card" style={{ marginBottom: 12, padding: 12 }}>
+        <div className="pl-ws-subhead" style={{ marginBottom: 6 }}><h3 style={{ margin: 0 }}>{tr('workflows.templatePickerTitle')}</h3>
+          <button className="pl-mini" type="button" onClick={() => setTplOpen(false)}>{tr('common.cancel')}</button></div>
+        <p className="pl-ws-desc" style={{ marginTop: 0 }}>{tr('workflows.templatePickerDesc')}</p>
+        {templates.length ? <div className="pl-wf-grid">{templates.map((g: any) => (
+          <div key={g.id} className="pl-wf-card shared" data-tpl={g.id}>
+            <div className="row"><span className="name" title={g.name}>{g.name}</span><span className="pl-badge shared">{tr('workflows.templateTag')}</span></div>
+            {g.description ? <div className="desc">{g.description}</div> : null}<div className="meta">{wfMetaLine(g, scope)}</div>
+            <button className="pl-button primary" style={{ marginTop: 6 }} disabled={busy} onClick={() => useTemplate(g)}>{tr('workflows.templateUse')}</button></div>))}</div>
+          : <div className="pl-wf-empty"><strong>{tr('workflows.templateEmpty')}</strong></div>}</div> : null}
+      {filtering && !pool.length ? <EmptyState className="pl-wf-empty" title={tr('empty.workflowSearch')} hint={<span>{tr('empty.workflowSearchHint')}</span>} actions={<button className="pl-button" onClick={() => { setQuery(''); setFilter('all'); }}>{tr('workflows.clearSearch')}</button>} />
         : groups.map(gr => (<section className="pl-agent-section" key={gr.key}><SectionHead title={gr.title} count={gr.list.length} />
           {gr.list.length ? <div className="pl-wf-grid">{gr.list.map((g: any) => {
             const globalCard = isGlobal || isShared(g.id);
             return (<div key={g.id} className={'pl-wf-card' + (globalCard ? ' shared' : '') + (activeId === g.id ? ' on' : '')} data-gid={g.id} {...pressable(() => selectGraph(g.id), { 'aria-pressed': activeId === g.id, 'aria-label': g.name, onDoubleClick: () => { editGraph(g); } })}>
               <div className="row"><span className="name" title={g.name}>{g.name}</span>{globalCard ? <span className="pl-badge shared">{tr('workflows.templateTag')}</span> : null}</div>
-              {g.description ? <div className="desc">{g.description}</div> : null}<div className="meta">{wfMetaLine(g, scope)}</div></div>); })}</div> : groupEmpty(gr.key)}</section>))}</div>
+              {g.description ? <div className="desc">{g.description}</div> : null}<div className="meta">{wfMetaLine(g, scope)}</div></div>); })}</div> : groupEmpty()}</section>))}</div>
       <div className="pl-wf-maincol"><SectionHead title={tr('workflows.previewTitle')} /><div className="pl-wf-maincol-scroll">{renderPreview()}</div></div></div></div>);
 }

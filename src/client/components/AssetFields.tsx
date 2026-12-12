@@ -50,11 +50,13 @@ function AgentCombo({ value, onChange, options, placeholder, onPick, ariaLabel, 
 
 export function AssetFields({
   models, skills, ownedSkills, catalog, readOnly, busy, emptyModelsText, emptySkillsText, modelPlaceholder, skillsLabel,
-  wrapped = false, onChangeModels, onChangeSkills, onOpenSkillConfig, onError, modelSearchLabel,
+  wrapped = false, onChangeModels, onChangeSkills, onOpenSkillConfig, onError, modelSearchLabel, showModels = true,
 }: {
   models: string[]; skills: string[]; ownedSkills?: any[]; catalog: any; readOnly?: boolean; busy?: boolean; emptyModelsText?: string; emptySkillsText?: string;
   modelPlaceholder?: string; skillsLabel?: string; wrapped?: boolean; onChangeModels: (next: string[]) => void; onChangeSkills: (next: string[]) => void;
   onOpenSkillConfig?: () => void; onError?: (message: string) => void; modelSearchLabel?: string;
+  /** 模型入口开关（2026-12-12 暂时关闭）：false 时不渲染模型字段，数据与回调原样保留。 */
+  showModels?: boolean;
 }) {
   const [modelInput, setModelInput] = useState(''), options = useMemo(() => catalogModelOptions(catalog), [catalog]);
   const pickModel = (o: ComboOption | null) => {
@@ -64,7 +66,7 @@ export function AssetFields({
   };
   const owned = Array.isArray(ownedSkills) ? ownedSkills : [], ownedNames = new Set(owned.map((i: any) => i.name)), refNames = skills.filter(name => !ownedNames.has(name));
   const body = (<>
-    <div className="field">
+    {showModels ? <div className="field">
       <label>{tr('agents.modelField')}</label>
       <div className="pl-model-chips">
         {models.length ? models.map((m, i) => (
@@ -74,7 +76,7 @@ export function AssetFields({
           </span>)) : <span className="pl-agent-note">{emptyModelsText || tr('empty.models')}</span>}
       </div>
       {readOnly ? null : <AgentCombo value={modelInput} onChange={setModelInput} options={options} placeholder={modelPlaceholder || tr('agents.modelPlaceholder')} ariaLabel={modelSearchLabel || tr('agents.modelSearchLabel')} onPick={pickModel} />}
-    </div>
+    </div> : null}
     <div className="field">
       <div className="pl-field-head"><label>{skillsLabel || tr('agents.skillField')}</label>
         {readOnly || !onOpenSkillConfig ? null : <button type="button" className="pl-mini" disabled={busy} onClick={onOpenSkillConfig}>{tr('skills.configTitle')}</button>}</div>

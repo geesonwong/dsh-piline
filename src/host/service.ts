@@ -66,7 +66,7 @@ export class PilineService {
   ensureGlobalDb() {
     if (this.closed) throw new PilineError('plugin/closed', 'PiLine is shutting down.', 503);
     const wasReady = this.storeManager.globalReady, instanceId = this.ctx.profileContext?.name || 'local';
-    const g = this.storeManager.openGlobal(this.ctx, { ...Wf.GLOBAL_DB_OPTS, instanceId, pluginVersion: '0.9.0' });
+    const g = this.storeManager.openGlobal(this.ctx, { ...Wf.GLOBAL_DB_OPTS, instanceId, pluginVersion: __PLUGIN_VERSION__ });
     if (!wasReady) Wf.bootstrapGlobalDb(g.db, instanceId, Wf.BUILTIN_PRESETS_DIR);
     return g.db;
   }
