@@ -50,13 +50,15 @@ function AgentCombo({ value, onChange, options, placeholder, onPick, ariaLabel, 
 
 export function AssetFields({
   models, skills, ownedSkills, catalog, readOnly, busy, emptyModelsText, emptySkillsText, modelPlaceholder, skillsLabel,
-  wrapped = false, onChangeModels, onChangeSkills, onOpenSkillConfig, onError, modelSearchLabel, showModels = true,
+  wrapped = false, onChangeModels, onChangeSkills, onOpenSkillConfig, onError, modelSearchLabel, showModels = true, skillsFirst = false,
 }: {
   models: string[]; skills: string[]; ownedSkills?: any[]; catalog: any; readOnly?: boolean; busy?: boolean; emptyModelsText?: string; emptySkillsText?: string;
   modelPlaceholder?: string; skillsLabel?: string; wrapped?: boolean; onChangeModels: (next: string[]) => void; onChangeSkills: (next: string[]) => void;
   onOpenSkillConfig?: () => void; onError?: (message: string) => void; modelSearchLabel?: string;
   /** 模型入口开关（2026-12-12 暂时关闭）：false 时不渲染模型字段，数据与回调原样保留。 */
   showModels?: boolean;
+  /** v0.4 M6：字段顺序——true 时 Skill 在上、默认模型在下（工作流节点面板的排版契约）。 */
+  skillsFirst?: boolean;
 }) {
   const [modelInput, setModelInput] = useState(''), options = useMemo(() => catalogModelOptions(catalog), [catalog]);
   const pickModel = (o: ComboOption | null) => {
@@ -65,29 +67,28 @@ export function AssetFields({
     onChangeModels([...models, v]);
   };
   const owned = Array.isArray(ownedSkills) ? ownedSkills : [], ownedNames = new Set(owned.map((i: any) => i.name)), refNames = skills.filter(name => !ownedNames.has(name));
-  const body = (<>
-    {showModels ? <div className="field">
-      <label>{tr('agents.modelField')}</label>
-      <div className="pl-model-chips">
-        {models.length ? models.map((m, i) => (
-          <span key={m} className="pl-model-chip" title={modelTitleOf(m, options)}>
-            {i === 0 ? <span className="def">{tr('agents.modelDefault')}</span> : null}<span className="txt">{modelValueLabel(m)}</span>
-            {readOnly ? null : <button type="button" aria-label={tr('agents.removeModel', { m })} onClick={() => onChangeModels(models.filter(x => x !== m))}>×</button>}
-          </span>)) : <span className="pl-agent-note">{emptyModelsText || tr('empty.models')}</span>}
-      </div>
-      {readOnly ? null : <AgentCombo value={modelInput} onChange={setModelInput} options={options} placeholder={modelPlaceholder || tr('agents.modelPlaceholder')} ariaLabel={modelSearchLabel || tr('agents.modelSearchLabel')} onPick={pickModel} />}
-    </div> : null}
-    <div className="field">
-      <div className="pl-field-head"><label>{skillsLabel || tr('agents.skillField')}</label>
-        {readOnly || !onOpenSkillConfig ? null : <button type="button" className="pl-mini" disabled={busy} onClick={onOpenSkillConfig}>{tr('skills.configTitle')}</button>}</div>
-      <div className="pl-chip-row">
-        {refNames.length ? refNames.map(name => (
-          <span key={name} className="pl-skill-chip">{name}
-            {readOnly ? null : <button type="button" aria-label={tr('agents.removeSkill', { s: name })} onClick={() => onChangeSkills(skills.filter(x => x !== name))}>×</button>}
-          </span>)) : <span className="pl-agent-note">{emptySkillsText || tr('empty.skills')}</span>}
-      </div>
-      {owned.length ? <div className="pl-agent-note">{tr('skills.ownNames', { names: owned.map((i: any) => i.name).join('、') })}</div> : null}
+  const modelsField = (<div className="field">
+    <label>{tr('agents.modelField')}</label>
+    <div className="pl-model-chips">
+      {models.length ? models.map((m, i) => (
+        <span key={m} className="pl-model-chip" title={modelTitleOf(m, options)}>
+          {i === 0 ? <span className="def">{tr('agents.modelDefault')}</span> : null}<span className="txt">{modelValueLabel(m)}</span>
+          {readOnly ? null : <button type="button" aria-label={tr('agents.removeModel', { m })} onClick={() => onChangeModels(models.filter(x => x !== m))}>×</button>}
+        </span>)) : <span className="pl-agent-note">{emptyModelsText || tr('empty.models')}</span>}
     </div>
-  </>);
+    {readOnly ? null : <AgentCombo value={modelInput} onChange={setModelInput} options={options} placeholder={modelPlaceholder || tr('agents.modelPlaceholder')} ariaLabel={modelSearchLabel || tr('agents.modelSearchLabel')} onPick={pickModel} />}
+  </div>);
+  const skillsField = (<div className="field">
+    <div className="pl-field-head"><label>{skillsLabel || tr('agents.skillField')}</label>
+      {readOnly || !onOpenSkillConfig ? null : <button type="button" className="pl-mini" disabled={busy} onClick={onOpenSkillConfig}>{tr('skills.configTitle')}</button>}</div>
+    <div className="pl-chip-row">
+      {refNames.length ? refNames.map(name => (
+        <span key={name} className="pl-skill-chip">{name}
+          {readOnly ? null : <button type="button" aria-label={tr('agents.removeSkill', { s: name })} onClick={() => onChangeSkills(skills.filter(x => x !== name))}>×</button>}
+        </span>)) : <span className="pl-agent-note">{emptySkillsText || tr('empty.skills')}</span>}
+    </div>
+    {owned.length ? <div className="pl-agent-note">{tr('skills.ownNames', { names: owned.map((i: any) => i.name).join('、') })}</div> : null}
+  </div>);
+  const body = skillsFirst ? <>{skillsField}{showModels ? modelsField : null}</> : <>{showModels ? modelsField : null}{skillsField}</>;
   return wrapped ? <div className="pl-agent-form">{body}</div> : body;
 }

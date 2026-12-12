@@ -81,9 +81,23 @@ export function WorkflowInspector({ draft, agents, catalog, checks, sel, onSelec
             : <>{agentSessions().sort(sessionOrder).filter((s: any) => s.key !== cur?.key).map((s: any) => <option key={s.key} value={s.key}>{sessionLabel(s)}</option>)}
               <option value="__new">{tr('workflows.sessionNew')}</option></>}
         </select></Fld>
-      {cur ? <div className="hint">{tr('workflows.sessionReuse', { name: sessionLabel(cur) })}</div> : null}
       {dangling ? <div className="pl-error">{tr('workflows.sessionAgentDeleted')}</div> : null}
     </>);
+  };
+
+  /* v0.4 M6：只读 Agent 卡——选定会话后展示会话绑定的 Agent（头像 + 显示名 + Slug），不可编辑不可点选。 */
+  const renderBoundAgent = (s: any, isL1Session: boolean) => {
+    const agent = sessionAgent(s) || (isL1Session ? l1Owner.agent : null);
+    return (
+      <div className="pl-card pl-bound-agent" data-bound-agent={s.key} style={{ padding: 8 }}>
+        <div className="pl-flex" style={{ gap: 8 }}>
+          {agent ? <Avatar agent={agent} size={22} /> : null}
+          <span>{agent ? agentName(agent) : tr('agents.kindHuman')}</span>
+          {agent ? <span className="pl-muted pl-mono" style={{ marginLeft: 'auto' }}>{agent.name}</span> : null}
+          {isL1Session ? <span className="pl-badge L1">{tr('canvas.l1Badge')}</span> : null}
+        </div>
+        <div className="pl-agent-note" style={{ marginTop: 4 }}>{tr('workflows.sessionField')} {s.name || s.key}</div>
+      </div>);
   };
 
   const renderNode = (n: any) => {
@@ -93,28 +107,30 @@ export function WorkflowInspector({ draft, agents, catalog, checks, sel, onSelec
     const isL1 = n.assigneeKind === 'l1_owner' || !n.agentId;
     const l1Agent = isL1 ? l1Owner.agent : null;
     const promptLabel = tr(!marker && n.kind === 'human' ? 'workflows.inspector.noteField' : 'workflows.inspector.promptField');
+    /* v0.4 M6 排版契约：名称 → 类型 → 会话 → 提示词 → Skill → 默认模型 → 出边 → 添加出边（受守卫锁定）。 */
     return (<>
-      <h3>{marker ? tr(n.nodeRole === 'start' ? 'workflows.inspector.startNode' : 'workflows.inspector.endNode') : tr('workflows.inspector.nodeProps')}</h3>
+      <h3 style={{ display: 'flex', alignItems: 'center', gap: 8 }}>{marker ? tr(n.nodeRole === 'start' ? 'workflows.inspector.startNode' : 'workflows.inspector.endNode') : tr('workflows.inspector.nodeProps')}
+        <button className="pl-mini" style={{ marginLeft: 'auto' }} onClick={() => onSelect(null)} title={tr('workflows.inspector.toWorkflowEdit')}>{tr('workflows.inspector.toWorkflowEdit')}</button></h3>
       <Fld label={tr('agents.nameField')}><input value={n.name} onChange={e => patchNode(n.key, { name: e.target.value })} /></Fld>
       {marker ? <div className="hint">{tr(n.nodeRole === 'start' ? 'workflows.inspector.startDesc' : 'workflows.inspector.endDesc')}</div>
         : <Fld label={tr('workflows.inspector.typeLabel')}><select value={n.kind} aria-label={tr('workflows.inspector.typeLabel')} onChange={e => changeKind(n, e.target.value)}><option value="agent">{tr('workflows.kind.agent')}</option><option value="human">{tr('workflows.kind.human')}</option><option value="collab">{tr('workflows.kind.collab')}</option></select></Fld>}
       {n.nodeRole === 'end' ? <Fld label={tr('workflows.inspector.outcomeField')}><select value={n.outcome || 'success'} onChange={e => patchNode(n.key, { outcome: e.target.value })}><option value="success">success</option><option value="cancel">cancel</option><option value="abort">abort</option></select></Fld> : null}
-      {/* v0.4 M3：会话优先。选已有会话 → 只读「复用 XX」；选「＋ 新建会话」→ 经 AgentPicker 选 Agent 后自动建会话；
-         仅当节点无会话（悬空）时保留旧 Agent 选择器兜底。 */}
       {!marker && (n.kind === 'agent' || n.kind === 'collab') ? <>
         <SessionField n={n} />
-        {!curSession ? <AgentSelectField label={tr('workflows.inspector.assignField')} agent={isL1 ? l1Agent : assigned} fallback="L1"
-          name={isL1 ? (l1Owner.name || tr('workflows.editor.currentL1')) : (assigned ? agentName(assigned) : (n.agentName || tr('workflows.inspector.assignedShared')))}
-          desc={isL1 ? tr('canvas.l1Badge') : (assigned ? roleOf(assigned) : '')} placeholder={tr('workflows.inspector.assignField')} onOpen={() => onOpenPicker({ mode: 'agent', nodeKey: n.key })} /> : null}</> : null}
+        {curSession ? renderBoundAgent(curSession, curSession.kind === 'l1_owner')
+          : <AgentSelectField label={tr('workflows.inspector.assignField')} agent={isL1 ? l1Agent : assigned} fallback="L1"
+              name={isL1 ? (l1Owner.name || tr('workflows.editor.currentL1')) : (assigned ? agentName(assigned) : (n.agentName || tr('workflows.inspector.assignedShared')))}
+              desc={isL1 ? tr('canvas.l1Badge') : (assigned ? roleOf(assigned) : '')} placeholder={tr('workflows.inspector.assignField')} onOpen={() => onOpenPicker({ mode: 'agent', nodeKey: n.key })} />}</> : null}
       {!marker && n.kind === 'human' ? <>
         <SessionField n={n} />
-        {!curSession ? <AgentSelectField label={tr('workflows.inspector.assignHumanLabel')} agent={assigned} fallback="·" name={assigned ? agentName(assigned) : (n.agentName || '')} desc={assigned ? roleOf(assigned) : ''} placeholder={tr('workflows.inspector.humanPlaceholder')} onOpen={() => onOpenPicker({ mode: 'human', nodeKey: n.key })} /> : null}</> : null}
-      {marker || n.kind !== 'human' ? (<React.Fragment key={n.key}>
-        <AssetFields showModels={false} wrapped={true} models={strListOf(n.models)} skills={strListOf(n.skills)} ownedSkills={n.ownedSkills || []} catalog={catalog}
-          emptyModelsText={tr('workflows.inspector.emptyModels')} emptySkillsText={tr('workflows.inspector.emptySkills')} modelPlaceholder={tr('workflows.inspector.modelPlaceholder')} skillsLabel={tr('workflows.inspector.skillsLabel')}
-          onChangeModels={(models: string[]) => patchNode(n.key, { models })} onChangeSkills={(skills: string[]) => patchNode(n.key, { skills })} onOpenSkillConfig={() => onOpenSkillConfig(n.key)} onError={onError} />
-      </React.Fragment>) : null}
+        {curSession ? renderBoundAgent(curSession, false)
+          : <AgentSelectField label={tr('workflows.inspector.assignHumanLabel')} agent={assigned} fallback="·" name={assigned ? agentName(assigned) : (n.agentName || '')} desc={assigned ? roleOf(assigned) : ''} placeholder={tr('workflows.inspector.humanPlaceholder')} onOpen={() => onOpenPicker({ mode: 'human', nodeKey: n.key })} />}</> : null}
+      {!curSession && !marker ? <div className="hint">{tr('workflows.sessionReuse', { name: sessionLabel(curSession) })}</div> : null}
       <Fld label={promptLabel}><PromptField value={n.prompt || ''} height={160} onChange={(v: string) => patchNode(n.key, { prompt: v })} ariaLabel={promptLabel} /></Fld>
+      {/* 2026-12-10 决定：开始/结束节点与业务节点同形，也要能配 Skill 与模型（marker 由 L1 执行生命周期规程）。 */}
+      {marker || n.kind !== 'human' ? <AssetFields showModels={true} skillsFirst={true} models={strListOf(n.models)} skills={strListOf(n.skills)} ownedSkills={n.ownedSkills || []} catalog={catalog}
+        emptyModelsText={tr('workflows.inspector.emptyModels')} emptySkillsText={tr('workflows.inspector.emptySkills')} modelPlaceholder={tr('workflows.inspector.modelPlaceholder')} skillsLabel={tr('workflows.inspector.skillsLabel')}
+        onChangeModels={(models: string[]) => patchNode(n.key, { models })} onChangeSkills={(skills: string[]) => patchNode(n.key, { skills })} onOpenSkillConfig={() => onOpenSkillConfig(n.key)} onError={onError} /> : null}
       {marker ? <div className="hint">{tr('workflows.inspector.markerRunsByL1')}</div> : (<>
         <div className="sec">{tr('workflows.inspector.outEdges')}</div>
         <div style={{ display: 'grid', gap: 4 }}>{outs.length ? outs.map(({ e, i }: any) => (
@@ -127,14 +143,15 @@ export function WorkflowInspector({ draft, agents, catalog, checks, sel, onSelec
   };
 
   const ownerAgent = list.find((a: any) => a.id === draft.defaultL1AgentId) || null;
+  /* v0.4 M6 排版契约：名称 → 描述 → 任务负责人 → 概览 pills → 会话 → 校验（添加节点入口移回画布工具条）。 */
   const renderGraph = () => (<>
     <Fld label={tr('agents.nameField')}><input value={draft.name} onChange={e => mutate((d: any) => ({ ...d, name: e.target.value }))} /></Fld>
     <Fld label={tr('tasks.descLabel')}><textarea value={draft.description} placeholder={tr('workflows.inspector.namePlaceholder')} onChange={e => mutate((d: any) => ({ ...d, description: e.target.value }))} /></Fld>
     <AgentSelectField label={tr('workflows.inspector.ownerLabel')} agent={ownerAgent} name={ownerAgent ? agentName(ownerAgent) : (draft.defaultL1AgentId ? (draft.defaultL1Name || tr('workflows.inspector.assignedShared')) : '')} desc={ownerAgent ? roleOf(ownerAgent) : ''} placeholder={tr('workflows.inspector.pickAgent')} onOpen={() => onOpenPicker({ mode: 'owner' })} />
-    <div className="stat"><span className="pill">{tr('workflows.nodeCount', { n: draft.nodes.length })}</span><span className="pill">{tr('workflows.reworkCount', { n: draft.edges.filter((e: any) => (e.kind || 'flow') === 'rework').length })}</span></div>
+    <div className="stat" style={{ fontSize: 'var(--pl-font-micro)' }}><span className="pill">{tr('workflows.nodeCount', { n: draft.nodes.length })}</span><span className="pill">{tr('workflows.reworkCount', { n: draft.edges.filter((e: any) => (e.kind || 'flow') === 'rework').length })}</span></div>
+    {renderSessions()}
     <div className="sec">{tr('workflows.inspector.validationTitle')}</div><div className="check">{checks.map((c: any) => <span key={c.key} className={c.ok ? 'ok' : 'bad'} title={c.reason}>{`${c.ok ? '✓' : '✗'} ${c.label}`}</span>)}</div>
-    <div className="sec">{tr('workflows.inspector.addNode')}</div><div className="acts"><button className="pl-button" onClick={() => addNode('agent')}>{tr('workflows.inspector.addAgentNode')}</button><button className="pl-button" onClick={() => addNode('human')}>{tr('workflows.inspector.addHumanNode')}</button></div>
-    <div className="hint">{tr('workflows.inspector.startEndFixed')}</div></>);
+  </>);
   /* v0.4 M3：会话管理区——改名即时同步所有引用节点；被引用不可删（先解绑 N 个节点）；l1 固定不可删。 */
   const renderSessions = () => {
     const usageOf = (key: string) => draft.nodes.filter((n: any) => n.sessionKey === key).length;
@@ -153,7 +170,8 @@ export function WorkflowInspector({ draft, agents, catalog, checks, sel, onSelec
       })}
     </div>);
   };
-  return <aside className="pl-wf-inspector" aria-label={tr('workflows.inspector.title')}>{selectedEdge ? renderEdge(selectedEdge, sel.index) : (selectedNode ? renderNode(selectedNode) : renderGraph())}{renderSessions()}</aside>;
+  /* v0.4 M6：会话管理区只在 Workflow Edit 渲染；Node/Edge Edit 不出现。 */
+  return <aside className="pl-wf-inspector" aria-label={tr('workflows.inspector.title')}>{selectedEdge ? renderEdge(selectedEdge, sel.index) : (selectedNode ? renderNode(selectedNode) : renderGraph())}</aside>;
 }
 
 /* 会话名：点击进入行内编辑，Enter/失焦提交，Esc 取消（改名即时同步所有引用节点）。 */
