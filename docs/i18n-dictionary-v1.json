@@ -10,8 +10,8 @@
     "excluded": "品牌名 PiLine、DSH、Start/End/flow/rework 等协议词保留原文不设键；动态数据（Agent 名、任务标题、工作流名、模型名、Skill 名、工作区名、Cycle 名）不翻译",
     "combos": "组合行由键以 “ · ” 拼接，不单设键：工作流元信息「{n} 节点 · {n} 返工边 · {n} 个任务 · 更新 {age}」= workflows.nodeCount + workflows.reworkCount + workflows.taskCount + common.updatedAge；出边行「{target} · {kind}」= workflows.inspector.outEdgeItem；共享后缀 = common.sharedSuffix",
     "totals": {
-      "zh": 878,
-      "en": 878
+      "zh": 887,
+      "en": 887
     }
   },
   "zh": {
@@ -892,7 +892,16 @@
     "workflows.sessionUsedBy": "被 {n} 个节点使用",
     "workflows.sessionDeleteBlocked": "先解绑 {n} 个节点",
     "workflows.sessionL1Fixed": "任务负责人会话固定存在，不可删除",
-    "workflows.sessionAgentDeleted": "指派的 Agent 已删除，请重新选择会话"
+    "workflows.sessionAgentDeleted": "指派的 Agent 已删除，请重新选择会话",
+    "validation.sessions.rule": "会话绑定",
+    "validation.session.missing.fail": "节点 {node} 还没有绑定会话",
+    "validation.session.unknown.fail": "节点 {node} 引用了不存在的会话 {session}",
+    "validation.session.kindMismatch.fail": "节点 {node} 与会话 {session} 的类型不匹配",
+    "validation.session.bindAgent.fail": "会话 {session}（agent）必须绑定一个 Agent",
+    "validation.session.l1Agent.fail": "任务负责人会话 {session} 不能绑定 Agent",
+    "validation.session.l1.fail": "必须恰好有一个 key 为 l1 的任务负责人会话",
+    "validation.session.dupKey.fail": "会话 key 在同一版本内必须唯一",
+    "workflows.sessionClearedOnType": "节点类型已切换，原会话不再适用，已清空"
   },
   "en": {
     "prompt.diffSummary": "+{added} / -{removed} lines",
@@ -1772,6 +1781,15 @@
     "workflows.sessionUsedBy": "used by {n} nodes",
     "workflows.sessionDeleteBlocked": "unbind {n} nodes first",
     "workflows.sessionL1Fixed": "The task-owner session is built-in and cannot be deleted",
-    "workflows.sessionAgentDeleted": "The assigned agent was deleted, pick a session again"
+    "workflows.sessionAgentDeleted": "The assigned agent was deleted, pick a session again",
+    "validation.sessions.rule": "Sessions",
+    "validation.session.missing.fail": "Node {node} has no session bound",
+    "validation.session.unknown.fail": "Node {node} references unknown session {session}",
+    "validation.session.kindMismatch.fail": "Node {node} does not match session {session} kind",
+    "validation.session.bindAgent.fail": "Session {session} (agent) must bind an agent",
+    "validation.session.l1Agent.fail": "Owner session {session} must not bind an agent",
+    "validation.session.l1.fail": "Exactly one task-owner session with key l1 is required",
+    "validation.session.dupKey.fail": "Session keys must be unique within a version",
+    "workflows.sessionClearedOnType": "Node kind changed; the previous session no longer applies and was cleared"
   }
 }

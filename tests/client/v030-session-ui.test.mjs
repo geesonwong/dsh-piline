@@ -5,6 +5,12 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { readClientFile } from '../fixtures/client-source.mjs';
 
+const wfws = readClientFile('features/workflows/WorkflowWorkspace.tsx');
+const wfValidateSrc = readClientFile('features/workflows/useWorkflowDraft.tsx');
+const wfShared = readFileSync(new URL('../../src/shared/wf-validate.ts', import.meta.url), 'utf8');
+const tree = readClientFile('features/agents/AgentTree.tsx');
+const taskWs = readClientFile('features/tasks/TaskWorkspace.tsx');
+
 const here = new URL('../..', import.meta.url).pathname;
 const dict = JSON.parse(readFileSync(`${here}docs/i18n-dictionary-v1.json`, 'utf8'));
 const draft = readClientFile('features/workflows/useWorkflowDraft.tsx');
@@ -42,9 +48,9 @@ test('session guard ③: 会话管理区——改名同步、被引用不可删�
 });
 
 test('session guard ⑤ (M4): 同 Agent 第 N 个会话默认名带序号；显示去重；下拉/管理区统一排序', () => {
-  /* 默认命名：siblings 计数 → 首个裸显示名，后续「显示名 N」。 */
-  assert.match(draft, /const siblings = draftRef\.current\.sessions\.filter\(\(s: any\) => s\.agentId === agent\.id\)\.length;/, 'sibling count drives the default name');
-  assert.match(draft, /const name = siblings === 0 \? displayName : `\$\{displayName\} \$\{siblings \+ 1\}`;/, 'Nth session defaults to "DisplayName N"');
+  /* v0.4 M5 默认命名：L2 <slug>（同层同 slug 第 N 个 → L2 <slug> N）；真人会话恒 human。 */
+  assert.match(draft, /const name = isHuman \? 'human' : \(siblings === 0 \? `L2 \$\{slug\}` : `L2 \$\{slug\} \$\{siblings \+ 1\}`\);/, 'L2 sessions default to "L2 <slug>[ N]", humans stay human');
+  assert.match(draft, /const slug = agent\.name \|\| agent\.displayName \|\| key;/, 'slug (agent.name) drives the default name, not the display name');
   /* 显示去重：name === Agent 显示名 → 只显示名字；不同 → 「名字 · Agent显示名」。 */
   assert.match(inspector, /s\.name && dn && s\.name !== dn \? \{ primary: s\.name \|\| s\.key, secondary: dn \} : \{ primary: s\.name \|\| s\.key, secondary: '' \}/,
     'session display dedupes the agent display name');
@@ -66,4 +72,29 @@ test('session guard ④: 悬空 Agent 标红 + 字典新键齐备', () => {
   }
   assert.equal(dict.meta.totals.zh, Object.keys(dict.zh).length, 'zh total matches');
   assert.equal(dict.meta.totals.en, Object.keys(dict.en).length, 'en total matches');
+});
+
+test('session guard ⑥ (M5): 预览/校验传 sessions、类型联动过滤、L1 可改名、树带会话名、归档失败可见', () => {
+  /* ① 预览与草稿校验都带 sessions（真 bug：空会话表把 sessionKey 全判 unknown）。 */
+  assert.match(wfws, /sessions: active\.sessions \|\| \[\] \}, agents \|\| \[\]\)/, 'workspace preview validation passes the graph sessions');
+  assert.match(wfValidateSrc, /sessions: draft\?\.sessions \|\| \[\],/, 'draft validation passes draft.sessions');
+  assert.match(wfValidateSrc, /\['sessions', 'validation\.sessions\.rule'\]/, 'sessions is a first-class check item');
+  /* ⓪ 共享关系校验：带 sessions 时 normal 节点必须有会话；会话 kind/agentId 形状校验在位。 */
+  assert.match(wfShared, /sessions\.some\(x => n\.kind === 'human' \? x\.kind === 'human' : \(x\.kind === 'agent' \|\| x\.kind === 'l1_owner'\)\)/, 'relation rule: node needs a session only when a bindable session exists (import/legacy safe)');
+  assert.match(wfShared, /if \(x\.kind === 'agent' && !x\.agentId\) errors\.push/, 'relation rule: agent session must bind an agent');
+  /* ② 类型联动：三种类型各返回允许的 kind 集合；切换清空非法绑定并轻提示。 */
+  assert.match(inspector, /const allowedSessionKinds = \(k: string\) => k === 'human' \? \['human'\] : \['agent', 'l1_owner'\];/, 'kind→allowed session kinds mapping');
+  assert.match(inspector, /patch\.sessionKey = null; onError\(tr\('workflows\.sessionClearedOnType'\)\);/, 'invalid binding is cleared with a visible hint, never kept silently');
+  /* ①-补 客户端可读文案映射在位。 */
+  assert.match(wfValidateSrc, /validation\.session\.missing\.fail/, 'missing-session failure maps to readable zh');
+  /* ③ L1 会话常驻、可改名、不可删。 */
+  assert.match(inspector, /<SessionName name=\{sessionLabel\(s\)\} editable=\{true\}/, 'l1 session is renameable');
+  assert.match(inspector, /disabled=\{fixed \|\| used > 0\}/, 'l1 delete still locked');
+  assert.ok(!/editable=\{!fixed\}/.test(inspector), 'l1 row no longer un-editable');
+  /* ④ Agent 树带会话名与 L1/L2 徽标。 */
+  assert.match(taskWs, /instances=\{props\.state\.instances \|\| \[\]\}/, 'tree receives instance views');
+  assert.match(tree, /instBySession/, 'tree maps sessionId → session');
+  assert.match(tree, /pl-tree-sessn/, 'tree rows render the session name');
+  /* ⑤ 归档失败给用户可见反馈。 */
+  assert.match(wfws, /toastError\(setToast, ar\.error \|\| ar\.message/, 'archive failure is surfaced, never silent');
 });

@@ -136,6 +136,7 @@ export function validateGraphDefinition(input: any = {}): string[] {
     if (new Set(sessions.map(x => x.key)).size !== sessions.length) errors.push('Session keys must be unique within a version.');
     for (const x of sessions) {
       if (x.kind === 'l1_owner' && x.agentId) errors.push(`Session ${x.key} (l1_owner) must not bind an agent.`);
+      if (x.kind === 'agent' && !x.agentId) errors.push(`Session ${x.key} (agent) must bind an agent.`);
       if (x.kind !== 'l1_owner' && !x.agentId && String(input.scope || 'workspace') === 'workspace') errors.push(`Session ${x.key} (${x.kind}) must bind an agent.`);
     }
   }
@@ -143,6 +144,11 @@ export function validateGraphDefinition(input: any = {}): string[] {
   for (const n of nodes) {
     if (n.nodeRole !== 'normal') continue;
     if (!['agent', 'human', 'collab'].includes(n.kind)) { errors.push(`Node ${n.key} must be an agent, human or collab node.`); continue; }
+    /* v0.4 M5 关系校验：带会话定义时，normal 节点必须有会话——但仅当「存在可绑的会话」时才报错。
+       导入/旧数据路径可能还没有 human 会话（写路径会自动补），此时缺绑定不算错误，避免误伤。 */
+    if (sessions.length && !n.sessionKey
+        && sessions.some(x => n.kind === 'human' ? x.kind === 'human' : (x.kind === 'agent' || x.kind === 'l1_owner')))
+      errors.push(`Node ${n.key} has no session.`);
     /* v0.4 M1：节点显式 sessionKey 必须存在于本版本会话，且 kind 匹配（human 节点只能绑 human 会话）。 */
     if (n.sessionKey) {
       const sess = sessionByKey.get(String(n.sessionKey));

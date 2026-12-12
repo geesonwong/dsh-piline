@@ -57,7 +57,9 @@ export function WorkflowWorkspace({ scope, graphs, agents, sessionId, act, busy,
   const removeGraph = async (g: any) => {
     if (!g || isGlobal || isShared(g.id)) return;
     if ((Number(g.taskCount) || 0) > 0) return setToast({ text: tr('workflows.archiveBlocked', { n: g.taskCount }), kind: 'error' });
-    if (!(await act('graph.archive', { graphId: g.id, confirm: true }, false)).ok) return;
+    /* v0.4 M5：归档失败不再静默——Host 链路已验证可用（见报告），任何失败都给用户可见反馈。 */
+    const ar: any = await act('graph.archive', { graphId: g.id, confirm: true }, false);
+    if (!ar.ok) { toastError(setToast, ar.error || ar.message || tr('toast.updated'), ar.code); return; }
     if (activeId === g.id) setActiveId(null); setToast({ text: tr('toast.workflowArchived') });
   };
   const editGraph = async (g: any) => {
@@ -124,7 +126,7 @@ export function WorkflowWorkspace({ scope, graphs, agents, sessionId, act, busy,
   const renderPreview = () => {
     if (!active) return <EmptyState className="pl-wf-empty pl-wf-preview-empty" title={tr('empty.preview')} hint={<span>{tr('empty.previewHint')}</span>} />;
     const sharedRow = isShared(active.id), readOnly = !isGlobal && sharedRow, blocked = (Number(active.taskCount) || 0) > 0, hasWs = Boolean(latestWorkspaceSessionId());
-    const checks = wfValidate({ nodes: active.nodes || [], edges: active.edges || [], defaultL1AgentId: active.defaultL1AgentId, defaultL1Name: active.defaultL1Name }, agents || []);
+    const checks = wfValidate({ nodes: active.nodes || [], edges: active.edges || [], defaultL1AgentId: active.defaultL1AgentId, defaultL1Name: active.defaultL1Name, /* v0.4 M5：预览校验必须带上会话定义，否则 sessionKey 全判 unknown */ sessions: active.sessions || [] }, agents || []);
     const l1Name = l1OwnerOf(active, agents || []).name, nodes = active.nodes || [], agentMap = agentById(agents || []);
     return (<div className="pl-wf-preview-card"><div className="pl-wf-preview-head"><div className="pl-wf-actions">
       {readOnly ? <button className="pl-button primary" disabled={busy} onClick={() => copyGraph(active)}>{tr('workflows.copyToWorkspace')}</button>

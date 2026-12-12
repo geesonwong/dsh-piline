@@ -11,7 +11,7 @@ type CheckItem = { key: string; label: string; ok: boolean; reason: string };
 const CHECK_DEFS: Array<[string, string]> = [
   ['endpoints', 'validation.startEnd.rule'], ['terminals', 'validation.seEdges.rule'], ['connected', 'validation.reach.rule'], ['acyclic', 'validation.acyclic.rule'],
   ['kinds', 'validation.nodeKind.rule'], ['agentNodes', 'validation.assign.rule'], ['collabNodes', 'validation.collab.rule'], ['humanNodes', 'validation.humanAssign.rule'],
-  ['defaultL1', 'validation.defaultL1.rule'], ['rework', 'validation.rework.rule'], ['edges', 'validation.nodup.rule'],
+  ['defaultL1', 'validation.defaultL1.rule'], ['rework', 'validation.rework.rule'], ['edges', 'validation.nodup.rule'], ['sessions', 'validation.sessions.rule'],
 ];
 const SIMPLE_RULES: Array<[RegExp, string, string, boolean?]> = [
   [/^Workflow needs exactly one (Start|End)/, 'endpoints', 'validation.startEnd.fail'], [/^Default L1 must be an Agent\.$/, 'defaultL1', 'validation.defaultL1.fail'],
@@ -27,6 +27,8 @@ export function wfValidate(draft: any, agents: any[]) {
   const rawErrors = validateGraphDefinition({
     nodes: nodes.map((n: any) => { const a = n.agentId ? agentMap.get(n.agentId) : null, ak = n.assigneeKind || (n.kind === 'human' ? 'human' : (n.agentId ? 'agent' : null)); return { ...n, assigneeKind: n.kind === 'collab' && ak === 'l1_owner' ? '' : ak, agentKind: a?.kind, agentName: a ? (a.displayName || a.name) : n.agentName }; }),
     edges: edges.map((e: any) => ({ ...e, guardJson: (e.kind || 'flow') === 'rework' ? wfGuardText(e.guardJson) : e.guardJson })), defaultL1Kind: l1Ok ? 'agent' : undefined, ownedSkillsRefs: true,
+    /* v0.4 M5：会话定义随校验传入——空数组按「未携带会话信息」跳过（兼容旧数据）。 */
+    sessions: draft?.sessions || [],
   });
   const fail: Record<string, string> = {}, extra: CheckItem[] = [], mark = (k: string, r: string) => { if (!fail[k]) fail[k] = r; };
   for (const msg of rawErrors) {
@@ -35,6 +37,14 @@ export function wfValidate(draft: any, agents: any[]) {
     const ma = msg.match(/^Node (.+) needs (?:an Agent|a matching agent) assignee\.$/);
     if (ma) { const node = byKey.get(ma[1]), vars = { node: labelOf(ma[1]) }; if (node?.kind === 'collab') { mark('collabNodes', tr('validation.collab.fail', vars)); if (!node.agentId && node.assigneeKind !== 'l1_owner') mark('agentNodes', tr('validation.assign.fail', vars)); } else mark('agentNodes', tr('validation.assign.fail', vars)); continue; }
     if (/^(Edge .+ (?:points at a missing node|is a self-loop)|Duplicate .+ edge )/.test(msg)) { mark('edges', tr('validation.nodup.fail')); if (/is a self-loop/.test(msg) && edges.some((e: any) => (e.kind || 'flow') === 'rework' && e.fromKey === e.toKey)) mark('rework', tr('validation.rework.fail')); continue; }
+    /* v0.4 M5：会话关系校验的可读文案。 */
+    { const m = msg.match(/^Node (.+) has no session\.$/); if (m) { mark('sessions', tr('validation.session.missing.fail', { node: labelOf(m[1]) })); continue; } }
+    { const m = msg.match(/^Node (.+) references unknown session (.+)\.$/); if (m) { mark('sessions', tr('validation.session.unknown.fail', { node: labelOf(m[1]), session: m[2] })); continue; } }
+    { const m = msg.match(/^Node (.+) session (.+) kind mismatch\.$/); if (m) { mark('sessions', tr('validation.session.kindMismatch.fail', { node: labelOf(m[1]), session: m[2] })); continue; } }
+    { const m = msg.match(/^Session (.+) \((agent)\) must bind an agent\.$/); if (m) { mark('sessions', tr('validation.session.bindAgent.fail', { session: m[1] })); continue; } }
+    { const m = msg.match(/^Session (.+) \(l1_owner\) must not bind an agent\.$/); if (m) { mark('sessions', tr('validation.session.l1Agent.fail', { session: m[1] })); continue; } }
+    if (msg === "Exactly one L1 owner session with key 'l1' is required.") { mark('sessions', tr('validation.session.l1.fail')); continue; }
+    if (msg === 'Session keys must be unique within a version.') { mark('sessions', tr('validation.session.dupKey.fail')); continue; }
     extra.push({ key: `extra-${extra.length}`, label: msg, ok: false, reason: msg });
   }
   if (fail.endpoints && !fail.connected) mark('connected', tr('validation.reach.failMissing'));
@@ -125,10 +135,12 @@ export function useWorkflowDraft({ scope, graph, agents, act, setToast, onPublis
   };
   const addSession = (agent: any, nodeKey?: string) => {
     const key = nextSessionKey(agent.id);
-    /* v0.4 M4：同 Agent 第 N 个会话默认名 = 显示名 + 空格 + 序号（Larry（Dev） 2），裸 Agent 名只在第 1 个。 */
-    const displayName = agent.displayName || agent.name || key;
+    /* v0.4 M5：默认名 = 层级 + Agent slug（L2 developer）；同层同 slug 第 N 个 → `L2 developer N`（N≥2）。
+       真人会话恒为 human。命名仍可在会话管理区编辑。 */
+    const slug = agent.name || agent.displayName || key;
+    const isHuman = agent.kind === 'human';
     const siblings = draftRef.current.sessions.filter((s: any) => s.agentId === agent.id).length;
-    const name = siblings === 0 ? displayName : `${displayName} ${siblings + 1}`;
+    const name = isHuman ? 'human' : (siblings === 0 ? `L2 ${slug}` : `L2 ${slug} ${siblings + 1}`);
     mutate(d => ({ ...d, sessions: [...(d.sessions || []), { key, name, kind: 'agent', agentId: agent.id }] }));
     if (nodeKey) patchNode(nodeKey, { sessionKey: key, assigneeKind: 'agent', agentId: agent.id });
     return key;

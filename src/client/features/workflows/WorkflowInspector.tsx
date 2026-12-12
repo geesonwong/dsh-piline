@@ -19,11 +19,16 @@ export function WorkflowInspector({ draft, agents, catalog, checks, sel, onSelec
   const agentName = (a: any) => a ? (a.displayName || a.name) : '', roleOf = (a: any) => String(a?.name || '').trim() || tr('workflows.inspector.noRole');
   const currentAgent = (n: any) => list.find((a: any) => a.id === n.agentId) || null, nodeName = (key: string) => (draft.nodes.find((n: any) => n.key === key) || {}).name || key;
   const selectedNode = sel?.kind === 'node' ? draft.nodes.find((n: any) => n.key === sel.key) : null, selectedEdge = sel?.kind === 'edge' ? draft.edges[sel.index] : null;
+  /* v0.4 M5：类型与会话联动——每种节点类型只允许绑对应 kind 的会话；类型切换后原会话不再合法时
+     自动清空为「未选择会话」并轻提示（不静默保留非法绑定）。 */
+  const allowedSessionKinds = (k: string) => k === 'human' ? ['human'] : ['agent', 'l1_owner'];
   const changeKind = (n: any, kind: string) => {
     if (kind !== 'agent' && kind !== 'human' && kind !== 'collab') return;
     const cur = currentAgent(n), patch: any = { kind };
     if (kind === 'human') { patch.assigneeKind = 'human'; if (cur && cur.kind !== 'human') patch.agentId = null; }
     else { patch.assigneeKind = (kind === 'agent' && n.assigneeKind === 'l1_owner') ? 'l1_owner' : 'agent'; if (cur && cur.kind === 'human') patch.agentId = null; }
+    const sess = sessionOf(n);
+    if (sess && !allowedSessionKinds(kind).includes(sess.kind)) { patch.sessionKey = null; onError(tr('workflows.sessionClearedOnType')); }
     patchNode(n.key, patch);
   };
 
@@ -142,7 +147,7 @@ export function WorkflowInspector({ draft, agents, catalog, checks, sel, onSelec
         const used = usageOf(s.key), fixed = s.kind === 'l1_owner' || s.key === 'l1', agent = list.find((a: any) => a.id === s.agentId) || null;
         return (
           <div key={s.key} className="pl-session-row" data-session={s.key}>
-            <SessionName name={sessionLabel(s)} editable={!fixed} onCommit={(v: string) => renameSession(s.key, v)} />
+            <SessionName name={sessionLabel(s)} editable={true} onCommit={(v: string) => renameSession(s.key, v)} />
             <span className="pl-session-agent">{s.kind === 'agent' && agent ? <><Avatar agent={agent} size={16} />{s.name !== agentName(agent) ? <span className="pl-muted">{agentName(agent)}</span> : null}<span className="pl-muted pl-mono">{agent.name}</span></> : (fixed ? tr('canvas.l1Badge') : (s.kind === 'human' ? tr('agents.kindHuman') : ''))}</span>
             <span className="hint">{tr('workflows.sessionUsedBy', { n: used })}</span>
             <button className="pl-mini" disabled={fixed || used > 0} title={fixed ? tr('workflows.sessionL1Fixed') : (used > 0 ? tr('workflows.sessionDeleteBlocked', { n: used }) : tr('common.delete'))}
