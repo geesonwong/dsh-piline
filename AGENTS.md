@@ -1,7 +1,7 @@
 # AGENTS.md · dsh-piline 开发指南
 
 > **读者**：接手本仓的 Agent。**目标**：3 分钟内知道这是什么、改哪里、怎么验、踩什么会炸。
-> **本文件只写入口与硬约束**；分层架构全景、双库 v19 数据模型、48 个工具清单与完整「改什么去哪里」速查表见 **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)**，不在此复述。
+> **本文件只写入口与硬约束**；分层架构全景、双库 v20 数据模型、48 个工具清单与完整「改什么去哪里」速查表见 **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)**，不在此复述。
 > **书写规范**：祈使句 ＋ 判据 ＋ 表格。不写解释、举例、沿革、辩解。
 
 ---
@@ -13,8 +13,8 @@
 | 是什么 | **PiLine 的 DSH 插件**（DeepSeek Harness 插件）。任务编排、工作流、Agent、Skill 与人工闸门，全部跑在本机 SQLite。 |
 | 不是什么 | 不是 PiLine 产品主仓（`/Volumes/WorkSpace/CodeProjects/piline`，Python/Vue/PostgreSQL）。**本仓无 Alembic、无 PG、无 Vue**。 |
 | 与主仓关系 | 主仓的研发宪法（角色、任务流水线、验收门禁）管**主仓**；本仓只承接其中的提交纪律与门禁思想，不复述角色体系。 |
-| 语言 | TypeScript（Host ESM ＋ Client 单文件 Bundle）、SQLite v19、React（宿主提供的 React，不自带）。 |
-| 运行时 | Node.js ≥ 22.5（依赖内置 `node:sqlite`）；DSH `^0.2.2-rc.5`。 |
+| 语言 | TypeScript（Host ESM ＋ Client 单文件 Bundle）、SQLite v20、React（宿主提供的 React，不自带）。 |
+| 运行时 | Node.js ≥ 22.5（依赖内置 `node:sqlite`）；DSH `>=0.2.2-rc.5`（已在 0.3.0-alpha.1 上运行）。 |
 | 数据位置 | 全局库 `<DSH profile>/.piline/db/global.db`；工作区库 `<工作区>/.piline/db/piline.db`。 |
 
 ---
@@ -79,7 +79,7 @@ export PATH="/opt/homebrew/bin:$PATH"
 npx tsc --noEmit               # 门禁 1：strict 类型检查
 node scripts/build.mjs         # 门禁 2：重建 lib/（Host ESM + Client Bundle）
 node --test tests/*/*.test.mjs # 门禁 3：72 个套件（跑的是 lib/ 产物）
-node db/verify.mjs             # 门禁 4：双库 v19 五维不变量
+node db/verify.mjs             # 门禁 4：双库 v20 五维不变量
 ```
 
 - **顺序不可颠倒**：门禁 3、4 读 `lib/` 产物，未 build 的测试结果无效。
@@ -113,7 +113,7 @@ node db/verify.mjs             # 门禁 4：双库 v19 五维不变量
 
 | 内容 | 位置 |
 |---|---|
-| 分层架构全景、双库 v19 数据模型、Host 四层与 Client 组件体系、**完整修改速查表** | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) |
+| 分层架构全景、双库 v20 数据模型、Host 四层与 Client 组件体系、**完整修改速查表** | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) |
 | 归属 Skill、模板复制与四来源统计 | [docs/DETAIL.md](docs/DETAIL.md) |
 | 自动化控制面与派发协议 | [docs/automation-protocol.md](docs/automation-protocol.md) |
 | 运行时协作协议 RP v1 | [docs/runtime-protocol-v1.md](docs/runtime-protocol-v1.md) |
@@ -144,6 +144,6 @@ node db/verify.mjs             # 门禁 4：双库 v19 五维不变量
 | 6 | 发布 | `npm publish`（`publishConfig.access=public`）＋ `git tag v<ver>` ＋ push；**均需授权** |
 
 - 包内容由 `package.json` 的 `files` 白名单决定（`lib`、`db`、`presets`、`locale/*.json`、`docs/*`、`cordis.patch.yml`、`icon.svg`、`index.js`）。新增运行时资源必须加进 `files`，否则装到 profile 里缺文件。
-- `engines.dsh` 是宿主版本门（当前 `^0.2.2-rc.5`）；`dsh.bundle.patch` → `cordis.patch.yml` 负责自动挂载，缺了插件不会出现在宿主。
+- `engines.dsh` 是宿主版本门（当前 `>=0.2.2-rc.5`）；`dsh.bundle.patch` → `cordis.patch.yml` 负责自动挂载，缺了插件不会出现在宿主。宿主大版本升级后若被跳过，先看 `~/.dsh/bin/dsh-web-host.log` 里的 `skipping profile bundle` 一行。
 - 回滚：装回上一版 tgz，或 `dsh plugin remove dsh-piline` 后重装。
 - `lib/` 是入仓产物：不 build 直接 pack 会打出旧代码；`prepack` 钩子已兜住这一点。

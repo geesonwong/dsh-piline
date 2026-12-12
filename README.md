@@ -13,7 +13,7 @@ PiLine 是 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)�
 
 ## 安装
 
-要求：DSH `^0.2.2-rc.5`（已验证版本：`0.2.3-alpha.2` 及更新的 0.2.x），带图形界面的 Desktop 或 Web 形态。
+要求：DSH `>=0.2.2-rc.5`（已验证：`0.2.3-alpha.2`、`0.3.0-alpha.1`），带图形界面的 Desktop 或 Web 形态。
 
 发布到 npm 后：
 
