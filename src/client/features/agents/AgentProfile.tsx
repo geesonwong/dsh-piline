@@ -36,7 +36,7 @@ export function AgentProfile({ agent, isNew, scope, graphs, act, busy, catalog, 
   const remove = async () => { if (readOnly || !agent) return; const r = await act('agent.delete', { agentId: agent.agentId || agent.id, confirm: true }, tr('toast.agentDeleted')); if (r.ok) onClose(); else setError(errText(r.error, r.code)); };
 
   const title = isNew ? tr(human ? 'agents.newHuman' : 'agents.newAgent') : (f.displayName || 'Agent'), source = tr(shared || scope === 'global' ? 'workflows.srcGlobal' : 'workflows.srcOwn');
-  const canDelete = !isNew && !readOnly && scope === 'workspace', canCopy = (readOnly || scope === 'global') && !human, noSession = scope === 'global' && !latestWorkspaceSessionId(), ws = scope === 'workspace';
+  const canDelete = !isNew && !readOnly && scope === 'workspace' && !human, canCopy = (readOnly || scope === 'global') && !human, noSession = scope === 'global' && !latestWorkspaceSessionId(), ws = scope === 'workspace';
 
   return (<div className="pl-agent-detail">
     <div className="pl-agent-detail-head">
