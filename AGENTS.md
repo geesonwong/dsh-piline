@@ -1,7 +1,7 @@
 # AGENTS.md · dsh-piline 开发指南
 
 > **读者**：接手本仓的 Agent。**目标**：3 分钟内知道这是什么、改哪里、怎么验、踩什么会炸。
-> **本文件只写入口与硬约束**；分层架构全景、双库 v18 数据模型、48 个工具清单与完整「改什么去哪里」速查表见 **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)**，不在此复述。
+> **本文件只写入口与硬约束**；分层架构全景、双库 v19 数据模型、48 个工具清单与完整「改什么去哪里」速查表见 **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)**，不在此复述。
 > **书写规范**：祈使句 ＋ 判据 ＋ 表格。不写解释、举例、沿革、辩解。
 
 ---
@@ -13,7 +13,7 @@
 | 是什么 | **PiLine 的 DSH 插件**（DeepSeek Harness 插件）。任务编排、工作流、Agent、Skill 与人工闸门，全部跑在本机 SQLite。 |
 | 不是什么 | 不是 PiLine 产品主仓（`/Volumes/WorkSpace/CodeProjects/piline`，Python/Vue/PostgreSQL）。**本仓无 Alembic、无 PG、无 Vue**。 |
 | 与主仓关系 | 主仓的研发宪法（角色、任务流水线、验收门禁）管**主仓**；本仓只承接其中的提交纪律与门禁思想，不复述角色体系。 |
-| 语言 | TypeScript（Host ESM ＋ Client 单文件 Bundle）、SQLite v18、React（宿主提供的 React，不自带）。 |
+| 语言 | TypeScript（Host ESM ＋ Client 单文件 Bundle）、SQLite v19、React（宿主提供的 React，不自带）。 |
 | 运行时 | Node.js ≥ 22.5（依赖内置 `node:sqlite`）；DSH `^0.2.2-rc.5`。 |
 | 数据位置 | 全局库 `<DSH profile>/.piline/db/global.db`；工作区库 `<工作区>/.piline/db/piline.db`。 |
 
@@ -79,7 +79,7 @@ export PATH="/opt/homebrew/bin:$PATH"
 npx tsc --noEmit               # 门禁 1：strict 类型检查
 node scripts/build.mjs         # 门禁 2：重建 lib/（Host ESM + Client Bundle）
 node --test tests/*/*.test.mjs # 门禁 3：72 个套件（跑的是 lib/ 产物）
-node db/verify.mjs             # 门禁 4：双库 v18 五维不变量
+node db/verify.mjs             # 门禁 4：双库 v19 五维不变量
 ```
 
 - **顺序不可颠倒**：门禁 3、4 读 `lib/` 产物，未 build 的测试结果无效。
@@ -105,6 +105,7 @@ node db/verify.mjs             # 门禁 4：双库 v18 五维不变量
 | R10 | 样式只用 `--pl-*` 令牌，禁硬编码色值与字号 | 主题切换失效、排版守卫抓红 |
 | R11 | `lib/` 是入仓产物：改源码必须重建后再提交，禁手改 `lib/` | 仓库与运行态不一致，装到 DSH 里跑旧代码 |
 | R12 | 状态批量查询走 `repo` 的批量水合，禁在循环里逐条查 | `state()` 退化为约 1000 次 SQL 的 N+1 |
+| R13 | Agent 的 `name` 就是 **Slug ID**（`^[a-z0-9_]{1,48}$`），创建后不可变；真人恒为 `human` | 改名会让模板判重、配置镜像与历史归因全部错位；Host 侧 `save` 已忽略 name，禁在 UI 另开改名入口 |
 
 ---
 
@@ -112,7 +113,7 @@ node db/verify.mjs             # 门禁 4：双库 v18 五维不变量
 
 | 内容 | 位置 |
 |---|---|
-| 分层架构全景、双库 v18 数据模型、Host 四层与 Client 组件体系、**完整修改速查表** | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) |
+| 分层架构全景、双库 v19 数据模型、Host 四层与 Client 组件体系、**完整修改速查表** | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) |
 | 归属 Skill、模板复制与四来源统计 | [docs/DETAIL.md](docs/DETAIL.md) |
 | 自动化控制面与派发协议 | [docs/automation-protocol.md](docs/automation-protocol.md) |
 | 运行时协作协议 RP v1 | [docs/runtime-protocol-v1.md](docs/runtime-protocol-v1.md) |

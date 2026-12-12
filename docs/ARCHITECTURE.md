@@ -1,6 +1,6 @@
 # dsh-piline 架构正典（Architecture）
 
-> 适用版本：`dsh-piline` v0.2 重构基线（SQLite Schema v18 / D1=A 双库架构）  
+> 适用版本：`dsh-piline` v0.3.0（SQLite Schema v19 / D1=A 双库架构）  
 > 目标读者：维护或二次开发 `dsh-piline` 的工程师与 AI Agent——拿到本文即可快速定位任意模块、理解关键不变量并按门禁安全改码。
 
 ---
@@ -143,13 +143,13 @@ core_storage_layer: 基础设施与双库存储层 (src/host/core/ + db/) {
     style.border-radius: 8
     style.shadow: true
   }
-  global_db: Global SQLite v18\nglobal.db\n12 表 · 8 索引 · 19 触发器 {
+  global_db: Global SQLite v19\nglobal.db\n12 表 · 8 索引 · 19 触发器 {
     shape: cylinder
     width: 228
     style.border-radius: 8
     style.shadow: true
   }
-  ws_db: Workspace SQLite v18\npiline.db\n24 表 · 38 索引 · 25 触发器 {
+  ws_db: Workspace SQLite v19\npiline.db\n24 表 · 38 索引 · 25 触发器 {
     shape: cylinder
     width: 228
     style.border-radius: 8
@@ -170,7 +170,7 @@ core_storage_layer: 基础设施与双库存储层 (src/host/core/ + db/) {
 | `src/host/` | Host 后端源码（经 `esbuild` 逐文件转译为 ESM 至 `lib/host/*.js`，不打包，供测试与运行时按模块导入）。 |
 | `src/shared/` | Host 与 Client 共享的纯 TypeScript 契约、校验与工具函数（10 个模块）。 |
 | `src/client/` | Web Client 源码（Classic TSX，经 `esbuild` 单文件打包为 `lib/client.js`）。 |
-| `db/` | Global 与 Workspace 两套 SQLite v18 DDL、种子脚本、历史增量迁移 SQL 与五维验证门禁 `db/verify.mjs`。 |
+| `db/` | Global 与 Workspace 两套 SQLite v19 DDL、种子脚本、历史增量迁移 SQL 与五维验证门禁 `db/verify.mjs`。 |
 | `scripts/` | 构建与代码生成脚本：`build.mjs`（全量构建）、`gen-file-icons.mjs`（从 `assets/file-icons/` 生成 `src/client/file-icons.ts`）、`export-presets.mjs`（从全局库导出内建预置工作流）。 |
 | `tests/` | 72 个 `*.test.mjs`，按 `unit/`（纯函数）、`protocol/`（RP 验收）、`integration/`（真实 SQLite）、`client/`（前端与产物守卫）四类组织 + `fixtures/` 6 个公共夹具；约定见 `tests/README.md`。 |
 | `presets/` | 开箱自带的预置工作流 JSON（当前含 `getting-started.json`：「入门示例：把一件事做完」）。 |
@@ -197,7 +197,7 @@ core_storage_layer: 基础设施与双库存储层 (src/host/core/ + db/) {
 | | `task-repo.ts` | 任务运行时仓储：`loadWorkspaceSnapshot`（O(1) 固定 SQL 次数批量水合）、`loadScopedTaskState`、`resolveTaskRef`、`listReworkTargets`、`insertArtifact`。 |
 | | `collab-repo.ts` | 正交协作与控制面仓储：`insertHumanAsk`、`insertTaskNotice`、`insertTaskEvent`、`insertConsult`、`listConsultsForActor`、KV 设置读写、`upsertSessionBinding`、`insertToolAudit`。 |
 | `src/host/domain/` | `state.ts` | 拼装工作区面板完整快照 `buildWorkspaceState`（合并本地任务/设计、全局只读投影、Agent 树、配置诊断与工作区设置）。 |
-| | `agent.ts` | 双作用域 Agent CRUD、5 表引用删除守卫、模板直用拦截（`assertWorkspaceGraphId` / `assertWorkspaceAgentId`）、实例句柄命名规则（`T001-dev` / `t001-dev`）。 |
+| | `agent.ts` | 双作用域 Agent CRUD、5 表引用删除守卫、模板直用拦截（`assertWorkspaceGraphId` / `assertWorkspaceAgentId`）、实例句柄命名规则（`T001-dev` / `t001-dev`）。**v0.3.0 起 `name` 即 Slug ID**：`AGENT_SLUG_RE = /^[a-z0-9_]{1,48}$/`，`create` 校验（`agent/slug-invalid`）且真人强制 `human`，`save` 忽略 name 变更（不可变），重名转 `agent/slug-taken`(409)。 |
 | | `workflow.ts` | 双作用域工作流 CRUD、草稿差量保存与乐观锁、发布预检与 Skill 清单核验、`export/import`、模板 instantiate（含血缘写入与 Skill 落盘）、预置导入与 `.piline/config/` Git 镜像导入。 |
 | | `task-engine.ts` | 任务创建/启动/推进/收口/终止/暂停/恢复/归档、人工闸门裁决、`applyReworkDomain`、节点租约领取/完成/打回/阻塞、重启自愈 `reconcileTasks`、Task 目录管理、Task Note 校验、三层提示词拼接。 |
 | | `session.ts` | 会话角色判定 `roleOfDb`、`requireTaskActorInDb`、`bindL2Domain`（含存活复用与就绪补派）、`subagent/start|end` 与 `agent/status` 回调、按 `canonicalRoot` 隔离的 Agent 树构建 `buildAgentTreeFromContext`。 |
@@ -239,9 +239,11 @@ core_storage_layer: 基础设施与双库存储层 (src/host/core/ + db/) {
 
 ---
 
-## 3. 双库 v18 数据架构与迁移体系
+## 3. 双库 v19 数据架构与迁移体系
 
-PiLine 采用 **Global DB + Workspace DB 物理隔离** 的双 SQLite（`STRICT` 表 + `WAL` + `PRAGMA foreign_keys=ON`）架构。两库各自独立维护 `schema_migrations`，当前目标版本均为 **v18**（`GLOBAL_SCHEMA_VERSION = 18`、`WORKSPACE_SCHEMA_VERSION = 18`）。
+PiLine 采用 **Global DB + Workspace DB 物理隔离** 的双 SQLite（`STRICT` 表 + `WAL` + `PRAGMA foreign_keys=ON`）架构。两库各自独立维护 `schema_migrations`，当前目标版本均为 **v19**（`GLOBAL_SCHEMA_VERSION = 19`、`WORKSPACE_SCHEMA_VERSION = 19`）。
+
+> **v19（v0.3.0）**：`019_agent_slug.sql` 是纯数据步——把两库 `agents.name` / `global_agents.name` 清洗为合法 Slug（`[a-z0-9_]{1,48}`，真人固定 `human`），并把同库多个真人收敛为一个（按引用数→创建时间保留，其余软删、活动指派列重定向）。迁移不新增表/索引/触发器，`agents.name` 自此即 Agent 的不可变 Slug ID，也是跨模板判重的唯一键。
 
 ### 3.1 双库数据域结构图
 
@@ -271,7 +273,7 @@ global_db: Global DB · $DSH_PROFILE_DIR/.piline/db/global.db (12 表 · 8 索�
     style.border-radius: 8
     style.shadow: true
   }
-  g_skills: 规范化 Skill 包 (2 表 · v18)\nskill_packages (content_hash)\nskill_package_files (多文件正文) {
+  g_skills: 规范化 Skill 包 (2 表 · v19)\nskill_packages (content_hash)\nskill_package_files (多文件正文) {
     width: 228
     style.border-radius: 8
     style.shadow: true
@@ -303,7 +305,7 @@ workspace_db: Workspace DB · <workspace>/.piline/db/piline.db (24 表 · 38 索
     style.border-radius: 8
     style.shadow: true
   }
-  w_collab: 正交交互与统一事件 (4 表 · v18)\nhuman_asks · agent_consults\ntask_notices\ntask_events (单调 seq) {
+  w_collab: 正交交互与统一事件 (4 表 · v19)\nhuman_asks · agent_consults\ntask_notices\ntask_events (单调 seq) {
     width: 228
     style.border-radius: 8
     style.shadow: true
@@ -340,16 +342,16 @@ workspace_db: Workspace DB · <workspace>/.piline/db/piline.db (24 表 · 38 索
 
 `ensureDatabase(dbPath, opts)` 同时驱动 Global 与 Workspace 两套迁移：
 
-1. **全新建库**：检测 `*_meta` 表不存在时，在单条 `BEGIN IMMEDIATE` 事务内执行完整 `schema.sql`、写入 `schema_version = 18`、在 `schema_migrations` 登记 `000_schema_init` 及脚本 SHA-256 前 16 位，并按需执行 `seed.sql`（若无真人则种入 `Boss`）。
+1. **全新建库**：检测 `*_meta` 表不存在时，在单条 `BEGIN IMMEDIATE` 事务内执行完整 `schema.sql`、写入 `schema_version = 19`、在 `schema_migrations` 登记 `000_schema_init` 及脚本 SHA-256 前 16 位，并按需执行 `seed.sql`（若无真人则种入 `Boss`）。
 2. **存量升级前置安全**：
    - 若库版本大于插件目标版本，直接拒绝并关闭连接（防止旧版插件破坏新库）。
    - 对非内存库升级前调用 `backupWithRotation(db, dirname(dbPath), keep = 5)`，通过 `VACUUM INTO` 生成一致性热备并滚动清理超过 5 份的旧备份。
    - 临时关闭 `PRAGMA foreign_keys=OFF` 以支持 SQLite 表重建，并在 `finally` 中恢复。
 3. **Pre-flight 老库修复（Global 专属 `preflightGlobal`）**：
-   - 兼容早期仅含 `global_meta` + `global_settings` 的 2 表老库（v1）：直接应用完整 `schema.sql` 升至 v18 并随后补种 `seed.sql`。
+   - 兼容早期仅含 `global_meta` + `global_settings` 的 2 表老库（v1）：直接应用完整 `schema.sql` 升至 v19 并随后补种 `seed.sql`。
    - 兼容历史漏列的中间版本（如缺失 `models_json` / `skills_json` / `owned_skills_json` 或 v15 缺失 `global_graph_nodes.sort_order`）：依据 `GLOBAL_COL_REPAIRS` 自动补列，并对 `sort_order` 按 `(node_role='start') DESC, layout_y, layout_x, rowid` 窗口函数回填。
    - 已有 `legacyGlobalStepApplied()` 跳过已由 Pre-flight 补齐的 `< 18` 步骤。
-4. **单步原子提交与外键门禁**：按版本号递增逐个执行 `^\d+_.*\.sql$`；每个文件独占一个 `BEGIN IMMEDIATE` 事务，执行完 v18 全局迁移后自动跑 `syncGlobalSkillPackages(tx)`，登记 `schema_migrations` 与 `*_meta.schema_version`，**在 `COMMIT` 之前执行 `PRAGMA foreign_key_check`**——若存在任何外键违例或 SQL 异常，该步整事务回滚、连接安全关闭，库精确停留在 `k-1` 版本，修复后可幂等续跑至 v18。
+4. **单步原子提交与外键门禁**：按版本号递增逐个执行 `^\d+_.*\.sql$`；每个文件独占一个 `BEGIN IMMEDIATE` 事务，执行完 v18 全局迁移后自动跑 `syncGlobalSkillPackages(tx)`，登记 `schema_migrations` 与 `*_meta.schema_version`，**在 `COMMIT` 之前执行 `PRAGMA foreign_key_check`**——若存在任何外键违例或 SQL 异常，该步整事务回滚、连接安全关闭，库精确停留在 `k-1` 版本，修复后可幂等续跑至 v19。
 
 ### 3.4 关键数据机制详解
 
@@ -374,11 +376,11 @@ workspace_db: Workspace DB · <workspace>/.piline/db/piline.db (24 表 · 38 索
 
 | 维度 | 校验内容 | 核心断言 |
 |---|---|---|
-| **Dim 1：双路径 Schema 等价** | 将真实历史快照（Workspace `v1`/`v15`/`v17` 含旧表业务数据；Global `v1(2表)`/`v10`/`v15(缺sort_order)`/`v17` 含重名与归属 Skill）经真实 `ensureDatabase` 升至 v18，与全新 `schema.sql` 逐表/逐列/逐索引签名/逐触发器比对。 | 结构 100% 等价 + v17→v18 业务数据无损迁移 + `foreign_key_check` 零违例 + `integrity_check = ok`。 |
+| **Dim 1：双路径 Schema 等价** | 将真实历史快照（Workspace `v1`/`v15`/`v17` 含旧表业务数据；Global `v1(2表)`/`v10`/`v15(缺sort_order)`/`v17` 含重名与归属 Skill）经真实 `ensureDatabase` 升至 v19，与全新 `schema.sql` 逐表/逐列/逐索引签名/逐触发器比对。 | 结构 100% 等价 + v17→v18 业务数据无损迁移 + `foreign_key_check` 零违例 + `integrity_check = ok`。 |
 | **Dim 2：双库对称性与反向探针** | 在 Global 与 Workspace 两库上执行反向非法写入（重名活跃 Agent、人类作默认 L1、指派类型不匹配、越界边、缺 guard 返工边、修改/删除已发布版本任意表、非法枚举/JSON）。 | 所有非法 SQL 必须被 `CHECK` / `UNIQUE` / `TRIGGER` 明确拒绝。 |
 | **Dim 3：零重复 B-Tree 索引** | 遍历 Global（12 表）与 Workspace（24 表）的 `PRAGMA index_list` + `PRAGMA index_info` + 部分索引 `WHERE` 规范化签名。 | 任何表不允许存在列序与过滤条件相同的重复索引（v18 已清除全部 13 组冗余索引）。 |
 | **Dim 4：热查询 `EXPLAIN QUERY PLAN` 守卫** | 对 6 条核心高频 SQL（`ix_human_asks_timeout`、`ix_agent_consults_route`、`ix_dispatches_due`、`ix_agent_sessions_node`、`ix_node_edges_incoming`、`ix_tasks_active`）跑 `EXPLAIN QUERY PLAN`。 | 必须命中预期索引、禁止意外全表 `SCAN`，排序查询禁止 `USE TEMP B-TREE FOR ORDER BY`。 |
-| **Dim 5：单步回滚与 Rework 多轮 Outbox 探针** | 5a：向 `017_owned_skills.sql` 注入错误 SQL，验证 v15→v18 在第 17 步失败后精确回滚至 16（无残留列），恢复脚本后幂等续跑至 18 且等价；5b：对同节点连续调用 `enqueueDispatch` 模拟第 1/2/3 轮返工与同轮重入。 | 单步回滚干净可续跑；同轮重入返回 `duplicate`，第 2/3 轮均 `enqueued` 且 `cause_id` 完整留存。 |
+| **Dim 5：单步回滚与 Rework 多轮 Outbox 探针** | 5a：向 `017_owned_skills.sql` 注入错误 SQL，验证 v15→v19 在第 17 步失败后精确回滚至 16（无残留列），恢复脚本后幂等续跑至 19 且等价；5b：对同节点连续调用 `enqueueDispatch` 模拟第 1/2/3 轮返工与同轮重入。 | 单步回滚干净可续跑；同轮重入返回 `duplicate`，第 2/3 轮均 `enqueued` 且 `cause_id` 完整留存。 |
 
 ---
 
@@ -534,8 +536,8 @@ DSH Web 宿主通过 `window.__ModuleLoader__.load({ id, factory(require) { ... 
 - **7 大业务域（`src/client/features/`）**：
   1. **`shells/`**：`PanelShell` 统一顶栏/Toast/并发变更提醒条/浮层出口；`GlobalPanel`（4 页签：工作流/Agent/Skills/设置）；`WorkspacePanel`（5 页签：任务/工作流/Agent/Skills/设置 + 待决策角标）。
   2. **`tasks/`**：`TaskWorkspace`（任务表与可拖拽宽度的 `AgentTree` 分栏）、`TasksView`（窄宽自适应卡片/宽屏分组表/Zen 专注视图/列配置）、`TaskDetailDrawer`（三页签 B/C/D：实例画布、产出文件树 `WorkspaceFiles`、时间线与 Note）、`NewTaskDialog`。
-  3. **`workflows/`**：`WorkflowWorkspace`（左目录 + 右预览/编辑；工作区只列自有工作流，入口固定「空白创建 / 模板创建 / 导入」，模板创建是列表上方内联选择区）、`WorkflowEditor`（含全屏模式与草稿脏检查）、`useWorkflowDraft`（草稿状态机、客户端预校验 `wfValidate` 与 `expectedDraftRevision` 提交）、`WorkflowCanvas`、`WorkflowInspector`、`AgentPicker`。
-  4. **`agents/`**：`AgentPage`（机器 Agent / 真人分区搜索；不再提供新建真人）、`AgentCard`、`AgentProfile`（新建/编辑/复制模板/归属 Skill；真人可改名与头像，但不可删除）、`AgentTree`（L0→L1→L2 实时运行态与会话跳转）。
+  3. **`workflows/`**：`WorkflowWorkspace`（左目录 + 右预览/编辑；工作区只列自有工作流，入口固定「空白创建 / 模板创建 / 导入」；模板创建是两步弹框——选模板后就地展开引入清单「1 个工作流 + n 个 Agent」，按 slug 排除已存在与真人）、`WorkflowEditor`（含全屏模式与草稿脏检查）、`useWorkflowDraft`（草稿状态机、客户端预校验 `wfValidate` 与 `expectedDraftRevision` 提交）、`WorkflowCanvas`、`WorkflowInspector`、`AgentPicker`。
+  4. **`agents/`**：`AgentPage`（只列工作区自有 Agent，入口固定「空白创建 → 模板创建」，模板创建弹框选全局 Agent 模板后复制；不再显示全局分组、不再新建真人）、`AgentCard`（副标题显示 slug）、`AgentProfile`（新建/编辑/复制模板/归属 Skill；「Slug ID」输入框新建可填、编辑只读、真人固定 `human`；真人可改名与头像但不可删除）、`AgentTree`（L0→L1→L2 实时运行态与会话跳转）。
   5. **`skills/`**：`SkillsPage`（SS/WS 共用的只读四来源 Skill 统计与右侧固定预览窗，工作区路由失败时全局页自动降级回全局引用）。
   6. **`gate/`**：`GateGuide`（对话输入框上方待办闸门提示条）、`GateCardBody`（对话流 `piline_gate` 卡片正文）、`DecisionPanel`（订阅 `decisionBus` 弹出统一审批/答复抽屉）、`DecisionInbox`（任务页顶部收件箱）。
   7. **`settings/`**：`WorkspaceSettingsPage`（偏好 / 外观 / 概览三分区：默认 L1 负责人、任务表列序、主题语言、`.piline/config/` 导入导出、任务目录总览与数据库信息）。项目提示词分区自 v0.3.0 起暂时关闭，`PromptSection` 实现与三层预览保留未挂载。
