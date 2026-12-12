@@ -13,7 +13,7 @@
 
 1. **单向分层依赖**
    - Host 内部严格按 `core/ → repo/ → domain/ → transport/` 单向依赖，外部通过 `src/host/service.ts` 薄门面与 `src/host/plugin.ts` 激活入口装配。
-   - `transport/` 严禁直接写 SQL（由 `tests/wave2-architecture.test.mjs` 静态守卫校验 `transport/tools.ts` 零 `.prepare(`）；`core/` 零业务依赖；`shared/` 零 Node/DOM 依赖，同时服务 Host 与 Client。
+   - `transport/` 严禁直接写 SQL（由 `tests/integration/wave2-architecture.test.mjs` 静态守卫校验 `transport/tools.ts` 零 `.prepare(`）；`core/` 零业务依赖；`shared/` 零 Node/DOM 依赖，同时服务 Host 与 Client。
 2. **不可变 `WorkspaceContext` 防跨库串扰**
    - `StoreManager` 以 `canonicalPath(ws.path)` 为键管理多工作区数据库连接与目录文件锁，每次解析产出 `Object.freeze()` 冻结的 `WorkspaceContext` 快照（携带 `db`、`workspaceId`、`workspace`、`globalDb`、`sessionId`、`canonicalRoot`、`store`）。
    - 所有同步与异步领域路径一律显式传递 `wctx`，严禁在 `await` 前后依赖可变 `this.db` 游标；并发穿插写入多工作区时绝不串库。
@@ -172,7 +172,7 @@ core_storage_layer: 基础设施与双库存储层 (src/host/core/ + db/) {
 | `src/client/` | Web Client 源码（Classic TSX，经 `esbuild` 单文件打包为 `lib/client.js`）。 |
 | `db/` | Global 与 Workspace 两套 SQLite v18 DDL、种子脚本、历史增量迁移 SQL 与五维验证门禁 `db/verify.mjs`。 |
 | `scripts/` | 构建与代码生成脚本：`build.mjs`（全量构建）、`gen-file-icons.mjs`（从 `assets/file-icons/` 生成 `src/client/file-icons.ts`）、`export-presets.mjs`（从全局库导出内建预置工作流）。 |
-| `tests/` | 73 个 `*.test.mjs` 自动化测试套件 + `tests/helpers/` 6 个公共测试夹具（覆盖协议、迁移、并发隔离、N+1 守卫、排版、i18n、Client Bundle 等）。 |
+| `tests/` | 72 个 `*.test.mjs`，按 `unit/`（纯函数）、`protocol/`（RP 验收）、`integration/`（真实 SQLite）、`client/`（前端与产物守卫）四类组织 + `fixtures/` 6 个公共夹具；约定见 `tests/README.md`。 |
 | `presets/` | 开箱自带的预置工作流 JSON（当前含 `getting-started.json`：「入门示例：把一件事做完」）。 |
 | `docs/` | 成型文档正本：`ARCHITECTURE.md`（本文）、`DETAIL.md`（功能规格与归属 Skill 细则）、`automation-protocol.md`、`runtime-protocol-v1.md`、`i18n-dictionary-v1.json`（双语字典正本，被 Client 直接 `import`）。 |
 | `locale/` / `assets/` / `cordis.patch.yml` | 插件清单本地化（`en.json` / `zh.json`）、文件类型 SVG 图标源文件、Cordis 自动挂载补丁。 |
@@ -433,7 +433,7 @@ DSH Runtime / Browser HTTP / Agent Tools / Slash Commands
 
 ### 4.4 `state()` 批量查询防 N+1
 
-`buildWorkspaceState(wctx, view)`（`src/host/domain/state.ts`）委托 `loadWorkspaceSnapshot(wctx.db)`（`src/host/repo/task-repo.ts`）以**固定常数次 SQL**（约 10–14 条全量查询，与任务数和节点数无关）一次性拉取 `tasks`、`nodes`、`node_edges`、`agent_instances`、`agent_sessions`、`node_leases`、`agent_consults`、`task_notices`、`task_events`、`human_asks` 与 `workspace_settings`，随后在内存通过 `Map` / `groupCapped` 按 `taskId` 聚合装配（每任务截断最近 5 条 consult / 8 条 notice / 5 条 event / 8 条决策记录），并合并 `sharedAgentsProjection` / `sharedGraphsProjection`。`tests/wave2-architecture.test.mjs` 对「15 任务 × 4 节点」强制断言 `db.prepare` 总调用次数 `<= 25`。
+`buildWorkspaceState(wctx, view)`（`src/host/domain/state.ts`）委托 `loadWorkspaceSnapshot(wctx.db)`（`src/host/repo/task-repo.ts`）以**固定常数次 SQL**（约 10–14 条全量查询，与任务数和节点数无关）一次性拉取 `tasks`、`nodes`、`node_edges`、`agent_instances`、`agent_sessions`、`node_leases`、`agent_consults`、`task_notices`、`task_events`、`human_asks` 与 `workspace_settings`，随后在内存通过 `Map` / `groupCapped` 按 `taskId` 聚合装配（每任务截断最近 5 条 consult / 8 条 notice / 5 条 event / 8 条决策记录），并合并 `sharedAgentsProjection` / `sharedGraphsProjection`。`tests/integration/wave2-architecture.test.mjs` 对「15 任务 × 4 节点」强制断言 `db.prepare` 总调用次数 `<= 25`。
 
 ### 4.5 `ChangeBus` + SSE 推送与异步 Outbox
 
@@ -492,7 +492,7 @@ DSH Web 宿主通过 `window.__ModuleLoader__.load({ id, factory(require) { ... 
 `scripts/build.mjs` 为此设计了三层保障：
 1. **Classic JSX 运行时**：`jsx: 'transform'`、`jsxFactory: 'React.createElement'`、`jsxFragment: 'React.Fragment'`，避免引入 `react/jsx-runtime` 额外依赖。
 2. **`single-host-react` esbuild 插件**：banner 在工厂顶层执行一次 `var __hostReact = require('react');`，插件拦截所有 `import React from 'react'` 映射到 `module.exports = __hostReact`，保证全 Bundle 仅向宿主请求一次 `'react'`，与宿主共享同一 React 实例与 Hooks 调度器。
-3. **资源内联与执行态守卫**：`esbuild` 将全部 `.ts`/`.tsx`、6 份 `.css`（`loader: { '.css': 'text' }`）、`docs/i18n-dictionary-v1.json`、`marked` 与 `DOMPurify` 全量内联至 `lib/client.js`；`tests/client-bundle.test.mjs` 在隔离沙箱中真实执行 `lib/client.js` 的工厂函数，强制断言 `asked === ['react']` 且零相对路径 `require`。
+3. **资源内联与执行态守卫**：`esbuild` 将全部 `.ts`/`.tsx`、6 份 `.css`（`loader: { '.css': 'text' }`）、`docs/i18n-dictionary-v1.json`、`marked` 与 `DOMPurify` 全量内联至 `lib/client.js`；`tests/client/client-bundle.test.mjs` 在隔离沙箱中真实执行 `lib/client.js` 的工厂函数，强制断言 `asked === ['react']` 且零相对路径 `require`。
 
 ### 5.2 6 份独立 CSS 令牌与局部主题
 
@@ -513,7 +513,7 @@ DSH Web 宿主通过 `window.__ModuleLoader__.load({ id, factory(require) { ... 
 
 ### 5.3 双语国际化（`src/client/i18n/index.tsx`）
 
-- 直接 `import I18N_DICT from '../../../docs/i18n-dictionary-v1.json'` 作为唯一字典正本（`tests/i18n.test.mjs` 守卫 Client 必须直引正本且 `zh`/`en` 键完全对齐）。
+- 直接 `import I18N_DICT from '../../../docs/i18n-dictionary-v1.json'` 作为唯一字典正本（`tests/client/i18n.test.mjs` 守卫 Client 必须直引正本且 `zh`/`en` 键完全对齐）。
 - `tr(keyOrZh, vars?)` 同时支持键名与中文源串反查，支持 `{name}` 占位符替换；`errText(error, code?)` 将 Host 错误码（如 `version/published`、`graph/assignment`、`task/closed`）映射为本地化提示，未命中则透传 Host 原文。
 - `useLang()` 订阅模块级 `langStore`，点击 `LangButton` 切换后所有已挂载的面板与浮层即时重渲染并同步根元素 `lang` 属性（持久化于 `localStorage['piline.lang']`）。
 
@@ -561,16 +561,16 @@ DSH Web 宿主通过 `window.__ModuleLoader__.load({ id, factory(require) { ... 
 
 | # | 常见需求变更 | 首选修改文件（1–3 个） | 必跑验证命令 |
 |---|---|---|---|
-| 1 | **新增任务字段**（如增加标签/截止时间） | ① `db/workspace/schema.sql` + 新增量迁移 `db/workspace/019_*.sql`（并升 `migrator.ts` 版本号）<br>② `src/shared/contracts.ts`（`TaskView`）+ `src/host/repo/task-repo.ts`（水合查询）<br>③ `src/host/domain/task-engine.ts`（`TASK_EDITABLE_FIELDS` / `pickTaskPatch` / `createTaskRowDomain`） | `npx tsc --noEmit`<br>`node scripts/build.mjs`<br>`node db/verify.mjs`<br>`node --test tests/service.test.mjs tests/wt-task-table.test.mjs` |
-| 2 | **新增工作流校验规则** | ① `src/shared/wf-validate.ts`（`validateGraphDefinition` / `graphConfigWarnings`，Host 与 Client 共用）<br>② 如需前端草稿即时标红，同步检查 `src/client/features/workflows/useWorkflowDraft.tsx`（`wfValidate`）<br>③ 如需库层兜底，更新 `db/{global,workspace}/schema.sql` 约束或触发器 | `npx tsc --noEmit`<br>`node scripts/build.mjs`<br>`node --test tests/shared.test.mjs tests/graph-partial-update.test.mjs` |
-| 3 | **新增原生 Tool** | ① `src/host/domain/*.ts`（实现领域方法，接收不可变 `WorkspaceContext`）<br>② `src/host/service.ts`（在 `PilineService` 暴露薄委托方法）<br>③ `src/host/transport/tools.ts`（在 `runtimeSpecs` / `wfTool` / `agTool` 追加声明，严禁在 `tools.ts` 写 `.prepare(`） | `npx tsc --noEmit`<br>`node scripts/build.mjs`<br>`node --test tests/tools-scope.test.mjs tests/tool-schema-items.test.mjs tests/wave2-architecture.test.mjs` |
-| 4 | **新增 HTTP 路由或 Action** | ① `src/host/transport/actions.ts`（在 `WORKSPACE` 或 `GLOBAL` 路由表登记）或 `src/host/transport/routes.ts`（新 HTTP 端点）<br>② 若为**只读 Action**，必须在 `src/shared/contracts.ts` 的 `READONLY_*_ACTIONS` 登记，避免误推 SSE `rev`<br>③ 前端在 `src/client/store/api.tsx` 或目标 feature 中通过 `queryAction` / `postAction` 调用 | `npx tsc --noEmit`<br>`node scripts/build.mjs`<br>`node --test tests/routes.test.mjs tests/service.test.mjs` |
-| 5 | **新增数据库迁移** | ① 同步更新 `db/workspace/schema.sql`（和/或 `db/global/schema.sql`）目标终态<br>② 新增编号脚本 `db/{workspace,global}/019_<name>.sql`（适配 `PRAGMA foreign_keys=OFF` 与增量升级）<br>③ 更新 `src/host/core/migrator.ts` 的 `*_SCHEMA_VERSION` 常量，并同步 `db/verify.mjs` 的表/索引/触发器计数与 EQP 探针 | `npx tsc --noEmit`<br>`node scripts/build.mjs`<br>`node db/verify.mjs`<br>`node --test tests/db.test.mjs tests/lifecycle.test.mjs` |
-| 6 | **新增前端页面或弹窗** | ① 在 `src/client/features/<域>/` 新建组件（浮层类统一使用 `Modal` + `PanelShell` 的 `overlays` 或 `OverlaySlot`）<br>② 在 `src/client/features/shells/WorkspacePanel.tsx` 或 `GlobalPanel.tsx` 挂载页签/浮层<br>③ 补充样式至对应 `src/client/styles/*.css` 与文案至 `docs/i18n-dictionary-v1.json` | `npx tsc --noEmit`<br>`node scripts/build.mjs`<br>`node --test tests/client-bundle.test.mjs tests/i18n.test.mjs` |
-| 7 | **修改主题、字号或样式** | ① 主题色/字号/间距令牌：`src/client/styles/tokens.css`<br>② 对应业务域样式：`primitives.css` / `tasks.css` / `workflow.css` / `agents-skills.css` / `settings-gate.css`<br>③ 切记受排版守卫约束（字体与行高规则见 `tests/typography.test.mjs`） | `node scripts/build.mjs`<br>`node --test tests/typography.test.mjs tests/client-bundle.test.mjs` |
-| 8 | **修改或新增双语文案** | ① 编辑唯一字典正本 `docs/i18n-dictionary-v1.json`（`zh` 与 `en` 必须成对增删，用户可见文案统一使用 `Skill`/`Skills` 而非中文「技能」）<br>② 在前端通过 `tr('key', vars)` 引用；若新增 Host 错误码映射，更新 `src/client/i18n/index.tsx` 的 `ERROR_CODE_KEY` | `npx tsc --noEmit`<br>`node scripts/build.mjs`<br>`node --test tests/i18n.test.mjs tests/client-bundle.test.mjs` |
-| 9 | **修改 Skill 扫描或校验规则** | ① 纯校验与筛选规则：`src/shared/owned-skills.ts`（双端共享）<br>② 磁盘扫描（A/B 来源）、frontmatter 寻址与原子读写：`src/host/domain/skills-config.ts`<br>③ 发布/启动存在性核验：`src/host/domain/workflow.ts`（`publishSkillsCheck`）与 `src/host/domain/task-engine.ts`（`assertTaskSkillsAvailableDomain`） | `npx tsc --noEmit`<br>`node scripts/build.mjs`<br>`node --test tests/owned-skills.test.mjs tests/skill-read.test.mjs tests/skills-stats.test.mjs tests/wave2-architecture.test.mjs` |
-| 10 | **修改任务目录命名或 Git 忽略规则** | ① `.piline/.gitignore` 内容与工作区数据路径：`src/host/core/paths.ts`（`WORKSPACE_GITIGNORE_CONTENT`、`ensureWorkspaceDataDir`）<br>② 任务子目录命名（`<YYMMDD>-T<三位>`）、`.piline-task.json` 与仓库 `.gitignore` 自动追加：`src/host/domain/task-engine.ts`（`ensureTaskDirIgnored`、`ensureTaskDir`）<br>③ 安全路径校验与列表遍历过滤：`src/host/domain/skills-config.ts`（`resolveSafeTaskPath`、`taskDirListingDomain`） | `npx tsc --noEmit`<br>`node scripts/build.mjs`<br>`node --test tests/paths.test.mjs tests/task-dir.test.mjs tests/config-files.test.mjs` |
+| 1 | **新增任务字段**（如增加标签/截止时间） | ① `db/workspace/schema.sql` + 新增量迁移 `db/workspace/019_*.sql`（并升 `migrator.ts` 版本号）<br>② `src/shared/contracts.ts`（`TaskView`）+ `src/host/repo/task-repo.ts`（水合查询）<br>③ `src/host/domain/task-engine.ts`（`TASK_EDITABLE_FIELDS` / `pickTaskPatch` / `createTaskRowDomain`） | `npx tsc --noEmit`<br>`node scripts/build.mjs`<br>`node db/verify.mjs`<br>`node --test tests/integration/service.test.mjs tests/integration/wt-task-table.test.mjs` |
+| 2 | **新增工作流校验规则** | ① `src/shared/wf-validate.ts`（`validateGraphDefinition` / `graphConfigWarnings`，Host 与 Client 共用）<br>② 如需前端草稿即时标红，同步检查 `src/client/features/workflows/useWorkflowDraft.tsx`（`wfValidate`）<br>③ 如需库层兜底，更新 `db/{global,workspace}/schema.sql` 约束或触发器 | `npx tsc --noEmit`<br>`node scripts/build.mjs`<br>`node --test tests/integration/shared.test.mjs tests/integration/graph-partial-update.test.mjs` |
+| 3 | **新增原生 Tool** | ① `src/host/domain/*.ts`（实现领域方法，接收不可变 `WorkspaceContext`）<br>② `src/host/service.ts`（在 `PilineService` 暴露薄委托方法）<br>③ `src/host/transport/tools.ts`（在 `runtimeSpecs` / `wfTool` / `agTool` 追加声明，严禁在 `tools.ts` 写 `.prepare(`） | `npx tsc --noEmit`<br>`node scripts/build.mjs`<br>`node --test tests/integration/tools-scope.test.mjs tests/integration/tool-schema-items.test.mjs tests/integration/wave2-architecture.test.mjs` |
+| 4 | **新增 HTTP 路由或 Action** | ① `src/host/transport/actions.ts`（在 `WORKSPACE` 或 `GLOBAL` 路由表登记）或 `src/host/transport/routes.ts`（新 HTTP 端点）<br>② 若为**只读 Action**，必须在 `src/shared/contracts.ts` 的 `READONLY_*_ACTIONS` 登记，避免误推 SSE `rev`<br>③ 前端在 `src/client/store/api.tsx` 或目标 feature 中通过 `queryAction` / `postAction` 调用 | `npx tsc --noEmit`<br>`node scripts/build.mjs`<br>`node --test tests/integration/routes.test.mjs tests/integration/service.test.mjs` |
+| 5 | **新增数据库迁移** | ① 同步更新 `db/workspace/schema.sql`（和/或 `db/global/schema.sql`）目标终态<br>② 新增编号脚本 `db/{workspace,global}/019_<name>.sql`（适配 `PRAGMA foreign_keys=OFF` 与增量升级）<br>③ 更新 `src/host/core/migrator.ts` 的 `*_SCHEMA_VERSION` 常量，并同步 `db/verify.mjs` 的表/索引/触发器计数与 EQP 探针 | `npx tsc --noEmit`<br>`node scripts/build.mjs`<br>`node db/verify.mjs`<br>`node --test tests/integration/db.test.mjs tests/integration/lifecycle.test.mjs` |
+| 6 | **新增前端页面或弹窗** | ① 在 `src/client/features/<域>/` 新建组件（浮层类统一使用 `Modal` + `PanelShell` 的 `overlays` 或 `OverlaySlot`）<br>② 在 `src/client/features/shells/WorkspacePanel.tsx` 或 `GlobalPanel.tsx` 挂载页签/浮层<br>③ 补充样式至对应 `src/client/styles/*.css` 与文案至 `docs/i18n-dictionary-v1.json` | `npx tsc --noEmit`<br>`node scripts/build.mjs`<br>`node --test tests/client/client-bundle.test.mjs tests/client/i18n.test.mjs` |
+| 7 | **修改主题、字号或样式** | ① 主题色/字号/间距令牌：`src/client/styles/tokens.css`<br>② 对应业务域样式：`primitives.css` / `tasks.css` / `workflow.css` / `agents-skills.css` / `settings-gate.css`<br>③ 切记受排版守卫约束（字体与行高规则见 `tests/client/typography.test.mjs`） | `node scripts/build.mjs`<br>`node --test tests/client/typography.test.mjs tests/client/client-bundle.test.mjs` |
+| 8 | **修改或新增双语文案** | ① 编辑唯一字典正本 `docs/i18n-dictionary-v1.json`（`zh` 与 `en` 必须成对增删，用户可见文案统一使用 `Skill`/`Skills` 而非中文「技能」）<br>② 在前端通过 `tr('key', vars)` 引用；若新增 Host 错误码映射，更新 `src/client/i18n/index.tsx` 的 `ERROR_CODE_KEY` | `npx tsc --noEmit`<br>`node scripts/build.mjs`<br>`node --test tests/client/i18n.test.mjs tests/client/client-bundle.test.mjs` |
+| 9 | **修改 Skill 扫描或校验规则** | ① 纯校验与筛选规则：`src/shared/owned-skills.ts`（双端共享）<br>② 磁盘扫描（A/B 来源）、frontmatter 寻址与原子读写：`src/host/domain/skills-config.ts`<br>③ 发布/启动存在性核验：`src/host/domain/workflow.ts`（`publishSkillsCheck`）与 `src/host/domain/task-engine.ts`（`assertTaskSkillsAvailableDomain`） | `npx tsc --noEmit`<br>`node scripts/build.mjs`<br>`node --test tests/integration/owned-skills.test.mjs tests/integration/skill-read.test.mjs tests/integration/skills-stats.test.mjs tests/integration/wave2-architecture.test.mjs` |
+| 10 | **修改任务目录命名或 Git 忽略规则** | ① `.piline/.gitignore` 内容与工作区数据路径：`src/host/core/paths.ts`（`WORKSPACE_GITIGNORE_CONTENT`、`ensureWorkspaceDataDir`）<br>② 任务子目录命名（`<YYMMDD>-T<三位>`）、`.piline-task.json` 与仓库 `.gitignore` 自动追加：`src/host/domain/task-engine.ts`（`ensureTaskDirIgnored`、`ensureTaskDir`）<br>③ 安全路径校验与列表遍历过滤：`src/host/domain/skills-config.ts`（`resolveSafeTaskPath`、`taskDirListingDomain`） | `npx tsc --noEmit`<br>`node scripts/build.mjs`<br>`node --test tests/integration/paths.test.mjs tests/integration/task-dir.test.mjs tests/integration/config-files.test.mjs` |
 
 ---
 
@@ -582,7 +582,7 @@ DSH Web 宿主通过 `window.__ModuleLoader__.load({ id, factory(require) { ... 
 |---|---|---|
 | **门禁 1：类型检查** | `npx tsc --noEmit` | 校验全部 `src/**/*.ts` 与 `src/**/*.tsx` 的 TypeScript 类型与 JSON 导入完整性。 |
 | **门禁 2：全量构建** | `node scripts/build.mjs` | 清空并重建 `lib/`：逐文件编译 `src/shared/**`、`src/host/**`、`src/entry.ts`（→ `lib/index.js`），并以 `single-host-react` 打包 `src/client/index.tsx`（→ `lib/client.js`）。 |
-| **门禁 3：自动化测试套件** | `node --test tests/*.test.mjs` | 执行全仓 73 个测试套件（涵盖协议 R1–R8、双库迁移、并发隔离、N+1 守卫、Client Bundle 沙箱执行、i18n 字典对齐、排版守卫与端到端流程）。 |
+| **门禁 3：自动化测试套件** | `node --test tests/*/*.test.mjs` | 执行全仓 72 个测试套件（涵盖协议 R1–R8、双库迁移、并发隔离、N+1 守卫、Client Bundle 沙箱执行、i18n 字典对齐、排版守卫与端到端流程）。 |
 | **门禁 4：数据库五维门禁** | `node db/verify.mjs` | 验证双路径 Schema 等价、双库触发器对称性反向探针、零重复索引、6 条热查询 EQP 索引命中、单步迁移回滚与 Rework 多轮 Outbox 因果幂等。 |
 
 > **运行时说明**：

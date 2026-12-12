@@ -92,7 +92,7 @@ Agent 在 **PiLine** 面板的 Agent 页维护：显示名、角色、提示词�
 ```sh
 npx tsc --noEmit               # 门禁 1：TypeScript 类型检查
 node scripts/build.mjs         # 门禁 2：全量构建 lib/（Host ESM + Client 单文件 Bundle）
-node --test tests/*.test.mjs   # 门禁 3：全仓 73 个自动化测试套件
+node --test tests/*/*.test.mjs # 门禁 3：全仓 72 个自动化测试套件（unit/protocol/integration/client）
 node db/verify.mjs             # 门禁 4：SQLite v18 五维数据库不变量门禁
 ```
 

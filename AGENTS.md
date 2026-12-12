@@ -48,7 +48,7 @@
 | `db/global/`、`db/workspace/` | `schema.sql`（终态）＋ 编号增量迁移（`018_*`、`019_*`…） | 新增迁移必须同步三处，见 §5-R6 |
 | `db/verify.mjs` | 五维数据库不变量门禁 | 改 schema 必须同步其表/索引/触发器计数与 EQP 探针 |
 | `scripts/` | `build.mjs`、`gen-file-icons.mjs`、`export-presets.mjs` | — |
-| `tests/` | 74 个 `node --test` 套件 ＋ `tests/helpers/` | 跑的是 `lib/` 产物，**必须在 build 之后** |
+| `tests/` | 72 个套件，按 `unit/`（纯函数）、`protocol/`（RP 验收）、`integration/`（真实 SQLite）、`client/`（前端与产物守卫）分类 ＋ `fixtures/` 夹具 | 跑的是 `lib/` 产物，**必须在 build 之后**；约定见 `tests/README.md` |
 | `docs/` | 5 份正本：`ARCHITECTURE.md`、`DETAIL.md`、`automation-protocol.md`、`runtime-protocol-v1.md`、`i18n-dictionary-v1.json` | 禁新增过程性/历史性文档 |
 
 ---
@@ -64,7 +64,7 @@
 | 新增 HTTP 路由 / Action | ① `transport/actions.ts` 登记（`WORKSPACE` 或 `GLOBAL`）② **只读**的必须在 `shared/contracts.ts` 的 `READONLY_*_ACTIONS` 登记 ③ 前端用 `queryAction` / `postAction` |
 | 新增数据库迁移 | ① `db/{global,workspace}/schema.sql` 更新终态 ② 新增 `019_<name>.sql` ③ `core/migrator.ts` 版本常量 ＋ `db/verify.mjs` 计数与探针 |
 | 新增前端页面 / 弹窗 | ① `features/<域>/` 建组件 ② `features/shells/WorkspacePanel.tsx` 或 `GlobalPanel.tsx` 挂载 ③ 样式进对应 CSS、文案进 i18n 字典 |
-| 改主题 / 字号 / 间距 | 只改 `styles/tokens.css`（`--pl-*` 令牌）；业务域微调进对应 CSS。受 `tests/typography.test.mjs` 守卫 |
+| 改主题 / 字号 / 间距 | 只改 `styles/tokens.css`（`--pl-*` 令牌）；业务域微调进对应 CSS。受 `tests/client/typography.test.mjs` 守卫 |
 | 改双语文案 | 只改 `docs/i18n-dictionary-v1.json`（`zh`/`en` 成对），前端 `tr('key', vars)` 引用 |
 | 改工作流校验 | `shared/wf-validate.ts`（双端共用）；前端即时标红在 `features/workflows/useWorkflowDraft.tsx` |
 
@@ -76,7 +76,7 @@
 export PATH="/opt/homebrew/bin:$PATH"
 npx tsc --noEmit               # 门禁 1：strict 类型检查
 node scripts/build.mjs         # 门禁 2：重建 lib/（Host ESM + Client Bundle）
-node --test tests/*.test.mjs   # 门禁 3：74 个套件（跑的是 lib/ 产物）
+node --test tests/*/*.test.mjs # 门禁 3：72 个套件（跑的是 lib/ 产物）
 node db/verify.mjs             # 门禁 4：双库 v18 五维不变量
 ```
 

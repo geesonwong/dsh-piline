@@ -57,7 +57,7 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "typecheck": "tsc --noEmit",
-    "test": "bash -c 'ELECTRON_RUN_AS_NODE=1 \"$DSH_NODE_EXECUTABLE\" --test tests/*.test.mjs'",
+    "test": "bash -c 'ELECTRON_RUN_AS_NODE=1 \"$DSH_NODE_EXECUTABLE\" --test tests/*/*.test.mjs'",
     "verify": "bash -c 'ELECTRON_RUN_AS_NODE=1 \"$DSH_NODE_EXECUTABLE\" db/verify.mjs'"
   }
 }
