@@ -68,6 +68,8 @@
 | 改双语文案 | 只改 `docs/i18n-dictionary-v1.json`（`zh`/`en` 成对），前端 `tr('key', vars)` 引用 |
 | 改工作流校验 | `shared/wf-validate.ts`（双端共用）；前端即时标红在 `features/workflows/useWorkflowDraft.tsx` |
 
+> **已关闭的界面入口（v0.3.0，2026-12-12 Geeson 拍板，勿擅自恢复）**：设置页「项目提示词」分区、Agent 编辑与环节编辑的「模型」、Agent 列表的「新建真人」、真人的删除按钮。相关实现、字典键、数据字段与 Host 接口全部保留，只关界面入口；恢复须 Geeson 拍板。
+
 ---
 
 ## §4 四道门禁（每次改动按序全跑）

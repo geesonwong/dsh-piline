@@ -234,7 +234,7 @@ core_storage_layer: 基础设施与双库存储层 (src/host/core/ + db/) {
 | `lib/` | `format.tsx`：状态/优先级徽章、相对时间文案、模型展示名等 UI 格式化器。 |
 | `store/`（6 个） | `api.tsx`（`call` / `queryAction` / `postAction` / `skillAction` / `fetchCatalog`）、`piline-store.tsx`（多作用域缓存、`normalizeState`、`usePiline`、`BroadcastChannel`、`WS_TREE_CACHE`）、`sse.tsx`（SSE 连接、心跳与 45s 看门狗）、`theme.tsx`（局部主题 `auto/light/dark` 与 `PlRoot` 窄宽监听）、`prefs.tsx`（`localStorage` 持久化偏好）、`decision-bus.tsx`（单订阅者决策面板唤起总线）。 |
 | `bridge/`（3 个） | `overlay.tsx`（`shell.overlay` 浮层宿主 `OverlayMount` 与面板级作用域 `OverlaySlot`）、`composer.tsx`（通过官方 `sessions.scope` + `conversation.input` 向输入框追加文本/引用 chip、预填启动指令）、`resource.tsx`（经 `sidebarRight.openResource` 打开文件、`uiWorkspace.openSession` 跳会话、剪贴板复制）。 |
-| `components/`（10 个） | `Icons.tsx`、`Avatar.tsx`、`SlotGuard.tsx`（React ErrorBoundary）、`Modal.tsx`（`Modal`/`ConfirmButton`/`PromptDialog`/焦点陷阱）、`FormPrimitives.tsx`（`Field`/`Toast`/`LiveBadge`/`ThemeButton`/`FilterBar`/`EmptyState`/`SectionHead`）、`PromptEditor.tsx`（全屏 Markdown 提示词编辑器 + Diff 对比）、`AssetFields.tsx`（模型与 Skill 配置区）、`SkillConfigDialog.tsx`（双栏引用/归属 Skill 配置弹框）、`ColumnOrderEditor.tsx`（任务表列显隐与排序）、`FlowCanvasCore.tsx`（任务与工作流共用 SVG/DOM 画布内核）。 |
+| `components/`（10 个） | `Icons.tsx`、`Avatar.tsx`、`SlotGuard.tsx`（React ErrorBoundary）、`Modal.tsx`（`Modal`/`ConfirmButton`/`PromptDialog`/焦点陷阱）、`FormPrimitives.tsx`（`Field`/`Toast`/`LiveBadge`/`ThemeButton`/`FilterBar`/`EmptyState`/`SectionHead`）、`PromptEditor.tsx`（全屏 Markdown 提示词编辑器 + Diff 对比）、`AssetFields.tsx`（模型与 Skill 配置区；`showModels` 开关可只留 Skill，v0.3.0 起两处调用均关闭模型）、`SkillConfigDialog.tsx`（双栏引用/归属 Skill 配置弹框）、`ColumnOrderEditor.tsx`（任务表列显隐与排序）、`FlowCanvasCore.tsx`（任务与工作流共用 SVG/DOM 画布内核）。 |
 | `features/`（7 大业务域 · 24 个文件） | `shells/`（`PanelShell`、`GlobalPanel`、`WorkspacePanel`）、`tasks/`（`TaskWorkspace`、`TasksView`、`TaskDetailDrawer`、`NewTaskDialog`、`WorkspaceFiles`）、`workflows/`（`WorkflowWorkspace`、`WorkflowEditor`、`WorkflowCanvas`、`WorkflowInspector`、`useWorkflowDraft`、`AgentPicker`）、`agents/`（`AgentPage`、`AgentCard`、`AgentProfile`、`AgentTree`）、`skills/`（`SkillsPage`）、`gate/`（`GateGuide`、`GateCardBody`、`DecisionPanel`、`DecisionInbox`）、`settings/`（`WorkspaceSettingsPage`）。 |
 
 ---
@@ -458,7 +458,7 @@ DSH Runtime / Browser HTTP / Agent Tools / Slash Commands
 
 #### 三层提示词机制（`src/host/prompt-section.ts` + `src/host/domain/task-engine.ts`）
 
-1. **Layer 1 · `## 项目提示词`**：存 `workspace_settings['project_prompt']`（UTF-16 计长上限 `131072` 字符，全空白即清除，非空原样保留不 trim）。
+1. **Layer 1 · `## 项目提示词`**：存 `workspace_settings['project_prompt']`（UTF-16 计长上限 `131072` 字符，全空白即清除，非空原样保留不 trim）。设置页编辑入口自 v0.3.0 起暂时关闭，层本身与 `workspace.prompt.*` 接口保留。
 2. **Layer 2 · `## Agent 提示词`**：取绑定 `agents.base_prompt`。
 3. **Layer 3 · `## 环节提示词` / `## 任务说明与环节协议`**：取当前 `nodes.prompt`（或 L1/L2 启动派工任务正文 + 协作协议）。
 
@@ -534,11 +534,11 @@ DSH Web 宿主通过 `window.__ModuleLoader__.load({ id, factory(require) { ... 
 - **7 大业务域（`src/client/features/`）**：
   1. **`shells/`**：`PanelShell` 统一顶栏/Toast/并发变更提醒条/浮层出口；`GlobalPanel`（4 页签：工作流/Agent/Skills/设置）；`WorkspacePanel`（5 页签：任务/工作流/Agent/Skills/设置 + 待决策角标）。
   2. **`tasks/`**：`TaskWorkspace`（任务表与可拖拽宽度的 `AgentTree` 分栏）、`TasksView`（窄宽自适应卡片/宽屏分组表/Zen 专注视图/列配置）、`TaskDetailDrawer`（三页签 B/C/D：实例画布、产出文件树 `WorkspaceFiles`、时间线与 Note）、`NewTaskDialog`。
-  3. **`workflows/`**：`WorkflowWorkspace`（左目录 + 右预览/编辑）、`WorkflowEditor`（含全屏模式与草稿脏检查）、`useWorkflowDraft`（草稿状态机、客户端预校验 `wfValidate` 与 `expectedDraftRevision` 提交）、`WorkflowCanvas`、`WorkflowInspector`、`AgentPicker`。
-  4. **`agents/`**：`AgentPage`（机器 Agent / 真人分区搜索）、`AgentCard`、`AgentProfile`（新建/编辑/复制模板/归属 Skill）、`AgentTree`（L0→L1→L2 实时运行态与会话跳转）。
+  3. **`workflows/`**：`WorkflowWorkspace`（左目录 + 右预览/编辑；工作区只列自有工作流，入口固定「空白创建 / 模板创建 / 导入」，模板创建是列表上方内联选择区）、`WorkflowEditor`（含全屏模式与草稿脏检查）、`useWorkflowDraft`（草稿状态机、客户端预校验 `wfValidate` 与 `expectedDraftRevision` 提交）、`WorkflowCanvas`、`WorkflowInspector`、`AgentPicker`。
+  4. **`agents/`**：`AgentPage`（机器 Agent / 真人分区搜索；不再提供新建真人）、`AgentCard`、`AgentProfile`（新建/编辑/复制模板/归属 Skill；真人可改名与头像，但不可删除）、`AgentTree`（L0→L1→L2 实时运行态与会话跳转）。
   5. **`skills/`**：`SkillsPage`（SS/WS 共用的只读四来源 Skill 统计与右侧固定预览窗，工作区路由失败时全局页自动降级回全局引用）。
   6. **`gate/`**：`GateGuide`（对话输入框上方待办闸门提示条）、`GateCardBody`（对话流 `piline_gate` 卡片正文）、`DecisionPanel`（订阅 `decisionBus` 弹出统一审批/答复抽屉）、`DecisionInbox`（任务页顶部收件箱）。
-  7. **`settings/`**：`WorkspaceSettingsPage`（项目提示词编辑与三层预览、默认 L1 负责人、任务表列序、`.piline/config/` 导入导出、任务目录总览与数据库信息）。
+  7. **`settings/`**：`WorkspaceSettingsPage`（偏好 / 外观 / 概览三分区：默认 L1 负责人、任务表列序、主题语言、`.piline/config/` 导入导出、任务目录总览与数据库信息）。项目提示词分区自 v0.3.0 起暂时关闭，`PromptSection` 实现与三层预览保留未挂载。
 
 ### 5.6 8 项 DSH 客户端 UI 接入契约（`src/client/index.tsx`）
 
