@@ -72,7 +72,7 @@ DROP TABLE IF EXISTS _agent_slug;
 
 CREATE TRIGGER trg_global_gs_published_ins
 BEFORE INSERT ON global_graph_sessions
-FOR EACH ROW WHEN (SELECT status FROM graph_versions WHERE id = NEW.graph_version_id) = 'published'
+FOR EACH ROW WHEN (SELECT status FROM global_graph_versions WHERE id = NEW.graph_version_id) = 'published'
 BEGIN
   SELECT RAISE(ABORT, 'published graph_version is immutable');
 END;
@@ -80,15 +80,15 @@ END;
 CREATE TRIGGER trg_global_gs_published_upd
 BEFORE UPDATE ON global_graph_sessions
 FOR EACH ROW WHEN OLD.graph_version_id <> NEW.graph_version_id
-  OR (SELECT status FROM graph_versions WHERE id = OLD.graph_version_id) = 'published'
-  OR (SELECT status FROM graph_versions WHERE id = NEW.graph_version_id) = 'published'
+  OR (SELECT status FROM global_graph_versions WHERE id = OLD.graph_version_id) = 'published'
+  OR (SELECT status FROM global_graph_versions WHERE id = NEW.graph_version_id) = 'published'
 BEGIN
   SELECT RAISE(ABORT, 'published graph_version is immutable');
 END;
 
 CREATE TRIGGER trg_global_gs_published_del
 BEFORE DELETE ON global_graph_sessions
-FOR EACH ROW WHEN (SELECT status FROM graph_versions WHERE id = OLD.graph_version_id) = 'published'
+FOR EACH ROW WHEN (SELECT status FROM global_graph_versions WHERE id = OLD.graph_version_id) = 'published'
 BEGIN
   SELECT RAISE(ABORT, 'published graph_version is immutable');
 END;

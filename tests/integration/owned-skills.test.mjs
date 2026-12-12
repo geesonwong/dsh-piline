@@ -144,7 +144,7 @@ test('migration v17->v18: 两库都新增 owned_skills_json，默认 []，数据
     wsDb.close();
     const upWs = ensureDatabase(wsPath, { kind: 'workspace', schemaPath: workspaceSchemaPath, workspaceId: 'ws-1', workspacePath: join(root, 'ws') });
     assert.equal(upWs.schemaVersion, SCHEMA_VERSION);
-    assert.equal(SCHEMA_VERSION, 22, 'schema bumped to 22 (v22 会话默认名=层级+slug)');
+    assert.equal(SCHEMA_VERSION, 23, 'schema bumped to 23 (v23 陈旧指针修复)');
     for (const table of ['agents', 'graph_nodes']) {
       const col = upWs.db.prepare(`SELECT dflt_value d FROM pragma_table_info('${table}') WHERE name='owned_skills_json'`).get();
       assert.ok(col, `${table}.owned_skills_json exists after migration`);

@@ -170,7 +170,7 @@ test('migration v13 adds nodes.skills_json and keeps old rows at []', () => {
     mkdirSync(join(root, '.piline'), { recursive: true });
     const up = ensureDatabase(dbPath, { kind: 'workspace', schemaPath: workspaceSchema, workspaceId: 'ws-1', workspacePath: root });
     assert.equal(up.schemaVersion, SCHEMA_VERSION);
-    assert.equal(SCHEMA_VERSION, 22, 'schema bumped to 22');
+    assert.equal(SCHEMA_VERSION, 23, 'schema bumped to 23');
     const col = up.db.prepare("SELECT * FROM pragma_table_info('nodes') WHERE name='skills_json'").get();
     assert.ok(col, 'nodes.skills_json exists');
     assert.equal(col.dflt_value, "'[]'");
@@ -194,7 +194,11 @@ test('editor exposes prompt + skills for start/end and serializes them', () => {
   const src = readClientSource();
   /* v0.2 模块化：属性面板在 features/workflows/WorkflowInspector.tsx，节点渲染函数为 renderNode；保存在 useWorkflowDraft.tsx。 */
   const inspector = sliceBetween(readClientFile('features/workflows/WorkflowInspector.tsx'), 'const renderNode = (n: any) =>', 'const ownerAgent = ');
-  assert.match(inspector, /\{marker \|\| n\.kind !== 'human' \? \([^\n]*\n\s*<AssetFields [^\n]*\n?\s*models=\{strListOf\(n\.models\)\} skills=\{strListOf\(n\.skills\)\}/, 'marker inspector renders nodeAssets (skills/models)');
+  /* v0.4 M6：属性面板按「名称→类型→会话→提示词→Skill→默认模型→出边」重排，AssetFields 收成一行调用；
+     判据随之改为「条件含 marker 且同时传 models/skills」——意图（开始/结束节点也能配 Skill 与模型）不变。 */
+  assert.match(inspector, /\{marker \|\| n\.kind !== 'human' \? <AssetFields showModels=\{true\} skillsFirst=\{true\} models=\{strListOf\(n\.models\)\} skills=\{strListOf\(n\.skills\)\}/,
+    'marker inspector renders nodeAssets (skills/models)');
+  assert.doesNotMatch(inspector, /\{!marker && n\.kind !== 'human' \? <AssetFields/, 'marker nodes must not be excluded from the skills/models block');
   /* 2026-12-10：提示词输入统一改为 PromptField（内联 Markdown 预览 + 编辑弹框），
      判据对象随之改成「挂载 PromptField 且写回走 patchNode」——两条都在，比旧断言更严。 */
   const labelAt = inspector.indexOf("const promptLabel = tr(!marker && n.kind === 'human' ? 'workflows.inspector.noteField' : 'workflows.inspector.promptField');");
