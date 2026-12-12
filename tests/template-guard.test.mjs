@@ -11,6 +11,7 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { newTestService, TEST_LEAD, TEST_DEV } from './helpers/seed-fixture.mjs';
+import { readClientSource } from './helpers/client-source.mjs';
 
 function make() {
   const root = mkdtempSync(join(tmpdir(), 'piline-template-'));
@@ -180,12 +181,13 @@ test('task.run（piline_run 入口）拦缺技能；负责人自己的技能也�
 });
 
 test('客户端源码：候选只列工作区项，复制走 instantiate，模板文案在产物里', async () => {
-  const source = readFileSync(new URL('../src/client/index.ts', import.meta.url), 'utf8');
+  const source = readClientSource();
   /* 指派候选与新建节点兜底都不抓全局 Agent（两处 pool）。 */
-  const pools = [...source.matchAll(/const pool = \(agents \|\| \[\]\)\.filter\(a => !isShared\(a\.id\)/g)];
+  const pools = [...source.matchAll(/const pool = \(agents \|\| \[\]\)\.filter\(\(a: any\) => !isShared\(a\.id\)/g)];
   assert.equal(pools.length, 2, 'AgentPicker 与 addNode 的候选池都排除全局条目');
   /* 建任务工作流候选只有本工作区分组，旧的全局分组已删。 */
-  assert.match(source, /const own = \(published \|\| \[\]\)\.filter\(g => !isShared\(g\.id\)\);/);
+  /* v0.2 模块化：弹框在 features/tasks/NewTaskDialog.tsx，判定改为 id 前缀 shared:（与 isShared 同一判据）。 */
+  assert.match(source, /const own = \(published \|\| \[\]\)\.filter\(\(g: any\) => !String\(g\?\.id \|\| ''\)\.startsWith\('shared:'\)\);/);
   assert.ok(!source.includes('options(shared)'), '建任务弹框不再渲染全局工作流分组');
   /* 复制走 instantiate，旧的自动克隆 action 已删。 */
   assert.match(source, /'workflow\.instantiate'/);
@@ -199,7 +201,7 @@ test('客户端源码：候选只列工作区项，复制走 instantiate，模�
   const bundle = readFileSync(new URL('../lib/client.js', import.meta.url), 'utf8');
   assert.ok(bundle.includes('全局定义都是模板'), 'bundle 含模板说明文案');
   assert.ok(bundle.includes('先在一个项目工作区里打开 PiLine'), 'bundle 含无绑定工作区的提示');
-  const hostBundle = readFileSync(new URL('../lib/host/service.js', import.meta.url), 'utf8');
+  const hostBundle = readFileSync(new URL('../lib/host/domain/agent.js', import.meta.url), 'utf8');
   assert.ok(hostBundle.includes('复制到工作区'), 'host 守卫拒绝文案在产物里');
 });
 
@@ -210,8 +212,8 @@ test('面板 action 接线：workflow/agent.instantiate 返回 state + result', 
     x.svc.global.prepare(`INSERT INTO global_agents (id,kind,name,display_name,role,avatar_color,avatar_seed,base_prompt,model,owned_skills_json)
       VALUES ('tpl-lead','agent','tpl-lead','模板负责人','负责人','#123456','lead01','你是负责人','', '[]')`).run();
     x.svc.global.prepare(`INSERT INTO global_graphs (id,key,name,description) VALUES ('tpl-graph','tpl','模板流程','x')`).run();
-    x.svc.global.prepare(`INSERT INTO global_graph_versions (id,graph_id,version,status,default_l1_agent_id,published_at,published_by)
-      VALUES ('tpl-v1','tpl-graph',1,'published','tpl-lead',?,'test')`).run(Date.now());
+    x.svc.global.prepare(`INSERT INTO global_graph_versions (id,graph_id,version,status,default_l1_agent_id,published_by)
+      VALUES ('tpl-v1','tpl-graph',1,'draft','tpl-lead','test')`).run();
     const node = x.svc.global.prepare(`INSERT INTO global_graph_nodes (id,graph_version_id,key,name,kind,node_role,layout_x,layout_y,prompt,owned_skills_json,sort_order)
       VALUES (?,?,?,?,?,?,?,?,?,?,?)`);
     node.run('tpl-s', 'tpl-v1', 'start', '开始', 'marker', 'start', 0, 0, '', '[]', 0);
@@ -221,6 +223,7 @@ test('面板 action 接线：workflow/agent.instantiate 返回 state + result', 
       VALUES ('tpl-a1','tpl-v1','n1','agent','l1_owner',NULL,'{}')`).run();
     x.svc.global.prepare("INSERT INTO global_graph_edges (id,graph_version_id,from_key,to_key,kind) VALUES ('tpl-e1','tpl-v1','start','n1','flow')").run();
     x.svc.global.prepare("INSERT INTO global_graph_edges (id,graph_version_id,from_key,to_key,kind) VALUES ('tpl-e2','tpl-v1','n1','end','flow')").run();
+    x.svc.global.prepare("UPDATE global_graph_versions SET status='published', published_at=? WHERE id='tpl-v1'").run(Date.now());
 
     const r1 = await x.svc.action({ sessionId: 's1', type: 'workflow.instantiate', payload: { graphId: 'shared:graph:tpl-graph' } });
     assert.ok(r1.graphs, 'action 返回 state');

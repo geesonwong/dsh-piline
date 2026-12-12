@@ -12,6 +12,8 @@ import { DatabaseSync } from 'node:sqlite';
 import { PilineService } from '../lib/host/service.js';
 import { newTestService } from './helpers/seed-fixture.mjs';
 import { ensureDatabase, SCHEMA_VERSION } from '../lib/host/lifecycle.js';
+import { createLegacyWorkspaceDb } from './helpers/legacy-db.mjs';
+import { readClientFile, readClientSource, sliceBetween } from './helpers/client-source.mjs';
 
 const ROOT = new URL('..', import.meta.url).pathname;
 const workspaceSchema = new URL('../db/workspace/schema.sql', import.meta.url).pathname;
@@ -168,22 +170,16 @@ test('migration v13 adds nodes.skills_json and keeps old rows at []', () => {
     mkdirSync(join(root, '.piline'), { recursive: true });
     const up = ensureDatabase(dbPath, { kind: 'workspace', schemaPath: workspaceSchema, workspaceId: 'ws-1', workspacePath: root });
     assert.equal(up.schemaVersion, SCHEMA_VERSION);
-    assert.equal(SCHEMA_VERSION, 17, 'schema bumped to 17');
+    assert.equal(SCHEMA_VERSION, 18, 'schema bumped to 18');
     const col = up.db.prepare("SELECT * FROM pragma_table_info('nodes') WHERE name='skills_json'").get();
     assert.ok(col, 'nodes.skills_json exists');
     assert.equal(col.dflt_value, "'[]'");
     up.db.close();
 
-    /* 老库（v12 形态）升级：先造一个没有该列的库，再跑迁移 */
+    /* 老库（真实 v12 形态）升级：先经真实历史迁移链造 v12 库，再跑 ensureDatabase 升到 v18 */
     const oldPath = join(root, 'old', '.piline', 'piline.db');
-    mkdirSync(join(root, 'old', '.piline'), { recursive: true });
-    const legacy = new DatabaseSync(oldPath);
-    legacy.exec(readFileSync(workspaceSchema, 'utf8').replace("  skills_json              TEXT NOT NULL DEFAULT '[]',\n", ''));
-    /* v12 也没有 v16 的 graph_nodes.sort_order（模拟真实老库，否则迁移会撞重复列）。 */
-    legacy.exec('ALTER TABLE graph_nodes DROP COLUMN sort_order');
-    legacy.exec('ALTER TABLE agents DROP COLUMN owned_skills_json');
-    legacy.exec('ALTER TABLE graph_nodes DROP COLUMN owned_skills_json');
-    legacy.prepare("INSERT INTO workspace_meta (id,schema_version,workspace_id,workspace_path,next_task_seq) VALUES (1,12,?,?,1)").run('ws-old', join(root, 'old'));
+    const legacy = createLegacyWorkspaceDb(oldPath, 12, 'ws-old', join(root, 'old'));
+    assert.equal(legacy.prepare("SELECT count(*) n FROM pragma_table_info('nodes') WHERE name='skills_json'").get().n, 0, 'v12 has no nodes.skills_json');
     legacy.close();
     const upgraded = ensureDatabase(oldPath, { kind: 'workspace', schemaPath: workspaceSchema, workspaceId: 'ws-old', workspacePath: join(root, 'old') });
     assert.equal(upgraded.schemaVersion, SCHEMA_VERSION, 'upgraded db reaches the current schema version');
@@ -195,16 +191,17 @@ test('migration v13 adds nodes.skills_json and keeps old rows at []', () => {
 /* 编辑器侧：开始/结束节点的属性面板与业务节点同形（Skills、模型、系统提示词），
    且保存载荷不再按 nodeRole 过滤 skills/models。 */
 test('editor exposes prompt + skills for start/end and serializes them', () => {
-  const src = readFileSync(new URL('../src/client/index.ts', import.meta.url), 'utf8');
-  const from = src.indexOf('const nodeProps = selectedNode');
-  const inspector = src.slice(from, from + 4000);
-  assert.match(inspector, /marker \? h\(React\.Fragment, null,\s*nodeAssets\(n\)/, 'marker inspector renders nodeAssets (skills/models)');
+  const src = readClientSource();
+  /* v0.2 模块化：属性面板在 features/workflows/WorkflowInspector.tsx，节点渲染函数为 renderNode；保存在 useWorkflowDraft.tsx。 */
+  const inspector = sliceBetween(readClientFile('features/workflows/WorkflowInspector.tsx'), 'const renderNode = (n: any) =>', 'const ownerAgent = ');
+  assert.match(inspector, /\{marker \|\| n\.kind !== 'human' \? \([^\n]*\n\s*<AssetFields [^\n]*\n?\s*models=\{strListOf\(n\.models\)\} skills=\{strListOf\(n\.skills\)\}/, 'marker inspector renders nodeAssets (skills/models)');
   /* 2026-12-10：提示词输入统一改为 PromptField（内联 Markdown 预览 + 编辑弹框），
      判据对象随之改成「挂载 PromptField 且写回走 patchNode」——两条都在，比旧断言更严。 */
-  assert.match(inspector, /tr\('workflows\.inspector\.promptField'\)[\s\S]{0,300}?h\(PromptField,/, 'marker inspector mounts the prompt editor');
-  assert.match(inspector, /h\(PromptField, \{ value: n\.prompt \|\| '', height: 160, onChange: v => patchNode\(n\.key, \{ prompt: v \}\)/, 'prompt editor writes back through patchNode');
+  const labelAt = inspector.indexOf("const promptLabel = tr(!marker && n.kind === 'human' ? 'workflows.inspector.noteField' : 'workflows.inspector.promptField');");
+  assert.ok(labelAt > 0 && inspector.indexOf('<Fld label={promptLabel}><PromptField') > labelAt, 'marker inspector mounts the prompt editor');
+  assert.match(inspector, /<PromptField value=\{n\.prompt \|\| ''\} height=\{160\} onChange=\{\(v: string\) => patchNode\(n\.key, \{ prompt: v \}\)\}/, 'prompt editor writes back through patchNode');
   /* 保存载荷：skills/models 紧跟在一起且不再带 nodeRole 条件。 */
-  assert.match(src, /skills: strListOf\(n\.skills\),\s*\n\s*models: strListOf\(n\.models\),/, 'save payload keeps skills/models for every node');
+  assert.match(readClientFile('features/workflows/useWorkflowDraft.tsx'), /skills: strListOf\(n\.skills\), ?\s*models: strListOf\(n\.models\),/, 'save payload keeps skills/models for every node');
   assert.ok(!/skills: n\.nodeRole === 'normal' && n\.kind === 'agent'/.test(src), 'no role-based filtering of node skills on save');
 });
 

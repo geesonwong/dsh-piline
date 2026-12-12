@@ -54,8 +54,8 @@ export function seedSharedTestWorkflow(globalDb) {
   if (!has) {
     withImmediateTx(globalDb, tx => {
       tx.prepare('INSERT INTO global_graphs (id,key,name,description) VALUES (?,?,?,?)').run(gid, 'test-flow', '测试流程', '测试夹具：开始 → 执行 → 完成。');
-      tx.prepare(`INSERT INTO global_graph_versions (id,graph_id,version,status,default_l1_agent_id,published_at,published_by)
-        VALUES (?,?,1,'published',?,?,'test-fixture')`).run(vid, gid, TEST_LEAD, Date.now());
+      tx.prepare(`INSERT INTO global_graph_versions (id,graph_id,version,status,default_l1_agent_id,published_by)
+        VALUES (?,?,1,'draft',?,'test-fixture')`).run(vid, gid, TEST_LEAD);
       const node = tx.prepare(`INSERT INTO global_graph_nodes (id,graph_version_id,key,name,kind,node_role,layout_x,layout_y,prompt,sort_order) VALUES (?,?,?,?,?,?,?,?,?,?)`);
       node.run(`${gid}-s`, vid, 'start', '开始', 'marker', 'start', 180, 0, '', 0);
       node.run(`${gid}-n1`, vid, 'n1', '执行', 'agent', 'normal', 120, 136, '按测试流程完成并汇报。', 1);
@@ -65,6 +65,7 @@ export function seedSharedTestWorkflow(globalDb) {
       const edge = tx.prepare(`INSERT INTO global_graph_edges (id,graph_version_id,from_key,to_key,kind) VALUES (?,?,?,?,'flow')`);
       edge.run(`${gid}-e1`, vid, 'start', 'n1');
       edge.run(`${gid}-e2`, vid, 'n1', 'end');
+      tx.prepare("UPDATE global_graph_versions SET status='published', published_at=? WHERE id=?").run(Date.now(), vid);
     });
   }
   return { graphId: gid, versionId: vid };

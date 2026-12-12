@@ -5,8 +5,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-const toolsSrc = () => readFileSync(new URL('../src/host/tools.ts', import.meta.url), 'utf8');
-const serviceSrc = () => readFileSync(new URL('../src/host/service.ts', import.meta.url), 'utf8');
+const toolsSrc = () => readFileSync(new URL('../src/host/transport/tools.ts', import.meta.url), 'utf8');
+/* diagnostics lives in transport/tools.ts since Wave 2 (registration diagnostics
+   belong with the code that performs the registrations); the assertions are
+   unchanged, only the file they inspect follows the code. */
+const serviceSrc = () => readFileSync(new URL('../src/host/transport/tools.ts', import.meta.url), 'utf8');
 
 test('runtime wiring reads ctx defensively; subagents via safeGet', () => {
   /* 2026-12-08 冒烟二轮：宿主 ctx 是严格代理，直接读未注入属性会让 automation 步

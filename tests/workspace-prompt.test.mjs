@@ -12,6 +12,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { PilineService, agentBasePrompt, normalizeProjectPrompt, PROJECT_PROMPT_MAX_CHARS } from '../lib/host/service.js';
 import { newTestService } from './helpers/seed-fixture.mjs';
 import { ensureDatabase, SCHEMA_VERSION } from '../lib/host/lifecycle.js';
+import { createLegacyWorkspaceDb } from './helpers/legacy-db.mjs';
 import { registerAutomation } from '../lib/host/tools.js';
 
 const here = new URL('..', import.meta.url).pathname;
@@ -25,12 +26,12 @@ function make() {
   return { root, ws, ctx };
 }
 
-test('fresh database includes workspace_settings (v14) and SCHEMA_VERSION is 17', () => {
+test('fresh database includes workspace_settings (v14) and SCHEMA_VERSION is 18', () => {
   const { root, ws } = make();
   try {
     const up = ensureDatabase(join(ws, '.piline', 'piline.db'), { kind: 'workspace', schemaPath: workspaceSchemaPath, workspaceId: 'ws-1', workspacePath: ws });
     assert.equal(up.schemaVersion, SCHEMA_VERSION);
-    assert.equal(SCHEMA_VERSION, 17, 'schema bumped to 17 (owned_skills_json)');
+    assert.equal(SCHEMA_VERSION, 18, 'schema bumped to 18 (v2 restructure)');
     const db = up.db;
     const cols = db.prepare("SELECT name,type,\"notnull\",pk FROM pragma_table_info('workspace_settings') ORDER BY name").all();
     assert.deepEqual(cols.map(c => c.name), ['key', 'updated_at', 'value']);
@@ -40,29 +41,21 @@ test('fresh database includes workspace_settings (v14) and SCHEMA_VERSION is 17'
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
-test('migration v13 -> v14 creates workspace_settings', () => {
+test('migration v13 -> v18 creates workspace_settings and upgrades events to task_events', () => {
   const { root, ws } = make();
   const dbPath = join(ws, '.piline', 'piline.db');
   try {
-    mkdirSync(join(ws, '.piline'), { recursive: true });
-    const old = new DatabaseSync(dbPath);
-    old.exec('PRAGMA foreign_keys=ON');
-    old.exec(workspaceSchema);
-    /* 回到 v13 形态：去掉 v14 的表与 v16 的列，并把版本号拨回去。 */
-    old.exec('DROP TABLE workspace_settings');
-    old.exec('ALTER TABLE graph_nodes DROP COLUMN sort_order');
-    old.exec('ALTER TABLE agents DROP COLUMN owned_skills_json');
-    old.exec('ALTER TABLE graph_nodes DROP COLUMN owned_skills_json');
-    old.prepare("INSERT INTO workspace_meta (id,schema_version,workspace_id,workspace_path,next_task_seq) VALUES (1,13,?,?,1)").run('ws-1', ws);
+    const old = createLegacyWorkspaceDb(dbPath, 13, 'ws-1', ws);
+    assert.equal(old.prepare("SELECT count(*) n FROM sqlite_master WHERE type='table' AND name='workspace_settings'").get().n, 0, 'v13 has no workspace_settings');
     old.close();
     const up = ensureDatabase(dbPath, { kind: 'workspace', schemaPath: workspaceSchemaPath, workspaceId: 'ws-1', workspacePath: ws });
     assert.equal(up.db.prepare('SELECT schema_version FROM workspace_meta WHERE id=1').get().schema_version, SCHEMA_VERSION, 'migrated all the way to the current version');
     assert.equal(up.db.prepare("SELECT count(*) n FROM sqlite_master WHERE type='table' AND name='workspace_settings'").get().n, 1, '014 migration created the table');
-    /* v15：events.subject_kind CHECK 含 'workspace'，且重建后外键完整。 */
-    const ddl = up.db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='events'").get().sql;
-    assert.match(ddl, /'workspace'/, 'events CHECK accepts workspace after migration');
-    up.db.prepare("INSERT INTO events (id,subject_kind,type) VALUES ('mig_ws','workspace','workspace.prompt.save')").run();
-    assert.equal(up.db.prepare('PRAGMA foreign_key_check').all().length, 0, 'foreign keys intact after the events rebuild');
+    /* v15->v18：task_events.subject_kind CHECK 含 'workspace'，且重建后外键完整。 */
+    const ddl = up.db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='task_events'").get().sql;
+    assert.match(ddl, /'workspace'/, 'task_events CHECK accepts workspace after migration');
+    up.db.prepare("INSERT INTO task_events (id,subject_kind,type) VALUES ('mig_ws','workspace','workspace.prompt.save')").run();
+    assert.equal(up.db.prepare('PRAGMA foreign_key_check').all().length, 0, 'foreign keys intact after the migration');
     up.db.close();
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
@@ -83,7 +76,7 @@ test('project prompt round-trips through service and the UI action, untrimmed bo
     assert.equal(st.workspaceSettings.projectPrompt, body, 'body stored verbatim (no trim)');
     assert.equal(st.workspaceSettings.projectPromptChars, [...body].length, 'char count is UTF-16 length');
     assert.equal(svc.projectPrompt(), body, 'read-back equals stored value');
-    const ev = svc.db.prepare("SELECT type,note FROM events WHERE type='workspace.prompt.save' ORDER BY created_at DESC, rowid DESC LIMIT 1").get();
+    const ev = svc.db.prepare("SELECT type,note FROM task_events WHERE type='workspace.prompt.save' ORDER BY created_at DESC, rowid DESC LIMIT 1").get();
     assert.ok(ev, 'a workspace.prompt.save event was written');
     assert.match(ev.note, /字符/, 'event note records the char count');
     assert.ok(!ev.note.includes('第一段'), 'event note never carries the prompt body');
@@ -210,7 +203,7 @@ test('REGRESSION: workspace.prompt.save persists on a real node:sqlite db (ensur
     assert.equal(st.workspaceSettings.projectPromptChars, [...body].length, 'state carries the char count');
     assert.equal(svc.projectPrompt(), body, 'read-back hits the same real db');
 
-    const ev = svc.db.prepare("SELECT task_id,subject_kind,type,note FROM events WHERE type='workspace.prompt.save' ORDER BY created_at DESC, rowid DESC LIMIT 1").get();
+    const ev = svc.db.prepare("SELECT task_id,subject_kind,type,note FROM task_events WHERE type='workspace.prompt.save' ORDER BY created_at DESC, rowid DESC LIMIT 1").get();
     assert.ok(ev, 'a workspace.prompt.save event row exists');
     assert.equal(ev.subject_kind, 'workspace', 'workspace-level events are subject_kind=workspace (v15)');
     assert.equal(ev.task_id, null, 'no task binding');
@@ -222,7 +215,7 @@ test('REGRESSION: event() must not throw when taskId is missing (undefined never
   const { root, svc } = promptSvc();
   try {
     withImmediateTx(svc.db, tx => svc.event(tx, { type: 'probe.no-task', note: 'no-task event' }));
-    const ev = svc.db.prepare("SELECT task_id,subject_kind FROM events WHERE type='probe.no-task'").get();
+    const ev = svc.db.prepare("SELECT task_id,subject_kind FROM task_events WHERE type='probe.no-task'").get();
     assert.ok(ev, 'row inserted');
     assert.equal(ev.task_id, null, 'missing taskId binds as NULL');
     assert.equal(ev.subject_kind, 'task', 'default subject derivation still applies');

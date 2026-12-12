@@ -1,15 +1,15 @@
--- PiLine SQLite workspace schema v2
--- One file per canonical workspace at <workspace>/.piline/piline.db.
--- Global meta/settings live in the separate $DSH_PROFILE_DIR/.piline/global.db.
+-- PiLine SQLite workspace schema v18
+-- One file per canonical workspace at <workspace>/.piline/db/piline.db.
+-- Global meta/settings/templates live in $DSH_PROFILE_DIR/.piline/db/global.db.
 -- Apply inside one explicit write transaction after PRAGMA foreign_keys=ON and WAL.
--- v2 (automation protocol): tasks gains priority/cycle/temp_dir/revision/archived_at;
--- new control-plane tables agent_sessions/node_leases/dispatches/task_revisions/agent_tool_audit.
--- v11 (WT 任务表): tasks gains module (TEXT NOT NULL DEFAULT '', 空串=未归属模块).
--- v12 (任务详情抽屉 U2): tasks gains note (TEXT NOT NULL DEFAULT '{}', JSON 单层 KV).
--- v14 (项目提示词 阶段1): new workspace_settings (工作区设置 KV, key/value TEXT, STRICT);
---      键 project_prompt 存项目提示词原文，空串/缺行 = 未配置（服务层语义）。
--- v15: events.subject_kind CHECK gains 'workspace' (工作区级事件, 如 workspace.prompt.save).
--- v17: agents / graph_nodes gain owned_skills_json (归属技能; JSON 数组, 模板存全文, 工作区副本只记名字).
+-- v18 (D1=A restructure):
+--   - adds schema_migrations
+--   - drops dead table reminders
+--   - removes all 13 redundant B-Tree indexes duplicating inline UNIQUE constraints
+--   - adds template lineage columns (agents / graphs) and draft_revision/updated_at (graph_versions)
+--   - splits 28-col agent_messages into human_asks / agent_consults / task_notices
+--   - merges events + task_revisions into task_events with monotonic (task_id, seq)
+--   - adds dispatches.cause_id + covering/hot indexes across workspace tables
 
 CREATE TABLE workspace_meta (
   id             INTEGER PRIMARY KEY CHECK (id = 1),
@@ -21,6 +21,13 @@ CREATE TABLE workspace_meta (
   updated_at     INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER) * 1000)
 ) STRICT;
 
+CREATE TABLE schema_migrations (
+  version    INTEGER PRIMARY KEY NOT NULL,
+  name       TEXT NOT NULL,
+  checksum   TEXT NOT NULL,
+  applied_at INTEGER NOT NULL
+) STRICT;
+
 CREATE TABLE workspace_settings (
   key        TEXT PRIMARY KEY NOT NULL,
   value      TEXT NOT NULL,
@@ -28,22 +35,23 @@ CREATE TABLE workspace_settings (
 ) STRICT;
 
 CREATE TABLE agents (
-  id           TEXT PRIMARY KEY NOT NULL,
-  workspace_id TEXT NOT NULL CHECK (length(trim(workspace_id)) > 0),
-  kind         TEXT NOT NULL CHECK (kind IN ('agent','human')),
-  name         TEXT NOT NULL CHECK (length(trim(name)) > 0),
-  display_name TEXT NOT NULL DEFAULT '',
-  role         TEXT NOT NULL DEFAULT '',
-  avatar_color TEXT NOT NULL DEFAULT '#475569',
-  avatar_seed  TEXT NOT NULL DEFAULT 'default' CHECK (length(avatar_seed) BETWEEN 1 AND 64),
-  base_prompt  TEXT NOT NULL DEFAULT '',
-  model        TEXT NOT NULL DEFAULT '',
-  models_json  TEXT NOT NULL DEFAULT '[]',
-  -- v17: 归属技能（模板里含 SKILL.md 全文；工作区副本只记名字）。
-  owned_skills_json TEXT NOT NULL DEFAULT '[]',
-  deleted_at   INTEGER,
-  created_at   INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER) * 1000),
-  updated_at   INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER) * 1000)
+  id                 TEXT PRIMARY KEY NOT NULL,
+  workspace_id       TEXT NOT NULL CHECK (length(trim(workspace_id)) > 0),
+  kind               TEXT NOT NULL CHECK (kind IN ('agent','human')),
+  name               TEXT NOT NULL CHECK (length(trim(name)) > 0),
+  display_name       TEXT NOT NULL DEFAULT '',
+  role               TEXT NOT NULL DEFAULT '',
+  avatar_color       TEXT NOT NULL DEFAULT '#475569',
+  avatar_seed        TEXT NOT NULL DEFAULT 'default' CHECK (length(avatar_seed) BETWEEN 1 AND 64),
+  base_prompt        TEXT NOT NULL DEFAULT '',
+  model              TEXT NOT NULL DEFAULT '',
+  models_json        TEXT NOT NULL DEFAULT '[]',
+  owned_skills_json  TEXT NOT NULL DEFAULT '[]',
+  deleted_at         INTEGER,
+  created_at         INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER) * 1000),
+  updated_at         INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER) * 1000),
+  origin_template_id TEXT,
+  origin_synced_at   INTEGER
 ) STRICT;
 
 CREATE TABLE agent_skills (
@@ -62,14 +70,17 @@ CREATE TABLE agent_skills (
 ) STRICT;
 
 CREATE TABLE graphs (
-  id           TEXT PRIMARY KEY NOT NULL,
-  workspace_id TEXT NOT NULL CHECK (length(trim(workspace_id)) > 0),
-  key          TEXT NOT NULL CHECK (length(trim(key)) > 0),
-  name         TEXT NOT NULL CHECK (length(trim(name)) > 0),
-  description  TEXT NOT NULL DEFAULT '',
-  created_at   INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER) * 1000),
-  updated_at   INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER) * 1000),
-  archived_at  INTEGER,
+  id                      TEXT PRIMARY KEY NOT NULL,
+  workspace_id            TEXT NOT NULL CHECK (length(trim(workspace_id)) > 0),
+  key                     TEXT NOT NULL CHECK (length(trim(key)) > 0),
+  name                    TEXT NOT NULL CHECK (length(trim(name)) > 0),
+  description             TEXT NOT NULL DEFAULT '',
+  created_at              INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER) * 1000),
+  updated_at              INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER) * 1000),
+  archived_at             INTEGER,
+  origin_template_id      TEXT,
+  origin_template_version INTEGER,
+  origin_synced_at        INTEGER,
   UNIQUE (workspace_id, key)
 ) STRICT;
 
@@ -80,7 +91,9 @@ CREATE TABLE graph_versions (
   status              TEXT NOT NULL CHECK (status IN ('draft','published')),
   based_on_version_id TEXT,
   default_l1_agent_id TEXT NOT NULL,
+  draft_revision      INTEGER NOT NULL DEFAULT 1 CHECK (draft_revision >= 1),
   created_at          INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER) * 1000),
+  updated_at          INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER) * 1000),
   published_at        INTEGER,
   published_by        TEXT,
   UNIQUE (graph_id, version),
@@ -91,27 +104,24 @@ CREATE TABLE graph_versions (
 ) STRICT;
 
 CREATE TABLE graph_nodes (
-  id               TEXT PRIMARY KEY NOT NULL,
-  graph_version_id TEXT NOT NULL,
-  key              TEXT NOT NULL CHECK (length(trim(key)) > 0),
-  name             TEXT NOT NULL CHECK (length(trim(name)) > 0),
-  kind             TEXT NOT NULL CHECK (kind IN ('marker','agent','human','collab')),
-  node_role        TEXT NOT NULL DEFAULT 'normal' CHECK (node_role IN ('start','end','normal')),
-  position         TEXT NOT NULL DEFAULT '',
-  layout_x         REAL NOT NULL DEFAULT 0,
-  layout_y         REAL NOT NULL DEFAULT 0,
-  prompt           TEXT NOT NULL DEFAULT '',
-  outcome          TEXT CHECK (outcome IS NULL OR outcome IN ('success','cancel','abort')),
-  config_json      TEXT NOT NULL DEFAULT '{}',
-  skills_json      TEXT NOT NULL DEFAULT '[]',
-  models_json      TEXT NOT NULL DEFAULT '[]',
-  -- v17: 节点自己的归属技能（模板里含 SKILL.md 全文；工作区副本只记名字）。
+  id                TEXT PRIMARY KEY NOT NULL,
+  graph_version_id  TEXT NOT NULL,
+  key               TEXT NOT NULL CHECK (length(trim(key)) > 0),
+  name              TEXT NOT NULL CHECK (length(trim(name)) > 0),
+  kind              TEXT NOT NULL CHECK (kind IN ('marker','agent','human','collab')),
+  node_role         TEXT NOT NULL DEFAULT 'normal' CHECK (node_role IN ('start','end','normal')),
+  position          TEXT NOT NULL DEFAULT '',
+  layout_x          REAL NOT NULL DEFAULT 0,
+  layout_y          REAL NOT NULL DEFAULT 0,
+  prompt            TEXT NOT NULL DEFAULT '',
+  outcome           TEXT CHECK (outcome IS NULL OR outcome IN ('success','cancel','abort')),
+  config_json       TEXT NOT NULL DEFAULT '{}',
+  skills_json       TEXT NOT NULL DEFAULT '[]',
+  models_json       TEXT NOT NULL DEFAULT '[]',
   owned_skills_json TEXT NOT NULL DEFAULT '[]',
-  created_at       INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER) * 1000),
-  updated_at       INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER) * 1000),
-  /* 显式节点顺序：保存时按提交数组下标写入，读取一律 ORDER BY sort_order, id。
-     横向布局时 layout_y/created_at 无法定序（同毫秒），旧表达式排序会把 End 抬到第二位。 */
-  sort_order       INTEGER NOT NULL DEFAULT 0,
+  created_at        INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER) * 1000),
+  updated_at        INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER) * 1000),
+  sort_order        INTEGER NOT NULL DEFAULT 0,
   UNIQUE (graph_version_id, key),
   UNIQUE (graph_version_id, key, kind),
   FOREIGN KEY (graph_version_id) REFERENCES graph_versions(id) ON DELETE CASCADE,
@@ -137,15 +147,15 @@ CREATE TABLE graph_edges (
 ) STRICT;
 
 CREATE TABLE node_assignments (
-  id                 TEXT PRIMARY KEY NOT NULL,
-  graph_version_id   TEXT NOT NULL,
-  node_key           TEXT NOT NULL,
-  node_kind          TEXT NOT NULL CHECK (node_kind IN ('agent','human','collab')),
-  assignee_kind      TEXT NOT NULL CHECK (assignee_kind IN ('l1_owner','agent','human')),
-  agent_id           TEXT,
+  id                  TEXT PRIMARY KEY NOT NULL,
+  graph_version_id    TEXT NOT NULL,
+  node_key            TEXT NOT NULL,
+  node_kind           TEXT NOT NULL CHECK (node_kind IN ('agent','human','collab')),
+  assignee_kind       TEXT NOT NULL CHECK (assignee_kind IN ('l1_owner','agent','human')),
+  agent_id            TEXT,
   agent_snapshot_json TEXT NOT NULL DEFAULT '{}',
-  created_at         INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER) * 1000),
-  updated_at         INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER) * 1000),
+  created_at          INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER) * 1000),
+  updated_at          INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER) * 1000),
   UNIQUE (graph_version_id, node_key),
   FOREIGN KEY (graph_version_id) REFERENCES graph_versions(id) ON DELETE CASCADE,
   FOREIGN KEY (graph_version_id, node_key, node_kind) REFERENCES graph_nodes(graph_version_id, key, kind) ON DELETE CASCADE ON UPDATE CASCADE,
@@ -155,32 +165,31 @@ CREATE TABLE node_assignments (
 ) STRICT;
 
 CREATE TABLE tasks (
-  id                     TEXT PRIMARY KEY NOT NULL,
-  workspace_id           TEXT NOT NULL,
-  display_id             TEXT NOT NULL,
-  root_session_id        TEXT NOT NULL,
-  source_session_id      TEXT NOT NULL DEFAULT '',
-  graph_id               TEXT NOT NULL,
-  graph_version_id       TEXT NOT NULL,
-  title                  TEXT NOT NULL CHECK (length(trim(title)) > 0),
-  description            TEXT NOT NULL DEFAULT '',
-  l1_agent_id            TEXT NOT NULL,
-  l1_agent_instance_id   TEXT,
-  status                 TEXT NOT NULL DEFAULT 'not_started' CHECK (status IN ('not_started','running','blocked','completed','terminated')),
-  status_reason          TEXT,
-  completed_end_node_id  TEXT,
-  outcome                TEXT CHECK (outcome IS NULL OR outcome IN ('success','cancel','abort')),
-  created_at             INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER) * 1000),
-  updated_at             INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER) * 1000),
-  closed_at              INTEGER,
-  priority               INTEGER NOT NULL DEFAULT 2 CHECK (priority BETWEEN 0 AND 4),
-  cycle                  TEXT NOT NULL DEFAULT '',
-  module                 TEXT NOT NULL DEFAULT '',
-  temp_dir               TEXT NOT NULL DEFAULT '',
-  -- v12 (任务详情抽屉 U2): tasks gains note (JSON object TEXT, 单层 KV, 值一律字符串).
-  note                   TEXT NOT NULL DEFAULT '{}',
-  revision               INTEGER NOT NULL DEFAULT 1 CHECK (revision >= 1),
-  archived_at            INTEGER,
+  id                    TEXT PRIMARY KEY NOT NULL,
+  workspace_id          TEXT NOT NULL,
+  display_id            TEXT NOT NULL,
+  root_session_id       TEXT NOT NULL,
+  source_session_id     TEXT NOT NULL DEFAULT '',
+  graph_id              TEXT NOT NULL,
+  graph_version_id      TEXT NOT NULL,
+  title                 TEXT NOT NULL CHECK (length(trim(title)) > 0),
+  description           TEXT NOT NULL DEFAULT '',
+  l1_agent_id           TEXT NOT NULL,
+  l1_agent_instance_id  TEXT,
+  status                TEXT NOT NULL DEFAULT 'not_started' CHECK (status IN ('not_started','running','blocked','completed','terminated')),
+  status_reason         TEXT,
+  completed_end_node_id TEXT,
+  outcome               TEXT CHECK (outcome IS NULL OR outcome IN ('success','cancel','abort')),
+  created_at            INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER) * 1000),
+  updated_at            INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER) * 1000),
+  closed_at             INTEGER,
+  priority              INTEGER NOT NULL DEFAULT 2 CHECK (priority BETWEEN 0 AND 4),
+  cycle                 TEXT NOT NULL DEFAULT '',
+  module                TEXT NOT NULL DEFAULT '',
+  temp_dir              TEXT NOT NULL DEFAULT '',
+  note                  TEXT NOT NULL DEFAULT '{}',
+  revision              INTEGER NOT NULL DEFAULT 1 CHECK (revision >= 1),
+  archived_at           INTEGER,
   UNIQUE (workspace_id, display_id),
   FOREIGN KEY (graph_id) REFERENCES graphs(id) ON DELETE RESTRICT,
   FOREIGN KEY (graph_version_id) REFERENCES graph_versions(id) ON DELETE RESTRICT,
@@ -190,25 +199,25 @@ CREATE TABLE tasks (
 ) STRICT;
 
 CREATE TABLE nodes (
-  id                       TEXT PRIMARY KEY NOT NULL,
-  task_id                  TEXT NOT NULL,
-  display_id               TEXT NOT NULL,
-  template_node_key        TEXT,
-  name                     TEXT NOT NULL CHECK (length(trim(name)) > 0),
-  kind                     TEXT NOT NULL CHECK (kind IN ('marker','agent','human','collab')),
-  node_role                TEXT NOT NULL DEFAULT 'normal' CHECK (node_role IN ('start','end','normal')),
-  status                   TEXT NOT NULL DEFAULT 'not_started' CHECK (status IN ('not_started','running','blocked','completed')),
-  is_ready                 INTEGER NOT NULL DEFAULT 0 CHECK (is_ready IN (0,1) AND (status = 'not_started' OR is_ready = 0)),
-  assignee_agent_id        TEXT,
+  id                         TEXT PRIMARY KEY NOT NULL,
+  task_id                    TEXT NOT NULL,
+  display_id                 TEXT NOT NULL,
+  template_node_key          TEXT,
+  name                       TEXT NOT NULL CHECK (length(trim(name)) > 0),
+  kind                       TEXT NOT NULL CHECK (kind IN ('marker','agent','human','collab')),
+  node_role                  TEXT NOT NULL DEFAULT 'normal' CHECK (node_role IN ('start','end','normal')),
+  status                     TEXT NOT NULL DEFAULT 'not_started' CHECK (status IN ('not_started','running','blocked','completed')),
+  is_ready                   INTEGER NOT NULL DEFAULT 0 CHECK (is_ready IN (0,1) AND (status = 'not_started' OR is_ready = 0)),
+  assignee_agent_id          TEXT,
   assignee_agent_instance_id TEXT,
-  prompt                   TEXT NOT NULL DEFAULT '',
-  skills_json              TEXT NOT NULL DEFAULT '[]',
-  blocked_reason           TEXT,
-  layout_x                 REAL NOT NULL DEFAULT 0,
-  layout_y                 REAL NOT NULL DEFAULT 0,
-  outcome                  TEXT CHECK (outcome IS NULL OR outcome IN ('success','cancel','abort')),
-  created_at               INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER) * 1000),
-  updated_at               INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER) * 1000),
+  prompt                     TEXT NOT NULL DEFAULT '',
+  skills_json                TEXT NOT NULL DEFAULT '[]',
+  blocked_reason             TEXT,
+  layout_x                   REAL NOT NULL DEFAULT 0,
+  layout_y                   REAL NOT NULL DEFAULT 0,
+  outcome                    TEXT CHECK (outcome IS NULL OR outcome IN ('success','cancel','abort')),
+  created_at                 INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER) * 1000),
+  updated_at                 INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER) * 1000),
   UNIQUE (task_id, display_id),
   FOREIGN KEY (task_id) REFERENCES tasks(id) ON DELETE CASCADE,
   FOREIGN KEY (assignee_agent_id) REFERENCES agents(id) ON DELETE RESTRICT,
@@ -218,24 +227,24 @@ CREATE TABLE nodes (
 ) STRICT;
 
 CREATE TABLE agent_instances (
-  id                      TEXT PRIMARY KEY NOT NULL,
-  workspace_id            TEXT NOT NULL,
-  root_session_id         TEXT NOT NULL,
-  task_id                 TEXT,
-  agent_id                TEXT NOT NULL,
+  id                       TEXT PRIMARY KEY NOT NULL,
+  workspace_id             TEXT NOT NULL,
+  root_session_id          TEXT NOT NULL,
+  task_id                  TEXT,
+  agent_id                 TEXT NOT NULL,
   parent_agent_instance_id TEXT,
-  kind                    TEXT NOT NULL CHECK (kind IN ('L1','L2')),
-  is_task_owner           INTEGER NOT NULL DEFAULT 0 CHECK (is_task_owner IN (0,1)),
-  role                    TEXT NOT NULL DEFAULT '',
-  depth                   INTEGER NOT NULL CHECK (depth IN (1,2)),
-  seq                     INTEGER NOT NULL DEFAULT 0 CHECK (seq >= 0),
-  runtime_name            TEXT NOT NULL CHECK (length(trim(runtime_name)) > 0),
-  display_name            TEXT NOT NULL DEFAULT '',
-  path                    TEXT NOT NULL CHECK (length(trim(path)) > 0),
-  session_id              TEXT,
-  status                  TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','closed','failed')),
-  spawned_at              INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER) * 1000),
-  closed_at               INTEGER,
+  kind                     TEXT NOT NULL CHECK (kind IN ('L1','L2')),
+  is_task_owner            INTEGER NOT NULL DEFAULT 0 CHECK (is_task_owner IN (0,1)),
+  role                     TEXT NOT NULL DEFAULT '',
+  depth                    INTEGER NOT NULL CHECK (depth IN (1,2)),
+  seq                      INTEGER NOT NULL DEFAULT 0 CHECK (seq >= 0),
+  runtime_name             TEXT NOT NULL CHECK (length(trim(runtime_name)) > 0),
+  display_name             TEXT NOT NULL DEFAULT '',
+  path                     TEXT NOT NULL CHECK (length(trim(path)) > 0),
+  session_id               TEXT,
+  status                   TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','closed','failed')),
+  spawned_at               INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER) * 1000),
+  closed_at                INTEGER,
   UNIQUE (root_session_id, path),
   UNIQUE (root_session_id, runtime_name),
   FOREIGN KEY (task_id) REFERENCES tasks(id) ON DELETE CASCADE,
@@ -264,55 +273,39 @@ CREATE TABLE node_edges (
 ) STRICT;
 
 CREATE TABLE node_runs (
-  id                 TEXT PRIMARY KEY NOT NULL,
-  node_id            TEXT NOT NULL,
-  agent_instance_id  TEXT,
-  iteration          INTEGER NOT NULL CHECK (iteration >= 1),
-  status             TEXT NOT NULL CHECK (status IN ('running','completed','failed','aborted')),
-  started_at         INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER) * 1000),
-  ended_at           INTEGER,
-  prompt_snapshot    TEXT NOT NULL DEFAULT '',
-  skills_snapshot    TEXT NOT NULL DEFAULT '{}',
-  result_json        TEXT NOT NULL DEFAULT '{}',
-  created_at         INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER) * 1000),
+  id                TEXT PRIMARY KEY NOT NULL,
+  node_id           TEXT NOT NULL,
+  agent_instance_id TEXT,
+  iteration         INTEGER NOT NULL CHECK (iteration >= 1),
+  status            TEXT NOT NULL CHECK (status IN ('running','completed','failed','aborted')),
+  started_at        INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER) * 1000),
+  ended_at          INTEGER,
+  prompt_snapshot   TEXT NOT NULL DEFAULT '',
+  skills_snapshot   TEXT NOT NULL DEFAULT '{}',
+  result_json       TEXT NOT NULL DEFAULT '{}',
+  created_at        INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER) * 1000),
   UNIQUE (node_id, iteration),
   FOREIGN KEY (node_id) REFERENCES nodes(id) ON DELETE CASCADE,
   FOREIGN KEY (agent_instance_id) REFERENCES agent_instances(id) ON DELETE SET NULL
 ) STRICT;
 
-CREATE TABLE events (
+CREATE TABLE task_events (
   id                      TEXT PRIMARY KEY NOT NULL,
-  task_id                 TEXT,
-  node_id                 TEXT,
-  run_id                  TEXT,
+  task_id                 TEXT REFERENCES tasks(id) ON DELETE SET NULL,
+  seq                     INTEGER NOT NULL DEFAULT 0,
+  node_id                 TEXT REFERENCES nodes(id) ON DELETE SET NULL,
+  run_id                  TEXT REFERENCES node_runs(id) ON DELETE SET NULL,
   subject_kind            TEXT NOT NULL CHECK (subject_kind IN ('task','node','run','task_agent','agent','workspace')),
   type                    TEXT NOT NULL,
   from_status             TEXT,
   to_status               TEXT,
-  actor_agent_id          TEXT,
-  actor_agent_instance_id TEXT,
+  actor_agent_id          TEXT REFERENCES agents(id) ON DELETE SET NULL,
+  actor_agent_instance_id TEXT REFERENCES agent_instances(id) ON DELETE SET NULL,
   actor_session           TEXT,
-  actor_kind              TEXT,
+  actor_kind              TEXT CHECK (actor_kind IS NULL OR actor_kind IN ('agent','human','l0','engine','system')),
   note                    TEXT NOT NULL DEFAULT '',
-  created_at              INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER) * 1000),
-  FOREIGN KEY (task_id) REFERENCES tasks(id) ON DELETE SET NULL,
-  FOREIGN KEY (node_id) REFERENCES nodes(id) ON DELETE SET NULL,
-  FOREIGN KEY (run_id) REFERENCES node_runs(id) ON DELETE SET NULL,
-  FOREIGN KEY (actor_agent_id) REFERENCES agents(id) ON DELETE SET NULL,
-  FOREIGN KEY (actor_agent_instance_id) REFERENCES agent_instances(id) ON DELETE SET NULL
-) STRICT;
-
-CREATE TABLE reminders (
-  id              TEXT PRIMARY KEY NOT NULL,
-  task_id         TEXT NOT NULL,
-  node_id         TEXT,
-  kind            TEXT NOT NULL,
-  due_at          INTEGER NOT NULL,
-  sent_at         INTEGER,
-  acknowledged_at INTEGER,
-  created_at      INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER) * 1000),
-  FOREIGN KEY (task_id) REFERENCES tasks(id) ON DELETE CASCADE,
-  FOREIGN KEY (node_id) REFERENCES nodes(id) ON DELETE SET NULL
+  payload_json            TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(payload_json)),
+  created_at              INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER) * 1000)
 ) STRICT;
 
 CREATE TABLE task_artifacts (
@@ -331,45 +324,63 @@ CREATE TABLE task_artifacts (
   FOREIGN KEY (created_by_agent_instance_id) REFERENCES agent_instances(id) ON DELETE SET NULL
 ) STRICT;
 
-CREATE TABLE agent_messages (
+-- ===== Orthogonal communication tables (v18, replacing agent_messages) =====
+
+CREATE TABLE human_asks (
   id                      TEXT PRIMARY KEY NOT NULL,
   root_session_id         TEXT NOT NULL,
-  task_id                 TEXT,
-  node_id                 TEXT,
-  from_kind               TEXT NOT NULL CHECK (from_kind IN ('agent_instance','l0','human')),
-  from_agent_instance_id  TEXT,
-  from_session_id         TEXT,
-  from_agent_id           TEXT,
-  to_kind                 TEXT NOT NULL CHECK (to_kind IN ('agent_instance','l0','human')),
-  to_agent_instance_id    TEXT,
-  to_session_id           TEXT,
-  to_agent_id             TEXT,
-  kind                    TEXT NOT NULL CHECK (kind IN ('report','ask','escalate','notify','consult','consult_reply')),
-  summary                 TEXT NOT NULL DEFAULT '',
-  options_json            TEXT,
-  multi                   INTEGER NOT NULL DEFAULT 0,
+  task_id                 TEXT REFERENCES tasks(id) ON DELETE CASCADE,
+  node_id                 TEXT REFERENCES nodes(id) ON DELETE SET NULL,
+  actor_agent_id          TEXT REFERENCES agents(id) ON DELETE SET NULL,
+  actor_agent_instance_id TEXT REFERENCES agent_instances(id) ON DELETE SET NULL,
+  actor_session_id        TEXT,
+  question                TEXT NOT NULL,
+  options_json            TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(options_json)),
+  multi                   INTEGER NOT NULL DEFAULT 0 CHECK (multi IN (0,1)),
+  status                  TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','answered','expired')),
   answer                  TEXT,
   answered_at             INTEGER,
   answered_by_session     TEXT,
   timeout_at              INTEGER,
-  status                  TEXT,
-  reply_to_message_id     TEXT,
-  target_node_id          TEXT,
-  target_session_id       TEXT,
-  reply_text              TEXT,
-  replied_at              INTEGER,
-  created_at              INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER) * 1000),
-  FOREIGN KEY (task_id) REFERENCES tasks(id) ON DELETE SET NULL,
-  FOREIGN KEY (node_id) REFERENCES nodes(id) ON DELETE SET NULL,
-  FOREIGN KEY (from_agent_instance_id) REFERENCES agent_instances(id) ON DELETE SET NULL,
-  FOREIGN KEY (from_agent_id) REFERENCES agents(id) ON DELETE SET NULL,
-  FOREIGN KEY (to_agent_instance_id) REFERENCES agent_instances(id) ON DELETE SET NULL,
-  FOREIGN KEY (to_agent_id) REFERENCES agents(id) ON DELETE SET NULL,
-  CHECK ((from_kind = 'agent_instance' AND from_agent_instance_id IS NOT NULL AND from_session_id IS NULL AND from_agent_id IS NULL) OR (from_kind = 'l0' AND from_session_id IS NOT NULL AND from_agent_instance_id IS NULL AND from_agent_id IS NULL) OR (from_kind = 'human' AND from_agent_id IS NOT NULL AND from_agent_instance_id IS NULL AND from_session_id IS NULL)),
-  CHECK ((to_kind = 'agent_instance' AND to_agent_instance_id IS NOT NULL AND to_session_id IS NULL AND to_agent_id IS NULL) OR (to_kind = 'l0' AND to_session_id IS NOT NULL AND to_agent_instance_id IS NULL AND to_agent_id IS NULL) OR (to_kind = 'human' AND to_agent_id IS NOT NULL AND to_agent_instance_id IS NULL AND to_session_id IS NULL))
+  created_at              INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER) * 1000)
 ) STRICT;
 
--- ===== Automation control plane (v2) =====
+CREATE TABLE agent_consults (
+  id                       TEXT PRIMARY KEY NOT NULL,
+  root_session_id          TEXT NOT NULL,
+  task_id                  TEXT REFERENCES tasks(id) ON DELETE CASCADE,
+  from_node_id             TEXT REFERENCES nodes(id) ON DELETE SET NULL,
+  from_agent_id            TEXT REFERENCES agents(id) ON DELETE SET NULL,
+  from_agent_instance_id   TEXT REFERENCES agent_instances(id) ON DELETE SET NULL,
+  from_session_id          TEXT,
+  target_node_id           TEXT REFERENCES nodes(id) ON DELETE SET NULL,
+  target_agent_id          TEXT REFERENCES agents(id) ON DELETE SET NULL,
+  target_agent_instance_id TEXT REFERENCES agent_instances(id) ON DELETE SET NULL,
+  target_session_id        TEXT,
+  question                 TEXT NOT NULL,
+  status                   TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','replied','unroutable')),
+  reply_text               TEXT,
+  replied_at               INTEGER,
+  created_at               INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER) * 1000)
+) STRICT;
+
+CREATE TABLE task_notices (
+  id                      TEXT PRIMARY KEY NOT NULL,
+  root_session_id         TEXT NOT NULL,
+  task_id                 TEXT REFERENCES tasks(id) ON DELETE CASCADE,
+  node_id                 TEXT REFERENCES nodes(id) ON DELETE SET NULL,
+  actor_agent_id          TEXT REFERENCES agents(id) ON DELETE SET NULL,
+  actor_agent_instance_id TEXT REFERENCES agent_instances(id) ON DELETE SET NULL,
+  actor_session_id        TEXT,
+  kind                    TEXT NOT NULL CHECK (kind IN ('notify','escalate','report')),
+  level                   TEXT NOT NULL DEFAULT 'info' CHECK (level IN ('info','warn','error')),
+  title                   TEXT NOT NULL,
+  body                    TEXT NOT NULL DEFAULT '',
+  created_at              INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER) * 1000)
+) STRICT;
+
+-- ===== Automation control plane =====
+
 CREATE TABLE agent_sessions (
   id                TEXT PRIMARY KEY NOT NULL,
   workspace_id      TEXT NOT NULL CHECK (length(trim(workspace_id)) > 0),
@@ -417,18 +428,9 @@ CREATE TABLE dispatches (
   actor_session     TEXT,
   created_at        INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER) * 1000),
   updated_at        INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER) * 1000),
+  cause_id          TEXT,
   FOREIGN KEY (task_id) REFERENCES tasks(id) ON DELETE CASCADE,
   FOREIGN KEY (node_id) REFERENCES nodes(id) ON DELETE SET NULL
-) STRICT;
-
-CREATE TABLE task_revisions (
-  id           TEXT PRIMARY KEY NOT NULL,
-  task_id      TEXT NOT NULL,
-  revision     INTEGER NOT NULL CHECK (revision >= 1),
-  event_type   TEXT NOT NULL CHECK (length(trim(event_type)) > 0),
-  payload_json TEXT NOT NULL DEFAULT '{}',
-  created_at   INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER) * 1000),
-  FOREIGN KEY (task_id) REFERENCES tasks(id) ON DELETE CASCADE
 ) STRICT;
 
 CREATE TABLE agent_tool_audit (
@@ -442,52 +444,49 @@ CREATE TABLE agent_tool_audit (
   created_at INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER) * 1000)
 ) STRICT;
 
--- ===== Indexes =====
-CREATE UNIQUE INDEX ux_graphs_key ON graphs(workspace_id, key);
-CREATE UNIQUE INDEX ux_gv ON graph_versions(graph_id, version);
+-- ===== Indexes (zero duplicates with inline UNIQUE constraints) =====
+
 CREATE UNIQUE INDEX ux_gv_draft ON graph_versions(graph_id) WHERE status = 'draft';
-CREATE UNIQUE INDEX ux_gn_key ON graph_nodes(graph_version_id, key);
-CREATE UNIQUE INDEX ux_gn_key_kind ON graph_nodes(graph_version_id, key, kind);
+CREATE INDEX ix_gv_default_l1 ON graph_versions(default_l1_agent_id);
 CREATE UNIQUE INDEX ux_gn_start ON graph_nodes(graph_version_id) WHERE node_role = 'start';
 CREATE UNIQUE INDEX ux_gn_end ON graph_nodes(graph_version_id) WHERE node_role = 'end';
-CREATE UNIQUE INDEX ux_ge ON graph_edges(graph_version_id, from_key, to_key, kind);
-CREATE UNIQUE INDEX ux_na ON node_assignments(graph_version_id, node_key);
 CREATE INDEX ix_na_agent ON node_assignments(agent_id);
 CREATE UNIQUE INDEX ux_agents_name ON agents(workspace_id, name) WHERE deleted_at IS NULL;
-CREATE UNIQUE INDEX ux_agent_skills ON agent_skills(agent_id, skill_key);
-CREATE UNIQUE INDEX ux_tasks_display ON tasks(workspace_id, display_id);
 CREATE INDEX ix_tasks_root ON tasks(root_session_id, status);
 CREATE INDEX ix_tasks_graph ON tasks(graph_id, graph_version_id, status);
-CREATE UNIQUE INDEX ux_nodes_display ON nodes(task_id, display_id);
+CREATE INDEX ix_tasks_active ON tasks(archived_at, created_at DESC);
+CREATE INDEX ix_tasks_l1 ON tasks(l1_agent_id);
 CREATE UNIQUE INDEX ux_nodes_start ON nodes(task_id) WHERE node_role = 'start';
 CREATE UNIQUE INDEX ux_nodes_end ON nodes(task_id) WHERE node_role = 'end';
 CREATE INDEX ix_nodes_task_status ON nodes(task_id, status);
 CREATE INDEX ix_nodes_ready ON nodes(task_id, is_ready) WHERE status = 'not_started';
 CREATE INDEX ix_nodes_assignee ON nodes(assignee_agent_instance_id);
-CREATE UNIQUE INDEX ux_ne ON node_edges(task_id, from_node_id, to_node_id, kind);
-CREATE UNIQUE INDEX ux_ai_path ON agent_instances(root_session_id, path);
-CREATE UNIQUE INDEX ux_ai_runtime ON agent_instances(root_session_id, runtime_name);
+CREATE INDEX ix_node_edges_incoming ON node_edges(task_id, to_node_id, kind, from_node_id);
 CREATE UNIQUE INDEX ux_ai_session ON agent_instances(session_id) WHERE session_id IS NOT NULL;
 CREATE UNIQUE INDEX ux_ai_owner ON agent_instances(task_id) WHERE is_task_owner = 1 AND task_id IS NOT NULL;
 CREATE INDEX ix_ai_task ON agent_instances(task_id);
 CREATE INDEX ix_ai_parent ON agent_instances(parent_agent_instance_id);
-CREATE UNIQUE INDEX ux_run_iter ON node_runs(node_id, iteration);
 CREATE UNIQUE INDEX ux_run_active ON node_runs(node_id) WHERE status = 'running';
-CREATE INDEX ix_events_task ON events(task_id, created_at);
-CREATE INDEX ix_events_node ON events(node_id, created_at) WHERE node_id IS NOT NULL;
-CREATE INDEX ix_reminders_due ON reminders(due_at) WHERE acknowledged_at IS NULL;
+CREATE INDEX ix_task_events_task ON task_events(task_id, created_at);
+CREATE INDEX ix_task_events_seq ON task_events(task_id, seq);
+CREATE INDEX ix_task_events_node ON task_events(node_id, created_at) WHERE node_id IS NOT NULL;
 CREATE INDEX ix_artifacts_task ON task_artifacts(task_id);
-CREATE INDEX ix_messages_task ON agent_messages(task_id, created_at);
-CREATE INDEX ix_messages_root ON agent_messages(root_session_id, created_at);
-CREATE INDEX ix_messages_from ON agent_messages(from_agent_instance_id) WHERE from_agent_instance_id IS NOT NULL;
-CREATE INDEX ix_messages_to ON agent_messages(to_agent_instance_id) WHERE to_agent_instance_id IS NOT NULL;
+CREATE INDEX ix_human_asks_task ON human_asks(task_id, created_at DESC);
+CREATE INDEX ix_human_asks_open ON human_asks(status, created_at DESC);
+CREATE INDEX ix_human_asks_timeout ON human_asks(status, timeout_at) WHERE status = 'pending' AND timeout_at IS NOT NULL;
+CREATE INDEX ix_agent_consults_task ON agent_consults(task_id, created_at DESC);
+CREATE INDEX ix_agent_consults_target_session ON agent_consults(target_session_id);
+CREATE INDEX ix_agent_consults_route ON agent_consults(task_id, from_agent_instance_id, target_node_id, status);
+CREATE INDEX ix_task_notices_task ON task_notices(task_id, created_at DESC);
 CREATE INDEX ix_agent_sessions_task ON agent_sessions(task_id, role);
 CREATE INDEX ix_agent_sessions_parent ON agent_sessions(parent_session_id);
-CREATE INDEX ix_dispatches_due ON dispatches(state, next_at);
-CREATE INDEX ix_task_revisions ON task_revisions(task_id, revision);
+CREATE INDEX ix_agent_sessions_node ON agent_sessions(node_id, bound_at DESC);
+CREATE INDEX ix_dispatches_due ON dispatches(state, next_at, created_at);
+CREATE INDEX ix_dispatches_task_state ON dispatches(task_id, state);
 CREATE INDEX ix_audit_time ON agent_tool_audit(created_at);
 
 -- ===== Cross-table triggers =====
+
 CREATE TRIGGER trg_na_agent_kind_ins
 BEFORE INSERT ON node_assignments
 FOR EACH ROW WHEN NEW.agent_id IS NOT NULL
@@ -615,6 +614,7 @@ BEGIN
 END;
 
 -- ===== Published graph immutability =====
+
 CREATE TRIGGER trg_gv_published_upd
 BEFORE UPDATE ON graph_versions
 FOR EACH ROW WHEN OLD.status = 'published'

@@ -2,9 +2,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { readClientSource, sliceBetween, usesI18nKey } from './helpers/client-source.mjs';
 
 const here = new URL('..', import.meta.url).pathname;
-const src = readFileSync(`${here}src/client/index.ts`, 'utf8');
+const src = readClientSource();
 const dict = JSON.parse(readFileSync(`${here}docs/i18n-dictionary-v1.json`, 'utf8'));
 
 test('sidebar tab stays mounted so entering a child session never drops it', () => {
@@ -13,20 +14,22 @@ test('sidebar tab stays mounted so entering a child session never drops it', () 
      由面板标题里的工作区名暴露，用户可关闭再经「＋」重开。 */
   const reg = src.slice(src.indexOf('ctx.sidebarRightTabs.register('), src.indexOf('}), \'piline: workspace tab type\')'));
   assert.match(reg, /keepMounted: true/, 'keepMounted must be explicit and true');
-  assert.match(reg, /icon: \(props: any\) => h\(Icon, \{ size: 28, \.\.\.\(props \|\| \{\}\) \}\)/, 'guide card must carry the PiLine icon');
+  assert.match(reg, /icon: \(props: any\) => <Icon size=\{28\} \{\.\.\.\(props \|\| \{\}\)\} \/>/, 'guide card must carry the PiLine icon');
 });
 
 test('task-page browse state persists per workspace, transients do not', () => {
   assert.ok(src.includes("const PL_WT_PREFS_PREFIX = 'piline.wt.'"), 'workspace-scoped key prefix missing');
-  const save = src.slice(src.indexOf('writeWtPrefs(wtPrefsKey, {'), src.indexOf('}, [wtPrefsKey, filter, zen, query, openedWfs, closedWfs, openNodes]);'));
+  const save = sliceBetween(src, 'saveWtPrefs(wsId, {', 'openNodes]);');
   /* R22-B2（T5）：搜索框常显（独立满宽一行），searchOpen/toolsOpen 已废除不再持久化。 */
   for (const key of ['filter', 'zen', 'query', 'opened', 'closed', 'tasks']) {
     assert.ok(save.includes(key), `persisted payload must include ${key}`);
   }
   assert.ok(!/detail|dialog|busy|canvasTask/.test(save), 'transient UI must not be persisted');
-  assert.ok(src.includes('readWtPrefs(wtPrefsKey)'), 'boot must read the stored prefs for the workspace');
-  assert.ok(src.includes('new Set(Array.isArray(boot.opened)'), 'expanded groups must boot from storage');
-  assert.ok(src.includes('new Set(Array.isArray(boot.tasks)'), 'expanded tasks must boot from storage');
+  assert.ok(src.includes('bootRef.current = loadWtPrefs(wsId)'), 'boot must read the stored prefs for the workspace');
+  /* v0.2 模块化：集合归一化抽成 bootSet(v)，展开分组/展开任务都从存储值起步。 */
+  assert.match(src, /const boot = bootRef\.current, bootSet = \(v: any\) => new Set\(Array\.isArray\(v\) \? v : \[\]\);/, 'stored collections are normalised once');
+  assert.match(src, /useState<Set<string>>\(\(\) => bootSet\(boot\.opened\)\)/, 'expanded groups must boot from storage');
+  assert.match(src, /\[openNodes, setOpenNodes\] = useState<Set<string>>\(\(\) => bootSet\(boot\.tasks\)\)/, 'expanded tasks must boot from storage');
 });
 
 test('double-click append uses the official session/conversation API only', () => {
@@ -43,9 +46,9 @@ test('double-click append uses the official session/conversation API only', () =
 });
 
 test('single click stays copy-only with a 250ms disambiguation window', () => {
-  assert.ok(src.includes('onDoubleClick: e => insertTaskRef(t, e)'), 'double-click handler missing');
-  assert.ok(src.includes('setTimeout(() => { copyTimerRef.current = null; copyTaskId(t, null); }, 250)'), 'single click must be delayed 250ms');
-  assert.ok(src.includes('onClick: e => scheduleCopyId(t, e)'), 'single click must schedule the copy');
+  assert.ok(src.includes('onDoubleClick={e => insertTaskRef(t, e)}'), 'double-click handler missing');
+  assert.ok(src.includes('setTimeout(() => { copyTimerRef.current = null; copyTaskId(t); }, 250)'), 'single click must be delayed 250ms');
+  assert.ok(src.includes('onClick={e => scheduleCopyId(t, e)}'), 'single click must schedule the copy');
   const insert = src.slice(src.indexOf('const insertTaskRef ='), src.indexOf('const onRowActivate'));
   assert.ok(insert.includes('clearTimeout(copyTimerRef.current)'), 'double-click must cancel the pending copy');
 });
@@ -66,6 +69,6 @@ test('double-click strings exist in both languages and are wired', () => {
     assert.ok(Object.prototype.hasOwnProperty.call(dict.zh, key), `missing zh ${key}`);
     assert.ok(Object.prototype.hasOwnProperty.call(dict.en, key), `missing en ${key}`);
     assert.ok(String(dict.zh[key]).trim() && String(dict.en[key]).trim(), `empty ${key}`);
-    assert.ok(src.includes(`tr('${key}'`), `${key} must be used through tr()`);
+    assert.ok(usesI18nKey(src, key), `${key} must be used through tr()`);
   }
 });

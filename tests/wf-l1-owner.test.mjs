@@ -6,8 +6,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { stripSharedId, l1OwnerOf } from '../lib/shared/l1-owner.js';
+import { readClientFile, readClientSource } from './helpers/client-source.mjs';
 
-const source = readFileSync(new URL('../src/client/index.ts', import.meta.url), 'utf8');
+const source = readClientSource();
 const dict = JSON.parse(readFileSync(new URL('../docs/i18n-dictionary-v1.json', import.meta.url), 'utf8'));
 
 const auditor = { id: 'test-lead', name: 'test-lead', displayName: 'Neo（Aud）', avatarColor: '#0b7285', avatarSeed: 'aud1' };
@@ -58,22 +59,24 @@ test('workflow canvas and inspector render the resolved L1 with a badge', () => 
   /* 画布：l1_owner 走 l1OwnerOf 的解析结果，拿不到才退回「当前任务 L1」。 */
   assert.match(source, /const l1Node = n\.assigneeKind === 'l1_owner';/);
   assert.match(source, /const agent = l1Node \? \(l1\.agent \|\| null\) : agentMap\.get\(n\.agentId\);/);
-  assert.match(source, /l1Node \? h\('span', \{ className: 'l1' \}, tr\('canvas\.l1Badge'\)\) : null/);
+  assert.match(source, /\{l1Node \? <span className="l1">\{tr\('canvas\.l1Badge'\)\}<\/span> : null\}/);
   assert.match(source, /\(l1\.name \|\| tr\('workflows\.editor\.currentL1'\)\)/, 'unresolved L1 falls back to the old copy');
-  assert.match(source, /defaultL1: draft/, 'editor passes the graph default L1 into the canvas');
+  assert.match(source, /defaultL1=\{draft\}/, 'editor passes the graph default L1 into the canvas');
   /* Inspector：同一个解析结果，徽标文字进描述行。 */
   assert.match(source, /const l1Agent = isL1 \? l1Owner\.agent : null;/);
-  assert.match(source, /desc: isL1 \? tr\('canvas\.l1Badge'\)/);
+  assert.match(source, /desc=\{isL1 \? tr\('canvas\.l1Badge'\) : /);
   /* 头像不是空白：有 Agent 就渲染 Avatar 组件（32px 画布 / 18px Inspector）。 */
-  assert.match(source, /h\(Avatar, \{ agent, size: 32 \}\)/);
+  assert.match(source, /<Avatar agent=\{agent\} size=\{32\} \/>/);
 });
 
 test('badge copy exists in zh and en dictionaries', () => {
   assert.equal(dict.zh['canvas.l1Badge'], 'L1 总负责人');
   assert.equal(dict.en['canvas.l1Badge'], 'L1 owner');
   assert.ok(dict.zh['workflows.editor.currentL1'], 'fallback copy kept');
-  const embedded = source.slice(source.indexOf('const I18N_SOURCE = `') + 'const I18N_SOURCE = `'.length);
-  const parsed = JSON.parse(embedded.slice(0, embedded.indexOf('`')));
-  assert.equal(parsed.zh['canvas.l1Badge'], dict.zh['canvas.l1Badge']);
-  assert.equal(parsed.en['canvas.l1Badge'], dict.en['canvas.l1Badge']);
+  /* v0.2 模块化：字典不再是内联的 I18N_SOURCE 字面量，改为 i18n/index.tsx 直接 import 字典 JSON；
+     改用产物断言——构建出的 lib/client.js 必须带同一份 zh/en 文案。 */
+  assert.match(source, /import I18N_DICT from '\.\.\/\.\.\/\.\.\/docs\/i18n-dictionary-v1\.json';/, 'client must import the single dictionary file');
+  const bundle = readFileSync(new URL('../lib/client.js', import.meta.url), 'utf8');
+  assert.match(bundle, /"canvas\.l1Badge":\s*"L1 总负责人"/, 'bundle embeds the zh badge copy');
+  assert.match(bundle, /"canvas\.l1Badge":\s*"L1 owner"/, 'bundle embeds the en badge copy');
 });

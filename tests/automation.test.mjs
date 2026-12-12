@@ -75,8 +75,11 @@ test('v1 database migrates to the current schema once, keeps rows, and reopens c
     const cols = db.prepare("SELECT name FROM pragma_table_info('tasks')").all().map(c => c.name);
     for (const c of ['priority', 'cycle', 'temp_dir', 'revision', 'archived_at']) assert.ok(cols.includes(c), `tasks.${c} added`);
     assert.ok(db.prepare("SELECT name FROM pragma_table_info('agents')").all().map(c => c.name).includes('models_json'), 'agents.models_json added');
-    for (const table of ['agent_sessions', 'node_leases', 'dispatches', 'task_revisions', 'agent_tool_audit']) {
+    for (const table of ['agent_sessions', 'node_leases', 'dispatches', 'task_events', 'human_asks', 'agent_consults', 'task_notices', 'agent_tool_audit', 'schema_migrations']) {
       assert.ok(db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name=?").get(table), `${table} created`);
+    }
+    for (const legacyTable of ['agent_messages', 'events', 'task_revisions', 'reminders']) {
+      assert.equal(db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name=?").get(legacyTable), undefined, `${legacyTable} retired`);
     }
     assert.equal(db.prepare("SELECT count(*) n FROM agents WHERE deleted_at IS NULL").get().n, 1, 'legacy agent survives migration');
     assert.equal(db.prepare("SELECT name FROM agents WHERE id='legacy-agent'").get()?.name, 'legacy-agent');
@@ -114,7 +117,7 @@ test('task fields priority/cycle validate, temp dir is created, update bumps rev
     assert.equal(t2.priority, 3);
     assert.equal(t2.description, '改过的描述');
     assert.ok(t2.revision >= 2, 'revision bumped');
-    assert.ok(svc.db.prepare('SELECT count(*) n FROM task_revisions WHERE task_id=?').get(t.id).n >= 1);
+    assert.ok(svc.db.prepare('SELECT count(*) n FROM task_events WHERE task_id=? AND seq >= 1').get(t.id).n >= 1);
     // optimistic lock: a stale baseRevision is rejected by a bound L1
     svc.bindTaskSession({ taskId: t.id, role: 'L1', sessionId: 'l1-x', agentId: 'test-lead' });
     assert.throws(() => svc.updateTaskFields('l1-x', { taskId: t.id, baseRevision: 0, title: '过期写入' }), /conflict/i);
@@ -280,9 +283,9 @@ test('agent tree exposes L0/L1/L2 with contract fields and reflects exits', asyn
     assert.equal(task.status, 'blocked');
     assert.equal(task.status_reason, 'l1-exited');
     /* E2E-2: the L0-facing block surfaces as an escalate notice, not a dead dispatch. */
-    const notice = svc.db.prepare("SELECT * FROM agent_messages WHERE task_id=? AND kind='escalate' ORDER BY created_at DESC LIMIT 1").get(run.taskId);
+    const notice = svc.db.prepare("SELECT * FROM task_notices WHERE task_id=? AND kind='escalate' ORDER BY created_at DESC LIMIT 1").get(run.taskId);
     assert.ok(notice, 'escalate notice written');
-    assert.ok(notice.summary.includes('已阻塞'));
+    assert.ok(notice.title.includes('已阻塞'));
     assert.equal(svc.db.prepare("SELECT count(*) n FROM dispatches WHERE task_id=? AND target_role='L0'").get(run.taskId).n, 0, 'no dead L0 dispatch');
   } finally { close(svc, root); }
 });

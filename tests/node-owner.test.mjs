@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { PilineService } from '../lib/host/service.js';
 import { newTestService } from './helpers/seed-fixture.mjs';
 import { openDemo } from './helpers/demo-fixture.mjs';
+import { readClientSource } from './helpers/client-source.mjs';
 
 function make() {
   const root = mkdtempSync(join(tmpdir(), 'piline-owner-'));
@@ -89,12 +90,12 @@ test('a node opens a conversation only for work bound to it; a human node never 
 });
 
 test('client: agent lookup aliases a workspace copy to its shared entry, and no page rebuilds the map by hand', () => {
-  const src = readFileSync(new URL('../src/client/index.ts', import.meta.url), 'utf8');
+  const src = readClientSource();
   assert.match(src, /if \(String\(a\.id\)\.startsWith\('shared:agent:'\) && a\.sourceId\) m\.set\(`clone:agent:\$\{a\.sourceId\}`, a\);/, '副本 id 别名到共享条目');
   /* The id-keyed map is built in exactly one place (agentById); a second
    * hand-built one would silently lose the alias. */
   const handBuilt = src.match(/new Map\(\(Array\.isArray\(agents\) \? agents : \[\]\)\.map\(a => \[a\.id, a\]\)\)/g) || [];
   assert.equal(handBuilt.length, 1, '只有 agentById 这一处手工建 Agent 映射');
-  assert.match(src, /function agentById\(agents\) \{\s*const m = new Map\(\(Array\.isArray\(agents\) \? agents : \[\]\)\.map\(a => \[a\.id, a\]\)\);/, '那一处就是 agentById');
+  assert.match(src, /function agentById\(agents(?::\s*any)?\) \{\s*const m = new Map\(\(Array\.isArray\(agents\) \? agents : \[\]\)\.map\(a => \[a\.id, a\]\)\);/, '那一处就是 agentById');
   assert.match(src, /const agents = state \? agentById\(state\.agents\) : new Map\(\);/, '任务页用带别名的映射');
 });

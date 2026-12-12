@@ -11,19 +11,22 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { readClientFile, readClientSource, sliceBetween } from './helpers/client-source.mjs';
 
-const source = readFileSync(new URL('../src/client/index.ts', import.meta.url), 'utf8');
+const source = readClientSource();
 const dict = JSON.parse(readFileSync(new URL('../docs/i18n-dictionary-v1.json', import.meta.url), 'utf8'));
 
 const stripComments = s => s.replace(/\/\*[\s\S]*?\*\//g, '');
 
-const wsBlockStart = source.indexOf('const WS_MENU_GROUPS');
+/* v0.2 模块化：设置页在 features/settings/WorkspaceSettingsPage.tsx；列清单核心在 components/ColumnOrderEditor.tsx。 */
+const wsPage = readClientFile('features/settings/WorkspaceSettingsPage.tsx');
+const columnEditor = readClientFile('components/ColumnOrderEditor.tsx');
+const wsBlockStart = wsPage.indexOf('const WS_MENU_GROUPS');
 assert.ok(wsBlockStart > 0, 'WS_MENU_GROUPS not found');
-const wsStart = source.indexOf('function WorkspaceSettingsPage', wsBlockStart);
+const wsStart = wsPage.indexOf('function WorkspaceSettingsPage');
 assert.ok(wsStart > 0, 'WorkspaceSettingsPage not found');
-const wsEnd = source.indexOf('/* ---------- slot-facing components ---------- */', wsStart);
-const wsFull = stripComments(source.slice(wsBlockStart, wsEnd));
-const ws = stripComments(source.slice(wsStart, wsEnd));
+const ws = stripComments(wsPage);
+const wsFull = stripComments(wsPage.slice(wsBlockStart));
 
 test('ws v2: .pl-ws-shell provides sidebar menu + stage layout and responsive narrow mode', () => {
   assert.match(source, /\.pl-page-settings\{[^}]*gap:var\(--pl-space-3\)/, 'page container uses tokenized gap');
@@ -35,37 +38,40 @@ test('ws v2: .pl-ws-shell provides sidebar menu + stage layout and responsive na
 });
 
 test('ws v2: WS_MENU_GROUPS defines the 4 primary categories and switches stage by activeGroup', () => {
-  const secBlock = source.slice(wsBlockStart, source.indexOf('function InlineColumnList'));
+  const secBlock = sliceBetween(wsPage, 'const WS_MENU_GROUPS', 'function PromptSection');
   const ids = [...secBlock.matchAll(/id: '([^']+)'/g)].map(m => m[1]);
   assert.deepEqual(ids, ['prompt', 'preferences', 'appearance', 'overview']);
   const keys = [...secBlock.matchAll(/key: '([^']+)'/g)].map(m => m[1]);
   for (const key of keys) {
     assert.ok(dict.zh[key] && dict.en[key], `menu key ${key} must exist in zh and en`);
   }
-  assert.match(ws, /const \[activeGroup, setActiveGroup\] = useState\('prompt'\)/, 'defaults to prompt group');
-  assert.match(ws, /activeGroup === 'prompt' \? promptStage/, 'renders promptStage when prompt selected');
-  assert.match(ws, /activeGroup === 'preferences' \? preferencesStage/, 'renders preferencesStage when preferences selected');
-  assert.match(ws, /activeGroup === 'appearance' \? appearanceStage/, 'renders appearanceStage when appearance selected');
+  assert.match(ws, /const \[activeGroup, setActiveGroup\] = useState<GroupId>\('prompt'\)/, 'defaults to prompt group');
+  assert.match(ws, /activeGroup === 'prompt' \? <PromptSection /, 'renders promptStage when prompt selected');
+  assert.match(ws, /: activeGroup === 'preferences' \? <PreferencesSection /, 'renders preferencesStage when preferences selected');
+  assert.match(ws, /: activeGroup === 'appearance' \? <AppearanceSection \/>/, 'renders appearanceStage when appearance selected');
+  assert.match(ws, /: <OverviewSection /, 'overview is the remaining stage');
 });
 
 test('ws v2: InlineColumnList replaces floating .pl-colpop inside WS page', () => {
-  assert.match(wsFull, /function InlineColumnList\(/, 'InlineColumnList component defined');
-  assert.match(wsFull, /className: 'pl-ws-collist'/, 'uses inline grid/list class');
-  assert.match(wsFull, /tr\('ws\.colRequiredTag'\)/, 'required columns show required badge');
-  assert.ok(!ws.includes('h(ColumnPicker'), 'WorkspaceSettingsPage must not mount floating ColumnPicker');
-  assert.ok(!ws.includes('maxWidth: 320') && !ws.includes('maxWidth:320'), 'no hardcoded maxWidth:320');
+  assert.match(columnEditor, /export function ColumnOrderList\(\{ columns, onApply, variant = 'inline' \}/, 'inline list core component defined');
+  assert.match(columnEditor, /export function InlineColumnList\([^\n]*\{\s*return <ColumnOrderList columns=\{columns\} onApply=\{onApply\} variant="inline" \/>;/, 'InlineColumnList delegates to the inline variant');
+  assert.match(columnEditor, /className="pl-ws-collist" role="list"/, 'uses inline grid/list class');
+  assert.match(columnEditor, /\{inline && required \? <span className="req">\{tr\('ws\.colRequiredTag'\)\}<\/span> : null\}/, 'required columns show required badge');
+  assert.match(ws, /<ColumnOrderList columns=\{serverColumns\} onApply=\{[\s\S]{0,200}?variant="inline" \/>/, 'WS page mounts the inline list (not the floating popover)');
+  assert.ok(!ws.includes('<ColumnPicker') && !ws.includes('variant="popover"'), 'WorkspaceSettingsPage must not mount floating ColumnPicker');
+  assert.ok(!ws.includes('maxWidth: 320') && !ws.includes('maxWidth:320') && !ws.includes('maxWidth={320}'), 'no hardcoded maxWidth:320');
 });
 
 test('ws v2: immediate-effect sections have no save button; overview is strictly read-only', () => {
-  const appearanceAt = ws.indexOf('const appearanceStage');
-  const overviewAt = ws.indexOf('const overviewStage');
+  const appearanceAt = ws.indexOf('function AppearanceSection');
+  const overviewAt = ws.indexOf('function OverviewSection');
   assert.ok(appearanceAt > 0 && overviewAt > appearanceAt);
   const appearanceCode = ws.slice(appearanceAt, overviewAt);
-  const overviewCode = ws.slice(overviewAt);
+  const overviewCode = ws.slice(overviewAt, ws.indexOf('/* Workspace settings page'));
   assert.ok(!appearanceCode.includes("tr('common.save')"), 'appearance stage has no save button');
   assert.ok(!overviewCode.includes("tr('common.save')"), 'overview stage has no save button');
-  assert.ok(!overviewCode.includes('<input') && !overviewCode.includes("h('input'") && !overviewCode.includes("h('select'") && !overviewCode.includes("h('textarea'"), 'overview stage is strictly read-only (no form inputs)');
-  assert.match(overviewCode, /className: 'pl-ws-stats'/, 'overview stage renders stat tiles');
+  assert.ok(!/<input|<select|<textarea/.test(overviewCode), 'overview stage is strictly read-only (no form inputs)');
+  assert.match(overviewCode, /className="pl-ws-stats"/, 'overview stage renders stat tiles');
 });
 
 test('ws v2: taskdirs list and localized task status mapping remain intact', () => {
@@ -77,29 +83,35 @@ test('ws v2: taskdirs list and localized task status mapping remain intact', () 
 });
 
 test('ws v2: every select keeps its option maps inside the h() call and filters clone/shared agents', () => {
-  const balanceClose = start => {
-    let depth = 0;
+  /* JSX：选项映射写在 <select …> 开始标签内部；扫到配对的 `>`（跳过字符串与花括号）为标签结束。 */
+  const tagEnd = start => {
+    let depth = 0, quote = null;
     for (let i = start; i < ws.length; i++) {
       const c = ws[i];
-      if (c === '\'' || c === '"' || c === '`') { const q = c; i++; while (i < ws.length && ws[i] !== q) { if (ws[i] === '\\') i++; i++; } continue; }
-      if (c === '(') depth++;
-      else if (c === ')') { depth--; if (depth === 0) return i; }
+      if (quote) { if (c === quote && ws[i - 1] !== '\\') quote = null; continue; }
+      if (c === "'" || c === '"' || c === '`') { quote = c; continue; }
+      if (c === '{') depth++;
+      else if (c === '}') depth--;
+      else if (c === '>' && !depth) return i;
     }
     return -1;
   };
-  const starts = [...ws.matchAll(/h\('select'/g)].map(m => m.index);
+  const starts = [...ws.matchAll(/<select /g)].map(m => m.index);
   assert.equal(starts.length, 3, `expected 3 selects in the WS page, got ${starts.length}`);
   for (const start of starts) {
-    const close = balanceClose(start);
-    assert.ok(close > start, 'unbalanced h(select');
-    const nextH = ws.indexOf("h('", close + 1);
-    const after = ws.slice(close + 1, nextH === -1 ? Math.min(close + 200, ws.length) : nextH);
-    assert.ok(!/\.map\(/.test(after), 'select option map escaped its call');
-    assert.ok(/\.map\(/.test(ws.slice(start, close)), 'select has option mapping inside its call');
+    const close = tagEnd(start), elementEnd = ws.indexOf('</select>', close);
+    assert.ok(close > start && elementEnd > close, 'unbalanced <select>');
+    /* 旧判据「选项映射留在 h() 调用内」的 JSX 等价：映射留在 <select>…</select> 元素内，不溢出到元素之后。 */
+    assert.ok(/\.map\(/.test(ws.slice(start, elementEnd)), 'select has option mapping inside its element');
+    const after = ws.slice(elementEnd, ws.indexOf('<', elementEnd + 9));
+    assert.ok(!/\.map\(/.test(after), 'select option map escaped its element');
   }
-  assert.match(ws, /wsAgentLabel\(a\)/);
-  assert.match(ws, /filter\(a => a\.kind === 'agent' && !\/\^\(clone\|shared\):\//);
-  assert.equal([...ws.matchAll(/\^\(clone\|shared\):\//g)].length, 2);
+  /* v0.2 模块化：原先两份相同的过滤（agents / wsAgents）合并为唯一的 selectableAgents，两个分区共用。 */
+  assert.match(ws, /const selectableAgents = useMemo\(\(\) => \(state\?\.agents \|\| \[\]\)\.filter\(\(a: any\) => a\.kind === 'agent' && !\/\^\(clone\|shared\):\/\.test\(String\(a\.id \|\| ''\)\)\), \[state\?\.agents\]\);/);
+  assert.equal([...ws.matchAll(/\^\(clone\|shared\):\//g)].length, 1, 'exactly one shared/clone filter');
+  assert.equal([...ws.matchAll(/agents=\{selectableAgents\}/g)].length, 2, 'prompt + preferences sections both consume the shared pool');
+  assert.match(ws, /const option = \(a: any\) => <option key=\{a\.id\} value=\{a\.id\}>\{agentLabel\(a\)\}<\/option>;/, 'preview select labels agents via the shared label helper');
+  assert.match(ws, /<option key=\{a\.id\} value=\{a\.id\}>\{agentLabel\(a\)\}<\/option>/, 'owner select labels agents via the same helper');
 });
 
 test('ws v2: all new copy keys are complete in zh and en and totals match', () => {

@@ -47,10 +47,9 @@ test('client bundle: 归属技能规则与统一弹框都进了产物（客户�
 
 test('client bundle: 技能统计页（SS/WS）进了产物', () => {
   assert.ok(src.includes('SkillsPage'), 'read-only skills stats page must be bundled');
-  assert.ok(/type:\s*['"]skills\.stats['"]/.test(src), 'skills.stats action must be wired');
-  assert.ok(/\[['"]tasks['"],\s*['"]workflows['"],\s*['"]agents['"],\s*['"]skills['"],\s*['"]settings['"]\]/.test(src)
-    && /\[['"]workflows['"],\s*tr\(['"]nav\.tabWorkflows['"]\)\],\s*\[['"]agents['"],\s*tr\(['"]nav\.tabAgents['"]\)\],\s*\[['"]skills['"],\s*tr\(['"]nav\.tabSkills['"]\)\]/.test(src)
-    && src.includes('nav.tabSkills'), 'skills tab must be present in both panels');
+  assert.ok(/['"]skills\.stats['"]/.test(src), 'skills.stats action must be wired');
+  assert.ok(/['"]tasks['"][\s\S]{0,80}['"]workflows['"][\s\S]{0,80}['"]agents['"][\s\S]{0,80}['"]skills['"][\s\S]{0,80}['"]settings['"]/.test(src)
+    && src.includes('nav.tabWorkflows') && src.includes('nav.tabAgents') && src.includes('nav.tabSkills'), 'skills tab must be present in both panels');
   assert.ok(src.includes('skills.statusMissing') && src.includes('skills.missingPath'), 'missing-entry i18n keys must be embedded');
   assert.ok(src.includes('resolveSkillsStats'), 'global skills page must route through the shared fallback resolver');
   assert.ok(src.includes('skills.workspaceRefsFallback'), 'fallback note i18n key must be embedded');
@@ -85,7 +84,8 @@ test('client bundle: Skill 页改版样式进了产物（两行简介、纯文�
   assert.ok(!src.includes('pl-skill-owner') && !src.includes('pl-sk-owner-list'),
     'owner chip styles must be gone');
   assert.ok(/pl-skill-card \.desc\{[^}]*-webkit-line-clamp:2/.test(src), 'card description must clamp to two lines');
-  assert.ok(/className: "pl-agent-section-head" \}, h\d?\("h3", null, tr\("skills\.previewTitle"\)\)/.test(src) && !/pl-wf-preview-head[\s\S]{0,400}skills\.previewTitle/.test(src),
+  /* v0.2 模块化：esbuild 产物把 React.createElement 写成 import_react<N>.default.createElement，并可能夹 @__PURE__ 注释。 */
+  assert.ok(/className:\s*"pl-agent-section-head"\s*\},\s*(?:\/\* @__PURE__ \*\/\s*)?(?:React\d*\.createElement|import_react\d+\.default\.createElement)\(\s*"h3",\s*null,\s*tr\("skills\.previewTitle"\)\s*\)/.test(src) && !/pl-wf-preview-head[\s\S]{0,400}skills\.previewTitle/.test(src),
     '「预览」title must sit outside the preview card, same level as the left panel title');
   assert.ok(src.includes('skills.refsOnlyNone') && src.includes('skills.fromTitle') && src.includes('skills.noneValue'),
     'unified preview section keys must be embedded');
@@ -138,7 +138,7 @@ test('client bundle: 四来源定稿叫法进了产物，被删的提示键不�
 });
 
 test('client bundle: skill.read 只读动作接线，旧版被删筛选的文案键不再出现', () => {
-  assert.ok(/type:\s*['"]skill\.read['"]/.test(src), 'skill.read action must be wired');
+  assert.ok(/['"]skill\.read['"]/.test(src), 'skill.read action must be wired');
   const deleted = ['skills.typeUnowned', 'skills.typeBase', 'skills.typeRefGlobal', 'skills.typeRefWorkspace',
     'skills.typeUnreferenced', 'skills.emptyTypeAgent', 'skills.emptyTypeNode', 'skills.emptyTypeUnowned',
     'skills.emptyTypeBaseWs', 'skills.emptyTypeRefGlobal', 'skills.emptyTypeRefWorkspace', 'skills.emptyTypeUnreferenced',

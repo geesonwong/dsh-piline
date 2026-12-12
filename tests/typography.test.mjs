@@ -4,10 +4,9 @@
    ⑦ 作用域色条令牌与 Agent 卡左条。纯文件读取，不依赖构建产物与第三方库。 */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readClientSource } from './helpers/client-source.mjs';
 
-const clientPath = new URL('../src/client/index.ts', import.meta.url);
-const source = readFileSync(clientPath, 'utf8');
+const source = readClientSource();
 const lines = source.split('\n');
 
 /* 令牌块 = `.pl-root,.pl-overlay-host{` 到该规则收尾的独立 `}` 行。 */

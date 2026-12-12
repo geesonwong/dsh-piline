@@ -4,11 +4,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { readClientSource } from './helpers/client-source.mjs';
 
 const dictPath = new URL('../docs/i18n-dictionary-v1.json', import.meta.url);
-const clientPath = new URL('../src/client/index.ts', import.meta.url);
 const dict = JSON.parse(readFileSync(dictPath, 'utf8'));
-const source = readFileSync(clientPath, 'utf8');
+const source = readClientSource();
 
 const placeholders = value => {
   const out = [];
@@ -48,15 +48,10 @@ test('dictionary: core keys are non-empty in both languages', () => {
   }
 });
 
-test('client embeds the dictionary verbatim (single source of truth)', () => {
-  const marker = 'const I18N_SOURCE = `';
-  const at = source.indexOf(marker);
-  assert.ok(at > 0, 'I18N_SOURCE constant not found in src/client/index.ts');
-  const begin = at + marker.length;
-  const end = source.indexOf('`', begin);
-  assert.ok(end > begin, 'I18N_SOURCE template literal is not terminated');
-  const embedded = JSON.parse(source.slice(begin, end));
-  assert.deepEqual(embedded, dict);
+test('client imports the dictionary directly (single source of truth, no duplicate copy)', () => {
+  assert.match(source, /import\s+\w+\s+from\s+['"][^'"]*docs\/i18n-dictionary-v1\.json['"]/, 'client must import docs/i18n-dictionary-v1.json directly');
+  const bundle = readFileSync(new URL('../lib/client.js', import.meta.url), 'utf8');
+  assert.ok(bundle.includes(dict.zh['nav.tabTasks']) && bundle.includes(dict.en['nav.tabTasks']), 'built bundle must embed dictionary entries');
 });
 
 test('client tr() calls only reference keys defined in the dictionary', () => {

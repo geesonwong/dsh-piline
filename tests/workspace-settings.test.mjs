@@ -12,6 +12,7 @@ import { PilineService, agentBasePrompt } from '../lib/host/service.js';
 import { newTestService } from './helpers/seed-fixture.mjs';
 import { promptLayers, PROMPT_LAYER_PROJECT_TITLE, PROMPT_LAYER_AGENT_TITLE, PROMPT_LAYER_NODE_TITLE } from '../lib/host/tasks.js';
 import { SCHEMA_VERSION } from '../lib/host/lifecycle.js';
+import { readClientFile, readClientSource } from './helpers/client-source.mjs';
 
 const here = new URL('..', import.meta.url).pathname;
 
@@ -122,12 +123,15 @@ test('workspace.prompt.preview: 非法输入报 400', () => {
 });
 
 test('客户端源码级断言：WS 页签、页面接线与预览 action 均存在', () => {
-  const src = readFileSync(join(here, 'src/client/index.ts'), 'utf8');
+  const src = readClientSource();
   assert.ok(src.includes("['tasks', 'workflows', 'agents', 'skills', 'settings']"), 'workspace tab list gains skills and keeps settings');
-  assert.ok(src.includes("tr('nav.tabSettings')"), 'settings tab uses nav.tabSettings');
-  assert.ok(src.includes("tab === 'settings' ? h('div', { className: 'pl-page pl-page-settings' }, h(WorkspaceSettingsPage,"), 'WS page rendered');
-  assert.ok(src.includes("act('workspace.prompt.save', { prompt: draft }"), 'save wired to workspace.prompt.save');
-  assert.ok(src.includes("act('workspace.prompt.preview'"), 'preview wired to workspace.prompt.preview');
+  /* v0.2 模块化：页签表在 features/shells/WorkspacePanel.tsx（key → 文案键映射），页面在 features/settings/WorkspaceSettingsPage.tsx。 */
+  const panel = readClientFile('features/shells/WorkspacePanel.tsx'), page = readClientFile('features/settings/WorkspaceSettingsPage.tsx');
+  assert.match(panel, /settings: 'nav\.tabSettings'/, 'settings tab uses nav.tabSettings');
+  assert.ok(panel.includes('tr(TAB_I18N[key])'), 'tab labels resolve through tr()');
+  assert.ok(panel.includes("tab === 'settings' && state ? <div className=\"pl-page pl-page-settings\"><WorkspaceSettingsPage"), 'WS page rendered');
+  assert.ok(page.includes("act('workspace.prompt.save', { prompt: draft }"), 'save wired to workspace.prompt.save');
+  assert.ok(page.includes("queryAction('workspace', 'workspace.prompt.preview', {"), 'preview wired to workspace.prompt.preview');
   assert.ok(src.includes("tr('ws.projectPromptEmptyHint')"), 'empty hint key used');
   assert.ok(src.includes('workspaceInfo'), 'workspaceInfo consumed');
 });

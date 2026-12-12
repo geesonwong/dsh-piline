@@ -259,9 +259,9 @@ test('reject past max_iterations: run failed, task blocked, L0 notified once', a
     const n2After = svc.db.prepare('SELECT * FROM nodes WHERE id=?').get(n2.id);
     assert.equal(n2After.blocked_reason, 'failed', 'node blocked_reason uses the allowed vocabulary');
     /* E2E-2: the L0-facing notice is an escalate message, not a dead dispatch. */
-    const notice = svc.db.prepare("SELECT * FROM agent_messages WHERE task_id=? AND kind='escalate' ORDER BY created_at DESC LIMIT 1").get(run.taskId);
+    const notice = svc.db.prepare("SELECT * FROM task_notices WHERE task_id=? AND kind='escalate' ORDER BY created_at DESC LIMIT 1").get(run.taskId);
     assert.ok(notice, 'escalate notice written');
-    assert.ok(notice.summary.includes('打回超限'));
+    assert.ok(notice.title.includes('打回超限'));
     assert.equal(svc.db.prepare("SELECT count(*) n FROM dispatches WHERE task_id=? AND target_role='L0'").get(run.taskId).n, 0, 'no dead L0 dispatch');
     const edge = svc.db.prepare("SELECT * FROM node_edges WHERE task_id=? AND from_node_id=? AND kind='rework'").get(run.taskId, n2.id);
     assert.equal(edge.current_iterations, 1, 'the over-limit reject does not bump the counter');
@@ -326,7 +326,7 @@ test('human gate operations leave events with actor_kind=human and a non-empty a
     svc.claimNode(a.l1, { nodeId: a.n1.id });
     svc.completeNode(a.l1, { nodeId: a.n1.id, evidence: '方案就绪' });
     svc.applyHumanGate({ taskId: a.run.taskId, nodeId: hA.id, verdict: 'approve', sessionId: 'ui-session-1' });
-    let ev = svc.db.prepare("SELECT * FROM events WHERE task_id=? AND type='node.complete' ORDER BY created_at DESC LIMIT 1").get(a.run.taskId);
+    let ev = svc.db.prepare("SELECT * FROM task_events WHERE task_id=? AND type='node.complete' ORDER BY created_at DESC LIMIT 1").get(a.run.taskId);
     assert.equal(ev.actor_kind, 'human');
     assert.equal(ev.actor_session, 'ui-session-1');
 
@@ -336,14 +336,14 @@ test('human gate operations leave events with actor_kind=human and a non-empty a
     svc.claimNode(b.l1, { nodeId: b.n1.id });
     svc.completeNode(b.l1, { nodeId: b.n1.id, evidence: '方案 v2' });
     svc.applyHumanGate({ taskId: b.run.taskId, nodeId: hB.id, verdict: 'rework', sessionId: 'ui-session-1', note: '范围写窄了' });
-    ev = svc.db.prepare("SELECT * FROM events WHERE task_id=? AND type='task.rework' ORDER BY created_at DESC LIMIT 1").get(b.run.taskId);
+    ev = svc.db.prepare("SELECT * FROM task_events WHERE task_id=? AND type='task.rework' ORDER BY created_at DESC LIMIT 1").get(b.run.taskId);
     assert.equal(ev.actor_kind, 'human');
     assert.ok(ev.actor_session, 'rework event carries the operator session');
 
     // abort verdict on task C: task.terminate attributed as well.
     const run2 = await svc.runTask({ graphId: graph.id, title: '留痕终止', description: '留痕终止正文' }, { id: 'main-1' });
     svc.applyHumanGate({ taskId: run2.taskId, nodeId: svc.db.prepare("SELECT id FROM nodes WHERE task_id=? AND kind='human'").get(run2.taskId).id, verdict: 'abort', sessionId: 'ui-session-2' });
-    ev = svc.db.prepare("SELECT * FROM events WHERE task_id=? AND type='task.terminate'").get(run2.taskId);
+    ev = svc.db.prepare("SELECT * FROM task_events WHERE task_id=? AND type='task.terminate'").get(run2.taskId);
     assert.equal(ev.actor_kind, 'human');
     assert.equal(ev.actor_session, 'ui-session-2');
     assert.equal(svc.db.prepare('SELECT status FROM tasks WHERE id=?').get(run2.taskId).status, 'terminated');

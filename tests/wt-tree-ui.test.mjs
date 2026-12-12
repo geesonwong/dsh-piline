@@ -6,10 +6,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { readClientFile, readClientSource } from './helpers/client-source.mjs';
 
-const clientPath = new URL('../src/client/index.ts', import.meta.url);
 const dictPath = new URL('../docs/i18n-dictionary-v1.json', import.meta.url);
-const src = readFileSync(clientPath, 'utf8');
+const src = readClientSource();
 const dict = JSON.parse(readFileSync(dictPath, 'utf8'));
 
 test('tree sidebar: no pin switch, one persisted open/closed state', () => {
@@ -18,19 +18,24 @@ test('tree sidebar: no pin switch, one persisted open/closed state', () => {
   assert.ok(!src.includes('"agents.tree.pin"'), 'pin copy must be gone from the dictionary copy');
   /* 初始值：只有明确记过「收起」才收起来；点一下就存盘。 */
   assert.match(src, /useState\(\(\) => loadTreeUi\(\)\.open !== false\)/, 'open state defaults to expanded');
-  assert.match(src, /const openTree = \(\) => \{ saveTreeUi\(\{ open: true \}\); setRailOpen\(true\); \}/, 'expanding persists');
-  assert.match(src, /const closeTree = \(\) => \{ saveTreeUi\(\{ open: false \}\); setRailOpen\(false\); \}/, 'collapsing persists');
+  /* v0.2 模块化：openTree/closeTree 合并为唯一的 setRail(open)——存盘与切态在同一步，展开与收起两个方向都经它。 */
+  const layout = readClientFile('features/tasks/TaskWorkspace.tsx');
+  assert.match(layout, /const setRail = \(open: boolean\) => \{ saveTreeUi\(\{ open \}\); setRailOpen\(open\); \};/, 'one setter persists before switching the rail');
+  assert.match(layout, /className="pl-tree-rail" onClick=\{\(\) => setRail\(true\)\}[^\n]*aria-expanded=\{false\}/, 'expanding persists');
+  assert.match(layout, /onClick=\{\(\) => setRail\(false\)\} aria-expanded=\{true\}/, 'collapsing persists');
 });
 
 test('filter bar: one row, status+task left, two chevron icons right', () => {
   const css = src.slice(src.indexOf('.pl-tree-filters{'), src.indexOf('.pl-tree-filters{') + 900);
   assert.match(css, /flex-wrap:nowrap/, 'filter bar must not wrap onto a second row');
   assert.match(css, /\.pl-tree-filters-r\{[^}]*margin-left:auto/, 'icon group hugs the right edge');
-  const bar = src.slice(src.indexOf("className: 'pl-tree-filters'"), src.indexOf("className: 'pl-tree-filters'") + 1800);
-  assert.ok(!bar.includes("pl-spacer"), 'no spacer-based two-row layout in the filter bar');
-  assert.match(bar, /pl-tree-filters-r[\s\S]*ChevronsIcon, \{ up: false/, 'expand-all is a chevron icon');
-  assert.match(bar, /pl-tree-filters-r[\s\S]*ChevronsIcon, \{ up: true/, 'collapse-all is a chevron icon');
-  assert.ok(!/pl-mini', onClick: expandAll/.test(src), 'expand-all must not stay a text button');
+  const barAt = src.search(/className=["']pl-tree-filters["']|className:\s*['"]pl-tree-filters['"]/);
+  assert.ok(barAt > 0, 'pl-tree-filters bar missing');
+  const bar = src.slice(barAt, barAt + 1800);
+  assert.ok(!bar.includes('pl-spacer'), 'no spacer-based two-row layout in the filter bar');
+  assert.match(bar, /pl-tree-filters-r[\s\S]*ChevronsIcon(?:\s+up=\{false\}|, \{ up: false)/, 'expand-all is a chevron icon');
+  assert.match(bar, /pl-tree-filters-r[\s\S]*ChevronsIcon(?:\s+up(?:=\{true\}|\s|\/>)|, \{ up: true)/, 'collapse-all is a chevron icon');
+  assert.ok(!/pl-mini['"],\s*onClick:\s*expandAll/.test(src), 'expand-all must not stay a text button');
 });
 
 test('empty workspace: agentless roots are not listed, empty copy names the case', () => {

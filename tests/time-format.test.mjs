@@ -62,13 +62,13 @@ test('time-format: every descriptor carries an absolute clock for the hover titl
 /* 2026-12-08 Lead：note 保存触发的静默刷新里 state.agents 曾为 undefined，
    agentById(undefined) 抛 ".map of undefined" 把整个面板打成崩溃边界。
    这里锁住单点兜底：任何非数组输入都返回空 Map，不再抛。 */
-import { readFileSync as readSrc } from 'node:fs';
-const clientSrc = () => readSrc(new URL('../src/client/index.ts', import.meta.url), 'utf8');
+import { readClientSource } from './helpers/client-source.mjs';
+const clientSrc = () => readClientSource();
 
 test('agentById tolerates a partial state payload (no .map of undefined)', () => {
   const src = clientSrc();
   assert.ok(
-    /function agentById\(agents\) \{\s*const m = new Map\(\(Array\.isArray\(agents\) \? agents : \[\]\)\.map\(/.test(src),
+    /function agentById\(agents(?::\s*any)?\) \{\s*const m = new Map\(\(Array\.isArray\(agents\) \? agents : \[\]\)\.map\(/.test(src),
     'agentById must guard non-array input',
   );
 });
@@ -78,7 +78,7 @@ test('agentById tolerates a partial state payload (no .map of undefined)', () =>
    锁住：postAction 与 load 都必须走 normalizeState。 */
 test('every state write goes through normalizeState', () => {
   const src = clientSrc();
-  assert.ok(/function normalizeState\(prev, incoming, scope\)/.test(src), 'normalizeState must exist');
+  assert.ok(/function normalizeState\(prev(?::\s*any)?, incoming(?::\s*any)?, scope(?::\s*any)?\)/.test(src), 'normalizeState must exist');
   assert.ok(/c\.state = normalizeState\(c\.state, res\.data, target\)/.test(src), 'postAction must normalize action responses');
   assert.ok(/c\.state = normalizeState\(c\.state, res\.data, scope\)/.test(src), 'load must normalize fetched state');
   assert.ok(!/c\.state = res\.data;/.test(src), 'no raw state assignment may remain');
