@@ -41,6 +41,16 @@ SET deleted_at = (CAST(strftime('%s', 'now') AS INTEGER) * 1000),
     name = 'human_archived_' || lower(substr(replace(id, '-', ''), 1, 6))
 WHERE kind = 'human' AND deleted_at IS NULL AND id NOT IN (SELECT id FROM _human_keep);
 
+
+-- ===== Step 0b: 历史脏引用治理（human 指派指向已软删 Agent 的悬空行，M3.5）=====
+-- global_graph_versions.default_l1_agent_id 受 CHECK 约束不可能指向真人；
+-- global_node_assignments 的 human 指派若指向已软删 Agent，重定向到保留真人。
+UPDATE global_node_assignments
+SET agent_id = (SELECT id FROM _human_keep LIMIT 1)
+WHERE assignee_kind = 'human'
+  AND agent_id IN (SELECT id FROM global_agents WHERE deleted_at IS NOT NULL)
+  AND EXISTS (SELECT 1 FROM _human_keep);
+
 DROP TABLE IF EXISTS _human_keep;
 DROP TABLE IF EXISTS _human_drop;
 

@@ -256,3 +256,37 @@ test('M1.5 配置镜像重建：pending 标记消费一次，镜像文件名与�
     assert.equal(r2.rebuilt, false, 'second call is a no-op');
   } finally { close(svc, root); }
 });
+
+test('019 M3.5 历史脏引用：human 指派指向已软删真人 → 重定向到存活真人，机器 Agent 悬空不动，幂等', () => {
+  const { root, ctx } = make();
+  const svc = newTestService(ctx, {});
+  try {
+    svc.ensure('main-1');
+    const wsId = svc.workspaceId, db = svc.db;
+    // 已软删真人 + 2 条 human 指派指向它；再备一个已软删机器 Agent 的默认 L1（应保持不动）
+    const deadHuman = 'deadhuman-1111-1111-1111-111111111111', deadAgent = 'deadagent-2222-2222-2222-222222222222';
+    db.prepare("INSERT INTO agents (id,workspace_id,kind,name,display_name,deleted_at) VALUES (?,?, 'human','dead_human','死人',1)").run(deadHuman, wsId);
+    db.prepare("INSERT INTO agents (id,workspace_id,kind,name,display_name,deleted_at) VALUES (?,?, 'agent','dead_agent','旧机',1)").run(deadAgent, wsId);
+    const lead = db.prepare("SELECT id FROM agents WHERE name='test_lead'").get().id;
+    db.prepare("INSERT INTO graphs (id,workspace_id,key,name) VALUES (?,?,?,?)").run('g-d', wsId, 'k-d', 'G');
+    db.prepare("INSERT INTO graph_versions (id,graph_id,version,status,default_l1_agent_id) VALUES (?,?,1,'draft',?)").run('gv-d', 'g-d', deadAgent);
+    const gn = db.prepare("INSERT INTO graph_nodes (id,graph_version_id,key,name,kind,node_role) VALUES (?,?,?,'人工节点','human','normal')");
+    gn.run('gn-d1', 'gv-d', 'n1'); gn.run('gn-d2', 'gv-d', 'n2');
+    const na = db.prepare("INSERT INTO node_assignments (id,graph_version_id,node_key,node_kind,assignee_kind,agent_id) VALUES (?,?,?,'human','human',?)");
+    na.run('na-d1', 'gv-d', 'n1', deadHuman); na.run('na-d2', 'gv-d', 'n2', deadHuman);
+
+    db.exec(WS_019);
+    db.exec(WS_019); // 幂等
+
+    const keeper = db.prepare("SELECT id FROM agents WHERE kind='human' AND deleted_at IS NULL").get().id;
+    assert.equal(db.prepare("SELECT count(*) n FROM node_assignments WHERE assignee_kind='human' AND agent_id=?").get(keeper).n, 2,
+      'dangling human assignments redirected to the live human');
+    assert.equal(db.prepare("SELECT count(*) n FROM node_assignments WHERE agent_id=?").get(deadHuman).n, 0, 'no dangling refs remain');
+    assert.equal(db.prepare("SELECT default_l1_agent_id FROM graph_versions WHERE id='gv-d'").get().default_l1_agent_id, deadAgent,
+      'soft-deleted machine-agent default L1 stays untouched (historical semantics)');
+    assert.equal(db.prepare("SELECT count(*) n FROM agents WHERE name LIKE 'human_archived_%'").get().n, 0,
+      'already-soft-deleted humans are left as-is (not re-archived)');
+    assert.equal(db.prepare("SELECT count(*) n FROM agents WHERE kind='human' AND deleted_at IS NULL").get().n, 1,
+      'exactly one live human');
+  } finally { close(svc, root); }
+});

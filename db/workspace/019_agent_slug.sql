@@ -61,6 +61,36 @@ SET deleted_at = (CAST(strftime('%s', 'now') AS INTEGER) * 1000),
     name = 'human_archived_' || lower(substr(replace(id, '-', ''), 1, 6))
 WHERE kind = 'human' AND deleted_at IS NULL AND id NOT IN (SELECT id FROM _human_keep);
 
+
+-- ===== Step 0b: 历史脏引用治理（活动指派指向已软删 Agent 的悬空行，M3.5）=====
+-- 真人指派 → 重定向到收敛保留的存活真人；无存活真人则跳过（不造数据）。
+-- 机器 Agent 的悬空历史值（如已软删 auditor 的默认 L1）不改：可能是有意的历史版本语义。
+UPDATE node_assignments
+SET agent_id = (SELECT id FROM _human_keep LIMIT 1)
+WHERE assignee_kind = 'human'
+  AND agent_id IN (SELECT id FROM agents WHERE deleted_at IS NOT NULL)
+  AND EXISTS (SELECT 1 FROM _human_keep);
+
+UPDATE graph_versions
+SET default_l1_agent_id = (SELECT id FROM _human_keep LIMIT 1)
+WHERE default_l1_agent_id IN (SELECT id FROM agents WHERE kind = 'human' AND deleted_at IS NOT NULL)
+  AND EXISTS (SELECT 1 FROM _human_keep);
+
+UPDATE nodes
+SET assignee_agent_id = (SELECT id FROM _human_keep LIMIT 1)
+WHERE assignee_agent_id IN (SELECT id FROM agents WHERE kind = 'human' AND deleted_at IS NOT NULL)
+  AND EXISTS (SELECT 1 FROM _human_keep);
+
+UPDATE tasks
+SET l1_agent_id = (SELECT id FROM _human_keep LIMIT 1)
+WHERE l1_agent_id IN (SELECT id FROM agents WHERE kind = 'human' AND deleted_at IS NOT NULL)
+  AND EXISTS (SELECT 1 FROM _human_keep);
+
+UPDATE agent_instances
+SET agent_id = (SELECT id FROM _human_keep LIMIT 1)
+WHERE agent_id IN (SELECT id FROM agents WHERE kind = 'human' AND deleted_at IS NOT NULL)
+  AND EXISTS (SELECT 1 FROM _human_keep);
+
 DROP TABLE IF EXISTS _human_keep;
 DROP TABLE IF EXISTS _human_drop;
 
