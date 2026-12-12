@@ -19,6 +19,12 @@ test('FK guard ⑧ (M8): 块间精确 20px —— 不由宿主容器 gap 承担'
      父级 gap:9px 导致块间实际只有 9px。现在块间距由兄弟 margin 精确定义，
      并要求检查器自身 gap:0，杜绝「规则写了但没生效」。 */
   assert.match(css, /\.pl-fk-block \+ \.pl-fk-block\{margin-top:20px\}/, 'block-to-block spacing is exactly 20px');
+  /* 真机事故：概览 pills（.stat）与「会话」Section 前后塌陷成 0px，节奏断裂。 */
+  assert.match(css, /\.pl-wf-inspector>\.stat\{margin:20px 0 0\}/, 'overview pills keep the 20px rhythm above');
+  assert.match(css, /\.pl-fk-section \+ \.pl-fk-block\{margin-top:20px\}/, 'section → block keeps 20px');
+  /* 真机事故：描述框只有 83px、看不清楚。 */
+  assert.match(css, /\.pl-fk-area\{min-height:96px/, 'multi-line inputs start at 96px');
+  assert.match(css, /\.pl-fk-prompt textarea\{min-height:200px/, 'prompt editor starts at 200px');
   const wfCss = readFileSync(`${here}src/client/styles/workflow.css`, 'utf8');
   assert.match(wfCss, /\.pl-wf-inspector\{[^}]*gap:0;/, 'inspector must not add its own gap (block margins own the spacing)');
 });
