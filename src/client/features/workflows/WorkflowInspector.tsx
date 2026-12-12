@@ -50,14 +50,11 @@ export function WorkflowInspector({ draft, agents, catalog, checks, sel, onSelec
   const sessionOf = (n: any) => sessions.find((s: any) => s.key === n.sessionKey) || null;
   const bindSession = (n: any, s: any) => patchNode(n.key, s.kind === 'l1_owner' ? { sessionKey: 'l1', assigneeKind: 'l1_owner', agentId: null }
     : { sessionKey: s.key, assigneeKind: s.kind === 'human' ? 'human' : 'agent', agentId: s.agentId || null });
-  /* v0.4 M4：显示去重——会话名与 Agent 显示名相同只显示名字；不同则「名字 · Agent显示名」
-     （名字主文本色、Agent 名次要色，在下拉里用同一拼装、在管理区分主次两行渲染）。 */
+  /* v0.4.2：v22 起会话默认名自带层级与 slug（`L1 auditor` / `L2 developer` / `human`），
+     显示直接用存下来的名字；Agent 身份另由管理区/下拉的 Agent 列（头像 + 显示名 + slug）表达，
+     不再拼「名字 · 显示名」，否则会出现 `L2 pm · Luna（PM）` 这种重复。 */
   const sessionAgent = (s: any) => list.find((a: any) => a.id === s.agentId) || null;
-  const sessionParts = (s: any) => {
-    if (s.kind === 'l1_owner') return { primary: tr('workflows.sessionGroupL1', { name: l1Owner.name || tr('workflows.editor.currentL1') }), secondary: '' };
-    const ag = sessionAgent(s), dn = ag ? agentName(ag) : (s.agentName || '');
-    return s.name && dn && s.name !== dn ? { primary: s.name || s.key, secondary: dn } : { primary: s.name || s.key, secondary: '' };
-  };
+  const sessionParts = (s: any) => ({ primary: String(s.name || s.key || ''), secondary: '' });
   const sessionLabel = (s: any) => { const p = sessionParts(s); return p.secondary ? `${p.primary} · ${p.secondary}` : p.primary; };
   /* v0.4 M4：下拉与管理区统一排序——l1 → human → agent（按 Agent 显示名，再按创建序 key）。 */
   const sessionOrder = (a: any, b: any) => {
