@@ -115,19 +115,31 @@ export function replaceGraphSessions(tx: any, scope: Scope, versionId: string, s
 export function autoGraphSessions(tx: any, scope: Scope, versionId: string) {
   const t = SCOPE_TABLES[scope], now = Date.now();
   const ins = tx.prepare(`INSERT OR IGNORE INTO ${t.sessions} (id,graph_version_id,key,name,kind,agent_id,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?)`);
-  const l1 = tx.prepare(`SELECT COALESCE(NULLIF(a.display_name,''), NULLIF(a.name,'')) n FROM ${t.versions} gv LEFT JOIN ${t.agents} a ON a.id=gv.default_l1_agent_id AND a.deleted_at IS NULL WHERE gv.id=?`).get(versionId);
-  ins.run(randomUUID(), versionId, 'l1', l1?.n || '任务负责人', 'l1_owner', null, now, now);
+  /* v0.4 M5（Geeson 拍板）：会话默认名 = 层级 + Agent slug id，重复加「 空格 + N」。 */
+  const l1 = tx.prepare(`SELECT CASE WHEN a.name GLOB 'shared_*'
+      THEN COALESCE((SELECT p.name FROM ${t.agents} p WHERE p.display_name = a.display_name AND p.name NOT GLOB 'shared_*' AND p.deleted_at IS NULL ORDER BY p.created_at, p.rowid LIMIT 1), a.name)
+      ELSE a.name END slug FROM ${t.versions} gv LEFT JOIN ${t.agents} a ON a.id=gv.default_l1_agent_id AND a.deleted_at IS NULL WHERE gv.id=?`).get(versionId);
+  ins.run(randomUUID(), versionId, 'l1', l1?.slug ? `L1 ${l1.slug}` : 'L1', 'l1_owner', null, now, now);
   /* 撞名兜底：前 8 位相同的 Agent 依次追加 _2/_3…，绝不静默丢会话（与迁移的 ROW_NUMBER 同序：按 agent_id）。 */
   const taken = new Set(tx.prepare(`SELECT key FROM ${t.sessions} WHERE graph_version_id=?`).all(versionId).map((r: any) => r.key));
   const nextKey = (aid: string) => { let k = sessionKeyOf(aid), i = 2; while (taken.has(k)) k = sessionKeyOf(aid) + '_' + i++; taken.add(k); return k; };
   /* v0.4 M2 返工：显式指派版本 default_l1 Agent 的节点归 l1 会话，不生成多余 agent 会话（与 021 迁移同规则）。 */
   const l1Id = tx.prepare(`SELECT default_l1_agent_id l FROM ${t.versions} WHERE id=?`).get(versionId)?.l || null;
-  for (const r of tx.prepare(`SELECT DISTINCT na.agent_id aid, COALESCE(NULLIF(a.display_name,''), a.name) name FROM ${t.assignments} na JOIN ${t.agents} a ON a.id=na.agent_id AND a.deleted_at IS NULL WHERE na.graph_version_id=? AND na.assignee_kind='agent' AND na.agent_id IS NOT NULL AND na.agent_id <> ? ORDER BY na.agent_id`).all(versionId, l1Id))
-    ins.run(randomUUID(), versionId, nextKey(r.aid), r.name || sessionKeyOf(r.aid), 'agent', r.aid, now, now);
-  for (const r of tx.prepare(`SELECT DISTINCT na.agent_id aid, COALESCE(NULLIF(a.display_name,''), a.name) name FROM ${t.assignments} na JOIN ${t.agents} a ON a.id=na.agent_id WHERE na.graph_version_id=? AND na.assignee_kind='human' AND na.agent_id IS NOT NULL`).all(versionId))
-    ins.run(randomUUID(), versionId, 'human', r.name || '真人', 'human', r.aid, now, now);
+  const nameCount = new Map<string, number>();
+  /* slug 解析（与 022 迁移 -- slug-resolve 同规则）：克隆件（shared_ 前缀）解析到同 display_name
+     的主 Agent slug；找不到退回自身 name。 */
+  for (const r of tx.prepare(`SELECT DISTINCT na.agent_id aid, CASE WHEN a.name GLOB 'shared_*'
+      THEN COALESCE((SELECT p.name FROM ${t.agents} p WHERE p.display_name = a.display_name AND p.name NOT GLOB 'shared_*' AND p.deleted_at IS NULL ORDER BY p.created_at, p.rowid LIMIT 1), a.name)
+      ELSE a.name END slug
+    FROM ${t.assignments} na JOIN ${t.agents} a ON a.id=na.agent_id AND a.deleted_at IS NULL
+    WHERE na.graph_version_id=? AND na.assignee_kind='agent' AND na.agent_id IS NOT NULL AND na.agent_id <> ? ORDER BY na.agent_id`).all(versionId, l1Id)) {
+    const n = (nameCount.get(r.slug) || 0) + 1; nameCount.set(r.slug, n);
+    ins.run(randomUUID(), versionId, nextKey(r.aid), `L2 ${r.slug}` + (n > 1 ? ` ${n}` : ''), 'agent', r.aid, now, now);
+  }
+  for (const r of tx.prepare(`SELECT DISTINCT na.agent_id aid FROM ${t.assignments} na JOIN ${t.agents} a ON a.id=na.agent_id WHERE na.graph_version_id=? AND na.assignee_kind='human' AND na.agent_id IS NOT NULL`).all(versionId))
+    ins.run(randomUUID(), versionId, 'human', 'human', 'human', r.aid, now, now);
   if (scope === 'global') for (const r of tx.prepare(`SELECT DISTINCT COALESCE(json_extract(agent_snapshot_json,'$.name'),'') name FROM ${t.assignments} WHERE graph_version_id=? AND assignee_kind='human' AND agent_id IS NULL`).all(versionId))
-    ins.run(randomUUID(), versionId, 'human', r.name || '真人', 'human', null, now, now);
+    ins.run(randomUUID(), versionId, 'human', 'human', 'human', null, now, now);
 }
 
 /* 指派行的 session_key 回填：显式传入的保留（IS NULL 守卫），其余按规则推导。 */

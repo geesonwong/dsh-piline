@@ -283,11 +283,18 @@ function effectiveSessionsFor(tx: any, versionId: string): Array<{ key: string; 
   const l1AgentId = tx.prepare('SELECT default_l1_agent_id l FROM graph_versions WHERE id=?').get(versionId)?.l || null;
   const rows = tx.prepare('SELECT * FROM graph_sessions WHERE graph_version_id=? ORDER BY created_at, key').all(versionId);
   if (rows.length) return rows;
-  const out: Array<{ key: string; kind: string; agent_id: string | null }> = [{ key: 'l1', kind: 'l1_owner', agent_id: null }];
-  const seen = new Set<string>();
-  for (const a of tx.prepare('SELECT * FROM node_assignments WHERE graph_version_id=? ORDER BY created_at, node_key').all(versionId)) {
-    if (a.assignee_kind === 'agent' && a.agent_id && a.agent_id !== l1AgentId) { const k = sessionKeyOf(a.agent_id); if (!seen.has(k)) { seen.add(k); out.push({ key: k, kind: 'agent', agent_id: a.agent_id }); } }
-    else if (a.assignee_kind === 'human' && !out.some(x => x.kind === 'human')) out.push({ key: 'human', kind: 'human', agent_id: a.agent_id || null });
+  /* v0.4 M5：默认名 = 层级 + Agent slug（与 autoGraphSessions / 022 迁移同规则）。 */
+  const l1Slug = tx.prepare(`SELECT CASE WHEN a.name GLOB 'shared_*'
+      THEN COALESCE((SELECT p.name FROM agents p WHERE p.display_name = a.display_name AND p.name NOT GLOB 'shared_*' AND p.deleted_at IS NULL ORDER BY p.created_at, p.rowid LIMIT 1), a.name)
+      ELSE a.name END n FROM agents a WHERE a.id=?`).get(l1AgentId)?.n || null;
+  const out: Array<{ key: string; kind: string; agent_id: string | null; name: string }> = [{ key: 'l1', kind: 'l1_owner', agent_id: null, name: l1Slug ? `L1 ${l1Slug}` : 'L1' }];
+  const seen = new Set<string>(), nameCount = new Map<string, number>();
+  for (const a of tx.prepare(`SELECT na.*, CASE WHEN ag.name GLOB 'shared_*'
+      THEN COALESCE((SELECT p.name FROM agents p WHERE p.display_name = ag.display_name AND p.name NOT GLOB 'shared_*' AND p.deleted_at IS NULL ORDER BY p.created_at, p.rowid LIMIT 1), ag.name)
+      ELSE ag.name END slug
+    FROM node_assignments na LEFT JOIN agents ag ON ag.id=na.agent_id WHERE na.graph_version_id=? ORDER BY na.created_at, na.node_key`).all(versionId)) {
+    if (a.assignee_kind === 'agent' && a.agent_id && a.agent_id !== l1AgentId) { const k = sessionKeyOf(a.agent_id); if (!seen.has(k)) { seen.add(k); const n = (nameCount.get(a.slug) || 0) + 1; nameCount.set(a.slug, n); out.push({ key: k, kind: 'agent', agent_id: a.agent_id, name: `L2 ${a.slug}` + (n > 1 ? ` ${n}` : '') }); } }
+    else if (a.assignee_kind === 'human' && !out.some(x => x.kind === 'human')) out.push({ key: 'human', kind: 'human', agent_id: a.agent_id || null, name: 'human' });
   }
   return out;
 }
