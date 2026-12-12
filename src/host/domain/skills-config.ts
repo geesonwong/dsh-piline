@@ -462,7 +462,8 @@ const agentFileData = (db: any, a: any) => ({
     models: agentModels(a), skills: db.prepare('SELECT skill_key FROM agent_skills WHERE agent_id=? ORDER BY skill_key').all(a.id).map((x: any) => x.skill_key), ownedSkills: ownedSkillNames(a.owned_skills_json),
   },
 });
-const snapBody = (s: any) => ({ defaultL1Agent: s.defaultL1Agent, nodes: s.nodes, edges: s.edges, assignments: s.assignments, agents: s.agents });
+/* v0.4 M4：镜像带会话（key/name/kind/agentName），供人工查看、排障与往返导入。 */
+const snapBody = (s: any) => ({ defaultL1Agent: s.defaultL1Agent, nodes: s.nodes, edges: s.edges, assignments: s.assignments, agents: s.agents, sessions: s.sessions || [] });
 export function syncAgentFile(wctx: WorkspaceContext, agentId: string, prevName: string | null = null) {
   const a = wctx.db.prepare('SELECT * FROM agents WHERE id=?').get(agentId);
   if (!a || a.deleted_at) return;
