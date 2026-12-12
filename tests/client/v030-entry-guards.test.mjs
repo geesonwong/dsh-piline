@@ -66,7 +66,7 @@ test('entry guard ④: workspace workflow page is own-only with the fixed 3-entr
   assert.ok(dict.zh['workflows.globalReadonlyHint'] && dict.en['workflows.globalReadonlyHint'], 'retired key may stay in the dictionary');
   /* v0.3.0 M2：模板创建改为弹框（pick/confirm 两步），不再有内联卡片。 */
   assert.match(wfws, /tplOpen && !isGlobal \? <Modal/, 'workflow template picker is a Modal');
-  assert.ok(!wfws.includes('data-tpl={g.id}'), 'inline template card removed');
+  assert.ok(!wfws.includes('{!isGlobal && tplOpen ?'), 'inline template card removed (M2 modal replaced it)');
 });
 
 test('entry guard ⑤: human agents get no delete button in AgentProfile', () => {

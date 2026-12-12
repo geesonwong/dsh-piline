@@ -4,6 +4,7 @@ import { isShared, modelsOf, usageOf } from '../../lib/format';
 import { fetchCatalog } from '../../store/api';
 import { EmptyState, FilterBar, SectionHead } from '../../components/FormPrimitives';
 import { Modal } from '../../components/Modal';
+import { Avatar } from '../../components/Avatar';
 import { AgentCard } from './AgentCard';
 import { AgentProfile } from './AgentProfile';
 
@@ -50,6 +51,7 @@ export function AgentPage({ scope, agents, graphs, act, busy, copyAgent, session
           {tplPool.length ? tplPool.map((a: any) => (
             <button key={a.id} type="button" role="option" aria-selected={tplPicked === a.id} className={'pl-wf-agentsel-row' + (tplPicked === a.id ? ' on' : '')}
               onClick={() => setTplPicked(a.id)}>
+              <Avatar agent={a} size={32} />
               <span className="who"><span className="n">{a.displayName || a.name || '?'}</span><span className="r">{a.name || ''}</span></span>
               <span className="tag">{tr('workflows.templateTag')}</span></button>))
             : <div className="empty"><strong>{tr('agents.templateEmpty')}</strong></div>}</div>

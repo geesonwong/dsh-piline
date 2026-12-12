@@ -45,7 +45,7 @@ test('slug guard ③: 工作流模板弹框的引入清单三要素——agentId
   assert.match(wfws, /: tplIntro \? <>/, 'intro list replaces the picker inside the same modal');
   assert.match(wfws, /workflows\.templateIntroTitle/, 'intro list rendered with its title key');
   assert.match(wfws, /const tplIntro = useMemo/, 'missing-agent computation is live (memoized on the picked template)');
-  assert.ok(!wfws.includes('data-tpl={g.id}'), 'inline template picker removed');
+  assert.ok(!wfws.includes('{!isGlobal && tplOpen ?'), 'old inline template picker (pre-M2 modal) removed');
 });
 
 test('slug guard ④: 字典新键 zh/en 齐全且 totals 对齐', () => {
