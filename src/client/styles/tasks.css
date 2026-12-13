@@ -92,7 +92,7 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
 .pl-newtask-wf-bar{display:flex;flex-direction:column;gap:3px;padding:8px 10px;border:1px solid var(--dsw-alias-border-l1);border-radius:var(--pl-radius-2);background:var(--dsw-alias-bg-layer-2)}
 .pl-newtask-wf-bar .wf{font-size:var(--pl-font-sm);font-weight:650;color:var(--dsw-alias-label-primary)}
 .pl-newtask-wf-bar .hint{font-size:var(--pl-font-xs);color:var(--dsw-alias-label-secondary);line-height:1.45}
-.pl-newtask-models-list{display:flex;flex-direction:column;border:1px solid var(--dsw-alias-border-l1);border-radius:var(--pl-radius-2);background:var(--dsw-alias-bg-layer-1);margin-bottom:160px}
+.pl-newtask-models-list{display:flex;flex-direction:column;border:1px solid var(--dsw-alias-border-l1);border-radius:var(--pl-radius-2);background:var(--dsw-alias-bg-layer-1)}
 .pl-newtask-models-head,.pl-newtask-models-row{display:grid;grid-template-columns:minmax(110px,1fr) minmax(140px,1.2fr) minmax(180px,1.45fr);column-gap:10px;align-items:center;padding:8px 10px}
 .pl-newtask-models-head{font-size:var(--pl-font-micro);font-weight:600;color:var(--dsw-alias-label-secondary);background:var(--dsw-alias-bg-layer-2);border-bottom:1px solid var(--dsw-alias-border-l1);border-radius:var(--pl-radius-2) var(--pl-radius-2) 0 0}
 .pl-newtask-models-row{border-bottom:1px solid var(--dsw-alias-border-l1)}

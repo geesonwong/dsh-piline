@@ -10,8 +10,16 @@ const dict = JSON.parse(readFileSync(`${here}docs/i18n-dictionary-v1.json`, 'utf
 const wfws = readClientFile('features/workflows/WorkflowWorkspace.tsx');
 const dialog = readClientFile('features/tasks/NewTaskDialog.tsx');
 const panel = readClientFile('features/shells/WorkspacePanel.tsx');
+const sessModal = readClientFile('features/workflows/SessionManageModal.tsx');
 const wfCss = readClientFile('styles/workflow.css');
 const tasksCss = readClientFile('styles/tasks.css');
+const primitivesCss = readClientFile('styles/primitives.css');
+
+/* 取单条 CSS 规则体：从「选择器{」起到第一个「}」止，避免 [^}]* 跨规则误配。 */
+const ruleBody = (css, selector) => {
+  const at = css.indexOf(`${selector}{`);
+  return at < 0 ? '' : css.slice(at + selector.length + 1, css.indexOf('}', at));
+};
 
 test('v0.4.3 guard ①: 工作流列表筛选仅保留 all / changed（命中 hasUnpublishedChanges），卡片展示版本与变动徽标', () => {
   /* 筛选分段只有「全部」与「有变动」，删除旧 draft / published 筛选分段。 */
@@ -61,9 +69,14 @@ test('v0.4.3 guard ②: NewTaskDialog 两步向导（步骤切换、fetchCatalog
   assert.match(dialog, /if \(m && !isProviderModel\(m\)\)/, 'validates non-empty session models with isProviderModel');
   assert.match(dialog, /sessionModels: cleaned/, 'submit includes sessionModels');
 
-  /* 宽弹窗样式与底部留白防下拉裁切。 */
+  /* 宽弹窗样式；下拉裁切改由「空间不足自动向上弹出」解决，不再依赖底部留白。 */
   assert.match(tasksCss, /\.pl-modal-panel\.pl-modal-wide:has\(\.pl-newtask-wizard\)/, 'step 2 wide modal overrides 440px cap');
-  assert.match(tasksCss, /\.pl-newtask-models-list\{[^}]*margin-bottom:160px\}/, 'bottom breathing room prevents dropdown clipping');
+  assert.ok(!/margin-bottom:\s*\d+px/.test(ruleBody(tasksCss, '.pl-newtask-models-list')), 'no bottom-padding hack left on the wizard list');
+  assert.match(sessModal, /const up = below < MENU_H && above > below;/, 'picker flips upward when there is less room below than above');
+  assert.match(sessModal, /if \(cy === 'auto' \|\| cy === 'scroll' \|\| cy === 'hidden'\)/, 'picker measures the nearest clipping ancestor, not the viewport');
+  assert.match(sessModal, /className=\{'pl-combo-menu' \+ \(dropUp \? ' up' : ''\)\}[^>]*style=\{\{ maxHeight: maxMenuH \}\}/, 'menu gets the up class and a measured max height');
+  assert.match(primitivesCss, /\.pl-combo-menu\.up\{top:auto;bottom:calc\(100% \+ 4px\)/, 'upward menu anchors to the input top edge');
+  assert.ok(!/margin-bottom:\s*\d+px/.test(ruleBody(primitivesCss, '.pl-session-modal-list')), 'no bottom-padding hack left on the manage-sessions list');
 });
 
 test('v0.4.3 guard ③: WorkspacePanel 向 NewTaskDialog 传 agents/sessionId 并转发 sessionModels 到 task.create', () => {

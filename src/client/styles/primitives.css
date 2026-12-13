@@ -123,6 +123,8 @@
 .pl-combo{position:relative;margin-top:6px} .pl-combo-empty{padding:6px 8px;font-size:var(--pl-font-xs);color:var(--dsw-alias-label-secondary)}
 .pl-combo-input,.pl-wf-agentsel-search{width:100%;height:30px;padding:0 9px;border:1px solid var(--dsw-alias-border-l1);border-radius:8px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary);font:inherit;font-size:var(--pl-font-sm);outline:none}
 .pl-combo-menu{position:absolute;left:0;right:0;top:calc(100% + 4px);max-height:220px;overflow:auto;background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l1);border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.14);z-index:30;padding:4px}
+/* v0.4.3 修复：下方空间不足时向上弹出（由 SessionModelPicker 按裁切祖先实测可用高度决定），不再靠底部留白硬撑 */
+.pl-combo-menu.up{top:auto;bottom:calc(100% + 4px);box-shadow:0 -8px 24px rgba(0,0,0,.14)}
 .pl-combo-option{display:flex;flex-direction:column;align-items:flex-start;gap:1px;width:100%;text-align:left;border:0;background:none;padding:5px 7px;border-radius:6px;cursor:pointer;font:inherit;color:var(--dsw-alias-label-primary)}
 .pl-combo-option .t{font-size:var(--pl-font-sm);line-height:1.3} .pl-combo-group:not(:first-child){margin-top:3px;border-top:1px dashed var(--dsw-alias-border-l1);padding-top:5px}
 .pl-combo-group{font-size:var(--pl-font-micro);font-weight:700;color:var(--dsw-alias-label-secondary);letter-spacing:.05em;padding:6px 7px 2px;line-height:1.2;cursor:default}
@@ -267,9 +269,9 @@
 .pl-session-name:hover{border-color:var(--dsw-alias-border-l1)}
 .pl-session-name-input:hover{border-color:var(--dsw-alias-border-l2)}
 .pl-session-name-input:focus{border-color:var(--dsw-alias-brand-primary);background:transparent}
-/* B2 管理会话弹框：4 列 grid + 底部留白避免下拉菜单裁切 */
+/* B2 管理会话弹框：4 列 grid（下拉菜单由 SessionModelPicker 自动翻转方向，不再留底部空白） */
 .pl-session-modal-body{min-height:260px}
-.pl-session-modal-list{display:flex;flex-direction:column;border:1px solid var(--dsw-alias-border-l1);border-radius:var(--pl-radius-2);background:var(--dsw-alias-bg-layer-1);margin-bottom:140px}
+.pl-session-modal-list{display:flex;flex-direction:column;border:1px solid var(--dsw-alias-border-l1);border-radius:var(--pl-radius-2);background:var(--dsw-alias-bg-layer-1)}
 .pl-session-modal-head,.pl-session-modal-row{display:grid;grid-template-columns:minmax(140px,1.1fr) minmax(150px,1.2fr) minmax(180px,1.4fr) auto;column-gap:10px;align-items:center;padding:8px 10px}
 .pl-session-modal-head{font-size:var(--pl-font-micro);font-weight:600;color:var(--dsw-alias-label-secondary);background:var(--dsw-alias-bg-layer-2);border-bottom:1px solid var(--dsw-alias-border-l1);border-radius:var(--pl-radius-2) var(--pl-radius-2) 0 0}
 .pl-session-modal-row{border-bottom:1px solid var(--dsw-alias-border-l1)}

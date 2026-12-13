@@ -83,6 +83,10 @@ export function SessionModelPicker({ value, options, disabled, onChange, ariaLab
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
+  /* 真机缺陷修复：菜单向下放不下时自动向上弹出。以「输入框底边到最近滚动裁切祖先可视底边」的
+     可用高度判断，向上也放不下时取较宽裕的一侧并压缩菜单高度。 */
+  const [dropUp, setDropUp] = useState(false);
+  const [maxMenuH, setMaxMenuH] = useState(220);
   const boxRef = useRef<HTMLDivElement | null>(null);
   const currentVal = String(value || '').trim();
 
@@ -91,6 +95,25 @@ export function SessionModelPicker({ value, options, disabled, onChange, ariaLab
     document.addEventListener('mousedown', onDoc);
     return () => document.removeEventListener('mousedown', onDoc);
   }, []);
+  const MENU_H = 220, MENU_GAP = 8;
+  const place = () => {
+    const box = boxRef.current; if (!box) return;
+    const r = box.getBoundingClientRect(), vh = window.innerHeight;
+    /* 最近会裁切的祖先：overflow 非 visible 的弹窗主体/面板；取其可视底边与顶边作为边界。 */
+    let clipTop = 0, clipBottom = vh, el: HTMLElement | null = box.parentElement;
+    while (el) {
+      const o = getComputedStyle(el), cy = o.overflowY;
+      if (cy === 'auto' || cy === 'scroll' || cy === 'hidden') {
+        const cr = el.getBoundingClientRect();
+        clipTop = Math.max(clipTop, cr.top); clipBottom = Math.min(clipBottom, cr.bottom); break;
+      }
+      el = el.parentElement;
+    }
+    const below = clipBottom - r.bottom - MENU_GAP, above = r.top - clipTop - MENU_GAP;
+    const up = below < MENU_H && above > below;
+    setDropUp(up);
+    setMaxMenuH(Math.max(96, Math.min(MENU_H, up ? above : below)));
+  };
 
   const inheritText = tr('workflows.sessionModelInherit');
   const q = query.trim().toLowerCase();
@@ -111,6 +134,7 @@ export function SessionModelPicker({ value, options, disabled, onChange, ariaLab
     setQuery('');
     setActive(0);
   };
+  const openMenu = () => { place(); setOpen(true); setQuery(''); setActive(0); };
 
   const invalid = Boolean(currentVal) && !isProviderModel(currentVal);
   const displayValue = open ? query : (currentVal ? formatModelOption(currentVal) : '');
@@ -124,14 +148,15 @@ export function SessionModelPicker({ value, options, disabled, onChange, ariaLab
           value={displayValue}
           placeholder={currentVal ? formatModelOption(currentVal) : inheritText}
           aria-label={ariaLabel || tr('workflows.sessionColModel')}
-          onFocus={() => { setOpen(true); setQuery(''); setActive(0); }}
-          onChange={e => { setQuery(e.target.value); setOpen(true); setActive(0); }}
+          onFocus={openMenu}
+          onChange={e => { setQuery(e.target.value); if (!open) place(); setOpen(true); setActive(0); }}
           onKeyDown={e => {
-            if (e.key === 'ArrowDown') { e.preventDefault(); setOpen(true); setActive(a => Math.min(a + 1, Math.max(0, filtered.length - 1))); }
-            else if (e.key === 'ArrowUp') { e.preventDefault(); setOpen(true); setActive(a => Math.max(a - 1, 0)); }
+            if (e.key === 'ArrowDown') { e.preventDefault(); if (!open) place(); setOpen(true); setActive(a => Math.min(a + 1, Math.max(0, filtered.length - 1))); }
+            else if (e.key === 'ArrowUp') { e.preventDefault(); if (!open) place(); setOpen(true); setActive(a => Math.max(a - 1, 0)); }
             else if (e.key === 'Enter') { e.preventDefault(); if (open && current) commit(current.value); else if (q) commit(query); }
             else if (e.key === 'Escape') { e.stopPropagation(); setOpen(false); setQuery(''); }
-          }} />
+          }}
+          onClick={() => { if (!open) openMenu(); }} />
         {currentVal ? (
           <button type="button" className="pl-session-model-clear" aria-label={tr('workflows.sessionModelClear')} title={tr('workflows.sessionModelClear')}
             onClick={() => commit('')}>×</button>
@@ -139,7 +164,7 @@ export function SessionModelPicker({ value, options, disabled, onChange, ariaLab
       </div>
       {invalid ? <div className="pl-fk-error">{tr('workflows.sessionModelInvalid')}</div> : null}
       {open ? (
-        <div className="pl-combo-menu" role="listbox">
+        <div className={'pl-combo-menu' + (dropUp ? ' up' : '')} role="listbox" style={{ maxHeight: maxMenuH }}>
           {filtered.length ? filtered.map((o, i) => {
             const g = o.group || null;
             const head = g && g !== prevGroup ? <div className="pl-combo-group" role="presentation">{g}</div> : null;
