@@ -226,7 +226,16 @@ test('⑪ 「忽略」只在询问卡上；等待与受阻不给忽略；派发 
   assert.match(inboxMount, /sessionId=\{sessionId\}/, 'the inbox receives the session id (needed to attribute the ignore)');
   assert.ok(inboxMount.includes("setToast({ text: m, kind: 'error' })"), 'errors go through the toast with kind:error'); // literal match: the arrow's braces break a regex here
   const cssIgnore = readFileSync(new URL('../../src/client/styles/tasks.css', import.meta.url), 'utf8');
-  assert.match(cssIgnore, /\.pl-inbox-ignore\{[^}]*opacity:0/, 'ignore is quiet by default');
-  assert.match(cssIgnore, /\.pl-inbox-card:hover \.pl-inbox-ignore,\.pl-inbox-ignore:focus-visible\{opacity:1\}/, 'and appears on hover or keyboard focus (still reachable by keyboard)');
+  assert.doesNotMatch(cssIgnore, /\.pl-inbox-ignore\{[^}]*opacity:0/, 'ignore is NOT hidden (hover-only made it undiscoverable)');
+  assert.match(cssIgnore, /\.pl-inbox-ignore\{[^}]*color:var\(--dsw-alias-label-secondary\)/, 'but it is styled as a secondary action, quieter than the primary');
   assert.ok(!/#[0-9a-fA-F]{3,8}\b/.test(cssIgnore.split('\n').filter(l => l.includes('pl-inbox-ignore')).join('\n')), 'ignore styles use tokens only');
+});
+
+test('⑫ 答完显示回执，不显示「已处理或不存在」：提交成功后 asks 立刻变 answered、batch 为空，done 必须优先判', () => {
+  // the bug: batch filters out answered asks, so right after a successful submit batch.length === 0 and the render fell into dp.gone
+  assert.match(panelSrc, /\{done \? \(<div className="pl-dp-body">/, 'a done state is rendered FIRST, before the gone check');
+  const doneIdx = panelSrc.indexOf('{done ? (<div className="pl-dp-body">'), goneIdx = panelSrc.indexOf("isBatch && !batch.length ? <div className=\"pl-dp-body\">{tr('dp.gone')}");
+  assert.ok(doneIdx >= 0 && goneIdx > doneIdx, 'the done branch comes before the gone branch');
+  assert.match(panelSrc, /tr\('dp\.batchDone', \{ name: target\.fromName \|\| cur\?\.batchFromName/, "the receipt names the asker from the dialog target, because the live batch row is gone after submitting");
+  assert.match(inboxSrc, /open: \(c\) => \(\{ kind: 'askBatch', batchId: c\.batchId, taskId: c\.taskId, fromName: c\.fromName \}\)/, 'the ask card passes the asker name into the dialog');
 });

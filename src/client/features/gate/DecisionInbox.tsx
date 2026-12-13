@@ -66,7 +66,7 @@ export function decisionCards(state: any): DecisionCard[] {
 
 /** 每类卡片**只有这几处不同**：三个文案 + 点击行为。布局与结构完全一致，改样式只改这一张表和 CSS 的一个变量。 */
 const KIND: Record<DecisionKind, { badge: string; source: (c: DecisionCard) => string; foot: string; action: string; open: (c: DecisionCard) => any }> = {
-  light:   { badge: 'inbox.kindLight',   source: (c) => tr('inbox.askBy', { name: c.fromName }),      foot: 'inbox.askCount',  action: 'inbox.openAsk',  open: (c) => ({ kind: 'askBatch', batchId: c.batchId, taskId: c.taskId }) },
+  light:   { badge: 'inbox.kindLight',   source: (c) => tr('inbox.askBy', { name: c.fromName }),      foot: 'inbox.askCount',  action: 'inbox.openAsk',  open: (c) => ({ kind: 'askBatch', batchId: c.batchId, taskId: c.taskId, fromName: c.fromName }) },
   heavy:   { badge: 'inbox.kindHeavy',   source: (c) => tr('inbox.askBy', { name: c.fromName }),      foot: 'inbox.humanNode', action: 'inbox.openGate', open: (c) => ({ kind: 'gate', taskId: c.taskId, nodeId: c.nodeId }) },
   blocked: { badge: 'inbox.kindBlocked', source: (c) => tr('inbox.blockedBy', { name: c.fromName }), foot: 'inbox.needsHuman', action: 'inbox.openTask', open: null as any },
 };

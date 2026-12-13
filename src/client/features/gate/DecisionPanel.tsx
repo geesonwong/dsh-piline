@@ -83,7 +83,13 @@ export function DecisionPanel({ state, sessionId }: any) {
   return (<div className="pl-modal pl-modal-dp" onClick={close} role="presentation">
     <div className={'pl-dp-panel' + (isGate ? ' wide' : '')} ref={panelRef} onClick={e => e.stopPropagation()} role="dialog" aria-modal="true" aria-label={title}>
       <div className="pl-dp-head"><span className="pl-dp-title">{title}</span>{task ? <><span className="pl-id">{task.displayId}</span><span className="pl-dp-sub">{task.title}</span></> : null}<span className="pl-spacer" /><button className="pl-button ghost" onClick={close} aria-label={tr('dp.close')}>✕</button></div>
-      {(isGate || isBlocked) && (!task || !node) || isBatch && !batch.length ? <div className="pl-dp-body">{tr('dp.gone')}<div className="pl-dp-bar"><button className="pl-button" onClick={close}>{tr('dp.close')}</button></div></div>
+      {/* 已经提交成功（done 有值）就优先显示回执：提交后 asks 立刻变成 answered、batch 随之为空，
+          若不先判 done 会落到下面的「已处理或不存在」分支，让人以为没答上。 */}
+      {done ? (<div className="pl-dp-body">
+          <div className="pl-dp-done">{isBlocked ? tr('dp.resolved') : isGate ? tr('dp.decided') : tr('dp.batchDone', { name: target.fromName || cur?.batchFromName || cur?.fromName || 'Agent', receipt: done })}</div>
+          <div className="pl-dp-bar"><button className="pl-button primary" onClick={close}>{tr('dp.close')}</button></div>
+        </div>)
+        : (isGate || isBlocked) && (!task || !node) || isBatch && !batch.length ? <div className="pl-dp-body">{tr('dp.gone')}<div className="pl-dp-bar"><button className="pl-button" onClick={close}>{tr('dp.close')}</button></div></div>
         : isBlocked ? (<div className="pl-dp-body">
           {node.status !== 'blocked' ? <div className="pl-dp-bg"><span className="pl-dp-q">{tr('dp.resolveGone')}</span></div> : (<>
           <div className="pl-dp-bg"><span className="pl-dp-q">{node.name}</span><span className="pl-dp-qdetail">{target.reason || tr('inbox.blockedGeneric')}</span></div>

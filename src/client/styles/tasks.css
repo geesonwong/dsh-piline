@@ -189,7 +189,7 @@
 .pl-inbox-expired{display:inline-flex;align-items:center;flex:0 0 auto;height:16px;padding:0 5px;border-radius:4px;border:1px solid color-mix(in srgb,var(--dsw-alias-state-warn-primary) 55%,transparent);color:var(--dsw-alias-state-warn-primary);font-size:var(--pl-font-micro)}
 .pl-inbox-card .go{flex:0 0 auto;margin-left:auto;color:var(--pl-inbox-accent);font-size:var(--pl-font-xs);font-weight:650;white-space:nowrap}
 /* 「忽略」：比「去回答」轻一档的次要动作，只在 hover/聚焦时显出来，避免和主操作抢注意力。 */
-.pl-inbox-ignore{flex:0 0 auto;margin-left:auto;padding:1px 5px;border-radius:4px;color:var(--dsw-alias-label-secondary);font-size:var(--pl-font-micro);white-space:nowrap;opacity:0;transition:opacity var(--pl-dur-fast,120ms) ease}
-.pl-inbox-card:hover .pl-inbox-ignore,.pl-inbox-ignore:focus-visible{opacity:1}
+/* 常显（曾做成 hover 才显，结果 Geeson 找不到）。做成「次要但可见」：颜色比主操作淡，不抢「去回答」。 */
+.pl-inbox-ignore{flex:0 0 auto;margin-left:auto;padding:1px 5px;border-radius:4px;color:var(--dsw-alias-label-secondary);font-size:var(--pl-font-micro);white-space:nowrap}
 .pl-inbox-ignore:hover{color:var(--dsw-alias-state-error-primary);background:color-mix(in srgb,var(--dsw-alias-state-error-primary) 10%,transparent)}
 .pl-inbox-card .pl-inbox-ignore + .go{margin-left:4px}
