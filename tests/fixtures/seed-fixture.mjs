@@ -143,6 +143,8 @@ export function withTopLevelSessions(fake, opts = {}) {
     /* create 只发占位 id；占位 id → childId 的映射在 prompt（首条派工单）时建立。
        生产代码在 prompt 之后读会话 id，所以用例里的 run.l1SessionId 仍是 child-N。 */
     create: async req => {
+      /* 与真实宿主一致：workspaceId 与 cwd 不能同时给。 */
+      if (req.workspaceId && req.cwd) throw new Error('session.create accepts workspaceId or cwd, not both');
       calls.create.push(req); n += 1;
       if (customCreate) { const r = await customCreate(req); return { sessionId: String(r?.sessionId || `l1-session-${n}`) }; }
       return { sessionId: `l1-session-${n}` };

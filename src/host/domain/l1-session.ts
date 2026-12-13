@@ -17,7 +17,10 @@ export interface OpenL1Options { title: string; prompt: string; model?: { provid
 export async function openL1TopLevelSession(wctx: WorkspaceContext, runtime: any, p: OpenL1Options): Promise<{ sessionId: string; modelApplied: boolean }> {
   const sc = sessionApi(runtime);
   if (!sc || typeof sc.create !== 'function' || typeof sc.prompt !== 'function') throw new Error('宿主未提供顶层会话接口');
-  const created = await sc.create({ workspaceId: wctx.workspace.id, cwd: wctx.workspace.path });
+  /* 宿主约束：workspaceId 与 cwd 二选一（同时给会被拒："session.create accepts workspaceId or cwd, not both"）。
+     优先用 workspaceId（「同一工作区」的本义）；没有 id 时退回 cwd。 */
+  const location = wctx.workspace.id ? { workspaceId: wctx.workspace.id } : { cwd: wctx.workspace.path };
+  const created = await sc.create(location);
   const sessionId = String(created?.sessionId || '');
   if (!sessionId) throw new Error('宿主未返回新会话 id');
   let modelApplied = false;

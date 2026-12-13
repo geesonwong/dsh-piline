@@ -226,8 +226,8 @@ test('piline_run spawns and binds a continuable L1; missing provider degrades ho
     assert.equal(result.provider, 'session');
     assert.equal(result.l1Form, 'session');
     assert.equal(svc.db.prepare('SELECT parent_session_id FROM agent_sessions WHERE session_id=?').get(result.l1SessionId).parent_session_id, null, '顶层 L1 不挂在主会话下');
-    assert.equal(fake.calls.sessions.create[0].workspaceId, 'ws-1', '在 L0 所在工作区新建会话');
-    assert.ok(String(fake.calls.sessions.create[0].cwd || '').length > 0, '会话落在工作区目录');
+    assert.deepEqual(Object.keys(fake.calls.sessions.create[0]).sort(), ['workspaceId'], '在 L0 所在工作区新建会话；只给 workspaceId（宿主不允许与 cwd 同给）');
+    assert.equal(fake.calls.sessions.create[0].workspaceId, 'ws-1');
     assert.equal(fake.calls.sessions.rename[0].title, `${result.displayId} 一键启动`, '会话命名为「任务号 标题」');
     assert.equal(fake.calls.sessions.prompt.length, 1, '派工单作为该会话的第一条消息');
     const binding = svc.db.prepare('SELECT * FROM agent_sessions WHERE session_id=?').get(result.l1SessionId);

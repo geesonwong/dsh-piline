@@ -64,7 +64,7 @@ test('1. Multi-workspace concurrency: interleaved B writes during A awaits never
   svc.attachRuntime(withTopLevelSessions({
     sessionController: {
       /* 每次新建会话都带着自己工作区的目录：A 的请求在挂起期间不受 B 之后的请求影响。 */
-      create: async req => { if (req.cwd === wsA) await activationGateA; createdCwd = req.cwd; return { sessionId: 'l1-pending' }; },
+      create: async req => { if (req.workspaceId === 'ws-a') await activationGateA; createdCwd = req.workspaceId === 'ws-a' ? wsA : wsB; return { sessionId: 'l1-pending' }; },
     },
     subagents: {
       getProvider: name => (name === 'spawn' ? { name, prepareContinuable: async () => ({}) } : undefined),
