@@ -170,16 +170,21 @@
 .pl-inbox-hint{flex:none;color:var(--dsw-alias-label-secondary);font-weight:400;font-size:var(--pl-font-micro)}
 .pl-inbox-cards{display:flex;flex-wrap:wrap;gap:8px;padding:8px var(--pl-space-3)}
 .pl-inbox-cards[hidden]{display:none}
-.pl-inbox-card{display:flex;flex-direction:column;gap:3px;flex:1 1 0;width:auto;min-width:168px;max-width:264px;padding:8px 10px 7px;border:1px solid color-mix(in srgb,var(--dsw-alias-brand-primary) 38%,transparent);border-left:3px solid var(--dsw-alias-brand-primary);border-radius:var(--pl-radius-2);background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font:inherit;text-align:left;cursor:pointer;box-shadow:var(--pl-shadow-1)}
-.pl-inbox-card:hover{background:color-mix(in srgb,var(--dsw-alias-brand-primary) 5%,var(--dsw-alias-bg-layer-1))}
-.pl-inbox-card.heavy{border-color:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 60%,transparent);border-left-color:var(--dsw-alias-state-warn-primary);box-shadow:0 0 0 1px color-mix(in srgb,var(--dsw-alias-state-warn-primary) 30%,transparent),0 0 14px color-mix(in srgb,var(--dsw-alias-state-warn-primary) 40%,transparent)}
-.pl-inbox-card-top,.pl-inbox-card-foot,.pl-inbox-card-src{display:flex;align-items:center;gap:6px;flex-wrap:nowrap;min-width:0;max-width:100%}
-.pl-inbox-card-task{flex:1 1 auto;min-width:0;font-weight:600;font-size:var(--pl-font-sm);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.pl-inbox-card-kind{display:inline-flex;align-items:center;flex:none;height:15px;padding:0 4px;border-radius:4px;background:color-mix(in srgb,var(--dsw-alias-brand-primary) 16%,transparent);color:var(--dsw-alias-brand-primary);font-size:var(--pl-font-micro);font-weight:700;white-space:nowrap}
-.pl-inbox-card.heavy .pl-inbox-card-kind{background:var(--dsw-alias-state-warn-primary);color:var(--dsw-alias-bg-base)} .pl-inbox-card-kind.sub{background:transparent;color:var(--dsw-alias-state-warn-primary);border:1px solid color-mix(in srgb,var(--dsw-alias-state-warn-primary) 45%,transparent)}
-.pl-inbox-card-at{flex:none;color:var(--dsw-alias-label-secondary);font-size:var(--pl-font-micro)}
-.pl-inbox-card-src{color:var(--dsw-alias-label-secondary);font-size:var(--pl-font-xs);white-space:nowrap;overflow:hidden}
-.pl-inbox-card-n{flex:none;color:var(--dsw-alias-label-primary);font-size:var(--pl-font-xs);font-weight:600} .pl-inbox-card .go{flex:none;margin-left:auto;color:var(--dsw-alias-brand-primary);font-size:var(--pl-font-xs);font-weight:650;white-space:nowrap}
-.pl-inbox-card.heavy .go{color:var(--dsw-alias-state-warn-primary)} .pl-inbox-card.blocked{border-color:color-mix(in srgb,var(--dsw-alias-state-error-primary) 60%,transparent);border-left-color:var(--dsw-alias-state-error-primary);box-shadow:0 0 0 1px color-mix(in srgb,var(--dsw-alias-state-error-primary) 30%,transparent),0 0 14px color-mix(in srgb,var(--dsw-alias-state-error-primary) 40%,transparent)}
-.pl-inbox-card.blocked .pl-inbox-card-kind{background:var(--dsw-alias-state-error-primary);color:var(--dsw-alias-bg-base)} .pl-inbox-card.blocked .pl-inbox-card-kind.sub{color:var(--dsw-alias-state-error-primary);border-color:color-mix(in srgb,var(--dsw-alias-state-error-primary) 45%,transparent)} .pl-inbox-card.blocked .go{color:var(--dsw-alias-state-error-primary)}
-.pl-inbox-card-reason{display:block;color:var(--dsw-alias-label-secondary);font-size:var(--pl-font-xs);line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+/* ── 待决策卡（轻询问 / 重决策 / 受阻）────────────────────────────────────────
+   三类卡片共用同一套结构与样式，只有强调色与文案不同：每张卡按 kind 设一个 --pl-inbox-accent，
+   下面每条规则都读它。改观感只改这里，不用再逐类加规则。 */
+.pl-inbox-card{--pl-inbox-accent:var(--dsw-alias-brand-primary);--pl-inbox-accent-soft:color-mix(in srgb,var(--pl-inbox-accent) 16%,transparent);display:flex;flex-direction:column;gap:4px;flex:0 1 auto;width:auto;min-width:196px;max-width:264px;min-height:0;padding:9px 11px 8px;border:1px solid color-mix(in srgb,var(--pl-inbox-accent) 34%,transparent);border-left:3px solid var(--pl-inbox-accent);border-radius:var(--pl-radius-2);background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font:inherit;text-align:left;cursor:pointer;box-shadow:var(--pl-shadow-1)}
+.pl-inbox-card:hover{background:color-mix(in srgb,var(--pl-inbox-accent) 5%,var(--dsw-alias-bg-layer-1))}
+.pl-inbox-card.kind-heavy{--pl-inbox-accent:var(--dsw-alias-state-warn-primary);box-shadow:0 0 0 1px color-mix(in srgb,var(--pl-inbox-accent) 22%,transparent),var(--pl-shadow-1)}
+.pl-inbox-card.kind-blocked{--pl-inbox-accent:var(--dsw-alias-state-error-primary);box-shadow:0 0 0 1px color-mix(in srgb,var(--pl-inbox-accent) 22%,transparent),var(--pl-shadow-1)}
+/* 四行统一用 .pl-inbox-row：都不换行、都可收缩，任何一行都不许把别的行挤掉。 */
+.pl-inbox-row{display:flex;align-items:center;gap:6px;flex:0 0 auto;flex-wrap:nowrap;min-width:0;max-width:100%;white-space:nowrap}
+.pl-inbox-card-task{flex:1 1 auto;min-width:0;font-weight:600;font-size:var(--pl-font-sm);overflow:hidden;text-overflow:ellipsis}
+.pl-inbox-card-kind{display:inline-flex;align-items:center;flex:0 0 auto;height:16px;padding:0 5px;border-radius:4px;background:var(--pl-inbox-accent-soft);color:var(--pl-inbox-accent);font-size:var(--pl-font-micro);font-weight:700;line-height:1;white-space:nowrap}
+.pl-inbox-card-kind.sub{background:transparent;border:1px solid color-mix(in srgb,var(--pl-inbox-accent) 42%,transparent)}
+.pl-inbox-card-at{flex:0 0 auto;color:var(--dsw-alias-label-secondary);font-size:var(--pl-font-micro)}
+.pl-inbox-row.src{color:var(--dsw-alias-label-secondary);font-size:var(--pl-font-xs);overflow:hidden;text-overflow:ellipsis}
+.pl-inbox-node{color:var(--pl-inbox-accent);font-weight:600}
+.pl-inbox-row.reason{color:var(--dsw-alias-label-primary);font-size:var(--pl-font-xs);line-height:1.35;overflow:hidden;text-overflow:ellipsis}
+.pl-inbox-expired{display:inline-flex;align-items:center;flex:0 0 auto;height:16px;padding:0 5px;border-radius:4px;border:1px solid color-mix(in srgb,var(--dsw-alias-state-warn-primary) 55%,transparent);color:var(--dsw-alias-state-warn-primary);font-size:var(--pl-font-micro)}
+.pl-inbox-card .go{flex:0 0 auto;margin-left:auto;color:var(--pl-inbox-accent);font-size:var(--pl-font-xs);font-weight:650;white-space:nowrap}

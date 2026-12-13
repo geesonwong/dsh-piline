@@ -14,7 +14,8 @@ const inboxSrc = readFileSync(new URL('../../src/client/features/gate/DecisionIn
 /* 从真实源码里把纯函数抠出来跑（client bundle 不导出内部函数，所以不能 import；这里执行的是同一份代码而非副本）。 */
 function loadDecisionCards() {
   const start = inboxSrc.indexOf('export type DecisionCard');
-  const end = inboxSrc.indexOf('/** 插件页顶部提醒卡');
+  /* 只抠纯函数区：到 KIND 表（含 TSX 组件之前的分界）为止，避免把组件一起抠进来。 */
+  const end = inboxSrc.indexOf('/** 每类卡片');
   assert.ok(start >= 0 && end > start, 'decisionCards region found in source');
   const region = inboxSrc.slice(start, end)
     .replace(/^export type DecisionCard = .*$/m, '')
@@ -56,7 +57,7 @@ test('① 受阻环节出一张独立卡片：排在最前、带原因、不被�
   assert.equal(cards[1].batchId, 'B1', 'the ask card is the newer one');
   assert.ok(tsOf(cards[0]) < tsOf(cards[1]), 'precondition: the blocked card is the OLDER one');
   {
-  const blocked = cards.filter((c) => c.blocked);
+  const blocked = cards.filter((c) => c.kind === 'blocked');
   assert.equal(blocked.length, 1, 'exactly one blocked card');
   const c = blocked[0];
   assert.equal(c.taskId, 't1'); assert.equal(c.nodeId, 'n-work');
@@ -75,7 +76,7 @@ test('② 受阻排在人工裁决之前；两者并存时各出一张、互不�
   ] });
   const cards = decisionCards({ tasks: [t] });
   assert.deepEqual(cards.map((c) => c.key), ['b:n-work', 'g:n-gate'], 'blocked first, then the human gate; both present');
-  assert.equal(cards[1].blocked, undefined, 'the human-gate card is not flagged as blocked');
+  assert.equal(cards[1].kind, 'heavy', 'the human-gate card is its own kind');
   assert.equal(cards[1].reason, undefined, 'and carries no blocked reason');
 });
 
@@ -104,13 +105,28 @@ test('⑤ 文案与样式守卫：四个新键 zh/en 成对；卡片类名真的
     assert.ok(dict.zh[k] && dict.en[k], `${k} present in both languages`);
   }
   assert.deepEqual(Object.keys(dict.zh).filter((k) => !(k in dict.en)), [], 'zh/en key sets identical');
-  const clsExpr = inboxSrc.match(/className=\{'pl-inbox-card'[^\n]*\}/);
-  assert.ok(clsExpr, 'card className expression found');
-  assert.match(clsExpr[0], /c\.blocked\s*\?\s*' blocked'/, "the card's className must add 'blocked' when c.blocked");
-  assert.match(clsExpr[0], /c\.heavy\s*\?\s*' heavy'/, 'and keep the heavy class (shared layout)');
+  // 单一变体契约：className 只由 kind 决定，不再逐类拼字符串
+  assert.match(inboxSrc, /className=\{'pl-inbox-card kind-' \+ card\.kind\}/, "the card's className is derived from kind alone");
+  assert.doesNotMatch(inboxSrc, /c\.heavy \?|c\.blocked \?|card\.heavy \?|card\.blocked \?/, 'no per-variant className ternaries (one component, one style source)');
+  // 三类差异只允许出现在 KIND 表里
+  const kindTable = inboxSrc.match(/const KIND: Record<DecisionKind,[\s\S]*?\n\};/);
+  assert.ok(kindTable, 'a single KIND table drives the per-type differences');
+  for (const k of ['light', 'heavy', 'blocked']) assert.ok(new RegExp('^  ' + k + ':', 'm').test(kindTable[0]), 'KIND has a ' + k + ' row');
+  assert.match(kindTable[0], /badge:|source:|foot:|action:/, 'KIND holds only copy + click behaviour');
+  assert.equal((inboxSrc.match(/tr\('inbox\./g) || []).length > 0, true);
   const css = readFileSync(new URL('../../src/client/styles/tasks.css', import.meta.url), 'utf8');
-  assert.match(css, /\.pl-inbox-card\.blocked\{/, 'blocked card has its own style');
-  const blockedRules = css.split('\n').filter((l) => l.includes('.pl-inbox-card.blocked') || l.includes('pl-inbox-card-reason')).join('\n');
+  assert.match(css, /\.pl-inbox-card\.kind-blocked\{/, 'the blocked variant is a single rule that sets the accent');
+  assert.match(css, /\.pl-inbox-card\.kind-heavy\{/, 'the heavy variant likewise');
+  assert.match(css, /--pl-inbox-accent:var\(--dsw-alias-state-error-primary\)/, 'blocked → error token');
+  assert.match(css, /--pl-inbox-accent:var\(--dsw-alias-state-warn-primary\)/, 'heavy → warn token');
+  const blockedRules = css.split('\n').filter((l) => /kind-blocked|kind-heavy|pl-inbox-row|pl-inbox-card\{|pl-inbox-card-kind/.test(l)).join('\n');
+  assert.ok(!/#[0-9a-fA-F]{3,8}\b/.test(blockedRules), 'no hard-coded hex colours in the card rules');
+  assert.ok(!/font-size:\s*\d/.test(blockedRules), 'no hard-coded font sizes');
+  assert.match(blockedRules, /--dsw-alias-state-error-primary/, 'blocked uses the error state token (stronger than the warn used for decisions)');
+  // 结构性防重叠：每一行都是不可伸长的 flex 行，卡片是可收缩的列
+  assert.match(css, /\.pl-inbox-row\{[^}]*flex:0 0 auto/, 'rows never grow, so none can squeeze another');
+  assert.match(css, /\.pl-inbox-card\{[^}]*min-height:0/, 'the card column may shrink instead of overlapping');
+  assert.match(inboxSrc, /className="pl-inbox-row reason"/, 'the reason is a proper row (it used to be a block span wedged between flex rows)');
   assert.ok(!/#[0-9a-fA-F]{3,8}\b/.test(blockedRules), 'no hard-coded hex colours in blocked rules');
   assert.ok(!/\b\d{2,3}px\b(?![ ,;)]*(?:max-)?width)/.test(blockedRules.split('font-size')[0]) || !/font-size:\s*\d/.test(blockedRules), 'no hard-coded font sizes');
   assert.match(blockedRules, /--dsw-alias-state-error-primary/, 'blocked uses the error state token (stronger than the warn used for decisions)');
@@ -120,7 +136,7 @@ test('⑥ 原因永远不为空：有通知用通知，没有通知（早于「�
   /* 真实现场：T004 的 S1 在消息机制上线前就被阻塞，只有一条普通 notify、没有受阻通知。卡片必须照样出、且原因不空。 */
   const legacy = task({ notices: [{ id: 'n0', nodeId: 'd9d799d5', summary: '[warn] T004 需求共创待拍板（D2/D3）', createdAt: 1700000000000 }] });
   const [c] = decisionCards({ tasks: [legacy] });
-  assert.ok(c?.blocked, 'the card is still produced for a legacy blocked node');
+  assert.equal(c?.kind, 'blocked', 'the card is still produced for a legacy blocked node');
   assert.ok(c.reason && c.reason.trim().length > 0, `reason must not be blank (got ${JSON.stringify(c.reason)})`);
   assert.ok(!/external/.test(c.reason), 'the internal reason code is never shown to the user');
   assert.equal(c.reason, dict.zh['inbox.blockedExternal'], 'falls back to a human sentence derived from blockedReason=external');

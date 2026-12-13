@@ -4,7 +4,9 @@ import { relativeTime, taskHumanBlocked } from '../../lib/format';
 import { decisionBus } from '../../store/decision-bus';
 import { FoldIcon } from '../../components/Icons';
 
-export type DecisionCard = { key: string; heavy: boolean; blocked?: boolean; taskId: string; nodeId?: string; batchId?: string; taskLabel: string; nodeName: string; fromName: string; at: any; count: number; expired: boolean; reason?: string };
+/** 三类待决策卡：轻询问（Agent 提的一组问题）、重决策（人工环节等裁决）、受阻（执行者做不下去了）。 */
+export type DecisionKind = 'light' | 'heavy' | 'blocked';
+export type DecisionCard = { key: string; kind: DecisionKind; taskId: string; nodeId?: string; batchId?: string; taskLabel: string; nodeName: string; fromName: string; at: any; count: number; expired: boolean; reason?: string };
 const ts = (v: any) => Number(v) || 0;
 /** 受阻码 → 用户看得懂的一句话（通知缺失时的兜底）。 */
 const BLOCKED_REASON_KEYS: Record<string, string> = { external: 'inbox.blockedExternal', human: 'inbox.blockedHuman' };
@@ -12,27 +14,31 @@ const BLOCKED_REASON_KEYS: Record<string, string> = { external: 'inbox.blockedEx
 /** 受阻环节：status=blocked 且不是在等人裁决（blockedReason!=='human'）——执行者做不下去了，需要人介入。 */
 export const taskNodesStuck = (t: any) => (t?.nodes || []).filter((n: any) => n.status === 'blocked' && n.blockedReason !== 'human');
 
-/** 待决策卡片：重决策（人工环节）一张、受阻环节一张、轻询问按提问组一张；同一数据供角标计数与列表渲染使用。 */
+/** **唯一的卡片组装函数**：三类卡片都从这里产出同一形状的数据，渲染组件与角标计数共用。
+ *  排序：受阻（流程已停）→ 重决策（等人裁决）→ 轻询问。同类内按时间新到旧。 */
 export function decisionCards(state: any): DecisionCard[] {
   const cards: DecisionCard[] = [];
-  (state?.tasks || []).forEach((t: any) => taskHumanBlocked(t).forEach((n: any) => cards.push({
-    key: 'g:' + n.id, heavy: true, taskId: t.id, nodeId: n.id, taskLabel: `${t.displayId || ''} ${t.title || ''}`.trim(),
-    nodeName: n.name || '', fromName: t.ownerName || 'Agent', at: n.updatedAt || t.updatedAt, count: 1, expired: false,
-  })));
-  /* v0.4.0 消息机制：执行者受阻后不再叫醒 L1，改为在这里给 人 一张卡，写清哪个环节、为什么。 */
-  (state?.tasks || []).forEach((t: any) => taskNodesStuck(t).forEach((n: any) => {
-    /* 优先按 nodeId 精确匹配该环节的受阻通知；通知没带节点时才退回按文案找（任务里只有一个受阻环节时才可靠）。 */
-    const stuckText = (x: any) => /受阻/.test(String(x?.summary || x?.title || ''));
-    const notice = (t.notices || []).find((x: any) => x.nodeId === n.id && stuckText(x))
-      || ((t.notices || []).filter((x: any) => !x.nodeId && stuckText(x)).length === 1 ? (t.notices || []).find((x: any) => !x.nodeId && stuckText(x)) : undefined);
-    cards.push({
-      key: 'b:' + n.id, heavy: true, blocked: true, taskId: t.id, nodeId: n.id, taskLabel: `${t.displayId || ''} ${t.title || ''}`.trim(),
-      nodeName: n.name || '', fromName: n.assigneeName || t.ownerName || 'Agent', at: n.updatedAt || t.updatedAt, count: 1, expired: false,
-      /* 原因优先取受阻通知；节点早于「受阻写通知」逻辑被阻塞时没有通知，退回用受阻码翻译一句人话，保证卡片不会空着。 */
-      reason: (String(notice?.summary || notice?.title || '').replace(/^环节「[^」]*」受阻\s*(?:（[^）]*）|\([^)]*\))?\s*[：:]?\s*/, '').trim()
-        || tr(BLOCKED_REASON_KEYS[String(n.blockedReason || '')] || 'inbox.blockedGeneric')).slice(0, 120),
+  const label = (t: any) => `${t.displayId || ''} ${t.title || ''}`.trim();
+  for (const t of (state?.tasks || [])) {
+    for (const n of taskHumanBlocked(t)) cards.push({
+      key: 'g:' + n.id, kind: 'heavy', taskId: t.id, nodeId: n.id, taskLabel: label(t),
+      nodeName: n.name || '', fromName: t.ownerName || 'Agent', at: n.updatedAt || t.updatedAt, count: 1, expired: false,
     });
-  }));
+    /* v0.4.0 消息机制：执行者受阻后不再叫醒 L1，改为在这里给人一张卡，写清哪个环节、为什么。 */
+    for (const n of taskNodesStuck(t)) {
+      /* 优先按 nodeId 精确匹配该环节的受阻通知；通知没带节点时才退回按文案找（任务里只有一个受阻环节时才可靠）。 */
+      const stuckText = (x: any) => /受阻/.test(String(x?.summary || x?.title || ''));
+      const nodeless = (t.notices || []).filter((x: any) => !x.nodeId && stuckText(x));
+      const notice = (t.notices || []).find((x: any) => x.nodeId === n.id && stuckText(x)) || (nodeless.length === 1 ? nodeless[0] : undefined);
+      cards.push({
+        key: 'b:' + n.id, kind: 'blocked', taskId: t.id, nodeId: n.id, taskLabel: label(t),
+        nodeName: n.name || '', fromName: n.assigneeName || t.ownerName || 'Agent', at: n.updatedAt || t.updatedAt, count: 1, expired: false,
+        /* 原因优先取受阻通知；节点早于「受阻写通知」逻辑被阻塞时没有通知，退回用受阻码翻译一句人话，保证卡片不会空着。 */
+        reason: (String(notice?.summary || notice?.title || '').replace(/^环节「[^」]*」受阻\s*(?:（[^）]*）|\([^)]*\))?\s*[：:]?\s*/, '').trim()
+          || tr(BLOCKED_REASON_KEYS[String(n.blockedReason || '')] || 'inbox.blockedGeneric')).slice(0, 120),
+      });
+    }
+  }
   const batches = new Map<string, any>();
   for (const m of (Array.isArray(state?.asks) ? state.asks : [])) {
     if (!m?.batchId || m.status === 'answered') continue;
@@ -41,12 +47,36 @@ export function decisionCards(state: any): DecisionCard[] {
     else batches.set(m.batchId, { ...m, count: 1, expired: m.status === 'expired' });
   }
   for (const b of batches.values()) cards.push({
-    key: 'a:' + b.batchId, heavy: false, taskId: b.taskId, batchId: b.batchId, taskLabel: `${b.taskDisplayId || ''} ${b.taskTitle || ''}`.trim(),
+    key: 'a:' + b.batchId, kind: 'light', taskId: b.taskId, batchId: b.batchId, taskLabel: `${b.taskDisplayId || ''} ${b.taskTitle || ''}`.trim(),
     nodeName: b.batchNodeName || b.nodeName || '', fromName: b.batchFromName || b.fromName || 'Agent', at: b.batchFirstAt || b.createdAt, count: b.count, expired: b.expired,
   });
-  /* 受阻排最前（流程已停），其次人工裁决，最后轻询问。 */
-  const rank = (c: DecisionCard) => (c.blocked ? 2 : c.heavy ? 1 : 0);
-  return cards.sort((a, b) => (rank(b) - rank(a)) || (ts(b.at) - ts(a.at)));
+  const rank: Record<DecisionKind, number> = { blocked: 2, heavy: 1, light: 0 };
+  return cards.sort((a, b) => (rank[b.kind] - rank[a.kind]) || (ts(b.at) - ts(a.at)));
+}
+
+/** 每类卡片**只有这几处不同**：三个文案 + 点击行为。布局与结构完全一致，改样式只改这一张表和 CSS 的一个变量。 */
+const KIND: Record<DecisionKind, { badge: string; source: (c: DecisionCard) => string; foot: string; action: string; open: (c: DecisionCard) => any }> = {
+  light:   { badge: 'inbox.kindLight',   source: (c) => tr('inbox.askBy', { name: c.fromName }),      foot: 'inbox.askCount',  action: 'inbox.openAsk',  open: (c) => ({ kind: 'askBatch', batchId: c.batchId, taskId: c.taskId }) },
+  heavy:   { badge: 'inbox.kindHeavy',   source: (c) => tr('inbox.askBy', { name: c.fromName }),      foot: 'inbox.humanNode', action: 'inbox.openGate', open: (c) => ({ kind: 'gate', taskId: c.taskId, nodeId: c.nodeId }) },
+  blocked: { badge: 'inbox.kindBlocked', source: (c) => tr('inbox.blockedBy', { name: c.fromName }), foot: 'inbox.needsHuman', action: 'inbox.openTask', open: null as any },
+};
+
+/** 单张待决策卡。四行固定结构：任务行 / 来源行 /（仅受阻）原因行 / 页脚行。 */
+function InboxCard({ card, state, openTask }: { card: DecisionCard; state: any; openTask?: (t: any) => void }) {
+  const k = KIND[card.kind];
+  const words = card.taskLabel.split(' ');
+  const foot = card.kind === 'light' ? tr(k.foot, { n: card.count }) : tr(k.foot);
+  const onClick = () => card.kind === 'blocked'
+    ? (openTask ? openTask((state?.tasks || []).find((t: any) => t.id === card.taskId)) : null)
+    : decisionBus.open(k.open(card));
+  return (<button type="button" className={'pl-inbox-card kind-' + card.kind} data-kind={card.kind} onClick={onClick} title={card.reason || undefined}>
+    <span className="pl-inbox-row top"><span className="pl-id">{words[0]}</span><span className="pl-inbox-card-task">{words.slice(1).join(' ')}</span>
+      <span className="pl-inbox-card-kind">{tr(k.badge)}</span><span className="pl-spacer" /><span className="pl-inbox-card-at">{relativeTime(card.at) || ''}</span></span>
+    <span className="pl-inbox-row src">{card.nodeName ? <span className="pl-inbox-node">{card.nodeName}</span> : null}{k.source(card)}</span>
+    {card.kind === 'blocked' && card.reason ? <span className="pl-inbox-row reason" title={card.reason}>{card.reason}</span> : null}
+    <span className="pl-inbox-row foot"><span className="pl-inbox-card-kind sub">{foot}</span>
+      {card.expired ? <span className="pl-inbox-expired">{tr('inbox.expired')}</span> : null}<span className="pl-spacer" /><span className="go">{tr(k.action)} →</span></span>
+  </button>);
 }
 
 /** 插件页顶部提醒卡：只写来源（任务 · 环节 · Agent · 时间），不展示题目；点击在弹框里逐题作答。 */
@@ -64,14 +94,6 @@ export function DecisionInbox({ state, openTask }: any) {
       <span className="pl-inbox-badge">{cards.length}</span>{tr('inbox.title')}
       {collapsed ? <span className="pl-inbox-sum">{cards.map((c) => c.taskLabel.split(' ')[0]).filter((v, i, a) => a.indexOf(v) === i).join(' · ')}</span> : null}
       <span className="pl-spacer" /><span className="pl-inbox-hint">{tr(expanded ? 'inbox.collapse' : 'inbox.expand')}</span></button>
-    <div className="pl-inbox-cards" hidden={collapsed}>{cards.map((c) => (<button key={c.key} className={'pl-inbox-card' + (c.heavy ? ' heavy' : '') + (c.blocked ? ' blocked' : '')}
-      onClick={() => c.blocked ? (openTask ? openTask(state.tasks.find((t: any) => t.id === c.taskId)) : null) : decisionBus.open(c.heavy ? { kind: 'gate', taskId: c.taskId, nodeId: c.nodeId } : { kind: 'askBatch', batchId: c.batchId, taskId: c.taskId })}>
-      <span className="pl-inbox-card-top"><span className="pl-id">{c.taskLabel.split(' ')[0]}</span><span className="pl-inbox-card-task">{c.taskLabel.split(' ').slice(1).join(' ')}</span>
-        <span className={'pl-inbox-card-kind' + (c.blocked ? ' blocked' : '')}>{tr(c.blocked ? 'inbox.kindBlocked' : c.heavy ? 'inbox.kindHeavy' : 'inbox.kindLight')}</span><span className="pl-spacer" /><span className="pl-inbox-card-at">{relativeTime(c.at) || ''}</span></span>
-      <span className="pl-inbox-card-src">{c.nodeName ? <span className="pl-inbox-node">{c.nodeName}</span> : null}{tr(c.blocked ? 'inbox.blockedBy' : 'inbox.askBy', { name: c.fromName })}</span>
-      {c.blocked && c.reason ? <span className="pl-inbox-card-reason" title={c.reason}>{c.reason}</span> : null}
-      <span className="pl-inbox-card-foot">{c.blocked ? <span className="pl-inbox-card-kind sub">{tr('inbox.needsHuman')}</span> : c.heavy ? <span className="pl-inbox-card-kind sub">{tr('inbox.humanNode')}</span> : <span className="pl-inbox-card-n">{tr('inbox.askCount', { n: c.count })}</span>}
-        {c.expired ? <span className="pl-inbox-expired">{tr('inbox.expired')}</span> : null}<span className="pl-spacer" /><span className="go">{tr(c.blocked ? 'inbox.openTask' : c.heavy ? 'inbox.openGate' : 'inbox.openAsk')} →</span></span>
-    </button>))}</div>
+    <div className="pl-inbox-cards" hidden={collapsed}>{cards.map((c) => <InboxCard key={c.key} card={c} state={state} openTask={openTask} />)}</div>
   </div>);
 }
