@@ -18,6 +18,7 @@ import { splitProviderModel as sharedSplitProviderModel } from '../../lib/shared
 import { splitProviderModel as serviceSplitProviderModel } from '../../lib/host/service.js';
 import { registerAutomation } from '../../lib/host/tools.js';
 import { newTestService, TEST_LEAD, TEST_DEV, withTopLevelSessions } from '../fixtures/seed-fixture.mjs';
+import { sweepSpawnL2 } from '../../lib/host/domain/l2-spawn.js';
 import { passStartNode } from '../fixtures/lifecycle.mjs';
 import { assertLosslessJson } from '../fixtures/lossless-json.mjs';
 
@@ -253,7 +254,8 @@ test('3. createTask / runTask 传入 sessionModels：覆盖、显式清空不回
       rootOf: () => ({ id: 'main-1' }),
       listDescendants: async () => [],
     },
-    agents: { get: id => (id === 'main-1' ? { id } : undefined) },
+    /* v0.4.0：引擎代为派生 L2 时要挂在 L1 的会话树下，L1 须可取为在线 Agent。 */
+    agents: { get: id => (id === 'main-1' || String(id).startsWith('l1-child-') ? { id } : undefined) },
   }));
   try {
     svc.ensure('main-1');
@@ -356,23 +358,34 @@ test('3. createTask / runTask 传入 sessionModels：覆盖、显式清空不回
     assert.equal(rtL1Node.modelProvider, 'anthropic');
     assert.equal(rtL1Node.modelId, 'claude-sonnet');
 
-    // 完成开始节点 S，触发 n_dev / n_qa 的 node.ready 派工单
+    // 完成开始节点 S → n_dev / n_qa 就绪。v0.4.0：执行者没有在线会话，由引擎代为派生 L2，模型直接传给派生调用。
     passStartNode(svc, runA.l1SessionId, runA.taskId);
-    const dispatchOf = key => {
-      const row = svc.db.prepare(`SELECT d.payload_json FROM dispatches d JOIN nodes n ON n.id=d.node_id
-        WHERE d.task_id=? AND d.type='node.ready' AND n.template_node_key=? ORDER BY d.created_at DESC LIMIT 1`).get(runA.taskId, key);
-      return row ? JSON.parse(row.payload_json) : null;
+    assert.equal(await sweepSpawnL2(svc), 2, 'the engine spawned both L2 executors');
+    const spawnOf = key => {
+      const instKey = key === 'n_dev' ? 's_dev' : 's_qa';
+      const instId = svc.db.prepare('SELECT id FROM agent_instances WHERE task_id=? AND session_key=?').get(runA.taskId, instKey).id;
+      return activations.find(a => String(a.name).includes(instKey)) || null;
     };
-    const pDev = dispatchOf('n_dev');
-    assert.equal(pDev.sessionKey, 's_dev');
-    assert.equal(pDev.model, null);
-    assert.equal(pDev.modelProvider, null);
-    assert.equal(pDev.modelId, null);
-    const pQa = dispatchOf('n_qa');
+    const spawnedSpecs = activations.slice(1); // [0] is the L1
+    assert.equal(spawnedSpecs.length, 2);
+    const byModel = spawnedSpecs.map(a => a.agentOptions ? `${a.agentOptions.provider}/${a.agentOptions.model}` : null).sort();
+    assert.deepEqual(byModel, [null, 'openai/gpt-5'].sort(), 'explicitly cleared s_dev spawns with no model (DSH default); s_qa inherits openai/gpt-5');
+    const pDev = svc.db.prepare(`SELECT d.payload_json FROM dispatches d JOIN nodes n ON n.id=d.node_id WHERE d.task_id=? AND d.type='node.ready' AND n.template_node_key='n_dev' ORDER BY d.created_at DESC LIMIT 1`).get(runA.taskId);
+    assert.ok(pDev, 'n_dev node.ready was enqueued for the engine-spawned L2');
+    const pDevJ = JSON.parse(pDev.payload_json);
+    assert.equal(pDevJ.sessionKey, 's_dev');
+    assert.equal(pDevJ.model, null);
+    assert.equal(pDevJ.modelProvider, null);
+    assert.equal(pDevJ.modelId, null);
+    const pQa = JSON.parse(svc.db.prepare(`SELECT d.payload_json FROM dispatches d JOIN nodes n ON n.id=d.node_id WHERE d.task_id=? AND d.type='node.ready' AND n.template_node_key='n_qa' ORDER BY d.created_at DESC LIMIT 1`).get(runA.taskId).payload_json);
     assert.equal(pQa.sessionKey, 's_qa');
     assert.equal(pQa.model, 'openai/gpt-5');
     assert.equal(pQa.modelProvider, 'openai');
     assert.equal(pQa.modelId, 'gpt-5');
+    const spawnQa = spawnedSpecs.find(a => a.agentOptions?.model === 'gpt-5');
+    assert.ok(spawnQa, 'the s_qa executor is actually started on its overridden model');
+    const spawnDev = spawnedSpecs.find(a => a !== spawnQa);
+    assert.equal('agentOptions' in spawnDev, false, 'the s_dev executor is started without a model override');
 
     // piline_task_get 返回 sessions 与 nodes 上的完整模型信息（且无损 JSON）
     const taskGet = svc.getTaskForAgent(runA.l1SessionId, {});

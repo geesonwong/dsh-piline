@@ -9,7 +9,7 @@ import { enqueueDispatch, recordRevision } from '../dispatch.js';
 import { getTaskById } from '../repo/task-repo.js';
 import { insertTaskNotice, insertToolAudit, upsertSessionBinding } from '../repo/collab-repo.js';
 import { agentBasePrompt, projectPromptOfDb } from './skills-config.js';
-import { ensureTaskDir, l2HandoffLines, layeredPrompt, nodeDispatchCause } from './task-engine.js';
+import { blockNodeForHuman, ensureTaskDir, l2HandoffLines, layeredPrompt, nodeDispatchCause } from './task-engine.js';
 
 const SESSION_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const normId = (sid: any) => String(sid || '').replace(/^session-/, '');
@@ -148,9 +148,17 @@ export function onSubagentEndDomain(storeManager: StoreManager, state: SessionRu
           insertTaskNotice(tx, { taskId: t.id, actorSessionId: 'engine', kind: 'escalate', level: 'warn', title: `L1 已退出（${info.stopReason || 'unknown'}），Task 已阻塞，需要人工介入` });
         }
       }
-      if (row.role === 'L2' && row.task_id) {
-        const l1 = tx.prepare("SELECT session_id FROM agent_sessions WHERE task_id=? AND role='L1' AND status='active' ORDER BY bound_at LIMIT 1").get(row.task_id)?.session_id;
-        if (l1) enqueueDispatch(tx, { taskId: row.task_id, targetSessionId: l1, targetRole: 'L1', type: 'agent.exited', causeId: `exit:${childId}:${Date.now()}`, payload: { role: 'L2', stopReason: info.stopReason || '' } });
+      /* v0.4.0 消息机制：L2 结束不再叫醒 L1（没有 agent.exited）。
+         D2：L2 正常回合停下、但它名下还有没做完的环节 → 给同一个 L2 会话发「继续本环节」，不另派。
+         异常终止由引擎的恢复巡检处理（l2-spawn.ts）。 */
+      if (row.role === 'L2' && row.task_id && kind === 'turn-end' && status === 'idle') {
+        const open = tx.prepare("SELECT n.* FROM nodes n WHERE n.task_id=? AND n.assignee_agent_instance_id=? AND n.kind IN ('agent','collab') AND n.status='running'").all(row.task_id, row.agent_instance_id || '');
+        for (const n of open) {
+          const tries = Number(tx.prepare('SELECT count(*) c FROM task_events WHERE task_id=? AND node_id=? AND type=?').get(row.task_id, n.id, 'node.resume')?.c || 0);
+          if (tries >= 2) { blockNodeForHuman(tx, row.task_id, n, `执行者两次停下后环节仍未完成，需要人介入`); continue; }
+          recordRevision(tx, { taskId: row.task_id, nodeId: n.id, eventType: 'node.resume', note: `L2 正常回合结束但环节未完成，让同一个 L2 继续（第 ${tries + 1} 次）`, actorKind: 'engine' });
+          enqueueDispatch(tx, { taskId: row.task_id, nodeId: n.id, targetSessionId: childId, targetRole: 'L2', type: 'node.ready', causeId: `resume:${childId}:${tries + 1}`, payload: { nodeName: n.name, requires: 'self', resume: true, note: '你上一轮结束了，但这个环节还没有用 piline_node_complete 交付。请接着完成并交付；如确有做不下去的原因，用 piline_node_block 说明。' } });
+        }
       }
     });
     return void onChange();

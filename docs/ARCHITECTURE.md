@@ -429,7 +429,7 @@ DSH Runtime / Browser HTTP / Agent Tools / Slash Commands
 3. **DSH 事件 Hook（`src/host/transport/tools.ts` + `src/host/domain/session.ts`）**：
    - `subagent/provider-added`：发现支持 `prepareContinuable` 的 provider 后缓存为 `runtime.continuableProvider`。
    - `subagent/start`：记录 `dshChildren` 与运行态，自动在所属工作区库预登记子会话 `agent_sessions`，并在该任务原处于 `l1-exited` 阻塞态时自动恢复。
-   - `subagent/end`：经 `classifyRunEnd(stopReason)` 区分正常回合结束（`completed`/`max-tokens` → `idle`）与异常/主动退出（`failed`/`closed`）。**v0.4.0 起 L1 是顶层会话，不是子代理**：对它的 end 事件不再把 Task 置 `blocked(l1-exited)`；该分支只对历史上的子代理形态 L1 生效。若 L2 结束则向其所属 L1 入队 `agent.exited`。
+   - `subagent/end`：经 `classifyRunEnd(stopReason)` 区分正常回合结束（`completed`/`max-tokens` → `idle`）与异常/主动退出（`failed`/`closed`）。**v0.4.0 起 L1 是顶层会话，不是子代理**：对它的 end 事件不再把 Task 置 `blocked(l1-exited)`；该分支只对历史上的子代理形态 L1 生效。若 L2 结束：**不再向 L1 入队 `agent.exited`**（v0.4.0 消息机制）；L2 正常回合停下而它名下环节仍为 `running` 时，引擎给**同一个 L2 会话**入队带 `resume:true` 的 `node.ready`（最多 2 次，按 `task_events.node.resume` 计数），仍停则 `blockNodeForHuman` 标受阻并写通知。
    - `agent/status`：更新 `dshActivity` 内存状态，经 1000ms 防抖推送 `noteChange()`，避免高频状态抖动刷爆 SSE。
    - `tools/result`：兜底审计任意以 `piline_` 开头的工具调用，通过 `auditSeen`（`BoundedMap(2000)`）按 `callId` 去重，确保不漏记也不双记。
 
@@ -485,6 +485,8 @@ DSH Runtime / Browser HTTP / Agent Tools / Slash Commands
 | 任务完成（End 完成） | 自动 `workspaceController.archiveSession`，会话保留可找回 | — |
 
 Agent 运行树里顶层 L1 作为根展示，不挂在 L0 下。宿主不提供 `sessionController` 时 `piline_run` 如实返回 `l1Pending`，不伪造会话。
+
+**引擎把 L1 当工人，不当中介（v0.4.0 Pi Agent 消息机制，`src/host/domain/l2-spawn.ts`）**：`dispatchForTargets` 只把 L1 **自己环节**的 `node.ready`（含 S/E 的 `task.nearing-end`）发给 L1。指派给其他 Agent 的环节若执行者没有在线会话，由巡检 `sweepSpawnL2` 代为派生 L2——挂在 L1 的会话树下（L2 仍属 L1 名下）、绑定实例、用与 `dispatchForTargets` 同一份 `nodeReadyPayload` 直接派活；进程内 `inFlight` 集合保证幂等。受阻、人机环节交付、指派失效、询问路由失败一律**不叫醒 L1**，改为 `escalateNotice` 写通知并由插件页卡片承接。被打回的原因不再经 L1 转述，而是以 `payload.rework`（`reworkReason` / `reworkIteration` / `reworkedAt`）随被打回环节自己的 `node.ready` 走——取自该节点的 `task.rework` 事件，必须在事件落库之后读取。
 
 ### 4.7 48 个原生工具与角色门禁（`src/host/transport/tools.ts`）
 

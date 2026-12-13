@@ -81,7 +81,9 @@ test('R4-A: three skills registered via ctx.skills with non-empty bodies and key
       assert.ok(def.content && def.content.length > 100, `${def.name} body non-empty`);
     }
     const l1 = registered.find(d => d.name === 'piline-l1');
-    assert.ok(l1.content.includes('agentId'), 'piline-l1 carries the agentId directive');
+    /* v0.4.0 消息机制：L1 不再派生/绑定 L2，所以不再有 agentId 派生指令；改为守住「只做自己名下环节、不派生 L2」这条新规。 */
+    assert.ok(l1.content.includes('l1_owner'), 'piline-l1 tells the L1 to work only its own l1_owner nodes');
+    assert.ok(l1.content.includes('不要自己用') && l1.content.includes('派生 L2'), 'piline-l1 forbids the L1 from deriving L2 itself');
     assert.ok(l1.content.includes('结束回合'), 'piline-l1 states turn-end is fine');
     const node = registered.find(d => d.name === 'piline-node');
     assert.ok(node.content.includes('piline_consult') && node.content.includes('piline_artifact_put'));

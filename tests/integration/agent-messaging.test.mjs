@@ -1,0 +1,187 @@
+// v0.4.0 Pi Agent 消息机制：引擎把 L1 当工人，不再当中介。
+// 锁三件事：① L1 名下只有它自己环节的派工，没有任何「调度员」消息；
+//          ② 执行者没有在线会话时由引擎代为派生 L2，且幂等；
+//          ③ D2：L2 正常回合停下但环节没做完 → 让同一个 L2 继续，不另派；两次仍停 → 标受阻交给人。
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, mkdirSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { newTestService, TEST_DEV, TEST_LEAD, withTopLevelSessions } from '../fixtures/seed-fixture.mjs';
+import { passStartNode } from '../fixtures/lifecycle.mjs';
+import { sweepOnce } from '../../lib/host/dispatch.js';
+import { sweepSpawnL2 } from '../../lib/host/domain/l2-spawn.js';
+
+function make() {
+  const root = mkdtempSync(join(tmpdir(), 'piline-msg-'));
+  const ws = join(root, 'ws'); mkdirSync(ws, { recursive: true });
+  const ctx = { profileContext: { dir: join(root, 'profile') }, workspaceRegistry: { list: () => [{ id: 'ws-1', path: ws, sessionIds: ['main-1'] }] } };
+  return { root, ws, ctx };
+}
+function close(svc, root) { try { svc.close(); } finally { rmSync(root, { recursive: true, force: true }); } }
+
+function fakeRuntime() {
+  const calls = { activations: [], messages: [] };
+  const fake = {
+    calls,
+    subagents: {
+      getProvider: name => (name === 'spawn' ? { name, capabilities: { agentOptions: true }, prepareContinuable: async () => ({}) } : undefined),
+      startActivation: async spec => {
+        calls.activations.push(spec);
+        return { childId: `child-${calls.activations.length}`, name: spec.name, result: Promise.resolve({ output: [], stopReason: 'completed' }), dispose: async () => {} };
+      },
+      sendMessage: async (sender, targetId, content) => { calls.messages.push({ sender: sender?.id, targetId, text: content?.[0]?.text || '' }); return `m-${calls.messages.length}`; },
+      rootOf: () => ({ id: 'main-1' }),
+      listDescendants: async () => [],
+    },
+    /* L1 必须可取为在线 Agent：引擎派生 L2 时要把 L2 挂在它名下。 */
+    agents: { get: id => (id === 'main-1' || String(id).startsWith('child-') ? { id } : undefined) },
+  };
+  return fake;
+}
+
+/* start → work(指派给 test_dev，由引擎派生 L2) → end */
+async function publishDevFlow(svc, name) {
+  const created = svc.action({ type: 'graph.create', payload: { name } });
+  const g = created.graphs.find(x => x.name === name);
+  svc.action({ type: 'graph.save', payload: {
+    versionId: g.versionId, defaultL1AgentId: TEST_LEAD,
+    nodes: [
+      { key: 'start', name: '开始', nodeRole: 'start', kind: 'marker' },
+      { key: 'work', name: '实现', nodeRole: 'normal', kind: 'agent', assigneeKind: 'agent', agentId: TEST_DEV, prompt: '实现并自测' },
+      { key: 'end', name: '完成', nodeRole: 'end', kind: 'marker' },
+    ],
+    edges: [{ fromKey: 'start', toKey: 'work' }, { fromKey: 'work', toKey: 'end' }],
+  } });
+  await svc.action({ type: 'graph.publish', payload: { versionId: g.versionId } });
+  return svc.state().graphs.find(x => x.id === g.id);
+}
+
+const toL1 = (svc, taskId, l1) => svc.db.prepare("SELECT type, payload_json FROM dispatches WHERE task_id=? AND target_session_id=?").all(taskId, l1);
+
+test('① L1 只收到自己环节的派工：引擎不再向 L1 发任何调度员消息', async () => {
+  const { root, ctx } = make(); const svc = newTestService(ctx, {});
+  const fake = fakeRuntime(); svc.attachRuntime(withTopLevelSessions(fake));
+  try {
+    const g = await publishDevFlow(svc, '无中介流');
+    const run = await svc.runTask({ graphId: g.id, title: '无中介', description: '验证 L1 不当中介' }, { id: 'main-1' });
+    const l1 = run.l1SessionId;
+    passStartNode(svc, l1, run.taskId);
+    assert.equal(await sweepSpawnL2(svc), 1, 'the engine spawned the L2 for the work node');
+    const l2 = svc.db.prepare("SELECT session_id FROM agent_instances WHERE task_id=? AND kind='L2'").get(run.taskId).session_id;
+    /* L2 结束（无论正常还是异常）、环节受阻、人机环节交付——都不应产生发给 L1 的新消息。 */
+    svc.onSubagentEnd({ id: l2, parentSessionId: l1, stopReason: 'completed' });
+    svc.onSubagentEnd({ id: l2, parentSessionId: l1, stopReason: 'error' });
+    svc.bindTaskSession({ taskId: run.taskId, role: 'L2', sessionId: l2, parentSessionId: l1, nodeId: svc.db.prepare("SELECT id FROM nodes WHERE task_id=? AND template_node_key='work'").get(run.taskId).id, agentId: TEST_DEV });
+    const work = svc.db.prepare("SELECT id FROM nodes WHERE task_id=? AND template_node_key='work'").get(run.taskId);
+    svc.claimNode(l2, { nodeId: work.id });
+    svc.blockNode(l2, { nodeId: work.id, reason: 'external', note: '等外部接口' });
+
+    const rows = toL1(svc, run.taskId, l1);
+    const types = [...new Set(rows.map(r => r.type))];
+    assert.deepEqual(types, ['node.ready'], `L1 only ever gets its own node work; got ${JSON.stringify(types)}`);
+    for (const banned of ['node.progress', 'agent.exited', 'node.human-gate', 'node.blocked', 'node.rework', 'node.needsInstance']) {
+      assert.equal(svc.db.prepare("SELECT count(*) n FROM dispatches WHERE task_id=? AND type=?").get(run.taskId, banned).n, 0, `no ${banned} anywhere in the task`);
+    }
+    assert.equal(svc.db.prepare("SELECT count(*) n FROM dispatches WHERE task_id=? AND JSON_EXTRACT(payload_json,'$.requires')='L2'").get(run.taskId).n, 0, 'no "go derive an L2" instruction');
+    /* 受阻交给人：有通知，没有消息。 */
+    const notice = svc.db.prepare("SELECT title FROM task_notices WHERE task_id=? AND kind='escalate'").get(run.taskId);
+    assert.match(notice.title, /受阻/);
+  } finally { close(svc, root); }
+});
+
+test('② 引擎代为派生 L2：挂在 L1 名下、直接派活、幂等，且 L1 全程不被唤醒', async () => {
+  const { root, ctx } = make(); const svc = newTestService(ctx, {});
+  const fake = fakeRuntime(); svc.attachRuntime(withTopLevelSessions(fake));
+  try {
+    const g = await publishDevFlow(svc, '引擎派生流');
+    const run = await svc.runTask({ graphId: g.id, title: '引擎派生', description: '验证引擎自己派生' }, { id: 'main-1' });
+    const l1 = run.l1SessionId;
+    assert.equal(fake.calls.activations.length, 1, 'only the L1 exists so far');
+    assert.equal(await sweepSpawnL2(svc), 0, 'nothing to spawn while start is not done');
+    passStartNode(svc, l1, run.taskId);
+    const l1MsgsBefore = toL1(svc, run.taskId, l1).length;
+
+    assert.equal(await sweepSpawnL2(svc), 1, 'one L2 spawned');
+    assert.equal(fake.calls.activations.length, 2);
+    const spawn = fake.calls.activations[1];
+    assert.equal(String(spawn.parent?.id), l1, 'attached under the L1 session tree');
+    assert.ok(spawn.prompt[0].text.includes('实现'), 'the L2 brief names its node');
+    assert.equal(toL1(svc, run.taskId, l1).length, l1MsgsBefore, 'the L1 received nothing new');
+    const inst = svc.db.prepare("SELECT session_id FROM agent_instances WHERE task_id=? AND kind='L2'").get(run.taskId);
+    const bind = svc.db.prepare('SELECT parent_session_id, agent_id, agent_instance_id FROM agent_sessions WHERE session_id=?').get(inst.session_id);
+    assert.equal(bind.parent_session_id, l1, 'L2 still belongs to the L1');
+    assert.ok(bind.agent_instance_id, 'bound to its instance');
+    const ready = svc.db.prepare("SELECT payload_json FROM dispatches WHERE task_id=? AND target_session_id=? AND type='node.ready'").all(run.taskId, inst.session_id);
+    assert.equal(ready.length, 1, 'node.ready goes straight to the L2');
+    const payload = JSON.parse(ready[0].payload_json);
+    assert.equal(payload.spawnedBy, 'engine');
+    /* 与 L1 过去交出的派工单同构：环节身份 + 提示词 + 该环节生效的 Skills 与模型，缺一项 L2 就得自己去猜。 */
+    assert.deepEqual(Object.keys(payload).filter(k => k !== 'spawnedBy').sort(), ['model', 'modelId', 'modelProvider', 'nodeName', 'nodeRole', 'nodeSkills', 'prompt', 'requires', 'sessionKey', 'skills'].sort(), 'the spawn dispatch is the full node payload, not a stub');
+    assert.equal(payload.nodeName, '实现');
+    assert.equal(payload.prompt, '实现并自测');
+    assert.equal(payload.requires, 'self');
+    assert.ok(Array.isArray(payload.skills), 'skills union');
+    assert.ok('sessionKey' in payload && 'model' in payload && 'modelProvider' in payload && 'modelId' in payload, 'session key and model are present (null = DSH default)');
+
+    assert.equal(await sweepSpawnL2(svc), 0, 'a second sweep spawns nothing (idempotent)');
+    assert.equal(fake.calls.activations.length, 2, 'no duplicate L2');
+  } finally { close(svc, root); }
+});
+
+test('③ D2：L2 正常停下但环节没做完 → 同一个 L2 继续；两次仍停 → 标受阻交给人，始终不另派', async () => {
+  const { root, ctx } = make(); const svc = newTestService(ctx, {});
+  const fake = fakeRuntime(); svc.attachRuntime(withTopLevelSessions(fake));
+  try {
+    const g = await publishDevFlow(svc, '同一L2继续流');
+    const run = await svc.runTask({ graphId: g.id, title: '同一L2继续', description: '验证复用同一个 L2' }, { id: 'main-1' });
+    const l1 = run.l1SessionId;
+    passStartNode(svc, l1, run.taskId);
+    await sweepSpawnL2(svc);
+    const l2 = svc.db.prepare("SELECT session_id FROM agent_instances WHERE task_id=? AND kind='L2'").get(run.taskId).session_id;
+    const work = svc.db.prepare("SELECT id, status FROM nodes WHERE task_id=? AND template_node_key='work'").get(run.taskId);
+    svc.claimNode(l2, { nodeId: work.id });
+
+    /* 第 1 次：L2 回合结束，环节还在 running → 同一个会话收到「继续本环节」。 */
+    svc.onSubagentEnd({ id: l2, parentSessionId: l1, stopReason: 'completed' });
+    const r1 = svc.db.prepare("SELECT target_session_id, payload_json FROM dispatches WHERE task_id=? AND node_id=? AND type='node.ready' ORDER BY rowid DESC LIMIT 1").get(run.taskId, work.id);
+    assert.equal(r1.target_session_id, l2, 'the SAME L2 is told to continue');
+    assert.equal(JSON.parse(r1.payload_json).resume, true);
+    assert.match(JSON.parse(r1.payload_json).note, /还没有.*交付/);
+    assert.equal(svc.db.prepare("SELECT count(*) n FROM agent_instances WHERE task_id=? AND kind='L2'").get(run.taskId).n, 1, 'still exactly one L2 instance');
+
+    /* 第 2 次：仍停下 → 再给一次机会。 */
+    svc.onSubagentEnd({ id: l2, parentSessionId: l1, stopReason: 'completed' });
+    assert.equal(svc.db.prepare("SELECT count(*) n FROM task_events WHERE task_id=? AND node_id=? AND type='node.resume'").get(run.taskId, work.id).n, 2);
+
+    /* 第 3 次：超出上限 → 环节标受阻、通知人，仍然没有新派 L2。 */
+    svc.onSubagentEnd({ id: l2, parentSessionId: l1, stopReason: 'completed' });
+    const after = svc.db.prepare("SELECT status, blocked_reason FROM nodes WHERE id=?").get(work.id);
+    assert.equal(after.status, 'blocked', 'the node is parked for the human');
+    assert.equal(svc.db.prepare("SELECT count(*) n FROM task_events WHERE task_id=? AND node_id=? AND type='node.resume'").get(run.taskId, work.id).n, 2, 'never more than 2 nudges');
+    assert.equal(fake.calls.activations.length, 2, 'a different L2 was never spawned');
+    assert.ok(svc.db.prepare("SELECT title FROM task_notices WHERE task_id=? AND kind='escalate'").get(run.taskId).title.includes('受阻'), 'the human is told');
+    assert.deepEqual([...new Set(toL1(svc, run.taskId, l1).map(r => r.type))], ['node.ready'], 'and the L1 was never woken');
+    /* 环节已交付后再收到 end 事件：不误伤。 */
+  } finally { close(svc, root); }
+});
+
+test('④ 已完成的环节：L2 结束不会触发续做，也不会把已完成环节标受阻', async () => {
+  const { root, ctx } = make(); const svc = newTestService(ctx, {});
+  const fake = fakeRuntime(); svc.attachRuntime(withTopLevelSessions(fake));
+  try {
+    const g = await publishDevFlow(svc, '完成不误伤流');
+    const run = await svc.runTask({ graphId: g.id, title: '完成不误伤', description: '验证边界' }, { id: 'main-1' });
+    passStartNode(svc, run.l1SessionId, run.taskId);
+    await sweepSpawnL2(svc);
+    const l2 = svc.db.prepare("SELECT session_id FROM agent_instances WHERE task_id=? AND kind='L2'").get(run.taskId).session_id;
+    const work = svc.db.prepare("SELECT id FROM nodes WHERE task_id=? AND template_node_key='work'").get(run.taskId);
+    svc.claimNode(l2, { nodeId: work.id });
+    svc.completeNode(l2, { nodeId: work.id, evidence: 'done' });
+    assert.equal(svc.db.prepare('SELECT status FROM nodes WHERE id=?').get(work.id).status, 'completed');
+    svc.onSubagentEnd({ id: l2, parentSessionId: run.l1SessionId, stopReason: 'completed' });
+    assert.equal(svc.db.prepare("SELECT count(*) n FROM task_events WHERE task_id=? AND node_id=? AND type='node.resume'").get(run.taskId, work.id).n, 0, 'a finished node is never resumed');
+    assert.equal(svc.db.prepare('SELECT status FROM nodes WHERE id=?').get(work.id).status, 'completed', 'and stays completed');
+    assert.equal(await sweepOnce(svc) >= 1, true, 'the end node is handed to the L1 (its own work)');
+  } finally { close(svc, root); }
+});

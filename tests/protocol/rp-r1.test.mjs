@@ -110,7 +110,7 @@ test('attempt model: two claims on the same node open two node_runs rows, iterat
   } finally { close(svc, root); }
 });
 
-test('reject: current run failed with the verdict, target node ready, edge +1, node.rework queued for L1', async () => {
+test('reject: current run failed with the verdict, target node ready with its rework reason, edge +1', async () => {
   const { root, ctx } = make(); const svc = newTestService(ctx, {});
   svc.attachRuntime(withTopLevelSessions(fakeRuntime()));
   try {
@@ -139,12 +139,14 @@ test('reject: current run failed with the verdict, target node ready, edge +1, n
     const edge = svc.db.prepare("SELECT * FROM node_edges WHERE task_id=? AND from_node_id=? AND to_node_id=? AND kind='rework'").get(run.taskId, n2.id, n1.id);
     assert.equal(edge.current_iterations, 1);
 
-    const rework = svc.db.prepare("SELECT * FROM dispatches WHERE task_id=? AND type='node.rework' AND state='pending'").all(run.taskId);
-    assert.equal(rework.length, 1);
-    const payload = JSON.parse(rework[0].payload_json);
-    assert.equal(payload.reason, '缺登录失败锁定策略');
-    assert.equal(payload.targetNodeName, '方案定义');
-    assert.equal(rework[0].target_role, 'L1');
+    /* v0.4.0 消息机制：不再有 node.rework 给 L1；原因跟着被打回环节自己的 node.ready 走。 */
+    assert.equal(svc.db.prepare("SELECT count(*) n FROM dispatches WHERE task_id=? AND type='node.rework'").get(run.taskId).n, 0, 'no node.rework dispatch');
+    const ready = svc.db.prepare("SELECT * FROM dispatches WHERE task_id=? AND node_id=? AND type='node.ready' AND state IN ('pending','sent') ORDER BY rowid DESC LIMIT 1").get(run.taskId, n1.id);
+    const payload = JSON.parse(ready.payload_json);
+    assert.equal(payload.rework?.reworkReason, '缺登录失败锁定策略', 'the re-executing agent sees why it was sent back');
+    assert.equal(payload.rework?.reworkIteration, 1);
+    assert.equal(payload.nodeName, '方案定义');
+    assert.equal(ready.target_session_id, svc.db.prepare('SELECT session_id FROM agent_instances WHERE id=?').get(n1.assignee_agent_instance_id)?.session_id, 'the rework dispatch goes to whoever owns the target node (the worker path), never to a relay');
     const n2Row = svc.db.prepare('SELECT * FROM nodes WHERE id=?').get(n2.id);
     assert.equal(n2Row.status, 'not_started', 'rejecting node waits for the target to finish again');
   } finally { close(svc, root); }

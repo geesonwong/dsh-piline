@@ -163,10 +163,7 @@ export function consultDomain(wctx: WorkspaceContext, actor: any, p: any, onChan
       taskId: t.id, nodeId: target.id, targetSessionId: inst.session_id, targetRole: inst.id === t.l1_agent_instance_id ? 'L1' : 'L2', type: 'consult.incoming', causeId: `consult:${id}`,
       payload: { messageId: id, question: question.slice(0, 500), fromNodeName: tx.prepare('SELECT name FROM nodes WHERE id=?').get(actor.nodeId || '')?.name || '', targetNodeName: target.name },
     });
-    else {
-      const l1 = l1SessionOf(tx, t.id);
-      if (l1) enqueueDispatch(tx, { taskId: t.id, nodeId: target.id, targetSessionId: l1, targetRole: 'L1', type: 'node.needsInstance', causeId: `consult:${id}`, payload: { messageId: id, targetNodeName: target.name, reason: 'consult-unroutable' }, actorSession: actor.sessionId });
-    }
+    /* v0.4.0 消息机制：询问路由失败不再叫醒 L1；提问方会拿到 status:'unroutable'，由它自己决定下一步。 */
     return { messageId: id, status: routable ? 'pending' : 'unroutable' };
   });
   onChange(); return res;

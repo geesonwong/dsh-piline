@@ -202,7 +202,8 @@ test('L1 startActivation gets agentOptions.model from l1 session model when vali
     assert.deepEqual(fake.calls.activations[0].agentOptions, { provider: 'zai', model: 'glm-5.3-flash' }, '（夹具把模型回填成 agentOptions 形状，保持下游断言不变）');
     const prompt = fake.calls.activations[0].prompt[0].text;
     assert.ok(prompt.includes('派发 payload 的 `skills` 已经是并集'), 'protocol states Skills are already the union');
-    assert.ok(prompt.includes('`payload.model`') && prompt.includes('`payload.modelProvider`') && prompt.includes('`payload.modelId`') && prompt.includes('成对传入'), 'protocol tells the L1 how to pair provider/model for derived L2');
+    assert.ok(prompt.includes('`payload.model`') && prompt.includes('`payload.modelProvider`') && prompt.includes('`payload.modelId`'), 'protocol tells the L1 where its own node model comes from');
+    assert.equal(prompt.includes('成对传入'), false, 'v0.4.0：L1 不再派生 L2，所以不再需要「成对传入」的派生说明');
 
     const graphDefault = await publishGraph(svc, 'L1默认模型流', [
       { key: 'start', name: '开始', nodeRole: 'start', kind: 'marker' },

@@ -164,7 +164,7 @@ test('target without a completed attempt is refused', async () => {
   } finally { close(svc, root); }
 });
 
-test('closed routed instance: unroutable + node.needsInstance to L1, no consult.incoming', async () => {
+test('closed routed instance: unroutable is returned to the asker, L1 is not woken, no consult.incoming', async () => {
   const { root, ctx } = make(); const svc = newTestService(ctx, {});
   svc.attachRuntime(withTopLevelSessions(fakeRuntime()));
   try {
@@ -180,10 +180,9 @@ test('closed routed instance: unroutable + node.needsInstance to L1, no consult.
     assert.equal(m.status, 'unroutable');
     assert.equal(m.target_session_id, null);
     assert.equal(svc.db.prepare("SELECT count(*) n FROM dispatches WHERE task_id=? AND type='consult.incoming'").get(a.run.taskId).n, 0);
-    const needs = svc.db.prepare("SELECT * FROM dispatches WHERE task_id=? AND type='node.needsInstance' AND state='pending'").all(a.run.taskId);
-    assert.equal(needs.length, 1);
-    assert.equal(needs[0].target_session_id, a.l1, 'L1 is told to re-derive');
-    assert.equal(JSON.parse(needs[0].payload_json).targetNodeName, '实现');
+    /* v0.4.0 消息机制：路由失败不再叫醒 L1 去「重新派生」——执行者没有在线会话时，引擎的巡检会自己代为派生。 */
+    assert.equal(svc.db.prepare("SELECT count(*) n FROM dispatches WHERE task_id=? AND type='node.needsInstance'").get(a.run.taskId).n, 0, 'the L1 is not woken to re-derive');
+    assert.equal(result.status, 'unroutable', 'the asker is told the consult could not be routed');
   } finally { close(svc, root); }
 });
 

@@ -96,13 +96,15 @@ test('问题 2（已被 D10=B 取代）：Skill 不再 user-invocable 的旧口�
   } finally { try { svc.close(); } catch {} }
 });
 
-test('Skill 补条：piline-l1 要求 provider/model 成对派生', () => {
+test('Skill 补条：piline-l1 说明模型来源，且不再含派生 L2 的配对规则', () => {
   const { tools } = wire();
   void tools;
   const skillsMod = import('../../lib/host/skills.js').then(({ PILINE_SKILLS }) => {
     const l1 = PILINE_SKILLS.find(x => x.name === 'piline-l1');
-    assert.ok(l1.content.includes('provider 与 model 必须成对传入'), 'pairing rule present');
-    assert.ok(l1.content.includes('node.ready'), 'model source is the node.ready dispatch');
+    /* v0.4.0 消息机制：L1 不派生 L2，「成对传入」规则随之删除；模型来源仍写清楚。 */
+    assert.equal(l1.content.includes('成对传入'), false, 'the L2-derivation pairing rule is gone (the L1 no longer derives L2s)');
+    assert.ok(l1.content.includes('由引擎直接派生 L2'), 'the engine is named as the one that derives L2s');
+    assert.ok(l1.content.includes('piline_task_get'), 'the L1 is told where to read task/node facts');
   });
   return skillsMod;
 });

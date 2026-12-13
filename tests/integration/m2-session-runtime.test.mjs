@@ -130,7 +130,7 @@ test('M2 l1_owner / human 会话：l1 节点用 L1 实例，human 节点无实�
   } finally { close(svc, root); }
 });
 
-test('M2 容错：指向已删 Agent 的节点任务能建、不可启动、L1 收到明确 blocked 通知', async () => {
+test('M2 容错：指向已删 Agent 的节点任务能建、不可启动、受阻原因为人留档（不叫醒 L1）', async () => {
   const { root, ctx } = make();
   const svc = newTestService(ctx, {});
   svc.attachRuntime(withTopLevelSessions(fakeRuntime()));
@@ -162,9 +162,11 @@ test('M2 容错：指向已删 Agent 的节点任务能建、不可启动、L1 �
     const n1b = svc.db.prepare("SELECT status, blocked_reason FROM nodes WHERE id=?").get(n1.id);
     assert.equal(n1b.status, 'blocked', 'node not startable');
     assert.equal(n1b.blocked_reason, 'external', 'blocked with enum-safe reason');
-    const notice = svc.db.prepare("SELECT payload_json FROM dispatches WHERE task_id=? AND type='node.blocked' ORDER BY created_at DESC LIMIT 1").get(run.taskId);
-    assert.ok(notice, 'L1 got a node.blocked dispatch');
-    assert.match(JSON.parse(notice.payload_json).note, /指派 Agent 已删除，请在工作流里重新指派/, 'clear Chinese error message');
+    /* v0.4.0 消息机制：不再给 L1 发 node.blocked；受阻原因写进通知，由「任务受阻」卡片交给人。 */
+    assert.equal(svc.db.prepare("SELECT count(*) n FROM dispatches WHERE task_id=? AND type='node.blocked'").get(run.taskId).n, 0, 'the L1 is not woken');
+    const notice = svc.db.prepare("SELECT title FROM task_notices WHERE task_id=? AND kind='escalate' ORDER BY created_at DESC LIMIT 1").get(run.taskId);
+    assert.ok(notice && notice.title.includes('失效环节') && notice.title.includes('已被删除'), 'the human is told which node is stuck and why');
+    assert.match(notice.title, /指派的 Agent 已被删除，请在工作流里重新指派/, 'clear Chinese message telling the human what to do');
   } finally { close(svc, root); }
 });
 

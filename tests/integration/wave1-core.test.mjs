@@ -269,9 +269,14 @@ test('Rework rounds 2 and 3 enqueue distinct causal dispatches without being swa
     svc.claimNode(run.l1SessionId, { nodeId: qaNode.id });
     svc.completeNode(run.l1SessionId, { nodeId: qaNode.id, verdict: 'reject', targetNodeKey: 'dev', reason: '第3次打回', evidence: 'r3' });
 
-    const reworks = svc.db.prepare("SELECT cause_id, payload_json FROM dispatches WHERE task_id=? AND node_id=? AND type='node.rework' ORDER BY rowid").all(run.taskId, devNode.id);
-    assert.equal(reworks.length, 3, 'all 3 rework dispatches enqueued');
-    assert.deepEqual(reworks.map(r => JSON.parse(r.payload_json).reason), ['第1次打回', '第2次打回', '第3次打回']);
+    /* v0.4.0 消息机制：不再有发给 L1 的 node.rework。被打回的原因跟着 dev 环节自己的 node.ready 走，
+       逐轮不同（去重键含轮次），重新执行的人直接看到为什么被打回。 */
+    assert.equal(svc.db.prepare("SELECT count(*) n FROM dispatches WHERE task_id=? AND type='node.rework'").get(run.taskId).n, 0, 'no node.rework dispatch to the L1');
+    const devReadyRows = svc.db.prepare("SELECT cause_id, payload_json FROM dispatches WHERE task_id=? AND node_id=? AND type='node.ready' ORDER BY rowid").all(run.taskId, devNode.id);
+    const devReadiesWithReason = devReadyRows.map(r => ({ cause: r.cause_id, p: JSON.parse(r.payload_json) })).filter(r => r.p.rework);
+    assert.deepEqual(devReadiesWithReason.map(r => r.p.rework.reworkReason), ['第1次打回', '第2次打回', '第3次打回'], 'every rework round carries its own reason to whoever re-runs the node');
+    assert.deepEqual(devReadiesWithReason.map(r => r.p.rework.reworkIteration), [1, 2, 3], 'and the iteration number');
+    assert.equal(new Set(devReadiesWithReason.map(r => r.cause)).size, 3, 'each round is a distinct causal dispatch');
 
     const devReadies = svc.db.prepare("SELECT cause_id FROM dispatches WHERE task_id=? AND node_id=? AND type='node.ready' ORDER BY rowid").all(run.taskId, devNode.id);
     assert.equal(devReadies.length, 4, 'initial + 3 rework node.ready dispatches for dev');

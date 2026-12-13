@@ -61,7 +61,7 @@ async function startOnCollab(svc) {
   return { run, l1: run.l1SessionId, dev: 'dev1', node };
 }
 
-test('collab: agent finishing the work parks the node on the human gate instead of completing it', async () => {
+test('collab: agent finishing the work parks the node on the human gate and asks the human, not the L1', async () => {
   const { root, ctx } = make(); const svc = newTestService(ctx, {});
   svc.attachRuntime(withTopLevelSessions(fakeRuntime()));
   try {
@@ -79,8 +79,13 @@ test('collab: agent finishing the work parks the node on the human gate instead 
     assert.equal(runRow.status, 'completed', 'the attempt itself is recorded as delivered');
     assert.equal(JSON.parse(runRow.result_json).pendingHuman, true, 'evidence kept with a pending-human marker');
 
-    const gate = svc.db.prepare("SELECT * FROM dispatches WHERE task_id=? AND type='node.human-gate'").all(run.taskId);
-    assert.equal(gate.length, 1, 'L1 is told to collect the human verdict');
+    /* v0.4.0 消息机制：人机环节交付后不叫醒 L1 去跑闸门——需要人介入的事项只进待决策卡片。 */
+    /* L1 名下只应有它自己环节的派工（开始节点的 node.ready），不得有「去跑闸门」这类调度消息。 */
+    const toL1 = svc.db.prepare("SELECT type FROM dispatches WHERE task_id=? AND target_role='L1'").all(run.taskId).map(r => r.type);
+    assert.deepEqual([...new Set(toL1)], ['node.ready'], 'the L1 only ever receives its own node work');
+    assert.equal(toL1.includes('node.human-gate'), false, 'the L1 is not woken to run a human gate');
+    const notice = svc.db.prepare("SELECT * FROM task_notices WHERE task_id=? AND kind='escalate' ORDER BY created_at DESC LIMIT 1").get(run.taskId);
+    assert.ok(notice && notice.title.includes('等你确认'), 'the human is told through a notice (surfaced as a decision card)');
   } finally { close(svc, root); }
 });
 

@@ -85,10 +85,10 @@ test('P0-1: blockNode enqueues L1 node.blocked dispatch atomically, bumps rev, a
     assert.equal(blockedNode.status, 'blocked');
     assert.equal(blockedNode.blockedReason, 'external');
     assert.equal(env.svc.db.prepare('SELECT count(*) n FROM node_leases WHERE node_id=?').get(work.id).n, 0, 'lease released');
-    const dispatch = env.svc.db.prepare("SELECT * FROM dispatches WHERE task_id=? AND node_id=? AND type='node.blocked'").get(t.id, work.id);
-    assert.ok(dispatch, 'node.blocked dispatch must be enqueued for L1');
-    assert.equal(dispatch.target_session_id, 'l1-blk');
-    assert.equal(dispatch.target_role, 'L1');
+    /* v0.4.0 消息机制：执行者受阻不再通知 L1；写通知并出「任务受阻」卡片交给人。 */
+    assert.equal(env.svc.db.prepare("SELECT count(*) n FROM dispatches WHERE task_id=? AND node_id=? AND type='node.blocked'").get(t.id, work.id).n, 0, 'no node.blocked dispatch to the L1');
+    const notice = env.svc.db.prepare("SELECT * FROM task_notices WHERE task_id=? AND node_id=? AND kind='escalate'").get(t.id, work.id);
+    assert.ok(notice && notice.title.includes('受阻') && notice.title.includes('等待外部接口'), 'the human is told why the node is stuck');
   } finally { env.cleanup(); }
 });
 

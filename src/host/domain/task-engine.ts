@@ -119,10 +119,10 @@ export const l1ProtocolLines = (): string[] => [
   '', '工作协议：',
   '1. 先调用 piline_task_get 读取当前 Node；只对指派给你本人（l1_owner）的 Node 调用 piline_node_claim，指派给 L2 的由 L2 领取。',
   '1b. 开始节点（S）与结束节点（E）也归你：就绪后由你 claim → 按节点提示词与 Skills 完成 → piline_node_complete 附证据。S 未完成前业务节点不会就绪；E 未完成前任务不算完成。',
-  '2. 指派给具名 Agent 的节点用 subagent 工具派生 L2 child 并调用 piline_agent_bind 转交 l2Prompt；同一 Agent 只派生一次（reused:true 时复用 reusedSessionId）。',
+  '2. 你只做指派给 L1 自身 Agent 的节点（l1_owner）。指派给其他 Agent 的环节由引擎直接派生 L2 并派活，不经过你；不要自己派生 L2，也不要转交。',
   '3. human Node 不能代做：验收结论写进 note，裁决卡由 PiLine 自动给出；完成节点必调 piline_node_complete 并附 evidence；下一 Node 由引擎自动 dispatch，不要自己猜推进顺序。',
   '3b. 你是与用户主对话平级的独立会话：做完就停，不向主会话或任何上级转述、汇报。需要人介入的事项由 PiLine 待决策卡片展示给人；需要别的 Agent 知道的事用 piline_consult 直接发给对方。',
-  '4. 节点运行可用 Skills ＝ Agent Skills ∪ 节点 Skills；派发 payload 的 `skills` 已经是并集。模型取自本任务会话实例化的模型（可从派工单 `payload.model`/`payload.modelProvider`/`payload.modelId` 或 `piline_task_get` 的 `sessions` 读取）；派生 L2 调用 subagent 时，若模型非空必须将 `provider`（`modelProvider`）与 `model`（`modelId`）成对传入，为空则不传（沿用默认）。',
+  '4. 节点运行可用 Skills ＝ Agent Skills ∪ 节点 Skills；派发 payload 的 `skills` 已经是并集。模型取自本任务会话实例化的模型（可从派工单 `payload.model`/`payload.modelProvider`/`payload.modelId` 或 `piline_task_get` 的 `sessions` 读取），为空表示沿用 DSH 默认。',
   '5. 可正常结束回合等引擎唤醒；可用 skill 工具加载 piline-l1 查看完整规程。',
 ];
 export const l2HandoffLines = (node: any): string[] => [
@@ -139,6 +139,33 @@ const closeRun = (tx: any, runId: string | undefined, status: string, result: an
 const setNodeState = (tx: any, nodeId: string, status: string, isReady: number, blockedReason: string | null, now: number, dropLease = false) => {
   tx.prepare('UPDATE nodes SET status=?, is_ready=?, blocked_reason=?, updated_at=? WHERE id=?').run(status, isReady, blockedReason, now, nodeId);
   if (dropLease) tx.prepare('DELETE FROM node_leases WHERE node_id=?').run(nodeId);
+};
+/** v0.4.0 消息机制：环节做不下去时标为受阻并交给人——不叫醒 L1，由插件页的「任务受阻」卡片承接。
+    *  只对仍在运行的环节生效（幂等：已交付或已受阻的不动）。返回是否真的改了状态。 */
+export function blockNodeForHuman(tx: any, taskId: string, node: any, why: string): boolean {
+  const now = Date.now();
+  const run = tx.prepare("SELECT id FROM node_runs WHERE node_id=? AND status='running' ORDER BY iteration DESC LIMIT 1").get(node.id);
+  if (!run && node.status !== 'running') return false;
+  if (run) closeRun(tx, run.id, 'failed', { verdict: 'blocked', reason: String(why).slice(0, 1000), by: 'engine' }, now);
+  setNodeState(tx, node.id, 'blocked', 0, 'external', now, true);
+  recordRevision(tx, { taskId, nodeId: node.id, eventType: 'node.block', from: 'running', to: 'blocked', note: String(why).slice(0, 300), actorKind: 'engine' });
+  escalateNotice(tx, taskId, node.id, `环节「${node.name}」受阻：${String(why).slice(0, 200)}`);
+  return true;
+}
+const edgeIterations = (tx: any, taskId: string, nodeId: string) => tx.prepare("SELECT max(current_iterations) m FROM node_edges WHERE task_id=? AND to_node_id=? AND kind='rework'").get(taskId, nodeId)?.m ?? 0;
+/** 一个环节派工单的完整内容：环节身份 + 提示词 + 该环节生效的 Skills 与模型（+ 若因被打回而重跑，附原因）。
+ *  引擎代为派生 L2 时与 dispatchForTargets 共用这一份，保证两条路派出的活完全同构。 */
+export function nodeReadyPayload(tx: any, globalDb: any, task: any, target: any, rt: any, requires: string) {
+  const rework = reworkInfoOf(tx, task.id, target);
+  return { nodeName: target.name, nodeRole: target.node_role, prompt: target.prompt || '', requires, sessionKey: rt.sessionKey, skills: rt.skills, model: rt.model, modelProvider: rt.modelProvider, modelId: rt.modelId, nodeSkills: rt.nodeSkills, ...(rework ? { rework } : {}) };
+}
+/** v0.4.0 消息机制：不再另发 node.rework 给 L1 转述——被打回的原因直接跟着该环节自己的 node.ready 走，
+ *  重新执行的人一眼看到「为什么被打回、打回了几次」。取该节点最近一次被打回的记录（task.rework 记在被返工的节点上）。
+ *  必须在该事件落库之后调用。 */
+const reworkInfoOf = (tx: any, taskId: string, node: any) => {
+  const last = tx.prepare("SELECT payload_json, created_at FROM task_events WHERE task_id=? AND node_id=? AND type='task.rework' ORDER BY created_at DESC LIMIT 1").get(taskId, node.id);
+  if (!last) return null;
+  try { const p = JSON.parse(last.payload_json); return { reworkReason: String(p.reason || '').slice(0, 500), reworkIteration: Number(edgeIterations(tx, taskId, node.id)), reworkedAt: last.created_at }; } catch { return null; }
 };
 const flowDepsAllDone = (tx: any, taskId: string, nodeId: string) => {
   const inc = tx.prepare("SELECT s.status FROM node_edges e JOIN nodes s ON s.id=e.from_node_id WHERE e.task_id=? AND e.to_node_id=? AND e.kind='flow'").all(taskId, nodeId);
@@ -256,24 +283,27 @@ export function dispatchForTargets(tx: any, globalDb: any, task: any, targets: a
     const isMarker = target.node_role === 'start' || target.node_role === 'end', isHuman = target.kind === 'human' && target.status === 'blocked';
     if (!(target.kind !== 'human' && (target.is_ready === 1 || target.status === 'running')) && !isHuman) continue;
     const causeId = nodeDispatchCause(tx, task.id, target.id), rt = effectiveNodeRuntime(tx, globalDb, task.id, target);
-    const payload = { nodeName: target.name, nodeRole: target.node_role, prompt: target.prompt || '', requires: isHuman ? 'human' : (isMarker ? 'L1' : 'L2'), sessionKey: rt.sessionKey, skills: rt.skills, model: rt.model, modelProvider: rt.modelProvider, modelId: rt.modelId, nodeSkills: rt.nodeSkills };
+    /* v0.4.0 消息机制：不再另发 node.rework 给 L1 转述——被打回的原因直接跟着该环节自己的 node.ready 走，
+       重新执行的人一眼看到「为什么被打回、打回了几次」。取该节点最近一次被打回的记录。 */
+    const payload = nodeReadyPayload(tx, globalDb, task, target, rt, isHuman ? 'human' : (isMarker ? 'L1' : 'L2'));
     /* v0.4 M2：无实例的非人机器节点＝指派 Agent 已删除（session_key NULL 或会话无实例）——
        不可启动：标 blocked 并给 L1 明确通知，而不是兜底让 L1 代跑。 */
     if (!isHuman && !isMarker && target.kind !== 'human' && !target.assignee_agent_instance_id) {
       /* blocked_reason 枚举受 nodes CHECK 约束（human/external/failed），复用 external；
          具体文案进 L1 通知。 */
       setNodeState(tx, target.id, 'blocked', 0, 'external', Date.now());
-      dispatchToL1(tx, task.id, target.id, 'node.blocked', { nodeName: target.name, requires: 'human', note: `节点 ${target.name} 的指派 Agent 已删除，请在工作流里重新指派后再推进。` }, causeId);
+      /* v0.4.0 消息机制：不再叫醒 L1 去处理——受阻是「需要人介入」，写通知并出卡片。 */
+      escalateNotice(tx, task.id, target.id, `环节「${target.name}」受阻：指派的 Agent 已被删除，请在工作流里重新指派后再推进。`);
       continue;
     }
     if (isHuman || isMarker || !target.assignee_agent_instance_id) { dispatchToL1(tx, task.id, target.id, target.node_role === 'end' ? 'task.nearing-end' : 'node.ready', payload, causeId); continue; }
     const assigneeSess = sessionIdOfInstance(tx, target.assignee_agent_instance_id);
     if (assigneeSess) {
       enqueueDispatch(tx, { taskId: task.id, nodeId: target.id, targetSessionId: assigneeSess, targetRole: target.assignee_agent_instance_id === task.l1_agent_instance_id ? 'L1' : 'L2', type: 'node.ready', payload: { ...payload, requires: 'self' }, causeId });
-      if (l1Session && assigneeSess !== l1Session) dispatchToL1(tx, task.id, target.id, 'node.progress', { nodeName: target.name, note: '下一节点已就绪并已指派' }, causeId);
-    } else if (l1Session) {
-      const l2Inst = tx.prepare('SELECT runtime_name, display_name FROM agent_instances WHERE id=?').get(target.assignee_agent_instance_id);
-      dispatchToL1(tx, task.id, target.id, 'node.ready', { ...payload, requires: 'L2', ...(l2Inst?.runtime_name ? { spawnName: dshSpawnNameOf(l2Inst.runtime_name), spawnLabel: l2Inst.display_name || undefined } : {}) }, causeId);
+      /* v0.4.0 消息机制：不再给 L1 发「下一节点已就绪」的进度通知。 */
+    } else {
+      /* v0.4.0 消息机制：执行者没有在线会话时不再叫醒 L1 去派生；由引擎代为派生（见 l2-spawn.ts 的巡检）。
+         节点保持 is_ready=1，巡检会发现它并直接派活给新派生的 L2。 */
     }
   }
   if (!skipRevision) recordRevision(tx, completedNode
@@ -567,8 +597,8 @@ export function applyReworkDomain(wctx: WorkspaceContext, { taskId, targetNodeId
     tx.prepare('UPDATE node_edges SET current_iterations=current_iterations+1 WHERE id=?').run(edge.id);
     recordRevision(tx, { taskId, nodeId: n.id, eventType: 'task.rework', from: 'completed', to: 'ready', note: `返工到 ${n.name}${reason ? `：${String(reason).slice(0, 200)}` : ''}`, payload: { nodeId: n.id, name: n.name, reason: String(reason).slice(0, 300) }, actorSession, actorKind });
     const causeId = nodeDispatchCause(tx, taskId, n.id), sess = sessionIdOfInstance(tx, n.assignee_agent_instance_id);
-    dispatchToL1(tx, taskId, n.id, 'node.rework', { reason: String(reason).slice(0, 500), targetNodeName: n.name, by: String(by || '') }, causeId, actorSession);
-    if (sess) enqueueDispatch(tx, { taskId, nodeId: n.id, targetSessionId: sess, targetRole: n.assignee_agent_instance_id === tx.prepare('SELECT l1_agent_instance_id FROM tasks WHERE id=?').get(taskId)?.l1_agent_instance_id ? 'L1' : 'L2', type: 'node.ready', causeId, payload: { nodeName: n.name, requires: 'self', rework: true } });
+    /* v0.4.0 消息机制：返工不再通知 L1；被打回环节的执行者会从工人路径收到自己的 node.ready。 */
+    if (sess) enqueueDispatch(tx, { taskId, nodeId: n.id, targetSessionId: sess, targetRole: n.assignee_agent_instance_id === tx.prepare('SELECT l1_agent_instance_id FROM tasks WHERE id=?').get(taskId)?.l1_agent_instance_id ? 'L1' : 'L2', type: 'node.ready', causeId, payload: { nodeName: n.name, requires: 'self', rework: reworkInfoOf(tx, taskId, n) || true } });
   });
   reconcileTasks(wctx.db);
 }
@@ -653,8 +683,8 @@ export function completeNodeDomain(wctx: WorkspaceContext, actor: any, p: any, r
       closeRun(tx, run?.id, 'completed', { verdict: 'pass', evidence: evidence.slice(0, 2000), pendingHuman: true, by }, now);
       setNodeState(tx, n.id, 'blocked', 0, 'human', now, true);
       const rev = recordRevision(tx, { taskId: t.id, nodeId: n.id, eventType: 'node.collab-wait', from: n.status, to: 'blocked', note: '人机节点交付，等人工确认', payload: { nodeId: n.id, displayId: n.display_id, evidence: evidence.slice(0, 300) }, actorSession: actor.sessionId, actorKind: 'agent' });
-      escalateNotice(tx, t.id, n.id, `人机节点「${n.name}」已交付，等你确认：界面点选，或在对话里说一声`);
-      dispatchToL1(tx, t.id, n.id, 'node.human-gate', { nodeName: n.name, nodeKind: 'collab', reworkTargets: listReworkTargets(tx, t.id, n.id) }, `collab:${run?.id || rev}`);
+      escalateNotice(tx, t.id, n.id, `人机节点「${n.name}」已交付，等你确认：请在 PiLine 插件页的「待决策」卡片里裁决`);
+      /* v0.4.0 消息机制：人机环节交付后不再叫醒 L1 去跑闸门；节点停在人工确认，由插件页的重决策卡片交给人。 */
     });
     return withState({ pendingHuman: true, nodeId: n.id, evidenceBytes: evidence.length });
   }
@@ -669,7 +699,8 @@ export function blockNodeDomain(wctx: WorkspaceContext, actor: any, p: any) {
   withImmediateTx(wctx.db, tx => {
     setNodeState(tx, n.id, 'blocked', 0, reason, Date.now(), true);
     const rev = recordRevision(tx, { taskId: t.id, nodeId: n.id, eventType: 'node.block', from: n.status, to: 'blocked', note: reason, payload: { nodeId: n.id, displayId: n.display_id, reason, note: String(p.note || '').slice(0, 300) }, actorSession: actor.sessionId, actorKind: 'agent' });
-    dispatchToL1(tx, t.id, n.id, 'node.blocked', { nodeName: n.name, reason }, `rev:${rev}`);
+    /* v0.4.0 消息机制：执行者受阻不再通知 L1；写通知并出「任务受阻」卡片交给人。 */
+    escalateNotice(tx, t.id, n.id, `环节「${n.name}」受阻（${reason}）：${String(p.note || '').slice(0, 160) || '执行者报告无法继续'}`);
   });
   return loadScopedTaskState(wctx.db, t.id, new Date().toISOString());
 }
