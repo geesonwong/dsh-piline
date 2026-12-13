@@ -1,7 +1,9 @@
 // 提问成组（工作区 v26）：题目结构、清单正文与回执文本。Host 与测试共用，Client 不依赖。
 // 一道题 = { 标题 title, 描述 detail, 选项 options[{ label, description, recommended }], 是否多选 multi }；
 // 文字补充属于回答（answer 中的「补充：」段），不属于题目。
-export const ASK_MAX_QUESTIONS = 5, ASK_MAX_OPTIONS = 8;
+/* 题数不设上限（Geeson 2026-12-13 S1：实际会一次问 9、10 道）。此前 ASK_MAX_QUESTIONS=5 且是静默 slice——
+ * 超出的题被丢掉、清单却照写，用户答了也不存在，比报错更糟。选项仍上限 8 个：作答格式用字母 1-A，而字母表只有 A–H。 */
+export const ASK_MAX_OPTIONS = 8;
 export const ASK_LETTERS = 'ABCDEFGH';
 
 export interface AskOption { label: string; description: string; recommended: boolean }
@@ -12,7 +14,7 @@ const clip = (v: any, n: number) => String(v ?? '').trim().slice(0, n);
 /** 把工具入参（单题旧形态或 questions 数组）归一为题目数组；标题与选项文字为空的项由调用方判错。 */
 export function normalizeAskQuestions(p: any): AskQuestion[] {
   const list = Array.isArray(p?.questions) && p.questions.length ? p.questions : [p];
-  return list.slice(0, ASK_MAX_QUESTIONS).map((q: any) => ({
+  return list.map((q: any) => ({
     title: clip(q?.title ?? q?.question, 500),
     detail: clip(q?.detail ?? q?.description ?? q?.note, 2000),
     multi: q?.multi === true || q?.multi === 1,

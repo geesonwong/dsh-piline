@@ -57,6 +57,10 @@ const WORKSPACE: Record<string, Handler> = {
   'ask.answer': (s, w, p, b) => ({ ...s.stateForContext(w), result: s.answerAsk(p.messageId, p.answer, b?.sessionId || null, w) }),
   'ask.batchAnswer': (s, w, p, b) => ({ ...s.stateForContext(w), result: s.answerBatch(p.batchId, p.answers, b?.sessionId || null, w) }),
   'task.complete': fwd('completeTask'), 'task.terminate': (s, w, p, b) => s.terminateTask({ ...p, actorSession: b?.sessionId || w.sessionId || null, actorKind: 'human' }, w), 'task.rework': fwd('reworkTask'),
+  /* 受阻卡「解除」（写操作，操作者是人）：action = resume | reassign | skip | terminate。 */
+  'node.resolveBlocked': (s, w, p, b) => s.resolveBlocked({ ...p, actorSession: b?.sessionId || w.sessionId || null }, w),
+  /* 「忽略」一张询问卡（写操作）：记为人工忽略，发问 Agent 会收到。 */
+  'ask.ignore': (s, w, p, b) => ({ ...s.stateForContext(w), result: s.ignoreAskBatch(p.batchId, String(p.note || ''), b?.sessionId || w.sessionId || null, w) }),
   'agent.avatar': fwd('setAvatar'), 'agent.save': fwd('setAgent'), 'agent.create': fwd('createAgent'), 'agent.delete': fwd('deleteAgent'),
   'graph.create': fwd('createGraph'), 'graph.save': fwd('saveGraph'), 'graph.newDraft': fwd('newDraft'), 'graph.archive': fwd('archiveGraph'),
   'graph.publish': (s, w, p) => { const c = publishSkillsCheck(s.ctx, w.db, 'workspace', p.versionId, w.workspace.path); return c ? c.then(() => s.publishGraph(p, null, w)) : s.publishGraph(p, null, w); },

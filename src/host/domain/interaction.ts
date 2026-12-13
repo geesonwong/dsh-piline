@@ -62,10 +62,17 @@ export function answerBatchDomain(db: any, batchId: any, input: BatchAnswerInput
     let selected = (Array.isArray(a.selected) ? a.selected : []).flatMap((s: any) => parseOptionTokens({ title: '', detail: '', multi: false, options }, s));
     selected = [...new Set(selected)]; if (!r.multi) selected = selected.slice(0, 1);
     const text = String(a.text ?? '').trim().slice(0, 2000);
-    assertCond(askAnswerText(selected, text), 'ask/answer', `第 ${r.seq} 题还没有答案：每题都必须选择选项或填写文字后才能提交。`);
     return { row: r, answer: askAnswerText(selected, text), selected, text };
   });
   assertCond(plan.length, 'ask/answered', 'This question batch has already been answered.', 409);
+  /* D3-A（2026-12-13）：一组必须整组答完才入账。缺答时把这一组里**所有**还缺的题一次列全（用户可能一次问 9、10 道，
+     只报第一道会让他来回试很多次），并带上组号与作答格式——Agent 把这段原样转给用户即可，不用自己猜。 */
+  const label = batchLabelOf(db, rows[0].task_id, bid);
+  const missing = plan.filter((p) => !p.answer);
+  assertCond(!missing.length, 'ask/answer',
+    `这组提问（${label}）还没有答完，暂时不能入账。还差 ${missing.length} 道：` +
+    missing.map((p) => `第 ${p.row.seq} 题「${String(p.row.question || '').slice(0, 40)}」`).join('；') +
+    `。请把这一组每一道题都答上（选项或文字均可）再提交，格式如 ${label}：1-A、2-BC、3 你的说明。`);
   const first = rows[0], batchLabel = batchLabelOf(db, first.task_id, bid), now = Date.now();
   const qs = rows.map((r: any) => ({ title: r.question, detail: r.detail || '', multi: !!r.multi, options: parseStoredOptions(r.options_json) }));
   const receipt = formatAskReceipt(batchLabel, plan.map(({ row, selected, text }) => ({ seq: row.seq, selected, text })), qs);
@@ -86,6 +93,24 @@ export function answerBatchDomain(db: any, batchId: any, input: BatchAnswerInput
 }
 
 /** 聊天内作答入账（piline_ask_answer）：只有发问的 Agent 实例可入账；答案按题号给出，选项可用字母（多选连写如 AC）或选项文字。 */
+/** 「忽略」一张询问卡（Geeson D2-A，2026-12-13）：人在聊天里把事聊开了、Agent 却忘了调入账工具时，给卡片一个出口。
+ *  human_asks.status 有 CHECK 约束（pending/answered/expired），不为此加迁移；忽略记为一条**带标记的答案**——
+ *  卡片消失、发问 Agent 收到回复并看出是人工忽略，记录仍然真实。 */
+export function ignoreAskBatchDomain(db: any, batchId: any, note: string, session: string | null, onChange: () => void) {
+  const rows = mustGet(db.prepare("SELECT * FROM human_asks WHERE batch_id=? ORDER BY seq, created_at").all(String(batchId || '')), 'ask/not-found', 'Ask batch not found.');
+  const open = rows.filter((r: any) => r.status !== 'answered');
+  assertCond(open.length, 'ask/answered', 'This question batch has already been answered.', 409);
+  const first = rows[0], now = Date.now(), answer = `（人工忽略${note ? `：${String(note).slice(0, 200)}` : '，未作答'}）`;
+  withImmediateTx(db, tx => {
+    for (const r of open) tx.prepare("UPDATE human_asks SET status='answered', answer=?, answered_at=?, answered_by_session=? WHERE id=?").run(answer, now, session ? String(session) : null, r.id);
+    const target = tx.prepare('SELECT session_id,kind FROM agent_instances WHERE id=?').get(first.actor_agent_instance_id);
+    if (target?.session_id) enqueueDispatch(tx, { taskId: first.task_id, nodeId: first.node_id, targetSessionId: target.session_id, targetRole: target.kind === 'L1' ? 'L1' : 'L2', type: 'ask.answered', causeId: `ignore:${String(batchId)}:${now}`,
+      payload: { messageId: first.id, ignored: true, batchId, answer, note: String(note || '').slice(0, 300), count: open.length, instruction: '用户在插件页忽略了这组提问（没有作答）。不要再追问这组问题；按你的最佳判断继续，做不下去就停下并说明。' } });
+  });
+  onChange();
+  return { batchId, ignored: open.length, answer };
+}
+
 export function answerBatchFromChatDomain(db: any, actor: any, p: any, onChange: () => void) {
   requireActorInstance(actor, 'ask_answer');
   const key = String(p?.batchId || p?.batchLabel || '').trim();

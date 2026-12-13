@@ -178,6 +178,8 @@ export class PilineService {
   startTask(p: any, wctx?: WorkspaceContext) { return this.wsMut(wctx, w => Task.startTaskDomain(w, p.taskId)); }
   completeTask(p: any, wctx?: WorkspaceContext) { return this.wsMut(wctx, w => Task.completeTaskDomain(w, p, this.runtime)); }
   terminateTask(p: any, wctx?: WorkspaceContext) { return this.wsMut(wctx, w => Task.terminateTaskDomain(w, this.runtime, p)); }
+  /* 受阻卡的「解除」：resume / reassign / skip / terminate（Geeson D1-A）。来自插件页，操作者是人。 */
+  resolveBlocked(p: any, wctx?: WorkspaceContext) { return this.wsMut(wctx, w => Task.resolveBlockedDomain(w, this.runtime, { ...p, actorSession: this.currentSessionId ?? null })); }
   pauseTask(p: any, wctx?: WorkspaceContext) { return this.wsMut(wctx, w => Task.pauseTaskDomain(w, p.taskId)); }
   resumeTask(p: any, wctx?: WorkspaceContext) { return this.wsMut(wctx, w => Task.resumeTaskDomain(w, p.taskId)); }
   archiveTaskUI(p: any, wctx?: WorkspaceContext) { return this.wsMut(wctx, w => Task.archiveTaskDomain(w, p.taskId)); }
@@ -199,6 +201,8 @@ export class PilineService {
   askUser(sid: string, p: any) { return this.l12(sid, p, (w, a) => Inter.askUserDomain(w, a, p)); }
   answerBatchFromChat(sid: string, p: any) { return this.l12(sid, p, (w, a) => Inter.answerBatchFromChatDomain(w.db, a, p, () => this.noteChange())); }
   answerBatch(batchId: string, answers: any, sess: any = null, wctx?: WorkspaceContext) { return Inter.answerBatchDomain(this.ctxOf(wctx).db, batchId, answers, { session: sess, via: 'panel' }, () => this.noteChange()); }
+  /* 「忽略」一张询问卡（Geeson D2-A）：记为带标记的答案，卡片消失、发问 Agent 收到「人工忽略」。 */
+  ignoreAskBatch(batchId: string, note: string, sess: any = null, wctx?: WorkspaceContext) { return Inter.ignoreAskBatchDomain(this.ctxOf(wctx).db, batchId, note, sess, () => this.noteChange()); }
   answerAsk(id: string, ans: any, sess: any = null, wctx?: WorkspaceContext) { return Inter.answerAskDomain(this.ctxOf(wctx).db, id, ans, sess, () => this.noteChange()); }
   expireAsk(id: string, db?: any) { return Inter.expireAskDomain(db || this.ctxOf().db, id, () => this.noteChange()); }
   notifyUser(sid: string, p: any) { return this.l12(sid, p, (w, a) => Inter.notifyUserDomain(w, a, p, () => this.noteChange())); }

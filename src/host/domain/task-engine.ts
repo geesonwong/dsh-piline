@@ -542,6 +542,65 @@ export function completeTaskDomain(wctx: WorkspaceContext, p: any, runtime: any 
     if (l1 && isTopLevelL1(wctx.db, l1)) void archiveTopLevelSession(runtime, String(l1)).catch(() => {});
   }
 }
+/** 受阻卡的「解除」（Geeson D1-A，2026-12-13）：按受阻原因分四类动作。只对**受阻且不是在等人裁决**的环节生效；
+ *  每个动作都记事件 + 通知，让「谁在什么时候把卡解掉了」在任务轨迹里可查。返回 scopedState 供面板刷新。 */
+export function resolveBlockedDomain(wctx: WorkspaceContext, runtime: any, p: any) {
+  const action = String(p?.action || '').trim();
+  assertCond(['resume', 'reassign', 'skip', 'terminate'].includes(action), 'resolve/action', '未知的解除动作。', 400);
+  const t = getTaskById(wctx.db, String(p.taskId)), now = Date.now();
+  assertCond(t && !['completed', 'terminated'].includes(t.status), 'task/closed', 'Task is already closed.', 409);
+  if (action === 'terminate') return terminateTaskDomain(wctx, runtime, { taskId: t.id, actorSession: p.actorSession || null, actorKind: 'human', note: String(p.note || '从受阻卡终止') });
+  const n = getTaskNode(wctx.db, t.id, String(p.nodeId), 'Node not found.');
+  assertCond(n.status === 'blocked' && n.blocked_reason !== 'human', 'resolve/not-blocked', '这个环节不在受阻状态，无需解除。', 409);
+  const note = String(p.note || '').trim().slice(0, 500);
+  if (action === 'skip') {
+    /* 跳过 = 人判定这个环节可以不做，按「人代为完成」记：留 run、留证据、标明是人跳的，不是 Agent 做的。 */
+    withImmediateTx(wctx.db, tx => {
+      closeRun(tx, tx.prepare("SELECT id FROM node_runs WHERE node_id=? AND status='running' ORDER BY iteration DESC LIMIT 1").get(n.id)?.id, 'completed', { verdict: 'skipped', by: 'human', reason: note || '人工跳过' }, now);
+      tx.prepare('DELETE FROM node_leases WHERE node_id=?').run(n.id);
+      setNodeState(tx, n.id, 'completed', 0, null, now);
+      recordRevision(tx, { taskId: t.id, nodeId: n.id, eventType: 'node.skip', from: 'blocked', to: 'completed', note: `人工跳过受阻环节「${n.name}」${note ? `：${note}` : ''}`, actorKind: 'human' });
+      insertArtifact(tx, { taskId: t.id, nodeId: n.id, kind: 'decision', title: `跳过「${n.name}」`, body: `人工判定该环节可不做，流程继续。${note ? `说明：${note}` : ''}` });
+    });
+  } else if (action === 'reassign') {
+    /* 重新指派 = 换人重做。实例是按**工作流会话**建的（不是按 Agent），所以只能改派给本任务里已有会话的 Agent：
+     *  把环节指向那个现成实例（会话还在就直接派活，否则由巡检派生），引擎随后用新执行者重做。
+     *  指派给没有会话的 Agent 需要凭空建实例，这里明确拒绝而不是留下一个谁也不会接的环节。 */
+    const agentId = String(p.agentId || '').trim();
+    const agent = agentId ? wctx.db.prepare('SELECT * FROM agents WHERE id=? AND deleted_at IS NULL').get(agentId) : null;
+    assertCond(agent, 'resolve/agent', '要指派的 Agent 不存在或已被删除。', 404);
+    /* 「改派给当前责任人」先判，且按 Agent 比：环节可能由 L1 自己负责（它没有 L2 实例），
+       放到后面才判会变成误导性的「没有会话」。 */
+    const ownerAgentId = n.assignee_agent_instance_id ? wctx.db.prepare('SELECT agent_id FROM agent_instances WHERE id=?').get(n.assignee_agent_instance_id)?.agent_id : n.assignee_agent_id;
+    assertCond(ownerAgentId !== agent.id, 'resolve/same', '这个环节已经由该 Agent 负责，换一个，或选「已就绪继续」。', 409);
+    const inst = wctx.db.prepare("SELECT * FROM agent_instances WHERE task_id=? AND agent_id=? AND kind='L2' ORDER BY spawned_at, seq LIMIT 1").get(t.id, agent.id)
+      || wctx.db.prepare("SELECT * FROM agent_instances WHERE task_id=? AND agent_id=? AND kind='L2' LIMIT 1").get(t.id, agent.id);
+    assertCond(inst, 'resolve/no-session', `「${agent.display_name || agent.name}」在这个任务里没有会话，无法直接改派。请改派给工作流里已有的 Agent，或在工作流里给它加一个会话。`, 409);
+    withImmediateTx(wctx.db, tx => {
+      closeRun(tx, tx.prepare("SELECT id FROM node_runs WHERE node_id=? AND status='running' ORDER BY iteration DESC LIMIT 1").get(n.id)?.id, 'failed', { verdict: 'reassigned', by: 'human' }, now);
+      tx.prepare('DELETE FROM node_leases WHERE node_id=?').run(n.id);
+      tx.prepare('UPDATE nodes SET assignee_agent_id=?, assignee_agent_instance_id=?, updated_at=? WHERE id=?').run(agent.id, inst.id, now, n.id);
+      setNodeState(tx, n.id, 'not_started', 1, null, now);
+      const sess = inst.session_id && tx.prepare("SELECT 1 FROM agent_sessions WHERE session_id=? AND status NOT IN ('closed','failed')").get(inst.session_id) ? inst.session_id : null;
+      if (sess) { tx.prepare("UPDATE agent_instances SET status='active', closed_at=NULL WHERE id=?").run(inst.id); enqueueDispatch(tx, { taskId: t.id, nodeId: n.id, targetSessionId: sess, targetRole: 'L2', type: 'node.ready', causeId: nodeDispatchCause(tx, t.id, n.id), payload: { ...nodeReadyPayload(tx, wctx.globalDb, t, n, effectiveNodeRuntime(tx, wctx.globalDb, t.id, n), 'self'), reassigned: true } }); }
+      else tx.prepare("UPDATE agent_instances SET session_id=NULL, status='active', closed_at=NULL WHERE id=?").run(inst.id);
+      recordRevision(tx, { taskId: t.id, nodeId: n.id, eventType: 'node.reassign', from: 'blocked', to: 'ready', note: `人工把「${n.name}」改派给 ${agent.display_name || agent.name}${note ? `：${note}` : ''}`, payload: { agentId: agent.id, instanceId: inst.id }, actorKind: 'human' });
+    });
+  } else {
+    /* 已就绪继续 = 外部条件已满足，原执行者接着做。环节退回就绪；会话还在就直接派回给它，否则由巡检重新派生。 */
+    withImmediateTx(wctx.db, tx => {
+      tx.prepare('DELETE FROM node_leases WHERE node_id=?').run(n.id);
+      setNodeState(tx, n.id, 'not_started', 1, null, now);
+      tx.prepare("UPDATE agent_instances SET status='active', closed_at=NULL WHERE id=? AND session_id IS NOT NULL").run(n.assignee_agent_instance_id);
+      const sess = sessionIdOfInstance(tx, n.assignee_agent_instance_id);
+      if (sess) enqueueDispatch(tx, { taskId: t.id, nodeId: n.id, targetSessionId: sess, targetRole: n.assignee_agent_instance_id === t.l1_agent_instance_id ? 'L1' : 'L2', type: 'node.ready', causeId: nodeDispatchCause(tx, t.id, n.id), payload: { ...nodeReadyPayload(tx, wctx.globalDb, t, n, effectiveNodeRuntime(tx, wctx.globalDb, t.id, n), 'self'), resumed: true } });
+      recordRevision(tx, { taskId: t.id, nodeId: n.id, eventType: 'node.resolve', from: 'blocked', to: 'ready', note: `人工解除「${n.name}」的受阻，继续执行${note ? `：${note}` : ''}`, actorKind: 'human' });
+    });
+  }
+  reconcileTasks(wctx.db);
+  return loadScopedTaskState(wctx.db, t.id, new Date().toISOString());
+}
+
 export function terminateTaskDomain(wctx: WorkspaceContext, runtime: any, p: any) {
   const t = getTaskById(wctx.db, p.taskId), actorSession = p.actorSession || wctx.sessionId || null, actorKind = p.actorKind || null, now = Date.now();
   let sessionsToStop: string[] = [];
