@@ -181,7 +181,7 @@ core_storage_layer: 基础设施与双库存储层 (src/host/core/ + db/) {
 
 | 子目录 / 文件 | 模块 | 单一职责 |
 |---|---|---|
-| `src/host/`（入口与装配） | `plugin.ts` | 声明 DSH 依赖注入（`connection` / `workspaceRegistry` / `subagents` / `agents` / `systemPrompt`），在 `ctx.effect` 中顺序激活路由、自动化与 Prompt Section，失败自动逆序回滚。 |
+| `src/host/`（入口与装配） | `plugin.ts` | 声明 DSH 依赖注入（`connection` / `workspaceRegistry` / `subagents` / `agents` / `sessionController` / `workspaceController` / `systemPrompt`），在 `ctx.effect` 中顺序激活路由、自动化与 Prompt Section，失败自动逆序回滚。 |
 | | `service.ts` | 薄门面与组合根（`PilineService`），持有 `StoreManager`、`ChangeBus`、`SessionRuntimeState`、`stopConfirmAt`，将所有请求转发至 `domain/` 与 `transport/`。 |
 | | `dispatch.ts` | 异步 Outbox（`enqueueDispatch`、`sweepOnce`）、统一事件修订号写入（`recordRevision`）、Ask 超时巡检（`sweepExpiredAsks`）与定时调度器（`createDispatcher`）。 |
 | | `prompt-section.ts` | 注册 DSH `systemPrompt` 片段 `piline/project-context`（`order: 4000`，`interpolate: false`），按会话 `cwd` 与绑定关系注入三层提示词。 |
@@ -429,7 +429,7 @@ DSH Runtime / Browser HTTP / Agent Tools / Slash Commands
 3. **DSH 事件 Hook（`src/host/transport/tools.ts` + `src/host/domain/session.ts`）**：
    - `subagent/provider-added`：发现支持 `prepareContinuable` 的 provider 后缓存为 `runtime.continuableProvider`。
    - `subagent/start`：记录 `dshChildren` 与运行态，自动在所属工作区库预登记子会话 `agent_sessions`，并在该任务原处于 `l1-exited` 阻塞态时自动恢复。
-   - `subagent/end`：经 `classifyRunEnd(stopReason)` 区分正常回合结束（`completed`/`max-tokens` → `idle`）与异常/主动退出（`failed`/`closed`）；若 L1 退出则将未终结 Task 置 `blocked(l1-exited)` 并写上浮通知；若 L2 结束则向 L1 入队 `agent.exited`。
+   - `subagent/end`：经 `classifyRunEnd(stopReason)` 区分正常回合结束（`completed`/`max-tokens` → `idle`）与异常/主动退出（`failed`/`closed`）。**v0.4.0 起 L1 是顶层会话，不是子代理**：对它的 end 事件不再把 Task 置 `blocked(l1-exited)`；该分支只对历史上的子代理形态 L1 生效。若 L2 结束则向其所属 L1 入队 `agent.exited`。
    - `agent/status`：更新 `dshActivity` 内存状态，经 1000ms 防抖推送 `noteChange()`，避免高频状态抖动刷爆 SSE。
    - `tools/result`：兜底审计任意以 `piline_` 开头的工具调用，通过 `auditSeen`（`BoundedMap(2000)`）按 `callId` 去重，确保不漏记也不双记。
 
@@ -475,6 +475,16 @@ DSH Runtime / Browser HTTP / Agent Tools / Slash Commands
 运行时通过两条通道一致拼装：
 - DSH 每次组装会话 System Prompt 时，`piline/project-context`（`order: 4000`, `interpolate: false`）按 `session.header.cwd` 匹配已打开工作区，对主会话注入 Layer 1，对已绑定 `agent_sessions` 的 L1/L2 会话依次追加 Layer 2 与 Layer 3。
 - L1 启动（`runTaskDomain`）、L2 绑定（`bindL2Domain`）、节点领取快照（`node_runs.prompt_snapshot`）与设置页预览（`workspace.prompt.preview`）全部复用 `promptLayers()` 同一拼接函数。
+
+**L1 是顶层会话（v0.4.0，`src/host/domain/l1-session.ts`）**：`piline_run` 不再派生子代理，而是在 L0 所在工作区经宿主 `sessionController` 新建一个会话 → `rename` 为「任务号 标题」→ 有模型则 `selectModel` → 把派工单作为第一条消息 `prompt` 进去。绑定行 `agent_sessions.parent_session_id` 为 NULL 即表示顶层形态。由此带来三处通道变化：
+
+| 通道 | 顶层 L1 | L2（仍是 L1 名下的子代理） |
+|---|---|---|
+| 引擎派发（`sweepOnce`） | `sessionController.prompt`（会话不在线时宿主先唤醒） | `subagents.sendMessage`，发送方取该任务 L1 自己的在线 Agent（不在线先 `resolveAgent`） |
+| 终止任务 | `sessionController.cancel`，**不归档**（人要回看最终状态） | `subagents.interrupt` |
+| 任务完成（End 完成） | 自动 `workspaceController.archiveSession`，会话保留可找回 | — |
+
+Agent 运行树里顶层 L1 作为根展示，不挂在 L0 下。宿主不提供 `sessionController` 时 `piline_run` 如实返回 `l1Pending`，不伪造会话。
 
 ### 4.7 48 个原生工具与角色门禁（`src/host/transport/tools.ts`）
 

@@ -13,7 +13,7 @@ import { mkdtempSync, mkdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PilineService } from '../../lib/host/service.js';
-import { newTestService } from '../fixtures/seed-fixture.mjs';
+import { newTestService, withTopLevelSessions } from '../fixtures/seed-fixture.mjs';
 import { sweepOnce } from '../../lib/host/dispatch.js';
 
 function make() {
@@ -89,14 +89,17 @@ async function publishHumanGraph(svc) {
   return svc.state().graphs.find(g => g.id === graph.id);
 }
 
-const sentTo = (fake, sessionId, type) => fake.calls.messages
-  .filter(m => m.targetId === sessionId && m.text.includes(`[PiLine ${type}]`));
+/* v0.4.0：顶层 L1 的派发走宿主会话消息（prompt），L2 仍走子代理 sendMessage。sentTo 同时看两条通道。 */
+const sentTo = (fake, sessionId, type) => [
+  ...fake.calls.messages.filter(m => m.targetId === sessionId && m.text.includes(`[PiLine ${type}]`)).map(m => ({ text: m.text, via: 'sendMessage' })),
+  ...(fake.calls.sessions?.prompt || []).filter(p => p.sessionId === sessionId && JSON.stringify(p.content).includes(`[PiLine ${type}]`)).map(p => ({ text: p.content.map(c => c.text || '').join(''), via: 'prompt' })),
+];
 
 test('synthetic workflow: run→L1 N1→engine dispatch→L2 bind refill→L2 N2→End, no dupes, closed task stays closed', async () => {
   const { root, ctx } = make();
   const svc = newTestService(ctx, {});
   const fake = fakeRuntime();
-  svc.attachRuntime(fake);
+  svc.attachRuntime(withTopLevelSessions(fake));
   try {
     const graph = await publishSyntheticGraph(svc);
 
@@ -117,6 +120,8 @@ test('synthetic workflow: run→L1 N1→engine dispatch→L2 bind refill→L2 N2
     assert.equal(await sweepOnce(svc), 1, 'Start node.ready delivered to L1');
     /* 首条 node.ready 是开始节点（派工文本里带节点名）。 */
     assert.ok(sentTo(fake, l1, 'node.ready')[0].text.includes('开始'), 'Start node is dispatched first');
+    assert.equal(sentTo(fake, l1, 'node.ready')[0].via, 'prompt', 'top-level L1 is reached through its own session');
+    assert.equal(sentTo(fake, l1, 'task.l1-start-prompt').length, 0, 'the task brief itself is not an engine dispatch');
     /* L1 executes the Start node, then the first business node becomes ready. */
     passStartNode(svc, l1, run.taskId);
     assert.equal(await sweepOnce(svc), 1, 'first business node.ready delivered to L1');
@@ -187,7 +192,7 @@ test('L2 never crosses into human gates, foreign nodes or foreign tasks', async 
   const { root, ctx } = make();
   const svc = newTestService(ctx, {});
   const fake = fakeRuntime();
-  svc.attachRuntime(fake);
+  svc.attachRuntime(withTopLevelSessions(fake));
   try {
     const agentGraph = await publishSyntheticGraph(svc);
     const humanGraph = await publishHumanGraph(svc);

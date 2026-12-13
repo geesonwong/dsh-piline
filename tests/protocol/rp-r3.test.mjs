@@ -19,7 +19,7 @@ import { mkdtempSync, mkdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PilineService } from '../../lib/host/service.js';
-import { newTestService } from '../fixtures/seed-fixture.mjs';
+import { newTestService, withTopLevelSessions } from '../fixtures/seed-fixture.mjs';
 import { createDispatcher } from '../../lib/host/dispatch.js';
 
 function make() {
@@ -94,7 +94,7 @@ const consultRow = (svc, id) => svc.db.prepare('SELECT * FROM agent_consults WHE
 
 test('legal consult: pending row, routed session, consult.incoming queued, zero state change', async () => {
   const { root, ctx } = make(); const svc = newTestService(ctx, {});
-  svc.attachRuntime(fakeRuntime());
+  svc.attachRuntime(withTopLevelSessions(fakeRuntime()));
   try {
     const g = publishGraph(svc, '询问合法流');
     const a = await start(svc, '询问合法', g);
@@ -132,7 +132,7 @@ test('legal consult: pending row, routed session, consult.incoming queued, zero 
 
 test('cross-task target is refused: keys resolve only inside the caller task', async () => {
   const { root, ctx } = make(); const svc = newTestService(ctx, {});
-  svc.attachRuntime(fakeRuntime());
+  svc.attachRuntime(withTopLevelSessions(fakeRuntime()));
   try {
     // Task A runs a graph whose version has NO node 'solo'; task B's graph has it.
     const a = await start(svc, '任务甲');
@@ -156,7 +156,7 @@ test('cross-task target is refused: keys resolve only inside the caller task', a
 
 test('target without a completed attempt is refused', async () => {
   const { root, ctx } = make(); const svc = newTestService(ctx, {});
-  svc.attachRuntime(fakeRuntime());
+  svc.attachRuntime(withTopLevelSessions(fakeRuntime()));
   try {
     const a = await start(svc, '无产出拒绝');
     assert.throws(() => svc.consult(a.l1, { targetNodeKey: 'n2', question: '还没产出就问' }), /completed/i);
@@ -166,7 +166,7 @@ test('target without a completed attempt is refused', async () => {
 
 test('closed routed instance: unroutable + node.needsInstance to L1, no consult.incoming', async () => {
   const { root, ctx } = make(); const svc = newTestService(ctx, {});
-  svc.attachRuntime(fakeRuntime());
+  svc.attachRuntime(withTopLevelSessions(fakeRuntime()));
   try {
     const a = await start(svc, '路由失败');
     a.completeN2();
@@ -189,7 +189,7 @@ test('closed routed instance: unroutable + node.needsInstance to L1, no consult.
 
 test('reply flow: routed session answers, consult.answered queued; double reply 409; outsider 403', async () => {
   const { root, ctx } = make(); const svc = newTestService(ctx, {});
-  svc.attachRuntime(fakeRuntime());
+  svc.attachRuntime(withTopLevelSessions(fakeRuntime()));
   try {
     const a = await start(svc, '回复流');
     a.completeN2();
@@ -216,7 +216,7 @@ test('reply flow: routed session answers, consult.answered queued; double reply 
 
 test('dispatcher tick lazily expires overdue pending asks and queues ask.expired', async () => {
   const { root, ctx } = make(); const svc = newTestService(ctx, {});
-  svc.attachRuntime(fakeRuntime());
+  svc.attachRuntime(withTopLevelSessions(fakeRuntime()));
   try {
     const { run, l1 } = await start(svc, '过期扫描');
     const created = await svc.askUser(l1, { question: '会不会过期？', options: ['继续'] });

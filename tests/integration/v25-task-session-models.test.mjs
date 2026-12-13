@@ -17,7 +17,7 @@ import { ensureDatabase, GLOBAL_SCHEMA_VERSION, WORKSPACE_SCHEMA_VERSION, SCHEMA
 import { splitProviderModel as sharedSplitProviderModel } from '../../lib/shared/wf-validate.js';
 import { splitProviderModel as serviceSplitProviderModel } from '../../lib/host/service.js';
 import { registerAutomation } from '../../lib/host/tools.js';
-import { newTestService, TEST_LEAD, TEST_DEV } from '../fixtures/seed-fixture.mjs';
+import { newTestService, TEST_LEAD, TEST_DEV, withTopLevelSessions } from '../fixtures/seed-fixture.mjs';
 import { passStartNode } from '../fixtures/lifecycle.mjs';
 import { assertLosslessJson } from '../fixtures/lossless-json.mjs';
 
@@ -242,7 +242,7 @@ test('3. createTask / runTask 传入 sessionModels：覆盖、显式清空不回
   const { root, ctx } = make();
   const svc = newTestService(ctx, {});
   const activations = [];
-  svc.attachRuntime({
+  svc.attachRuntime(withTopLevelSessions({
     subagents: {
       getProvider: name => (name === 'spawn' ? { name, capabilities: { agentOptions: true }, prepareContinuable: async () => ({}) } : undefined),
       startActivation: async spec => {
@@ -254,7 +254,7 @@ test('3. createTask / runTask 传入 sessionModels：覆盖、显式清空不回
       listDescendants: async () => [],
     },
     agents: { get: id => (id === 'main-1' ? { id } : undefined) },
-  });
+  }));
   try {
     svc.ensure('main-1');
     // 验证 piline_run tool schema 暴露 sessionModels
@@ -270,7 +270,7 @@ test('3. createTask / runTask 传入 sessionModels：覆盖、显式清空不回
       assert.ok(smProp && smProp.type === 'object' && smProp.additionalProperties?.type === 'string', 'piline_run schema declares sessionModels');
     } finally { dispose?.(); }
     // registerAutomation 覆盖了 runtime，恢复 fakeRuntime
-    svc.attachRuntime({
+    svc.attachRuntime(withTopLevelSessions({
       subagents: {
         getProvider: name => (name === 'spawn' ? { name, capabilities: { agentOptions: true }, prepareContinuable: async () => ({}) } : undefined),
         startActivation: async spec => {
@@ -282,7 +282,7 @@ test('3. createTask / runTask 传入 sessionModels：覆盖、显式清空不回
         listDescendants: async () => [],
       },
       agents: { get: id => (id === 'main-1' ? { id } : undefined) },
-    });
+    }));
 
     const g0 = svc.action({ sessionId: 'main-1', type: 'graph.create', payload: { name: '任务覆盖模型流' } }).graphs.find(x => x.name === '任务覆盖模型流');
     svc.action({ sessionId: 'main-1', type: 'graph.save', payload: {

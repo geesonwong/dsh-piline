@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { registerAutomation } from '../../lib/host/transport/tools.js';
 import { resolveContinuableProvider, isContinuableProvider, isContinuableSpawnProvider } from '../../lib/host/domain/task-engine.js';
-import { newTestService } from '../fixtures/seed-fixture.mjs';
+import { newTestService, withTopLevelSessions } from '../fixtures/seed-fixture.mjs';
 
 function make() {
   const root = mkdtempSync(join(tmpdir(), 'piline-dsh030-'));
@@ -93,14 +93,13 @@ test('DSH 0.3.0-alpha.1: continuable=true spawn provider is selected, fork (inhe
     svc.runtime.continuableProvider = 'fork';
     assert.equal(resolveContinuableProvider(svc.runtime), 'spawn');
 
+    /* v0.4.0：L1 是顶层会话，不再经 subagent 派生。regCtx 没有 sessionController，所以这里如实降级；
+       provider 选择逻辑（spawn 优先、忽略 fork）仍由上面的 resolveContinuableProvider 断言覆盖，供 L2 派生使用。 */
     const g = await publishMinimalGraph(svc);
     const res = await svc.runTask({ graphId: g.id, title: 'v0.4', description: '0.4 版本的处理' }, { id: 'main-1' });
-    assert.equal(res.l1Pending, false, `expected L1 spawned, got reason=${res.reason}`);
-    assert.equal(res.provider, 'spawn');
-    assert.equal(res.l1SessionId, 'l1-child-1');
-    assert.equal(activations.length, 1);
-    assert.equal(activations[0].provider, 'spawn');
-    assert.deepEqual(activations[0].agentOptions, { provider: 'opencode-go', model: 'deepseek-v4.1-flash' });
+    assert.equal(res.l1Pending, true, 'no sessionController -> honest pending');
+    assert.match(res.reason, /sessionController/);
+    assert.equal(activations.length, 0, 'L1 is never derived through a subagent provider');
   } finally { close(svc, root); }
 });
 
@@ -124,20 +123,20 @@ test('Recovery: re-running piline_run(taskId) after l1Pending spawns L1 and disp
     const taskId = createdState.tasks[0].id;
 
     // Step 1: Simulate missing continuable provider -> l1Pending: true
-    svc.attachRuntime({
+    svc.attachRuntime(withTopLevelSessions({
       subagents: {
         getProvider: () => undefined,
         startActivation: async () => { throw new Error('should not be called'); },
       },
       agents: { get: id => (id === 'main-1' ? { id } : undefined) },
-    });
+    }));
     const first = await svc.runTask({ taskId, title: 'v0.4', description: '0.4 版本的处理' }, { id: 'main-1' });
     assert.equal(first.l1Pending, true);
     assert.equal(first.l1SessionId, null);
 
     // Step 2: Provider now reports continuable: true -> re-run with same taskId succeeds seamlessly
     const activations = [];
-    svc.attachRuntime({
+    svc.attachRuntime(withTopLevelSessions({
       subagents: {
         getProvider: name => (name === 'spawn' ? { name, continuable: true, inheritsParentContext: false, capabilities: { agentOptions: true } } : undefined),
         startActivation: async spec => {
@@ -149,7 +148,7 @@ test('Recovery: re-running piline_run(taskId) after l1Pending spawns L1 and disp
         listDescendants: async () => [],
       },
       agents: { get: id => (id === 'main-1' ? { id } : undefined) },
-    });
+    }));
     const second = await svc.runTask({ taskId, title: 'v0.4', description: '0.4 版本的处理' }, { id: 'main-1' });
     assert.equal(second.l1Pending, false);
     assert.equal(second.l1SessionId, 'l1-recovered');

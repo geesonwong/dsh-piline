@@ -12,7 +12,7 @@ import { mkdtempSync, mkdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PilineService } from '../../lib/host/service.js';
-import { newTestService } from '../fixtures/seed-fixture.mjs';
+import { newTestService, withTopLevelSessions } from '../fixtures/seed-fixture.mjs';
 import { sweepOnce } from '../../lib/host/dispatch.js';
 
 function make() {
@@ -128,7 +128,7 @@ test('bind reuse: second bind of the same agent reuses the live instance session
   const { root, ctx } = make();
   const svc = newTestService(ctx, {});
   const fake = fakeRuntime();
-  svc.attachRuntime(fake);
+  svc.attachRuntime(withTopLevelSessions(fake));
   try {
     const graph = publishSameAgentGraph(svc, '同 Agent 复用流');
     const run = await svc.runTask({ graphId: graph.id, title: '复用任务', description: '同一 Agent 两个节点共用一条 L2 实例' }, { id: 'main-1' });
@@ -180,7 +180,7 @@ test('bind reuse: closed instance session lets a new child take over', async () 
   const { root, ctx } = make();
   const svc = newTestService(ctx, {});
   const fake = fakeRuntime();
-  svc.attachRuntime(fake);
+  svc.attachRuntime(withTopLevelSessions(fake));
   try {
     const graph = publishSameAgentGraph(svc, '重派流');
     const run = await svc.runTask({ graphId: graph.id, title: '重派任务', description: '实例会话关闭后允许重派' }, { id: 'main-1' });
@@ -216,7 +216,7 @@ test('collab: publishable with an Agent assignee, rejected without, and it stops
   const { root, ctx } = make();
   const svc = newTestService(ctx, {});
   const fake = fakeRuntime();
-  svc.attachRuntime(fake);
+  svc.attachRuntime(withTopLevelSessions(fake));
   try {
     /* collab + Agent 指派 → 可保存可发布 */
     const created = svc.action({ type: 'graph.create', payload: { name: '协作流' } });

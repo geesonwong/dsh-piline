@@ -10,7 +10,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { PilineService } from '../../lib/host/service.js';
-import { newTestService } from '../fixtures/seed-fixture.mjs';
+import { newTestService, withTopLevelSessions } from '../fixtures/seed-fixture.mjs';
 import { registerAutomation } from '../../lib/host/tools.js';
 
 function wire(extraSubagents = {}) {
@@ -32,7 +32,7 @@ function wire(extraSubagents = {}) {
     rootOf: () => ({ id: 'main-1' }),
     listDescendants: async () => [],
   };
-  svc.attachRuntime({ subagents: { ...base, ...extraSubagents }, agents: { get: id => (id === 'main-1' ? { id } : undefined) } });
+  svc.attachRuntime(withTopLevelSessions({ subagents: { ...base, ...extraSubagents }, agents: { get: id => (id === 'main-1' ? { id } : undefined) } }));
   registerAutomation(ctx, svc);
   return { svc, tools };
 }

@@ -9,7 +9,7 @@ import { mkdtempSync, mkdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PilineService } from '../../lib/host/service.js';
-import { newTestService } from '../fixtures/seed-fixture.mjs';
+import { newTestService, withTopLevelSessions } from '../fixtures/seed-fixture.mjs';
 import { passStartNode } from '../fixtures/lifecycle.mjs';
 
 function make() {
@@ -63,7 +63,7 @@ async function startOnCollab(svc) {
 
 test('collab: agent finishing the work parks the node on the human gate instead of completing it', async () => {
   const { root, ctx } = make(); const svc = newTestService(ctx, {});
-  svc.attachRuntime(fakeRuntime());
+  svc.attachRuntime(withTopLevelSessions(fakeRuntime()));
   try {
     const { run, dev, node } = await startOnCollab(svc);
     svc.claimNode(dev, { nodeId: node.id });
@@ -86,7 +86,7 @@ test('collab: agent finishing the work parks the node on the human gate instead 
 
 test('collab: the human verdict from a UI click or a spoken "可以" both advance the node', async () => {
   const { root, ctx } = make(); const svc = newTestService(ctx, {});
-  svc.attachRuntime(fakeRuntime());
+  svc.attachRuntime(withTopLevelSessions(fakeRuntime()));
   try {
     const { run, l1, dev, node } = await startOnCollab(svc);
     svc.claimNode(dev, { nodeId: node.id });
@@ -107,7 +107,7 @@ test('collab: the human verdict from a UI click or a spoken "可以" both advanc
 
 test('collab: an agent cannot push the node through on its own', async () => {
   const { root, ctx } = make(); const svc = newTestService(ctx, {});
-  svc.attachRuntime(fakeRuntime());
+  svc.attachRuntime(withTopLevelSessions(fakeRuntime()));
   try {
     const { dev, node } = await startOnCollab(svc);
     svc.claimNode(dev, { nodeId: node.id });
@@ -127,7 +127,7 @@ test('collab: an agent cannot push the node through on its own', async () => {
 
 test('collab: human rework sends it upstream through the gate, same as a human node', async () => {
   const { root, ctx } = make(); const svc = newTestService(ctx, {});
-  svc.attachRuntime(fakeRuntime());
+  svc.attachRuntime(withTopLevelSessions(fakeRuntime()));
   try {
     const { run, dev, node } = await startOnCollab(svc);
     svc.claimNode(dev, { nodeId: node.id });

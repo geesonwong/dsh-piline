@@ -1,5 +1,6 @@
 // Dispatch outbox + unified task_events revision writer + multi-workspace ask expiry loop.
 import { insertRow } from './core/db.js';
+import { canOpenTopLevelL1, isTopLevelL1, liveAgentOfSession, promptTopLevelSession } from './domain/l1-session.js';
 
 const envPos = (k: string, def: number) => (Number(process.env[k]) > 0 ? Number(process.env[k]) : def);
 const MAX_ATTEMPTS = envPos('PILINE_DISPATCH_MAX_ATTEMPTS', 5), BASE_BACKOFF_MS = envPos('PILINE_DISPATCH_BACKOFF_MS', 2000), SEND_TIMEOUT_MS = envPos('PILINE_DISPATCH_SEND_TIMEOUT_MS', 8000);
@@ -38,19 +39,28 @@ export const envelopeOf = (row: any, taskRevision: number) => ({
 });
 export async function sweepOnce(service: any) {
   const runtime = service.runtime, subagents = runtime?.subagents;
-  if (!subagents?.sendMessage) return 0;
+  if (!subagents?.sendMessage && !canOpenTopLevelL1(runtime)) return 0;
   let sent = 0;
   for (const store of service.stores.values()) {
     const db = store.db, due = db.prepare("SELECT * FROM dispatches WHERE state='pending' AND next_at<=? ORDER BY next_at, created_at LIMIT 10").all(Date.now());
     for (const row of due) {
       db.prepare("UPDATE dispatches SET attempts=attempts+1, updated_at=? WHERE id=? AND state='pending'").run(Date.now(), row.id);
       const attempts = row.attempts + 1, l0 = db.prepare("SELECT session_id FROM agent_sessions WHERE task_id=? AND role='L0' ORDER BY bound_at LIMIT 1").get(row.task_id);
-      const sender = l0 ? runtime.agents?.get?.(l0.session_id) : undefined;
       try {
-        if (!sender) throw new Error(`L0 sender session ${l0?.session_id || '?'} is not live`);
         const env = envelopeOf(row, db.prepare('SELECT revision FROM tasks WHERE id=?').get(row.task_id)?.revision ?? 0);
         const text = `[PiLine ${row.type}]${env.payload?.nodeName ? `（${env.payload.nodeName}）` : ''} task=${row.task_id}${row.node_id ? ` node=${row.node_id}` : ''}\n${JSON.stringify(env)}`;
-        await subagents.sendMessage(sender, row.target_session_id, [{ type: 'text', text }], { signal: AbortSignal.timeout(SEND_TIMEOUT_MS) });
+        /* v0.4.0：顶层 L1 会话走宿主会话消息（不在线时由宿主先唤醒）；其余目标走子代理通道。
+           发送方取该目标所在树：L1 为顶层会话时用 L1 自己的 Agent，L1 仍是子代理时沿用主会话。 */
+        if (row.target_role === 'L1' && isTopLevelL1(db, row.target_session_id) && canOpenTopLevelL1(runtime)) {
+          if (!(await promptTopLevelSession(runtime, row.target_session_id, text, AbortSignal.timeout(SEND_TIMEOUT_MS)))) throw new Error('宿主未提供会话消息接口，无法投递给顶层 L1');
+        } else {
+          const l1 = db.prepare("SELECT ai.session_id FROM agent_instances ai JOIN tasks t ON t.l1_agent_instance_id=ai.id WHERE t.id=?").get(row.task_id)?.session_id || null;
+          let sender = l1 && String(l1) !== String(row.target_session_id) ? await liveAgentOfSession(runtime, l1) : undefined;
+          if (!sender) sender = l0 ? runtime.agents?.get?.(l0.session_id) : undefined;
+          if (!sender) throw new Error(`no live sender for tree of session ${row.target_session_id} (L1 ${l1 || '?'} / L0 ${l0?.session_id || '?'})`);
+          if (!subagents?.sendMessage) throw new Error('subagent sendMessage unavailable');
+          await subagents.sendMessage(sender, row.target_session_id, [{ type: 'text', text }], { signal: AbortSignal.timeout(SEND_TIMEOUT_MS) });
+        }
         const now = Date.now();
         db.prepare("UPDATE dispatches SET state='sent', sent_at=?, last_error='', updated_at=? WHERE id=?").run(now, now, row.id);
         sent++;

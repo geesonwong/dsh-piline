@@ -8,7 +8,7 @@ import { mkdtempSync, mkdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PilineService } from '../../lib/host/service.js';
-import { newTestService } from '../fixtures/seed-fixture.mjs';
+import { newTestService, withTopLevelSessions } from '../fixtures/seed-fixture.mjs';
 import { registerAutomation } from '../../lib/host/tools.js';
 import { PILINE_SKILLS } from '../../lib/host/skills.js';
 
@@ -95,7 +95,7 @@ test('R4-B (D10=B flattened): /piline-run command - dry-run failures with reason
   const { ctx, root } = make({ skills: { register: () => () => {} }, commands: { register: def => { commands.set(def.name, def); return () => {}; } } });
   const svc = newTestService(ctx, {});
   registerAutomation(ctx, svc);
-  svc.attachRuntime(fakeRuntime());
+  svc.attachRuntime(withTopLevelSessions(fakeRuntime()));
   const agent = { id: 'main-1' };
   const call = (name, rawInput) => commands.get(name).handler({ agent, rawInput, signal: undefined });
   try {
@@ -140,10 +140,10 @@ test('R4-B (D10=B flattened): /piline-run command - dry-run failures with reason
 test('R4-C1: bindL2 resolves a spawn-tool NAME handle through subagents.resolveName', async () => {
   const { root, ctx } = make();
   const svc = newTestService(ctx, {});
-  svc.attachRuntime(fakeRuntime({
+  svc.attachRuntime(withTopLevelSessions(fakeRuntime({
     resolveName: async (agent, name) => (name === 'aud-x/dev-x' ? 'dev-live' : null),
     namesOf: () => ({ children: ['aud-x/dev-x'] }),
-  }));
+  })));
   try {
     const graph = publishGraph(svc, '句柄解析流', [
       { key: 'start', name: '开始', nodeRole: 'start', kind: 'marker' },
@@ -166,7 +166,7 @@ test('R4-C1: bindL2 resolves a spawn-tool NAME handle through subagents.resolveN
 test('R4-C2: Agent-facing returns are task-scoped (no other tasks, no graphs)', async () => {
   const { root, ctx } = make();
   const svc = newTestService(ctx, {});
-  svc.attachRuntime(fakeRuntime());
+  svc.attachRuntime(withTopLevelSessions(fakeRuntime()));
   try {
     const g1 = publishGraph(svc, '范围流甲', [
       { key: 'start', name: '开始', nodeRole: 'start', kind: 'marker' },
@@ -199,7 +199,7 @@ test('R4-C2: Agent-facing returns are task-scoped (no other tasks, no graphs)', 
 test('R4-C4: derived prompts carry the artifact-registration and end-of-turn conventions', async () => {
   const { root, ctx } = make();
   const svc = newTestService(ctx, {});
-  svc.attachRuntime(fakeRuntime());
+  svc.attachRuntime(withTopLevelSessions(fakeRuntime()));
   try {
     const graph = publishGraph(svc, '提示词约定流', [
       { key: 'start', name: '开始', nodeRole: 'start', kind: 'marker' },

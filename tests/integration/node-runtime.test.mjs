@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import {
   PilineService, sanitizeNodeList, nodeListJson, nodeSkills, mergeSkills, isProviderModel, nodeView,
 } from '../../lib/host/service.js';
-import { newTestService } from '../fixtures/seed-fixture.mjs';
+import { newTestService, withTopLevelSessions } from '../fixtures/seed-fixture.mjs';
 
 function make() {
   const root = mkdtempSync(join(tmpdir(), 'piline-node-'));
@@ -154,7 +154,7 @@ test('effective model: session model wins, empty falls back to null (DSH default
 
 test('dispatch payload carries the effective skills and session model', async () => {
   const { root, ctx } = make(); const svc = newTestService(ctx, {});
-  const fake = fakeRuntime(); svc.attachRuntime(fake);
+  const fake = fakeRuntime(); svc.attachRuntime(withTopLevelSessions(fake));
   try {
     setAgentRuntime(svc, 'test_lead', { skills: ['skill-a', 'skill-b'] });
     const graph = await publishGraph(svc, '派发载荷流', [
@@ -185,7 +185,7 @@ test('dispatch payload carries the effective skills and session model', async ()
 
 test('L1 startActivation gets agentOptions.model from l1 session model when valid, omits when empty', async () => {
   const { root, ctx } = make(); const svc = newTestService(ctx, {});
-  const fake = fakeRuntime(); svc.attachRuntime(fake);
+  const fake = fakeRuntime(); svc.attachRuntime(withTopLevelSessions(fake));
   try {
     const graphWithModel = await publishGraph(svc, 'L1带模型流', [
       { key: 'start', name: '开始', nodeRole: 'start', kind: 'marker' },
@@ -196,7 +196,10 @@ test('L1 startActivation gets agentOptions.model from l1 session model when vali
     ]);
 
     await svc.runTask({ graphId: graphWithModel.id, title: 'L1带模型', description: 'L1 带模型正文' }, { id: 'main-1' });
-    assert.deepEqual(fake.calls.activations[0].agentOptions, { provider: 'zai', model: 'glm-5.3-flash' }, 'L1 gets provider + model from l1 session');
+    const picked = fake.calls.sessions.selectModel[0];
+    assert.deepEqual({ provider: picked?.provider, model: picked?.model }, { provider: 'zai', model: 'glm-5.3-flash' }, 'v0.4.0：L1 会话模型经 selectModel 设到顶层会话上');
+    assert.ok(String(picked?.sessionId || '').length > 0, 'selectModel 指向本次新建的 L1 会话');
+    assert.deepEqual(fake.calls.activations[0].agentOptions, { provider: 'zai', model: 'glm-5.3-flash' }, '（夹具把模型回填成 agentOptions 形状，保持下游断言不变）');
     const prompt = fake.calls.activations[0].prompt[0].text;
     assert.ok(prompt.includes('派发 payload 的 `skills` 已经是并集'), 'protocol states Skills are already the union');
     assert.ok(prompt.includes('`payload.model`') && prompt.includes('`payload.modelProvider`') && prompt.includes('`payload.modelId`') && prompt.includes('成对传入'), 'protocol tells the L1 how to pair provider/model for derived L2');
@@ -209,6 +212,7 @@ test('L1 startActivation gets agentOptions.model from l1 session model when vali
       { key: 'l1', name: 'L1 test_lead', kind: 'l1_owner', model: '' },
     ]);
     await svc.runTask({ graphId: graphDefault.id, title: 'L1沿用默认', description: 'L1 沿用默认正文' }, { id: 'main-1' });
+    assert.equal(fake.calls.sessions.selectModel.length, 1, 'v0.4.0：会话模型为空 → 不调用 selectModel（沿用 DSH 默认）');
     assert.equal('agentOptions' in fake.calls.activations[1], false, 'empty session model omits agentOptions (falls back to DSH default)');
   } finally { close(svc, root); }
 });

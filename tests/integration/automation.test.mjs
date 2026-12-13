@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { PilineService } from '../../lib/host/service.js';
-import { newTestService } from '../fixtures/seed-fixture.mjs';
+import { newTestService, withTopLevelSessions } from '../fixtures/seed-fixture.mjs';
 import { openDemo, seedDemo } from '../fixtures/demo-fixture.mjs';
 import { ensureDatabase, SCHEMA_VERSION } from '../../lib/host/lifecycle.js';
 import { enqueueDispatch, sweepOnce } from '../../lib/host/dispatch.js';
@@ -131,7 +131,7 @@ test('task fields priority/cycle validate, temp dir is created, update bumps rev
 test('node lease/complete: L2 completes own node, human rejected, cross-task forbidden', () => {
   const { root, ctx } = make(); const svc = newTestService(ctx, {});
   try {
-    svc.attachRuntime(fakeRuntime());
+    svc.attachRuntime(withTopLevelSessions(fakeRuntime()));
     const s0 = openDemo(svc); const graph = s0.graphs[0];
     const s1 = svc.action({ type: 'task.create', payload: { graphId: graph.id, title: '租约任务', description: '租约与人工闸门权限矩阵' } });
     const t = s1.tasks.find(x => x.title === '租约任务');
@@ -176,7 +176,7 @@ test('dispatch outbox: dedupe, failure retries to dead, then success delivers', 
   const { root, ctx } = make(); const svc = newTestService(ctx, {});
   try {
     const fake = fakeRuntime();
-    svc.attachRuntime(fake);
+    svc.attachRuntime(withTopLevelSessions(fake));
     const s0 = openDemo(svc); const graph = s0.graphs[0];
     const s1 = svc.action({ type: 'task.create', payload: { graphId: graph.id, title: '外发任务', description: 'dispatch 外发' } });
     const t = s1.tasks.find(x => x.title === '外发任务');
@@ -186,26 +186,29 @@ test('dispatch outbox: dedupe, failure retries to dead, then success delivers', 
     assert.equal(enqueueDispatch(svc.db, { taskId: t.id, targetSessionId: 'l1-s', targetRole: 'L1', type: 'node.ready', payload: {} }), 'duplicate', 'dedupe_key collapses repeats');
 
     // failure path: backoff between attempts, dead-letter after the cap
-    svc.attachRuntime(fakeRuntime({ failSends: true }));
+    svc.attachRuntime(withTopLevelSessions(fakeRuntime({ failSends: true }), { failPrompt: true }));
     for (let i = 0; i < 6; i++) {
       svc.db.prepare('UPDATE dispatches SET next_at=0 WHERE state=\'pending\'').run();
       await sweepOnce(svc);
     }
     const dead = svc.db.prepare("SELECT * FROM dispatches WHERE task_id=? AND type='node.ready'").get(t.id);
     assert.equal(dead.state, 'dead', 'exceeding the attempt cap dead-letters');
-    assert.match(dead.last_error, /transport down/);
+    assert.match(dead.last_error, /prompt rejected/, 'v0.4.0：顶层 L1 的投递失败来自会话消息通道');
     assert.equal(dead.attempts, 5);
 
     // recovery: a fresh pending row delivers through the fake and settles sent
-    svc.attachRuntime(fake);
+    svc.attachRuntime(withTopLevelSessions(fake));
     enqueueDispatch(svc.db, { taskId: t.id, targetSessionId: 'l1-s', targetRole: 'L1', type: 'node.progress', payload: { note: 'ok' } });
     assert.equal(await sweepOnce(svc), 1);
     const row = svc.db.prepare("SELECT * FROM dispatches WHERE task_id=? AND type='node.progress'").get(t.id);
     assert.equal(row.state, 'sent');
-    assert.equal(fake.calls.sendMessage.length, 1);
-    assert.equal(fake.calls.sendMessage[0].targetId, 'l1-s');
-    assert.match(fake.calls.sendMessage[0].text, /piline\/1/);
-    assert.match(fake.calls.sendMessage[0].text, /node\.progress/);
+    /* v0.4.0：顶层 L1 走宿主会话消息，不再经子代理 sendMessage。 */
+    assert.equal(svc.db.prepare("SELECT parent_session_id FROM agent_sessions WHERE session_id='l1-s'").get().parent_session_id, null, 'l1-s 被绑定为顶层 L1');
+    assert.equal(fake.calls.sessions.prompt.length >= 1, true, 'delivered through the session prompt');
+    const text = JSON.stringify(fake.calls.sessions.prompt[fake.calls.sessions.prompt.length - 1].content);
+    assert.match(text, /node\.progress/);
+    assert.ok(text.includes('piline/1'), 'carries the piline/1 envelope');
+    assert.ok(text.includes('l1-s'), 'addressed to the bound L1 session');
   } finally { close(svc, root); }
 });
 
@@ -213,14 +216,20 @@ test('piline_run spawns and binds a continuable L1; missing provider degrades ho
   const { root, ctx } = make(); const svc = newTestService(ctx, {});
   try {
     const fake = fakeRuntime();
-    svc.attachRuntime(fake);
+    svc.attachRuntime(withTopLevelSessions(fake));
     const s0 = openDemo(svc); const graph = s0.graphs[0];
     const result = await svc.runTask({ graphId: graph.id, title: '一键启动', description: '描述必填', priority: 1, cycle: 'v0.4' }, { id: 'main-1' });
     /* 2026-12-08：开始节点由任务负责人执行，先完成 S 再进入业务节点。 */
     passStartNode(svc, result.l1SessionId, result.taskId);
     assert.equal(result.l1Pending, false);
-    assert.match(result.l1SessionId, /^l1-child-/);
-    assert.equal(result.provider, 'spawn');
+    assert.match(result.l1SessionId, /^l1-child-/, 'v0.4.0：L1 仍是用例里假 startActivation 返回的 childId');
+    assert.equal(result.provider, 'session');
+    assert.equal(result.l1Form, 'session');
+    assert.equal(svc.db.prepare('SELECT parent_session_id FROM agent_sessions WHERE session_id=?').get(result.l1SessionId).parent_session_id, null, '顶层 L1 不挂在主会话下');
+    assert.equal(fake.calls.sessions.create[0].workspaceId, 'ws-1', '在 L0 所在工作区新建会话');
+    assert.ok(String(fake.calls.sessions.create[0].cwd || '').length > 0, '会话落在工作区目录');
+    assert.equal(fake.calls.sessions.rename[0].title, `${result.displayId} 一键启动`, '会话命名为「任务号 标题」');
+    assert.equal(fake.calls.sessions.prompt.length, 1, '派工单作为该会话的第一条消息');
     const binding = svc.db.prepare('SELECT * FROM agent_sessions WHERE session_id=?').get(result.l1SessionId);
     assert.equal(binding.role, 'L1');
     assert.equal(binding.task_id, result.taskId);
@@ -235,7 +244,9 @@ test('piline_run spawns and binds a continuable L1; missing provider degrades ho
     assert.ok(spec.prompt[0].text.includes('piline_node_complete'), 'L1 prompt mandates node completion');
     assert.ok(spec.prompt[0].text.includes('不能代做'), 'L1 prompt forbids doing human gates');
     assert.ok(spec.prompt[0].text.includes('dispatch'), 'L1 prompt says the engine dispatches the next node');
-    assert.equal(spec.parent.id, 'main-1');
+    /* v0.4.0：L1 是与主对话平级的顶层会话，不再是 main-1 的子代理——没有 parent。 */
+    assert.equal(spec.parent, undefined, 'top-level L1 is not derived as a child of the calling session');
+    assert.equal(svc.db.prepare('SELECT parent_session_id FROM agent_sessions WHERE session_id=?').get(result.l1SessionId).parent_session_id, null);
     const inst = svc.db.prepare('SELECT session_id FROM agent_instances WHERE id=(SELECT l1_agent_instance_id FROM tasks WHERE id=?)').get(result.taskId);
     assert.equal(inst.session_id, result.l1SessionId);
     const ready = svc.db.prepare("SELECT type FROM dispatches WHERE task_id=? AND target_session_id=? AND state='pending'").all(result.taskId, result.l1SessionId);
@@ -244,19 +255,26 @@ test('piline_run spawns and binds a continuable L1; missing provider degrades ho
     // an L1/L2 caller can never start a task
     await assert.rejects(() => svc.runTask({ graphId: graph.id, title: '越权', description: 'x' }, { id: result.l1SessionId }), /L0/);
 
-    const bare = fakeRuntime(); delete bare.subagents.getProvider; svc.attachRuntime(bare);
+    /* v0.4.0：L1 是顶层会话，不再需要 continuable provider——宿主没有会话接口时才诚实降级。 */
+    const bare = fakeRuntime(); delete bare.subagents.getProvider; svc.attachRuntime(withTopLevelSessions(bare));
+    const noProviderNeeded = await svc.runTask({ graphId: graph.id, title: '无需 provider', description: 'x' }, { id: 'main-1' });
+    assert.equal(noProviderNeeded.l1Pending, false, 'a top-level L1 needs no subagent provider');
+    const bare2 = fakeRuntime(); svc.attachRuntime(bare2); /* 没有 sessionController */
     const degraded = await svc.runTask({ graphId: graph.id, title: '降级启动', description: 'x' }, { id: 'main-1' });
-    /* 无 provider 时 L1 未派生（l1SessionId 为空），因此这里没有开始节点可执行。 */
+    /* 宿主无会话接口：L1 未启动（l1SessionId 为空），任务照常登记并待绑定。 */
     assert.equal(degraded.l1SessionId, null, 'degraded run has no L1 session');
-    assert.equal(degraded.l1Pending, true, 'no provider -> honest pending, no fake session id');
-    assert.match(degraded.reason, /provider/);
+    assert.equal(degraded.l1Pending, true, 'no session API -> honest pending, no fake session id');
+    assert.match(degraded.reason, /sessionController/);
+    const promptFailed = fakeRuntime(); svc.attachRuntime(withTopLevelSessions(promptFailed, { failPrompt: true }));
+    const failed = await svc.runTask({ graphId: graph.id, title: '派工失败', description: 'x' }, { id: 'main-1' });
+    assert.equal(failed.l1Pending, true); assert.match(failed.reason, /prompt rejected/, 'a failed first prompt is reported honestly');
   } finally { close(svc, root); }
 });
 
 test('agent tree exposes L0/L1/L2 with contract fields and reflects exits', async () => {
   const { root, ctx } = make(); const svc = newTestService(ctx, {});
   try {
-    svc.attachRuntime(fakeRuntime());
+    svc.attachRuntime(withTopLevelSessions(fakeRuntime()));
     const s0 = openDemo(svc); const graph = s0.graphs[0];
     const run = await svc.runTask({ graphId: graph.id, title: '树任务', description: 'x' }, { id: 'main-1' });
     /* 2026-12-08：开始节点由任务负责人执行，先完成 S 再进入业务节点。 */
@@ -280,15 +298,13 @@ test('agent tree exposes L0/L1/L2 with contract fields and reflects exits', asyn
     assert.equal(l2.parentSessionId, run.l1SessionId);
     assert.equal(l2.role, 'L2');
 
+    /* v0.4.0：L1 是顶层会话，没有「子代理退出」这回事——一轮结束不会把任务标成阻塞。 */
     svc.onSubagentEnd({ id: run.l1SessionId, parentSessionId: 'main-1', stopReason: 'error' });
     const task = svc.db.prepare('SELECT status,status_reason FROM tasks WHERE id=?').get(run.taskId);
-    assert.equal(task.status, 'blocked');
-    assert.equal(task.status_reason, 'l1-exited');
-    /* E2E-2: the L0-facing block surfaces as an escalate notice, not a dead dispatch. */
-    const notice = svc.db.prepare("SELECT * FROM task_notices WHERE task_id=? AND kind='escalate' ORDER BY created_at DESC LIMIT 1").get(run.taskId);
-    assert.ok(notice, 'escalate notice written');
-    assert.ok(notice.title.includes('已阻塞'));
-    assert.equal(svc.db.prepare("SELECT count(*) n FROM dispatches WHERE task_id=? AND target_role='L0'").get(run.taskId).n, 0, 'no dead L0 dispatch');
+    assert.equal(task.status, 'running');
+    assert.equal(task.status_reason, null);
+    assert.equal(svc.db.prepare("SELECT count(*) n FROM task_notices WHERE task_id=? AND kind='escalate'").get(run.taskId).n, 0, 'no false "blocked" notice for a top-level L1');
+    assert.equal(tree.flat.find(n => n.sessionId === run.l1SessionId).parentSessionId, null, 'top-level L1 is a root in the agent tree, not a child of the L0');
   } finally { close(svc, root); }
 });
 
@@ -308,7 +324,7 @@ test('tools register with role gates and enforce human/confirm semantics end-to-
   };
   const svc = newTestService(ctx, {});
   const dispose = registerAutomation(fullCtx, svc);
-  svc.attachRuntime(fake);
+  svc.attachRuntime(withTopLevelSessions(fake));
   try {
     for (const name of ['piline_run', 'piline_node_complete', 'piline_human_gate', 'piline_workflow_delete', 'piline_agent_delete', 'piline_task_get']) {
       assert.ok(registered.has(name), `${name} registered`);
@@ -383,7 +399,7 @@ test('tools register with role gates and enforce human/confirm semantics end-to-
 test('validateGraph dry-run and export/import round-trip stay intact', () => {
   const { root, ctx } = make(); const svc = newTestService(ctx, {});
   try {
-    svc.attachRuntime(fakeRuntime());
+    svc.attachRuntime(withTopLevelSessions(fakeRuntime()));
     const s0 = openDemo(svc); const graph = s0.graphs[0];
     const exported = svc.exportWorkflow({ graphId: graph.id });
     assert.equal(exported.format, 'piline.workflow');

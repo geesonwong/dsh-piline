@@ -54,7 +54,7 @@ export function registerAutomation(ctx: any, service: any) {
     try { return ctx[name] !== undefined ? ctx[name] : (ctx.get ? ctx.get(name) : undefined); }
     catch { return undefined; }
   };
-  service.attachRuntime({ subagents: safeGet('subagents') || null, agents: safeGet('agents') || null, continuableProvider: undefined });
+  service.attachRuntime({ subagents: safeGet('subagents') || null, agents: safeGet('agents') || null, continuableProvider: undefined, sessionController: safeGet('sessionController') || null, workspaceController: safeGet('workspaceController') || null });
 
   withService('skills', (skillsSvc, scope) => registerItems('skills', PILINE_SKILLS, scope, def => () => skillsSvc.register({ ...def, source: 'runtime', invocation: { modelInvocable: true, userInvocable: true } })));
   withService('commands', (injected, scope) => {

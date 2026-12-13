@@ -9,7 +9,7 @@ import { mkdtempSync, mkdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PilineService, dshSpawnNameOf, instanceRoleToken } from '../../lib/host/service.js';
-import { newTestService } from '../fixtures/seed-fixture.mjs';
+import { newTestService, withTopLevelSessions } from '../fixtures/seed-fixture.mjs';
 import { passStartNode } from '../fixtures/lifecycle.mjs';
 
 function make() {
@@ -56,7 +56,7 @@ const sessionCount = (svc, taskId) =>
 test('bind: 名字当 childSessionId 解析不出 → 403，agent_sessions 零新增', async () => {
   const { root, ctx } = make();
   const svc = newTestService(ctx, {});
-  svc.attachRuntime(fakeRuntime());
+  svc.attachRuntime(withTopLevelSessions(fakeRuntime()));
   try {
     const graph = publishGraph(svc, '名字拒绝流', [
       { key: 'start', name: '开始', nodeRole: 'start', kind: 'marker' },
@@ -88,7 +88,7 @@ test('bind: 名字当 childSessionId 解析不出 → 403，agent_sessions 零�
 test('bind: 同一 Agent 第二次 bind → reused:true 且 agent_sessions 行数不增', async () => {
   const { root, ctx } = make();
   const svc = newTestService(ctx, {});
-  svc.attachRuntime(fakeRuntime());
+  svc.attachRuntime(withTopLevelSessions(fakeRuntime()));
   try {
     const graph = publishGraph(svc, '复用流', [
       { key: 'start', name: '开始', nodeRole: 'start', kind: 'marker' },
@@ -125,7 +125,7 @@ test('bind: 同一 Agent 第二次 bind → reused:true 且 agent_sessions 行�
 test('实例命名（2026-12-10）：L1＝任务号-标题，L2＝Agent 名，id＝任务号-角色，派生名以字母开头', async () => {
   const { root, ctx } = make();
   const svc = newTestService(ctx, {});
-  svc.attachRuntime(fakeRuntime());
+  svc.attachRuntime(withTopLevelSessions(fakeRuntime()));
   svc.ensure('main-1'); /* 初始化 workspace DB，后面直接插 agents 行 */
   try {
     /* 克隆的全局 Agent：内部名形如 shared-<uuid>，display_name 可读。 */

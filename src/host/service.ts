@@ -176,7 +176,7 @@ export class PilineService {
     this.noteChange(); return res;
   }
   startTask(p: any, wctx?: WorkspaceContext) { return this.wsMut(wctx, w => Task.startTaskDomain(w, p.taskId)); }
-  completeTask(p: any, wctx?: WorkspaceContext) { return this.wsMut(wctx, w => Task.completeTaskDomain(w, p)); }
+  completeTask(p: any, wctx?: WorkspaceContext) { return this.wsMut(wctx, w => Task.completeTaskDomain(w, p, this.runtime)); }
   terminateTask(p: any, wctx?: WorkspaceContext) { return this.wsMut(wctx, w => Task.terminateTaskDomain(w, this.runtime, p)); }
   pauseTask(p: any, wctx?: WorkspaceContext) { return this.wsMut(wctx, w => Task.pauseTaskDomain(w, p.taskId)); }
   resumeTask(p: any, wctx?: WorkspaceContext) { return this.wsMut(wctx, w => Task.resumeTaskDomain(w, p.taskId)); }
@@ -187,7 +187,7 @@ export class PilineService {
   updateTaskUI(p: any, wctx?: WorkspaceContext) { const { taskId, sessionId: _s, type: _t, ...rest } = p; return this.wsMut(wctx, w => Task.applyTaskPatchDomain(w, getTaskById(w.db, taskId), Task.pickTaskPatch(rest), 'ui')); }
   updateTaskFields(sid: string, p: any) { return this.l12(sid, p, (w, a) => { Task.updateTaskFieldsDomain(w, a, p); return this.stateForContext(w); }); }
   claimNode(sid: string, p: any) { return this.l12(sid, p, (w, a) => Task.claimNodeDomain(w, a, p), true); }
-  completeNode(sid: string, p: any) { return this.l12(sid, p, (w, a) => Task.completeNodeDomain(w, a, p), true); }
+  completeNode(sid: string, p: any) { return this.l12(sid, p, (w, a) => Task.completeNodeDomain(w, a, p, this.runtime), true); }
   blockNode(sid: string, p: any) { return this.l12(sid, p, (w, a) => Task.blockNodeDomain(w, a, p), true); }
   reworkNode(sid: string, p: any) { return this.withActor(sid, ['L1'], p.taskId || null, (w, a) => { this.reworkTask({ taskId: a.taskId, nodeId: p.nodeId }, w); return this.scopedState(a.taskId, w); }); }
   getTaskForAgent(sid: any, p: any = {}) { return this.l12(sid, null, (w, a) => Task.getTaskForAgentDomain(w, a, p)); }

@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { PilineService } from '../../lib/host/service.js';
-import { newTestService } from '../fixtures/seed-fixture.mjs';
+import { newTestService, withTopLevelSessions } from '../fixtures/seed-fixture.mjs';
 import { ensureDatabase, SCHEMA_VERSION } from '../../lib/host/lifecycle.js';
 import { createLegacyWorkspaceDb } from '../fixtures/legacy-db.mjs';
 import { readClientFile, readClientSource, sliceBetween } from '../fixtures/client-source.mjs';
@@ -69,7 +69,7 @@ async function publishGraphWithLifecycle(svc) {
 
 test('start/end carry prompt and skills through graph → task snapshot (field names identical)', async () => {
   const { root, ctx } = make(); const svc = newTestService(ctx, {});
-  svc.attachRuntime(fakeRuntime());
+  svc.attachRuntime(withTopLevelSessions(fakeRuntime()));
   try {
     const graph = await publishGraphWithLifecycle(svc);
     const gs = svc.db.prepare("SELECT key,prompt,skills_json FROM graph_nodes WHERE graph_version_id=? AND key IN ('start','end') ORDER BY key").all(graph.versionId);
@@ -92,7 +92,7 @@ test('start/end carry prompt and skills through graph → task snapshot (field n
 
 test('start node is dispatched to the L1 (not auto-completed) and blocks the first business node', async () => {
   const { root, ctx } = make(); const svc = newTestService(ctx, {});
-  svc.attachRuntime(fakeRuntime());
+  svc.attachRuntime(withTopLevelSessions(fakeRuntime()));
   try {
     const graph = await publishGraphWithLifecycle(svc);
     const run = await svc.runTask({ graphId: graph.id, title: '开始节点任务', description: '开始节点由 L1 执行' }, { id: 'main-1' });
@@ -119,7 +119,7 @@ test('start node is dispatched to the L1 (not auto-completed) and blocks the fir
 
 test('end node is dispatched to the L1 and the task closes only when the L1 completes it', async () => {
   const { root, ctx } = make(); const svc = newTestService(ctx, {});
-  svc.attachRuntime(fakeRuntime());
+  svc.attachRuntime(withTopLevelSessions(fakeRuntime()));
   try {
     const graph = await publishGraphWithLifecycle(svc);
     const run = await svc.runTask({ graphId: graph.id, title: '结束节点任务', description: '结束节点由 L1 执行' }, { id: 'main-1' });
@@ -153,7 +153,7 @@ test('end node is dispatched to the L1 and the task closes only when the L1 comp
 
 test('only the L1 may claim start/end; an L2 is refused', async () => {
   const { root, ctx } = make(); const svc = newTestService(ctx, {});
-  svc.attachRuntime(fakeRuntime());
+  svc.attachRuntime(withTopLevelSessions(fakeRuntime()));
   try {
     const graph = await publishGraphWithLifecycle(svc);
     const run = await svc.runTask({ graphId: graph.id, title: '权限任务', description: 'S/E 只给 L1' }, { id: 'main-1' });

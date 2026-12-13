@@ -12,6 +12,7 @@ import { DEFAULT_TASK_COLUMNS as SHARED_DEF_COLS, TASK_COLUMN_IDS as SHARED_COL_
 import { isProviderModel, mergeSkills, nodeSkills, splitProviderModel } from '../../shared/wf-validate.js';
 import { getTaskById, insertArtifact, listReworkTargets, loadScopedTaskState, padDisplayId, parseTaskNote, statusOf } from '../repo/task-repo.js';
 import { insertTaskEvent, insertTaskNotice, l1SessionOf, sessionIdOfInstance, upsertSessionBinding } from '../repo/collab-repo.js';
+import { archiveTopLevelSession, canOpenTopLevelL1, cancelTopLevelSession, isTopLevelL1, openL1TopLevelSession } from './l1-session.js';
 import { assertWorkspaceGraphId, dshSpawnNameOf, firstAvailableAgent, instanceHandleOf, instanceRoleToken, l1DisplayName, templateGuardError } from './agent.js';
 import { agentBasePrompt, fallbackReservedSkillNames, projectPromptOfDb, requireSkillCatalog } from './skills-config.js';
 
@@ -119,7 +120,8 @@ export const l1ProtocolLines = (): string[] => [
   '1. 先调用 piline_task_get 读取当前 Node；只对指派给你本人（l1_owner）的 Node 调用 piline_node_claim，指派给 L2 的由 L2 领取。',
   '1b. 开始节点（S）与结束节点（E）也归你：就绪后由你 claim → 按节点提示词与 Skills 完成 → piline_node_complete 附证据。S 未完成前业务节点不会就绪；E 未完成前任务不算完成。',
   '2. 指派给具名 Agent 的节点用 subagent 工具派生 L2 child 并调用 piline_agent_bind 转交 l2Prompt；同一 Agent 只派生一次（reused:true 时复用 reusedSessionId）。',
-  '3. human Node 不能代做：验收结论写进 note，闸门卡由 PiLine 自动给出；完成节点必调 piline_node_complete 并附 evidence；下一 Node 由引擎自动 dispatch，不要自己猜推进顺序。',
+  '3. human Node 不能代做：验收结论写进 note，裁决卡由 PiLine 自动给出；完成节点必调 piline_node_complete 并附 evidence；下一 Node 由引擎自动 dispatch，不要自己猜推进顺序。',
+  '3b. 你是与用户主对话平级的独立会话：做完就停，不向主会话或任何上级转述、汇报。需要人介入的事项由 PiLine 待决策卡片展示给人；需要别的 Agent 知道的事用 piline_consult 直接发给对方。',
   '4. 节点运行可用 Skills ＝ Agent Skills ∪ 节点 Skills；派发 payload 的 `skills` 已经是并集。模型取自本任务会话实例化的模型（可从派工单 `payload.model`/`payload.modelProvider`/`payload.modelId` 或 `piline_task_get` 的 `sessions` 读取）；派生 L2 调用 subagent 时，若模型非空必须将 `provider`（`modelProvider`）与 `model`（`modelId`）成对传入，为空则不传（沿用默认）。',
   '5. 可正常结束回合等引擎唤醒；可用 skill 工具加载 piline-l1 查看完整规程。',
 ];
@@ -451,10 +453,9 @@ export async function runTaskDomain(hostCtx: any, wctx: WorkspaceContext, runtim
   startTaskDomain(wctx, task.id);
   task = getTaskById(wctx.db, task.id);
   const result: any = { taskId: task.id, displayId: padDisplayId(task.display_id), tempDir: task.temp_dir, l1SessionId: null, provider: null, l1Pending: false };
-  const pending = (reason: string) => ({ ...result, l1Pending: true, reason }), sub = runtime?.subagents;
-  if (!callerAgent || !sub?.startActivation) return pending('没有可用的 live 调用者或 subagent 服务，Task 已创建并启动，L1 待绑定');
-  const provider = resolveContinuableProvider(runtime);
-  if (!provider) return pending('未发现支持 continuable child 的 subagent provider，L1 未启动（待证项）');
+  const pending = (reason: string) => ({ ...result, l1Pending: true, reason });
+  if (!callerAgent) return pending('没有可用的 live 调用者，Task 已创建并启动，L1 待绑定');
+  if (!canOpenTopLevelL1(runtime)) return pending('宿主未提供顶层会话接口（sessionController），L1 未启动');
   const l1Inst = task.l1_agent_instance_id ? wctx.db.prepare('SELECT * FROM agent_instances WHERE id=?').get(task.l1_agent_instance_id) : null;
   const l1Agent = wctx.db.prepare('SELECT * FROM agents WHERE id=?').get(task.l1_agent_id);
   const l1SessKey = l1Inst?.session_key || 'l1';
@@ -462,17 +463,15 @@ export async function runTaskDomain(hostCtx: any, wctx: WorkspaceContext, runtim
   const l1Spec = splitProviderModel(rawL1);
   const promptText = layeredPrompt({ projectPrompt: projectPromptOfDb(wctx.db), agentPrompt: agentBasePrompt(l1Agent), task, dir: task.temp_dir, role: 'L1', agentName: l1Agent?.display_name || l1Agent?.name || 'L1', extraLines: l1ProtocolLines() });
   withImmediateTx(wctx.db, tx => recordRevision(tx, { taskId: task.id, eventType: 'task.l1-start-prompt', payload: { prompt: promptText } }));
-  let activation: any;
+  /* v0.4.0：L1 是同一工作区里与主对话平级的顶层会话（不再是主会话的子代理）。
+     在工作区新建会话 → 命名为「任务号 标题」→ 设模型 → 派工单作为第一条消息。 */
+  let opened: { sessionId: string; modelApplied: boolean };
   try {
-    activation = await sub.startActivation({
-      provider, label: l1Inst?.display_name || `piline ${task.display_id}`, name: dshSpawnNameOf(l1Inst?.runtime_name || instanceHandleOf(task.display_id, 'aud')),
-      prompt: [{ type: 'text', text: promptText }], parent: callerAgent, signal: signal || runtime?.signal || AbortSignal.timeout(30000), delivery: 'parent', cwd: wctx.workspace.path,
-      ...(l1Spec && sub.getProvider?.(provider)?.capabilities?.agentOptions === true ? { agentOptions: { provider: l1Spec.provider, model: l1Spec.model } } : {}),
-    });
-  } catch (e: any) { return pending(`L1 subagent 启动失败：${String(e?.message || e).slice(0, 300)}`); }
-  result.l1SessionId = String(activation.childId); result.provider = provider;
+    opened = await openL1TopLevelSession(wctx, runtime, { title: `${padDisplayId(task.display_id)} ${task.title}`.trim(), prompt: promptText, model: l1Spec || null, signal: signal || runtime?.signal || AbortSignal.timeout(30000) });
+  } catch (e: any) { return pending(`L1 顶层会话启动失败：${String(e?.message || e).slice(0, 300)}`); }
+  result.l1SessionId = opened.sessionId; result.provider = 'session'; result.l1Form = 'session'; result.modelApplied = opened.modelApplied;
   withImmediateTx(wctx.db, tx => {
-    upsertSessionBinding(tx, wctx.workspaceId, { taskId: task.id, role: 'L1', sessionId: result.l1SessionId, parentSessionId: callerAgent.id, agentId: task.l1_agent_id, agentInstanceId: task.l1_agent_instance_id });
+    upsertSessionBinding(tx, wctx.workspaceId, { taskId: task.id, role: 'L1', sessionId: result.l1SessionId, parentSessionId: null, agentId: task.l1_agent_id, agentInstanceId: task.l1_agent_instance_id });
     tx.prepare("UPDATE agent_instances SET session_id=?, status='active' WHERE id=? AND session_id IS NULL").run(result.l1SessionId, task.l1_agent_instance_id);
     dispatchForTargets(tx, wctx.globalDb, task, tx.prepare("SELECT * FROM nodes WHERE task_id=? AND is_ready=1 AND status='not_started'").all(task.id), { completedNode: null });
   });
@@ -488,7 +487,7 @@ export function startTaskDomain(wctx: WorkspaceContext, taskId: string) {
     dispatchForTargets(tx, wctx.globalDb, { ...t, status: 'running' }, start ? [tx.prepare('SELECT * FROM nodes WHERE id=?').get(start.id)] : [], { completedNode: null, startNodeId: start?.id });
   });
 }
-export function completeTaskDomain(wctx: WorkspaceContext, p: any) {
+export function completeTaskDomain(wctx: WorkspaceContext, p: any, runtime: any = null) {
   const t = getTaskById(wctx.db, p.taskId), n = getTaskNode(wctx.db, p.taskId, p.nodeId, 'Task or node not found.'), now = Date.now();
   withImmediateTx(wctx.db, tx => {
     setNodeState(tx, n.id, 'completed', 0, null, now, true);
@@ -507,6 +506,11 @@ export function completeTaskDomain(wctx: WorkspaceContext, p: any) {
     } else tx.prepare('UPDATE tasks SET updated_at=? WHERE id=?').run(now, t.id);
     dispatchForTargets(tx, wctx.globalDb, fresh, n.node_role === 'end' ? [] : advanced, { completedNode: n, evidence: p.evidence || '', skipRevision: true });
   });
+  /* v0.4.0 D3-A：任务完成后自动归档顶层 L1 会话，保持侧边栏干净；会话本身保留可找回。 */
+  if (n.node_role === 'end' && runtime) {
+    const l1 = wctx.db.prepare('SELECT ai.session_id FROM agent_instances ai JOIN tasks t ON t.l1_agent_instance_id=ai.id WHERE t.id=?').get(t.id)?.session_id;
+    if (l1 && isTopLevelL1(wctx.db, l1)) void archiveTopLevelSession(runtime, String(l1)).catch(() => {});
+  }
 }
 export function terminateTaskDomain(wctx: WorkspaceContext, runtime: any, p: any) {
   const t = getTaskById(wctx.db, p.taskId), actorSession = p.actorSession || wctx.sessionId || null, actorKind = p.actorKind || null, now = Date.now();
@@ -524,7 +528,12 @@ export function terminateTaskDomain(wctx: WorkspaceContext, runtime: any, p: any
     if (!['completed', 'terminated'].includes(t.status)) for (const inst of live) enqueueDispatch(tx, { taskId: t.id, targetSessionId: inst.session_id, targetRole: inst.kind === 'L1' ? 'L1' : 'L2', type: 'task.terminated', payload: { taskTitle: t.title, terminatedBy: actorKind === 'human' ? 'user' : (actorKind || 'engine') }, actorSession });
   });
   const interrupt = runtime?.subagents?.interrupt;
-  if (interrupt) for (const sid of sessionsToStop) try { interrupt(sid, { kind: 'user' }); } catch {}
+  /* v0.4.0：顶层 L1 是普通会话，取消它的当前一轮用宿主会话取消；L2 仍是子代理，沿用 interrupt。
+     终止不归档 L1 会话：人需要回看它的最终状态，归档只在任务完成时做（见 completeTaskDomain）。 */
+  for (const sid of sessionsToStop) {
+    if (isTopLevelL1(wctx.db, sid)) void cancelTopLevelSession(runtime, sid).catch(() => {});
+    else try { interrupt?.(sid, { kind: 'user' }); } catch {}
+  }
 }
 export function applyTaskPatchDomain(wctx: WorkspaceContext, task: any, patch: any, by: string) {
   const keys = Object.keys(patch);
@@ -610,7 +619,7 @@ export function claimNodeDomain(wctx: WorkspaceContext, actor: any, p: any) {
   return { node: { ...node, statusLabel: statusOf(node.status) }, lease: { expiresAt: now + leaseMs }, by: actor.role };
 }
 
-export function completeNodeDomain(wctx: WorkspaceContext, actor: any, p: any) {
+export function completeNodeDomain(wctx: WorkspaceContext, actor: any, p: any, runtime: any = null) {
   const { t, n } = requireOpenTaskNode(wctx.db, actor, p.nodeId), evidence = String(p.evidence || '').trim(), verdict = String(p.verdict || 'pass').trim() || 'pass';
   assertCond(n.status !== 'completed', 'node/done', 'Node is already completed.', 409);
   assertCond(n.kind !== 'human', 'node/human-gate', '人工 Node 只能由用户通过 UI 确认；Agent 调用一律拒绝。', 403);
@@ -650,7 +659,7 @@ export function completeNodeDomain(wctx: WorkspaceContext, actor: any, p: any) {
     return withState({ pendingHuman: true, nodeId: n.id, evidenceBytes: evidence.length });
   }
   closeRun(wctx.db, run?.id, 'completed', { verdict: 'pass', evidence: evidence.slice(0, 2000), by }, now);
-  completeTaskDomain(wctx, { taskId: actor.taskId, nodeId: n.id, evidence, actorSession: actor.sessionId, actorKind: 'agent' });
+  completeTaskDomain(wctx, { taskId: actor.taskId, nodeId: n.id, evidence, actorSession: actor.sessionId, actorKind: 'agent' }, runtime);
   return withState({ done: true, nodeId: n.id, evidenceBytes: evidence.length });
 }
 export function blockNodeDomain(wctx: WorkspaceContext, actor: any, p: any) {

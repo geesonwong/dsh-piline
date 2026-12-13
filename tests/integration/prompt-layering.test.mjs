@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { layeredPrompt, promptLayers, PROMPT_LAYER_PROJECT_TITLE, PROMPT_LAYER_AGENT_TITLE, PROMPT_LAYER_MISSION_TITLE, PROMPT_LAYER_NODE_TITLE, l2HandoffLines } from '../../lib/host/tasks.js';
 import { PilineService, agentBasePrompt } from '../../lib/host/service.js';
-import { newTestService } from '../fixtures/seed-fixture.mjs';
+import { newTestService, withTopLevelSessions } from '../fixtures/seed-fixture.mjs';
 import { passStartNode } from '../fixtures/lifecycle.mjs';
 import { registerProjectPromptSection, projectContextSectionText, PROJECT_CONTEXT_SECTION_NAME, PROJECT_CONTEXT_SECTION_ORDER } from '../../lib/host/prompt-section.js';
 
@@ -75,7 +75,7 @@ function fakeRuntime() {
 async function setup() {
   const { root, ws, ctx } = make();
   const svc = newTestService(ctx, {});
-  svc.attachRuntime(fakeRuntime());
+  svc.attachRuntime(withTopLevelSessions(fakeRuntime()));
   // 项目提示词与 Agent 提示词都带特征字符串（含标题冲突内容 {{x}} 无关，此处只测文本）
   svc.setProjectPrompt({ prompt: PROJ });
   svc.db.prepare("UPDATE agents SET base_prompt=? WHERE name IN ('test_lead','test_dev')").run(AGT);

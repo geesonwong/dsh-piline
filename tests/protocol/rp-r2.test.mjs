@@ -16,7 +16,7 @@ import { mkdtempSync, mkdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PilineService } from '../../lib/host/service.js';
-import { newTestService } from '../fixtures/seed-fixture.mjs';
+import { newTestService, withTopLevelSessions } from '../fixtures/seed-fixture.mjs';
 import { splitAskAnswer } from '../../lib/shared/ask-batch.js';
 
 function make() {
@@ -77,7 +77,7 @@ const noticeRow = (svc, id) => svc.db.prepare('SELECT * FROM task_notices WHERE 
 test('ask_user persists a pending ask row with the right fields and targets the human', async () => {
   const { root, ctx } = make(); const svc = newTestService(ctx, {});
   // No userQuestions handle: the interactive channel degrades, the inbox row stays.
-  svc.attachRuntime(fakeRuntime());
+  svc.attachRuntime(withTopLevelSessions(fakeRuntime()));
   try {
     const { run, l1, n1 } = await start(svc, '提问落库');
     svc.bindTaskSession({ taskId: run.taskId, role: 'L1', sessionId: l1, parentSessionId: 'main-1', agentId: null, agentInstanceId: run.l1InstanceId || null, nodeId: n1.id });
@@ -100,7 +100,7 @@ test('ask_user persists a pending ask row with the right fields and targets the 
 
 test('answerAsk answers once; a second answer is a conflict and does not overwrite', async () => {
   const { root, ctx } = make(); const svc = newTestService(ctx, {});
-  svc.attachRuntime(fakeRuntime());
+  svc.attachRuntime(withTopLevelSessions(fakeRuntime()));
   try {
     const { run, l1 } = await start(svc, '回答幂等');
     const created = await svc.askUser(l1, { question: '纯文字问题' });
@@ -122,7 +122,7 @@ test('answerAsk answers once; a second answer is a conflict and does not overwri
 
 test('timeout sweep: expired + escalate notice (no dead dispatch); late answer flips to answered + ask.answered to the asker', async () => {
   const { root, ctx } = make(); const svc = newTestService(ctx, {});
-  svc.attachRuntime(fakeRuntime());
+  svc.attachRuntime(withTopLevelSessions(fakeRuntime()));
   try {
     const { run, l1 } = await start(svc, '超时补答');
     const result = svc.askUser(l1, { question: '要不要继续？', options: ['继续', '停'] });
@@ -150,7 +150,7 @@ test('timeout sweep: expired + escalate notice (no dead dispatch); late answer f
 });
 test('notify_user writes a notify row, produces no dispatch, and shows in task state', async () => {
   const { root, ctx } = make(); const svc = newTestService(ctx, {});
-  svc.attachRuntime(fakeRuntime());
+  svc.attachRuntime(withTopLevelSessions(fakeRuntime()));
   try {
     const { run, l1 } = await start(svc, '告知落库');
     assert.throws(() => svc.notifyUser(l1, { title: 'x', level: 'critical' }), /info | warn/);
@@ -174,7 +174,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 test('askUser returns at once with the reply-body list; one panel submit answers the whole batch with ONE ask.answered', async () => {
   const { root, ctx } = make(); const svc = newTestService(ctx, {});
-  svc.attachRuntime(fakeRuntime());
+  svc.attachRuntime(withTopLevelSessions(fakeRuntime()));
   try {
     const { run, l1 } = await start(svc, '整组一次提交');
     const first = svc.askUser(l1, { title: '选哪个？', detail: '影响表结构', options: [{ label: 'A', description: '最省', recommended: true }, 'B'] });
@@ -210,7 +210,7 @@ test('askUser returns at once with the reply-body list; one panel submit answers
 
 test('the asking agent records its own chat reply: receipt returned, no message to any other agent, other sessions refused', async () => {
   const { root, ctx } = make(); const svc = newTestService(ctx, {});
-  svc.attachRuntime(fakeRuntime());
+  svc.attachRuntime(withTopLevelSessions(fakeRuntime()));
   try {
     const { run, l1 } = await start(svc, '聊天入账');
     const ask = svc.askUser(l1, { questions: [
@@ -241,7 +241,7 @@ test('the asking agent records its own chat reply: receipt returned, no message 
 
 test('legacy single-question input and legacy stored rows keep working (title/description mapping, string options normalized)', async () => {
   const { root, ctx } = make(); const svc = newTestService(ctx, {});
-  svc.attachRuntime(fakeRuntime());
+  svc.attachRuntime(withTopLevelSessions(fakeRuntime()));
   try {
     const { run, l1 } = await start(svc, '旧形态兼容');
     const legacy = svc.askUser(l1, { question: '旧形态？', options: ['A', 'B'], note: '旧说明', multi: true });
@@ -263,7 +263,7 @@ test('legacy single-question input and legacy stored rows keep working (title/de
 });
 test('batch labels stay stable when two batches share the same millisecond (insertion order, never the random id)', async () => {
   const { root, ctx } = make(); const svc = newTestService(ctx, {});
-  svc.attachRuntime(fakeRuntime());
+  svc.attachRuntime(withTopLevelSessions(fakeRuntime()));
   try {
     const { l1 } = await start(svc, '编号稳定');
     const a = svc.askUser(l1, { questions: [{ title: '一？' }, { title: '二？' }] });
@@ -280,7 +280,7 @@ test('batch labels stay stable when two batches share the same millisecond (inse
 
 test('runningAgentCount counts live instances with sessions only', async () => {
   const { root, ctx } = make(); const svc = newTestService(ctx, {});
-  svc.attachRuntime(fakeRuntime());
+  svc.attachRuntime(withTopLevelSessions(fakeRuntime()));
   try {
     const { run, l1 } = await start(svc, '运行计数');
     assert.equal(svc.runningAgentCount(run.taskId), 1, 'the bound L1 instance');

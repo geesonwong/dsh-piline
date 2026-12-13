@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PilineService } from '../../lib/host/service.js';
 import { discoverWorkspaceSkills, findWorkspaceSkillDir, readWorkspaceSkill, removeWorkspaceSkill } from '../../lib/host/owned-skills.js';
-import { newTestService, TEST_LEAD, TEST_DEV } from '../fixtures/seed-fixture.mjs';
+import { newTestService, TEST_LEAD, TEST_DEV, withTopLevelSessions } from '../fixtures/seed-fixture.mjs';
 
 const ROOT = new URL('../..', import.meta.url).pathname;
 
@@ -59,19 +59,24 @@ test('1. Multi-workspace concurrency: interleaved B writes during A awaits never
 
   let releaseActivationA;
   const activationGateA = new Promise(resolve => { releaseActivationA = resolve; });
-  svc.attachRuntime({
+  /* v0.4.0：L1 是顶层会话，A 的挂起点在「新建会话」（create）而不是 startActivation。 */
+  let createdCwd = null;
+  svc.attachRuntime(withTopLevelSessions({
+    sessionController: {
+      /* 每次新建会话都带着自己工作区的目录：A 的请求在挂起期间不受 B 之后的请求影响。 */
+      create: async req => { if (req.cwd === wsA) await activationGateA; createdCwd = req.cwd; return { sessionId: 'l1-pending' }; },
+    },
     subagents: {
       getProvider: name => (name === 'spawn' ? { name, prepareContinuable: async () => ({}) } : undefined),
       startActivation: async spec => {
-        if (spec.cwd === wsA) await activationGateA;
-        return { childId: `l1-${spec.cwd === wsA ? 'a' : 'b'}`, name: spec.name, result: Promise.resolve({ output: [], stopReason: 'completed' }), dispose: async () => {} };
+        return { childId: `l1-${createdCwd === wsA ? 'a' : 'b'}`, name: spec.name, result: Promise.resolve({ output: [], stopReason: 'completed' }), dispose: async () => {} };
       },
       sendMessage: async () => 'ok',
       rootOf: () => ({ id: 'main-a' }),
       listDescendants: async rootId => (rootId === 'main-a' ? [{ id: 'child-a', parentId: 'main-a', depth: 1 }] : [{ id: 'child-b', parentId: 'main-b', depth: 1 }]),
     },
     agents: { get: id => ({ id }) },
-  });
+  }));
 
   try {
     const gA = publishSampleGraph(svc, 'main-a', '图A');
@@ -79,7 +84,7 @@ test('1. Multi-workspace concurrency: interleaved B writes during A awaits never
     const gB = publishSampleGraph(svc, 'main-b', '图B');
     const dbB = svc.storeManager.getStore(wsB).db;
 
-    // Kick off runTask on A (suspends inside startActivation)
+    // Kick off runTask on A (suspends inside session create)
     const runAPromise = svc.runTask({ graphId: gA.id, title: 'A并发任务', description: 'A正文' }, { id: 'main-a' });
     await new Promise(r => setTimeout(r, 15));
 

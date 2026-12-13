@@ -8,7 +8,7 @@ import { mkdtempSync, mkdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PilineService } from '../../lib/host/service.js';
-import { newTestService, seedLocalTestWorkflow } from '../fixtures/seed-fixture.mjs';
+import { newTestService, seedLocalTestWorkflow, withTopLevelSessions } from '../fixtures/seed-fixture.mjs';
 import { passStartNode } from '../fixtures/lifecycle.mjs';
 
 function make() {
@@ -66,7 +66,7 @@ async function runToHuman(svc, opts = {}) {
 
 test('human gate: rework follows the rework edge drawn FROM the human node', async () => {
   const { root, ctx } = make(); const svc = newTestService(ctx, {});
-  svc.attachRuntime(fakeRuntime());
+  svc.attachRuntime(withTopLevelSessions(fakeRuntime()));
   try {
     const { run, b1, h1 } = await runToHuman(svc);
     assert.equal(h1.status, 'blocked', '人节点到点后停在人工闸门');
@@ -89,7 +89,7 @@ test('human gate: rework follows the rework edge drawn FROM the human node', asy
 
 test('human gate: rework without any rework edge still refuses instead of silently passing', async () => {
   const { root, ctx } = make(); const svc = newTestService(ctx, {});
-  svc.attachRuntime(fakeRuntime());
+  svc.attachRuntime(withTopLevelSessions(fakeRuntime()));
   try {
     const { run, h1 } = await runToHuman(svc, { withReworkEdge: false });
     assert.throws(
@@ -104,7 +104,7 @@ test('human gate: rework without any rework edge still refuses instead of silent
 test('任务收口时关闭该任务的 Agent 实例；任务被重新打开时恢复（2026-12-10）', async () => {
   const { root, ctx } = make(); const svc = newTestService(ctx, {});
   try {
-    svc.attachRuntime(fakeRuntime());
+    svc.attachRuntime(withTopLevelSessions(fakeRuntime()));
     svc.state();
     seedLocalTestWorkflow(svc.db);
     const s0 = svc.state();

@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { newTestService, TEST_LEAD, TEST_DEV } from '../fixtures/seed-fixture.mjs';
+import { newTestService, TEST_LEAD, TEST_DEV, withTopLevelSessions } from '../fixtures/seed-fixture.mjs';
 import { passStartNode } from '../fixtures/lifecycle.mjs';
 
 function make() {
@@ -46,7 +46,7 @@ const SESSIONS_TWO = [
 test('M2 核心：同 Agent 两会话 → 两实例两节点组；同会话两节点共享同实例；绑定互不串', async () => {
   const { root, ctx } = make();
   const svc = newTestService(ctx, {});
-  svc.attachRuntime(fakeRuntime());
+  svc.attachRuntime(withTopLevelSessions(fakeRuntime()));
   try {
     svc.ensure('main-1');
     const g = svc.action({ type: 'graph.create', payload: { name: '双会话流' } }).graphs.find(x => x.name === '双会话流');
@@ -85,7 +85,7 @@ test('M2 核心：同 Agent 两会话 → 两实例两节点组；同会话两�
 test('M2 老工作流不变：同 Agent 合并会话 → 仍 1 个 L2 实例', async () => {
   const { root, ctx } = make();
   const svc = newTestService(ctx, {});
-  svc.attachRuntime(fakeRuntime());
+  svc.attachRuntime(withTopLevelSessions(fakeRuntime()));
   try {
     svc.ensure('main-1');
     const g = svc.action({ type: 'graph.create', payload: { name: '合并流' } }).graphs.find(x => x.name === '合并流');
@@ -133,7 +133,7 @@ test('M2 l1_owner / human 会话：l1 节点用 L1 实例，human 节点无实�
 test('M2 容错：指向已删 Agent 的节点任务能建、不可启动、L1 收到明确 blocked 通知', async () => {
   const { root, ctx } = make();
   const svc = newTestService(ctx, {});
-  svc.attachRuntime(fakeRuntime());
+  svc.attachRuntime(withTopLevelSessions(fakeRuntime()));
   try {
     svc.ensure('main-1');
     const g = svc.action({ type: 'graph.create', payload: { name: '残指派流' } }).graphs.find(x => x.name === '残指派流');

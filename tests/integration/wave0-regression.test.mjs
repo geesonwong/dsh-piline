@@ -12,7 +12,7 @@ import { registerAutomation } from '../../lib/host/tools.js';
 import { ensureWorkspaceDataDir, WORKSPACE_GITIGNORE_CONTENT } from '../../lib/host/paths.js';
 import { assertInsideTaskDir, ensureTaskDir } from '../../lib/host/tasks.js';
 import { isReadonlyAction, READONLY_GLOBAL_ACTIONS, READONLY_WORKSPACE_ACTIONS } from '../../lib/shared/contracts.js';
-import { newTestService, TEST_DEV, TEST_LEAD } from '../fixtures/seed-fixture.mjs';
+import { newTestService, TEST_DEV, TEST_LEAD, withTopLevelSessions } from '../fixtures/seed-fixture.mjs';
 import { openDemo } from '../fixtures/demo-fixture.mjs';
 import { passStartNode } from '../fixtures/lifecycle.mjs';
 import { readClientCss, readClientSource, readClientTs } from '../fixtures/client-source.mjs';
@@ -97,7 +97,7 @@ test('P0-2: terminateTask interrupts every live session after commit and clears 
   try {
     const interrupted = [];
     let childSeq = 0;
-    env.svc.attachRuntime({
+    env.svc.attachRuntime(withTopLevelSessions({
       subagents: {
         getProvider: name => (name === 'spawn' ? { name, prepareContinuable: async () => ({}) } : undefined),
         startActivation: async spec => {
@@ -110,7 +110,7 @@ test('P0-2: terminateTask interrupts every live session after commit and clears 
         interrupt(sid, opts) { interrupted.push({ sid, opts }); },
       },
       agents: { get: id => (id === SESSION ? { id } : undefined) },
-    });
+    }));
     const s0 = openDemo(env.svc, SESSION);
     const createdGraph = env.svc.action({ sessionId: SESSION, type: 'graph.create', payload: { name: '双会话终止流' } });
     const g = createdGraph.graphs.find(x => x.name === '双会话终止流');
@@ -139,12 +139,12 @@ test('P0-2: terminateTask interrupts every live session after commit and clears 
 
     const state = env.svc.terminateTask({ taskId: t.id, actorSession: SESSION, actorKind: 'human' });
     assert.equal(state.tasks.find(x => x.id === t.id).status, 'terminated');
-    assert.deepEqual(
-      interrupted.map(x => x.sid).sort(),
-      [run.l1SessionId, 'l2-term-1'].sort(),
-      'both live L1 and L2 sessions must be interrupted after commit',
-    );
+    /* v0.4.0：顶层 L1 是普通会话，用宿主会话取消；L2 仍是子代理，用 interrupt。两条通道都要在提交后生效。 */
+    const sessions = env.svc.runtime.calls.sessions;
+    assert.deepEqual(sessions.cancel.map(x => x.sessionId), [run.l1SessionId], 'the top-level L1 session is cancelled through the host');
+    assert.deepEqual(interrupted.map(x => x.sid), ['l2-term-1'], 'the L2 subagent is interrupted');
     assert.ok(interrupted.every(x => x.opts?.kind === 'user'));
+    assert.deepEqual(sessions.archive, [], 'terminating does not archive the L1 session');
     assert.equal(env.svc.db.prepare('SELECT count(*) n FROM node_leases WHERE node_id=?').get(work.id).n, 0, 'task leases cleared');
     assert.ok(s0.graphs.length >= 1);
 

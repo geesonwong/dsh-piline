@@ -1,5 +1,6 @@
 // Session binding, subagent hooks, BoundedMap caches, and Agent Tree builder.
 import { randomUUID } from 'node:crypto';
+import { isTopLevelL1 } from './l1-session.js';
 import { assertCond, mustGet } from '../core/errors.js';
 import { insertRow, withImmediateTx } from '../core/db.js';
 import { BoundedMap } from '../core/change-bus.js';
@@ -71,7 +72,7 @@ export async function bindL2Domain(wctx: WorkspaceContext, actor: any, p: any, c
     const sub = runtime?.subagents;
     let resolved: any = null;
     if (sub?.resolveName && callerAgent) try { resolved = await sub.resolveName(callerAgent, childId); } catch {}
-    if (!resolved && sub?.listDescendants) try { resolved = (await sub.listDescendants(wctx.workspace.sessionIds?.[0] || actor.sessionId)).find((d: any) => String(d.id) === childId || String(d.name || '') === childId)?.id || null; } catch {}
+    if (!resolved && sub?.listDescendants) for (const root of [...new Set([actor.sessionId, wctx.workspace.sessionIds?.[0]].filter(Boolean))]) { try { resolved = (await sub.listDescendants(root)).find((d: any) => String(d.id) === childId || String(d.name || '') === childId)?.id || null; } catch {} if (resolved) break; }
     if (!resolved) {
       let names = ''; try { const nm = sub?.namesOf?.(callerAgent); if (nm) names = JSON.stringify(nm); } catch {}
       assertCond(false, 'bind/unknown-child', 'childSessionId 不是本 L1 的已知子会话；可用子 Agent：' + (names || '(运行时未提供名单)') + '。如果传的是名字（如 luna-t002），请改传派生子会话的 id，不是名字。', 403);
@@ -139,7 +140,7 @@ export function onSubagentEndDomain(storeManager: StoreManager, state: SessionRu
     if (!row) continue;
     withImmediateTx(store.db, tx => {
       tx.prepare('UPDATE agent_sessions SET status=?, updated_at=? WHERE id=?').run(status, Date.now(), row.id);
-      if (row.role === 'L1' && row.task_id && kind === 'exit') {
+      if (row.role === 'L1' && row.task_id && kind === 'exit' && !isTopLevelL1(store.db, childId)) {
         const t = tx.prepare('SELECT * FROM tasks WHERE id=?').get(row.task_id);
         if (t && !['completed', 'terminated'].includes(t.status)) {
           tx.prepare("UPDATE tasks SET status='blocked', status_reason='l1-exited', updated_at=? WHERE id=?").run(Date.now(), t.id);
@@ -160,7 +161,8 @@ export async function refreshAgentTreeDomain(wctx: WorkspaceContext, runtime: an
   if (!sub?.listDescendants || !ws) return;
   let slot = state.treeSnapshots.get(wctx.canonicalRoot);
   if (!slot) { slot = { map: new Map(), refreshedAt: 0, refreshing: false, sig: '' }; state.treeSnapshots.set(wctx.canonicalRoot, slot); }
-  const rootIds: string[] = [...new Set<string>((ws.sessionIds || []).map(String).filter(Boolean))];
+  const l1Roots: string[] = wctx.db.prepare("SELECT session_id FROM agent_sessions WHERE role='L1' AND parent_session_id IS NULL").all().map((r: any) => String(r.session_id));
+  const rootIds: string[] = [...new Set<string>([...(ws.sessionIds || []), ...l1Roots].map(String).filter(Boolean))];
   if (slot.refreshing || Date.now() - slot.refreshedAt < 1500 || !rootIds.length) return;
   slot.refreshing = true;
   try {
@@ -218,7 +220,8 @@ export function buildAgentTreeFromContext(wctx: WorkspaceContext, state: Session
   for (const n of nodes.values()) {
     if (n.role !== 'L0' && (!n.parentKey || !nodes.has(n.parentKey) || nodes.get(n.parentKey) === n)) {
       n.parentKey = null;
-      if (n.role === 'L1') n.parentKey = (n.taskId && l0ByTask.get(n.taskId)?.key) || (rootIds.length === 1 ? rootIds[0] : null);
+      /* v0.4.0：顶层 L1（parent_session_id 为 NULL）与主对话平级，留作根；只有旧的子代理形态 L1 挂在 L0 下。 */
+      if (n.role === 'L1' && n.binding && n.binding.parent_session_id) n.parentKey = (n.taskId && l0ByTask.get(n.taskId)?.key) || (rootIds.length === 1 ? rootIds[0] : null);
       else if (n.role === 'L2' || n.role === 'L3') {
         const l1s = n.taskId ? (l1ByTask.get(n.taskId) || []) : [];
         const lease = l1s.length > 1 && n.nodeId ? [...leaseBySession.values()].find(l => l.node_id === n.nodeId && l1s.some(p => p.key === normId(l.session_id))) : null;

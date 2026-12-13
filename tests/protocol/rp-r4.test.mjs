@@ -9,7 +9,7 @@ import { mkdtempSync, mkdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PilineService } from '../../lib/host/service.js';
-import { newTestService } from '../fixtures/seed-fixture.mjs';
+import { newTestService, withTopLevelSessions } from '../fixtures/seed-fixture.mjs';
 import { registerAutomation } from '../../lib/host/tools.js';
 import { createDispatcher } from '../../lib/host/dispatch.js';
 
@@ -76,7 +76,7 @@ test('registered tools include consult/ask/notify and the full piline_* catalogu
 /* E2E-1: turn-end vs exit classification + auto-resume on later activity. */
 test('run-end classification: completed turn idles the session, never blocks; terminal exit blocks', async () => {
   const { root, ctx } = make(); const svc = newTestService(ctx, {});
-  svc.attachRuntime(fakeRuntime());
+  svc.attachRuntime(withTopLevelSessions(fakeRuntime()));
   try {
     // pure classifier
     assert.equal(svc.classifyRunEnd('completed'), 'turn-end');
@@ -94,32 +94,29 @@ test('run-end classification: completed turn idles the session, never blocks; te
     /* 2026-12-08：开始节点由任务负责人执行，先完成 S 再进入业务节点。 */
     passStartNode(svc, run.l1SessionId, run.taskId);
 
-    // A completed turn (the usual end-of-turn hook) must NOT block the task.
+    /* v0.4.0：L1 是顶层会话（不是子代理），不存在「子代理退出」——即便宿主对它发出 end 事件，任务也不阻塞。 */
     const l1Row = svc.db.prepare("SELECT id FROM agent_sessions WHERE role='L1' AND task_id=(SELECT id FROM tasks WHERE title='T')").get();
-    svc.onSubagentEnd({ id: 'child-1', parentSessionId: 'main-1', stopReason: 'completed' });
-    const task = svc.db.prepare("SELECT status,status_reason FROM tasks WHERE title='T'").get();
-    assert.equal(task.status, 'running', 'completed turn never blocks');
-    assert.equal(task.status_reason, null);
-    const sess = svc.db.prepare('SELECT status FROM agent_sessions WHERE id=?').get(l1Row.id);
-    assert.equal(sess.status, 'idle', 'session idles, still continuable');
+    assert.equal(svc.db.prepare('SELECT parent_session_id FROM agent_sessions WHERE id=?').get(l1Row.id).parent_session_id, null, 'L1 is a top-level session');
+    for (const stopReason of ['completed', 'error']) {
+      svc.onSubagentEnd({ id: run.l1SessionId, parentSessionId: 'main-1', stopReason });
+      const task = svc.db.prepare('SELECT status,status_reason FROM tasks WHERE title=?').get('T');
+      assert.equal(task.status, 'running', `a top-level L1 end event (${stopReason}) never blocks the task`);
+      assert.equal(task.status_reason, null);
+    }
+    assert.equal(svc.db.prepare("SELECT count(*) n FROM task_notices WHERE task_id=? AND kind='escalate'").get(run.taskId).n, 0, 'no false blocked notice');
 
-    // A terminal outcome blocks...
-    svc.onSubagentEnd({ id: 'child-1', parentSessionId: 'main-1', stopReason: 'error' });
-    const blocked = svc.db.prepare("SELECT status,status_reason FROM tasks WHERE title='T'").get();
-    assert.equal(blocked.status, 'blocked');
-    assert.equal(blocked.status_reason, 'l1-exited');
-    /* E2E-2: the L0-facing block is a notice, not a dead L0 dispatch */
-    assert.equal(svc.db.prepare("SELECT count(*) n FROM dispatches WHERE target_role='L0'").get().n, 0);
-    assert.ok(svc.db.prepare("SELECT id FROM task_notices WHERE kind='escalate' AND title LIKE '%已阻塞%'").get());
-
-    // ...and any later activity of a bound session resumes it.
-    svc.bindTaskSession({ taskId: svc.db.prepare("SELECT id FROM tasks WHERE title='T'").get().id, role: 'L1', sessionId: 'child-1', parentSessionId: 'main-1' });
-    const resumed = svc.resumeIfL1Exited(svc.db.prepare("SELECT id FROM tasks WHERE title='T'").get().id);
-    assert.equal(resumed, true);
-    const resumedTask = svc.db.prepare("SELECT status,status_reason FROM tasks WHERE title='T'").get();
-    assert.equal(resumedTask.status, 'running');
-    assert.equal(resumedTask.status_reason, null);
-    assert.ok(svc.db.prepare("SELECT id FROM task_events WHERE type='task.resumed'").get(), 'resume event written');
+    // A subagent (L2) is still classified: a completed turn idles it, a terminal outcome closes it.
+    const n1 = svc.db.prepare("SELECT * FROM nodes WHERE task_id=? AND template_node_key='n1'").get(run.taskId);
+    svc.bindTaskSession({ taskId: run.taskId, role: 'L2', sessionId: 'l2-run', parentSessionId: run.l1SessionId, nodeId: n1.id });
+    svc.onSubagentEnd({ id: 'l2-run', parentSessionId: run.l1SessionId, stopReason: 'completed' });
+    assert.equal(svc.db.prepare('SELECT status FROM agent_sessions WHERE session_id=?').get('l2-run').status, 'idle', 'a completed L2 turn idles the session');
+    svc.onSubagentEnd({ id: 'l2-run', parentSessionId: run.l1SessionId, stopReason: 'error' });
+    assert.equal(svc.db.prepare('SELECT status FROM agent_sessions WHERE session_id=?').get('l2-run').status, 'failed', 'a terminal L2 outcome closes it');
+    const blocked = svc.db.prepare('SELECT status,status_reason FROM tasks WHERE title=?').get('T');
+    assert.equal(blocked.status, 'running', 'an L2 exit alone never blocks the task');
+    /* E2E-2：L1 是顶层会话，不存在 l1-exited 阻塞，因此也没有任何面向 L0 的死派发或「已阻塞」通知。 */
+    assert.equal(svc.db.prepare("SELECT count(*) n FROM dispatches WHERE target_role='L0'").get().n, 0, 'no dead L0 dispatch');
+    assert.equal(svc.db.prepare("SELECT count(*) n FROM task_notices WHERE kind='escalate' AND title LIKE '%已阻塞%'").get().n, 0, 'no blocked notice');
   } finally { close(svc, root); }
 });
 
@@ -127,7 +124,7 @@ test('run-end classification: completed turn idles the session, never blocks; te
    ask.answered to the asking instance. */
 test('inbox answer to a pending ask queues ask.answered; pending return carries the inbox hint', async () => {
   const { root, ctx } = make(); const svc = newTestService(ctx, {});
-  svc.attachRuntime(fakeRuntime());
+  svc.attachRuntime(withTopLevelSessions(fakeRuntime()));
   try {
     const graph = publishGraph(svc, '补答推送流', [
       { key: 'start', name: '开始', nodeRole: 'start', kind: 'marker' },
@@ -155,7 +152,7 @@ test('inbox answer to a pending ask queues ask.answered; pending return carries 
 /* E2E-5: L1 cannot claim a node assigned to a specific Agent. */
 test('claim guard: L1 claiming an agent-assigned node is refused; l1_owner is fine', async () => {
   const { root, ctx } = make(); const svc = newTestService(ctx, {});
-  svc.attachRuntime(fakeRuntime());
+  svc.attachRuntime(withTopLevelSessions(fakeRuntime()));
   try {
     const graph = publishGraph(svc, '抢占守卫流', [
       { key: 'start', name: '开始', nodeRole: 'start', kind: 'marker' },
@@ -191,7 +188,7 @@ test('claim guard: L1 claiming an agent-assigned node is refused; l1_owner is fi
    drops every not-completed node's ready flag. */
 test('terminate closes instances, clears status_reason and ready flags', async () => {
   const { root, ctx } = make(); const svc = newTestService(ctx, {});
-  svc.attachRuntime(fakeRuntime());
+  svc.attachRuntime(withTopLevelSessions(fakeRuntime()));
   try {
     const graph = publishGraph(svc, '终止收口流', [
       { key: 'start', name: '开始', nodeRole: 'start', kind: 'marker' },

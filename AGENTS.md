@@ -49,7 +49,7 @@
 | `db/verify.mjs` | 五维数据库不变量门禁 | 改 schema 必须同步其表/索引/触发器计数与 EQP 探针 |
 | `scripts/` | `build.mjs`、`gen-file-icons.mjs`、`export-presets.mjs` | — |
 | `tests/` | 72 个套件，按 `unit/`（纯函数）、`protocol/`（RP 验收）、`integration/`（真实 SQLite）、`client/`（前端与产物守卫）分类 ＋ `fixtures/` 夹具 | 跑的是 `lib/` 产物，**必须在 build 之后**；约定见 `tests/README.md` |
-| `docs/` | 5 份正本：`ARCHITECTURE.md`、`DETAIL.md`、`automation-protocol.md`、`runtime-protocol-v1.md`、`i18n-dictionary-v1.json` | 禁新增过程性/历史性文档 |
+| `docs/` | 5 份正本：`ARCHITECTURE.md`、`DETAIL.md`、`automation-protocol.md`、`runtime-protocol-v1.md`、`i18n-dictionary-v1.json`；`docs/design/` 存**待实施或实施中的设计方案**（一题一文，顶部写状态与日期，落地后把结论并入正本并把该文标为已落地） | 根目录禁新增过程性/历史性文档；设计稿只进 `docs/design/` |
 
 ---
 
@@ -121,6 +121,7 @@ node db/verify.mjs             # 门禁 4：双库（工作区 v26 / 全局 v24�
 | 归属 Skill、模板复制与四来源统计 | [docs/DETAIL.md](docs/DETAIL.md) |
 | 自动化控制面与派发协议 | [docs/automation-protocol.md](docs/automation-protocol.md) |
 | 运行时协作协议 RP v1 | [docs/runtime-protocol-v1.md](docs/runtime-protocol-v1.md) |
+| 设计方案（按题） | `docs/design/*.md`（现有：[Pi Agent 消息机制](docs/design/pi-agent-messaging.md)） |
 | 双语文案正本 | [docs/i18n-dictionary-v1.json](docs/i18n-dictionary-v1.json) |
 | 面向用户的功能说明与安装用法 | [README.md](README.md) |
 

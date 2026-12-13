@@ -7,7 +7,7 @@ import { mkdtempSync, mkdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PilineService } from '../../lib/host/service.js';
-import { newTestService } from '../fixtures/seed-fixture.mjs';
+import { newTestService, withTopLevelSessions } from '../fixtures/seed-fixture.mjs';
 import { registerAutomation } from '../../lib/host/tools.js';
 
 function make() {
@@ -79,7 +79,7 @@ test('piline-workflows: lists published graphs with version numbers', async () =
   const { root, ctx } = make();
   ctx.commands = { register: def => { commands.set(def.name, def); return () => {}; } };
   const svc = newTestService(ctx, {});
-  svc.attachRuntime(fakeRuntime());
+  svc.attachRuntime(withTopLevelSessions(fakeRuntime()));
   registerAutomation(ctx, svc);
   const graph = publishGraph(svc, '清点工作流');
   try {
@@ -94,7 +94,7 @@ test('piline-pause/resume: resolve by display_id; unknown ref lists running task
   const { root, ctx } = make();
   ctx.commands = { register: def => { commands.set(def.name, def); return () => {}; } };
   const svc = newTestService(ctx, {});
-  svc.attachRuntime(fakeRuntime());
+  svc.attachRuntime(withTopLevelSessions(fakeRuntime()));
   registerAutomation(ctx, svc);
   const graph = publishGraph(svc, '暂停恢复流');
   const run = await svc.runTask({ graphId: graph.id, title: '暂停任务', description: '正文' }, { id: 'main-1' });
@@ -128,7 +128,7 @@ test('piline-stop: first call only confirms with running-agent count; second wit
   ctx.commands = { register: def => { commands.set(def.name, def); return () => {}; } };
   const svc = newTestService(ctx, {});
   registerAutomation(ctx, svc);
-  svc.attachRuntime(fakeRuntime());
+  svc.attachRuntime(withTopLevelSessions(fakeRuntime()));
   const graph = publishGraph(svc, '终止确认流');
   const run = await svc.runTask({ graphId: graph.id, title: '终止任务', description: '正文' }, { id: 'main-1' });
   const displayId = svc.db.prepare('SELECT display_id FROM tasks WHERE id=?').get(run.taskId).display_id;

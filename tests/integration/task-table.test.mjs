@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { PilineService } from '../../lib/host/service.js';
-import { newTestService, seedLocalTestWorkflow } from '../fixtures/seed-fixture.mjs';
+import { newTestService, seedLocalTestWorkflow, withTopLevelSessions } from '../fixtures/seed-fixture.mjs';
 import { openDemo, seedDemo } from '../fixtures/demo-fixture.mjs';
 import { ensureDatabase, SCHEMA_VERSION, GLOBAL_SCHEMA_VERSION } from '../../lib/host/lifecycle.js';
 import { createLegacyGlobalDb } from '../fixtures/legacy-db.mjs';
@@ -125,7 +125,7 @@ test('module is a whitelisted piline_task_update field and is rejected on non-ed
 test('piline_run stores the optional module', async () => {
   const { root, ctx } = make(); const svc = newTestService(ctx, {});
   try {
-    svc.attachRuntime(fakeRuntime());
+    svc.attachRuntime(withTopLevelSessions(fakeRuntime()));
     svc.state();
     seedLocalTestWorkflow(svc.db);
     const graph = svc.state().graphs.find(g => g.id === 'local-test-flow');
@@ -194,7 +194,7 @@ test('task column config action: round-trip, catalog flags, persistence and 400 
 test('node rows carry the executing instance session id (state and scoped detail)', async () => {
   const { root, ctx } = make(); const svc = newTestService(ctx, {});
   try {
-    svc.attachRuntime(fakeRuntime());
+    svc.attachRuntime(withTopLevelSessions(fakeRuntime()));
     svc.state();
     seedLocalTestWorkflow(svc.db);
     const graph = svc.state().graphs.find(g => g.id === 'local-test-flow');
@@ -232,7 +232,7 @@ test('piline_run / piline_task_update accept module through the registered tool 
   const svc = newTestService(ctx, {});
   const dispose = registerAutomation(ctx, svc);
   try {
-    svc.attachRuntime(fakeRuntime());
+    svc.attachRuntime(withTopLevelSessions(fakeRuntime()));
     svc.state();
     seedLocalTestWorkflow(svc.db);
     const graph = svc.state().graphs.find(g => g.id === 'local-test-flow');

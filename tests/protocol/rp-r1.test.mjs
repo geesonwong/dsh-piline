@@ -17,7 +17,7 @@ import { mkdtempSync, mkdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PilineService } from '../../lib/host/service.js';
-import { newTestService } from '../fixtures/seed-fixture.mjs';
+import { newTestService, withTopLevelSessions } from '../fixtures/seed-fixture.mjs';
 
 function make() {
   const root = mkdtempSync(join(tmpdir(), 'piline-rp-'));
@@ -86,7 +86,7 @@ const runsOf = (svc, nodeId) => svc.db.prepare('SELECT * FROM node_runs WHERE no
 
 test('attempt model: two claims on the same node open two node_runs rows, iterations 1 and 2, snapshots kept', async () => {
   const { root, ctx } = make(); const svc = newTestService(ctx, {});
-  svc.attachRuntime(fakeRuntime());
+  svc.attachRuntime(withTopLevelSessions(fakeRuntime()));
   try {
     const graph = publishReworkGraph(svc);
     const { run, l1, n1 } = await startTaskOn(svc, graph, '尝试模型');
@@ -112,7 +112,7 @@ test('attempt model: two claims on the same node open two node_runs rows, iterat
 
 test('reject: current run failed with the verdict, target node ready, edge +1, node.rework queued for L1', async () => {
   const { root, ctx } = make(); const svc = newTestService(ctx, {});
-  svc.attachRuntime(fakeRuntime());
+  svc.attachRuntime(withTopLevelSessions(fakeRuntime()));
   try {
     const graph = publishReworkGraph(svc);
     const { run, l1, n1, n2 } = await startTaskOn(svc, graph, '合法打回');
@@ -152,7 +152,7 @@ test('reject: current run failed with the verdict, target node ready, edge +1, n
 
 test('reject to a node without a rework edge: refused, nothing changed', async () => {
   const { root, ctx } = make(); const svc = newTestService(ctx, {});
-  svc.attachRuntime(fakeRuntime());
+  svc.attachRuntime(withTopLevelSessions(fakeRuntime()));
   try {
     const graph = publishReworkGraph(svc);
     const { run, l1, n1 } = await startTaskOn(svc, graph, '非法打回');
@@ -171,7 +171,7 @@ test('reject to a node without a rework edge: refused, nothing changed', async (
 
 test('reject cannot borrow another node rework edge: C to B without a drawn C-B edge is refused, nothing changes', async () => {
   const { root, ctx } = make(); const svc = newTestService(ctx, {});
-  svc.attachRuntime(fakeRuntime());
+  svc.attachRuntime(withTopLevelSessions(fakeRuntime()));
   try {
     // start -> A -> B -> C -> end, with a rework edge A -> B only.
     const created = svc.action({ type: 'graph.create', payload: { name: '借边流' } });
@@ -233,7 +233,7 @@ test('reject cannot borrow another node rework edge: C to B without a drawn C-B 
 
 test('reject past max_iterations: run failed, task blocked, L0 notified once', async () => {
   const { root, ctx } = make(); const svc = newTestService(ctx, {});
-  svc.attachRuntime(fakeRuntime());
+  svc.attachRuntime(withTopLevelSessions(fakeRuntime()));
   try {
     const graph = publishReworkGraph(svc, { reworkMax: 1 });
     const { run, l1, n1, n2 } = await startTaskOn(svc, graph, '超限打回');
@@ -270,7 +270,7 @@ test('reject past max_iterations: run failed, task blocked, L0 notified once', a
 
 test('terminate: one task.terminated per live instance; re-terminate adds none', async () => {
   const { root, ctx } = make(); const svc = newTestService(ctx, {});
-  svc.attachRuntime(fakeRuntime());
+  svc.attachRuntime(withTopLevelSessions(fakeRuntime()));
   try {
     const graph = publishReworkGraph(svc);
     const { run, l1 } = await startTaskOn(svc, graph, '终止通知');
@@ -300,7 +300,7 @@ test('terminate: one task.terminated per live instance; re-terminate adds none',
 
 test('human gate operations leave events with actor_kind=human and a non-empty actor_session', async () => {
   const { root, ctx } = make(); const svc = newTestService(ctx, {});
-  svc.attachRuntime(fakeRuntime());
+  svc.attachRuntime(withTopLevelSessions(fakeRuntime()));
   try {
     // approve + rework through the gate on a graph with a human node.
     const created = svc.action({ type: 'graph.create', payload: { name: '人工闸门留痕' } });

@@ -9,7 +9,7 @@ import { mkdtempSync, mkdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PilineService } from '../../lib/host/service.js';
-import { newTestService } from '../fixtures/seed-fixture.mjs';
+import { newTestService, withTopLevelSessions } from '../fixtures/seed-fixture.mjs';
 import { registerAutomation } from '../../lib/host/tools.js';
 import { passStartNode } from '../fixtures/lifecycle.mjs';
 import { assertLosslessJson } from '../fixtures/lossless-json.mjs';
@@ -34,7 +34,7 @@ async function setupTask() {
   const ws = join(root, 'ws'); mkdirSync(ws, { recursive: true });
   const ctx = { profileContext: { dir: join(root, 'profile') }, workspaceRegistry: { list: () => [{ id: 'ws-1', path: ws, sessionIds: ['main-1'] }] } };
   const svc = newTestService(ctx, {});
-  svc.attachRuntime(fakeRuntime());
+  svc.attachRuntime(withTopLevelSessions(fakeRuntime()));
   const created = svc.action({ type: 'graph.create', payload: { name: '无损JSON流' } });
   const graph = created.graphs.find(g => g.name === '无损JSON流');
   svc.action({ type: 'graph.save', payload: {
@@ -93,7 +93,7 @@ test('piline_agent_bind 工具包装器实际输出 / piline_task_get / state �
   const { root, svc, run, fake } = await setupTask();
   try {
     const handlers = captureToolHandlers(svc);
-    svc.attachRuntime(fake); // registerAutomation 会重置 runtime，恢复假 transport
+    svc.attachRuntime(withTopLevelSessions(fake)); // registerAutomation 会重置 runtime，恢复假 transport
     assert.ok(handlers.piline_agent_bind && handlers.piline_task_get && handlers.piline_notify_user, '工具已注册');
     const nodes = svc.db.prepare('SELECT * FROM nodes WHERE task_id=? ORDER BY display_id').all(run.taskId);
     const n2 = nodes.find(n => n.template_node_key === 'n2');
@@ -117,7 +117,7 @@ test('ask/card 类返回：无选项分支、pending、通知均为无损 JSON',
   const { root, svc, run, fake } = await setupTask();
   try {
     const handlers = captureToolHandlers(svc);
-    svc.attachRuntime(fake); // registerAutomation 会重置 runtime，恢复假 transport
+    svc.attachRuntime(withTopLevelSessions(fake)); // registerAutomation 会重置 runtime，恢复假 transport
     const l1 = run.l1SessionId;
     // notify_user（card 类）
     const notify = await handlers.piline_notify_user({ title: '标题', body: '正文', level: 'info' }, execFor(l1));
@@ -141,7 +141,7 @@ test('多题追问（A1）：一次调用就是一组，清单逐题编号并带
   const { root, svc, run, fake } = await setupTask();
   try {
     const handlers = captureToolHandlers(svc); /* registerAutomation 会重置 runtime：先捕获再挂假通道 */
-    svc.attachRuntime({ ...fake });
+    svc.attachRuntime(withTopLevelSessions({ ...fake }));
     const out = await handlers.piline_ask_user({ questions: [
       { title: '要不要带参数？', detail: '需求已收敛', options: [{ label: '不带参数', description: '最省', recommended: true }, { label: '支持 --name' }] },
       { title: '文档放哪？', options: [{ label: 'docs/greet.md' }, { label: 'README' }] },
@@ -166,7 +166,7 @@ test('多题追问（A1）：面板整组提交，漏答的题挡住提交并保
   const { root, svc, run, fake } = await setupTask();
   try {
     const handlers = captureToolHandlers(svc);
-    svc.attachRuntime({ ...fake });
+    svc.attachRuntime(withTopLevelSessions({ ...fake }));
     const out = await handlers.piline_ask_user({ questions: [{ title: '甲？', options: ['A', 'B'] }, { title: '乙？', options: ['C'] }] }, execFor(run.l1SessionId));
     assert.equal(out.pending, true);
     /* 面板只答第一题：整组拒绝，第二题保持待答，不发明答案，也不发任何消息。 */

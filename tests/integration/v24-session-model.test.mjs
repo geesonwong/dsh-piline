@@ -14,7 +14,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ensureDatabase, SCHEMA_VERSION, GLOBAL_SCHEMA_VERSION } from '../../lib/host/lifecycle.js';
 import { validateGraphDefinition } from '../../lib/shared/wf-validate.js';
-import { newTestService, TEST_LEAD, TEST_DEV } from '../fixtures/seed-fixture.mjs';
+import { newTestService, TEST_LEAD, TEST_DEV, withTopLevelSessions } from '../fixtures/seed-fixture.mjs';
 
 const here = new URL('../..', import.meta.url).pathname;
 const wsSchemaPath = join(here, 'db/workspace/schema.sql');
@@ -183,14 +183,14 @@ test('v24 运行时：同 Agent 双会话各用各的默认模型；空模型回
   const { root, ctx } = make();
   const svc = newTestService(ctx, {});
   const activations = [];
-  svc.attachRuntime({
+  svc.attachRuntime(withTopLevelSessions({
     subagents: {
       getProvider: name => (name === 'spawn' ? { name, capabilities: { agentOptions: true }, prepareContinuable: async () => ({}) } : undefined),
       startActivation: async spec => { activations.push(spec); return { childId: `c-${activations.length}`, name: spec.name, result: Promise.resolve({ output: [], stopReason: 'completed' }), dispose: async () => {} }; },
       sendMessage: async () => 'm1', rootOf: () => ({ id: 'main-1' }), listDescendants: async () => [],
     },
     agents: { get: id => (id === 'main-1' ? { id } : undefined) },
-  });
+  }));
   try {
     const g = svc.action({ sessionId: 'main-1', type: 'graph.create', payload: { name: '多会话模型流' } }).graphs.find(x => x.name === '多会话模型流');
     svc.action({ sessionId: 'main-1', type: 'graph.save', payload: {

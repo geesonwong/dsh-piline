@@ -14,7 +14,7 @@ import { mkdtempSync, mkdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PilineService } from '../../lib/host/service.js';
-import { newTestService } from '../fixtures/seed-fixture.mjs';
+import { newTestService, withTopLevelSessions } from '../fixtures/seed-fixture.mjs';
 
 function make() {
   const root = mkdtempSync(join(tmpdir(), 'piline-n1-'));
@@ -53,7 +53,7 @@ const seedAgentId = (svc, name) => { svc.ensure(svc.currentSessionId); return sv
 
 test('bound L2 full chain: bind by agent NAME lands the session on the instance; claim/consult/ask all attribute correctly', async () => {
   const { root, ctx } = make(); const svc = newTestService(ctx, {});
-  svc.attachRuntime(fakeRuntime());
+  svc.attachRuntime(withTopLevelSessions(fakeRuntime()));
   try {
     // test_dev 是测试夹具建的工作区 Agent；L1 用 NAME（真机行为）绑定
     const agentId = seedAgentId(svc, 'test_dev');
@@ -105,7 +105,7 @@ test('bound L2 full chain: bind by agent NAME lands the session on the instance;
 
 test('L2 ask_user (pending) answered in the inbox queues ask.answered to the L2 session', async () => {
   const { root, ctx } = make(); const svc = newTestService(ctx, {});
-  svc.attachRuntime(fakeRuntime());
+  svc.attachRuntime(withTopLevelSessions(fakeRuntime()));
   try {
     const agentId = seedAgentId(svc, 'test_dev');
     const graph = publishGraph(svc, 'N1提问流', [
@@ -139,7 +139,7 @@ svc.bindL2(run.l1SessionId, { childSessionId: 'dev-live', nodeId: n2.id, agentId
 
 test('unbound session calling consult/ask_user/notify_user gets actor/no-instance, never a DB CHECK error', async () => {
   const { root, ctx } = make(); const svc = newTestService(ctx, {});
-  svc.attachRuntime(fakeRuntime());
+  svc.attachRuntime(withTopLevelSessions(fakeRuntime()));
   try {
     const graph = publishGraph(svc, '未绑定守卫', [
       { key: 'start', name: '开始', nodeRole: 'start', kind: 'marker' },
@@ -168,7 +168,7 @@ test('unbound session calling consult/ask_user/notify_user gets actor/no-instanc
 
 test('N2: a node assigned to the L1 own agent stays claimable by the L1', async () => {
   const { root, ctx } = make(); const svc = newTestService(ctx, {});
-  svc.attachRuntime(fakeRuntime());
+  svc.attachRuntime(withTopLevelSessions(fakeRuntime()));
   try {
     const graph = publishGraph(svc, 'N2自领流', [
       { key: 'start', name: '开始', nodeRole: 'start', kind: 'marker' },

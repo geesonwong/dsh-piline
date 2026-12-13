@@ -18,7 +18,7 @@ import { acquireLock } from '../../lib/host/core/lock.js';
 import { StoreManager } from '../../lib/host/core/store-manager.js';
 import { ensureDatabase } from '../../lib/host/core/migrator.js';
 import { sweepExpiredAsks } from '../../lib/host/dispatch.js';
-import { newTestService } from '../fixtures/seed-fixture.mjs';
+import { newTestService, withTopLevelSessions } from '../fixtures/seed-fixture.mjs';
 import { createLegacyWorkspaceDb } from '../fixtures/legacy-db.mjs';
 
 const here = new URL('../..', import.meta.url).pathname;
@@ -164,7 +164,7 @@ test('multi-workspace sweepExpiredAsks expires overdue asks in non-active worksp
     },
     agents: { get: id => ({ id }) },
   };
-  svc.attachRuntime(fake);
+  svc.attachRuntime(withTopLevelSessions(fake));
   try {
     // Create a task and an overdue ask in workspace A
     const sA = svc.action({ sessionId: 'main-a', type: 'graph.create', payload: { name: '图A' } });
@@ -211,7 +211,7 @@ test('Rework rounds 2 and 3 enqueue distinct causal dispatches without being swa
     workspaceRegistry: { list: () => [{ id: 'ws-1', path: ws, sessionIds: ['main-1'] }] },
   };
   const svc = newTestService(ctx, {});
-  svc.attachRuntime({
+  svc.attachRuntime(withTopLevelSessions({
     subagents: {
       getProvider: name => (name === 'spawn' ? { name, prepareContinuable: async () => ({}) } : undefined),
       startActivation: async spec => ({ childId: 'l1-rw', name: spec.name, result: Promise.resolve({ output: [], stopReason: 'completed' }), dispose: async () => {} }),
@@ -220,7 +220,7 @@ test('Rework rounds 2 and 3 enqueue distinct causal dispatches without being swa
       listDescendants: async () => [],
     },
     agents: { get: id => ({ id }) },
-  });
+  }));
   try {
     const created = svc.action({ sessionId: 'main-1', type: 'graph.create', payload: { name: '多轮返工图' } });
     const g = created.graphs.find(x => x.name === '多轮返工图');
