@@ -54,7 +54,7 @@ export function registerAutomation(ctx: any, service: any) {
     try { return ctx[name] !== undefined ? ctx[name] : (ctx.get ? ctx.get(name) : undefined); }
     catch { return undefined; }
   };
-  service.attachRuntime({ subagents: safeGet('subagents') || null, agents: safeGet('agents') || null, userQuestions: safeGet('userQuestions') || null, continuableProvider: undefined });
+  service.attachRuntime({ subagents: safeGet('subagents') || null, agents: safeGet('agents') || null, continuableProvider: undefined });
 
   withService('skills', (skillsSvc, scope) => registerItems('skills', PILINE_SKILLS, scope, def => () => skillsSvc.register({ ...def, source: 'runtime', invocation: { modelInvocable: true, userInvocable: true } })));
   withService('commands', (injected, scope) => {
@@ -125,10 +125,10 @@ export function registerAutomation(ctx: any, service: any) {
       ['piline_artifact_put', '写入 Task 公共资料/证据。', obj({ kind: str('类型'), title: str('标题'), value: str('内容'), nodeId: str('可选关联 Node') }, ['value']), ['L1', 'L2'], (a: any, _e: any, s: any) => service.putArtifact(s, a)],
       ['piline_artifact_list', '列出 Task 公共资料/证据。', obj({ limit: int('条数上限') }), ['L1', 'L2'], (a: any, _e: any, s: any) => ({ artifacts: service.listArtifacts(s, a) }), false],
       ['piline_agent_bind', '（仅 L1）绑定派生的 L2 child session 并返回 l2Prompt。', obj({ childSessionId: str('子会话 id'), nodeId: str('可选 Node'), agentId: str('工作区 Agent id/名') }, ['childSessionId']), ['L1'], (a: any, e: any, s: any) => service.bindL2(s, a, e?.agent || null)],
-      ['piline_human_card', '（仅 L1）向发起会话推送人工闸门 Action Card。', obj({ nodeId: str('人工 Node id'), title: str('标题'), brief: str('说明') }, ['nodeId']), ['L1'], (a: any, e: any, s: any) => service.sendHumanCard(s, a, e)],
-      ['piline_ask_user', '向用户发起单题或多题（questions，最多 5 题）提问。', obj({ question: str('单题问题'), options: strArr('选项'), multi: bool('多选'), note: str('说明'), header: str('标题'), questions: { type: 'array', description: '多题列表', items: { type: 'object', required: ['question'], properties: { question: str('问题'), multi: bool('多选'), note: str('说明'), options: { type: 'array', description: '选项', items: { type: 'object', required: ['label'], properties: { label: str('选项'), description: str('后果说明') } } } } } } }), ['L1', 'L2'], (a: any, e: any, s: any) => service.askUser(s, a, e)],
+      ['piline_ask_user', '向用户发起一组提问（questions 数组，最多 5 题；同一环节的未答提问自动并成一组）。不等待答案：把返回的 listText 原样作为回复正文输出后结束回合，用户会在本对话回复。', obj({ questions: { type: 'array', description: '题目数组；每题 { title 标题, detail 描述, options 选项数组, multi 是否多选 }', items: { type: 'object', required: ['title'], properties: { title: str('问题标题'), detail: str('问题描述'), multi: bool('是否多选'), options: { type: 'array', description: '选项数组', items: { type: 'object', required: ['label'], properties: { label: str('选项标题'), description: str('选项描述'), recommended: bool('是否建议选项') } } } } } } }, ['questions']), ['L1', 'L2'], (a: any, _e: any, s: any) => service.askUser(s, a)],
+      ['piline_ask_answer', '把用户在本对话里的整组回复一次入账。给 batchId 或 batchLabel（如 T004-1）＋ answers[{ n 题号, options 选项字母或文字（多选连写如 AC）, text 文字补充 }]；把返回的 receipt 原样作为回复正文输出后继续工作，不要向上级转述。', obj({ batchId: str('提问组 id'), batchLabel: str('提问组编号，如 T004-1'), answers: { type: 'array', description: '逐题答案', items: { type: 'object', required: ['n'], properties: { n: int('题号（1 起）'), options: str('选项字母或选项文字；多选连写如 AC'), text: str('文字补充') } } } }, ['answers']), ['L1', 'L2'], (a: any, _e: any, s: any) => service.answerBatchFromChat(s, a)],
       ['piline_notify_user', '告知式消息（info/warn），立即返回。', obj({ title: str('标题'), body: str('正文'), level: str('info | warn') }, ['title']), ['L1', 'L2'], (a: any, _e: any, s: any) => service.notifyUser(s, a)],
-      ['piline_human_gate', '（仅 L1）人工/人机协作节点裁决闸门（approve/rework/abort）。', obj({ nodeId: str('Node id'), question: str('问题'), verdict: str('可选直接裁决', { enum: ['approve', 'rework', 'abort'] }) }, ['nodeId']), ['L1'], (a: any, e: any, s: any) => service.runHumanGate(s, a, e)],
+      ['piline_human_gate', '（仅 L1）人工/人机协作节点直接裁决（verdict=approve/rework/abort）。不带 verdict 时只返回指引：裁决在 PiLine 插件页的待决策卡片完成。', obj({ nodeId: str('Node id'), verdict: str('可选直接裁决', { enum: ['approve', 'rework', 'abort'] }) }, ['nodeId']), ['L1'], (a: any, e: any, s: any) => service.runHumanGate(s, a, e)],
       ['piline_workflow_instantiate', '复制全局工作流模板（含 Agent 与归属技能）到当前工作区。', obj({ graphId: str('全局模板 graphId') }, ['graphId']), ['L0'], (a: any, _e: any, s: any) => service.instantiateWorkflow(a.graphId, s)],
       ['piline_agent_instantiate', '复制全局 Agent 模板（含归属技能）到当前工作区。', obj({ agentId: str('全局模板 agentId') }, ['agentId']), ['L0'], (a: any, _e: any, s: any) => service.instantiateAgent(a.agentId, s)],
       ['piline_skill_save', '原子保存工作区归属技能到 .agents/skills/<name>/。', obj({ name: str('目录名，可省略'), files: { type: 'object', description: '相对路径→内容，必含 SKILL.md', additionalProperties: { type: 'string' } } }, ['files']), ['L0'], (a: any, _e: any, s: any) => service.saveWorkspaceSkill(a, s)],
@@ -166,28 +166,5 @@ export function registerAutomation(ctx: any, service: any) {
     ]);
   });
 
-  withService('actionCards', (cards, scope) => {
-    if (!cards?.register) return;
-    try {
-      const reg = () => cards.register({
-        action: 'piline_gate',
-        details: { safeParse: (v: any) => (v && typeof v === 'object' && typeof v.taskId === 'string' && typeof v.nodeId === 'string' && (!v.options || Array.isArray(v.options)) ? { success: true, data: v } : { success: false, error: new Error('invalid piline_gate details') }) },
-        verbs: { approve: { writes: true }, rework: { writes: true }, abort: { writes: true } }, openPhases: ['pending'],
-        statusGuidance: 'PiLine 人工闸门已按用户选择写回；下一步由引擎 dispatch 推进。', statusFields: ['verdict', 'taskId', 'nodeId'],
-        async act(agent: any, proposal: any, verb: string, payload: any) {
-          const d = proposal?.details || {};
-          if (!['approve', 'rework', 'abort'].includes(verb)) return { status: 'refused', reason: 'unavailable' };
-          try {
-            const wctx = service.resolveContext(agent?.id ? String(agent.id) : undefined);
-            service.applyHumanGate({ taskId: d.taskId, nodeId: d.nodeId, verdict: verb, note: `Action Card ${verb}`, targetNodeId: typeof payload?.targetNodeId === 'string' ? payload.targetNodeId : undefined }, wctx);
-            const decision = { cardId: proposal.cardId, action: 'piline_gate', phase: 'decided', data: { verdict: verb, taskId: d.taskId, nodeId: d.nodeId } };
-            cards.record(agent, decision); service.noteChange();
-            return { status: 'settled', decision };
-          } catch (e: any) { return { status: 'refused', reason: String(e?.message || e).slice(0, 300) }; }
-        },
-      });
-      track(scope?.effect ? scope.effect(reg, 'piline: actionCard piline_gate') : reg());
-    } catch (e: any) { console.warn('[piline] actionCards register skipped:', e?.message || e); }
-  }, true);
   return () => { try { dispatcher.stop(); } catch {} for (const dispose of disposers.reverse()) { try { dispose(); } catch {} } service.dispatcher = null; };
 }

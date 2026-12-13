@@ -122,68 +122,64 @@ test('ask/card 类返回：无选项分支、pending、通知均为无损 JSON',
     // notify_user（card 类）
     const notify = await handlers.piline_notify_user({ title: '标题', body: '正文', level: 'info' }, execFor(l1));
     assertLosslessJson(assert, notify, 'piline_notify_user');
-    // ask_user 无选项分支（userQuestions 不可用 → pending 收件箱路径）
-    const pending = await handlers.piline_ask_user({ question: '选一个', options: [], multi: false }, execFor(l1));
+    // v0.4.0：ask_user 整组登记后立即返回（不再弹宿主控件），返回为无损 JSON
+    const pending = await handlers.piline_ask_user({ questions: [{ title: '选一个' }] }, execFor(l1));
     assertLosslessJson(assert, pending, 'ask_user 无选项 pending');
     assert.equal(pending.pending, true);
-    // 无选项分支：uq.ask 入参不挂 options 键（与原 undefined 行为等价），capture 验证
-    let capturedInput = null;
-    svc.attachRuntime({ ...fakeRuntime(), userQuestions: { ask: async input => { capturedInput = input; return { answers: [{ selected: [], text: '好的' }] }; } } });
-    await handlers.piline_ask_user({ question: '自由提问', options: [], multi: false }, execFor(l1));
-    assert.ok(!('options' in capturedInput.questions[0]), '无选项时不挂 options 键');
-    assert.ok(!('detail' in capturedInput.questions[0]), '无 note 时不挂 detail 键');
-    // ask_user 带选项 + userQuestions 超时路径（假 uq 永不答复）
-    svc.attachRuntime({ ...fakeRuntime(), userQuestions: { ask: async ({ questions }) => ({ questions }) } });
-    const handlers2 = captureToolHandlers(svc);
-    const answered = await handlers2.piline_ask_user({ question: '选一个', options: ['A', 'B'], multi: false }, execFor(l1));
-    assertLosslessJson(assert, answered, 'ask_user 带选项');
+    assert.ok(pending.listText.includes('（无选项，请直接文字回答）'), '无选项题在清单里提示直接文字回答');
+    const withOpts = await handlers.piline_ask_user({ questions: [{ title: '选一个', detail: '说明', options: [{ label: 'A', description: '最省', recommended: true }, { label: 'B' }] }] }, execFor(l1));
+    assertLosslessJson(assert, withOpts, 'ask_user 带选项');
+    assert.equal(withOpts.batchId, pending.batchId, '同一环节的未答提问并入同一组');
+    const answered = await handlers.piline_ask_answer({ batchId: withOpts.batchId, answers: [{ n: 1, text: '就这个' }, { n: 2, options: 'A', text: '补充' }] }, execFor(l1));
+    assertLosslessJson(assert, answered, 'ask_answer 入账回执');
+    assert.equal(answered.answered, 2);
   } finally { try { svc.close(); } finally { rmSync(root, { recursive: true, force: true }); } }
 });
 
-test('多题追问（A1）：一次弹窗问多题，每题在收件箱各占一行并逐题落答案', async () => {
+
+test('多题追问（A1）：一次调用就是一组，清单逐题编号并带选项描述与建议；整组一次入账', async () => {
   const { root, svc, run, fake } = await setupTask();
   try {
-    let captured = null;
     const handlers = captureToolHandlers(svc); /* registerAutomation 会重置 runtime：先捕获再挂假通道 */
-    svc.attachRuntime({ ...fake, userQuestions: { ask: async input => {
-      captured = input;
-      return { answers: [{ id: 'q0', selected: ['不带参数'] }, { id: 'q1', selected: ['docs/greet.md'] }] };
-    } } });
-    const out = await handlers.piline_ask_user({ header: 'Luna 的两个问题', questions: [
-      { question: '要不要带参数？', options: [{ label: '不带参数', description: '最省' }, { label: '支持 --name' }], note: '需求已收敛' },
-      { question: '文档放哪？', options: [{ label: 'docs/greet.md' }, { label: 'README' }] },
+    svc.attachRuntime({ ...fake });
+    const out = await handlers.piline_ask_user({ questions: [
+      { title: '要不要带参数？', detail: '需求已收敛', options: [{ label: '不带参数', description: '最省', recommended: true }, { label: '支持 --name' }] },
+      { title: '文档放哪？', options: [{ label: 'docs/greet.md' }, { label: 'README' }] },
     ] }, execFor(run.l1SessionId));
     assertLosslessJson(assert, out, 'ask_many');
-    assert.equal(out.ok, true);
-    assert.deepEqual(out.answers, ['不带参数', 'docs/greet.md']);
-    assert.equal(captured.questions.length, 2, 'one popup carries both questions');
-    assert.equal(captured.questions[0].header, 'Luna 的两个问题');
-    assert.equal(captured.questions[0].detail, '需求已收敛');
-    assert.equal(captured.questions[0].options[0].description, '最省', 'option carries its one-line consequence');
-    const rows = svc.db.prepare('SELECT status,answer FROM human_asks WHERE task_id=?').all(run.taskId);
-    assert.equal(rows.filter(r => r.status === 'answered').length, 2, 'each question is its own answered inbox row');
+    assert.equal(out.pending, true, 'the tool returns at once: the agent outputs the list and ends its turn');
+    assert.equal(out.count, 2); assert.equal(out.messageIds.length, 2);
+    assert.match(out.listText, /第一、要不要带参数？[\s\S]*需求已收敛[\s\S]*- A\. 不带参数 —— 最省（建议）/, 'title, description, option description and the suggested mark all reach the reply body');
+    assert.match(out.listText, /第二、文档放哪？[\s\S]*- B\. README/, 'questions are ordered 第一/第二 in one list');
+    const rows = svc.db.prepare('SELECT seq,question,detail,options_json FROM human_asks WHERE batch_id=? ORDER BY seq').all(out.batchId);
+    assert.deepEqual(rows.map(r => [r.seq, r.question]), [[1, '要不要带参数？'], [2, '文档放哪？']], 'each question keeps its own inbox row, ordered in the batch');
+    assert.equal(JSON.parse(rows[0].options_json)[0].description, '最省', 'option description is stored');
+    const rec = await handlers.piline_ask_answer({ batchLabel: out.batchLabel, answers: [{ n: 1, options: 'A' }, { n: 2, options: 'docs/greet.md' }] }, execFor(run.l1SessionId));
+    assertLosslessJson(assert, rec, 'ask_answer');
+    assert.equal(rec.answered, 2);
+    assert.match(rec.receipt, /^已记录 T001-1：1-A、2-A$/);
+    assert.deepEqual(svc.db.prepare('SELECT status FROM human_asks WHERE batch_id=? ORDER BY seq').all(out.batchId).map(r => r.status), ['answered', 'answered']);
   } finally { try { svc.close(); } finally { rmSync(root, { recursive: true, force: true }); } }
 });
 
-test('多题追问（A1）：弹窗不可用时全部进收件箱，可逐题补答；用户漏答的题保持待答', async () => {
+test('多题追问（A1）：面板整组提交，漏答的题挡住提交并保持待答；答满后只压一条消息', async () => {
   const { root, svc, run, fake } = await setupTask();
   try {
-    let handlers = captureToolHandlers(svc);
-    svc.attachRuntime({ ...fake, userQuestions: undefined }); /* 无弹窗通道 */
-    const pendingOut = await handlers.piline_ask_user({ questions: [{ question: '甲？', options: ['A', 'B'] }, { question: '乙？', options: ['C'] }] }, execFor(run.l1SessionId));
-    assert.equal(pendingOut.pending, true);
-    assert.equal(pendingOut.messageIds.length, 2);
-    await svc.answerAsk(pendingOut.messageIds[0], 'A', run.l1SessionId);
-    let rows = svc.db.prepare('SELECT status FROM human_asks WHERE id IN (?,?) ORDER BY rowid').all(...pendingOut.messageIds);
-    assert.deepEqual(rows.map(r => r.status), ['answered', 'pending'], 'answered one by one from the inbox');
-
-    handlers = captureToolHandlers(svc);
-    svc.attachRuntime({ ...fake, userQuestions: { ask: async () => ({ answers: [{ id: 'q0', selected: ['B'] }] }) } });
-    const out = await handlers.piline_ask_user({ questions: [{ question: '甲？', options: ['A', 'B'] }, { question: '乙？', options: ['C'] }] }, execFor(run.l1SessionId));
-    assert.equal(out.ok, true);
-    assert.equal(out.answers[0], 'B');
-    assert.equal(out.answers[1], '', 'a skipped question stays unanswered instead of being invented');
-    rows = svc.db.prepare('SELECT status FROM human_asks WHERE id IN (?,?)').all(...out.messageIds);
-    assert.deepEqual(rows.map(r => r.status).sort(), ['answered', 'pending']);
+    const handlers = captureToolHandlers(svc);
+    svc.attachRuntime({ ...fake });
+    const out = await handlers.piline_ask_user({ questions: [{ title: '甲？', options: ['A', 'B'] }, { title: '乙？', options: ['C'] }] }, execFor(run.l1SessionId));
+    assert.equal(out.pending, true);
+    /* 面板只答第一题：整组拒绝，第二题保持待答，不发明答案，也不发任何消息。 */
+    assert.throws(() => svc.answerBatch(out.batchId, [{ messageId: out.messageIds[0], selected: ['A'] }], 'ui-session-1'), /第 2 题/);
+    assert.deepEqual(svc.db.prepare('SELECT status FROM human_asks WHERE id IN (?,?) ORDER BY rowid').all(...out.messageIds).map(r => r.status), ['pending', 'pending']);
+    assert.equal(svc.db.prepare("SELECT count(*) n FROM dispatches WHERE task_id=? AND type='ask.answered'").get(run.taskId).n, 0, 'a rejected submit dispatches nothing');
+    const r = svc.answerBatch(out.batchId, [{ messageId: out.messageIds[0], selected: ['A'] }, { messageId: out.messageIds[1], text: '不用 C，直接做' }], 'ui-session-1');
+    assert.equal(r.answered, 2);
+    assert.deepEqual(svc.db.prepare('SELECT status FROM human_asks WHERE id IN (?,?)').all(...out.messageIds).map(r => r.status).sort(), ['answered', 'answered']);
+    const pushed = svc.db.prepare("SELECT * FROM dispatches WHERE task_id=? AND type='ask.answered'").all(run.taskId);
+    assert.equal(pushed.length, 1, 'one confirm = one message to the asking agent');
+    assert.equal(pushed[0].target_session_id, run.l1SessionId);
+    assert.equal(JSON.parse(pushed[0].payload_json).answers[1].answer, '补充：不用 C，直接做');
+    assert.equal(svc.state().asks.length, 0, 'answered batch leaves the inbox');
   } finally { try { svc.close(); } finally { rmSync(root, { recursive: true, force: true }); } }
 });

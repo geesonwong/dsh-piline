@@ -140,7 +140,7 @@ test('inbox answer to a pending ask queues ask.answered; pending return carries 
     // No userQuestions channel: the tool degrades to pending with the hint.
     const result = await svc.askUser(run.l1SessionId, { question: '用哪种？' });
     assert.equal(result.pending, true);
-    assert.ok(result.reason.includes('待决策收件箱') && result.reason.includes('推送'), 'pending return explains the inbox path');
+    assert.ok(result.listText.includes('用哪种？') && result.instruction.includes('结束回合'), 'pending return carries the reply-body list and the end-turn instruction');
     assert.equal(svc.db.prepare('SELECT status FROM human_asks WHERE id=?').get(result.messageId).status, 'pending');
 
     // The inbox answers while no tool call is hanging: ask.answered is pushed.

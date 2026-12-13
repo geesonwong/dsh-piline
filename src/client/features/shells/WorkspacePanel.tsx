@@ -8,6 +8,7 @@ import { TaskWorkspace } from '../tasks/TaskWorkspace';
 import { TaskDetailDrawer } from '../tasks/TaskDetailDrawer';
 import { NewTaskDialog } from '../tasks/NewTaskDialog';
 import { DecisionPanel } from '../gate/DecisionPanel';
+import { decisionCards } from '../gate/DecisionInbox';
 import { WorkspaceSettingsPage } from '../settings/WorkspaceSettingsPage';
 import { WorkflowWorkspace } from '../workflows/WorkflowWorkspace';
 import { AgentPage } from '../agents/AgentPage';
@@ -49,7 +50,7 @@ export function WorkspacePanel({ sessionId, compact = false, ctx }: any) {
     if (r.ok) setEditTask(null); return r;
   };
 
-  const tasks = state?.tasks || [], decisionCount = state ? (Array.isArray(state.asks) ? state.asks.length : 0) + tasks.reduce((acc: number, t: any) => acc + taskHumanBlocked(t).length, 0) : 0;
+  const tasks = state?.tasks || [], decisionCount = state ? decisionCards(state).length : 0;
   const detailTask = state && detail ? (tasks.find((t: any) => t.id === detail.id) || detail) : null, canvasTask = state && canvasTaskId ? tasks.find((t: any) => t.id === canvasTaskId) : null;
   const leaderSessionId = state && detailTask ? ((state.instances || []).find((i: any) => i.taskId === detailTask.id && i.isTaskOwner)?.sessionId || null) : null;
   const switchTab = (key: string) => { setTab(key); setDetail(null); setCanvasTaskId(null); setEditTask(null); setDialog(null); setNewTaskOpen(false); if (key === 'workflows' && !selectedGraph && state) setSelectedGraph(state.graphs[0]?.id || null); };

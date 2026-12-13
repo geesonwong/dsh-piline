@@ -11,8 +11,6 @@ import { startSse } from './store/sse';
 import { OverlayMount, setOverlayLive } from './bridge/overlay';
 import { Icon } from './components/Icons';
 import { guarded } from './components/SlotGuard';
-import { GateCardBody } from './features/gate/GateCardBody';
-import { GateGuide } from './features/gate/GateGuide';
 import { WorkspacePanel } from './features/shells/WorkspacePanel';
 import { GlobalPanel } from './features/shells/GlobalPanel';
 import { TAB_ID } from './store/piline-store';
@@ -32,19 +30,6 @@ const plugin = {
     }, 'piline: client styles');
     ctx.effect(() => syncHostTheme(), 'piline: plugin theme');
     ctx.effect(() => startSse(), 'piline: sse push');
-    ctx.effect(() => {
-      const ac = ctx.get?.('actionCards') || ctx.actionCards || null;
-      try { (window as any).__pilineActionCards = Boolean(ac && typeof ac.register === 'function'); } catch {}
-      if (!ac || typeof ac.register !== 'function') return;
-      try { return ac.register({ action: 'piline_gate', Body: GateCardBody }); } catch { return; }
-    }, 'piline: action card body');
-    try {
-      ctx.slots.inject('conversation.composer.dock', () => ctx.slots.register(
-        { name: 'conversation.composer.dock', id: 'piline-gate-guide', order: 5 },
-        (props: any) => <GateGuide sessionId={props?.sessionId} ctx={ctx} />,
-      ));
-    } catch (error: any) { try { (window as any).__pilineGuideError = String(error?.message || error); } catch {} }
-
     ctx.effect(() => ctx.sidebarRightTabs.register({
       id: TAB_ID, kind: 'pilineWorkspace', priority: 'builtin', keepMounted: true,
       title: () => 'PiLine', icon: () => <Icon size={16} />,

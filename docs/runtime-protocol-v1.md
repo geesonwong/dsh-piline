@@ -107,7 +107,7 @@
 | `piline_node_claim` | L1/L2 | 领取，开新 `node_runs` |
 | `piline_node_complete` | L1/L2 | 上报完成，必须带证据 |
 | `piline_node_block` | L1/L2 | 阻塞并通知 L1 |
-| `piline_human_gate` / `piline_human_card` | L1 | 人工闸门 |
+| `piline_human_gate` | L1 | 人工环节直接裁决（不带 verdict 只返回指引；裁决在 PiLine 插件页「待决策」卡片完成，`piline_human_card` 已于 v0.4.0 删除） |
 | `piline_task_dir`、产物读写 | L1/L2 | Task 目录 |
 | 工作流 / Agent / 任务管理 Tools | L0 | 对话式管理 |
 
@@ -117,7 +117,8 @@
 |---|---|---|---|
 | `piline_node_complete` 扩展 `verdict` | L1/L2 | `pass` / `reject` + `reason` + `targetNodeKey` | reject = 返工，校验 rework 边 |
 | `piline_consult` | L1/L2 | 问另一个环节的 Agent，**阻塞等回复** | 参数只要 `targetNodeKey`，不需要知道对方是谁 |
-| `piline_ask_user` | L1/L2 | 向人提问：单选/多选/文字，**阻塞等答** | 默认超时 24h，超时转「待决策」并通知 L0 |
+| `piline_ask_user` | L1/L2 | 向人发起一组提问（`questions`，每题 `title`/`detail`/`options[{label,description,recommended}]`） | **立即返回**：Agent 把 `listText` 原样作为回复正文输出后结束回合，不等待、不转述；同任务+环节+发问 Agent 的未答提问自动并成一组（编号如 `T004-1`）；默认超时 24h，超时标 `expired` 仍可补答 |
+| `piline_ask_answer` | L1/L2 | 提问的 Agent 把用户在本对话里的回复一次入账 | 只允许发问实例调用；组内每题必须有答案；返回 `receipt`，不向任何 Agent 派发消息 |
 | `piline_notify_user` | L1/L2 | 告知式消息，不等回复 | 风险提示、重要进度 |
 | `piline_message_read` | L1/L2 | 读本任务/本节点的询问与回复记录 | 上报后被询问时可回看 |
 
@@ -199,12 +200,12 @@
 
 ## 12. 与「理想阻塞」的一处折中（如实说明）
 
-`piline_ask_user` 可以真阻塞（DSH 的提问机制支持），**但 `piline_consult` 不能**：subagent 之间没有「调用后挂起等另一个 agent 回话」的原语。所以询问是「发起即返回 + 答案稍后推送」。对 Agent 的体验差异是：发问后它要么先做别的，要么结束回合等消息。按 R4（禁无上界等待），Skill 规定走前者。
+`piline_ask_user` 与 `piline_consult` 都不阻塞（v0.4.0 起提问也不再使用宿主提问控件）：subagent 之间没有「调用后挂起等另一个 agent 回话」的原语。所以询问是「发起即返回 + 答案稍后推送」。对 Agent 的体验差异是：发问后它要么先做别的，要么结束回合等消息。按 R4（禁无上界等待），Skill 规定走前者。
 
 ## 12.1 DSH 硬限制（2026-12-08 真机确认）
 
 被其他在线 Agent 持有的子 Agent（即 L2）调用交互提问会被 DSH 拒绝，原文：`human interaction is unavailable while the calling agent is owned by another live agent`。
-因此 **L2 的 `piline_ask_user` 只走收件箱**：工具立即返回 `pending` 与提示，Agent 可继续做不依赖答案的工作；人在收件箱回答后，插件以 `ask.answered` 消息把答案推送给它。L1 一层能否弹窗未验证，设计上不依赖弹窗。
+v0.4.0 起 **L1 与 L2 的 `piline_ask_user` 走同一条路**：工具把整组题登记入库并立即返回回复正文清单，Agent 原样输出后结束回合；用户在该 Agent 的会话里直接回复，由它自己用 `piline_ask_answer` 入账（不惊动 L1/L0）；也可在 PiLine 插件页「待决策」卡片里逐题作答，一次确认后插件以**一条** `ask.answered` 消息把整组答案推给它。
 
 ## 12.2 真机复验后的补充约定（2026-12-08）
 
@@ -222,7 +223,7 @@
 | 期 | 内容 | 验收 |
 |---|---|---|
 | R1 | 尝试模型收紧（每次 claim 开新行）、打回带 verdict、终止通知、人工动作留痕 | T02 场景重跑：打回一次后能看到 iteration 2 与打回理由；终止后 L1 收到通知 |
-| R2 | `piline_ask_user`、`piline_notify_user`、待决策收件箱 | Agent 发起提问 → 收件箱出现 → 人答 → Agent 收到 |
+| R2 | `piline_ask_user`、`piline_ask_answer`、`piline_notify_user`、待决策收件箱 | Agent 登记整组提问并在回复正文输出清单 → 人在该 Agent 会话或插件页作答 → 一次入账，Agent 继续 |
 | R3 | `piline_consult` 路由、`agent_messages` 扩展 | 开发节点问定义节点，环节状态不变 |
 | R4 | 三个 Skill、L0 斜杠命令、启动前 dry-run 校验 | 对话一句话启动全流程 |
 | R5 | 提示词快照保留期清理、环节成本表 | — |

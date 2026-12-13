@@ -1,5 +1,6 @@
 // Task / Node / Edge / Run / Lease / Artifact repository with O(1) batch hydration.
 import { randomUUID } from 'node:crypto';
+import { parseStoredOptions } from '../../shared/ask-batch.js';
 import { mustGet } from '../core/errors.js';
 import { insertRow } from '../core/db.js';
 
@@ -49,7 +50,7 @@ export function loadWorkspaceSnapshot(db: any) {
   const consultRows = db.prepare(`${CONSULT_SELECT} ORDER BY c.created_at DESC`).all();
   const noticeRows = db.prepare("SELECT id,task_id taskId,title summary,body,level,created_at createdAt FROM task_notices WHERE kind IN ('notify','escalate') ORDER BY created_at DESC").all();
   const eventRows = db.prepare("SELECT id,task_id taskId,type,note,actor_kind actorKind,actor_session actorSession,created_at createdAt FROM task_events WHERE task_id IS NOT NULL AND type<>'task.l1-start-prompt' ORDER BY created_at DESC, rowid DESC").all();
-  const askRows = db.prepare("SELECT a.id,a.task_id taskId,a.node_id nodeId,a.question,a.options_json optionsJson,a.multi,a.status,a.created_at createdAt,a.timeout_at timeoutAt,COALESCE(NULLIF(ag.display_name,''),ag.name,NULLIF(ai.display_name,''),ai.runtime_name,'Agent') fromName,t.title taskTitle,n.name nodeName FROM human_asks a LEFT JOIN tasks t ON t.id=a.task_id LEFT JOIN nodes n ON n.id=a.node_id LEFT JOIN agent_instances ai ON ai.id=a.actor_agent_instance_id LEFT JOIN agents ag ON ag.id=COALESCE(a.actor_agent_id, ai.agent_id) WHERE a.status IN ('pending','expired') ORDER BY a.created_at DESC LIMIT 50").all();
+  const askRows = db.prepare("SELECT a.id,a.task_id taskId,a.node_id nodeId,a.question title,a.detail,a.options_json optionsJson,a.multi,a.status,a.answer,a.created_at createdAt,a.timeout_at timeoutAt,a.batch_id batchId,a.seq,a.rowid rid,t.display_id taskDisplayId,COALESCE(NULLIF(ag.display_name,''),ag.name,NULLIF(ai.display_name,''),ai.runtime_name,'Agent') fromName,t.title taskTitle,n.name nodeName FROM human_asks a LEFT JOIN tasks t ON t.id=a.task_id LEFT JOIN nodes n ON n.id=a.node_id LEFT JOIN agent_instances ai ON ai.id=a.actor_agent_instance_id LEFT JOIN agents ag ON ag.id=COALESCE(a.actor_agent_id, ai.agent_id) WHERE a.status IN ('pending','expired') ORDER BY a.created_at DESC LIMIT 200").all();
   const settings = new Map<string, string>(db.prepare('SELECT key, value FROM workspace_settings').all().map((r: any) => [r.key, r.value]));
 
   const latestSessByNode = new Map<string, string>(), instSess = new Map<string, string>(), runningCount = new Map<string, number>();
@@ -75,11 +76,22 @@ export function loadWorkspaceSnapshot(db: any) {
       };
     }),
     instances: instanceRows.map((ai: any) => ({ id: ai.id, kind: ai.kind, runtimeName: ai.runtime_name, displayName: ai.display_name, status: ai.status, sessionId: ai.session_id, taskId: ai.task_id, agentId: ai.agent_id, isTaskOwner: ai.is_task_owner, agentName: ai.agentName, taskDisplay: ai.taskDisplay, sessionKey: ai.session_key ?? null, sessionName: ai.sessionName ?? null, model: ai.model || '' })),
-    asks: askRows.map((m: any) => { let options: any[] = []; try { const p = JSON.parse(m.optionsJson || '[]'); if (Array.isArray(p)) options = p; } catch {} return { ...m, options, multi: !!m.multi }; }),
+    asks: withBatchLabels(askRows.map((m: any) => ({ ...m, batchId: m.batchId || m.id, question: m.title, options: parseStoredOptions(m.optionsJson), multi: !!m.multi })), batchOrderOf(db)),
     settings, raw: { tasks, nodes: nodeRows, instances: instanceRows, sessions: sessionRows, leases: leaseRows },
   };
 }
 
+/** 提问组编号（T004-1）：同任务各组按首发时间与插入先后定序，已答的组也占号，保证编号稳定。 */
+export function batchOrderOf(db: any): any[] {
+  return db.prepare("SELECT COALESCE(NULLIF(batch_id,''), id) batchId, task_id taskId, MIN(created_at) firstAt, MIN(rowid) rid, COUNT(*) total FROM human_asks GROUP BY COALESCE(NULLIF(batch_id,''), id), task_id ORDER BY task_id, firstAt, rid").all();
+}
+/** 行上附 batchLabel / batchCount / batchPending / batchExpired 供卡片与弹框使用。 */
+export function withBatchLabels(rows: any[], order: any[]): any[] {
+  const labelOf = new Map<string, string>(), totalOf = new Map<string, number>();
+  for (const tid of [...new Set(order.map((o: any) => o.taskId))]) order.filter((o: any) => o.taskId === tid).forEach((o: any, i: number) => { labelOf.set(o.batchId, `${rows.find((r: any) => r.taskId === tid)?.taskDisplayId || 'T'}-${i + 1}`); totalOf.set(o.batchId, o.total); });
+  const open = (bid: string) => rows.filter((r: any) => r.batchId === bid);
+  return rows.map((r: any) => { const all = open(r.batchId), first = all.slice().sort((x: any, y: any) => (x.seq || 0) - (y.seq || 0))[0] || r; return { ...r, batchLabel: labelOf.get(r.batchId) || r.batchLabel, batchCount: totalOf.get(r.batchId) || all.length, batchPending: all.length, batchExpired: all.some((x: any) => x.status === 'expired'), batchFirstAt: Math.min(...all.map((x: any) => x.createdAt)), batchFromName: first.fromName, batchNodeName: first.nodeName }; });
+}
 export const getTaskById = (db: any, taskId: string) => mustGet(db.prepare('SELECT * FROM tasks WHERE id=?').get(String(taskId)), 'task/not-found', 'Task not found.');
 
 export function loadScopedTaskState(db: any, taskId: string, serverTime: string) {

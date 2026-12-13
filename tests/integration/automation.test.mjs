@@ -296,7 +296,6 @@ test('tools register with role gates and enforce human/confirm semantics end-to-
   const { root, ctx } = make();
   const fake = fakeRuntime();
   const registered = new Map();
-  const uqCalls = [];
   const fullCtx = {
     ...ctx,
     tools: { register: (def, opts) => { registered.set(def.name, { def, opts }); return () => registered.delete(def.name); } },
@@ -304,20 +303,12 @@ test('tools register with role gates and enforce human/confirm semantics end-to-
     get(name) {
       if (name === 'subagents') return fake.subagents;
       if (name === 'agents') return fake.agents;
-      if (name === 'userQuestions') {
-        return { ask: async req => {
-          uqCalls.push(req);
-          const first = req.questions[0]?.options?.[0]?.label || '';
-          return { answers: [{ id: req.questions[0].id, selected: [first] }] };
-        } };
-      }
       return undefined;
     },
   };
   const svc = newTestService(ctx, {});
   const dispose = registerAutomation(fullCtx, svc);
-  const uq = svc.runtime?.userQuestions;
-  svc.attachRuntime({ ...fake, userQuestions: uq });
+  svc.attachRuntime(fake);
   try {
     for (const name of ['piline_run', 'piline_node_complete', 'piline_human_gate', 'piline_workflow_delete', 'piline_agent_delete', 'piline_task_get']) {
       assert.ok(registered.has(name), `${name} registered`);
@@ -351,7 +342,12 @@ test('tools register with role gates and enforce human/confirm semantics end-to-
 
     const review = svc.db.prepare("SELECT * FROM nodes WHERE task_id=? AND template_node_key='review'").get(run.taskId);
     const gateTool = registered.get('piline_human_gate');
-    const gateResult = await gateTool.def.execute({ nodeId: review.id }, { agent: { id: run.l1SessionId }, signal: AbortSignal.timeout(1000), callId: 'c2' });
+    const gateExec = { agent: { id: run.l1SessionId }, signal: AbortSignal.timeout(1000), callId: 'c2' };
+    const gatePending = await gateTool.def.execute({ nodeId: review.id }, gateExec);
+    assert.equal(gatePending.pending, true, 'v0.4.0: without a verdict the tool opens no chat control; the human decides on the PiLine decision card');
+    assert.match(gatePending.instruction, /插件页/);
+    assert.notEqual(svc.db.prepare('SELECT status FROM nodes WHERE id=?').get(review.id).status, 'completed', 'no verdict spoken: the node keeps waiting for the human');
+    const gateResult = await gateTool.def.execute({ nodeId: review.id, verdict: 'approve' }, gateExec);
     assert.equal(gateResult.verdict, 'approve');
     assert.equal(svc.db.prepare('SELECT status FROM nodes WHERE id=?').get(review.id).status, 'completed');
     /* 2026-12-08：人工闸门通过后 End 只是就绪，收尾由任务负责人完成。 */
@@ -359,7 +355,7 @@ test('tools register with role gates and enforce human/confirm semantics end-to-
     assert.equal(nearEnd, 'running', 'End still waits for the L1');
     passEndNode(svc, run.l1SessionId, run.taskId);
     assert.equal(svc.db.prepare('SELECT status FROM tasks WHERE id=?').get(run.taskId).status, 'completed', 'L1 completes End through the gate path');
-    assert.equal(uqCalls.length, 1, 'the real user was asked');
+    assert.equal(svc.runtime.userQuestions, undefined, 'v0.4.0: the plugin no longer wires the host question service');
     assert.ok(svc.db.prepare('SELECT 1 FROM agent_tool_audit WHERE tool=?').get('piline_human_gate'), 'tool call audited');
     assert.ok(svc.auditSeen.has('c2'), 'wrapper marks the call so the hook fallback skips it');
 

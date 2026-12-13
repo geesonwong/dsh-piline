@@ -155,7 +155,7 @@ test('P0-2: terminateTask interrupts every live session after commit and clears 
   } finally { env.cleanup(); }
 });
 
-test('P0-3: all 10 read-only tools register with write:false, [' + "'L0','L1'" + '] tools allow L1, and actionCards binds via ctx.inject', async () => {
+test('P0-3: all 10 read-only tools register with write:false, [' + "'L0','L1'" + '] tools allow L1, and actionCards is no longer bound (v0.4.0 B1 removed)', async () => {
   const env = makeEnv();
   const tools = new Map();
   const injected = new Map();
@@ -218,13 +218,9 @@ test('P0-3: all 10 read-only tools register with write:false, [' + "'L0','L1'" +
       'L2 rejected on piline_agent_tree',
     );
 
-    /* Late-provided actionCards registers through ctx.inject. */
-    assert.ok(injected.has('actionCards'), 'actionCards registered via ctx.inject');
-    injected.get('actionCards')({
-      actionCards: { register: def => { cardRegs.push(def); return () => {}; } },
-      effect: fn => fn(),
-    });
-    assert.ok(cardRegs.some(c => c.action === 'piline_gate'), 'piline_gate action card registered on late injection');
+    /* v0.4.0：B1（聊天侧闸门按钮卡）已删除，插件不再向宿主注册 actionCards。 */
+    assert.equal(injected.has('actionCards'), false, 'v0.4.0: no actionCards binding');
+    assert.equal(cardRegs.length, 0, 'no gate action card registered');
     assert.ok(graph.id);
   } finally {
     disposeAuto();

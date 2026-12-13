@@ -1,7 +1,7 @@
 # AGENTS.md · dsh-piline 开发指南
 
 > **读者**：接手本仓的 Agent。**目标**：3 分钟内知道这是什么、改哪里、怎么验、踩什么会炸。
-> **本文件只写入口与硬约束**；分层架构全景、双库（工作区 v25 / 全局 v24）数据模型、48 个工具清单与完整「改什么去哪里」速查表见 **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)**，不在此复述。
+> **本文件只写入口与硬约束**；分层架构全景、双库（工作区 v26 / 全局 v24）数据模型、48 个工具清单与完整「改什么去哪里」速查表见 **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)**，不在此复述。
 > **书写规范**：祈使句 ＋ 判据 ＋ 表格。不写解释、举例、沿革、辩解。
 
 ---
@@ -13,7 +13,7 @@
 | 是什么 | **PiLine 的 DSH 插件**（DeepSeek Harness 插件）。任务编排、工作流、Agent、Skill 与人工闸门，全部跑在本机 SQLite。 |
 | 不是什么 | 不是 PiLine 产品主仓（`/Volumes/WorkSpace/CodeProjects/piline`，Python/Vue/PostgreSQL）。**本仓无 Alembic、无 PG、无 Vue**。 |
 | 与主仓关系 | 主仓的研发宪法（角色、任务流水线、验收门禁）管**主仓**；本仓只承接其中的提交纪律与门禁思想，不复述角色体系。 |
-| 语言 | TypeScript（Host ESM ＋ Client 单文件 Bundle）、SQLite（工作区 v25 / 全局 v24）、React（宿主提供的 React，不自带）。 |
+| 语言 | TypeScript（Host ESM ＋ Client 单文件 Bundle）、SQLite（工作区 v26 / 全局 v24）、React（宿主提供的 React，不自带）。 |
 | 运行时 | Node.js ≥ 22.5（依赖内置 `node:sqlite`）；DSH `>=0.2.2-rc.5`（已在 0.3.0-alpha.1 上运行）。 |
 | 数据位置 | 全局库 `<DSH profile>/.piline/db/global.db`；工作区库 `<工作区>/.piline/db/piline.db`。 |
 
@@ -45,7 +45,7 @@
 | `src/host/service.ts` | 组合根 ＋ 薄门面（228 行）。宿主只认它 | 只做装配与委托，禁写业务逻辑 |
 | `src/host/*.ts`（根） | 兼容 re-export 薄壳（多为 1–7 行） | 不要往里加新逻辑 |
 | `src/client/` | `index.tsx`（65 行入口）＋ `features/`（tasks/workflows/agents/skills/settings/gate/shells）＋ `components/`（公共组件）＋ `store/`（api、状态缓存、SSE）＋ `bridge/`（宿主桥）＋ `styles/` | 一域一目录；跨域复用上提 `components/` |
-| `db/global/`、`db/workspace/` | `schema.sql`（终态）＋ 编号增量迁移（`019_*`…`025_*`；会话表见 `021_graph_sessions.sql`，会话默认模型见 `024_session_model.sql`，任务实例模型见 `025_instance_model.sql`） | 新增迁移必须同步三处，见 §5-R6 |
+| `db/global/`、`db/workspace/` | `schema.sql`（终态）＋ 编号增量迁移（`019_*`…`026_*`；会话表见 `021_graph_sessions.sql`，会话默认模型见 `024_session_model.sql`，任务实例模型见 `025_instance_model.sql`，提问成组见 `026_ask_batches.sql`） | 新增迁移必须同步三处，见 §5-R6 |
 | `db/verify.mjs` | 五维数据库不变量门禁 | 改 schema 必须同步其表/索引/触发器计数与 EQP 探针 |
 | `scripts/` | `build.mjs`、`gen-file-icons.mjs`、`export-presets.mjs` | — |
 | `tests/` | 72 个套件，按 `unit/`（纯函数）、`protocol/`（RP 验收）、`integration/`（真实 SQLite）、`client/`（前端与产物守卫）分类 ＋ `fixtures/` 夹具 | 跑的是 `lib/` 产物，**必须在 build 之后**；约定见 `tests/README.md` |
@@ -68,6 +68,8 @@
 | 改双语文案 | 只改 `docs/i18n-dictionary-v1.json`（`zh`/`en` 成对），前端 `tr('key', vars)` 引用 |
 | 改工作流校验 | `shared/wf-validate.ts`（双端共用）；前端即时标红在 `features/workflows/useWorkflowDraft.tsx` |
 
+> **已删除的聊天侧闸门能力（v0.4.0，2026-12-13 Geeson 拍板，B1 不再开发，勿擅自恢复）**：输入框上方的闸门提示条、`piline_gate` Action Card、`piline_human_card` 工具与宿主提问控件（`userQuestions`）接线。人工裁决只走插件页「待决策」卡片；提问走「回复正文清单 + 本会话作答」。
+
 > **已关闭的界面入口（v0.3.0，2026-12-12 Geeson 拍板，勿擅自恢复）**：设置页「项目提示词」分区、Agent 编辑与环节编辑的「模型」、Agent 列表的「新建真人」、真人的删除按钮。相关实现、字典键、数据字段与 Host 接口全部保留，只关界面入口；恢复须 Geeson 拍板。
 
 ---
@@ -79,7 +81,7 @@ export PATH="/opt/homebrew/bin:$PATH"
 npx tsc --noEmit               # 门禁 1：strict 类型检查
 node scripts/build.mjs         # 门禁 2：重建 lib/（Host ESM + Client Bundle）
 node --test tests/*/*.test.mjs # 门禁 3：72 个套件（跑的是 lib/ 产物）
-node db/verify.mjs             # 门禁 4：双库（工作区 v25 / 全局 v24）五维不变量
+node db/verify.mjs             # 门禁 4：双库（工作区 v26 / 全局 v24）五维不变量
 ```
 
 - **顺序不可颠倒**：门禁 3、4 读 `lib/` 产物，未 build 的测试结果无效。
@@ -115,7 +117,7 @@ node db/verify.mjs             # 门禁 4：双库（工作区 v25 / 全局 v24�
 
 | 内容 | 位置 |
 |---|---|
-| 分层架构全景、双库（工作区 v25 / 全局 v24）数据模型、Host 四层与 Client 组件体系、**完整修改速查表** | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) |
+| 分层架构全景、双库（工作区 v26 / 全局 v24）数据模型、Host 四层与 Client 组件体系、**完整修改速查表** | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) |
 | 归属 Skill、模板复制与四来源统计 | [docs/DETAIL.md](docs/DETAIL.md) |
 | 自动化控制面与派发协议 | [docs/automation-protocol.md](docs/automation-protocol.md) |
 | 运行时协作协议 RP v1 | [docs/runtime-protocol-v1.md](docs/runtime-protocol-v1.md) |

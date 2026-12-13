@@ -3,8 +3,10 @@
 // following tests/rp-r1.test.mjs style.
 //   1. ask_user persists a pending ask with correct fields.
 //   2. answerAsk answers once; the second answer is a conflict, no overwrite.
-//   3. Timeout path: expired + ask.expired dispatch to L0; a late answer
-//      flips to answered and queues ask.answered to the asking instance.
+//   3. Timeout sweep: expired + escalate notice; a late answer flips to answered
+//      and queues ask.answered to the asking instance.
+//   3b. v0.4.0 提问成组：askUser 立即返回回复正文清单（不等待）；面板整组提交一次入账、
+//      只压一条 ask.answered；提问的 Agent 在自己会话里入账不派发；旧形态兼容。
 //   4. notify_user persists a notify row and produces NO dispatch.
 //   5. runningAgentCount reflects live instances with sessions.
 
@@ -15,6 +17,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PilineService } from '../../lib/host/service.js';
 import { newTestService } from '../fixtures/seed-fixture.mjs';
+import { splitAskAnswer } from '../../lib/shared/ask-batch.js';
 
 function make() {
   const root = mkdtempSync(join(tmpdir(), 'piline-rp2-'));
@@ -83,8 +86,11 @@ test('ask_user persists a pending ask row with the right fields and targets the 
     const m = askRow(svc, result.messageId);
     assert.equal(m.status, 'pending');
     assert.equal(m.multi, 0);
-    assert.deepEqual(JSON.parse(m.options_json), ['A', 'B']);
-    assert.ok(m.question.includes('采用方案 A 还是 B'), 'question text stored');
+    assert.deepEqual(JSON.parse(m.options_json), [{ label: 'A', description: '', recommended: false }, { label: 'B', description: '', recommended: false }], 'v26 options keep label/description/recommended');
+    assert.ok(m.question.includes('采用方案 A 还是 B'), 'title stored in question');
+    assert.equal(m.detail, '影响表结构', 'legacy note maps to the question description');
+    assert.equal(m.batch_id, result.batchId); assert.equal(m.seq, 1);
+    assert.equal(result.batchLabel, `${run.displayId}-1`, 'stable batch label = task id + ordinal');
     assert.ok(m.timeout_at > Date.now() + 23 * 60 * 60 * 1000, 'timeout_at ≈ now + 24h');
     assert.equal(m.task_id, run.taskId);
     assert.equal(m.node_id, n1.id);
@@ -113,18 +119,18 @@ test('answerAsk answers once; a second answer is a conflict and does not overwri
   } finally { close(svc, root); }
 });
 
-test('timeout: expired + ask.expired to L0; late answer flips to answered + ask.answered to the asker', async () => {
+
+test('timeout sweep: expired + escalate notice (no dead dispatch); late answer flips to answered + ask.answered to the asker', async () => {
   const { root, ctx } = make(); const svc = newTestService(ctx, {});
-  // A userQuestions channel whose answer never arrives within the test window.
-  svc.attachRuntime(fakeRuntime({ ask: () => new Promise(() => {}) }));
-  process.env.PILINE_ASK_TIMEOUT_MS = '50';
+  svc.attachRuntime(fakeRuntime());
   try {
     const { run, l1 } = await start(svc, '超时补答');
-    const result = await svc.askUser(l1, { question: '要不要继续？', options: ['继续', '停'] });
-    assert.equal(result.timeout, true);
+    const result = svc.askUser(l1, { question: '要不要继续？', options: ['继续', '停'] });
+    assert.equal(result.pending, true);
+    assert.equal(svc.expireAsk(result.messageId).expired, true, 'the dispatcher sweep expires the row');
     const m = askRow(svc, result.messageId);
     assert.equal(m.status, 'expired');
-    /* E2E-2: the L0-facing expiry surfaces as an escalate notice, not a dead dispatch. */
+    /* E2E-2: the expiry surfaces as an escalate notice, not a dead dispatch. */
     const expired = svc.db.prepare("SELECT * FROM task_notices WHERE task_id=? AND kind='escalate' ORDER BY created_at DESC LIMIT 1").get(run.taskId);
     assert.ok(expired, 'escalate notice written');
     assert.ok(expired.title.includes('已超时未答'));
@@ -140,12 +146,8 @@ test('timeout: expired + ask.expired to L0; late answer flips to answered + ask.
     assert.equal(answered[0].target_session_id, l1, 'the asking instance gets the answer');
     assert.equal(JSON.parse(answered[0].payload_json).answer, '继续');
     assert.equal(svc.state().asks.length, 0, 'answered ask leaves the inbox');
-  } finally {
-    delete process.env.PILINE_ASK_TIMEOUT_MS;
-    close(svc, root);
-  }
+  } finally { close(svc, root); }
 });
-
 test('notify_user writes a notify row, produces no dispatch, and shows in task state', async () => {
   const { root, ctx } = make(); const svc = newTestService(ctx, {});
   svc.attachRuntime(fakeRuntime());
@@ -169,65 +171,111 @@ test('notify_user writes a notify row, produces no dispatch, and shows in task s
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
-test('inbox answer wakes the hanging askUser immediately with the DB answer (no 409, no timeout)', async () => {
-  const { root, ctx } = make(); const svc = newTestService(ctx, {});
-  svc.attachRuntime(fakeRuntime({ ask: () => new Promise(() => {}) }));
-  process.env.PILINE_ASK_TIMEOUT_MS = '60000';
-  try {
-    const { run, l1 } = await start(svc, '收件箱唤醒');
-    const pending = svc.askUser(l1, { question: '选哪个？', options: ['A', 'B'] });
-    // Give the tool call a tick to insert the row and register its waiter.
-    await sleep(15);
-    const m = svc.db.prepare('SELECT * FROM human_asks WHERE task_id=?').get(run.taskId);
-    assert.equal(m.status, 'pending');
-    const r = svc.answerAsk(m.id, 'B 方案', 'ui-session-7');
-    assert.equal(r.ok, true);
-    const result = await pending;
-    assert.equal(result.ok, true, 'tool call resolved by the inbox answer');
-    assert.equal(result.timeout, undefined, 'never reports timeout when answered');
-    assert.equal(result.answer, 'B 方案', 'the DB answer is returned verbatim');
-    assert.equal(askRow(svc, m.id).status, 'answered');
-    assert.equal(svc.askWaiters.has(m.id), false, 'waiter removed');
-  } finally { delete process.env.PILINE_ASK_TIMEOUT_MS; close(svc, root); }
-});
 
-test('popup answers first, inbox answers second: askUser returns the popup answer, second entry conflicts', async () => {
+test('askUser returns at once with the reply-body list; one panel submit answers the whole batch with ONE ask.answered', async () => {
   const { root, ctx } = make(); const svc = newTestService(ctx, {});
-  svc.attachRuntime(fakeRuntime({ ask: async () => ({ answers: [{ selected: ['A'] }] }) }));
+  svc.attachRuntime(fakeRuntime());
   try {
-    const { l1 } = await start(svc, '弹窗先答');
-    const result = await svc.askUser(l1, { question: '选哪个？', options: ['A', 'B'] });
-    assert.equal(result.ok, true);
-    assert.equal(result.answer, 'A');
-    assert.equal(askRow(svc, result.messageId).status, 'answered');
-    // The late inbox answer hits the idempotency conflict instead of overwriting.
-    assert.throws(() => svc.answerAsk(result.messageId, 'B', 'ui-session-7'), /answered|回答/);
-    assert.equal(askRow(svc, result.messageId).answer, 'A');
-    // And askUser itself never surfaced that conflict.
-    assert.equal(result.ok, true);
+    const { run, l1 } = await start(svc, '整组一次提交');
+    const first = svc.askUser(l1, { title: '选哪个？', detail: '影响表结构', options: [{ label: 'A', description: '最省', recommended: true }, 'B'] });
+    assert.equal(first.pending, true, 'the tool never waits for the user');
+    assert.equal(first.batchLabel, `${run.displayId}-1`);
+    assert.ok(first.listText.includes('**第一、选哪个？**') && first.listText.includes('影响表结构') && first.listText.includes('- A. A —— 最省（建议）'), 'list text is the reply body the agent outputs verbatim');
+    assert.match(first.instruction, /结束回合/, 'the agent is told to end its turn instead of waiting');
+    assert.equal(svc.askWaiters, undefined, 'no hanging-wait registry remains');
+
+    // A second call from the same instance on the same node joins the open batch.
+    const second = svc.askUser(l1, { title: '还要补充吗？' });
+    assert.equal(second.batchId, first.batchId, 'same task + node + asker joins the open batch');
+    assert.equal(second.totalInBatch, 2);
+    assert.deepEqual(svc.db.prepare('SELECT seq,status FROM human_asks WHERE batch_id=? ORDER BY seq').all(first.batchId).map(r => [r.seq, r.status]), [[1, 'pending'], [2, 'pending']]);
+
+    // A partial batch is rejected atomically: nothing is written, nobody is messaged.
+    assert.throws(() => svc.answerBatch(first.batchId, [{ messageId: first.messageId, selected: ['A'] }], 'ui-session-7'), /第 2 题/);
+    assert.equal(svc.db.prepare("SELECT count(*) n FROM human_asks WHERE batch_id=? AND status='answered'").get(first.batchId).n, 0, 'nothing written on a partial submit');
+    const r = svc.answerBatch(first.batchId, [{ messageId: first.messageId, selected: ['A'], text: '尽量简单' }, { messageId: second.messageId, text: '不用' }], 'ui-session-7');
+    assert.equal(r.answered, 2);
+    assert.equal(askRow(svc, first.messageId).answer, 'A｜补充：尽量简单');
+    assert.equal(askRow(svc, second.messageId).answer, '补充：不用');
+    const pushed = svc.db.prepare("SELECT * FROM dispatches WHERE task_id=? AND type='ask.answered'").all(run.taskId);
+    assert.equal(pushed.length, 1, 'the whole batch is pushed to the asker as ONE message');
+    const payload = JSON.parse(pushed[0].payload_json);
+    assert.equal(pushed[0].target_session_id, l1);
+    assert.equal(payload.batchLabel, first.batchLabel);
+    assert.equal(payload.answers.length, 2);
+    assert.match(payload.receipt, /已记录/);
+    assert.throws(() => svc.answerBatch(first.batchId, [{ messageId: first.messageId, text: '再答' }], 'ui-session-7'), /already been answered/);
   } finally { close(svc, root); }
 });
 
-test('deadline fires after the row was answered elsewhere: the answer wins over timeout', async () => {
+test('the asking agent records its own chat reply: receipt returned, no message to any other agent, other sessions refused', async () => {
   const { root, ctx } = make(); const svc = newTestService(ctx, {});
-  svc.attachRuntime(fakeRuntime({ ask: () => new Promise(() => {}) }));
-  process.env.PILINE_ASK_TIMEOUT_MS = '80';
+  svc.attachRuntime(fakeRuntime());
   try {
-    const { run, l1 } = await start(svc, '超时前已答');
-    const pending = svc.askUser(l1, { question: '要不要继续？' });
-    await sleep(15);
-    const m = svc.db.prepare('SELECT * FROM human_asks WHERE task_id=?').get(run.taskId);
-    svc.answerAsk(m.id, '提前答了', 'ui-session-8');
-    // Simulate waiter loss (host restart between the answer and the deadline):
-    // the timer alone must re-read the row and prefer the answer.
-    svc.askWaiters.delete(m.id);
-    const result = await pending;
-    assert.equal(result.ok, true, 'answered beats the deadline');
-    assert.equal(result.timeout, undefined);
-    assert.equal(result.answer, '提前答了');
-    assert.equal(askRow(svc, m.id).status, 'answered', 'not expired');
-    assert.equal(svc.db.prepare("SELECT count(*) n FROM dispatches WHERE task_id=? AND type='ask.expired'").get(run.taskId).n, 0, 'no expiry notice');
-  } finally { delete process.env.PILINE_ASK_TIMEOUT_MS; close(svc, root); }
+    const { run, l1 } = await start(svc, '聊天入账');
+    const ask = svc.askUser(l1, { questions: [
+      { title: '方向？', options: [{ label: 'A' }, { label: 'B', recommended: true }] },
+      { title: '范围？', options: ['大', '小'], multi: true },
+    ] });
+    assert.equal(ask.count, 2);
+    assert.match(ask.listText, /\*\*第二、范围？\*\*/, 'questions are numbered 第一/第二 inside one list');
+    const r = svc.answerBatchFromChat(l1, { batchLabel: ask.batchLabel, answers: [{ n: 1, options: 'B' }, { n: 2, options: '大小', text: '先做核心' }] });
+    assert.equal(r.answered, 2);
+    assert.equal(r.receipt, `已记录 ${ask.batchLabel}：1-B、2-AB（先做核心）`, 'receipt uses option letters and echoes the text');
+    assert.match(r.instruction, /不要向上级/, 'the agent is told not to relay the answer');
+    assert.equal(askRow(svc, ask.messageIds[0]).answer, 'B');
+    assert.equal(askRow(svc, ask.messageIds[1]).answer, '大；小｜补充：先做核心', 'multi-select keeps every selected label plus the text supplement');
+    assert.deepEqual(splitAskAnswer(askRow(svc, ask.messageIds[1]).answer, true), { selected: ['大', '小'], text: '先做核心' }, 'stored answer splits back into labels and text');
+    assert.equal(svc.db.prepare("SELECT count(*) n FROM dispatches WHERE task_id=? AND type='ask.answered'").get(run.taskId).n, 0, 'the asker records in its own turn: nothing is dispatched');
+    assert.equal(svc.state().asks.length, 0);
+
+    // Another session of the same task may not record answers on the asker's behalf.
+    const other = svc.askUser(l1, { title: '第二组？' });
+    assert.equal(other.batchLabel, `${run.displayId}-2`, 'a new question after the batch closed opens the next batch');
+    const l2i = svc.db.prepare("SELECT * FROM agent_instances WHERE task_id=? AND kind='L2'").get(run.taskId);
+    svc.bindTaskSession({ taskId: run.taskId, role: 'L2', sessionId: 'dev-x', parentSessionId: l1, agentId: l2i.agent_id, agentInstanceId: l2i.id });
+    assert.throws(() => svc.answerBatchFromChat('dev-x', { batchId: other.batchId, answers: [{ n: 1, text: 'x' }] }), /发出这组提问/, 'only the asking agent may record');
+    assert.equal(askRow(svc, other.messageId).status, 'pending');
+  } finally { close(svc, root); }
+});
+
+test('legacy single-question input and legacy stored rows keep working (title/description mapping, string options normalized)', async () => {
+  const { root, ctx } = make(); const svc = newTestService(ctx, {});
+  svc.attachRuntime(fakeRuntime());
+  try {
+    const { run, l1 } = await start(svc, '旧形态兼容');
+    const legacy = svc.askUser(l1, { question: '旧形态？', options: ['A', 'B'], note: '旧说明', multi: true });
+    const m = askRow(svc, legacy.messageId);
+    assert.equal(m.question, '旧形态？'); assert.equal(m.detail, '旧说明'); assert.equal(m.multi, 1);
+    assert.deepEqual(JSON.parse(m.options_json).map(o => o.label), ['A', 'B']);
+    assert.match(legacy.listText, /无选项|A\. A/, 'legacy rows still render a list');
+
+    // A pre-v26 row (string options, empty batch_id) is hydrated as its own batch with normalized options.
+    svc.db.prepare("INSERT INTO human_asks (id,root_session_id,task_id,node_id,actor_agent_instance_id,question,options_json,multi,status,created_at) VALUES ('legacy-1','piline',?,?,?,?,'[\"X\",\"Y\"]',0,'pending',?)")
+      .run(run.taskId, null, m.actor_agent_instance_id, '旧题？', Date.now());
+    const row = svc.state().asks.find(a => a.id === 'legacy-1');
+    assert.ok(row, 'legacy row stays in the inbox');
+    assert.equal(row.batchId, 'legacy-1', 'a pre-v26 row is its own batch, keyed by its id');
+    assert.deepEqual(row.options, [{ label: 'X', description: '', recommended: false }, { label: 'Y', description: '', recommended: false }]);
+    assert.equal(row.batchCount, 1); assert.equal(typeof row.batchLabel, 'string');
+    assert.throws(() => svc.askUser(l1, { questions: [{ detail: '只有描述没有标题' }] }), /title|标题/);
+  } finally { close(svc, root); }
+});
+test('batch labels stay stable when two batches share the same millisecond (insertion order, never the random id)', async () => {
+  const { root, ctx } = make(); const svc = newTestService(ctx, {});
+  svc.attachRuntime(fakeRuntime());
+  try {
+    const { l1 } = await start(svc, '编号稳定');
+    const a = svc.askUser(l1, { questions: [{ title: '一？' }, { title: '二？' }] });
+    svc.answerBatchFromChat(l1, { batchId: a.batchId, answers: [{ n: 1, text: '甲' }, { n: 2, text: '乙' }] });
+    const b = svc.askUser(l1, { title: '三？' });
+    assert.equal(a.batchLabel, 'T001-1'); assert.equal(b.batchLabel, 'T001-2');
+    // Force the tie: every row shares one timestamp; the ordinal must follow insertion order, not the random uuid.
+    svc.db.prepare('UPDATE human_asks SET created_at=?').run(Date.now() - 1000);
+    assert.equal(svc.state().asks.find(x => x.id === b.messageId)?.batchLabel, 'T001-2', 'the later batch keeps ordinal 2 on a timestamp tie');
+    assert.throws(() => svc.answerBatchFromChat(l1, { batchLabel: 'T001-1', answers: [{ n: 1, text: '再答' }] }), /already been answered/, 'T001-1 still resolves to the first batch');
+    assert.equal(askRow(svc, b.messageId).status, 'pending');
+  } finally { close(svc, root); }
 });
 
 test('runningAgentCount counts live instances with sessions only', async () => {

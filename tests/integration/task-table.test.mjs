@@ -61,7 +61,7 @@ test('migration 011/012 upgrades to the current schema with the module default',
     const upgraded = ensureDatabase(dbPath, { kind: 'workspace', schemaPath: workspaceSchema, workspaceId: 'ws-1', workspacePath: ws });
     const db = upgraded.db;
     assert.equal(db.prepare('SELECT schema_version FROM workspace_meta WHERE id=1').get().schema_version, SCHEMA_VERSION);
-    assert.equal(SCHEMA_VERSION, 25, 'schema version bumped to 25 (v25 任务级会话模型)');
+    assert.equal(SCHEMA_VERSION, 26, 'schema version bumped to 26 (v25 任务级会话模型)');
     const col = db.prepare("SELECT * FROM pragma_table_info('tasks') WHERE name='module'").get();
     assert.ok(col, 'tasks.module exists after migration');
     assert.equal(col.type, 'TEXT');

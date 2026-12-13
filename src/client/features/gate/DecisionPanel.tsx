@@ -4,58 +4,78 @@ import { clockOf, pressable } from '../../lib/format';
 import { postAction } from '../../store/api';
 import { decisionBus } from '../../store/decision-bus';
 import { useDialogFocus } from '../../components/Modal';
+import { ASK_LETTERS } from '../../../shared/ask-batch';
 
 const isStepDone = (st: any) => st === 'done' || st === 'completed';
-const OptionRow = ({ label, desc, on, onClick }: any) => (
-  <div className={'pl-dp-opt' + (on ? ' on' : '')} {...(pressable(onClick, { role: 'radio', 'aria-checked': on }) as any)}><span className="dot" /><span className="tx"><span className="l">{label}</span>{desc ? <span className="d">{desc}</span> : null}</span></div>
+const OptionRow = ({ label, desc, on, onClick, multi = false, letter, recommended = false }: any) => (
+  <div className={'pl-dp-opt' + (on ? ' on' : '') + (multi ? ' multi' : '')} {...(pressable(onClick, { role: multi ? 'checkbox' : 'radio', 'aria-checked': on }) as any)}>
+    <span className="dot" /><span className="tx"><span className="l">{letter ? <span className="pl-dp-letter">{letter}</span> : null}{label}{recommended ? <span className="rec">{tr('dp.recommended')}</span> : null}</span>{desc ? <span className="d">{desc}</span> : null}</span></div>
 );
+type AskDraft = { selected: string[]; text: string };
+const answered = (d?: AskDraft) => Boolean(d && (d.selected.length || d.text.trim()));
 
+/** 插件页统一弹框：重决策（人工环节裁决）与轻询问（一组题逐题作答，最后一次确认提交）。 */
 export function DecisionPanel({ state, sessionId }: any) {
   useLang();
   const panelRef = useRef<HTMLDivElement>(null), [target, setTarget] = useState<any>(null), [choice, setChoice] = useState('approve'), [dest, setDest] = useState<string | null>(null);
-  const [comment, setComment] = useState(''), [picked, setPicked] = useState<string[]>([]), [text, setText] = useState('');
+  const [comment, setComment] = useState(''), [step, setStep] = useState(0), [drafts, setDrafts] = useState<Record<string, AskDraft>>({});
   const [busy, setBusy] = useState(false), [error, setError] = useState<string | null>(null), [done, setDone] = useState<string | null>(null);
 
-  useEffect(() => decisionBus.subscribe((t: any) => { setTarget(t); setChoice(t.kind === 'gate' ? 'approve' : ''); setDest(null); setComment(''); setPicked([]); setText(''); setError(null); setDone(null); }), []);
+  useEffect(() => decisionBus.subscribe((t: any) => { setTarget(t); setChoice('approve'); setDest(null); setComment(''); setStep(0); setDrafts({}); setError(null); setDone(null); }), []);
   const busyRef = useRef(busy); busyRef.current = busy;
   const close = useCallback(() => { if (!busyRef.current) setTarget(null); }, []);
   useDialogFocus(panelRef, close, !!target);
   if (!target) return null;
 
-  const isGate = target.kind === 'gate', task = (state?.tasks || []).find((t: any) => t.id === target.taskId) || null;
+  const isGate = target.kind === 'gate', isBatch = target.kind === 'askBatch';
+  const task = (state?.tasks || []).find((t: any) => t.id === target.taskId) || null;
   const node = isGate && task ? (task.nodes || []).find((n: any) => n.id === target.nodeId) : null;
-  const msg = !isGate ? ((state?.asks || []).find((m: any) => m.id === target.messageId) || target.msg || null) : null;
+  const batch = isBatch ? (state?.asks || []).filter((m: any) => m.batchId === target.batchId && m.status !== 'answered').sort((a: any, b: any) => (a.seq || 0) - (b.seq || 0)) : [];
+  const cur = batch[step] || batch[0] || null, curDraft = cur ? (drafts[cur.id] || { selected: [], text: '' }) : { selected: [], text: '' };
   const targets = isGate && task ? (task.edges || []).filter((e: any) => e.kind === 'rework' && e.fromId === target.nodeId).map((e: any) => ({ nodeId: e.toId, name: (task.nodes || []).find((n: any) => n.id === e.toId)?.name || e.toId, used: e.currentIterations || 0, max: e.maxIterations || 0 })) : [];
   const steps = isGate && task ? (task.nodes || []).filter((n: any) => n.nodeRole !== 'start' && n.nodeRole !== 'end') : [];
   const history = isGate && task ? [...(task.decisions || [])].reverse() : [];
-  const togglePick = (label: string) => setPicked(p => (msg?.multi ? (p.includes(label) ? p.filter(x => x !== label) : [...p, label]) : [label]));
-  const answer = picked.length ? (msg?.multi ? JSON.stringify(picked) : picked[0]) : text.trim();
+  const togglePick = (id: string, label: string, multi: boolean) => setDrafts((p) => { const d = p[id] || { selected: [], text: '' }; return { ...p, [id]: { ...d, selected: multi ? (d.selected.includes(label) ? d.selected.filter((x) => x !== label) : [...d.selected, label]) : [label] } }; });
+  const setText = (id: string, text: string) => setDrafts((p) => ({ ...p, [id]: { selected: p[id]?.selected || [], text } }));
 
   const submit = async () => {
     if (busy) return;
-    if (isGate && choice === 'rework') { if (!targets.length) { setError(tr('dp.noTarget')); return; } if (!comment.trim()) { setError(tr('dp.commentNeed')); return; } }
-    if (!isGate && !answer) { setError(tr('dp.answerNeed')); return; }
+    let payload: any, type: string;
+    if (isGate) {
+      if (choice === 'rework') { if (!targets.length) { setError(tr('dp.noTarget')); return; } if (!comment.trim()) { setError(tr('dp.commentNeed')); return; } }
+      type = 'task.gate'; payload = { taskId: target.taskId, nodeId: target.nodeId, verdict: choice, ...(choice === 'rework' ? { targetNodeId: dest || targets[0]?.nodeId } : {}), ...(comment.trim() ? { note: comment.trim() } : {}) };
+    } else {
+      if (!batch.length) { setError(tr('dp.gone')); return; }
+      const miss = batch.findIndex((m: any) => !answered(drafts[m.id]));
+      if (miss >= 0) { setStep(miss); setError(tr('dp.batchAnswerNeed', { n: batch[miss].seq || miss + 1 })); return; }
+      type = 'ask.batchAnswer'; payload = { batchId: target.batchId, answers: batch.map((m: any) => ({ messageId: m.id, selected: drafts[m.id]?.selected || [], text: drafts[m.id]?.text || '' })) };
+    }
     setBusy(true); setError(null);
-    const payload = isGate ? { taskId: target.taskId, nodeId: target.nodeId, verdict: choice, ...(choice === 'rework' ? { targetNodeId: dest || targets[0]?.nodeId } : {}), ...(comment.trim() ? { note: comment.trim() } : {}) } : { messageId: target.messageId, answer };
-    const r: any = await postAction('workspace', isGate ? 'task.gate' : 'ask.answer', payload, sessionId); setBusy(false);
-    if (!r.ok) { setError(errText(r.error, r.code)); return; } setDone(isGate ? choice : 'answered');
+    const r: any = await postAction('workspace', type, payload, sessionId); setBusy(false);
+    if (!r.ok) { setError(errText(r.error, r.code)); return; }
+    setDone(isGate ? choice : String(r.data?.result?.receipt || tr('inbox.answered')));
   };
 
-  const verdict = String(task?.note?.verdict || node?.prompt || ''), title = tr(isGate ? 'dp.gateTitle' : 'dp.askTitle'), note = task?.note || {}, noteKeys = ['requirements', 'spec', 'worktree'] as const;
-  const submitLabel = isGate ? (busy ? tr('dp.working') : done ? tr('dp.decided') : choice === 'approve' ? tr('dp.submitDecision') : choice === 'rework' ? tr('dp.submitRework') : tr('gate.abort')) : (busy ? tr('dp.working') : tr('dp.submitAnswer'));
-  const footer = (<>{error ? <div className="pl-dp-error" role="alert">{error}</div> : null}{done ? <div className="pl-dp-done">{tr(isGate ? 'dp.decided' : 'inbox.answered')}</div> : null}
-    <div className="pl-dp-bar"><button className="pl-button ghost" onClick={close} disabled={busy}>{tr('dp.later')}</button><button className={'pl-button primary' + (isGate && choice === 'rework' ? ' warn' : '')} onClick={submit} disabled={busy || !!done}>{submitLabel}</button></div></>);
+  const verdict = String(task?.note?.verdict || node?.prompt || ''), title = tr(isGate ? 'dp.gateTitle' : 'dp.askTitle');
+  const submitLabel = isGate ? (busy ? tr('dp.working') : done ? tr('dp.decided') : choice === 'approve' ? tr('dp.submitDecision') : choice === 'rework' ? tr('dp.submitRework') : tr('gate.abort')) : (busy ? tr('dp.working') : tr('dp.submitBatch'));
+  const last = step >= batch.length - 1;
+  const footer = (<>{error ? <div className="pl-dp-error" role="alert">{error}</div> : null}
+    {done ? <div className="pl-dp-done">{isGate ? tr('dp.decided') : tr('dp.batchDone', { name: cur?.batchFromName || cur?.fromName || 'Agent', receipt: done })}</div> : null}
+    <div className="pl-dp-bar"><button className="pl-button ghost" onClick={close} disabled={busy}>{tr('dp.later')}</button>
+      {!isGate && step > 0 ? <button className="pl-button" onClick={() => setStep((s) => s - 1)} disabled={busy}>{tr('dp.prev')}</button> : null}
+      {!isGate && !last ? <button className="pl-button primary" onClick={() => setStep((s) => s + 1)} disabled={busy}>{tr('dp.next')}</button> : null}
+      <button className={'pl-button primary' + (isGate && choice === 'rework' ? ' warn' : '')} onClick={submit} disabled={busy || !!done || (!isGate && !last)}>{submitLabel}</button></div></>);
 
   return (<div className="pl-modal pl-modal-dp" onClick={close} role="presentation">
     <div className={'pl-dp-panel' + (isGate ? ' wide' : '')} ref={panelRef} onClick={e => e.stopPropagation()} role="dialog" aria-modal="true" aria-label={title}>
       <div className="pl-dp-head"><span className="pl-dp-title">{title}</span>{task ? <><span className="pl-id">{task.displayId}</span><span className="pl-dp-sub">{task.title}</span></> : null}<span className="pl-spacer" /><button className="pl-button ghost" onClick={close} aria-label={tr('dp.close')}>✕</button></div>
-      {!task || (isGate ? !node : !msg) ? <div className="pl-dp-body">{tr('dp.gone')}<div className="pl-dp-bar"><button className="pl-button" onClick={close}>{tr('dp.close')}</button></div></div>
+      {isGate && (!task || !node) || isBatch && !batch.length ? <div className="pl-dp-body">{tr('dp.gone')}<div className="pl-dp-bar"><button className="pl-button" onClick={close}>{tr('dp.close')}</button></div></div>
         : isGate ? (<div className="pl-dp-body">
           <div className="pl-dp-flow">{steps.map((s: any, i: number) => <React.Fragment key={s.id}>{i ? <span className={'ln' + (isStepDone(s.status) ? ' done' : '')} /> : null}<span className={'st' + (isStepDone(s.status) ? ' done' : '') + (s.id === node?.id ? ' cur' : '')}><i />{s.name}</span></React.Fragment>)}</div>
           <div className="pl-dp-grid"><div>
             <div className="pl-dp-sec">{tr('dp.verdict')}</div>{verdict ? <div className="pl-dp-verdict">{verdict}</div> : null}
-            {node?.prompt && note.verdict ? <div className="pl-dp-check">{tr('dp.check')} · {String(node.prompt)}</div> : null}
-            <div className="pl-dp-links">{note.report ? <span className="pl-chip">{tr('dp.report')} · {String(note.report)}</span> : null}{noteKeys.map(k => (note[k] ? <span key={k} className="pl-chip">{tr(k === 'worktree' ? 'dp.branch' : 'dp.' + k)}</span> : null))}</div>
+            {node?.prompt && verdict ? <div className="pl-dp-check">{tr('dp.check')} · {String(node.prompt)}</div> : null}
+            <div className="pl-dp-links">{task.note?.report ? <span className="pl-chip">{tr('dp.report')} · {String(task.note.report)}</span> : null}{(['requirements', 'spec', 'worktree'] as const).map((k) => (task.note?.[k] ? <span key={k} className="pl-chip">{tr(k === 'worktree' ? 'dp.branch' : 'dp.' + k)}</span> : null))}</div>
           </div><div>
             <div className="pl-dp-sec">{tr('dp.yourDecision')}</div>
             <OptionRow label={tr('gate.approve')} desc={tr('dp.approveDesc')} on={choice === 'approve'} onClick={() => setChoice('approve')} />
@@ -69,11 +89,13 @@ export function DecisionPanel({ state, sessionId }: any) {
               {history.map((e: any, i: number) => <div key={i} className="h"><span className="pl-chip">{clockOf(e.createdAt)}</span>
                 <span>{EVENT_LABEL[e.type] ? tr(EVENT_LABEL[e.type]) : String(e.type || '')}</span>{e.note ? <span className="note">{String(e.note).slice(0, 80)}</span> : null}</div>)}</div> : null}
           </div></div></div>
-        ) : (<div className="pl-dp-body">
-          <div className="pl-dp-meta">{tr('dp.askedBy', { name: msg?.fromName || 'Agent' })}{msg?.nodeName ? <span className="pl-chip">{msg.nodeName}</span> : null}{msg?.status === 'expired' ? <span className="pl-chip">{tr('inbox.expired')}</span> : null}</div>
-          <div className="pl-dp-bg">{String(msg?.question || '')}</div>
-          {(msg?.options || []).length ? <div className="pl-dp-sec">{tr('dp.pick')}</div> : null}
-          {(msg?.options || []).map((o: string, i: number) => <OptionRow key={'o' + i} label={o} on={picked.includes(o)} onClick={() => togglePick(o)} />)}
-          <textarea className="pl-dp-text" rows={2} value={text} placeholder={tr('dp.freeText')} disabled={busy || !!done} onChange={e => setText(e.target.value)} />{footer}</div>)}
+        ) : cur ? (<div className="pl-dp-body">
+          <div className="pl-dp-meta">{tr('dp.askedBy', { name: cur.batchFromName || cur.fromName || 'Agent' })}{cur.batchNodeName || cur.nodeName ? <span className="pl-chip">{cur.batchNodeName || cur.nodeName}</span> : null}<span className="pl-chip">{cur.batchLabel}</span>{cur.status === 'expired' ? <span className="pl-chip">{tr('inbox.expired')}</span> : null}</div>
+          <div className="pl-dp-step">{tr('dp.batchStep', { n: cur.seq || step + 1, total: batch.length })}</div>
+          <div className="pl-dp-bg"><span className="pl-dp-q">{String(cur.question || '')}</span>{cur.detail ? <span className="pl-dp-qdetail">{String(cur.detail)}</span> : null}</div>
+          {(cur.options || []).length ? <div className="pl-dp-sec">{tr(cur.multi ? 'dp.pickMulti' : 'dp.pick')}</div> : null}
+          {(cur.options || []).map((o: any, i: number) => <OptionRow key={'o' + i} label={o.label} desc={o.description} recommended={o.recommended} multi={!!cur.multi} letter={ASK_LETTERS[i]} on={curDraft.selected.includes(o.label)} onClick={() => togglePick(cur.id, o.label, !!cur.multi)} />)}
+          <textarea className="pl-dp-text" rows={3} value={curDraft.text} placeholder={tr('dp.freeTextAsk')} disabled={busy || !!done} onChange={e => setText(cur.id, e.target.value)} />{footer}</div>)
+        : (<div className="pl-dp-body">{tr('dp.gone')}<div className="pl-dp-bar"><button className="pl-button" onClick={close}>{tr('dp.close')}</button></div></div>)}
     </div></div>);
 }

@@ -19,8 +19,10 @@ export const l1SessionOf = (db: any, taskId: string): string | null =>
 
 export const insertHumanAsk = (tx: any, p: any) => putRow(tx, 'human_asks', {
   ...actorMeta(tx, p), question: String(p.question || '').slice(0, 2000),
+  detail: String(p.detail || '').slice(0, 2000),
   options_json: JSON.stringify(Array.isArray(p.options) ? p.options : []).slice(0, 8000),
-  multi: p.multi ? 1 : 0, status: p.status || 'pending', timeout_at: p.timeoutAt ?? null,
+  multi: p.multi ? 1 : 0, batch_id: String(p.batchId || ''), seq: Number(p.seq) || 0,
+  status: p.status || 'pending', timeout_at: p.timeoutAt ?? null,
 });
 
 export const insertTaskNotice = (tx: any, p: any) => putRow(tx, 'task_notices', {

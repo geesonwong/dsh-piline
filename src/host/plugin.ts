@@ -4,7 +4,7 @@ import { registerRoutes } from './routes.js';
 import { registerAutomation } from './tools.js';
 import { registerProjectPromptSection } from './prompt-section.js';
 
-export const inject = ['connection', 'workspaceRegistry', 'subagents', 'agents', 'userQuestions', 'systemPrompt'];
+export const inject = ['connection', 'workspaceRegistry', 'subagents', 'agents', 'systemPrompt'];
 
 export function apply(ctx: any, config: any) {
   const service = new PilineService(ctx, config || {});

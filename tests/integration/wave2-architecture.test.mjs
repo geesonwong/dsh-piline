@@ -59,9 +59,6 @@ test('1. Multi-workspace concurrency: interleaved B writes during A awaits never
 
   let releaseActivationA;
   const activationGateA = new Promise(resolve => { releaseActivationA = resolve; });
-  let releaseAskA;
-  const askGateA = new Promise(resolve => { releaseAskA = resolve; });
-
   svc.attachRuntime({
     subagents: {
       getProvider: name => (name === 'spawn' ? { name, prepareContinuable: async () => ({}) } : undefined),
@@ -74,12 +71,6 @@ test('1. Multi-workspace concurrency: interleaved B writes during A awaits never
       listDescendants: async rootId => (rootId === 'main-a' ? [{ id: 'child-a', parentId: 'main-a', depth: 1 }] : [{ id: 'child-b', parentId: 'main-b', depth: 1 }]),
     },
     agents: { get: id => ({ id }) },
-    userQuestions: {
-      ask: async () => {
-        await askGateA;
-        return { answers: [{ id: 'ask', selected: ['A-Choice'] }] };
-      },
-    },
   });
 
   try {
@@ -106,17 +97,14 @@ test('1. Multi-workspace concurrency: interleaved B writes during A awaits never
     assert.equal(dbB.prepare('SELECT count(*) n FROM tasks WHERE title=?').get('A并发任务').n, 0);
     assert.equal(dbB.prepare('SELECT count(*) n FROM tasks WHERE title=?').get('B穿插任务').n, 1);
 
-    // Concurrent askUser on A while writes interleave on B
-    const askAPromise = svc.askUser('l1-a', { question: 'A要确认吗？', options: ['A-Choice', 'Other'] });
-    await new Promise(r => setTimeout(r, 15));
+    // v0.4.0：askUser 立即返回（不再挂起）；登记后 B 的写入穿插，答案必须只落 dbA
+    const askA = svc.askUser('l1-a', { question: 'A要确认吗？', options: ['A-Choice', 'Other'] });
+    assert.equal(askA.pending, true);
     svc.action({ sessionId: 'main-b', type: 'workspace.prompt.save', payload: { prompt: 'B提示词' } });
-    assert.equal(svc.db, dbB, 'active cursor moved to B during A askUser');
-
-    releaseAskA();
-    const askRes = await askAPromise;
-    assert.equal(askRes.ok, true);
-    assert.equal(askRes.answer, 'A-Choice');
-    assert.equal(dbA.prepare('SELECT status, answer FROM human_asks WHERE id=?').get(askRes.messageId)?.answer, 'A-Choice', 'answer written to dbA');
+    assert.equal(svc.db, dbB, 'active cursor moved to B after A askUser');
+    const answered = svc.action({ sessionId: 'main-a', type: 'ask.batchAnswer', payload: { batchId: askA.batchId, answers: [{ messageId: askA.messageId, selected: ['A-Choice'] }] } });
+    assert.equal(answered.result.ok, true);
+    assert.equal(dbA.prepare('SELECT status, answer FROM human_asks WHERE id=?').get(askA.messageId)?.answer, 'A-Choice', 'answer written to dbA');
     assert.equal(dbB.prepare('SELECT count(*) n FROM human_asks').get().n, 0, 'zero asks leaked into dbB');
     assert.equal(runB.l1SessionId, 'l1-b');
   } finally {

@@ -55,6 +55,7 @@ const WORKSPACE: Record<string, Handler> = {
   'task.archive': mutateWs((w, p) => archiveTaskDomain(w, p.taskId)), 'task.pause': mutateWs((w, p) => pauseTaskDomain(w, p.taskId)), 'task.resume': mutateWs((w, p) => resumeTaskDomain(w, p.taskId)),
   'task.gate': (s, _w, p, b) => s.applyHumanGate({ ...p, sessionId: b?.sessionId || null }),
   'ask.answer': (s, w, p, b) => ({ ...s.stateForContext(w), result: s.answerAsk(p.messageId, p.answer, b?.sessionId || null, w) }),
+  'ask.batchAnswer': (s, w, p, b) => ({ ...s.stateForContext(w), result: s.answerBatch(p.batchId, p.answers, b?.sessionId || null, w) }),
   'task.complete': fwd('completeTask'), 'task.terminate': (s, w, p, b) => s.terminateTask({ ...p, actorSession: b?.sessionId || w.sessionId || null, actorKind: 'human' }, w), 'task.rework': fwd('reworkTask'),
   'agent.avatar': fwd('setAvatar'), 'agent.save': fwd('setAgent'), 'agent.create': fwd('createAgent'), 'agent.delete': fwd('deleteAgent'),
   'graph.create': fwd('createGraph'), 'graph.save': fwd('saveGraph'), 'graph.newDraft': fwd('newDraft'), 'graph.archive': fwd('archiveGraph'),

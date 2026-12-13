@@ -29,7 +29,7 @@ const GLOBAL_PATHS = { globalDbPath: resolveGlobalDbPath, profileDir: resolvePro
 export class PilineService {
   ctx: any; config: any; closed = false; runtime: any = null; dispatcher: any = null;
   storeManager = new StoreManager(); changeBus = new ChangeBus(); sessionState = Sess.createSessionRuntimeState();
-  askWaiters = new Map<string, (v: any) => void>(); stopConfirmAt = new BoundedMap<string, number>(200, 120000);
+  stopConfirmAt = new BoundedMap<string, number>(200, 120000);
   statusPushTimer: any = null; commandRegistry: any = null; commandsInstanceInfo: any = null; currentSessionId: string | null = null;
   registrations: any = { commands: [], skills: [], tools: [], promptSection: [], registeredAt: null };
   promptSectionDiag: any = { state: 'unregistered', error: null, textFailures: 0, lastTextError: null };
@@ -196,15 +196,16 @@ export class PilineService {
   listArtifacts(sid: string, p: any = {}) { return this.l12(sid, p, (w, a) => Task.listArtifactsDomain(w, a, p)); }
   taskDirFor(sid: string) { return this.l12(sid, null, (w, a) => { const r = Task.taskDirForDomain(w, a); if (r.created) this.noteChange(); return { taskId: r.taskId, dir: r.dir, prompt: r.prompt }; }); }
   async bindL2(sid: string, p: any, callerAgent: any = null) { const r = await this.withActor(sid, ['L1'], null, (w, a) => Sess.bindL2Domain(w, a, p, callerAgent, this.runtime, this.sessionState)); this.noteChange(); return r; }
-  askUser(sid: string, p: any, exec: any = null) { return this.l12(sid, p, (w, a) => Inter.askUserDomain(w, a, p, exec, this.runtime, this.askWaiters, () => this.noteChange())); }
-  answerAsk(id: string, ans: any, sess: any = null, wctx?: WorkspaceContext) { return Inter.answerAskDomain(this.ctxOf(wctx).db, id, ans, sess, this.askWaiters, () => this.noteChange()); }
+  askUser(sid: string, p: any) { return this.l12(sid, p, (w, a) => Inter.askUserDomain(w, a, p)); }
+  answerBatchFromChat(sid: string, p: any) { return this.l12(sid, p, (w, a) => Inter.answerBatchFromChatDomain(w.db, a, p, () => this.noteChange())); }
+  answerBatch(batchId: string, answers: any, sess: any = null, wctx?: WorkspaceContext) { return Inter.answerBatchDomain(this.ctxOf(wctx).db, batchId, answers, { session: sess, via: 'panel' }, () => this.noteChange()); }
+  answerAsk(id: string, ans: any, sess: any = null, wctx?: WorkspaceContext) { return Inter.answerAskDomain(this.ctxOf(wctx).db, id, ans, sess, () => this.noteChange()); }
   expireAsk(id: string, db?: any) { return Inter.expireAskDomain(db || this.ctxOf().db, id, () => this.noteChange()); }
   notifyUser(sid: string, p: any) { return this.l12(sid, p, (w, a) => Inter.notifyUserDomain(w, a, p, () => this.noteChange())); }
   consult(sid: string, p: any) { return this.l12(sid, p, (w, a) => Inter.consultDomain(w, a, p, () => this.noteChange())); }
   consultReply(sid: string, p: any) { return this.l12(sid, p, (w, a) => Inter.consultReplyDomain(w, a, p, () => this.noteChange())); }
   consultGet(sid: string, p: any = {}) { return this.l12(sid, p, (w, a) => Inter.consultGetDomain(w, a, p)); }
-  sendHumanCard(sid: any, args: any, exec: any) { return this.withActor(sid, ['L1'], null, (w, a) => Inter.sendHumanCardDomain(w, a, args, exec, this.runtime)); }
-  runHumanGate(sid: any, args: any, exec: any) { return this.withActor(sid, ['L1'], null, (w, a) => Inter.runHumanGateDomain(w, a, args, exec, this.runtime, payload => this.applyHumanGate(payload, w))); }
+  runHumanGate(sid: any, args: any) { return this.withActor(sid, ['L1'], null, (w, a) => Inter.runHumanGateDomain(w, a, args, payload => this.applyHumanGate(payload, w))); }
   pilineCommand(name: string, agent: any, rawInput: any, signal: any = null) { return runPilineCommand(this, this.resolveContext(agent?.id ?? this.currentSessionId), this.stopConfirmAt, name, agent, rawInput, signal); }
   event(tx: any, opts: any = {}) { return insertTaskEvent(tx, opts); }
   classifyRunEnd(stopReason: any) { return Sess.classifyRunEnd(stopReason); }

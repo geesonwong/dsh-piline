@@ -1,96 +1,129 @@
-// Human/Agent interaction domain: askUser, answerAsk, expireAsk, notifyUser, consult, human card & gate.
+// Human/Agent interaction domain: askUser (成组登记), ask answer (整组一次入账/一次派发), expireAsk, notifyUser, consult, human gate.
+import { randomUUID } from 'node:crypto';
 import { assertCond, mustGet } from '../core/errors.js';
 import { withImmediateTx } from '../core/db.js';
 import { type WorkspaceContext } from '../core/store-manager.js';
 import { enqueueDispatch } from '../dispatch.js';
-import { getTaskById, listReworkTargets } from '../repo/task-repo.js';
+import { getTaskById } from '../repo/task-repo.js';
+import { askAnswerText, formatAskList, formatAskReceipt, normalizeAskQuestions, parseOptionTokens, parseStoredOptions } from '../../shared/ask-batch.js';
 import { agentIdOfInstance, insertConsult, insertHumanAsk, insertTaskNotice, l1SessionOf, listConsultsForActor } from '../repo/collab-repo.js';
 
-const ASK_WAKE = { pilineAskWake: true };
-const PENDING_REASON = '问题已进入待决策收件箱，答案到达后会以消息推送给你；期间可继续做不依赖答案的工作。';
+const ASK_TIMEOUT_MS = () => (Number(process.env.PILINE_ASK_TIMEOUT_MS) > 0 ? Number(process.env.PILINE_ASK_TIMEOUT_MS) : 86_400_000);
+/** 提问登记后 Agent 的固定动作：清单作为回复正文输出并结束回合，不等待、不转述。 */
+export const ASK_END_INSTRUCTION = '把 listText 原样作为本轮回复正文输出，然后立即结束回合。不要等待答案，不要把这条提问转述给 L1、L0 或其他 Agent；用户会在本对话直接回复，届时用 piline_ask_answer 一次入账整组答案，把 receipt 原样输出后继续工作。';
+export const ASK_ANSWER_INSTRUCTION = '把 receipt 原样作为回复正文输出，然后依据答案继续工作；不要向上级或其他 Agent 转述。';
 const getActorNode = (db: any, actor: any, nodeId: any) => mustGet(db.prepare('SELECT * FROM nodes WHERE id=? AND task_id=?').get(String(nodeId), actor.taskId), 'node/not-found', 'Node not found.');
 export const requireActorInstance = (actor: any, tool: string) =>
   assertCond(actor.agentInstanceId, 'actor/no-instance', `${tool}: 本会话未绑定 Agent 实例；请先由 L1 调用 piline_agent_bind 绑定后再使用。`, 409);
 
-function normalizeQuestions(p: any) {
-  const isMultiQ = Array.isArray(p.questions) && p.questions.length > 1;
-  const qs = (isMultiQ ? (p.questions as any[]).slice(0, 5) : [p]).map(q => ({
-    question: String(q?.question || '').trim(), multi: q?.multi === true || q?.multi === 1, note: String(q?.note || '').trim().slice(0, 1000),
-    options: (Array.isArray(q?.options) ? q.options : []).map((o: any) => typeof o === 'string'
-      ? { label: o.trim().slice(0, 200), description: '' }
-      : { label: String(o?.label ?? '').trim().slice(0, 200), description: String(o?.description || '').trim().slice(0, 200) }).filter((o: any) => o.label).slice(0, 8),
-  }));
-  assertCond(!qs.some(q => !q.question), 'ask/question', isMultiQ ? 'every question needs its question text.' : 'question is required.');
-  return { isMultiQ, header: String(p.header || 'PiLine 提问').trim().slice(0, 40) || 'PiLine 提问', qs };
+/** 组编号：任务号 + 该任务内按首发时间排的序号（如 T004-1），聊天正文、插件卡片与回执共用。 */
+export function batchLabelOf(db: any, taskId: any, batchId: string): string {
+  const rows = db.prepare("SELECT batch_id, MIN(created_at) firstAt FROM human_asks WHERE task_id=? AND batch_id<>'' GROUP BY batch_id ORDER BY firstAt, MIN(rowid)").all(taskId);
+  const idx = rows.findIndex((r: any) => r.batch_id === batchId);
+  return `${getTaskById(db, taskId).display_id || 'T'}-${idx >= 0 ? idx + 1 : rows.length + 1}`;
 }
-const extractAnswer = (picked: any, multi: boolean): string => {
-  const sel = Array.isArray(picked?.selected) ? picked.selected : (picked?.selected ? [picked.selected] : []);
-  return sel.length ? (multi ? JSON.stringify(sel) : sel.join('；')) : String(picked?.text ?? picked?.value ?? '').trim();
-};
+const openBatchOf = (tx: any, actor: any) => tx.prepare(
+  "SELECT batch_id FROM human_asks WHERE task_id=? AND node_id IS ? AND actor_agent_instance_id=? AND status IN ('pending','expired') AND batch_id<>'' ORDER BY created_at DESC LIMIT 1",
+).get(actor.taskId, actor.nodeId ?? null, actor.agentInstanceId || null);
 
-export async function askUserDomain(wctx: WorkspaceContext, actor: any, p: any, exec: any, runtime: any, askWaiters: Map<string, (v: any) => void>, onChange: () => void) {
+/** 提问成组登记：同一任务 + 同一环节 + 同一发问 Agent 实例的未答问题自动并入同一组。不弹宿主控件、不阻塞。 */
+export function askUserDomain(wctx: WorkspaceContext, actor: any, p: any) {
   requireActorInstance(actor, 'ask_user');
-  const { isMultiQ, header, qs } = normalizeQuestions(p);
-  const timeoutMs = Number(process.env.PILINE_ASK_TIMEOUT_MS) > 0 ? Number(process.env.PILINE_ASK_TIMEOUT_MS) : 86_400_000;
-  const ids: string[] = withImmediateTx(wctx.db, tx => qs.map(q => insertHumanAsk(tx, {
-    taskId: actor.taskId, nodeId: actor.nodeId, actorAgentId: actor.agentId || null, actorInstanceId: actor.agentInstanceId || null, actorSessionId: actor.sessionId,
-    question: q.note ? `${q.question}（${q.note}）` : q.question, options: q.options.map((o: any) => o.label), multi: q.multi ? 1 : 0, timeoutAt: Date.now() + timeoutMs, status: 'pending',
-  })));
-  onChange();
-  const rowOf = (id: string) => wctx.db.prepare('SELECT status,answer FROM human_asks WHERE id=?').get(id) || {};
-  const idRes = isMultiQ ? { messageIds: ids } : { messageId: ids[0] };
-  const ansRes = (extra: any = {}) => isMultiQ ? { ok: true, messageIds: ids, answers: ids.map(id => rowOf(id).answer || ''), ...extra } : { ok: true, messageId: ids[0], answer: rowOf(ids[0]).answer || '', ...extra };
-  const uq = runtime?.userQuestions;
-  if (!uq?.ask) return { pending: true, ...idRes, reason: PENDING_REASON };
-  const allInbox = Promise.all(ids.map(id => new Promise(resolve => { askWaiters.set(id, resolve); })));
-  let timerHandle: any = null;
-  const timerPromise = new Promise<string>(resolve => { timerHandle = setTimeout(() => resolve('timeout'), timeoutMs); timerHandle?.unref?.(); });
-  try {
-    let raced: any;
-    try {
-      raced = await Promise.race([
-        uq.ask({
-          questions: qs.map((q, i) => ({
-            id: isMultiQ ? `q${i}` : 'ask', question: q.question, header, multiSelect: q.multi, ...(q.note ? { detail: q.note } : {}),
-            ...(q.options.length ? { options: q.options.map((o: any) => (isMultiQ ? { label: o.label, description: o.description || undefined } : { label: o.label })) } : {}),
-          })),
-          agent: exec?.agent || null, signal: exec?.signal,
-        }),
-        timerPromise, allInbox.then(() => ASK_WAKE),
-      ]);
-    } catch (e: any) { return { pending: true, ...idRes, reason: `${PENDING_REASON}（交互提问未送达：${String(e?.message || e).slice(0, 150)}）` }; }
-    if (raced === ASK_WAKE) return ansRes({ via: 'inbox' });
-    if (raced === 'timeout') {
-      if (!isMultiQ && rowOf(ids[0]).status === 'answered') return ansRes();
-      for (const id of ids) if (rowOf(id).status !== 'answered') expireAskDomain(wctx.db, id, onChange);
-      return { timeout: true, ...idRes };
-    }
-    const answers = qs.map((q, i) => extractAnswer((isMultiQ && raced?.answers?.find((a: any) => a?.id === `q${i}`)) || raced?.answers?.[i], q.multi));
-    if (!isMultiQ) return rowOf(ids[0]).status === 'answered' ? ansRes({ via: 'inbox' }) : answerAskDomain(wctx.db, ids[0], answers[0], actor.sessionId, askWaiters, onChange);
-    for (let i = 0; i < ids.length; i++) if (rowOf(ids[i]).status !== 'answered' && answers[i]) answerAskDomain(wctx.db, ids[i], answers[i], actor.sessionId, askWaiters, onChange);
-    return ansRes();
-  } finally { if (timerHandle) clearTimeout(timerHandle); for (const id of ids) askWaiters.delete(id); }
+  const qs = normalizeAskQuestions(p);
+  assertCond(qs.length && !qs.some((q: any) => !q.title), 'ask/question', 'every question needs a title (question 字段)。');
+  const timeoutMs = ASK_TIMEOUT_MS();
+  const res = withImmediateTx(wctx.db, tx => {
+    const open = openBatchOf(tx, actor), batchId = open?.batch_id || randomUUID();
+    const seqStart = (tx.prepare('SELECT MAX(seq) m FROM human_asks WHERE batch_id=?').get(batchId)?.m || 0) + 1;
+    const ids = qs.map((q, i) => insertHumanAsk(tx, {
+      taskId: actor.taskId, nodeId: actor.nodeId, actorAgentId: actor.agentId || null, actorInstanceId: actor.agentInstanceId || null, actorSessionId: actor.sessionId,
+      question: q.title, detail: q.detail, options: q.options, multi: q.multi, batchId, seq: seqStart + i, timeoutAt: Date.now() + timeoutMs, status: 'pending',
+    }));
+    const total = tx.prepare("SELECT count(*) n FROM human_asks WHERE batch_id=? AND status IN ('pending','expired')").get(batchId)?.n || 0;
+    const stored = qs.map((q, i) => ({ ...q, seq: seqStart + i }));
+    return { ids, batchId, total, batchLabel: batchLabelOf(tx, actor.taskId, batchId), stored };
+  });
+  return {
+    pending: true, batchId: res.batchId, batchLabel: res.batchLabel, messageIds: res.ids, messageId: res.ids[0],
+    count: qs.length, totalInBatch: res.total, questions: res.stored.map((q: any) => ({ seq: q.seq, title: q.title })),
+    listText: formatAskList(res.batchLabel, res.stored), replyTool: 'piline_ask_answer', instruction: ASK_END_INSTRUCTION,
+  };
 }
 
-export function answerAskDomain(db: any, messageId: string, answer: any, session: string | null, askWaiters: Map<string, (v: any) => void>, onChange: () => void) {
+type BatchAnswerInput = { messageId?: string; seq?: number; selected?: string[]; text?: string };
+/** 整组一次入账：组内每道未答题都必须有答案；面板作答时只压一条消息派发给发问 Agent。 */
+export function answerBatchDomain(db: any, batchId: any, input: BatchAnswerInput[] = [], opts: { session?: any; via: 'panel' | 'actor' } , onChange: () => void) {
+  const bid = String(batchId || '').trim();
+  const rows = mustGet(bid && db.prepare("SELECT * FROM human_asks WHERE batch_id=? ORDER BY seq, created_at").all(bid), 'ask/not-found', 'Ask batch not found.');
+  const byId = new Map<string, BatchAnswerInput>(), bySeq = new Map<number, BatchAnswerInput>();
+  for (const a of input) { if (a?.messageId) byId.set(String(a.messageId), a); if (a?.seq) bySeq.set(Number(a.seq), a); }
+  const plan: Array<{ row: any; answer: string; selected: string[]; text: string }> = rows.filter((r: any) => r.status !== 'answered').map((r: any) => {
+    const a: BatchAnswerInput = byId.get(r.id) || bySeq.get(r.seq) || {}, options = parseStoredOptions(r.options_json);
+    let selected = (Array.isArray(a.selected) ? a.selected : []).flatMap((s: any) => parseOptionTokens({ title: '', detail: '', multi: false, options }, s));
+    selected = [...new Set(selected)]; if (!r.multi) selected = selected.slice(0, 1);
+    const text = String(a.text ?? '').trim().slice(0, 2000);
+    assertCond(askAnswerText(selected, text), 'ask/answer', `第 ${r.seq} 题还没有答案：每题都必须选择选项或填写文字后才能提交。`);
+    return { row: r, answer: askAnswerText(selected, text), selected, text };
+  });
+  assertCond(plan.length, 'ask/answered', 'This question batch has already been answered.', 409);
+  const first = rows[0], batchLabel = batchLabelOf(db, first.task_id, bid), now = Date.now();
+  const qs = rows.map((r: any) => ({ title: r.question, detail: r.detail || '', multi: !!r.multi, options: parseStoredOptions(r.options_json) }));
+  const receipt = formatAskReceipt(batchLabel, plan.map(({ row, selected, text }) => ({ seq: row.seq, selected, text })), qs);
+  withImmediateTx(db, tx => {
+    for (const { row, answer } of plan) tx.prepare("UPDATE human_asks SET status='answered', answer=?, answered_at=?, answered_by_session=? WHERE id=?").run(answer, now, opts.session ? String(opts.session) : null, row.id);
+    const target = tx.prepare('SELECT session_id, kind FROM agent_instances WHERE id=?').get(first.actor_agent_instance_id || '');
+    const self = opts.via === 'actor' || (opts.session && target?.session_id && String(opts.session) === String(target.session_id));
+    if (target?.session_id && !self) {
+      enqueueDispatch(tx, {
+        taskId: first.task_id, nodeId: first.node_id, targetSessionId: target.session_id, targetRole: target.kind === 'L1' ? 'L1' : 'L2', type: 'ask.answered', causeId: `ask:${bid}`,
+        payload: { messageId: bid, batchLabel, receipt, via: 'panel', instruction: '用户已在 PiLine 插件页回答，请据此继续工作，不要转述。', answers: plan.map(({ row, answer }) => ({ seq: row.seq, title: row.question, answer })) },
+        actorSession: opts.session || null,
+      });
+    }
+  });
+  onChange();
+  return { ok: true, batchId: bid, batchLabel, answered: plan.length, receipt };
+}
+
+/** 聊天内作答入账（piline_ask_answer）：只有发问的 Agent 实例可入账；答案按题号给出，选项可用字母（多选连写如 AC）或选项文字。 */
+export function answerBatchFromChatDomain(db: any, actor: any, p: any, onChange: () => void) {
+  requireActorInstance(actor, 'ask_answer');
+  const key = String(p?.batchId || p?.batchLabel || '').trim();
+  assertCond(key, 'ask/batch', 'batchId 或 batchLabel 必填（例如 T004-1）。');
+  const ids = db.prepare("SELECT DISTINCT batch_id FROM human_asks WHERE task_id=? AND batch_id<>''").all(actor.taskId).map((r: any) => r.batch_id);
+  const batchId = ids.find((id: string) => id === key) || ids.find((id: string) => batchLabelOf(db, actor.taskId, id) === key);
+  const rows = mustGet(batchId && db.prepare('SELECT actor_agent_instance_id, actor_session_id FROM human_asks WHERE batch_id=?').all(batchId), 'ask/not-found', `没有找到这组提问：${key}`);
+  assertCond(rows.some((r: any) => (r.actor_agent_instance_id && r.actor_agent_instance_id === actor.agentInstanceId) || (r.actor_session_id && r.actor_session_id === actor.sessionId)), 'ask/not-asker', '只有发出这组提问的 Agent 可以入账。', 403);
+  const stored = db.prepare('SELECT * FROM human_asks WHERE batch_id=? ORDER BY seq, created_at').all(batchId);
+  const input: BatchAnswerInput[] = (Array.isArray(p?.answers) ? p.answers : []).map((a: any) => {
+    const row = stored.find((r: any) => r.seq === Number(a?.n || a?.seq)), options = parseStoredOptions(row?.options_json || '[]');
+    const q = { title: '', detail: '', multi: false, options };
+    let selected = parseOptionTokens(q, Array.isArray(a?.options) ? a.options.join(' ') : a?.options);
+    if (!row?.multi) selected = selected.slice(0, 1);
+    return { seq: row?.seq, selected, text: String(a?.text ?? a?.value ?? '').trim() };
+  });
+  const res = answerBatchDomain(db, batchId, input, { via: 'actor' }, onChange);
+  return { ...res, instruction: ASK_ANSWER_INSTRUCTION };
+}
+
+/** 单题入账（兼容旧入口）：面板整组提交走 answerBatchDomain，这里只服务 ask.answer。 */
+export function answerAskDomain(db: any, messageId: string, answer: any, session: string | null, onChange: () => void) {
   const row = mustGet(db.prepare('SELECT * FROM human_asks WHERE id=?').get(String(messageId)), 'ask/not-found', 'Ask message not found.');
   assertCond(row.status !== 'answered', 'ask/answered', 'This question has already been answered.', 409);
   const text = String(answer ?? '').trim(), wasExpired = row.status === 'expired';
   assertCond(text, 'ask/answer', 'answer is required.');
   withImmediateTx(db, tx => {
     tx.prepare("UPDATE human_asks SET status='answered', answer=?, answered_at=?, answered_by_session=? WHERE id=?").run(text.slice(0, 2000), Date.now(), session ? String(session) : null, row.id);
-    if (row.actor_agent_instance_id && (wasExpired || (row.status === 'pending' && !askWaiters.has(row.id)))) {
-      const from = tx.prepare('SELECT session_id,kind FROM agent_instances WHERE id=?').get(row.actor_agent_instance_id);
-      if (from?.session_id) enqueueDispatch(tx, {
+    const from = row.actor_agent_instance_id ? tx.prepare('SELECT session_id,kind FROM agent_instances WHERE id=?').get(row.actor_agent_instance_id) : null;
+    if (from?.session_id && (!session || String(session) !== String(from.session_id))) {
+      enqueueDispatch(tx, {
         taskId: row.task_id, nodeId: row.node_id, targetSessionId: from.session_id, targetRole: from.kind === 'L1' ? 'L1' : 'L2',
-        type: 'ask.answered', causeId: `ask:${row.id}`, payload: { messageId: row.id, question: String(row.question || '').slice(0, 300), answer: text.slice(0, 500) }, actorSession: session || null,
+        type: 'ask.answered', causeId: `ask:${row.id}`, payload: { messageId: row.id, question: String(row.question || '').slice(0, 300), answer: text.slice(0, 500), instruction: '用户已在 PiLine 插件页回答，请据此继续工作，不要转述。' }, actorSession: session || null,
       });
     }
   });
-  const finalAnswer = db.prepare('SELECT answer FROM human_asks WHERE id=?').get(row.id)?.answer || text.slice(0, 2000), waiter = askWaiters.get(row.id);
-  if (waiter) { askWaiters.delete(row.id); try { waiter({ fromWaiter: true, answer: finalAnswer }); } catch {} }
   onChange();
-  return { ok: true, messageId: row.id, answer: finalAnswer, late: wasExpired };
+  return { ok: true, messageId: row.id, answer: text.slice(0, 2000), late: wasExpired };
 }
 export function expireAskDomain(db: any, messageId: string, onChange: () => void) {
   const row = mustGet(db.prepare('SELECT * FROM human_asks WHERE id=?').get(String(messageId)), 'ask/not-found', 'Ask message not found.');
@@ -160,28 +193,11 @@ export function consultReplyDomain(wctx: WorkspaceContext, actor: any, p: any, o
 }
 export const consultGetDomain = (wctx: WorkspaceContext, actor: any, p: any = {}) => ({ consults: listConsultsForActor(wctx.db, actor.agentInstanceId || '', actor.sessionId, p.messageId) });
 
-export async function sendHumanCardDomain(wctx: WorkspaceContext, actor: any, args: any, exec: any, runtime: any) {
-  const n = getActorNode(wctx.db, actor, args.nodeId);
-  assertCond(n.kind === 'human', 'gate/not-human', '人工闸门只适用于 human Node。');
-  const sub = runtime?.subagents, root = sub?.rootOf?.(exec?.agent);
-  if (!sub?.sendMessage || !root) return { requested: false, reason: 'subagent 运行时不可用' };
-  const fence = '```action-card\n' + JSON.stringify({ action: 'piline_gate', title: String(args.title || `人工节点「${n.name}」待裁决`), brief: String(args.brief || '请选择通过、打回或终止；选择后会写回 PiLine。'), details: { taskId: actor.taskId, nodeId: n.id, options: ['approve', 'rework', 'abort'], reworkTargets: listReworkTargets(wctx.db, actor.taskId, n.id) } }) + '\n```';
-  await sub.sendMessage(exec.agent, root.id, [{ type: 'text', text: `PiLine 人工闸门需要用户裁决：Task ${actor.taskId} / Node ${n.name}。\n\n请在最终回答中原样输出下面这个 fenced block（放在顶层，不要增删 JSON 字段；这是给用户点选的 Action Card）：\n\n${fence}` }], { signal: exec.signal });
-  return { requested: true, taskId: actor.taskId, nodeId: n.id, action: 'piline_gate' };
-}
-export async function runHumanGateDomain(wctx: WorkspaceContext, actor: any, args: any, exec: any, runtime: any, applyGate: (p: any) => any) {
+/** 人工闸门：只接受明确裁决（verdict）。聊天侧不再出控件；未带裁决时告知去 PiLine 插件页的待决策卡片处理。 */
+export function runHumanGateDomain(wctx: WorkspaceContext, actor: any, args: any, applyGate: (p: any) => any) {
   const n = getActorNode(wctx.db, actor, args.nodeId), spoken = String(args.verdict || '').trim();
   assertCond(n.kind === 'human' || n.kind === 'collab', 'gate/not-human', '人工闸门只适用于 human 或 collab Node。');
-  if (spoken) {
-    assertCond(['approve', 'rework', 'abort'].includes(spoken), 'gate/verdict', 'verdict must be approve | rework | abort.');
-    return { verdict: spoken, source: 'spoken', applied: applyGate({ taskId: actor.taskId, nodeId: n.id, verdict: spoken, sessionId: actor.sessionId }) };
-  }
-  const uq = runtime?.userQuestions;
-  assertCond(uq?.ask, 'ask/unavailable', 'userQuestions service is unavailable; answer in chat instead.');
-  let agent = exec?.agent;
-  try { agent = runtime.subagents?.rootOf?.(exec.agent) || exec.agent; } catch {}
-  const answer = await uq.ask({ questions: [{ id: 'gate', question: String(args.question || `人工节点「${n.name}」请裁决`), header: '人工闸门', options: [{ label: '通过', description: '完成该节点并推进' }, { label: '打回', description: '按 rework 边打回上游节点' }, { label: '终止', description: '终止整个 Task' }] }], agent, signal: exec?.signal });
-  const pick = String(answer?.answers?.[0]?.selected?.[0] || '').trim(), verdict = pick.includes('通过') ? 'approve' : pick.includes('打回') ? 'rework' : pick.includes('终止') ? 'abort' : '';
-  assertCond(verdict, 'gate/answer', `无法识别的用户选择：${pick || '(空)'}`);
-  return { verdict, applied: applyGate({ taskId: actor.taskId, nodeId: n.id, verdict, sessionId: actor.sessionId }) };
+  if (!spoken) return { pending: true, taskId: actor.taskId, nodeId: n.id, instruction: '人工裁决在 PiLine 插件页的「待决策」卡片里完成。把验收结论写进 note 的 verdict 后结束回合即可，不要等待，也不要转述。' };
+  assertCond(['approve', 'rework', 'abort'].includes(spoken), 'gate/verdict', 'verdict must be approve | rework | abort.');
+  return { verdict: spoken, source: 'spoken', applied: applyGate({ taskId: actor.taskId, nodeId: n.id, verdict: spoken, sessionId: actor.sessionId }) };
 }

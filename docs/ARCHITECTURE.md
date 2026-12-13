@@ -1,6 +1,6 @@
 # dsh-piline 架构正典（Architecture）
 
-> 适用版本：`dsh-piline` v0.3.0（SQLite Schema 工作区 v25 / 全局 v24 · D1=A 双库架构）  
+> 适用版本：`dsh-piline` v0.3.0（SQLite Schema 工作区 v26 / 全局 v24 · D1=A 双库架构）  
 > 目标读者：维护或二次开发 `dsh-piline` 的工程师与 AI Agent——拿到本文即可快速定位任意模块、理解关键不变量并按门禁安全改码。
 
 ---
@@ -149,7 +149,7 @@ core_storage_layer: 基础设施与双库存储层 (src/host/core/ + db/) {
     style.border-radius: 8
     style.shadow: true
   }
-  ws_db: Workspace SQLite v25\npiline.db\n25 表 · 40 索引 · 28 触发器 {
+  ws_db: Workspace SQLite v26\npiline.db\n25 表 · 40 索引 · 28 触发器 {
     shape: cylinder
     width: 228
     style.border-radius: 8
@@ -170,7 +170,7 @@ core_storage_layer: 基础设施与双库存储层 (src/host/core/ + db/) {
 | `src/host/` | Host 后端源码（经 `esbuild` 逐文件转译为 ESM 至 `lib/host/*.js`，不打包，供测试与运行时按模块导入）。 |
 | `src/shared/` | Host 与 Client 共享的纯 TypeScript 契约、校验与工具函数（10 个模块）。 |
 | `src/client/` | Web Client 源码（Classic TSX，经 `esbuild` 单文件打包为 `lib/client.js`）。 |
-| `db/` | Global（v24）与 Workspace（v25）两套 SQLite DDL、种子脚本、历史增量迁移 SQL 与五维验证门禁 `db/verify.mjs`。 |
+| `db/` | Global（v24）与 Workspace（v26）两套 SQLite DDL、种子脚本、历史增量迁移 SQL 与五维验证门禁 `db/verify.mjs`。 |
 | `scripts/` | 构建与代码生成脚本：`build.mjs`（全量构建）、`gen-file-icons.mjs`（从 `assets/file-icons/` 生成 `src/client/file-icons.ts`）、`export-presets.mjs`（从全局库导出内建预置工作流）。 |
 | `tests/` | 72 个 `*.test.mjs`，按 `unit/`（纯函数）、`protocol/`（RP 验收）、`integration/`（真实 SQLite）、`client/`（前端与产物守卫）四类组织 + `fixtures/` 6 个公共夹具；约定见 `tests/README.md`。 |
 | `presets/` | 开箱自带的预置工作流 JSON（当前含 `getting-started.json`：「入门示例：把一件事做完」）。 |
@@ -181,8 +181,8 @@ core_storage_layer: 基础设施与双库存储层 (src/host/core/ + db/) {
 
 | 子目录 / 文件 | 模块 | 单一职责 |
 |---|---|---|
-| `src/host/`（入口与装配） | `plugin.ts` | 声明 DSH 依赖注入（`connection` / `workspaceRegistry` / `subagents` / `agents` / `userQuestions` / `systemPrompt`），在 `ctx.effect` 中顺序激活路由、自动化与 Prompt Section，失败自动逆序回滚。 |
-| | `service.ts` | 薄门面与组合根（`PilineService`），持有 `StoreManager`、`ChangeBus`、`SessionRuntimeState`、`askWaiters`、`stopConfirmAt`，将所有请求转发至 `domain/` 与 `transport/`。 |
+| `src/host/`（入口与装配） | `plugin.ts` | 声明 DSH 依赖注入（`connection` / `workspaceRegistry` / `subagents` / `agents` / `systemPrompt`），在 `ctx.effect` 中顺序激活路由、自动化与 Prompt Section，失败自动逆序回滚。 |
+| | `service.ts` | 薄门面与组合根（`PilineService`），持有 `StoreManager`、`ChangeBus`、`SessionRuntimeState`、`stopConfirmAt`，将所有请求转发至 `domain/` 与 `transport/`。 |
 | | `dispatch.ts` | 异步 Outbox（`enqueueDispatch`、`sweepOnce`）、统一事件修订号写入（`recordRevision`）、Ask 超时巡检（`sweepExpiredAsks`）与定时调度器（`createDispatcher`）。 |
 | | `prompt-section.ts` | 注册 DSH `systemPrompt` 片段 `piline/project-context`（`order: 4000`，`interpolate: false`），按会话 `cwd` 与绑定关系注入三层提示词。 |
 | | `skills.ts` | 定义 4 个内建协议 Skill 原文（`piline`、`piline-l1`、`piline-node`、`piline-lifecycle`）及常量 `LIFECYCLE_SKILL`。 |
@@ -201,12 +201,12 @@ core_storage_layer: 基础设施与双库存储层 (src/host/core/ + db/) {
 | | `workflow.ts` | 双作用域工作流 CRUD、草稿差量保存与乐观锁、发布预检与 Skill 清单核验、`export/import`、模板 instantiate（含血缘写入与 Skill 落盘）、预置导入与 `.piline/config/` Git 镜像导入。 |
 | | `task-engine.ts` | 任务创建/启动/推进/收口/终止/暂停/恢复/归档、人工闸门裁决、`applyReworkDomain`、节点租约领取/完成/打回/阻塞、重启自愈 `reconcileTasks`、Task 目录管理、Task Note 校验、三层提示词拼接。 |
 | | `session.ts` | 会话角色判定 `roleOfDb`、`requireTaskActorInDb`、`bindL2Domain`（含存活复用与就绪补派）、`subagent/start|end` 与 `agent/status` 回调、按 `canonicalRoot` 隔离的 Agent 树构建 `buildAgentTreeFromContext`。 |
-| | `interaction.ts` | 单题/多题 `askUserDomain`（竞态结合 DSH `userQuestions`、收件箱 `askWaiters` 与超时器）、`answerAskDomain`、`expireAskDomain`、`notifyUserDomain`、`consult`/`consultReply`/`consultGet`、`sendHumanCard`、`runHumanGate`。 |
+| | `interaction.ts` | 提问成组（v26）：`askUserDomain`（登记整组后立即返回回复正文清单，不弹宿主控件、不等待）、`answerBatchDomain`（面板整组一次入账，只压一条 `ask.answered`）、`answerBatchFromChatDomain`（提问的 Agent 在自己会话里入账，不派发）、`batchLabelOf`（组编号 T004-1）、`answerAskDomain`（单题兼容入口）、`expireAskDomain`、`notifyUserDomain`、`consult`/`consultReply`/`consultGet`、`runHumanGate`（只接受明确裁决）。 |
 | | `skills-config.ts` | 四来源 Skill 扫描/统计/只读读取（frontmatter `name` 优先）、工作区 Skill 原子读写与引用删除守卫、项目提示词与任务列配置、安全任务目录浏览/系统打开、宿主 `catalog` 拉取、`.piline/config/` 原子导出。 |
 | `src/host/transport/` | `routes.ts` | 10 条 HTTP JSON 路由 + `GET /api/piline/events/v2` SSE 推送。 |
 | | `actions.ts` | 声明式 `GLOBAL`（11 个）与 `WORKSPACE`（43 个）Action 路由表，及供工具复用的 `createAgentStore` / `createGraphStore`。 |
 | | `commands.ts` | 6 条 `/piline-*` 斜杠命令实现（含 `/piline-stop` 60 秒 `BoundedMap` 二次确认）。 |
-| | `tools.ts` | 48 个原生工具表驱动注册、4 个协议 Skill 注册、6 条命令注册、5 个 DSH 事件 Hook、`piline_gate` ActionCard 处理器与诊断汇总 `buildDiagnostics`。 |
+| | `tools.ts` | 48 个原生工具表驱动注册、4 个协议 Skill 注册、6 条命令注册、5 个 DSH 事件 Hook 与诊断汇总 `buildDiagnostics`。 |
 | `src/host/`（兼容层） | `config-files.ts`, `db.ts`, `lifecycle.ts`, `lock.ts`, `owned-skills.ts`, `paths.ts`, `routes.ts`, `tasks.ts`, `tools.ts`, `tree.ts` | 薄 re-export 兼容垫片，保持外部与既有测试的导入路径稳定；新代码应直接从对应分层目录导入。 |
 
 ### 2.3 `src/shared/` 模块地图
@@ -235,13 +235,13 @@ core_storage_layer: 基础设施与双库存储层 (src/host/core/ + db/) {
 | `store/`（6 个） | `api.tsx`（`call` / `queryAction` / `postAction` / `skillAction` / `fetchCatalog`）、`piline-store.tsx`（多作用域缓存、`normalizeState`、`usePiline`、`BroadcastChannel`、`WS_TREE_CACHE`）、`sse.tsx`（SSE 连接、心跳与 45s 看门狗）、`theme.tsx`（局部主题 `auto/light/dark` 与 `PlRoot` 窄宽监听）、`prefs.tsx`（`localStorage` 持久化偏好）、`decision-bus.tsx`（单订阅者决策面板唤起总线）。 |
 | `bridge/`（3 个） | `overlay.tsx`（`shell.overlay` 浮层宿主 `OverlayMount` 与面板级作用域 `OverlaySlot`）、`composer.tsx`（通过官方 `sessions.scope` + `conversation.input` 向输入框追加文本/引用 chip、预填启动指令）、`resource.tsx`（经 `sidebarRight.openResource` 打开文件、`uiWorkspace.openSession` 跳会话、剪贴板复制）。 |
 | `components/`（10 个） | `Icons.tsx`、`Avatar.tsx`、`SlotGuard.tsx`（React ErrorBoundary）、`Modal.tsx`（`Modal`/`ConfirmButton`/`PromptDialog`/焦点陷阱）、`FormPrimitives.tsx`（`Field`/`Toast`/`LiveBadge`/`ThemeButton`/`FilterBar`/`EmptyState`/`SectionHead`）、`PromptEditor.tsx`（全屏 Markdown 提示词编辑器 + Diff 对比）、`AssetFields.tsx`（模型与 Skill 配置区；`showModels` 开关可只留 Skill，v0.3.0 起两处调用均关闭模型）、`SkillConfigDialog.tsx`（双栏引用/归属 Skill 配置弹框）、`ColumnOrderEditor.tsx`（任务表列显隐与排序）、`FlowCanvasCore.tsx`（任务与工作流共用 SVG/DOM 画布内核）。 |
-| `features/`（7 大业务域 · 24 个文件） | `shells/`（`PanelShell`、`GlobalPanel`、`WorkspacePanel`）、`tasks/`（`TaskWorkspace`、`TasksView`、`TaskDetailDrawer`、`NewTaskDialog`、`WorkspaceFiles`）、`workflows/`（`WorkflowWorkspace`、`WorkflowEditor`、`WorkflowCanvas`、`WorkflowInspector`、`useWorkflowDraft`、`AgentPicker`）、`agents/`（`AgentPage`、`AgentCard`、`AgentProfile`、`AgentTree`）、`skills/`（`SkillsPage`）、`gate/`（`GateGuide`、`GateCardBody`、`DecisionPanel`、`DecisionInbox`）、`settings/`（`WorkspaceSettingsPage`）。 |
+| `features/`（7 大业务域 · 22 个文件） | `shells/`（`PanelShell`、`GlobalPanel`、`WorkspacePanel`）、`tasks/`（`TaskWorkspace`、`TasksView`、`TaskDetailDrawer`、`NewTaskDialog`、`WorkspaceFiles`）、`workflows/`（`WorkflowWorkspace`、`WorkflowEditor`、`WorkflowCanvas`、`WorkflowInspector`、`useWorkflowDraft`、`AgentPicker`）、`agents/`（`AgentPage`、`AgentCard`、`AgentProfile`、`AgentTree`）、`skills/`（`SkillsPage`）、`gate/`（`DecisionPanel`、`DecisionInbox`）、`settings/`（`WorkspaceSettingsPage`）。 |
 
 ---
 
-## 3. 双库（工作区 v25 / 全局 v24）数据架构与迁移体系
+## 3. 双库（工作区 v26 / 全局 v24）数据架构与迁移体系
 
-PiLine 采用 **Global DB + Workspace DB 物理隔离** 的双 SQLite（`STRICT` 表 + `WAL` + `PRAGMA foreign_keys=ON`）架构。两库各自独立维护 `schema_migrations`，当前目标版本为 **Global v24 / Workspace v25**（`GLOBAL_SCHEMA_VERSION = 24`、`WORKSPACE_SCHEMA_VERSION = 25`）。
+PiLine 采用 **Global DB + Workspace DB 物理隔离** 的双 SQLite（`STRICT` 表 + `WAL` + `PRAGMA foreign_keys=ON`）架构。两库各自独立维护 `schema_migrations`，当前目标版本为 **Global v24 / Workspace v26**（`GLOBAL_SCHEMA_VERSION = 24`、`WORKSPACE_SCHEMA_VERSION = 26`）。
 
 > **v19（v0.3.0）**：`019_agent_slug.sql` 是纯数据步——把两库 `agents.name` / `global_agents.name` 清洗为合法 Slug（`[a-z0-9_]{1,48}`，真人固定 `human`），并把同库多个真人收敛为一个（按引用数→创建时间保留，其余软删、活动指派列重定向）。迁移不新增表/索引/触发器，`agents.name` 自此即 Agent 的不可变 Slug ID，也是跨模板判重的唯一键。
 
@@ -250,6 +250,8 @@ PiLine 采用 **Global DB + Workspace DB 物理隔离** 的双 SQLite（`STRICT`
 > **v21（v0.4 M1）**：`021_graph_sessions.sql` 让**会话成为设计层一等实体**——两库各新增 `graph_sessions`（`key`/`name`/`kind ∈ agent|human|l1_owner`/`agent_id`，`UNIQUE(graph_version_id, key)`，不可变触发器），`node_assignments.session_key` 与 `agent_instances.session_key` 回填（`l1` 固定、真人会话恒 `human`）。会话是节点绑定的对象，Agent 是会话的属性。
 
 > **v25（v0.4.3）**：`db/workspace/025_instance_model.sql` 为工作区 `agent_instances` 新增 `model TEXT NOT NULL DEFAULT ''`（存量回填自所属版本 `graph_sessions.model`；全局库无实例表，保持 v24）。新建任务两步向导允许按会话覆盖本次任务实例化后的模型（含显式清空回宿主默认），L1 启动与派发给 L2 均以实例模型为准并按宿主契约成对拆分 `provider` 与 `model`。
+
+> **v26（v0.4.0）**：`db/workspace/026_ask_batches.sql` 为工作区 `human_asks` 新增 `batch_id TEXT NOT NULL DEFAULT ''`、`seq INTEGER NOT NULL DEFAULT 0`、`detail TEXT NOT NULL DEFAULT ''`（历史行回填 `batch_id = id`，`options_json` 历史字符串数组由读取方归一化）。提问按「同任务 + 同环节 + 同发问 Agent 实例的未答问题」成组，组编号形如 `T004-1`；全局库无该表，保持 v24。
 
 ### 3.1 双库数据域结构图
 
@@ -415,9 +417,9 @@ DSH Runtime / Browser HTTP / Agent Tools / Slash Commands
 
 ### 4.2 请求、Tool 与 Hook 生命周期
 
-1. **插件启动（`src/host/plugin.ts`）**：声明 `inject = ['connection', 'workspaceRegistry', 'subagents', 'agents', 'userQuestions', 'systemPrompt']`。在 `ctx.effect` 中依次注册：
+1. **插件启动（`src/host/plugin.ts`）**：声明 `inject = ['connection', 'workspaceRegistry', 'subagents', 'agents', 'systemPrompt']`。在 `ctx.effect` 中依次注册：
    - `registerRoutes(ctx, service)`：10 条 HTTP JSON 路由（`ctx.connection.fetch.register`）+ 1 条 SSE 路由（`ctx.webServer.register`）；
-   - `registerAutomation(ctx, service)`：挂接 `runtime`、注册 4 个协议 Skill、6 条斜杠命令、5 个事件 Hook、启动 `createDispatcher(service)` 定时巡检、注册 48 个原生工具、注册 `piline_gate` ActionCard；
+   - `registerAutomation(ctx, service)`：挂接 `runtime`、注册 4 个协议 Skill、6 条斜杠命令、5 个事件 Hook、启动 `createDispatcher(service)` 定时巡检、注册 48 个原生工具；
    - `registerProjectPromptSection(ctx, service)`：注册 `piline/project-context` 系统提示词片段。
    - 任一步失败即逆序 dispose 已注册项；插件停用时释放调度器、关闭 SSE 监听、关闭全部 SQLite 连接并逆序释放目录文件锁。
 2. **HTTP 路由（`src/host/transport/routes.ts`）**：
@@ -484,7 +486,7 @@ DSH Runtime / Browser HTTP / Agent Tools / Slash Commands
 |---|---|---|---|
 | **任务启停与查询（L0 管理面）** | 7 | `L0`（其中 `task_list`/`agent_tree` 兼 `L1`） | `piline_run`、`piline_task_list`、`piline_agent_tree`、`piline_pause`、`piline_resume`、`piline_stop`、`piline_task_archive` |
 | **任务执行与节点状态机** | 13 | `L1` / `L2`（其中 `node_rework` 仅 `L1`） | `piline_task_get`、`piline_task_update`、`piline_task_dir`、`piline_node_claim`、`piline_node_complete`、`piline_node_block`、`piline_node_rework`、`piline_note`、`piline_artifact_put`、`piline_artifact_list`、`piline_consult`、`piline_consult_reply`、`piline_consult_get` |
-| **L1 调度与人机交互** | 5 | `L1`（`ask_user`/`notify_user` 兼 `L2`） | `piline_agent_bind`、`piline_human_card`、`piline_human_gate`、`piline_ask_user`、`piline_notify_user` |
+| **L1 调度与人机交互** | 5 | `L1`（`ask_user`/`ask_answer`/`notify_user` 兼 `L2`） | `piline_agent_bind`、`piline_human_gate`、`piline_ask_user`、`piline_ask_answer`、`piline_notify_user` |
 | **模板实例化、Skill 与项目提示词** | 6 | `L0` | `piline_workflow_instantiate`、`piline_agent_instantiate`、`piline_skill_save`、`piline_skill_delete`、`piline_workspace_prompt_get`、`piline_workspace_prompt_update` |
 | **双作用域工作流 CRUD（`wfTool`）** | 11 | `L0`（`scope=workspace\|global`） | `piline_workflow_list`、`get`、`create`、`update`、`draft`、`publish`、`validate`、`delete`、`clone`、`import`、`export` |
 | **双作用域 Agent CRUD（`agTool`）** | 6 | `L0`（`scope=workspace\|global`） | `piline_agent_list`、`get`、`create`、`update`、`delete`、`validate` |
@@ -513,7 +515,7 @@ DSH Web 宿主通过 `window.__ModuleLoader__.load({ id, factory(require) { ... 
 | `styles/tasks.css` | 任务工具栏、待决策收件箱、表格与子节点行、窄宽卡片、Zen 模式、Agent 树侧栏、详情抽屉、任务工作空间文件树。 |
 | `styles/workflow.css` | 任务实例画布、工作流画廊与只读预览、交互式 DAG 编辑器、Agent 选择器。 |
 | `styles/agents-skills.css` | Agent 卡片/编辑页、模型 Chip、Skill 配置弹窗、只读 Skill 统计页（固定两行简介省略、无缩放描边选中态、右侧固定预览窗）。 |
-| `styles/settings-gate.css` | 工作区/全局设置页、人工闸门 ActionCard、输入框上方 GateGuide 与全局决策面板。 |
+| `styles/settings-gate.css` | 工作区/全局设置页、待决策卡片（轻询问 / 重决策）、逐题作答弹框与全局决策面板。 |
 
 **局部主题与响应式机制（`src/client/store/theme.tsx`、`src/client/bridge/overlay.tsx`）**：
 - 插件主题完全局部化（`auto` 跟随系统 `matchMedia` / `light` / `dark`，存于 `localStorage['piline.theme']`），从不写入宿主主题配置，只落在 `.pl-root` 与 `.pl-overlay-host` 两个自有根的 `data-pl-theme` 属性上。
@@ -545,7 +547,7 @@ DSH Web 宿主通过 `window.__ModuleLoader__.load({ id, factory(require) { ... 
   3. **`workflows/`**：`WorkflowWorkspace`（左目录 + 右预览/编辑；工作区只列自有工作流，入口固定「空白创建 / 模板创建 / 导入」；模板创建是两步弹框——选模板后就地展开引入清单「1 个工作流 + n 个 Agent」，按 slug 排除已存在与真人）、`WorkflowEditor`（含全屏模式与草稿脏检查）、`useWorkflowDraft`（草稿状态机、客户端预校验 `wfValidate` 与 `expectedDraftRevision` 提交）、`WorkflowCanvas`、`WorkflowInspector`、`AgentPicker`。
   4. **`agents/`**：`AgentPage`（只列工作区自有 Agent，入口固定「空白创建 → 模板创建」，模板创建弹框选全局 Agent 模板后复制；不再显示全局分组、不再新建真人）、`AgentCard`（副标题显示 slug）、`AgentProfile`（新建/编辑/复制模板/归属 Skill；「Slug ID」输入框新建可填、编辑只读、真人固定 `human`；真人可改名与头像但不可删除）、`AgentTree`（L0→L1→L2 实时运行态与会话跳转）。
   5. **`skills/`**：`SkillsPage`（SS/WS 共用的只读四来源 Skill 统计与右侧固定预览窗，工作区路由失败时全局页自动降级回全局引用）。
-  6. **`gate/`**：`GateGuide`（对话输入框上方待办闸门提示条）、`GateCardBody`（对话流 `piline_gate` 卡片正文）、`DecisionPanel`（订阅 `decisionBus` 弹出统一审批/答复抽屉）、`DecisionInbox`（任务页顶部收件箱）。
+  6. **`gate/`**：`GateGuide`（对话输入框上方待办闸门提示条）、`GateCardBody`（对话流 `piline_gate` 卡片正文）、`DecisionPanel`（订阅 `decisionBus` 的统一弹框：人工环节裁决，或一组提问逐题作答、最后一次确认提交）、`DecisionInbox`（任务页顶部提醒卡：只写任务/环节/Agent/时间，不展示题目；重决策卡带警示色发光边缘）。
   7. **`settings/`**：`WorkspaceSettingsPage`（偏好 / 外观 / 概览三分区：默认 L1 负责人、任务表列序、主题语言、`.piline/config/` 导入导出、任务目录总览与数据库信息）。项目提示词分区自 v0.3.0 起暂时关闭，`PromptSection` 实现与三层预览保留未挂载。
 
 ### 5.6 8 项 DSH 客户端 UI 接入契约（`src/client/index.tsx`）
@@ -559,9 +561,7 @@ DSH Web 宿主通过 `window.__ModuleLoader__.load({ id, factory(require) { ... 
 | 3 | `ctx.sidebarRightTabs` | `id: 'piline.workspace'` (`kind: 'pilineWorkspace'`, `keepMounted: true`) | 注册右侧边栏 PiLine 标签页类型及引导卡（guide）。 |
 | 4 | `ctx.slots` | `sidebar.right.pane.tab` (`key: 'piline.workspace'`) | 右侧边栏内容区，经 `SlotGuard` 包裹渲染 `WorkspacePanel`（工作区任务面板）。 |
 | 5 | `ctx.slots` | `sidebar.right.pane.tab.title` (`key: 'piline.workspace'`) | 右侧边栏标签页标题（图标 + `PiLine`）。 |
-| 6 | `ctx.slots` | `conversation.composer.dock` (`id: 'piline-gate-guide'`, `order: 5`) | 对话输入框上方闸门与待答提问提示条（`GateGuide`）。 |
-| 7 | `ctx.slots` | `shell.overlay` (`id: 'piline.overlay'`) | 顶层全局浮层挂载点（`OverlayMount`），统一承载抽屉、模态框与全屏编辑器。 |
-| 8 | `ctx.actionCards` | `action: 'piline_gate'` | 对话流中人工闸门 Action Card 的渲染体（`GateCardBody`），与 Host 端 `piline_gate` 处理器配对。 |
+| 6 | `ctx.slots` | `shell.overlay` (`id: 'piline.overlay'`) | 顶层全局浮层挂载点（`OverlayMount`），统一承载抽屉、模态框与全屏编辑器。 |
 
 ---
 
@@ -576,6 +576,7 @@ DSH Web 宿主通过 `window.__ModuleLoader__.load({ id, factory(require) { ... 
 
 - **默认模型归属（v24 / M10）**：模型只存在于会话（`graph_sessions.model`，单值 `provider/model`），Agent 与节点上不再有模型字段（v24 迁移删除了 `agents.model`、`agents.models_json`、`graph_nodes.models_json`）。会话 `model` 为空表示**沿用宿主默认**（Agent / 全局默认），UI 显示「沿用 Agent」。运行时：L1 启动与节点派发都按「节点所属会话」取模型，同 Agent 的多个会话可各自配不同模型。
 - **任务级会话模型覆盖（v25 / v0.4.3）**：新建任务采用两步向导（基本信息 → 会话模型），第 2 步基于工作流已发布版本的 `publishedSessions` 预填默认模型，允许逐会话改选或显式清空，并固化至 `agent_instances.model`（行存在时以实例值为准，不再回退工作流默认）。运行时经 `splitProviderModel` 成对拆出 `provider` 与 `model`：L1 通过 `startActivation.agentOptions: { provider, model }` 生效，L2 通过 `node.ready`（`modelProvider`/`modelId`）与 `piline_task_get`（`sessions` 清单）交由 L1 成对传给 `subagent({ provider, model })`。
+- **提问成组与一次性提交（v26 / v0.4.0）**：`piline_ask_user` 不再弹宿主提问控件也不再阻塞——它把整组题登记入库并立即返回 `listText`，Agent 把清单原样作为回复正文输出后结束回合（不等待、不向 L1/L0 转述）；用户在该 Agent 的会话里直接回复，Agent 用 `piline_ask_answer` 一次入账整组答案并回一行 `receipt`。插件页「待决策」卡片（A2 轻询问 / B2 重决策）只写来源，点开后逐题作答，**每题都有答案才能一次确认**，引擎把整组答案作为一条 `ask.answered` 派发给提问的 Agent 让它继续。聊天侧闸门控件与 `piline_gate` ActionCard（B1）已删除。
 - **编辑器分工**：Node Edit 不再有模型块；Workflow Edit 的会话区是**只读表格**（头像 + Agent Name + Agent ID + 默认模型），改名 / 删除 / 配模型都在「管理会话」弹框里完成。
 
 ## 6. 二次开发极速修改指南（“改什么去哪里”）
