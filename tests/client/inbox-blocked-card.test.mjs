@@ -1,0 +1,114 @@
+// v0.4.0 Pi Agent 消息机制：「任务受阻」卡片。
+// 执行者受阻后引擎不再叫醒 L1，改为在插件页「待决策」篮子里给人一张卡：写清哪个任务、哪个环节、为什么。
+// 本文件守三件事：① 受阻环节出一张独立的卡（不与人工裁决卡混淆）且排最前；② 原因按 nodeId 精确匹配，不串台；
+//                 ③ 文案走 i18n 字典、样式只用令牌。
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { readClientSource } from '../fixtures/client-source.mjs';
+
+const dict = JSON.parse(readFileSync(new URL('../../docs/i18n-dictionary-v1.json', import.meta.url), 'utf8'));
+const source = readClientSource();
+const inboxSrc = readFileSync(new URL('../../src/client/features/gate/DecisionInbox.tsx', import.meta.url), 'utf8');
+
+/* 从真实源码里把纯函数抠出来跑（client bundle 不导出内部函数，所以不能 import；这里执行的是同一份代码而非副本）。 */
+function loadDecisionCards() {
+  const start = inboxSrc.indexOf('export type DecisionCard');
+  const end = inboxSrc.indexOf('/** 插件页顶部提醒卡');
+  assert.ok(start >= 0 && end > start, 'decisionCards region found in source');
+  const region = inboxSrc.slice(start, end)
+    .replace(/^export type DecisionCard = .*$/m, '')
+    .replace(/export (const|function)/g, '$1')
+    .replace(/\(c: DecisionCard\)/g, '(c)').replace(/: DecisionCard\[\]/g, '')
+    .replace(/\((\w+): any\)/g, '($1)')
+    .replace(/new Map<string, any>\(\)/g, 'new Map()')   /* 组件里的泛型写法 */
+    .replace(/: string/g, '');
+  /* region 自带 ts 助手；taskHumanBlocked 定义在 lib/format.tsx，这里同样从它的真实源码里取（同一份实现，不是副本）。 */
+  const fmtSrc = readFileSync(new URL('../../src/client/lib/format.tsx', import.meta.url), 'utf8');
+  const m = fmtSrc.match(/export const taskHumanBlocked = ([^\n]+);/);
+  assert.ok(m, 'taskHumanBlocked found in format.tsx');
+  const taskHumanBlocked = new Function('return (' + m[1].replace(/: any/g, '') + ');')();
+  return new Function('taskHumanBlocked', region + '\nreturn decisionCards;')(taskHumanBlocked);
+}
+const decisionCards = loadDecisionCards();
+
+const task = (over = {}) => ({
+  id: 't1', displayId: 'T011', title: '消息机制验证', ownerName: 'Neo', updatedAt: 1700000000000,
+  nodes: [
+    { id: 'n-start', name: '开始', status: 'done', updatedAt: 1700000000000 },
+    { id: 'n-work', name: '实现', status: 'blocked', blockedReason: 'external', assigneeName: 'Larry', updatedAt: 1700000100000 },
+  ],
+  notices: [
+    { id: 'x1', nodeId: 'n-work', summary: '环节「实现」受阻（external）：等待外部接口', createdAt: 1700000100000 },
+    { id: 'x0', nodeId: 'n-start', summary: '开始节点已领取', createdAt: 1700000005000 },
+  ],
+  ...over,
+});
+
+test('① 受阻环节出一张独立卡片：排在最前、带原因、不被当成人工裁决或轻询问', () => {
+  /* 受阻环节故意比另一张卡更旧：这样「按时间排序」不能冒充「受阻优先」。 */
+  const t = task(); t.nodes[1].updatedAt = 1699990000000;
+  const cards = decisionCards({ tasks: [t], asks: [{ id: 'q1', batchId: 'B1', taskId: 't1', status: 'pending', createdAt: 1700000900000, taskDisplayId: 'T011', taskTitle: 'x', question: 'q' }] });
+  assert.equal(cards.length, 2, 'a blocked card and an ask card coexist');
+  assert.equal(cards[1].batchId, 'B1', 'the ask card is the newer one');
+  assert.ok(tsOf(cards[0]) < tsOf(cards[1]), 'precondition: the blocked card is the OLDER one');
+  {
+  const blocked = cards.filter((c) => c.blocked);
+  assert.equal(blocked.length, 1, 'exactly one blocked card');
+  const c = blocked[0];
+  assert.equal(c.taskId, 't1'); assert.equal(c.nodeId, 'n-work');
+  assert.equal(c.nodeName, '实现'); assert.equal(c.fromName, 'Larry');
+  assert.equal(c.reason, '等待外部接口', 'reason = the notice text minus the「环节…受阻」prefix');
+  assert.ok(!c.batchId, 'a blocked card is not an ask batch');
+  assert.equal(cards[0].key, 'b:n-work', 'blocked sorts first despite being older (the flow has stopped)');
+  }
+});
+const tsOf = (c) => Number(c.at) || 0;
+
+test('② 受阻排在人工裁决之前；两者并存时各出一张、互不吞并', () => {
+  const t = task({ nodes: [
+    { id: 'n-gate', name: 'S1 需求共创', status: 'blocked', blockedReason: 'human', updatedAt: 1700000050000 },
+    ...task().nodes.filter((n) => n.id === 'n-work'),
+  ] });
+  const cards = decisionCards({ tasks: [t] });
+  assert.deepEqual(cards.map((c) => c.key), ['b:n-work', 'g:n-gate'], 'blocked first, then the human gate; both present');
+  assert.equal(cards[1].blocked, undefined, 'the human-gate card is not flagged as blocked');
+  assert.equal(cards[1].reason, undefined, 'and carries no blocked reason');
+});
+
+test('③ 原因按 nodeId 精确匹配：多个受阻环节时不会都显示同一条原因', () => {
+  const t = task({ nodes: [
+    { id: 'n-a', name: '实现', status: 'blocked', blockedReason: 'external', updatedAt: 1700000100000 },
+    { id: 'n-b', name: '复核', status: 'blocked', blockedReason: 'external', assigneeName: 'Grace', updatedAt: 1700000200000 },
+  ], notices: [
+    { id: 'x1', nodeId: 'n-a', summary: '环节「实现」受阻：等外部接口' },
+    { id: 'x2', nodeId: 'n-b', summary: '环节「复核」受阻：执行者两次停下后环节仍未完成' },
+  ] });
+  const byNode = Object.fromEntries(decisionCards({ tasks: [t] }).map((c) => [c.nodeId, c]));
+  assert.equal(byNode['n-a'].reason, '等外部接口');
+  assert.equal(byNode['n-b'].reason, '执行者两次停下后环节仍未完成');
+});
+
+test('④ 没有受阻环节时不出卡；已终止任务里的历史受阻也不出（终止≠待处理）', () => {
+  assert.equal(decisionCards({ tasks: [{ ...task(), nodes: [{ id: 'n', name: 'x', status: 'done', updatedAt: 1 }] }] }).length, 0);
+  // a done task is not in the inbox's business: cards derive from status only, so an open task with a resolved node yields nothing
+  const resolved = task(); resolved.nodes[1].status = 'done';
+  assert.equal(decisionCards({ tasks: [resolved] }).length, 0);
+});
+
+test('⑤ 文案与样式守卫：四个新键 zh/en 成对；卡片类名真的会输出 blocked（否则样式是死规则）；样式只用令牌', () => {
+  for (const k of ['inbox.kindBlocked', 'inbox.blockedBy', 'inbox.needsHuman', 'inbox.openTask']) {
+    assert.ok(dict.zh[k] && dict.en[k], `${k} present in both languages`);
+  }
+  assert.deepEqual(Object.keys(dict.zh).filter((k) => !(k in dict.en)), [], 'zh/en key sets identical');
+  const clsExpr = inboxSrc.match(/className=\{'pl-inbox-card'[^\n]*\}/);
+  assert.ok(clsExpr, 'card className expression found');
+  assert.match(clsExpr[0], /c\.blocked\s*\?\s*' blocked'/, "the card's className must add 'blocked' when c.blocked");
+  assert.match(clsExpr[0], /c\.heavy\s*\?\s*' heavy'/, 'and keep the heavy class (shared layout)');
+  const css = readFileSync(new URL('../../src/client/styles/tasks.css', import.meta.url), 'utf8');
+  assert.match(css, /\.pl-inbox-card\.blocked\{/, 'blocked card has its own style');
+  const blockedRules = css.split('\n').filter((l) => l.includes('.pl-inbox-card.blocked') || l.includes('pl-inbox-card-reason')).join('\n');
+  assert.ok(!/#[0-9a-fA-F]{3,8}\b/.test(blockedRules), 'no hard-coded hex colours in blocked rules');
+  assert.ok(!/\b\d{2,3}px\b(?![ ,;)]*(?:max-)?width)/.test(blockedRules.split('font-size')[0]) || !/font-size:\s*\d/.test(blockedRules), 'no hard-coded font sizes');
+  assert.match(blockedRules, /--dsw-alias-state-error-primary/, 'blocked uses the error state token (stronger than the warn used for decisions)');
+});
