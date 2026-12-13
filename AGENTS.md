@@ -29,6 +29,7 @@
 | CSS | 6 份独立 CSS（`tokens / primitives / tasks / workflow / agents-skills / settings-gate`），由构建脚本以 text loader 内联。禁新增第 7 份全局样式表。 |
 | i18n | 唯一字典正本 `docs/i18n-dictionary-v1.json`，前端**直引**（构建期内联），禁复制副本。 |
 | 产物 | `lib/` **入仓提交**。改源码后必须重建再提交，否则装到 DSH 里跑的是旧产物。 |
+| **让改动生效（热重载，不重启）** | 本仓以 `link:` 装在 DSH `web` profile，改完**默认热重载**，禁动辄重启宿主。判据与步骤：① `node scripts/build.mjs`；② 用 `plugin_manager` 的 `set_plugin` 把插件**关→开**，`target` 必须是 `list_plugins` 给的精确 entryId **`include:piline`**（用包名 `dsh-piline` 报 `unknown-plugin`）；③ 两次都须返回 `application: "applied"`、`warnings: []`，且宿主进程号不变（`launchctl print gui/$(id -u)/nl.geeson.dsh-web-host`）。**核对时 `/api/piline/state` 必须带 `sessionId`**（取该工作区里的会话），否则会解析到别的工作区。**命令类改动只在会话开始时发现**：要**新开一个会话**才看得到，在重载前已打开的会话里看不到——这不是失败。只改 Client 连热重载都不用，刷新页面即可。**不要**为了热重载把 `link:` 改成拷贝安装，`link:` 本身就能热重载。仍须重启的只有：改 `~/.dsh/AGENTS.md` 读副本、profile 组合之外的东西、或热重载没返回 `applied`。完整做法与事故记录见系统 skill `gs-dsh-restart`；Agent 在沙箱内重启的授权与命令见 `~/.agents/MACHINE.md`「DSH 宿主」。 |
 | 依赖 | 运行时零第三方依赖（仅 `node:` 内置 ＋ 宿主注入）；新增任何 npm 依赖须先说明理由与体积影响。 |
 
 ---
@@ -145,7 +146,7 @@ node db/verify.mjs             # 门禁 4：双库（工作区 v26 / 全局 v24�
 | 2 | 过门禁 | §4 四道全绿（测试读 `lib/`，必须先 build） |
 | 3 | 打包 | `pnpm pack`（`prepack` 钩子自动重建 `lib/`）→ `dsh-piline-<ver>.tgz` |
 | 4 | 本地装 | `dsh plugin add ./dsh-piline-<ver>.tgz --profile web`；或 GUI「插件 → 添加插件」选本目录 |
-| 5 | 真机验收 | 重启 DSH 或刷新页面；侧栏 PiLine 入口、右侧面板、`/piline-*` 命令逐项可见可用 |
+| 5 | 真机验收 | **热重载**（§1「让改动生效」），不要重启；只改 Client 刷新页面即可。侧栏 PiLine 入口、右侧面板、`/piline-*` 命令逐项可见可用（命令要**新开会话**核对） |
 | 6 | 发布 | `npm publish`（`publishConfig.access=public`）＋ `git tag v<ver>` ＋ push；**均需授权** |
 
 - 包内容由 `package.json` 的 `files` 白名单决定（`lib`、`db`、`presets`、`locale/*.json`、`docs/*`、`cordis.patch.yml`、`icon.svg`、`index.js`）。新增运行时资源必须加进 `files`，否则装到 profile 里缺文件。
