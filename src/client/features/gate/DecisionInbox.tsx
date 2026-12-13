@@ -6,6 +6,8 @@ import { FoldIcon } from '../../components/Icons';
 
 export type DecisionCard = { key: string; heavy: boolean; blocked?: boolean; taskId: string; nodeId?: string; batchId?: string; taskLabel: string; nodeName: string; fromName: string; at: any; count: number; expired: boolean; reason?: string };
 const ts = (v: any) => Number(v) || 0;
+/** 受阻码 → 用户看得懂的一句话（通知缺失时的兜底）。 */
+const BLOCKED_REASON_KEYS: Record<string, string> = { external: 'inbox.blockedExternal', human: 'inbox.blockedHuman' };
 
 /** 受阻环节：status=blocked 且不是在等人裁决（blockedReason!=='human'）——执行者做不下去了，需要人介入。 */
 export const taskNodesStuck = (t: any) => (t?.nodes || []).filter((n: any) => n.status === 'blocked' && n.blockedReason !== 'human');
@@ -26,7 +28,9 @@ export function decisionCards(state: any): DecisionCard[] {
     cards.push({
       key: 'b:' + n.id, heavy: true, blocked: true, taskId: t.id, nodeId: n.id, taskLabel: `${t.displayId || ''} ${t.title || ''}`.trim(),
       nodeName: n.name || '', fromName: n.assigneeName || t.ownerName || 'Agent', at: n.updatedAt || t.updatedAt, count: 1, expired: false,
-      reason: String(notice?.summary || notice?.title || '').replace(/^环节「[^」]*」受阻\s*(?:（[^）]*）|\([^)]*\))?\s*[：:]?\s*/, '').slice(0, 120),
+      /* 原因优先取受阻通知；节点早于「受阻写通知」逻辑被阻塞时没有通知，退回用受阻码翻译一句人话，保证卡片不会空着。 */
+      reason: (String(notice?.summary || notice?.title || '').replace(/^环节「[^」]*」受阻\s*(?:（[^）]*）|\([^)]*\))?\s*[：:]?\s*/, '').trim()
+        || tr(BLOCKED_REASON_KEYS[String(n.blockedReason || '')] || 'inbox.blockedGeneric')).slice(0, 120),
     });
   }));
   const batches = new Map<string, any>();

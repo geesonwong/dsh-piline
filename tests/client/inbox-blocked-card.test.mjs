@@ -22,13 +22,16 @@ function loadDecisionCards() {
     .replace(/\(c: DecisionCard\)/g, '(c)').replace(/: DecisionCard\[\]/g, '')
     .replace(/\((\w+): any\)/g, '($1)')
     .replace(/new Map<string, any>\(\)/g, 'new Map()')   /* 组件里的泛型写法 */
+    .replace(/: Record<[^>]*>/g, '')                      /* 受阻码映射表的类型标注 */
     .replace(/: string/g, '');
   /* region 自带 ts 助手；taskHumanBlocked 定义在 lib/format.tsx，这里同样从它的真实源码里取（同一份实现，不是副本）。 */
   const fmtSrc = readFileSync(new URL('../../src/client/lib/format.tsx', import.meta.url), 'utf8');
   const m = fmtSrc.match(/export const taskHumanBlocked = ([^\n]+);/);
   assert.ok(m, 'taskHumanBlocked found in format.tsx');
   const taskHumanBlocked = new Function('return (' + m[1].replace(/: any/g, '') + ');')();
-  return new Function('taskHumanBlocked', region + '\nreturn decisionCards;')(taskHumanBlocked);
+  /* region 里现在会调 tr() 做原因兜底，给它真实的字典查值。 */
+  const tr = (k) => dict.zh[k] ?? dict.en[k] ?? k;
+  return new Function('taskHumanBlocked', 'tr', region + '\nreturn decisionCards;')(taskHumanBlocked, tr);
 }
 const decisionCards = loadDecisionCards();
 
@@ -111,4 +114,20 @@ test('⑤ 文案与样式守卫：四个新键 zh/en 成对；卡片类名真的
   assert.ok(!/#[0-9a-fA-F]{3,8}\b/.test(blockedRules), 'no hard-coded hex colours in blocked rules');
   assert.ok(!/\b\d{2,3}px\b(?![ ,;)]*(?:max-)?width)/.test(blockedRules.split('font-size')[0]) || !/font-size:\s*\d/.test(blockedRules), 'no hard-coded font sizes');
   assert.match(blockedRules, /--dsw-alias-state-error-primary/, 'blocked uses the error state token (stronger than the warn used for decisions)');
+});
+
+test('⑥ 原因永远不为空：有通知用通知，没有通知（早于「受阻写通知」逻辑被阻塞的节点）用受阻码兜底成人话', () => {
+  /* 真实现场：T004 的 S1 在消息机制上线前就被阻塞，只有一条普通 notify、没有受阻通知。卡片必须照样出、且原因不空。 */
+  const legacy = task({ notices: [{ id: 'n0', nodeId: 'd9d799d5', summary: '[warn] T004 需求共创待拍板（D2/D3）', createdAt: 1700000000000 }] });
+  const [c] = decisionCards({ tasks: [legacy] });
+  assert.ok(c?.blocked, 'the card is still produced for a legacy blocked node');
+  assert.ok(c.reason && c.reason.trim().length > 0, `reason must not be blank (got ${JSON.stringify(c.reason)})`);
+  assert.ok(!/external/.test(c.reason), 'the internal reason code is never shown to the user');
+  assert.equal(c.reason, dict.zh['inbox.blockedExternal'], 'falls back to a human sentence derived from blockedReason=external');
+  // unknown code → generic sentence, still non-empty
+  const unknown = task(); unknown.nodes[1].blockedReason = 'some-future-code'; unknown.notices = [];
+  assert.equal(decisionCards({ tasks: [unknown] })[0].reason, dict.zh['inbox.blockedGeneric']);
+  // when a notice exists it wins over the fallback
+  assert.equal(decisionCards({ tasks: [task()] })[0].reason, '等待外部接口');
+  for (const k of ['inbox.blockedGeneric', 'inbox.blockedExternal', 'inbox.blockedHuman']) assert.ok(dict.zh[k] && dict.en[k], `${k} in both languages`);
 });
