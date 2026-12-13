@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { PilineService } from '../../lib/host/service.js';
-import { ensureDatabase, SCHEMA_VERSION } from '../../lib/host/lifecycle.js';
+import { ensureDatabase, SCHEMA_VERSION, GLOBAL_SCHEMA_VERSION } from '../../lib/host/lifecycle.js';
 import { createLegacyWorkspaceDb, createLegacyGlobalDb } from '../fixtures/legacy-db.mjs';
 import { registerAutomation } from '../../lib/host/tools.js';
 import { newTestService, TEST_LEAD } from '../fixtures/seed-fixture.mjs';
@@ -144,7 +144,7 @@ test('migration v17->v18: 两库都新增 owned_skills_json，默认 []，数据
     wsDb.close();
     const upWs = ensureDatabase(wsPath, { kind: 'workspace', schemaPath: workspaceSchemaPath, workspaceId: 'ws-1', workspacePath: join(root, 'ws') });
     assert.equal(upWs.schemaVersion, SCHEMA_VERSION);
-    assert.equal(SCHEMA_VERSION, 24, 'schema bumped to 24 (v24 默认模型归属会话)');
+    assert.equal(SCHEMA_VERSION, 25, 'schema bumped to 25 (v25 任务级会话模型)');
     for (const table of ['agents', 'graph_nodes']) {
       const col = upWs.db.prepare(`SELECT dflt_value d FROM pragma_table_info('${table}') WHERE name='owned_skills_json'`).get();
       assert.ok(col, `${table}.owned_skills_json exists after migration`);
@@ -158,7 +158,7 @@ test('migration v17->v18: 两库都新增 owned_skills_json，默认 []，数据
     assert.equal(gDb.prepare("SELECT count(*) n FROM pragma_table_info('global_agents') WHERE name='owned_skills_json'").get().n, 0, 'global v16 has no owned_skills_json');
     gDb.close();
     const upGlobal = ensureDatabase(globalPath, { kind: 'global', schemaPath: globalSchemaPath, instanceId: 'test' });
-    assert.equal(upGlobal.schemaVersion, SCHEMA_VERSION);
+    assert.equal(upGlobal.schemaVersion, GLOBAL_SCHEMA_VERSION);
     for (const table of ['global_agents', 'global_graph_nodes']) {
       const col = upGlobal.db.prepare(`SELECT dflt_value d FROM pragma_table_info('${table}') WHERE name='owned_skills_json'`).get();
       assert.ok(col, `${table}.owned_skills_json exists after migration`);

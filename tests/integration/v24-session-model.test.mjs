@@ -87,8 +87,8 @@ test('v24 迁移：v23 → v24 删 agents/graph_nodes 模型列、加 graph_sess
     // 正常升到 v24
     writeFileSync(p24, orig24);
     const up = ensureDatabase(dbPath, { kind: 'workspace', schemaPath: wsSchemaPath, migrationsDir: faultDir, workspaceId: 'ws', workspacePath: root });
-    assert.equal(up.schemaVersion, 24);
-    assert.equal(SCHEMA_VERSION, 24);
+    assert.equal(up.schemaVersion, 25);
+    assert.equal(SCHEMA_VERSION, 25);
     assert.equal(GLOBAL_SCHEMA_VERSION, 24);
     assert.ok(!colsOf(up.db, 'agents').includes('model') && !colsOf(up.db, 'agents').includes('models_json'), 'agents dropped model & models_json');
     assert.ok(!colsOf(up.db, 'graph_nodes').includes('models_json'), 'graph_nodes dropped models_json');
@@ -103,7 +103,7 @@ test('v24 迁移：v23 → v24 删 agents/graph_nodes 模型列、加 graph_sess
 
     // 幂等双跑：重入 ensureDatabase 零变化
     const again = ensureDatabase(dbPath, { kind: 'workspace', schemaPath: wsSchemaPath, migrationsDir: faultDir, workspaceId: 'ws', workspacePath: root });
-    assert.equal(again.schemaVersion, 24);
+    assert.equal(again.schemaVersion, 25);
     assert.deepEqual(again.db.prepare('SELECT key, model FROM graph_sessions ORDER BY key').all().map(r => [r.key, r.model]), [['l1', ''], ['s_a2', '']], 'idempotent double run zero change');
     again.db.close();
   } finally { rmSync(root, { recursive: true, force: true }); }
@@ -216,7 +216,7 @@ test('v24 运行时：同 Agent 双会话各用各的默认模型；空模型回
     await svc.action({ sessionId: 'main-1', type: 'graph.publish', payload: { versionId: g.versionId } });
 
     const run = await svc.runTask({ graphId: g.id, title: '多会话模型任务', description: '验证不同会话使用不同默认模型' }, { id: 'main-1' });
-    assert.deepEqual(activations[0].agentOptions, { model: 'zai/glm-5.4' }, 'L1 activation uses l1 session model');
+    assert.deepEqual(activations[0].agentOptions, { provider: 'zai', model: 'glm-5.4' }, 'L1 activation uses l1 session provider + model');
 
     const nodeOf = key => svc.db.prepare('SELECT * FROM nodes WHERE task_id=? AND template_node_key=?').get(run.taskId, key);
     assert.equal(svc.effectiveNodeRuntime(svc.db, run.taskId, nodeOf('start')).model, 'zai/glm-5.4', 'start marker uses l1 session model');

@@ -1,5 +1,5 @@
-// 5-Dimensional Automated Database Gate for dsh-piline (v24 / D1=A):
-//   Dim 1: Dual-path schema equivalence (fresh v24 vs legacy v1/v10/v15/v17 upgrades)
+// 5-Dimensional Automated Database Gate for dsh-piline (Global v24 / Workspace v25 / D1=A):
+//   Dim 1: Dual-path schema equivalence (fresh vs legacy v1/v10/v15/v17/v24 upgrades)
 //   Dim 2: Global <-> Workspace constraint & trigger symmetry (reverse probes)
 //   Dim 3: Zero duplicate B-Tree indexes across every table in both databases
 //   Dim 4: Hot query EXPLAIN QUERY PLAN index verification (zero accidental SCAN)
@@ -50,7 +50,7 @@ async function loadHostModules() {
       fromHost: true,
     };
   }
-  return { ensureDatabase: null, GLOBAL_SCHEMA_VERSION: 24, WORKSPACE_SCHEMA_VERSION: 24, enqueueDispatch: null, fromHost: false };
+  return { ensureDatabase: null, GLOBAL_SCHEMA_VERSION: 24, WORKSPACE_SCHEMA_VERSION: 25, enqueueDispatch: null, fromHost: false };
 }
 
 function tableNames(db) {
@@ -327,7 +327,7 @@ try {
   const freshWs = new DatabaseSync(':memory:');
   freshWs.exec('PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000');
   freshWs.exec(readFileSync(workspaceSchemaPath, 'utf8'));
-  freshWs.prepare('INSERT INTO workspace_meta (id,schema_version,workspace_id,workspace_path,next_task_seq) VALUES (1,24,?,?,1)')
+  freshWs.prepare('INSERT INTO workspace_meta (id,schema_version,workspace_id,workspace_path,next_task_seq) VALUES (1,25,?,?,1)')
     .run('piline', '/tmp/piline-verify');
   freshWs.exec(readFileSync(workspaceSeedPath, 'utf8'));
 
@@ -357,6 +357,10 @@ try {
   assert(colNames(freshGlobal, 'global_graph_sessions').includes('model'), 'v24 global_graph_sessions has model');
   const gModelCol = freshGlobal.prepare("PRAGMA table_info('global_graph_sessions')").all().find(c => c.name === 'model');
   assert(gModelCol.notnull === 1 && gModelCol.dflt_value === "''", 'v24 global_graph_sessions.model NOT NULL DEFAULT empty string');
+  // v25 column probe: workspace agent_instances.model NOT NULL DEFAULT ''
+  assert(colNames(freshWs, 'agent_instances').includes('model'), 'v25 workspace agent_instances has model');
+  const aiModelCol = freshWs.prepare("PRAGMA table_info('agent_instances')").all().find(c => c.name === 'model');
+  assert(aiModelCol.notnull === 1 && aiModelCol.dflt_value === "''", 'v25 workspace agent_instances.model NOT NULL DEFAULT empty string');
 
   // Seed shape
   assert(freshWs.prepare("SELECT id,kind FROM agents WHERE deleted_at IS NULL").get().id === 'Boss', 'workspace seed Boss');
@@ -367,11 +371,11 @@ try {
   assert(freshWs.prepare("SELECT count(*) n FROM sqlite_master WHERE type='trigger' AND sql LIKE '%global_%'").get().n === 0, 'workspace triggers reference only workspace tables');
 
   // =========================================================================
-  // DIM 1: Dual-path schema equivalence (fresh v24 vs legacy upgrades)
+  // DIM 1: Dual-path schema equivalence (fresh Global v24 / Workspace v25 vs legacy upgrades)
   // =========================================================================
   if (host.ensureDatabase) {
-    // Workspace upgrades: v1, v15, v17 (with real data in legacy agent_messages / events / task_revisions / reminders)
-    for (const ver of [1, 15, 17]) {
+    // Workspace upgrades: v1, v15, v17 (legacy tables), v24 (instance model backfill)
+    for (const ver of [1, 15, 17, 24]) {
       const p = join(scratch, `ws-v${ver}.db`);
       const legacy = buildLegacyWorkspace(p, ver);
       if (ver === 17) {
@@ -392,11 +396,24 @@ try {
         legacy.prepare("INSERT INTO task_revisions (id,task_id,revision,event_type,payload_json) VALUES ('tr1','t1',2,'task.update','{\"x\":1}')").run();
         legacy.prepare("INSERT INTO reminders (id,task_id,kind,due_at) VALUES ('rem1','t1','ping',1700000000000)").run();
       }
+      if (ver === 24) {
+        legacy.prepare("INSERT INTO agents (id,workspace_id,kind,name,avatar_seed) VALUES ('a1','verify-ws','agent','a1','seed01')").run();
+        legacy.prepare("INSERT INTO agents (id,workspace_id,kind,name,avatar_seed) VALUES ('a2','verify-ws','agent','a2','seed02')").run();
+        legacy.prepare("INSERT INTO graphs (id,workspace_id,key,name) VALUES ('g1','verify-ws','k1','G')").run();
+        legacy.prepare("INSERT INTO graph_versions (id,graph_id,version,status,default_l1_agent_id) VALUES ('gv1','g1',1,'draft','a1')").run();
+        legacy.prepare("INSERT INTO graph_sessions (id,graph_version_id,key,name,kind,agent_id,model) VALUES ('gs1','gv1','l1','L1 a1','l1_owner',NULL,'zai/glm-5.4')").run();
+        legacy.prepare("INSERT INTO graph_sessions (id,graph_version_id,key,name,kind,agent_id,model) VALUES ('gs2','gv1','s_a2','L2 a2','agent','a2','bailian/qwen-max')").run();
+        legacy.prepare("UPDATE graph_versions SET status='published', published_at=1700000000000 WHERE id='gv1'").run();
+        legacy.prepare("INSERT INTO tasks (id,workspace_id,display_id,root_session_id,graph_id,graph_version_id,title,l1_agent_id) VALUES ('t1','verify-ws','T001','r1','g1','gv1','V24 Task','a1')").run();
+        legacy.prepare("INSERT INTO agent_instances (id,workspace_id,root_session_id,task_id,agent_id,session_key,kind,is_task_owner,depth,seq,runtime_name,display_name,path,status) VALUES ('ai-l1','verify-ws','r1','t1','a1','l1','L1',1,1,0,'t001-a1','L1','root','active')").run();
+        legacy.prepare("INSERT INTO agent_instances (id,workspace_id,root_session_id,task_id,agent_id,session_key,parent_agent_instance_id,kind,is_task_owner,depth,seq,runtime_name,display_name,path,status) VALUES ('ai-l2','verify-ws','r1','t1','a2','s_a2','ai-l1','L2',0,2,1,'t001-a2','L2','root/t001-a2','active')").run();
+        legacy.prepare("INSERT INTO agent_instances (id,workspace_id,root_session_id,task_id,agent_id,session_key,parent_agent_instance_id,kind,is_task_owner,depth,seq,runtime_name,display_name,path,status) VALUES ('ai-miss','verify-ws','r1','t1','a2','s_missing','ai-l1','L2',0,2,2,'t001-miss','Miss','root/t001-miss','active')").run();
+      }
       legacy.close();
       const up = host.ensureDatabase(p, { kind: 'workspace', schemaPath: workspaceSchemaPath, workspaceId: 'verify-ws', workspacePath: '/tmp/piline-verify' });
-      assert(up.schemaVersion === 24, `workspace v${ver} -> v24 schemaVersion`);
-      assertSchemaEquivalent(`workspace v${ver}->v24`, freshWs, up.db);
-      assertZeroDuplicateIndexes(`workspace v${ver}->v24`, up.db);
+      assert(up.schemaVersion === 25, `workspace v${ver} -> v25 schemaVersion`);
+      assertSchemaEquivalent(`workspace v${ver}->v25`, freshWs, up.db);
+      assertZeroDuplicateIndexes(`workspace v${ver}->v25`, up.db);
       assert(up.db.prepare("SELECT value FROM workspace_settings WHERE key='v19_config_mirror_pending'").get()?.value === '1',
         `workspace v${ver}->v19 leaves config-mirror pending flag`);
       if (ver === 17) {
@@ -411,6 +428,12 @@ try {
         assert(ev && ev.actor_kind === 'human', 'v17->v18 normalized actor_kind ui->human');
         const tr = up.db.prepare("SELECT * FROM task_events WHERE id='tr1'").get();
         assert(tr && tr.seq === 2 && tr.type === 'task.update', 'v17->v18 merged task_revisions into task_events');
+        assert(colNames(up.db, 'agent_instances').includes('model'), 'v17->v25 agent_instances.model exists');
+      }
+      if (ver === 24) {
+        assert(up.db.prepare("SELECT model FROM agent_instances WHERE id='ai-l1'").get().model === 'zai/glm-5.4', 'v24->v25 backfilled L1 agent_instances.model');
+        assert(up.db.prepare("SELECT model FROM agent_instances WHERE id='ai-l2'").get().model === 'bailian/qwen-max', 'v24->v25 backfilled L2 agent_instances.model');
+        assert(up.db.prepare("SELECT model FROM agent_instances WHERE id='ai-miss'").get().model === '', 'v24->v25 missing session keeps empty string');
       }
       up.db.close();
     }
@@ -491,7 +514,7 @@ try {
       }
       up.db.close();
     }
-  console.log('PASS [Dim 1] Dual-path schema equivalence (Workspace v1/v15/v17 & Global v1/v10/v15-no-sort/v17 -> v24)');
+  console.log('PASS [Dim 1] Dual-path schema equivalence (Workspace v1/v15/v17/v24 -> v25 & Global v1/v10/v15-no-sort/v17 -> v24)');
   } else {
     console.log('PASS [Dim 1] Fresh schema shape verified (standalone db/ mode)');
   }
@@ -606,6 +629,11 @@ try {
   freshWs.prepare("INSERT INTO nodes (id,task_id,display_id,template_node_key,name,kind,node_role,status,is_ready) VALUES ('ne','t1','E','e','完成','marker','end','not_started',0)").run();
   freshWs.prepare("INSERT INTO node_edges (id,task_id,from_node_id,to_node_id,kind) VALUES ('ne1','t1','nn1','nn2','flow')").run();
   freshWs.prepare("INSERT INTO agent_instances (id,workspace_id,root_session_id,task_id,agent_id,kind,is_task_owner,role,depth,seq,runtime_name,display_name,path,session_id,status) VALUES ('ai1','piline','root-1','t1','test_lead','L1',1,'owner',1,1,'lead-t1','test_lead','L1-A1','sess-1','active')").run();
+  assert(freshWs.prepare("SELECT model FROM agent_instances WHERE id='ai1'").get().model === '', 'agent_instances.model defaults to empty string');
+  freshWs.prepare("UPDATE agent_instances SET model='zai/glm-5.4' WHERE id='ai1'").run();
+  assert(freshWs.prepare("SELECT model FROM agent_instances WHERE id='ai1'").get().model === 'zai/glm-5.4', 'agent_instances.model round-trip');
+  rejectOn(freshWs, 'agent_instances model must not be NULL',
+    "INSERT INTO agent_instances (id,workspace_id,root_session_id,task_id,agent_id,session_key,model,parent_agent_instance_id,kind,is_task_owner,role,depth,seq,runtime_name,display_name,path,status) VALUES ('ai-null','piline','root-1','t1','test_dev','s_dev',NULL,'ai1','L2',0,'dev',2,2,'dev-t1','test_dev','L1-A1/dev','active')");
   freshWs.prepare("INSERT INTO agent_sessions (id,workspace_id,task_id,node_id,role,session_id) VALUES ('as1','piline','t1','nn1','L1','sess-1')").run();
   freshWs.prepare("INSERT INTO human_asks (id,root_session_id,task_id,node_id,actor_agent_instance_id,question,status,timeout_at) VALUES ('ha1','root-1','t1','nn1','ai1','Q?','pending',1800000000000)").run();
   freshWs.prepare("INSERT INTO agent_consults (id,root_session_id,task_id,from_node_id,from_agent_instance_id,target_node_id,target_session_id,question,status) VALUES ('ac1','root-1','t1','nn1','ai1','nn2','sess-2','C?','pending')").run();
@@ -669,7 +697,7 @@ try {
   // DIM 5: Migration step rollback & Rework round 2/3 outbox probe
   // =========================================================================
   if (host.ensureDatabase && host.enqueueDispatch) {
-    // 5a. Fault injection at step k=17 -> rolls back cleanly to k-1=16, then resumes idempotently to 24
+    // 5a. Fault injection at step k=17 -> rolls back cleanly to k-1=16, then resumes idempotently to 25
     const migDir = join(scratch, 'fault-migs');
     cpSync(join(here, 'workspace'), migDir, { recursive: true });
     const step17Path = join(migDir, '017_owned_skills.sql');
@@ -700,11 +728,11 @@ try {
     const leakedCol = checkDb.prepare("SELECT count(*) n FROM pragma_table_info('agents') WHERE name='owned_skills_json'").get().n;
     checkDb.close();
     assert(verAfterFail === 16, `expected schema_version=16 after step 17 fault, got ${verAfterFail}`);
-    assert(migsAfterFail.includes(16) && !migsAfterFail.includes(17) && !migsAfterFail.includes(18) && !migsAfterFail.includes(19) && !migsAfterFail.includes(20) && !migsAfterFail.includes(21) && !migsAfterFail.includes(22) && !migsAfterFail.includes(23) && !migsAfterFail.includes(24),
+    assert(migsAfterFail.includes(16) && !migsAfterFail.includes(17) && !migsAfterFail.includes(18) && !migsAfterFail.includes(19) && !migsAfterFail.includes(20) && !migsAfterFail.includes(21) && !migsAfterFail.includes(22) && !migsAfterFail.includes(23) && !migsAfterFail.includes(24) && !migsAfterFail.includes(25),
       `schema_migrations stopped at 16: [${migsAfterFail.join(',')}]`);
     assert(leakedCol === 0, 'step 17 ALTER TABLE rolled back completely (no leaked owned_skills_json column)');
 
-    // Restore step 17 and resume idempotently to v20
+    // Restore step 17 and resume idempotently to v25
     writeFileSync(step17Path, originalStep17);
     const resumed = host.ensureDatabase(faultDbPath, {
       kind: 'workspace',
@@ -713,13 +741,13 @@ try {
       workspaceId: 'verify-rb',
       workspacePath: '/tmp/piline-rb',
     });
-    assert(resumed.schemaVersion === 24, `resumed migration reaches 24, got ${resumed.schemaVersion}`);
+    assert(resumed.schemaVersion === 25, `resumed migration reaches 25, got ${resumed.schemaVersion}`);
     const migsAfterResume = resumed.db.prepare('SELECT version FROM schema_migrations ORDER BY version').all().map(r => r.version);
-    assert(migsAfterResume.includes(16) && migsAfterResume.includes(17) && migsAfterResume.includes(18) && migsAfterResume.includes(19) && migsAfterResume.includes(20) && migsAfterResume.includes(21) && migsAfterResume.includes(22) && migsAfterResume.includes(23) && migsAfterResume.includes(24),
-      `schema_migrations contains 16..24 after resume: [${migsAfterResume.join(',')}]`);
-    assertSchemaEquivalent('rollback-resumed v15->v24', freshWs, resumed.db);
+    assert(migsAfterResume.includes(16) && migsAfterResume.includes(17) && migsAfterResume.includes(18) && migsAfterResume.includes(19) && migsAfterResume.includes(20) && migsAfterResume.includes(21) && migsAfterResume.includes(22) && migsAfterResume.includes(23) && migsAfterResume.includes(24) && migsAfterResume.includes(25),
+      `schema_migrations contains 16..25 after resume: [${migsAfterResume.join(',')}]`);
+    assertSchemaEquivalent('rollback-resumed v15->v25', freshWs, resumed.db);
     resumed.db.close();
-    console.log('PASS [Dim 5a] Migration step k=17 fault rolls back to k-1=16 and resumes idempotently to 24');
+    console.log('PASS [Dim 5a] Migration step k=17 fault rolls back to k-1=16 and resumes idempotently to 25');
 
     // 5b. Rework round 1/2/3 causal outbox probe (enqueueDispatch with distinct causeId)
     const r1 = host.enqueueDispatch(freshWs, {

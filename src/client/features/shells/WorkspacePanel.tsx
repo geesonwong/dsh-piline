@@ -32,7 +32,14 @@ export function WorkspacePanel({ sessionId, compact = false, ctx }: any) {
 
   const submitNewTask = async (v: any) => {
     const before = new Set((state?.tasks || []).map((t: any) => t.id));
-    const r = await act('task.create', { graphId: v.graphId, title: v.title, description: v.description, priority: v.priority === '' ? 2 : Number(v.priority), ...(v.cycle ? { cycle: v.cycle } : {}), ...(v.module ? { module: v.module } : {}) }, tr('toast.taskCreated'));
+    const hasSessionModels = v.sessionModels && typeof v.sessionModels === 'object' && Object.keys(v.sessionModels).length > 0;
+    const r = await act('task.create', {
+      graphId: v.graphId, title: v.title, description: v.description,
+      priority: v.priority === '' ? 2 : Number(v.priority),
+      ...(v.cycle ? { cycle: v.cycle } : {}),
+      ...(v.module ? { module: v.module } : {}),
+      ...(hasSessionModels ? { sessionModels: v.sessionModels } : {}),
+    }, tr('toast.taskCreated'));
     if (r.ok) { setNewTaskOpen(false); const created = (r.data?.tasks || []).find((t: any) => !before.has(t.id)); if (created) setDetail(created); }
     return r;
   };
@@ -58,7 +65,7 @@ export function WorkspacePanel({ sessionId, compact = false, ctx }: any) {
           { key: 'cycle', label: tr('tasks.cycleField'), type: 'text', value: editTask.cycle || '' },
           { key: 'description', label: tr('tasks.descLabel'), type: 'textarea', value: editTask.description || '' },
         ]} /> : null}
-      {newTaskOpen ? <NewTaskDialog published={publishedGraphs} busy={busy} onClose={() => setNewTaskOpen(false)} onCreate={submitNewTask} onGoWorkflows={() => { setNewTaskOpen(false); setSelectedGraph(state?.graphs?.[0]?.id || null); setTab('workflows'); }} /> : null}
+      {newTaskOpen ? <NewTaskDialog published={publishedGraphs} agents={state?.agents || []} sessionId={sessionId} busy={busy} onClose={() => setNewTaskOpen(false)} onCreate={submitNewTask} onGoWorkflows={() => { setNewTaskOpen(false); setSelectedGraph(state?.graphs?.[0]?.id || null); setTab('workflows'); }} /> : null}
       {dialog ? <PromptDialog {...dialog} busy={busy} onClose={() => setDialog(null)} /> : null}</> : null}>
     {tab === 'tasks' && state ? <div className="pl-page pl-page-tasks"><TaskWorkspace state={state} agents={agents} act={act} busy={busy} openTask={setDetail} setToast={setToast} sessionId={sessionId} openWorkflow={(id: string) => { setSelectedGraph(id); setTab('workflows'); }} createTask={() => setNewTaskOpen(true)} runTask={startTask} canvasTaskId={canvasTaskId} setCanvasTaskId={setCanvasTaskId} canvasTask={canvasTask} ctx={ctx} treeW={treeW} setTreeW={setTreeW} /></div> : null}
     {tab === 'workflows' && state ? <div className="pl-page pl-page-workflows"><WorkflowWorkspace scope="workspace" graphs={state.graphs || []} agents={state.agents || []} sessionId={sessionId} act={act} busy={busy} setToast={setToast} setDialog={setDialog} selectedId={selectedGraph} onSelect={setSelectedGraph} ctx={ctx} surface="sidebar" /></div> : null}

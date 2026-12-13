@@ -1,4 +1,4 @@
--- PiLine SQLite workspace schema v24 (v23 + 024_session_model: 默认模型归属改到会话)
+-- PiLine SQLite workspace schema v25 (v24 + 025_instance_model: 任务级会话模型实例化)
 -- One file per canonical workspace at <workspace>/.piline/db/piline.db.
 -- Global meta/settings/templates live in $DSH_PROFILE_DIR/.piline/db/global.db.
 -- Apply inside one explicit write transaction after PRAGMA foreign_keys=ON and WAL.
@@ -273,6 +273,7 @@ CREATE TABLE agent_instances (
   task_id                  TEXT,
   agent_id                 TEXT NOT NULL,
   session_key              TEXT,
+  model                    TEXT NOT NULL DEFAULT '',
   parent_agent_instance_id TEXT,
   kind                     TEXT NOT NULL CHECK (kind IN ('L1','L2')),
   is_task_owner            INTEGER NOT NULL DEFAULT 0 CHECK (is_task_owner IN (0,1)),

@@ -175,6 +175,9 @@ test('dispatch payload carries the effective skills and session model', async ()
     const payload = JSON.parse(row.payload_json);
     assert.deepEqual(payload.skills, ['skill-a', 'skill-b', 'node-skill'], 'payload.skills is the effective union');
     assert.equal(payload.model, 'bailian/qwen-plus', 'payload.model is the session model');
+    assert.equal(payload.modelProvider, 'bailian', 'payload.modelProvider is split provider');
+    assert.equal(payload.modelId, 'qwen-plus', 'payload.modelId is split model');
+    assert.equal(payload.sessionKey, 'l1', 'payload.sessionKey is node sessionKey');
     assert.deepEqual(payload.nodeSkills, ['node-skill']);
     assert.equal('nodeModels' in payload, false, 'v24: payload no longer carries nodeModels');
   } finally { close(svc, root); }
@@ -193,10 +196,10 @@ test('L1 startActivation gets agentOptions.model from l1 session model when vali
     ]);
 
     await svc.runTask({ graphId: graphWithModel.id, title: 'L1带模型', description: 'L1 带模型正文' }, { id: 'main-1' });
-    assert.deepEqual(fake.calls.activations[0].agentOptions, { model: 'zai/glm-5.3-flash' }, 'L1 gets model from l1 session');
+    assert.deepEqual(fake.calls.activations[0].agentOptions, { provider: 'zai', model: 'glm-5.3-flash' }, 'L1 gets provider + model from l1 session');
     const prompt = fake.calls.activations[0].prompt[0].text;
     assert.ok(prompt.includes('派发 payload 的 `skills` 已经是并集'), 'protocol states Skills are already the union');
-    assert.ok(prompt.includes('`payload.model`') && prompt.includes('agentOptions.model'), 'protocol tells the L1 how to model the derived L2');
+    assert.ok(prompt.includes('`payload.model`') && prompt.includes('`payload.modelProvider`') && prompt.includes('`payload.modelId`') && prompt.includes('成对传入'), 'protocol tells the L1 how to pair provider/model for derived L2');
 
     const graphDefault = await publishGraph(svc, 'L1默认模型流', [
       { key: 'start', name: '开始', nodeRole: 'start', kind: 'marker' },

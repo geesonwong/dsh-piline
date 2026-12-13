@@ -48,6 +48,16 @@ export function isProviderModel(value: any): boolean {
   return parts.length === 2 && parts.every(p => p.length > 0);
 }
 
+export function splitProviderModel(value: any): { provider: string; model: string } | null {
+  const s = String(value ?? '').trim();
+  if (!isProviderModel(s)) return null;
+  const idx = s.indexOf('/');
+  const provider = s.slice(0, idx).trim();
+  const model = s.slice(idx + 1).trim();
+  if (!provider || !model) return null;
+  return { provider, model };
+}
+
 export function graphConfigWarnings(input: any = {}): string[] {
   const warnings: string[] = [];
   for (const node of Array.isArray(input.nodes) ? input.nodes : []) {

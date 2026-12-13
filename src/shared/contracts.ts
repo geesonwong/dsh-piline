@@ -52,6 +52,9 @@ export interface GraphEdgeView {
 export interface GraphView {
   id: string; key: string; name: string; description: string; versionId: string; version: number;
   versionStatus: 'draft' | 'published'; defaultL1AgentId?: string | null; defaultL1Name?: string;
+  publishedVersion?: number | null; publishedVersionId?: string | null; hasUnpublishedChanges?: boolean;
+  publishedDefaultL1AgentId?: string | null; publishedDefaultL1Name?: string | null;
+  publishedSessions?: GraphSessionView[];
   nodes: GraphNodeView[]; edges: GraphEdgeView[]; sessions: GraphSessionView[]; taskCount?: number | null;
   updatedAt?: string | null; shared?: boolean; scope?: Scope;
 }
@@ -86,6 +89,7 @@ export interface AgentInstanceView {
   id: string; kind: 'L1' | 'L2'; runtimeName: string; displayName: string; status: string;
   sessionId?: string | null; taskId?: string | null; agentId: string; isTaskOwner: number | boolean;
   agentName?: string | null; taskDisplay?: string | null; sessionKey?: string | null; sessionName?: string | null;
+  model?: string;
 }
 export interface WorkspaceState {
   workspace: { id: string; name: string; path: string };

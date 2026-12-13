@@ -28,7 +28,7 @@ export function WorkflowWorkspace({ scope, graphs, agents, sessionId, act, busy,
   const snapIds = () => new Set(freshGraphs().map((x: any) => x.id));
   const pickFresh = (before: Set<any>) => { const f = freshGraphs().find((x: any) => !before.has(x.id)); if (f) selectGraph(f.id); return f; };
   const sorted = useMemo(() => [...(graphs || [])].sort((a, b) => (b.updatedAt ? Date.parse(b.updatedAt) : 0) - (a.updatedAt ? Date.parse(a.updatedAt) : 0) || String(a.name || '').localeCompare(String(b.name || ''))), [graphs]);
-  const q = query.trim().toLowerCase(), filtered = sorted.filter((g: any) => (!q || `${g.name || ''} ${g.description || ''}`.toLowerCase().includes(q)) && (filter === 'published' ? g.versionStatus === 'published' : filter === 'draft' ? g.versionStatus !== 'published' : true));
+  const q = query.trim().toLowerCase(), filtered = sorted.filter((g: any) => (!q || `${g.name || ''} ${g.description || ''}`.toLowerCase().includes(q)) && (filter === 'changed' ? Boolean(g.hasUnpublishedChanges) : true));
   const own = filtered.filter((g: any) => !isShared(g.id));
   /* 工作区只列自己的；全局模板改为「模板创建」里的可选来源（2026-12-12 Geeson）。 */
   const templates = useMemo(() => (graphs || []).filter((g: any) => isShared(g.id)), [graphs]);
@@ -147,7 +147,7 @@ export function WorkflowWorkspace({ scope, graphs, agents, sessionId, act, busy,
   };
 
   return (<div className="pl-wfws">
-    <FilterBar className="pl-wfws-bar" search={query} onSearchChange={setQuery} searchType="text" searchClassName="pl-wf-search" searchPlaceholder={tr('workflows.searchPlaceholder')} searchAriaLabel={tr('workflows.searchPlaceholder')} segmentAriaLabel={tr('workflows.filterAria')} activeSegment={filter} onSegmentChange={setFilter} segments={[{ key: 'all', label: tr('common.all') }, { key: 'draft', label: tr('workflows.filterDraft') }, { key: 'published', label: tr('workflows.filterPublished') }]}>
+    <FilterBar className="pl-wfws-bar" search={query} onSearchChange={setQuery} searchType="text" searchClassName="pl-wf-search" searchPlaceholder={tr('workflows.searchPlaceholder')} searchAriaLabel={tr('workflows.searchPlaceholder')} segmentAriaLabel={tr('workflows.filterAria')} activeSegment={filter} onSegmentChange={setFilter} segments={[{ key: 'all', label: tr('common.all') }, { key: 'changed', label: tr('workflows.filterChanged') }]}>
       {createBtns}
       <input ref={inputRef} type="file" accept="application/json" style={{ display: 'none' }} onChange={e => importFile(e.target.files?.[0])} /></FilterBar>
     <div className="pl-wfws-body"><div className="pl-wf-libcol" ref={libColRef}>
@@ -157,7 +157,10 @@ export function WorkflowWorkspace({ scope, graphs, agents, sessionId, act, busy,
           {gr.list.length ? <div className="pl-wf-grid">{gr.list.map((g: any) => {
             const globalCard = isGlobal || isShared(g.id);
             return (<div key={g.id} className={'pl-wf-card' + (globalCard ? ' shared' : '') + (activeId === g.id ? ' on' : '')} data-gid={g.id} {...pressable(() => selectGraph(g.id), { 'aria-pressed': activeId === g.id, 'aria-label': g.name, onDoubleClick: () => { editGraph(g); } })}>
-              <div className="row"><span className="name" title={g.name}>{g.name}</span>{globalCard ? <span className="pl-badge shared">{tr('workflows.templateTag')}</span> : null}</div>
+              <div className="row"><span className="name" title={g.name}>{g.name}</span>
+                {g.publishedVersion != null ? <span className="pl-wf-ver pl-wf-card-ver">{`v${g.publishedVersion}`}</span> : <span className="pl-badge pl-wf-unpub">{tr('workflows.badgeUnpublished')}</span>}
+                {g.hasUnpublishedChanges ? <span className="pl-badge pl-wf-changed">{tr('workflows.badgeChanged')}</span> : null}
+                {globalCard ? <span className="pl-badge shared">{tr('workflows.templateTag')}</span> : null}</div>
               {g.description ? <div className="desc">{g.description}</div> : null}<div className="meta">{wfMetaLine(g, scope)}</div></div>); })}</div> : groupEmpty()}</section>))}</div>
       <div className="pl-wf-maincol"><SectionHead title={tr('workflows.previewTitle')} /><div className="pl-wf-maincol-scroll">{renderPreview()}</div></div>
       {tplOpen && !isGlobal ? <Modal onClose={() => setTplOpen(false)} label={tr('workflows.templatePickerTitle')} scope={true} wide={true}>
@@ -169,7 +172,9 @@ export function WorkflowWorkspace({ scope, graphs, agents, sessionId, act, busy,
               {templates.map((g: any) => (
                 <div key={g.id} className={'pl-wf-card' + (tplPicked === g.id ? ' on' : '')} data-tpl={g.id}
                   {...pressable(() => setTplPicked(g.id), { 'aria-pressed': tplPicked === g.id, 'aria-label': g.name })}>
-                  <div className="row"><span className="name" title={g.name}>{g.name}</span><span className="pl-badge shared">{tr('workflows.templateTag')}</span></div>
+                  <div className="row"><span className="name" title={g.name}>{g.name}</span>
+                    {(g.publishedVersion ?? g.version) != null ? <span className="pl-wf-ver pl-wf-card-ver">{`v${g.publishedVersion ?? g.version}`}</span> : null}
+                    <span className="pl-badge shared">{tr('workflows.templateTag')}</span></div>
                   {g.description ? <div className="desc">{g.description}</div> : null}
                   <div className="meta">{wfMetaLine(g, scope)}</div>
                   <div className="pl-wf-meta" style={{ marginTop: 4 }}><span className="pill">{tr('workflows.nodeCount', { n: (g.nodes || []).length })}</span>
@@ -181,7 +186,9 @@ export function WorkflowWorkspace({ scope, graphs, agents, sessionId, act, busy,
             <div className="pl-ws-subhead" style={{ marginBottom: 0 }}><h3 style={{ margin: 0 }}>{tr('workflows.templateIntroTitle')}</h3></div>
             <div className="pl-card">
               <div className="pl-ws-subhead" style={{ marginBottom: 4 }}><h4 style={{ margin: 0 }}>{tr('workflows.templateIntroSectionWorkflow')}</h4><span className="pl-badge shared">1</span></div>
-              <div className="pl-wf-card" data-tpl-intro="workflow"><div className="row"><span className="name" title={tplIntro.g.name}>{tplIntro.g.name}</span><span className="pl-badge shared">{tr('workflows.templateTag')}</span></div>
+              <div className="pl-wf-card" data-tpl-intro="workflow"><div className="row"><span className="name" title={tplIntro.g.name}>{tplIntro.g.name}</span>
+                {(tplIntro.g.publishedVersion ?? tplIntro.g.version) != null ? <span className="pl-wf-ver pl-wf-card-ver">{`v${tplIntro.g.publishedVersion ?? tplIntro.g.version}`}</span> : null}
+                <span className="pl-badge shared">{tr('workflows.templateTag')}</span></div>
                 {tplIntro.g.description ? <div className="desc">{tplIntro.g.description}</div> : null}<div className="meta">{wfMetaLine(tplIntro.g, scope)}</div></div>
             </div>
             <div className="pl-card">

@@ -187,7 +187,7 @@ test('客户端源码：候选只列工作区项，复制走 instantiate，模�
   assert.equal(pools.length, 2, 'AgentPicker 与 addNode 的候选池都排除全局条目');
   /* 建任务工作流候选只有本工作区分组，旧的全局分组已删。 */
   /* v0.2 模块化：弹框在 features/tasks/NewTaskDialog.tsx，判定改为 id 前缀 shared:（与 isShared 同一判据）。 */
-  assert.match(source, /const own = \(published \|\| \[\]\)\.filter\(\(g: any\) => !String\(g\?\.id \|\| ''\)\.startsWith\('shared:'\)\);/);
+  assert.match(source, /const own = (?:useMemo\(\(\) => )?\(published \|\| \[\]\)\.filter\(\(g: any\) => !String\(g\?\.id \|\| ''\)\.startsWith\('shared:'\)\)/);
   assert.ok(!source.includes('options(shared)'), '建任务弹框不再渲染全局工作流分组');
   /* 复制走 instantiate，旧的自动克隆 action 已删。 */
   assert.match(source, /'workflow\.instantiate'/);

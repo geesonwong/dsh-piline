@@ -51,18 +51,124 @@ export function listDesignAgents(db: any, scope: Scope): any[] {
     skills: skillsByAgent.get(a.id) || [], ...(scope === 'global' ? { scope: 'global', shared: true } : {}),
   }));
 }
+function versionContentSnapshot(defaultL1AgentId: any, nodes: any[], edges: any[], sessions: any[]): string {
+  const normNodes = [...(nodes || [])]
+    .map((n: any) => ({
+      key: String(n.key || ''),
+      name: String(n.name || ''),
+      kind: String(n.kind || ''),
+      nodeRole: String(n.nodeRole || ''),
+      x: Number(n.x || 0),
+      y: Number(n.y || 0),
+      prompt: String(n.prompt || ''),
+      outcome: n.outcome ?? null,
+      configJson: String(n.configJson || '{}'),
+      skills: Array.isArray(n.skills) ? n.skills : [],
+      ownedSkills: Array.isArray(n.ownedSkills) ? n.ownedSkills : [],
+      assigneeKind: n.assigneeKind ?? null,
+      agentId: n.agentId ?? null,
+      sessionKey: n.sessionKey ?? null,
+    }))
+    .sort((a, b) => a.key.localeCompare(b.key));
+  const normEdges = [...(edges || [])]
+    .map((e: any) => ({
+      fromKey: String(e.fromKey || ''),
+      toKey: String(e.toKey || ''),
+      kind: String(e.kind || 'flow'),
+      label: String(e.label || ''),
+      guardJson: e.guardJson ?? null,
+      maxIterations: e.maxIterations ?? null,
+    }))
+    .sort((a, b) => `${a.fromKey}\0${a.toKey}\0${a.kind}`.localeCompare(`${b.fromKey}\0${b.toKey}\0${b.kind}`));
+  const normSessions = [...(sessions || [])]
+    .map((s: any) => ({
+      key: String(s.key || ''),
+      name: String(s.name || ''),
+      kind: String(s.kind || ''),
+      agentId: s.agentId ?? null,
+      model: String(s.model || ''),
+    }))
+    .sort((a, b) => a.key.localeCompare(b.key));
+  return JSON.stringify({
+    defaultL1AgentId: defaultL1AgentId ?? null,
+    nodes: normNodes,
+    edges: normEdges,
+    sessions: normSessions,
+  });
+}
+
 export function listDesignGraphs(db: any, scope: Scope, publishedOnly = false): any[] {
   const t = SCOPE_TABLES[scope], gWhere = scope === 'workspace' ? "g.archived_at IS NULL AND g.id NOT LIKE 'clone:%'" : 'g.archived_at IS NULL', vWhere = publishedOnly ? "AND status='published'" : '';
-  const rows = db.prepare(`SELECT g.id,g.key,g.name,g.description,g.updated_at updatedAt,gv.id versionId,gv.version,gv.status versionStatus,gv.draft_revision draftRevision,gv.default_l1_agent_id defaultL1AgentId,ag.display_name defaultL1Name,(SELECT MAX(v.version) FROM ${t.versions} v WHERE v.graph_id=g.id AND v.status='published') publishedVersion FROM ${t.graphs} g LEFT JOIN ${t.versions} gv ON gv.id=(SELECT id FROM ${t.versions} WHERE graph_id=g.id ${vWhere} ORDER BY version DESC LIMIT 1) LEFT JOIN ${t.agents} ag ON ag.id=gv.default_l1_agent_id WHERE ${gWhere} ORDER BY g.created_at, g.key`).all();
-  const vids = rows.map((g: any) => g.versionId).filter(Boolean);
+  const rows = db.prepare(`SELECT g.id,g.key,g.name,g.description,g.updated_at updatedAt,gv.id versionId,gv.version,gv.status versionStatus,gv.draft_revision draftRevision,gv.default_l1_agent_id defaultL1AgentId,ag.display_name defaultL1Name,(SELECT MAX(v.version) FROM ${t.versions} v WHERE v.graph_id=g.id AND v.status='published') publishedVersion,(SELECT v.id FROM ${t.versions} v WHERE v.graph_id=g.id AND v.status='published' ORDER BY v.version DESC LIMIT 1) publishedVersionId FROM ${t.graphs} g LEFT JOIN ${t.versions} gv ON gv.id=(SELECT id FROM ${t.versions} WHERE graph_id=g.id ${vWhere} ORDER BY version DESC LIMIT 1) LEFT JOIN ${t.agents} ag ON ag.id=gv.default_l1_agent_id WHERE ${gWhere} ORDER BY g.created_at, g.key`).all();
+  const filtered = rows.filter((g: any) => !publishedOnly || g.versionId);
+  const vids = [...new Set(filtered.map((g: any) => g.versionId).filter(Boolean))] as string[];
+  const extraPubVids = [...new Set(filtered.filter((g: any) => g.publishedVersionId && g.publishedVersionId !== g.versionId).map((g: any) => g.publishedVersionId))] as string[];
+  const comparePubVids = [...new Set(filtered.filter((g: any) => g.versionStatus === 'draft' && g.publishedVersionId && g.publishedVersionId !== g.versionId && Number(g.draftRevision || 1) <= 1).map((g: any) => g.publishedVersionId))] as string[];
+  const nodeEdgeVids = [...new Set([...vids, ...comparePubVids])];
+  const sessionVids = [...new Set([...vids, ...extraPubVids])];
   let nodesByVer = new Map<string, any[]>(), edgesByVer = new Map<string, any[]>(), sessionsByVer = new Map<string, any[]>();
-  if (vids.length) {
-    const ph = vids.map(() => '?').join(',');
-    nodesByVer = groupBy(db.prepare(`SELECT n.id,n.graph_version_id versionId,n.key,n.name,n.kind,n.node_role nodeRole,n.layout_x x,n.layout_y y,n.prompt,n.outcome,n.config_json configJson,n.skills_json skillsJson,n.owned_skills_json ownedSkillsJson,a.assignee_kind assigneeKind,a.agent_id agentId,a.session_key sessionKey,ag.display_name agentName FROM ${t.nodes} n LEFT JOIN ${t.assignments} a ON a.graph_version_id=n.graph_version_id AND a.node_key=n.key LEFT JOIN ${t.agents} ag ON ag.id=a.agent_id WHERE n.graph_version_id IN (${ph}) ORDER BY n.sort_order, n.id`).all(...vids), r => r.versionId, ({ versionId: _v, ...rest }) => nodeView(rest));
-    edgesByVer = groupBy(db.prepare(`SELECT id,graph_version_id versionId,from_key fromKey,to_key toKey,kind,label,guard_json guardJson,max_iterations maxIterations FROM ${t.edges} WHERE graph_version_id IN (${ph}) ORDER BY created_at`).all(...vids), r => r.versionId, ({ versionId: _v, ...rest }) => rest);
-    sessionsByVer = groupBy(listGraphSessions(db, scope).filter((s: any) => vids.includes(s.versionId)), (s: any) => s.versionId, (s: any) => { const { versionId: _v, ...rest } = s; return rest; });
+  const pubMetaByVer = new Map<string, { defaultL1AgentId: string | null; defaultL1Name: string | null }>();
+  if (nodeEdgeVids.length) {
+    const ph = nodeEdgeVids.map(() => '?').join(',');
+    nodesByVer = groupBy(db.prepare(`SELECT n.id,n.graph_version_id versionId,n.key,n.name,n.kind,n.node_role nodeRole,n.layout_x x,n.layout_y y,n.prompt,n.outcome,n.config_json configJson,n.skills_json skillsJson,n.owned_skills_json ownedSkillsJson,a.assignee_kind assigneeKind,a.agent_id agentId,a.session_key sessionKey,ag.display_name agentName FROM ${t.nodes} n LEFT JOIN ${t.assignments} a ON a.graph_version_id=n.graph_version_id AND a.node_key=n.key LEFT JOIN ${t.agents} ag ON ag.id=a.agent_id WHERE n.graph_version_id IN (${ph}) ORDER BY n.sort_order, n.id`).all(...nodeEdgeVids), r => r.versionId, ({ versionId: _v, ...rest }) => nodeView(rest));
+    edgesByVer = groupBy(db.prepare(`SELECT id,graph_version_id versionId,from_key fromKey,to_key toKey,kind,label,guard_json guardJson,max_iterations maxIterations FROM ${t.edges} WHERE graph_version_id IN (${ph}) ORDER BY created_at`).all(...nodeEdgeVids), r => r.versionId, ({ versionId: _v, ...rest }) => rest);
   }
-  return rows.filter((g: any) => !publishedOnly || g.versionId).map((g: any) => ({ ...g, updatedAt: iso(g.updatedAt), nodes: g.versionId ? (nodesByVer.get(g.versionId) || []) : [], edges: g.versionId ? (edgesByVer.get(g.versionId) || []) : [], sessions: g.versionId ? (sessionsByVer.get(g.versionId) || []) : [], ...(scope === 'global' ? { scope: 'global', shared: true, taskCount: null } : {}) }));
+  if (sessionVids.length) {
+    const ph = sessionVids.map(() => '?').join(',');
+    const sessRows = db.prepare(`SELECT gs.id,gs.graph_version_id versionId,gs.key,gs.name,gs.kind,gs.agent_id agentId,gs.model,ag.display_name agentName,gs.created_at FROM ${t.sessions} gs LEFT JOIN ${t.agents} ag ON ag.id=gs.agent_id WHERE gs.graph_version_id IN (${ph}) ORDER BY (gs.kind='l1_owner') DESC, gs.created_at, gs.key`).all(...sessionVids);
+    sessionsByVer = groupBy(sessRows, (r: any) => r.versionId, ({ versionId: _v, ...r }: any) => ({ ...r, model: String(r.model || ''), agentName: r.agentName || r.agentId || null }));
+  }
+  if (extraPubVids.length) {
+    const ph = extraPubVids.map(() => '?').join(',');
+    for (const r of db.prepare(`SELECT gv.id versionId,gv.default_l1_agent_id defaultL1AgentId,ag.display_name defaultL1Name FROM ${t.versions} gv LEFT JOIN ${t.agents} ag ON ag.id=gv.default_l1_agent_id WHERE gv.id IN (${ph})`).all(...extraPubVids)) {
+      pubMetaByVer.set(r.versionId, { defaultL1AgentId: r.defaultL1AgentId ?? null, defaultL1Name: r.defaultL1Name ?? null });
+    }
+  }
+  return filtered.map((g: any) => {
+    const nodes = g.versionId ? (nodesByVer.get(g.versionId) || []) : [];
+    const edges = g.versionId ? (edgesByVer.get(g.versionId) || []) : [];
+    const sessions = g.versionId ? (sessionsByVer.get(g.versionId) || []) : [];
+    const pubVid: string | null = g.publishedVersionId ?? null;
+    let publishedDefaultL1AgentId: string | null = null;
+    let publishedDefaultL1Name: string | null = null;
+    let publishedSessions: any[] = [];
+    if (pubVid) {
+      if (pubVid === g.versionId) {
+        publishedDefaultL1AgentId = g.defaultL1AgentId ?? null;
+        publishedDefaultL1Name = g.defaultL1Name ?? null;
+        publishedSessions = sessions;
+      } else {
+        const pm = pubMetaByVer.get(pubVid);
+        publishedDefaultL1AgentId = pm?.defaultL1AgentId ?? null;
+        publishedDefaultL1Name = pm?.defaultL1Name ?? null;
+        publishedSessions = sessionsByVer.get(pubVid) || [];
+      }
+    }
+    let hasUnpublishedChanges = false;
+    if (g.versionStatus === 'draft' && pubVid) {
+      if (Number(g.draftRevision || 1) > 1) {
+        hasUnpublishedChanges = true;
+      } else if (pubVid !== g.versionId) {
+        const draftSnap = versionContentSnapshot(g.defaultL1AgentId, nodes, edges, sessions);
+        const pubSnap = versionContentSnapshot(publishedDefaultL1AgentId, nodesByVer.get(pubVid) || [], edgesByVer.get(pubVid) || [], publishedSessions);
+        hasUnpublishedChanges = draftSnap !== pubSnap;
+      }
+    }
+    return {
+      ...g,
+      publishedVersion: g.publishedVersion ?? null,
+      publishedVersionId: pubVid,
+      publishedDefaultL1AgentId,
+      publishedDefaultL1Name,
+      publishedSessions,
+      hasUnpublishedChanges,
+      updatedAt: iso(g.updatedAt),
+      nodes,
+      edges,
+      sessions,
+      ...(scope === 'global' ? { scope: 'global', shared: true, taskCount: null } : {}),
+    };
+  });
 }
 export function loadGraphDefinition(db: any, scope: Scope, version: any, reservedSkillNames: string[] = []) {
   const t = SCOPE_TABLES[scope];
