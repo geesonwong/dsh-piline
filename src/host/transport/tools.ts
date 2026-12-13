@@ -3,6 +3,7 @@ import { PilineError } from '../core/errors.js';
 import { PILINE_SKILLS } from '../skills.js';
 import { createDispatcher } from '../dispatch.js';
 import { COMMAND_DEFS } from './commands.js';
+import { isContinuableSpawnProvider } from '../domain/task-engine.js';
 import type { ActorRole } from '../../shared/contracts.js';
 
 const output = { schema: { type: 'object' }, render: (_a: any, v: any) => [{ type: 'text', text: JSON.stringify(v ?? {}) }] };
@@ -66,7 +67,7 @@ export function registerAutomation(ctx: any, service: any) {
     registerItems('commands', COMMAND_DEFS, typeof ctx.effect === 'function' ? ctx : scope, def => () => cmds.register({ name: def.name, description: def.description, handler: (inv: any) => service.pilineCommand(def.name, inv.agent, inv.rawInput, inv.signal) }));
   });
   const on = (ev: string, fn: any) => { try { track(ctx.on?.(ev, fn)); } catch {} };
-  on('subagent/provider-added', (p: any) => { if (p?.prepareContinuable && service.runtime) service.runtime.continuableProvider = p.name; });
+  on('subagent/provider-added', (p: any) => { if (isContinuableSpawnProvider(p) && service.runtime && (!service.runtime.continuableProvider || p.name === 'spawn')) service.runtime.continuableProvider = p.name; });
   on('subagent/start', (i: any) => { try { service.onSubagentStart(i); } catch {} });
   on('subagent/end', (i: any) => { try { service.onSubagentEnd(i); } catch {} });
   on('agent/status', (p: any) => { try { service.onAgentStatus(p); } catch {} });

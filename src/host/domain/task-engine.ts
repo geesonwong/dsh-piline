@@ -426,10 +426,19 @@ export function createTaskRowDomain(wctx: WorkspaceContext, p: any) {
   return { ...created, temp_dir: dir };
 }
 
+export const isContinuableProvider = (p: any): boolean => !!(p && (p.continuable === true || p.prepareContinuable));
+export const isContinuableSpawnProvider = (p: any): boolean => isContinuableProvider(p) && p.inheritsParentContext !== true;
+
 export function resolveContinuableProvider(runtime: any): string | null {
   const sub = runtime?.subagents;
   if (!sub) return null;
-  for (const name of [runtime.continuableProvider, 'spawn', 'local', 'default', 'anthropic'].filter(Boolean)) try { if (sub.getProvider?.(name)?.prepareContinuable) { runtime.continuableProvider = name; return name; } } catch {}
+  const candidates = [...new Set([runtime.continuableProvider, 'spawn', 'local', 'default', 'anthropic'].filter(Boolean))] as string[];
+  for (const name of candidates) {
+    try { if (isContinuableSpawnProvider(sub.getProvider?.(name))) { runtime.continuableProvider = name; return name; } } catch {}
+  }
+  for (const name of candidates) {
+    try { if (isContinuableProvider(sub.getProvider?.(name))) { runtime.continuableProvider = name; return name; } } catch {}
+  }
   return null;
 }
 
