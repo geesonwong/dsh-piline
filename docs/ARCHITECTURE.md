@@ -1,6 +1,6 @@
 # dsh-piline 架构正典（Architecture）
 
-> 适用版本：`dsh-piline` v0.3.0（SQLite Schema v24 / D1=A 双库架构）  
+> 适用版本：`dsh-piline` v0.3.0（SQLite Schema 工作区 v25 / 全局 v24 · D1=A 双库架构）  
 > 目标读者：维护或二次开发 `dsh-piline` 的工程师与 AI Agent——拿到本文即可快速定位任意模块、理解关键不变量并按门禁安全改码。
 
 ---
@@ -149,7 +149,7 @@ core_storage_layer: 基础设施与双库存储层 (src/host/core/ + db/) {
     style.border-radius: 8
     style.shadow: true
   }
-  ws_db: Workspace SQLite v24\npiline.db\n25 表 · 40 索引 · 28 触发器 {
+  ws_db: Workspace SQLite v25\npiline.db\n25 表 · 40 索引 · 28 触发器 {
     shape: cylinder
     width: 228
     style.border-radius: 8
@@ -170,7 +170,7 @@ core_storage_layer: 基础设施与双库存储层 (src/host/core/ + db/) {
 | `src/host/` | Host 后端源码（经 `esbuild` 逐文件转译为 ESM 至 `lib/host/*.js`，不打包，供测试与运行时按模块导入）。 |
 | `src/shared/` | Host 与 Client 共享的纯 TypeScript 契约、校验与工具函数（10 个模块）。 |
 | `src/client/` | Web Client 源码（Classic TSX，经 `esbuild` 单文件打包为 `lib/client.js`）。 |
-| `db/` | Global 与 Workspace 两套 SQLite v24 DDL、种子脚本、历史增量迁移 SQL 与五维验证门禁 `db/verify.mjs`。 |
+| `db/` | Global（v24）与 Workspace（v25）两套 SQLite DDL、种子脚本、历史增量迁移 SQL 与五维验证门禁 `db/verify.mjs`。 |
 | `scripts/` | 构建与代码生成脚本：`build.mjs`（全量构建）、`gen-file-icons.mjs`（从 `assets/file-icons/` 生成 `src/client/file-icons.ts`）、`export-presets.mjs`（从全局库导出内建预置工作流）。 |
 | `tests/` | 72 个 `*.test.mjs`，按 `unit/`（纯函数）、`protocol/`（RP 验收）、`integration/`（真实 SQLite）、`client/`（前端与产物守卫）四类组织 + `fixtures/` 6 个公共夹具；约定见 `tests/README.md`。 |
 | `presets/` | 开箱自带的预置工作流 JSON（当前含 `getting-started.json`：「入门示例：把一件事做完」）。 |
@@ -239,15 +239,17 @@ core_storage_layer: 基础设施与双库存储层 (src/host/core/ + db/) {
 
 ---
 
-## 3. 双库 v24 数据架构与迁移体系
+## 3. 双库（工作区 v25 / 全局 v24）数据架构与迁移体系
 
-PiLine 采用 **Global DB + Workspace DB 物理隔离** 的双 SQLite（`STRICT` 表 + `WAL` + `PRAGMA foreign_keys=ON`）架构。两库各自独立维护 `schema_migrations`，当前目标版本均为 **v24**（`GLOBAL_SCHEMA_VERSION = 24`、`WORKSPACE_SCHEMA_VERSION = 24`）。
+PiLine 采用 **Global DB + Workspace DB 物理隔离** 的双 SQLite（`STRICT` 表 + `WAL` + `PRAGMA foreign_keys=ON`）架构。两库各自独立维护 `schema_migrations`，当前目标版本为 **Global v24 / Workspace v25**（`GLOBAL_SCHEMA_VERSION = 24`、`WORKSPACE_SCHEMA_VERSION = 25`）。
 
 > **v19（v0.3.0）**：`019_agent_slug.sql` 是纯数据步——把两库 `agents.name` / `global_agents.name` 清洗为合法 Slug（`[a-z0-9_]{1,48}`，真人固定 `human`），并把同库多个真人收敛为一个（按引用数→创建时间保留，其余软删、活动指派列重定向）。迁移不新增表/索引/触发器，`agents.name` 自此即 Agent 的不可变 Slug ID，也是跨模板判重的唯一键。
 
 > **v20（v0.4 M1/M2）**：全局库去真人（人工节点只落 `assignee_kind='human'` + 快照，`agent_id` 置空），`global_agents.name` / 角色派生全面 Slug 化。
 
 > **v21（v0.4 M1）**：`021_graph_sessions.sql` 让**会话成为设计层一等实体**——两库各新增 `graph_sessions`（`key`/`name`/`kind ∈ agent|human|l1_owner`/`agent_id`，`UNIQUE(graph_version_id, key)`，不可变触发器），`node_assignments.session_key` 与 `agent_instances.session_key` 回填（`l1` 固定、真人会话恒 `human`）。会话是节点绑定的对象，Agent 是会话的属性。
+
+> **v25（v0.4.3）**：`db/workspace/025_instance_model.sql` 为工作区 `agent_instances` 新增 `model TEXT NOT NULL DEFAULT ''`（存量回填自所属版本 `graph_sessions.model`；全局库无实例表，保持 v24）。新建任务两步向导允许按会话覆盖本次任务实例化后的模型（含显式清空回宿主默认），L1 启动与派发给 L2 均以实例模型为准并按宿主契约成对拆分 `provider` 与 `model`。
 
 ### 3.1 双库数据域结构图
 
@@ -573,6 +575,7 @@ DSH Web 宿主通过 `window.__ModuleLoader__.load({ id, factory(require) { ... 
 - **模板复制**：`workflow.instantiate` 复制会话集合（`replaceGraphSessions`）并把节点 `session_key` 原样带回，跨模板判重仍以 Agent Slug 为准。
 
 - **默认模型归属（v24 / M10）**：模型只存在于会话（`graph_sessions.model`，单值 `provider/model`），Agent 与节点上不再有模型字段（v24 迁移删除了 `agents.model`、`agents.models_json`、`graph_nodes.models_json`）。会话 `model` 为空表示**沿用宿主默认**（Agent / 全局默认），UI 显示「沿用 Agent」。运行时：L1 启动与节点派发都按「节点所属会话」取模型，同 Agent 的多个会话可各自配不同模型。
+- **任务级会话模型覆盖（v25 / v0.4.3）**：新建任务采用两步向导（基本信息 → 会话模型），第 2 步基于工作流已发布版本的 `publishedSessions` 预填默认模型，允许逐会话改选或显式清空，并固化至 `agent_instances.model`（行存在时以实例值为准，不再回退工作流默认）。运行时经 `splitProviderModel` 成对拆出 `provider` 与 `model`：L1 通过 `startActivation.agentOptions: { provider, model }` 生效，L2 通过 `node.ready`（`modelProvider`/`modelId`）与 `piline_task_get`（`sessions` 清单）交由 L1 成对传给 `subagent({ provider, model })`。
 - **编辑器分工**：Node Edit 不再有模型块；Workflow Edit 的会话区是**只读表格**（头像 + Agent Name + Agent ID + 默认模型），改名 / 删除 / 配模型都在「管理会话」弹框里完成。
 
 ## 6. 二次开发极速修改指南（“改什么去哪里”）
