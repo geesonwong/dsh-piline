@@ -10,8 +10,8 @@
     "excluded": "品牌名 PiLine、DSH、Start/End/flow/rework 等协议词保留原文不设键；动态数据（Agent 名、任务标题、工作流名、模型名、Skill 名、工作区名、Cycle 名）不翻译",
     "combos": "组合行由键以 “ · ” 拼接，不单设键：工作流元信息「{n} 节点 · {n} 返工边 · {n} 个任务 · 更新 {age}」= workflows.nodeCount + workflows.reworkCount + workflows.taskCount + common.updatedAge；出边行「{target} · {kind}」= workflows.inspector.outEdgeItem；共享后缀 = common.sharedSuffix",
     "totals": {
-      "zh": 929,
-      "en": 929
+      "zh": 925,
+      "en": 925
     }
   },
   "zh": {
@@ -501,10 +501,6 @@
     "tasks.searchPlaceholder": "搜索任务标题、编号或工作流",
     "tasks.emptyFilter": "没有匹配的任务",
     "tasks.emptyFilterHint": "换个关键词或清除筛选。",
-    "tasks.noticePending": "{n} 个待你确认",
-    "tasks.noticePendingOne": "1 个待你确认",
-    "tasks.noticeBlocked": "{n} 个任务被阻塞",
-    "tasks.noticeBlockedOne": "1 个任务被阻塞",
     "tasks.groupCountOne": "1 个任务",
     "tasks.aggPending": "{n} 待确认",
     "tasks.aggBlocked": "{n} 阻塞",
@@ -1432,10 +1428,6 @@
     "tasks.searchPlaceholder": "Search title, ID, or workflow",
     "tasks.emptyFilter": "No matching tasks",
     "tasks.emptyFilterHint": "Try another keyword or clear the filters.",
-    "tasks.noticePending": "{n} pending your confirmation",
-    "tasks.noticePendingOne": "1 pending your confirmation",
-    "tasks.noticeBlocked": "{n} tasks blocked",
-    "tasks.noticeBlockedOne": "1 task blocked",
     "tasks.groupCountOne": "1 task",
     "tasks.aggPending": "{n} pending",
     "tasks.aggBlocked": "{n} blocked",

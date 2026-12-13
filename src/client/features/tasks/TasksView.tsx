@@ -16,7 +16,6 @@ import { priorityColorKey, bulkExpandState, collapseToTasksState } from '../../.
 import { taskBreakpoint, metaJoin } from '../../../shared/ui-format';
 
 const FILTERS = [['all', 'common.all'], ['running', 'canvas.nodeStatus.running'], ['pending', 'tasks.filterPending'], ['done', 'canvas.nodeStatus.done']] as const;
-const NOTICE_KEYS = [['tasks.noticePending', 'tasks.noticePendingOne'], ['tasks.noticeBlocked', 'tasks.noticeBlockedOne']] as const;
 const ts = (v: any) => Number(new Date(v || 0)), isMarker = (n: any) => n.nodeRole === 'start' || n.nodeRole === 'end';
 const nodeNo = (n: any, i: number) => (n.nodeRole === 'start' ? 'S' : n.nodeRole === 'end' ? 'E' : (n.displayId || String(i + 1)));
 const nodeOwnerOf = (agents: Map<string, any>, n: any) => (n.assigneeAgentId ? agents.get(n.assigneeAgentId) : null) || (n.assigneeName ? { name: n.assigneeName, displayName: n.assigneeName } : null);
@@ -76,8 +75,6 @@ export function TasksView(props: any) {
   const setRowRef = (id: string) => (el: HTMLElement | null) => { if (el) rowRefs.current.set(id, el); else rowRefs.current.delete(id); };
   const scrollToTask = (t: any) => t && requestAnimationFrame(() => requestAnimationFrame(() => { try { rowRefs.current.get(t.id)?.scrollIntoView?.({ block: 'nearest' }); } catch {} }));
   const isHuman = (t: any) => taskHumanBlocked(t).length > 0, isAny = (t: any) => taskAnyBlocked(t);
-  const goPending = () => { setZen(false); setFilter('pending'); scrollToTask(tasks.find(isHuman)); };
-  const goBlocked = () => { setZen(false); setFilter('all'); scrollToTask(tasks.find((t: any) => isAny(t) && !isHuman(t)) || tasks.find(isAny)); };
   const applyBulk = (st: any) => { setOpenedWfs(new Set(st.openedGroups)); setClosedWfs(new Set(st.closedGroups)); setOpenNodes(new Set(st.openNodes)); };
   const toggleTaskNodes = (t: any, e?: React.MouseEvent) => { if (e) e.stopPropagation(); setOpenNodes(p => { const n = new Set(p); n.has(t.id) ? n.delete(t.id) : n.add(t.id); return n; }); };
   const copyTaskId = (t: any) => { const id = String(t.displayId || ''); return copyToast(id, setToast, tr('toast.taskIdCopied', { id }), tr('toast.taskIdCopyFailed')); };
@@ -126,14 +123,11 @@ export function TasksView(props: any) {
   const groupHeadProps = (grp: any, cls: string) => ({ className: cls, ...(pressable(() => toggleWf(grp.gid), { 'aria-expanded': wfOpen(grp), 'aria-label': tr(wfOpen(grp) ? 'tasks.collapseGroup' : 'tasks.expandGroup', { name: grp.name }) }) as any) });
   const groupHeadInner = (grp: any) => { const agg = groupAggregate(grp.tasks); return <><span className="pl-chev-btn" aria-hidden="true"><FoldIcon open={wfOpen(grp)} size={13} /></span><span className="pl-wf-name">{grp.name}</span><span className="pl-count">{taskCountText(grp.tasks.length)}</span>{agg ? <span className="pl-agg">{agg}</span> : null}</>; };
 
-  const pendingTasks = tasks.filter(isHuman).length, blockedTasks = tasks.filter((t: any) => isAny(t) && !isHuman(t)).length;
   const zenRows = tasks.map((t: any) => ({ t, nodes: (t.nodes || []).filter((n: any) => n.nodeRole === 'normal' && (n.status === 'blocked' || n.status === 'running')) })).filter((x: any) => x.nodes.length).sort((a: any, b: any) => ts(b.t.updatedAt) - ts(a.t.updatedAt));
-  const noticeBtn = (n: number, i: 0 | 1, go: () => void) => n ? <button className="pl-notice-part" onClick={go}><span className="dot" />{tr(n === 1 ? NOTICE_KEYS[i][1] : NOTICE_KEYS[i][0], n === 1 ? undefined : { n })}</button> : null;
   const emptyAction = (label: string, primary: boolean, onClick: () => void) => <div style={{ marginTop: 10 }}><button className={'pl-button' + (primary ? ' primary' : '')} onClick={onClick}>{tr(label)}</button></div>;
   const cell = (id: string, node: React.ReactNode) => <td key={id} className={'pl-ttc-' + id}>{node}</td>;
 
   return (<div ref={mainRef} className={'pl-tv ' + bp}>
-    {!zen && (pendingTasks || blockedTasks) ? <div className="pl-notice" role="status">{noticeBtn(pendingTasks, 0, goPending)}{pendingTasks && blockedTasks ? <span className="sep">·</span> : null}{noticeBtn(blockedTasks, 1, goBlocked)}</div> : null}
     <DecisionInbox state={state} act={act} busy={busy} openTask={openTask} />
     <div className="pl-task-toolbar">
       <div className="pl-seg" role="group">{FILTERS.map(([key, label]) => <button key={key} className={filter === key && !zen ? 'on' : ''} disabled={zen} aria-pressed={filter === key && !zen} onClick={() => setFilter(key)}>{tr(label)}</button>)}</div>
