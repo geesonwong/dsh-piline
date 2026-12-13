@@ -1,7 +1,7 @@
 // Dispatch outbox + unified task_events revision writer + multi-workspace ask expiry loop.
 import { insertRow } from './core/db.js';
 import { canOpenTopLevelL1, isTopLevelL1, liveAgentOfSession, promptTopLevelSession } from './domain/l1-session.js';
-import { sweepSpawnL2 } from './domain/l2-spawn.js';
+import { recoverCrashedL2, sweepSpawnL2 } from './domain/l2-spawn.js';
 
 const envPos = (k: string, def: number) => (Number(process.env[k]) > 0 ? Number(process.env[k]) : def);
 const MAX_ATTEMPTS = envPos('PILINE_DISPATCH_MAX_ATTEMPTS', 5), BASE_BACKOFF_MS = envPos('PILINE_DISPATCH_BACKOFF_MS', 2000), SEND_TIMEOUT_MS = envPos('PILINE_DISPATCH_SEND_TIMEOUT_MS', 8000);
@@ -92,6 +92,7 @@ export function createDispatcher(service: any) {
     try { await sweepExpiredAsks(service); } catch {}
     try { await sweepOnce(service); } catch {}
     /* v0.4.0 消息机制：执行者没有在线会话的环节由引擎代为派生 L2，不再叫醒 L1。 */
+    try { if (recoverCrashedL2(service)) service.noteChange(); } catch {}
     try { if (await sweepSpawnL2(service)) service.noteChange(); } catch {}
     finally { sweeping = false; }
   };
