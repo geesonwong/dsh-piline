@@ -93,7 +93,10 @@ export function saveGraphDomain(db: any, scope: Scope, p: any = {}) {
         assertCond(!ref || ref.kind === 'human', 'graph/assignment', `Node ${n.key} needs a matching human assignee.`);
         return { assigneeKind: 'human', agentId: null, sessionKey: 'human', snapshotJson: JSON.stringify({ name: ref?.display_name || ref?.name || n.agentName || '' }) };
       }
-      const agentId = scope === 'workspace' && n.agentId ? assertWorkspaceAgentId(n.agentId) : (n.agentId || null);
+      /* 真人不是模板：v19 迁移把保留下来的工作区真人沿用了旧克隆 id（clone:agent:Geeson），
+         走 assertWorkspaceAgentId 会被误判成「全局 Agent 模板」而拒绝保存整张图。
+         真人一律按 id 直查；只有机器 Agent 才做模板校验。 */
+      const agentId = scope === 'workspace' && n.agentId && kind !== 'human' ? assertWorkspaceAgentId(n.agentId) : (n.agentId || null);
       assertCond(agentId, 'graph/assignment', `Node ${n.key} needs an agent.`);
       const agent = tx2.prepare(`SELECT kind,name FROM ${t.agents} WHERE id=?`).get(agentId), wantKind = kind === 'human' ? 'human' : 'agent';
       assertCond(agent?.kind === wantKind, 'graph/assignment', `Node ${n.key} needs a matching ${wantKind} assignee.`);
