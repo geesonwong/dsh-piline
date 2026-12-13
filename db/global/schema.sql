@@ -1,4 +1,4 @@
--- PiLine SQLite global schema v18
+-- PiLine SQLite global schema v24 (v23 + 024_session_model: 默认模型归属改到会话)
 -- One file per DSH profile at $DSH_PROFILE_DIR/.piline/db/global.db.
 -- Combines plugin-level metadata/settings, shared template design tables
 -- (global_agents / global_graphs / ...), normalized skill_packages, and
@@ -37,8 +37,6 @@ CREATE TABLE global_agents (
   avatar_color      TEXT NOT NULL DEFAULT '#475569',
   avatar_seed       TEXT NOT NULL DEFAULT 'default' CHECK (length(avatar_seed) BETWEEN 1 AND 64),
   base_prompt       TEXT NOT NULL DEFAULT '',
-  model             TEXT NOT NULL DEFAULT '',
-  models_json       TEXT NOT NULL DEFAULT '[]',
   owned_skills_json TEXT NOT NULL DEFAULT '[]',
   deleted_at        INTEGER,
   created_at        INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER) * 1000),
@@ -97,7 +95,6 @@ CREATE TABLE global_graph_nodes (
   outcome           TEXT CHECK (outcome IS NULL OR outcome IN ('success','cancel','abort')),
   config_json       TEXT NOT NULL DEFAULT '{}',
   skills_json       TEXT NOT NULL DEFAULT '[]',
-  models_json       TEXT NOT NULL DEFAULT '[]',
   owned_skills_json TEXT NOT NULL DEFAULT '[]',
   created_at        INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER) * 1000),
   updated_at        INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER) * 1000),
@@ -132,6 +129,7 @@ CREATE TABLE global_node_assignments (
   node_kind           TEXT NOT NULL CHECK (node_kind IN ('agent','human','collab')),
   assignee_kind       TEXT NOT NULL CHECK (assignee_kind IN ('l1_owner','agent','human')),
   agent_id            TEXT,
+  session_key        TEXT,
   agent_snapshot_json TEXT NOT NULL DEFAULT '{}',
   created_at          INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER) * 1000),
   updated_at          INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER) * 1000),
@@ -140,8 +138,52 @@ CREATE TABLE global_node_assignments (
   FOREIGN KEY (graph_version_id, node_key, node_kind) REFERENCES global_graph_nodes(graph_version_id, key, kind) ON DELETE CASCADE ON UPDATE CASCADE,
   FOREIGN KEY (agent_id) REFERENCES global_agents(id) ON DELETE RESTRICT,
   CHECK ((node_kind = 'agent' AND assignee_kind IN ('l1_owner','agent')) OR (node_kind = 'human' AND assignee_kind = 'human') OR (node_kind = 'collab' AND assignee_kind = 'agent')),
-  CHECK ((assignee_kind = 'l1_owner' AND agent_id IS NULL) OR (assignee_kind IN ('agent','human') AND agent_id IS NOT NULL))
+  CHECK ((assignee_kind = 'l1_owner' AND agent_id IS NULL) OR (assignee_kind = 'agent' AND agent_id IS NOT NULL) OR (assignee_kind = 'human' AND agent_id IS NULL))
 ) STRICT;
+
+-- ===== Graph sessions (v21): 会话是实体，Agent 是会话的属性 =====
+-- global_node_assignments.session_key 由 021 迁移回填，v21 起由迁移保证非空。
+CREATE TABLE global_graph_sessions (
+  id               TEXT PRIMARY KEY NOT NULL,
+  graph_version_id TEXT NOT NULL,
+  key              TEXT NOT NULL CHECK (length(trim(key)) BETWEEN 1 AND 64),
+  name             TEXT NOT NULL CHECK (length(trim(name)) > 0),
+  kind             TEXT NOT NULL CHECK (kind IN ('agent','human','l1_owner')),
+  agent_id         TEXT,
+  model            TEXT NOT NULL DEFAULT '',
+  created_at       INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER) * 1000),
+  updated_at       INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER) * 1000),
+  UNIQUE (graph_version_id, key),
+  FOREIGN KEY (graph_version_id) REFERENCES global_graph_versions(id) ON DELETE CASCADE,
+  FOREIGN KEY (agent_id) REFERENCES global_agents(id) ON DELETE RESTRICT,
+  -- v20 起全局 human 指派 agent_id 为 NULL（真人不在全局库），human 会话也允许 agent_id 为空。
+  CHECK ((kind = 'l1_owner' AND agent_id IS NULL) OR (kind = 'agent' AND agent_id IS NOT NULL) OR (kind = 'human'))
+) STRICT;
+
+CREATE TRIGGER trg_global_gs_published_ins
+BEFORE INSERT ON global_graph_sessions
+FOR EACH ROW WHEN (SELECT status FROM global_graph_versions WHERE id = NEW.graph_version_id) = 'published'
+BEGIN
+  SELECT RAISE(ABORT, 'published global graph_version is immutable');
+END;
+
+CREATE TRIGGER trg_global_gs_published_upd
+BEFORE UPDATE ON global_graph_sessions
+FOR EACH ROW WHEN OLD.graph_version_id <> NEW.graph_version_id
+  OR (SELECT status FROM global_graph_versions WHERE id = OLD.graph_version_id) = 'published'
+  OR (SELECT status FROM global_graph_versions WHERE id = NEW.graph_version_id) = 'published'
+BEGIN
+  SELECT RAISE(ABORT, 'published global graph_version is immutable');
+END;
+
+CREATE TRIGGER trg_global_gs_published_del
+BEFORE DELETE ON global_graph_sessions
+FOR EACH ROW WHEN (SELECT status FROM global_graph_versions WHERE id = OLD.graph_version_id) = 'published'
+BEGIN
+  SELECT RAISE(ABORT, 'published global graph_version is immutable');
+END;
+
+CREATE INDEX ix_global_gna_session ON global_node_assignments(graph_version_id, session_key);
 
 -- ===== Normalized skill packages (v18) =====
 

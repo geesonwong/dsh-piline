@@ -1,5 +1,5 @@
-// 5-Dimensional Automated Database Gate for dsh-piline (v18 / D1=A):
-//   Dim 1: Dual-path schema equivalence (fresh v18 vs legacy v1/v10/v15/v17 upgrades)
+// 5-Dimensional Automated Database Gate for dsh-piline (Global v24 / Workspace v25 / D1=A):
+//   Dim 1: Dual-path schema equivalence (fresh vs legacy v1/v10/v15/v17/v24 upgrades)
 //   Dim 2: Global <-> Workspace constraint & trigger symmetry (reverse probes)
 //   Dim 3: Zero duplicate B-Tree indexes across every table in both databases
 //   Dim 4: Hot query EXPLAIN QUERY PLAN index verification (zero accidental SCAN)
@@ -10,6 +10,8 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
+/* 版本号唯一真身在 package.json；只作 meta 占位，读不到时退回 0.0.0（探针会把 db/ 单独复制到临时目录跑）。 */
+const PKG_VERSION = (() => { try { return JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version; } catch { return '0.0.0'; } })();
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 const globalSchemaPath = join(here, 'global/schema.sql');
@@ -48,7 +50,7 @@ async function loadHostModules() {
       fromHost: true,
     };
   }
-  return { ensureDatabase: null, GLOBAL_SCHEMA_VERSION: 18, WORKSPACE_SCHEMA_VERSION: 18, enqueueDispatch: null, fromHost: false };
+  return { ensureDatabase: null, GLOBAL_SCHEMA_VERSION: 24, WORKSPACE_SCHEMA_VERSION: 25, enqueueDispatch: null, fromHost: false };
 }
 
 function tableNames(db) {
@@ -194,7 +196,7 @@ function buildLegacyGlobal(dbPath, ver, { twoTableOnly = false, missingSortOrder
     ) STRICT;
   `);
   db.prepare('INSERT INTO global_meta (id,schema_version,instance_id,plugin_version) VALUES (1,?,?,?)')
-    .run(ver, 'verify-instance', '0.9.0');
+    .run(ver, 'verify-instance', PKG_VERSION);
   if (twoTableOnly) return db;
 
   const hasSort = ver >= 12 && !missingSortOrder;
@@ -318,24 +320,24 @@ try {
   const freshGlobal = new DatabaseSync(':memory:');
   freshGlobal.exec('PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000');
   freshGlobal.exec(readFileSync(globalSchemaPath, 'utf8'));
-  freshGlobal.prepare('INSERT INTO global_meta (id,schema_version,instance_id,plugin_version) VALUES (1,18,?,?)')
-    .run('verify-instance', '0.9.0');
+  freshGlobal.prepare('INSERT INTO global_meta (id,schema_version,instance_id,plugin_version) VALUES (1,24,?,?)')
+    .run('verify-instance', PKG_VERSION);
   freshGlobal.exec(readFileSync(globalSeedPath, 'utf8'));
 
   const freshWs = new DatabaseSync(':memory:');
   freshWs.exec('PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000');
   freshWs.exec(readFileSync(workspaceSchemaPath, 'utf8'));
-  freshWs.prepare('INSERT INTO workspace_meta (id,schema_version,workspace_id,workspace_path,next_task_seq) VALUES (1,18,?,?,1)')
+  freshWs.prepare('INSERT INTO workspace_meta (id,schema_version,workspace_id,workspace_path,next_task_seq) VALUES (1,25,?,?,1)')
     .run('piline', '/tmp/piline-verify');
   freshWs.exec(readFileSync(workspaceSeedPath, 'utf8'));
 
   // Basic shape & workspace_settings checks (also serves reverse probe in workspace-prompt.test.mjs)
-  assert(tableNames(freshGlobal).length === 12, `expected 12 global tables, got ${tableNames(freshGlobal).length}`);
-  assert(tableNames(freshWs).length === 24, `expected 24 workspace tables, got ${tableNames(freshWs).length}`);
-  assert(triggerNames(freshGlobal).length === 19, `expected 19 global triggers, got ${triggerNames(freshGlobal).length}`);
-  assert(triggerNames(freshWs).length === 25, `expected 25 workspace triggers, got ${triggerNames(freshWs).length}`);
-  assert(namedIndexNames(freshGlobal).length === 8, `expected 8 global named indexes, got ${namedIndexNames(freshGlobal).length}`);
-  assert(namedIndexNames(freshWs).length === 38, `expected 38 workspace named indexes, got ${namedIndexNames(freshWs).length}`);
+  assert(tableNames(freshGlobal).length === 13, `expected 13 global tables, got ${tableNames(freshGlobal).length}`);
+  assert(tableNames(freshWs).length === 25, `expected 25 workspace tables, got ${tableNames(freshWs).length}`);
+  assert(triggerNames(freshGlobal).length === 22, `expected 22 global triggers, got ${triggerNames(freshGlobal).length}`);
+  assert(triggerNames(freshWs).length === 28, `expected 28 workspace triggers, got ${triggerNames(freshWs).length}`);
+  assert(namedIndexNames(freshGlobal).length === 9, `expected 9 global named indexes, got ${namedIndexNames(freshGlobal).length}`);
+  assert(namedIndexNames(freshWs).length === 40, `expected 40 workspace named indexes, got ${namedIndexNames(freshWs).length}`);
 
   const wsCols = freshWs.prepare("SELECT name,type,\"notnull\",pk FROM pragma_table_info('workspace_settings') ORDER BY name").all();
   assert(wsCols.length === 3 && wsCols.map(c => c.name).join(',') === 'key,updated_at,value', 'workspace_settings columns');
@@ -343,16 +345,37 @@ try {
   assert(freshWs.prepare("SELECT value FROM workspace_settings WHERE key='project_prompt'").get().value === '你好', 'workspace_settings round-trip');
   rejectOn(freshWs, 'workspace_settings updated_at must be INTEGER', "INSERT INTO workspace_settings (key,value,updated_at) VALUES ('bad','x','oops')");
 
+  // v24 column probes: model moved to graph_sessions; removed from agents & graph_nodes in both DBs
+  const colNames = (db, tbl) => db.prepare(`PRAGMA table_info("${tbl}")`).all().map(c => c.name);
+  assert(!colNames(freshWs, 'agents').includes('model') && !colNames(freshWs, 'agents').includes('models_json'), 'v24 workspace agents dropped model/models_json');
+  assert(!colNames(freshWs, 'graph_nodes').includes('models_json'), 'v24 workspace graph_nodes dropped models_json');
+  assert(colNames(freshWs, 'graph_sessions').includes('model'), 'v24 workspace graph_sessions has model');
+  const wsModelCol = freshWs.prepare("PRAGMA table_info('graph_sessions')").all().find(c => c.name === 'model');
+  assert(wsModelCol.notnull === 1 && wsModelCol.dflt_value === "''", 'v24 workspace graph_sessions.model NOT NULL DEFAULT empty string');
+  assert(!colNames(freshGlobal, 'global_agents').includes('model') && !colNames(freshGlobal, 'global_agents').includes('models_json'), 'v24 global_agents dropped model/models_json');
+  assert(!colNames(freshGlobal, 'global_graph_nodes').includes('models_json'), 'v24 global_graph_nodes dropped models_json');
+  assert(colNames(freshGlobal, 'global_graph_sessions').includes('model'), 'v24 global_graph_sessions has model');
+  const gModelCol = freshGlobal.prepare("PRAGMA table_info('global_graph_sessions')").all().find(c => c.name === 'model');
+  assert(gModelCol.notnull === 1 && gModelCol.dflt_value === "''", 'v24 global_graph_sessions.model NOT NULL DEFAULT empty string');
+  // v25 column probe: workspace agent_instances.model NOT NULL DEFAULT ''
+  assert(colNames(freshWs, 'agent_instances').includes('model'), 'v25 workspace agent_instances has model');
+  const aiModelCol = freshWs.prepare("PRAGMA table_info('agent_instances')").all().find(c => c.name === 'model');
+  assert(aiModelCol.notnull === 1 && aiModelCol.dflt_value === "''", 'v25 workspace agent_instances.model NOT NULL DEFAULT empty string');
+
   // Seed shape
   assert(freshWs.prepare("SELECT id,kind FROM agents WHERE deleted_at IS NULL").get().id === 'Boss', 'workspace seed Boss');
-  assert(freshGlobal.prepare("SELECT id,kind FROM global_agents WHERE deleted_at IS NULL").get().id === 'Boss', 'global seed Boss');
+  /* v0.3.0 v20：全局库种子不允许出现真人。 */
+  assert(!freshGlobal.prepare("SELECT 1 FROM global_agents WHERE deleted_at IS NULL AND kind='human'").get(), 'global seed has no live human');
+  /* v23：两库所有触发器体不得引用错误表名（global 不得出现裸 graph_versions、workspace 不得出现 global_ 前缀表）。 */
+  assert(freshGlobal.prepare("SELECT count(*) n FROM sqlite_master WHERE type='trigger' AND sql LIKE '%graph_versions%' AND sql NOT LIKE '%global_graph_versions%'").get().n === 0, 'global triggers reference only global tables');
+  assert(freshWs.prepare("SELECT count(*) n FROM sqlite_master WHERE type='trigger' AND sql LIKE '%global_%'").get().n === 0, 'workspace triggers reference only workspace tables');
 
   // =========================================================================
-  // DIM 1: Dual-path schema equivalence (fresh v18 vs legacy upgrades)
+  // DIM 1: Dual-path schema equivalence (fresh Global v24 / Workspace v25 vs legacy upgrades)
   // =========================================================================
   if (host.ensureDatabase) {
-    // Workspace upgrades: v1, v15, v17 (with real data in legacy agent_messages / events / task_revisions / reminders)
-    for (const ver of [1, 15, 17]) {
+    // Workspace upgrades: v1, v15, v17 (legacy tables), v24 (instance model backfill)
+    for (const ver of [1, 15, 17, 24]) {
       const p = join(scratch, `ws-v${ver}.db`);
       const legacy = buildLegacyWorkspace(p, ver);
       if (ver === 17) {
@@ -373,11 +396,26 @@ try {
         legacy.prepare("INSERT INTO task_revisions (id,task_id,revision,event_type,payload_json) VALUES ('tr1','t1',2,'task.update','{\"x\":1}')").run();
         legacy.prepare("INSERT INTO reminders (id,task_id,kind,due_at) VALUES ('rem1','t1','ping',1700000000000)").run();
       }
+      if (ver === 24) {
+        legacy.prepare("INSERT INTO agents (id,workspace_id,kind,name,avatar_seed) VALUES ('a1','verify-ws','agent','a1','seed01')").run();
+        legacy.prepare("INSERT INTO agents (id,workspace_id,kind,name,avatar_seed) VALUES ('a2','verify-ws','agent','a2','seed02')").run();
+        legacy.prepare("INSERT INTO graphs (id,workspace_id,key,name) VALUES ('g1','verify-ws','k1','G')").run();
+        legacy.prepare("INSERT INTO graph_versions (id,graph_id,version,status,default_l1_agent_id) VALUES ('gv1','g1',1,'draft','a1')").run();
+        legacy.prepare("INSERT INTO graph_sessions (id,graph_version_id,key,name,kind,agent_id,model) VALUES ('gs1','gv1','l1','L1 a1','l1_owner',NULL,'zai/glm-5.4')").run();
+        legacy.prepare("INSERT INTO graph_sessions (id,graph_version_id,key,name,kind,agent_id,model) VALUES ('gs2','gv1','s_a2','L2 a2','agent','a2','bailian/qwen-max')").run();
+        legacy.prepare("UPDATE graph_versions SET status='published', published_at=1700000000000 WHERE id='gv1'").run();
+        legacy.prepare("INSERT INTO tasks (id,workspace_id,display_id,root_session_id,graph_id,graph_version_id,title,l1_agent_id) VALUES ('t1','verify-ws','T001','r1','g1','gv1','V24 Task','a1')").run();
+        legacy.prepare("INSERT INTO agent_instances (id,workspace_id,root_session_id,task_id,agent_id,session_key,kind,is_task_owner,depth,seq,runtime_name,display_name,path,status) VALUES ('ai-l1','verify-ws','r1','t1','a1','l1','L1',1,1,0,'t001-a1','L1','root','active')").run();
+        legacy.prepare("INSERT INTO agent_instances (id,workspace_id,root_session_id,task_id,agent_id,session_key,parent_agent_instance_id,kind,is_task_owner,depth,seq,runtime_name,display_name,path,status) VALUES ('ai-l2','verify-ws','r1','t1','a2','s_a2','ai-l1','L2',0,2,1,'t001-a2','L2','root/t001-a2','active')").run();
+        legacy.prepare("INSERT INTO agent_instances (id,workspace_id,root_session_id,task_id,agent_id,session_key,parent_agent_instance_id,kind,is_task_owner,depth,seq,runtime_name,display_name,path,status) VALUES ('ai-miss','verify-ws','r1','t1','a2','s_missing','ai-l1','L2',0,2,2,'t001-miss','Miss','root/t001-miss','active')").run();
+      }
       legacy.close();
       const up = host.ensureDatabase(p, { kind: 'workspace', schemaPath: workspaceSchemaPath, workspaceId: 'verify-ws', workspacePath: '/tmp/piline-verify' });
-      assert(up.schemaVersion === 18, `workspace v${ver} -> v18 schemaVersion`);
-      assertSchemaEquivalent(`workspace v${ver}->v18`, freshWs, up.db);
-      assertZeroDuplicateIndexes(`workspace v${ver}->v18`, up.db);
+      assert(up.schemaVersion === 25, `workspace v${ver} -> v25 schemaVersion`);
+      assertSchemaEquivalent(`workspace v${ver}->v25`, freshWs, up.db);
+      assertZeroDuplicateIndexes(`workspace v${ver}->v25`, up.db);
+      assert(up.db.prepare("SELECT value FROM workspace_settings WHERE key='v19_config_mirror_pending'").get()?.value === '1',
+        `workspace v${ver}->v19 leaves config-mirror pending flag`);
       if (ver === 17) {
         // Verify lossless data migration
         const ask = up.db.prepare("SELECT * FROM human_asks WHERE id='m-ask'").get();
@@ -390,16 +428,22 @@ try {
         assert(ev && ev.actor_kind === 'human', 'v17->v18 normalized actor_kind ui->human');
         const tr = up.db.prepare("SELECT * FROM task_events WHERE id='tr1'").get();
         assert(tr && tr.seq === 2 && tr.type === 'task.update', 'v17->v18 merged task_revisions into task_events');
+        assert(colNames(up.db, 'agent_instances').includes('model'), 'v17->v25 agent_instances.model exists');
+      }
+      if (ver === 24) {
+        assert(up.db.prepare("SELECT model FROM agent_instances WHERE id='ai-l1'").get().model === 'zai/glm-5.4', 'v24->v25 backfilled L1 agent_instances.model');
+        assert(up.db.prepare("SELECT model FROM agent_instances WHERE id='ai-l2'").get().model === 'bailian/qwen-max', 'v24->v25 backfilled L2 agent_instances.model');
+        assert(up.db.prepare("SELECT model FROM agent_instances WHERE id='ai-miss'").get().model === '', 'v24->v25 missing session keeps empty string');
       }
       up.db.close();
     }
 
     // Global upgrades: v1 (2-table), v10, v15 (missing sort_order), v17 (with duplicate agent names & owned_skills_json)
     const globalCases = [
-      { label: 'global v1(2-table)->v18', ver: 1, opts: { twoTableOnly: true } },
-      { label: 'global v10->v18', ver: 10, opts: {} },
-      { label: 'global v15(missing sort_order)->v18', ver: 15, opts: { missingSortOrder: true } },
-      { label: 'global v17->v18', ver: 17, opts: {} },
+      { label: 'global v1(2-table)->v24', ver: 1, opts: { twoTableOnly: true } },
+      { label: 'global v10->v24', ver: 10, opts: {} },
+      { label: 'global v15(missing sort_order)->v24', ver: 15, opts: { missingSortOrder: true } },
+      { label: 'global v17->v24', ver: 17, opts: {} },
     ];
     for (const c of globalCases) {
       const p = join(scratch, `${c.label.replace(/[^a-z0-9]/gi, '_')}.db`);
@@ -413,12 +457,29 @@ try {
       }
       if (c.ver === 17) {
         const skillJson = JSON.stringify([{ name: 'verify-pkg', files: { 'SKILL.md': '---\nname: verify-pkg\ndescription: Extracted package\n---\nbody\n', 'notes/a.txt': 'hi' } }]);
-        legacy.prepare("INSERT INTO global_agents (id,kind,name,avatar_seed,owned_skills_json) VALUES ('ga-1','agent','dup-name','seed01',?)").run(skillJson);
+        legacy.prepare("INSERT INTO global_agents (id,kind,name,display_name,avatar_seed,owned_skills_json) VALUES ('ga-1','agent','dup-name','A1','seed01',?)").run(skillJson);
         legacy.prepare("INSERT INTO global_agents (id,kind,name,avatar_seed,owned_skills_json) VALUES ('ga-2','agent','dup-name','seed02','[]')").run();
+        /* v20 前置数据：真人 + 角色显示名 Agent + 一张带 human 指派的图，验证 019/020 全链清洗。 */
+        legacy.prepare("INSERT INTO global_agents (id,kind,name,display_name,avatar_seed) VALUES ('g-h1','human','human','Boss','seed03')").run();
+        legacy.prepare("INSERT INTO global_agents (id,kind,name,display_name,avatar_seed) VALUES ('g-h2','human','human_2','旧真人','seed04')").run();
+        legacy.prepare("INSERT INTO global_agents (id,kind,name,display_name,role,avatar_seed) VALUES ('ga-dev','agent','larry','Larry（Dev）','开发','seed05')").run();
+        legacy.prepare("INSERT INTO global_graphs (id,key,name) VALUES ('gg2','k2','G2')").run();
+        legacy.prepare("INSERT INTO global_graph_versions (id,graph_id,version,status,default_l1_agent_id) VALUES ('ggv2','gg2',1,'draft','ga-1')").run();
+        legacy.prepare("INSERT INTO global_graph_nodes (id,graph_version_id,key,name,kind,node_role) VALUES ('ggn2-h','ggv2','n1','拍板','human','normal')").run();
+        legacy.prepare("INSERT INTO global_node_assignments (id,graph_version_id,node_key,node_kind,assignee_kind,agent_id,agent_snapshot_json) VALUES ('gna2','ggv2','n1','human','human','g-h1','{\"name\":\"Boss\"}')").run();
+        legacy.prepare("INSERT INTO global_graph_nodes (id,graph_version_id,key,name,kind,node_role) VALUES ('ggn2-a','ggv2','n2','施工','agent','normal')").run();
+        legacy.prepare("INSERT INTO global_node_assignments (id,graph_version_id,node_key,node_kind,assignee_kind,agent_id) VALUES ('gna3','ggv2','n2','agent','agent','ga-dev')").run();
+        /* v23 判据前置：一条指向软删 Agent 的 default_l1 与一条悬空指派。 */
+        legacy.prepare("INSERT INTO global_agents (id,kind,name,display_name,avatar_seed,deleted_at) VALUES ('ga-old','agent','ga-old','A1','seed06',1)").run();
+        legacy.prepare("INSERT INTO global_agents (id,kind,name,display_name,avatar_seed,deleted_at) VALUES ('ga-larry','agent','larry','Larry · 已废弃','seed07',1)").run(); // v23 映射表命中：larry → developer
+        legacy.prepare("INSERT INTO global_graphs (id,key,name) VALUES ('gg3','k3','G3')").run();
+        legacy.prepare("INSERT INTO global_graph_versions (id,graph_id,version,status,default_l1_agent_id) VALUES ('ggv3','gg3',1,'draft','ga-larry')").run();
+        legacy.prepare("INSERT INTO global_graph_nodes (id,graph_version_id,key,name,kind,node_role) VALUES ('ggn3','ggv3','n1','施工','agent','normal')").run();
+        legacy.prepare("INSERT INTO global_node_assignments (id,graph_version_id,node_key,node_kind,assignee_kind,agent_id) VALUES ('gna4','ggv3','n1','agent','agent','ga-larry')").run();
       }
       legacy.close();
       const up = host.ensureDatabase(p, { kind: 'global', schemaPath: globalSchemaPath, seedPath: globalSeedPath, instanceId: 'verify-instance' });
-      assert(up.schemaVersion === 18, `${c.label} schemaVersion`);
+    assert(up.schemaVersion === 24, `${c.label} schemaVersion`);
       assertSchemaEquivalent(c.label, freshGlobal, up.db);
       assertZeroDuplicateIndexes(c.label, up.db);
       if (c.ver === 15) {
@@ -430,10 +491,30 @@ try {
         assert(pkg && pkg.description === 'Extracted package', 'v17->v18 extracted skill_packages');
         const files = up.db.prepare('SELECT rel_path, content FROM skill_package_files WHERE package_id=? ORDER BY rel_path').all(pkg.id);
         assert(files.length === 2 && files[1].rel_path === 'notes/a.txt', 'v17->v18 extracted skill_package_files');
+        /* v20 判据：全局库零活真人、human 指派 agent_id=NULL、快照保留、角色全称 slug。 */
+        assert(up.db.prepare("SELECT count(*) n FROM global_agents WHERE kind='human' AND deleted_at IS NULL").get().n === 0, 'v17->v20 zero live global humans');
+        assert(up.db.prepare("SELECT deleted_at IS NOT NULL FROM global_agents WHERE id='g-h1'").get() && up.db.prepare("SELECT name FROM global_agents WHERE id='g-h1'").get().name.startsWith('human_archived_'), 'v20 archived human name');
+        const na2 = up.db.prepare("SELECT assignee_kind, agent_id, agent_snapshot_json FROM global_node_assignments WHERE id='gna2'").get();
+        assert(na2.assignee_kind === 'human' && na2.agent_id === null && na2.agent_snapshot_json === '{"name":"Boss"}', 'v20 human assignment NULL + snapshot kept');
+        assert(up.db.prepare("SELECT name FROM global_agents WHERE id='ga-dev'").get().name === 'developer', 'v20 role full-name slug');
+        /* v21 判据：每个版本一个 l1 会话 + agent/human 会话，指派回填 session_key。 */
+        const gsnames = up.db.prepare("SELECT key, kind, agent_id FROM global_graph_sessions WHERE graph_version_id='ggv2' ORDER BY key").all();
+        assert(JSON.stringify(gsnames.map(r => [r.key, r.kind, r.agent_id])) === JSON.stringify([['human','human',null],['l1','l1_owner',null],['s_gadev','agent','ga-dev']]),
+          `v21 global sessions per version: ${JSON.stringify(gsnames)}`);
+        assert(up.db.prepare("SELECT session_key FROM global_node_assignments WHERE id='gna2'").get().session_key === 'human', 'v21 global human assignment session_key');
+        assert(up.db.prepare("SELECT session_key FROM global_node_assignments WHERE id='gna3'").get().session_key === 's_gadev', 'v21 global agent assignment session_key');
+        /* v22 判据：l1 会话默认名 = L1 <slug>。 */
+        assert(up.db.prepare("SELECT name FROM global_graph_sessions WHERE graph_version_id='ggv2' AND key='l1'").get().name === 'L1 dup_name', 'v22 l1 session renamed to L1 <slug>');
+        /* v23 判据：指向软删 Agent 的指针已修复到同 display_name 的活 Agent，指派回填 session_key。 */
+                const na4 = up.db.prepare("SELECT agent_id, session_key FROM global_node_assignments WHERE id='gna4'").get();
+                assert(up.db.prepare("SELECT count(*) n FROM global_graph_versions gv JOIN global_agents a ON a.id=gv.default_l1_agent_id WHERE a.deleted_at IS NOT NULL").get().n === 0, 'v23 zero stale default_l1');
+        assert(up.db.prepare("SELECT count(*) n FROM global_node_assignments na JOIN global_agents a ON a.id=na.agent_id WHERE na.assignee_kind='agent' AND a.deleted_at IS NOT NULL").get().n === 0, 'v23 zero stale agent assignments');
+        assert(up.db.prepare("SELECT count(*) n FROM sqlite_master WHERE type='trigger' AND sql LIKE '%graph_versions%' AND sql NOT LIKE '%global_graph_versions%'").get().n === 0, 'v23 global trigger bodies reference only global tables');
+        assert(up.db.prepare('PRAGMA foreign_key_check').all().length === 0, 'v17->v20 zero FK violations');
       }
       up.db.close();
     }
-    console.log('PASS [Dim 1] Dual-path schema equivalence (Workspace v1/v15/v17 & Global v1/v10/v15-no-sort/v17 -> v18)');
+  console.log('PASS [Dim 1] Dual-path schema equivalence (Workspace v1/v15/v17/v24 -> v25 & Global v1/v10/v15-no-sort/v17 -> v24)');
   } else {
     console.log('PASS [Dim 1] Fresh schema shape verified (standalone db/ mode)');
   }
@@ -460,7 +541,14 @@ try {
   rejectOn(freshGlobal, 'global edge entering start', "INSERT INTO global_graph_edges (id,graph_version_id,from_key,to_key,kind) VALUES ('ge-bad2','ggv1','n2','s','flow')");
   rejectOn(freshGlobal, 'global rework missing guard', "INSERT INTO global_graph_edges (id,graph_version_id,from_key,to_key,kind) VALUES ('ge-bad3','ggv1','n2','n1','rework')");
   freshGlobal.prepare("INSERT INTO global_node_assignments (id,graph_version_id,node_key,node_kind,assignee_kind,agent_id) VALUES ('ga1','ggv1','n1','agent','agent','g-dev')").run();
-  freshGlobal.prepare("INSERT INTO global_node_assignments (id,graph_version_id,node_key,node_kind,assignee_kind,agent_id) VALUES ('ga2','ggv1','n2','human','human','Boss')").run();
+  /* v0.3.0 v20：human 指派 agent_id 为 NULL（快照表达），且不允许 agent 形态指派 human 节点。 */
+  freshGlobal.prepare("INSERT INTO global_node_assignments (id,graph_version_id,node_key,node_kind,assignee_kind,agent_id) VALUES ('ga2','ggv1','n2','human','human',NULL)").run();
+  rejectOn(freshGlobal, 'global l1_owner session with agent', "INSERT INTO global_graph_sessions (id,graph_version_id,key,name,kind,agent_id) VALUES ('ggs-bad','ggv1','l1b','L1B','l1_owner','g-lead')");
+  rejectOn(freshGlobal, 'global agent session without agent', "INSERT INTO global_graph_sessions (id,graph_version_id,key,name,kind,agent_id) VALUES ('ggs-bad2','ggv1','s_x','X','agent',NULL)");
+  rejectOn(freshGlobal, 'global human assignment with non-null agent_id', "INSERT INTO global_node_assignments (id,graph_version_id,node_key,node_kind,assignee_kind,agent_id) VALUES ('ga2-bad','ggv1','n2','human','human','no-such-agent')");
+  freshGlobal.prepare("INSERT INTO global_graph_sessions (id,graph_version_id,key,name,kind,agent_id,model) VALUES ('ggs-l1','ggv1','l1','L1 g-lead','l1_owner',NULL,'zai/glm-5.4')").run();
+  assert(freshGlobal.prepare("SELECT model FROM global_graph_sessions WHERE id='ggs-l1'").get().model === 'zai/glm-5.4', 'global_graph_sessions.model round-trip');
+  rejectOn(freshGlobal, 'global_graph_sessions model must not be NULL', "INSERT INTO global_graph_sessions (id,graph_version_id,key,name,kind,agent_id,model) VALUES ('ggs-null','ggv1','s_null','N','agent','g-dev',NULL)");
   freshGlobal.prepare("INSERT INTO global_graph_edges (id,graph_version_id,from_key,to_key,kind) VALUES ('ge1','ggv1','s','n1','flow')").run();
   freshGlobal.prepare("INSERT INTO global_graph_edges (id,graph_version_id,from_key,to_key,kind) VALUES ('ge2','ggv1','n1','n2','flow')").run();
   freshGlobal.prepare("INSERT INTO global_graph_edges (id,graph_version_id,from_key,to_key,kind) VALUES ('ge3','ggv1','n2','e','flow')").run();
@@ -481,8 +569,8 @@ try {
   ]) rejectOn(freshGlobal, label, sql);
 
   // --- Workspace probes ---
-  freshWs.prepare("INSERT INTO agents (id,workspace_id,kind,name,avatar_seed) VALUES ('test-lead','piline','agent','test-lead','lead01')").run();
-  freshWs.prepare("INSERT INTO agents (id,workspace_id,kind,name,avatar_seed) VALUES ('test-dev','piline','agent','test-dev','dev001')").run();
+  freshWs.prepare("INSERT INTO agents (id,workspace_id,kind,name,avatar_seed) VALUES ('test_lead','piline','agent','test_lead','lead01')").run();
+  freshWs.prepare("INSERT INTO agents (id,workspace_id,kind,name,avatar_seed) VALUES ('test_dev','piline','agent','test_dev','dev001')").run();
   freshWs.prepare("INSERT INTO task_events (id,subject_kind,type) VALUES ('ev_ws','workspace','workspace.prompt.save')").run();
   rejectOn(freshWs, 'task_events bogus subject_kind', "INSERT INTO task_events (id,subject_kind,type) VALUES ('ev_bad','bogus','x')");
   rejectOn(freshWs, 'task_events bogus actor_kind', "INSERT INTO task_events (id,subject_kind,type,actor_kind) VALUES ('ev_bad2','task','x','ui')");
@@ -495,7 +583,7 @@ try {
 
   freshWs.prepare("INSERT INTO graphs (id,workspace_id,key,name) VALUES ('g1','piline','dev','开发')").run();
   rejectOn(freshWs, 'workspace default_l1 human', "INSERT INTO graph_versions (id,graph_id,version,status,default_l1_agent_id) VALUES ('gv_bad','g1',1,'draft','Boss')");
-  freshWs.prepare("INSERT INTO graph_versions (id,graph_id,version,status,default_l1_agent_id) VALUES ('gv1','g1',1,'draft','test-lead')").run();
+  freshWs.prepare("INSERT INTO graph_versions (id,graph_id,version,status,default_l1_agent_id) VALUES ('gv1','g1',1,'draft','test_lead')").run();
   freshWs.prepare("INSERT INTO graph_nodes (id,graph_version_id,key,name,kind,node_role,sort_order) VALUES ('s','gv1','s','开始','marker','start',0)").run();
   freshWs.prepare("INSERT INTO graph_nodes (id,graph_version_id,key,name,kind,node_role,sort_order) VALUES ('n1','gv1','n1','筛选','agent','normal',1)").run();
   freshWs.prepare("INSERT INTO graph_nodes (id,graph_version_id,key,name,kind,node_role,sort_order) VALUES ('n2','gv1','n2','验收','human','normal',2)").run();
@@ -503,9 +591,12 @@ try {
   freshWs.prepare("INSERT INTO graph_edges (id,graph_version_id,from_key,to_key,kind) VALUES ('ge1','gv1','s','n1','flow')").run();
   freshWs.prepare("INSERT INTO graph_edges (id,graph_version_id,from_key,to_key,kind) VALUES ('ge2','gv1','n1','n2','flow')").run();
   freshWs.prepare("INSERT INTO graph_edges (id,graph_version_id,from_key,to_key,kind) VALUES ('ge3','gv1','n2','e','flow')").run();
-  freshWs.prepare("INSERT INTO node_assignments (id,graph_version_id,node_key,node_kind,assignee_kind,agent_id) VALUES ('na1','gv1','n1','agent','agent','test-lead')").run();
+  freshWs.prepare("INSERT INTO node_assignments (id,graph_version_id,node_key,node_kind,assignee_kind,agent_id) VALUES ('na1','gv1','n1','agent','agent','test_lead')").run();
   freshWs.prepare("INSERT INTO node_assignments (id,graph_version_id,node_key,node_kind,assignee_kind,agent_id) VALUES ('na2','gv1','n2','human','human','Boss')").run();
-  rejectOn(freshWs, 'workspace draft human assignment with agent', "UPDATE node_assignments SET assignee_kind='agent', agent_id='test-lead' WHERE id='na2'");
+  freshWs.prepare("INSERT INTO graph_sessions (id,graph_version_id,key,name,kind,agent_id,model) VALUES ('gs-l1','gv1','l1','L1 test_lead','l1_owner',NULL,'zai/glm-5.4')").run();
+  assert(freshWs.prepare("SELECT model FROM graph_sessions WHERE id='gs-l1'").get().model === 'zai/glm-5.4', 'graph_sessions.model round-trip');
+  rejectOn(freshWs, 'graph_sessions model must not be NULL', "INSERT INTO graph_sessions (id,graph_version_id,key,name,kind,agent_id,model) VALUES ('gs-null','gv1','s_null','N','agent','test_dev',NULL)");
+  rejectOn(freshWs, 'workspace draft human assignment with agent', "UPDATE node_assignments SET assignee_kind='agent', agent_id='test_lead' WHERE id='na2'");
   rejectOn(freshWs, 'workspace draft edge from end', "INSERT INTO graph_edges (id,graph_version_id,from_key,to_key,kind) VALUES ('ge_bad','gv1','e','n1','flow')");
   rejectOn(freshWs, 'workspace rework missing guard', "INSERT INTO graph_edges (id,graph_version_id,from_key,to_key,kind) VALUES ('ge_bad3','gv1','n2','n1','rework')");
   freshWs.prepare("UPDATE graph_versions SET status='published', published_at=1700000000000 WHERE id='gv1'").run();
@@ -514,7 +605,7 @@ try {
     ['workspace published node update', "UPDATE graph_nodes SET name='x' WHERE id='n1'"],
     ['workspace published node delete', "DELETE FROM graph_nodes WHERE id='n1'"],
     ['workspace published edge insert', "INSERT INTO graph_edges (id,graph_version_id,from_key,to_key,kind) VALUES ('x','gv1','n1','e','flow')"],
-    ['workspace published assignment insert', "INSERT INTO node_assignments (id,graph_version_id,node_key,node_kind,assignee_kind,agent_id) VALUES ('x','gv1','n1','agent','agent','test-lead')"],
+    ['workspace published assignment insert', "INSERT INTO node_assignments (id,graph_version_id,node_key,node_kind,assignee_kind,agent_id) VALUES ('x','gv1','n1','agent','agent','test_lead')"],
     ['workspace published version update', "UPDATE graph_versions SET published_by='x' WHERE id='gv1'"],
     ['workspace published version delete', "DELETE FROM graph_versions WHERE id='gv1'"],
   ]) rejectOn(freshWs, label, sql);
@@ -525,19 +616,24 @@ try {
   // =========================================================================
   assertZeroDuplicateIndexes('freshGlobal', freshGlobal);
   assertZeroDuplicateIndexes('freshWs', freshWs);
-  console.log('PASS [Dim 3] Zero duplicate B-Tree indexes on Global (12 tables) & Workspace (24 tables)');
+  console.log('PASS [Dim 3] Zero duplicate B-Tree indexes on Global (13 tables) & Workspace (25 tables)');
 
   // =========================================================================
   // DIM 4: Hot query EXPLAIN QUERY PLAN index guard (zero accidental SCAN)
   // =========================================================================
   // Populate sample runtime rows so SQLite's planner reflects real hot queries.
-  freshWs.prepare("INSERT INTO tasks (id,workspace_id,display_id,root_session_id,graph_id,graph_version_id,title,l1_agent_id) VALUES ('t1','piline','T001','root-1','g1','gv1','测试任务','test-lead')").run();
+  freshWs.prepare("INSERT INTO tasks (id,workspace_id,display_id,root_session_id,graph_id,graph_version_id,title,l1_agent_id) VALUES ('t1','piline','T001','root-1','g1','gv1','测试任务','test_lead')").run();
   freshWs.prepare("INSERT INTO nodes (id,task_id,display_id,template_node_key,name,kind,node_role,status,is_ready) VALUES ('ns','t1','S','s','开始','marker','start','completed',0)").run();
-  freshWs.prepare("INSERT INTO nodes (id,task_id,display_id,template_node_key,name,kind,node_role,status,is_ready,assignee_agent_id,prompt) VALUES ('nn1','t1','1','n1','筛选','agent','normal','not_started',1,'test-lead','问清楚')").run();
+  freshWs.prepare("INSERT INTO nodes (id,task_id,display_id,template_node_key,name,kind,node_role,status,is_ready,assignee_agent_id,prompt) VALUES ('nn1','t1','1','n1','筛选','agent','normal','not_started',1,'test_lead','问清楚')").run();
   freshWs.prepare("INSERT INTO nodes (id,task_id,display_id,template_node_key,name,kind,node_role,status,is_ready,assignee_agent_id,prompt) VALUES ('nn2','t1','2','n2','验收','human','normal','not_started',0,'Boss','人看')").run();
   freshWs.prepare("INSERT INTO nodes (id,task_id,display_id,template_node_key,name,kind,node_role,status,is_ready) VALUES ('ne','t1','E','e','完成','marker','end','not_started',0)").run();
   freshWs.prepare("INSERT INTO node_edges (id,task_id,from_node_id,to_node_id,kind) VALUES ('ne1','t1','nn1','nn2','flow')").run();
-  freshWs.prepare("INSERT INTO agent_instances (id,workspace_id,root_session_id,task_id,agent_id,kind,is_task_owner,role,depth,seq,runtime_name,display_name,path,session_id,status) VALUES ('ai1','piline','root-1','t1','test-lead','L1',1,'owner',1,1,'lead-t1','test-lead','L1-A1','sess-1','active')").run();
+  freshWs.prepare("INSERT INTO agent_instances (id,workspace_id,root_session_id,task_id,agent_id,kind,is_task_owner,role,depth,seq,runtime_name,display_name,path,session_id,status) VALUES ('ai1','piline','root-1','t1','test_lead','L1',1,'owner',1,1,'lead-t1','test_lead','L1-A1','sess-1','active')").run();
+  assert(freshWs.prepare("SELECT model FROM agent_instances WHERE id='ai1'").get().model === '', 'agent_instances.model defaults to empty string');
+  freshWs.prepare("UPDATE agent_instances SET model='zai/glm-5.4' WHERE id='ai1'").run();
+  assert(freshWs.prepare("SELECT model FROM agent_instances WHERE id='ai1'").get().model === 'zai/glm-5.4', 'agent_instances.model round-trip');
+  rejectOn(freshWs, 'agent_instances model must not be NULL',
+    "INSERT INTO agent_instances (id,workspace_id,root_session_id,task_id,agent_id,session_key,model,parent_agent_instance_id,kind,is_task_owner,role,depth,seq,runtime_name,display_name,path,status) VALUES ('ai-null','piline','root-1','t1','test_dev','s_dev',NULL,'ai1','L2',0,'dev',2,2,'dev-t1','test_dev','L1-A1/dev','active')");
   freshWs.prepare("INSERT INTO agent_sessions (id,workspace_id,task_id,node_id,role,session_id) VALUES ('as1','piline','t1','nn1','L1','sess-1')").run();
   freshWs.prepare("INSERT INTO human_asks (id,root_session_id,task_id,node_id,actor_agent_instance_id,question,status,timeout_at) VALUES ('ha1','root-1','t1','nn1','ai1','Q?','pending',1800000000000)").run();
   freshWs.prepare("INSERT INTO agent_consults (id,root_session_id,task_id,from_node_id,from_agent_instance_id,target_node_id,target_session_id,question,status) VALUES ('ac1','root-1','t1','nn1','ai1','nn2','sess-2','C?','pending')").run();
@@ -601,7 +697,7 @@ try {
   // DIM 5: Migration step rollback & Rework round 2/3 outbox probe
   // =========================================================================
   if (host.ensureDatabase && host.enqueueDispatch) {
-    // 5a. Fault injection at step k=17 -> rolls back cleanly to k-1=16, then resumes idempotently to 18
+    // 5a. Fault injection at step k=17 -> rolls back cleanly to k-1=16, then resumes idempotently to 25
     const migDir = join(scratch, 'fault-migs');
     cpSync(join(here, 'workspace'), migDir, { recursive: true });
     const step17Path = join(migDir, '017_owned_skills.sql');
@@ -632,11 +728,11 @@ try {
     const leakedCol = checkDb.prepare("SELECT count(*) n FROM pragma_table_info('agents') WHERE name='owned_skills_json'").get().n;
     checkDb.close();
     assert(verAfterFail === 16, `expected schema_version=16 after step 17 fault, got ${verAfterFail}`);
-    assert(migsAfterFail.includes(16) && !migsAfterFail.includes(17) && !migsAfterFail.includes(18),
+    assert(migsAfterFail.includes(16) && !migsAfterFail.includes(17) && !migsAfterFail.includes(18) && !migsAfterFail.includes(19) && !migsAfterFail.includes(20) && !migsAfterFail.includes(21) && !migsAfterFail.includes(22) && !migsAfterFail.includes(23) && !migsAfterFail.includes(24) && !migsAfterFail.includes(25),
       `schema_migrations stopped at 16: [${migsAfterFail.join(',')}]`);
     assert(leakedCol === 0, 'step 17 ALTER TABLE rolled back completely (no leaked owned_skills_json column)');
 
-    // Restore step 17 and resume idempotently to v18
+    // Restore step 17 and resume idempotently to v25
     writeFileSync(step17Path, originalStep17);
     const resumed = host.ensureDatabase(faultDbPath, {
       kind: 'workspace',
@@ -645,13 +741,13 @@ try {
       workspaceId: 'verify-rb',
       workspacePath: '/tmp/piline-rb',
     });
-    assert(resumed.schemaVersion === 18, `resumed migration reaches 18, got ${resumed.schemaVersion}`);
+    assert(resumed.schemaVersion === 25, `resumed migration reaches 25, got ${resumed.schemaVersion}`);
     const migsAfterResume = resumed.db.prepare('SELECT version FROM schema_migrations ORDER BY version').all().map(r => r.version);
-    assert(migsAfterResume.includes(16) && migsAfterResume.includes(17) && migsAfterResume.includes(18),
-      `schema_migrations contains 16,17,18 after resume: [${migsAfterResume.join(',')}]`);
-    assertSchemaEquivalent('rollback-resumed v15->v18', freshWs, resumed.db);
+    assert(migsAfterResume.includes(16) && migsAfterResume.includes(17) && migsAfterResume.includes(18) && migsAfterResume.includes(19) && migsAfterResume.includes(20) && migsAfterResume.includes(21) && migsAfterResume.includes(22) && migsAfterResume.includes(23) && migsAfterResume.includes(24) && migsAfterResume.includes(25),
+      `schema_migrations contains 16..25 after resume: [${migsAfterResume.join(',')}]`);
+    assertSchemaEquivalent('rollback-resumed v15->v25', freshWs, resumed.db);
     resumed.db.close();
-    console.log('PASS [Dim 5a] Migration step k=17 fault rolls back to k-1=16 and resumes idempotently to 18');
+    console.log('PASS [Dim 5a] Migration step k=17 fault rolls back to k-1=16 and resumes idempotently to 25');
 
     // 5b. Rework round 1/2/3 causal outbox probe (enqueueDispatch with distinct causeId)
     const r1 = host.enqueueDispatch(freshWs, {

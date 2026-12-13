@@ -1,4 +1,4 @@
--- PiLine SQLite workspace schema v18
+-- PiLine SQLite workspace schema v25 (v24 + 025_instance_model: 任务级会话模型实例化)
 -- One file per canonical workspace at <workspace>/.piline/db/piline.db.
 -- Global meta/settings/templates live in $DSH_PROFILE_DIR/.piline/db/global.db.
 -- Apply inside one explicit write transaction after PRAGMA foreign_keys=ON and WAL.
@@ -44,8 +44,6 @@ CREATE TABLE agents (
   avatar_color       TEXT NOT NULL DEFAULT '#475569',
   avatar_seed        TEXT NOT NULL DEFAULT 'default' CHECK (length(avatar_seed) BETWEEN 1 AND 64),
   base_prompt        TEXT NOT NULL DEFAULT '',
-  model              TEXT NOT NULL DEFAULT '',
-  models_json        TEXT NOT NULL DEFAULT '[]',
   owned_skills_json  TEXT NOT NULL DEFAULT '[]',
   deleted_at         INTEGER,
   created_at         INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER) * 1000),
@@ -103,6 +101,48 @@ CREATE TABLE graph_versions (
   CHECK ((status = 'draft' AND published_at IS NULL) OR (status = 'published' AND published_at IS NOT NULL))
 ) STRICT;
 
+-- ===== Graph sessions (v21): 会话是实体，Agent 是会话的属性 =====
+-- node_assignments.session_key / agent_instances.session_key 由 021 迁移回填，
+-- v21 起由迁移保证非空（本文件不加 NOT NULL，避免老库回填失败炸迁移）。
+CREATE TABLE graph_sessions (
+  id               TEXT PRIMARY KEY NOT NULL,
+  graph_version_id TEXT NOT NULL,
+  key              TEXT NOT NULL CHECK (length(trim(key)) BETWEEN 1 AND 64),
+  name             TEXT NOT NULL CHECK (length(trim(name)) > 0),
+  kind             TEXT NOT NULL CHECK (kind IN ('agent','human','l1_owner')),
+  agent_id         TEXT,
+  model            TEXT NOT NULL DEFAULT '',
+  created_at       INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER) * 1000),
+  updated_at       INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER) * 1000),
+  UNIQUE (graph_version_id, key),
+  FOREIGN KEY (graph_version_id) REFERENCES graph_versions(id) ON DELETE CASCADE,
+  FOREIGN KEY (agent_id) REFERENCES agents(id) ON DELETE RESTRICT,
+  CHECK ((kind = 'l1_owner' AND agent_id IS NULL) OR (kind IN ('agent','human') AND agent_id IS NOT NULL))
+) STRICT;
+
+CREATE TRIGGER trg_gs_published_ins
+BEFORE INSERT ON graph_sessions
+FOR EACH ROW WHEN (SELECT status FROM graph_versions WHERE id = NEW.graph_version_id) = 'published'
+BEGIN
+  SELECT RAISE(ABORT, 'published graph_version is immutable');
+END;
+
+CREATE TRIGGER trg_gs_published_upd
+BEFORE UPDATE ON graph_sessions
+FOR EACH ROW WHEN OLD.graph_version_id <> NEW.graph_version_id
+  OR (SELECT status FROM graph_versions WHERE id = OLD.graph_version_id) = 'published'
+  OR (SELECT status FROM graph_versions WHERE id = NEW.graph_version_id) = 'published'
+BEGIN
+  SELECT RAISE(ABORT, 'published graph_version is immutable');
+END;
+
+CREATE TRIGGER trg_gs_published_del
+BEFORE DELETE ON graph_sessions
+FOR EACH ROW WHEN (SELECT status FROM graph_versions WHERE id = OLD.graph_version_id) = 'published'
+BEGIN
+  SELECT RAISE(ABORT, 'published graph_version is immutable');
+END;
+
 CREATE TABLE graph_nodes (
   id                TEXT PRIMARY KEY NOT NULL,
   graph_version_id  TEXT NOT NULL,
@@ -117,7 +157,6 @@ CREATE TABLE graph_nodes (
   outcome           TEXT CHECK (outcome IS NULL OR outcome IN ('success','cancel','abort')),
   config_json       TEXT NOT NULL DEFAULT '{}',
   skills_json       TEXT NOT NULL DEFAULT '[]',
-  models_json       TEXT NOT NULL DEFAULT '[]',
   owned_skills_json TEXT NOT NULL DEFAULT '[]',
   created_at        INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER) * 1000),
   updated_at        INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER) * 1000),
@@ -153,6 +192,7 @@ CREATE TABLE node_assignments (
   node_kind           TEXT NOT NULL CHECK (node_kind IN ('agent','human','collab')),
   assignee_kind       TEXT NOT NULL CHECK (assignee_kind IN ('l1_owner','agent','human')),
   agent_id            TEXT,
+  session_key         TEXT,
   agent_snapshot_json TEXT NOT NULL DEFAULT '{}',
   created_at          INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER) * 1000),
   updated_at          INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER) * 1000),
@@ -232,6 +272,8 @@ CREATE TABLE agent_instances (
   root_session_id          TEXT NOT NULL,
   task_id                  TEXT,
   agent_id                 TEXT NOT NULL,
+  session_key              TEXT,
+  model                    TEXT NOT NULL DEFAULT '',
   parent_agent_instance_id TEXT,
   kind                     TEXT NOT NULL CHECK (kind IN ('L1','L2')),
   is_task_owner            INTEGER NOT NULL DEFAULT 0 CHECK (is_task_owner IN (0,1)),
@@ -484,6 +526,8 @@ CREATE INDEX ix_agent_sessions_node ON agent_sessions(node_id, bound_at DESC);
 CREATE INDEX ix_dispatches_due ON dispatches(state, next_at, created_at);
 CREATE INDEX ix_dispatches_task_state ON dispatches(task_id, state);
 CREATE INDEX ix_audit_time ON agent_tool_audit(created_at);
+CREATE INDEX ix_na_session ON node_assignments(graph_version_id, session_key);
+CREATE INDEX ix_ai_session ON agent_instances(task_id, session_key);
 
 -- ===== Cross-table triggers =====
 

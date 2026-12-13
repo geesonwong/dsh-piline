@@ -84,10 +84,10 @@ test('migration v15 -> v16 backfills sort_order on a published legacy graph', ()
     mkdirSync(join(root, '.piline'), { recursive: true });
     /* 真实 v15 老库（经 schema-v1.sql + 002..015 构造）。 */
     const legacyDb = createLegacyWorkspaceDb(dbPath, 15, 'ws-1', root);
-    /* 种子不再带机器 Agent：老图的默认负责人 test-lead 由夹具显式建。 */
+    /* 种子不再带机器 Agent：老图的默认负责人 test_lead 由夹具显式建。 */
     seedTestAgents(legacyDb);
     legacyDb.prepare("INSERT INTO graphs (id,workspace_id,key,name) VALUES ('g-legacy','ws-1','legacy','老图')").run();
-    legacyDb.prepare("INSERT INTO graph_versions (id,graph_id,version,status,default_l1_agent_id) VALUES ('gv-legacy','g-legacy',1,'draft','test-lead')").run();
+    legacyDb.prepare("INSERT INTO graph_versions (id,graph_id,version,status,default_l1_agent_id) VALUES ('gv-legacy','g-legacy',1,'draft','test_lead')").run();
     /* 物理插入顺序故意打乱（end 先插），模拟「排序退化成物理顺序」的老库。 */
     const ins = legacyDb.prepare('INSERT INTO graph_nodes (id,graph_version_id,key,name,kind,node_role,layout_x,layout_y,prompt,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)');
     const at = 1700000000000;

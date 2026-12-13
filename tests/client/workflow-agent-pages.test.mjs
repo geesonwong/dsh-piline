@@ -70,8 +70,9 @@ test('A2: agent card is a two-tier card with fixed top-left avatar and no random
   assert.match(src, /\.pl-agent-card \.name\{[^}]*font-size:var\(--pl-font-lg\)/, 'name is one step larger');
 });
 
-test('A3: no-model is a weak hint, not a regular pill', () => {
-  assert.match(agentCard, /<span className="nomodel" title=\{tr\('agents\.noModel'\)\}>/, 'no-model must not be a regular pill');
+test('A3: agent card no longer shows model tags (model entry is off since 2026-12-12)', () => {
+  assert.ok(!/className="nomodel"/.test(agentCard), 'no-model hint removed');
+  assert.ok(!/className="pill model"/.test(agentCard), 'model pill removed');
   // Own/Global 降级：行尾微标签 + 卡 title，不再是虚线胶囊
   /* 2026-12-08 Lead：来源标签已按 Geeson 要求整体移除（只在卡片 title 里保留来源）。 */
   assert.ok(!/className="src-tag"/.test(agentCard), 'own/global tag removed from the card face');

@@ -3,6 +3,8 @@
    stays untyped-any for now; tightening is incremental. */
 declare const process: any;
 declare const Buffer: any;
+/** Injected at build time from package.json (scripts/build.mjs `define`). */
+declare const __PLUGIN_VERSION__: string;
 declare module 'node:fs';
 declare module 'node:path';
 declare module 'node:os';

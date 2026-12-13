@@ -37,19 +37,21 @@ test('ws v2: .pl-ws-shell provides sidebar menu + stage layout and responsive na
   assert.match(source, /\.pl-ws-stage\{display:flex;flex-direction:column;gap:var\(--pl-space-3\)/, 'stage stacks panels cleanly');
 });
 
-test('ws v2: WS_MENU_GROUPS defines the 4 primary categories and switches stage by activeGroup', () => {
+test('ws v2: menu defines the 3 visible categories; the prompt stage is temporarily unmounted', () => {
   const secBlock = sliceBetween(wsPage, 'const WS_MENU_GROUPS', 'function PromptSection');
   const ids = [...secBlock.matchAll(/id: '([^']+)'/g)].map(m => m[1]);
-  assert.deepEqual(ids, ['prompt', 'preferences', 'appearance', 'overview']);
+  assert.deepEqual(ids, ['preferences', 'appearance', 'overview'], 'prompt category is off since 2026-12-12');
   const keys = [...secBlock.matchAll(/key: '([^']+)'/g)].map(m => m[1]);
   for (const key of keys) {
     assert.ok(dict.zh[key] && dict.en[key], `menu key ${key} must exist in zh and en`);
   }
-  assert.match(ws, /const \[activeGroup, setActiveGroup\] = useState<GroupId>\('prompt'\)/, 'defaults to prompt group');
-  assert.match(ws, /activeGroup === 'prompt' \? <PromptSection /, 'renders promptStage when prompt selected');
-  assert.match(ws, /: activeGroup === 'preferences' \? <PreferencesSection /, 'renders preferencesStage when preferences selected');
+  assert.match(ws, /const \[activeGroup, setActiveGroup\] = useState<GroupId>\('preferences'\)/, 'defaults to preferences group');
+  assert.match(ws, /activeGroup === 'preferences' \? <PreferencesSection /, 'renders preferencesStage when preferences selected');
   assert.match(ws, /: activeGroup === 'appearance' \? <AppearanceSection \/>/, 'renders appearanceStage when appearance selected');
   assert.match(ws, /: <OverviewSection /, 'overview is the remaining stage');
+  assert.ok(/export function PromptSection/.test(ws), 'prompt section implementation is kept for later');
+  assert.ok(!/activeGroup === 'prompt'/.test(ws), 'prompt stage must not be mounted while it is off');
+  assert.ok(dict.zh['ws.nav.prompt'] && dict.en['ws.nav.prompt'], 'prompt copy stays in the dictionary');
 });
 
 test('ws v2: InlineColumnList replaces floating .pl-colpop inside WS page', () => {
@@ -109,7 +111,8 @@ test('ws v2: every select keeps its option maps inside the h() call and filters 
   /* v0.2 模块化：原先两份相同的过滤（agents / wsAgents）合并为唯一的 selectableAgents，两个分区共用。 */
   assert.match(ws, /const selectableAgents = useMemo\(\(\) => \(state\?\.agents \|\| \[\]\)\.filter\(\(a: any\) => a\.kind === 'agent' && !\/\^\(clone\|shared\):\/\.test\(String\(a\.id \|\| ''\)\)\), \[state\?\.agents\]\);/);
   assert.equal([...ws.matchAll(/\^\(clone\|shared\):\//g)].length, 1, 'exactly one shared/clone filter');
-  assert.equal([...ws.matchAll(/agents=\{selectableAgents\}/g)].length, 2, 'prompt + preferences sections both consume the shared pool');
+  /* 2026-12-12：项目提示词分区暂时关闭，只剩偏好分区消费共享 Agent 池。 */
+  assert.equal([...ws.matchAll(/agents=\{selectableAgents\}/g)].length, 1, 'preferences consumes the shared pool');
   assert.match(ws, /const option = \(a: any\) => <option key=\{a\.id\} value=\{a\.id\}>\{agentLabel\(a\)\}<\/option>;/, 'preview select labels agents via the shared label helper');
   assert.match(ws, /<option key=\{a\.id\} value=\{a\.id\}>\{agentLabel\(a\)\}<\/option>/, 'owner select labels agents via the same helper');
 });

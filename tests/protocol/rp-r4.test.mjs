@@ -160,7 +160,7 @@ test('claim guard: L1 claiming an agent-assigned node is refused; l1_owner is fi
     const graph = publishGraph(svc, '抢占守卫流', [
       { key: 'start', name: '开始', nodeRole: 'start', kind: 'marker' },
       { key: 'n1', name: '定义', nodeRole: 'normal', kind: 'agent', assigneeKind: 'l1_owner', prompt: 'p' },
-      { key: 'n2', name: '实现', nodeRole: 'normal', kind: 'agent', assigneeKind: 'agent', agentId: 'test-dev', prompt: 'p' },
+      { key: 'n2', name: '实现', nodeRole: 'normal', kind: 'agent', assigneeKind: 'agent', agentId: 'test_dev', prompt: 'p' },
       { key: 'end', name: '完成', nodeRole: 'end', kind: 'marker' },
     ], [{ fromKey: 'start', toKey: 'n1' }, { fromKey: 'n1', toKey: 'n2' }, { fromKey: 'n2', toKey: 'end' }]);
     const run = await svc.runTask({ graphId: graph.id, title: '抢占守卫', description: '抢占守卫正文' }, { id: 'main-1' });
@@ -181,7 +181,7 @@ test('claim guard: L1 claiming an agent-assigned node is refused; l1_owner is fi
     assert.equal(claim.node.status, 'running');
     svc.completeNode(run.l1SessionId, { nodeId: n1.id, evidence: 'n1 done' });
     // the L2 bound to its own node claims fine
-    svc.bindTaskSession({ taskId: run.taskId, role: 'L2', sessionId: 'dev-x', parentSessionId: run.l1SessionId, nodeId: n2.id, agentId: 'test-dev' });
+    svc.bindTaskSession({ taskId: run.taskId, role: 'L2', sessionId: 'dev-x', parentSessionId: run.l1SessionId, nodeId: n2.id, agentId: 'test_dev' });
     const claim2 = svc.claimNode('dev-x', { nodeId: n2.id });
     assert.equal(claim2.node.status, 'running');
   } finally { close(svc, root); }
@@ -196,7 +196,7 @@ test('terminate closes instances, clears status_reason and ready flags', async (
     const graph = publishGraph(svc, '终止收口流', [
       { key: 'start', name: '开始', nodeRole: 'start', kind: 'marker' },
       { key: 'n1', name: '定义', nodeRole: 'normal', kind: 'agent', assigneeKind: 'l1_owner', prompt: 'p' },
-      { key: 'n2', name: '实现', nodeRole: 'normal', kind: 'agent', assigneeKind: 'agent', agentId: 'test-dev', prompt: 'p' },
+      { key: 'n2', name: '实现', nodeRole: 'normal', kind: 'agent', assigneeKind: 'agent', agentId: 'test_dev', prompt: 'p' },
       { key: 'end', name: '完成', nodeRole: 'end', kind: 'marker' },
     ], [{ fromKey: 'start', toKey: 'n1' }, { fromKey: 'n1', toKey: 'n2' }, { fromKey: 'n2', toKey: 'end' }]);
     const run = await svc.runTask({ graphId: graph.id, title: '终止收口', description: '终止收口正文' }, { id: 'main-1' });

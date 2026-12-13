@@ -32,13 +32,18 @@ export function isReadonlyAction(scope: Scope, type: string | undefined | null, 
 export interface OwnedSkillRef { name: string; files?: Record<string, string>; }
 export interface AgentView {
   id: string; sourceId?: string; kind: 'agent' | 'human'; name: string; displayName: string; role: string;
-  avatarColor: string; avatarSeed: string; basePrompt: string; model: string; models: string[];
+  avatarColor: string; avatarSeed: string; basePrompt: string;
   skills: string[]; ownedSkills: OwnedSkillRef[]; shared?: boolean; scope?: Scope;
+}
+export interface GraphSessionView {
+  key: string; name: string; kind: 'agent' | 'human' | 'l1_owner';
+  agentId?: string | null; agentName?: string | null; model: string;
 }
 export interface GraphNodeView {
   id?: string; key: string; name: string; kind: NodeKind; nodeRole: NodeRole; x: number; y: number;
-  prompt: string; outcome?: string | null; configJson?: string; skills: string[]; models: string[];
+  prompt: string; outcome?: string | null; configJson?: string; skills: string[];
   ownedSkills: OwnedSkillRef[]; assigneeKind?: 'agent' | 'human' | 'l1_owner' | null; agentId?: string | null;
+  sessionKey?: string | null;
 }
 export interface GraphEdgeView {
   id?: string; fromKey: string; toKey: string; kind: EdgeKind;
@@ -47,14 +52,17 @@ export interface GraphEdgeView {
 export interface GraphView {
   id: string; key: string; name: string; description: string; versionId: string; version: number;
   versionStatus: 'draft' | 'published'; defaultL1AgentId?: string | null; defaultL1Name?: string;
-  nodes: GraphNodeView[]; edges: GraphEdgeView[]; taskCount?: number | null;
+  publishedVersion?: number | null; publishedVersionId?: string | null; hasUnpublishedChanges?: boolean;
+  publishedDefaultL1AgentId?: string | null; publishedDefaultL1Name?: string | null;
+  publishedSessions?: GraphSessionView[];
+  nodes: GraphNodeView[]; edges: GraphEdgeView[]; sessions: GraphSessionView[]; taskCount?: number | null;
   updatedAt?: string | null; shared?: boolean; scope?: Scope;
 }
 export interface TaskNodeView {
   id: string; displayId: string; templateKey?: string; name: string; nodeRole: NodeRole; kind: NodeKind;
   status: NodeUiStatus; statusLabel?: string; isReady: number | boolean; blockedReason?: string | null;
   prompt?: string; outcome?: string | null; assigneeKind?: string | null; assigneeAgentId?: string | null;
-  assigneeName?: string | null; assigneeSessionId?: string | null; skills?: string[]; models?: string[];
+  assigneeName?: string | null; assigneeSessionId?: string | null; skills?: string[];
 }
 export interface TaskEdgeView {
   id: string; fromId: string; toId: string; kind: EdgeKind; label?: string;
@@ -77,10 +85,16 @@ export interface SkillStatsResult {
   system: SkillStatsEntry[]; globalOwned: SkillStatsEntry[];
   workspace: { projectRoot: string; projectRootFound: boolean; dir: string; skills: SkillStatsEntry[] } | null;
 }
+export interface AgentInstanceView {
+  id: string; kind: 'L1' | 'L2'; runtimeName: string; displayName: string; status: string;
+  sessionId?: string | null; taskId?: string | null; agentId: string; isTaskOwner: number | boolean;
+  agentName?: string | null; taskDisplay?: string | null; sessionKey?: string | null; sessionName?: string | null;
+  model?: string;
+}
 export interface WorkspaceState {
   workspace: { id: string; name: string; path: string };
   agents: AgentView[]; graphs: GraphView[]; tasks: TaskView[];
-  asks: Dict[]; instances: Dict[]; agentTree: Dict;
+  asks: Dict[]; instances: AgentInstanceView[]; agentTree: Dict;
   taskColumns: TaskColumnId[]; taskColumnCatalog: Array<{ id: TaskColumnId; required: boolean }>;
   workspaceSettings: Dict; workspaceInfo: Dict; configFiles: Dict; serverTime: string | null;
 }

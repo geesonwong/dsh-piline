@@ -5,13 +5,13 @@ import { Avatar } from '../../components/Avatar';
 import { NodeKindIcon } from '../../components/Icons';
 import { wfPlace, wfEdgePath } from '../../components/FlowCanvasCore';
 import { wfSizeOf, wfRows, wfReworkBulge } from '../../../shared/wf-coords';
-import { l1OwnerOf } from '../../../shared/l1-owner';
+import { resolveNodeAgent } from '../../../shared/l1-owner';
 
 const EDGE = 24;
 const ArrowMarker = ({ id, color }: { id: string; color: string }) => <marker id={id} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill={color} /></marker>;
 
-export function WorkflowCanvas({ nodes, edges, agents, defaultL1, selected, onSelect, editable, onMoveStart, onMove, onConnect, onAvatarPick }: any) {
-  const agentMap = useMemo(() => agents instanceof Map ? agents : agentById(agents || []), [agents]), l1 = useMemo(() => l1OwnerOf(defaultL1, agents || []), [defaultL1, agents]);
+export function WorkflowCanvas({ nodes, edges, agents, defaultL1, sessions, selected, onSelect, editable, onMoveStart, onMove, onConnect, onAvatarPick }: any) {
+  const agentMap = useMemo(() => agents instanceof Map ? agents : agentById(agents || []), [agents]);
   const display = useMemo(() => wfPlace(nodes || [], edges || []), [nodes, edges]), rowOf = useMemo(() => wfRows(display, edges || []), [display, edges]);
   const { size, span, pos } = useMemo(() => {
     let w = 340, h = 240, minX = 0, minY = 0;
@@ -79,8 +79,10 @@ export function WorkflowCanvas({ nodes, edges, agents, defaultL1, selected, onSe
             if (marker) return (<div key={n.key} className={'pl-wfc-node pl-wfc-marker' + (n.nodeRole === 'end' ? ' end' : '') + (sel ? ' sel' : '')} style={{ left: n.x, top: n.y, width: 46, height: 46 }} onClick={e => selectNode(e, n.key)} onMouseDown={e => down(e, n)} {...btnProps}>
               <span className="ic">{n.nodeRole === 'start' ? '▶' : '■'}</span><span className="lb">{n.name || tr(n.nodeRole === 'start' ? 'canvas.startLabel' : 'canvas.endLabel')}</span>
               {editable && n.nodeRole === 'start' ? <span className="pl-wfc-anchor" title={tr('workflows.editor.dragToConnect')} onMouseDown={e => anchorDown(e, n)} /> : null}</div>);
-            const l1Node = n.assigneeKind === 'l1_owner'; const agent = l1Node ? (l1.agent || null) : agentMap.get(n.agentId);
-            const who = l1Node ? (agent ? (agent.displayName || agent.name) : (l1.name || tr('workflows.editor.currentL1'))) : (agent ? (agent.displayName || agent.name) : (n.agentName || tr('common.unassigned')));
+            /* v0.4 M10：与 Inspector 共用 resolveNodeAgent——l1_owner 及绑定 l1 会话的节点随 defaultL1AgentId 实时更新。 */
+            const resolved = resolveNodeAgent(n, defaultL1, agentMap, sessions);
+            const l1Node = resolved.isL1; const agent = resolved.agent;
+            const who = l1Node ? (resolved.name || tr('workflows.editor.currentL1')) : (resolved.name || tr('common.unassigned'));
             return (<div key={n.key} className={'pl-wfc-node' + (sel ? ' sel' : '')} style={{ left: n.x, top: n.y }} onClick={e => selectNode(e, n.key)} onMouseDown={e => down(e, n)} {...btnProps}>
               <div className={'pl-wfc-card' + (n.kind === 'human' ? ' human' : n.kind === 'collab' ? ' collab' : '')}>
                 <div className="wfc-who">

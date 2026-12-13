@@ -78,6 +78,28 @@ button.pl-inbox-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-pri
 .pl-zen-node{display:flex;align-items:center;gap:8px;padding:7px 12px 7px 20px;border-top:1px dashed var(--dsw-alias-border-l1);font-size:var(--pl-font-sm)} .pl-zen-node .st{flex:none;font-size:var(--pl-font-xs)}
 .pl-newtask-note{padding:10px 12px;border:1px dashed var(--dsw-alias-border-l2);border-radius:var(--pl-radius-2);background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);font-size:var(--pl-font-sm);line-height:var(--pl-line-height)}
 .pl-newtask-actions,.pl-dp-bar{display:flex;align-items:center;gap:8px;justify-content:flex-end;margin-top:12px}
+/* v0.4.3：新建任务两步向导（步骤条 + 宽弹窗会话模型表 + 底部留白防下拉裁切） */
+.pl-modal-panel.pl-modal-wide:has(.pl-newtask-wizard){width:min(720px,calc(var(--pl-ov-w,100vw) - 32px));max-height:min(86vh,700px)}
+.pl-wizard-steps{display:flex;align-items:center;gap:8px;margin-bottom:12px;padding-bottom:10px;border-bottom:1px solid var(--dsw-alias-border-l1)}
+.pl-wizard-step{display:inline-flex;align-items:center;gap:6px;font-size:var(--pl-font-xs);color:var(--dsw-alias-label-secondary);font-weight:500}
+.pl-wizard-step .num{width:18px;height:18px;border-radius:50%;display:inline-grid;place-items:center;border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);font-family:ui-monospace,Menlo,monospace;font-size:var(--pl-font-micro);font-weight:700;flex:none}
+.pl-wizard-step.active{color:var(--dsw-alias-label-primary);font-weight:650}
+.pl-wizard-step.active .num{background:var(--dsw-alias-brand-primary);border-color:var(--dsw-alias-brand-primary);color:var(--dsw-alias-bg-base)}
+.pl-wizard-step.done{color:var(--dsw-alias-brand-primary)}
+.pl-wizard-step.done .num{border-color:var(--dsw-alias-brand-primary);color:var(--dsw-alias-brand-primary);background:color-mix(in srgb,var(--dsw-alias-brand-primary) 10%,transparent)}
+.pl-wizard-sep{flex:0 0 24px;height:1px;background:var(--dsw-alias-border-l1)}
+.pl-newtask-models-body{min-height:260px}
+.pl-newtask-wf-bar{display:flex;flex-direction:column;gap:3px;padding:8px 10px;border:1px solid var(--dsw-alias-border-l1);border-radius:var(--pl-radius-2);background:var(--dsw-alias-bg-layer-2)}
+.pl-newtask-wf-bar .wf{font-size:var(--pl-font-sm);font-weight:650;color:var(--dsw-alias-label-primary)}
+.pl-newtask-wf-bar .hint{font-size:var(--pl-font-xs);color:var(--dsw-alias-label-secondary);line-height:1.45}
+.pl-newtask-models-list{display:flex;flex-direction:column;border:1px solid var(--dsw-alias-border-l1);border-radius:var(--pl-radius-2);background:var(--dsw-alias-bg-layer-1)}
+.pl-newtask-models-head,.pl-newtask-models-row{display:grid;grid-template-columns:minmax(110px,1fr) minmax(140px,1.2fr) minmax(180px,1.45fr);column-gap:10px;align-items:center;padding:8px 10px}
+.pl-newtask-models-head{font-size:var(--pl-font-micro);font-weight:600;color:var(--dsw-alias-label-secondary);background:var(--dsw-alias-bg-layer-2);border-bottom:1px solid var(--dsw-alias-border-l1);border-radius:var(--pl-radius-2) var(--pl-radius-2) 0 0}
+.pl-newtask-models-row{border-bottom:1px solid var(--dsw-alias-border-l1)}
+.pl-newtask-models-row:last-child{border-bottom:0}
+.pl-newtask-models-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--pl-font-sm);font-weight:500;color:var(--dsw-alias-label-primary)}
+.pl-newtask-models-agent,.pl-newtask-models-picker{min-width:0}
+.pl-newtask-models-agent .pl-session-agent{margin-top:0}
 .pl-tree{border:1px solid var(--dsw-alias-border-l1);border-radius:var(--pl-radius-3);background:var(--dsw-alias-bg-layer-1);padding:10px var(--pl-space-3);margin-bottom:14px;font-size:var(--pl-font-sm)}
 .pl-tree h4{margin:0 0 var(--pl-space-2);font-size:var(--pl-font-sm);color:var(--dsw-alias-label-secondary);font-weight:600;letter-spacing:.03em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.4}
 .pl-tree-col{width:320px;flex:none;min-height:0;display:flex;position:relative} .pl-tree-col .pl-tree{flex:1;min-height:0;overflow:auto;margin:0;padding-bottom:var(--pl-space-5)}

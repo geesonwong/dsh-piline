@@ -56,8 +56,8 @@ async function withHarness(fn) {
   try { return await fn(h); } finally { h.teardown(); }
 }
 
-/* 改动前的列表投影（工作区 Agent），作为回归基准逐字照抄旧实现。 */
-const legacyAgentSummary = a => ({ id: a.id, name: a.name, displayName: a.displayName, role: a.role, kind: a.kind, model: a.model, models: a.models, skills: a.skills });
+/* 改动后的列表投影（工作区 Agent，v24 移除 model/models）。 */
+const legacyAgentSummary = a => ({ id: a.id, name: a.name, displayName: a.displayName, role: a.role, kind: a.kind, skills: a.skills });
 const legacyGraphSummary = g => ({ id: g.id, key: g.key, name: g.name, versionId: g.versionId, version: g.version, status: g.versionStatus, nodes: g.nodes?.length || 0 });
 
 test('scope 省略＝workspace：Agent 列表/详情与改动前逐字段一致', async () => {
@@ -70,8 +70,8 @@ test('scope 省略＝workspace：Agent 列表/详情与改动前逐字段一致'
     const omit = await call('piline_agent_get', { agentId: target.id });
     assert.deepEqual(omit, { agent: target }, '详情返回完整对象，与改动前一致');
     assert.deepEqual(await call('piline_agent_get', { agentId: target.id, scope: 'workspace' }), omit);
-    /* 列表投影仍是七个字段，不多不少。 */
-    const expectedKeys = ['displayName', 'id', 'kind', 'model', 'models', 'name', 'role', 'skills'];
+    /* v24 起模型归属会话，Agent 列表投影为六个字段。 */
+    const expectedKeys = ['displayName', 'id', 'kind', 'name', 'role', 'skills'];
     for (const a of before.agents) assert.deepEqual(Object.keys(a).sort(), expectedKeys);
   });
 });
@@ -93,15 +93,19 @@ test('scope 省略＝workspace：Workflow 列表/详情/校验与改动前逐字
 test('Agent 全链路（scope=global）：list/get/create/update/delete 且都落全局库', async () => {
   await withHarness(async ({ svc, call }) => {
     const listed = await call('piline_agent_list', { scope: 'global' });
-    /* 计数算式：全局 Agent 7＝种子真人 Boss 1＋内置示例 pilot 1＋夹具共享测试 Agent 5。 */
-    assert.equal(listed.agents.length, 7, `全局 Agent 总数（Boss 1＋pilot 1＋夹具 5），实际 ${listed.agents.length}`);
+    /* 计数算式（v20 全局去真人）：全局 Agent 6＝内置示例 pilot 1＋夹具共享测试 Agent 5。 */
+    assert.equal(listed.agents.length, 6, `全局 Agent 总数（pilot 1＋夹具 5），实际 ${listed.agents.length}`);
+    assert.ok(listed.agents.every(a => a.kind !== 'human'), '全局列表不允许出现真人');
+    /* v20 反向探针：全局 agent.create 造真人必须被拒（agent/human-global-forbidden）。 */
+    await assert.rejects(() => call('piline_agent_create', { scope: 'global', kind: 'human', name: 'boss2', displayName: '第二个真人' }),
+      e => e.code === 'agent/human-global-forbidden' && e.status === 400);
     for (const a of listed.agents) {
       assert.equal(a.scope, 'global', '全局列表项必须带 scope:global');
       assert.equal(a.shared, true, '全局列表项必须带 shared:true');
     }
 
-    const created = await call('piline_agent_create', { scope: 'global', name: 'scope-global-agent', displayName: '作用域测试 Agent', role: '测试' });
-    const after = created.agents.find(a => a.name === 'scope-global-agent');
+    const created = await call('piline_agent_create', { scope: 'global', name: 'scope_global_agent', displayName: '作用域测试 Agent', role: '测试' });
+    const after = created.agents.find(a => a.name === 'scope_global_agent');
     assert.ok(after, 'create 之后全局列表里必须出现新 Agent');
     assert.equal(after.scope, 'global');
     assert.ok(svc.globalAgentsRaw().some(a => a.id === after.id), '落库在 global_agents');
@@ -125,8 +129,8 @@ test('Agent 全链路（scope=global）：list/get/create/update/delete 且都�
 
 test('shared:agent:<id> 前缀与裸 id 都可用于全局读', async () => {
   await withHarness(async ({ call }) => {
-    const created = await call('piline_agent_create', { scope: 'global', name: 'scope-prefix-agent' });
-    const id = created.agents.find(a => a.name === 'scope-prefix-agent').id;
+    const created = await call('piline_agent_create', { scope: 'global', name: 'scope_prefix_agent' });
+    const id = created.agents.find(a => a.name === 'scope_prefix_agent').id;
 
     const bare = await call('piline_agent_get', { scope: 'global', agentId: id });
     const prefixed = await call('piline_agent_get', { scope: 'global', agentId: `shared:agent:${id}` });
@@ -141,8 +145,8 @@ test('shared:agent:<id> 前缀与裸 id 都可用于全局读', async () => {
 
 test('全局对象在工作区语义下只读：省略 scope 的写操作一律拿不到全局行', async () => {
   await withHarness(async ({ svc, call }) => {
-    const created = await call('piline_agent_create', { scope: 'global', name: 'scope-readonly-agent', displayName: '原值' });
-    const id = created.agents.find(a => a.name === 'scope-readonly-agent').id;
+    const created = await call('piline_agent_create', { scope: 'global', name: 'scope_readonly_agent', displayName: '原值' });
+    const id = created.agents.find(a => a.name === 'scope_readonly_agent').id;
 
     /* 读兼容：工作区投影里能按 shared: 前缀读到（旧行为）。 */
     const read = await call('piline_agent_get', { agentId: `shared:agent:${id}` });
@@ -173,10 +177,10 @@ test('全局写操作触发 noteChange（界面刷新硬要求）', async () => 
     const unsubscribe = svc.subscribeChanges(rev => seen.push(rev));
     try {
       const before = svc.currentRevision();
-      const created = await call('piline_agent_create', { scope: 'global', name: 'scope-notify-agent' });
+      const created = await call('piline_agent_create', { scope: 'global', name: 'scope_notify_agent' });
       assert.ok(svc.currentRevision() > before, 'create 必须推进 revision');
       assert.ok(seen.length >= 1, 'create 必须唤醒订阅者');
-      const id = created.agents.find(a => a.name === 'scope-notify-agent').id;
+      const id = created.agents.find(a => a.name === 'scope_notify_agent').id;
 
       seen.length = 0;
       const mid = svc.currentRevision();
@@ -194,7 +198,7 @@ test('全局写操作触发 noteChange（界面刷新硬要求）', async () => 
 /* 一张可发布的最小全局图：start → n1(agent:developer) → end，默认 L1 = auditor。 */
 const validGlobalGraph = () => ([
   { key: 'start', name: '开始', nodeRole: 'start', kind: 'marker', x: 180, y: 0 },
-  { key: 'n1', name: '开发', nodeRole: 'normal', kind: 'agent', x: 120, y: 136, prompt: '按模板施工', assigneeKind: 'agent', agentId: 'test-dev' },
+  { key: 'n1', name: '开发', nodeRole: 'normal', kind: 'agent', x: 120, y: 136, prompt: '按模板施工', assigneeKind: 'agent', agentId: 'test_dev' },
   { key: 'end', name: '完成', nodeRole: 'end', kind: 'marker', x: 180, y: 272 },
 ]);
 const validGlobalEdges = () => ([
@@ -222,7 +226,7 @@ test('Workflow 全链路（scope=global）：create/update/validate/publish/expo
     assert.equal(bare.graph.scope, 'global');
 
     const saved = await call('piline_workflow_update', {
-      scope: 'global', versionId: graph.versionId, nodes: validGlobalGraph(), edges: validGlobalEdges(), defaultL1AgentId: 'test-lead',
+      scope: 'global', versionId: graph.versionId, nodes: validGlobalGraph(), edges: validGlobalEdges(), defaultL1AgentId: 'test_lead',
     });
     assert.equal(saved.graphs.find(g => g.id === graph.id).nodes, 3, 'save 落了三个节点');
 
@@ -310,12 +314,12 @@ test('服务层分派复用既有实现：全局读写全部落在 global_* 表�
     const wsAgentsBefore = svc.db.prepare('SELECT count(*) n FROM agents').get().n;
     const wsGraphsBefore = svc.db.prepare('SELECT count(*) n FROM graphs').get().n;
 
-    await call('piline_agent_create', { scope: 'global', name: 'scope-isolation-agent' });
+    await call('piline_agent_create', { scope: 'global', name: 'scope_isolation_agent' });
     const made = await call('piline_workflow_create', { scope: 'global', name: '隔离测试流程' });
 
     assert.equal(svc.db.prepare('SELECT count(*) n FROM agents').get().n, wsAgentsBefore, '工作区 agents 表不得增长');
     assert.equal(svc.db.prepare('SELECT count(*) n FROM graphs').get().n, wsGraphsBefore, '工作区 graphs 表不得增长');
-    assert.ok(svc.global.prepare('SELECT count(*) n FROM global_agents WHERE name=?').get('scope-isolation-agent').n === 1);
+    assert.ok(svc.global.prepare('SELECT count(*) n FROM global_agents WHERE name=?').get('scope_isolation_agent').n === 1);
     assert.ok(svc.global.prepare('SELECT count(*) n FROM global_graphs WHERE name=?').get('隔离测试流程').n === 1);
     assert.ok(made.graphs.length > 0);
   });

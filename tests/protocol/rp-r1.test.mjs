@@ -54,7 +54,7 @@ function publishReworkGraph(svc, { reworkMax = 1 } = {}) {
     nodes: [
       { key: 'start', name: '开始', nodeRole: 'start', kind: 'marker' },
       { key: 'n1', name: '方案定义', nodeRole: 'normal', kind: 'agent', assigneeKind: 'l1_owner', prompt: '定义方案' },
-      { key: 'n2', name: '验收实现', nodeRole: 'normal', kind: 'agent', assigneeKind: 'agent', agentId: 'test-dev', prompt: '实现并自测' },
+      { key: 'n2', name: '验收实现', nodeRole: 'normal', kind: 'agent', assigneeKind: 'agent', agentId: 'test_dev', prompt: '实现并自测' },
       { key: 'end', name: '完成', nodeRole: 'end', kind: 'marker' },
     ],
     edges: [
@@ -67,7 +67,7 @@ function publishReworkGraph(svc, { reworkMax = 1 } = {}) {
 }
 
 function bindL2(svc, taskId, l1Session, node) {
-  svc.bindTaskSession({ taskId, role: 'L2', sessionId: 'dev1', parentSessionId: l1Session, nodeId: node.id, agentId: 'test-dev' });
+  svc.bindTaskSession({ taskId, role: 'L2', sessionId: 'dev1', parentSessionId: l1Session, nodeId: node.id, agentId: 'test_dev' });
   return 'dev1';
 }
 
@@ -181,8 +181,8 @@ test('reject cannot borrow another node rework edge: C to B without a drawn C-B 
       nodes: [
         { key: 'start', name: '开始', nodeRole: 'start', kind: 'marker' },
         { key: 'a', name: 'A', nodeRole: 'normal', kind: 'agent', assigneeKind: 'l1_owner', prompt: 'A' },
-        { key: 'b', name: 'B', nodeRole: 'normal', kind: 'agent', assigneeKind: 'agent', agentId: 'test-dev', prompt: 'B' },
-        { key: 'c', name: 'C', nodeRole: 'normal', kind: 'agent', assigneeKind: 'agent', agentId: 'test-dev', prompt: 'C' },
+        { key: 'b', name: 'B', nodeRole: 'normal', kind: 'agent', assigneeKind: 'agent', agentId: 'test_dev', prompt: 'B' },
+        { key: 'c', name: 'C', nodeRole: 'normal', kind: 'agent', assigneeKind: 'agent', agentId: 'test_dev', prompt: 'C' },
         { key: 'end', name: '完成', nodeRole: 'end', kind: 'marker' },
       ],
       edges: [
@@ -199,11 +199,11 @@ test('reject cannot borrow another node rework edge: C to B without a drawn C-B 
     svc.claimNode(l1, { nodeId: byKey('a').id });
     svc.completeNode(l1, { nodeId: byKey('a').id, evidence: 'A done' });
     const devB = 'dev-b';
-    svc.bindTaskSession({ taskId: run.taskId, role: 'L2', sessionId: devB, parentSessionId: l1, nodeId: byKey('b').id, agentId: 'test-dev' });
+    svc.bindTaskSession({ taskId: run.taskId, role: 'L2', sessionId: devB, parentSessionId: l1, nodeId: byKey('b').id, agentId: 'test_dev' });
     svc.claimNode(devB, { nodeId: byKey('b').id });
     svc.completeNode(devB, { nodeId: byKey('b').id, evidence: 'B done' });
     const devC = 'dev-c';
-    svc.bindTaskSession({ taskId: run.taskId, role: 'L2', sessionId: devC, parentSessionId: l1, nodeId: byKey('c').id, agentId: 'test-dev' });
+    svc.bindTaskSession({ taskId: run.taskId, role: 'L2', sessionId: devC, parentSessionId: l1, nodeId: byKey('c').id, agentId: 'test_dev' });
     // C is claimed (lease held) but NOT completed: completing it would finish
     // the task (C is the last node before End), and a closed task would mask
     // the rework/edge error with task/closed.

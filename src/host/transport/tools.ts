@@ -103,7 +103,7 @@ export function registerAutomation(ctx: any, service: any) {
       for (const [name, desc, props, req, method, write = true, strip = true] of specs) tool(name, desc, obj({ ...props, scope: scopeArg(what, prefix, desc) }, req), ['L0'], (a: any, _e: any, s: any) => service[store](a.scope, s)[method](strip ? restArgs(a) : undefined), write);
     };
     const runtimeSpecs: Array<[string, string, any, ActorRole[], any, boolean?]> = [
-      ['piline_run', 'PiLine 一键启动：创建 Task 并派生可继续 L1 subagent。', obj({ graphId: str('本工作区工作流 graphId'), title: str('任务标题'), description: str('任务描述（必填）'), priority: int('P0..P4 -> 0..4'), cycle: str('Cycle'), module: str('模块名，≤100字'), taskId: str('重启已有 Task') }, ['title', 'description']), ['L0'], (a: any, e: any) => service.runTask(a, e?.agent || null, e?.signal)],
+      ['piline_run', 'PiLine 一键启动：创建 Task 并派生可继续 L1 subagent。', obj({ graphId: str('本工作区工作流 graphId'), title: str('任务标题'), description: str('任务描述（必填）'), priority: int('P0..P4 -> 0..4'), cycle: str('Cycle'), module: str('模块名，≤100字'), taskId: str('重启已有 Task'), sessionModels: { type: 'object', description: '可选：按会话 key 覆盖本任务各会话的模型（provider/model，空串表示沿用默认）', additionalProperties: { type: 'string' } } }, ['title', 'description']), ['L0'], (a: any, e: any) => service.runTask(a, e?.agent || null, e?.signal)],
       ['piline_task_list', '列出本工作区 Task（按状态/cycle 过滤）。', obj({ status: str('todo|running|blocked|done|terminated'), cycle: str('按 Cycle 过滤') }), ['L0', 'L1'], (a: any, _e: any, s: any) => ({ tasks: service.state(s).tasks.filter((t: any) => (!a.status || t.status === a.status) && (!a.cycle || (t.cycle || '').includes(a.cycle))).map((t: any) => ({ id: t.id, displayId: t.displayId, title: t.title, status: t.status, priority: t.priority, cycle: t.cycle, module: t.module, revision: t.revision, graphName: t.graphName })) }), false],
       ['piline_agent_tree', '读取当前工作区 Agent 树（L0→L1→L2）。', obj({}), ['L0', 'L1'], (_a: any, _e: any, s: any) => ({ agentTree: service.state(s).agentTree }), false],
       ['piline_pause', '暂停 Task。', obj({ taskId: str('Task id') }, ['taskId']), ['L0'], (a: any) => ({ state: service.pauseTask(a).tasks })],
@@ -142,8 +142,9 @@ export function registerAutomation(ctx: any, service: any) {
       ['piline_workflow_create', '新建工作流草稿（Start+End）。', { name: str('名称'), description: str('描述') }, ['name'], 'create'],
       ['piline_workflow_update', '差量保存工作流草稿（支持 expectedDraftRevision 乐观锁）。', {
         versionId: str('版本 id'), name: str('工作流名'), defaultL1AgentId: str('默认 L1 agent'), expectedDraftRevision: int('乐观锁草稿版本'),
-        nodes: { type: 'array', description: '节点数组', items: { type: 'object', required: ['key'], properties: { key: str('节点键'), name: str('名称'), nodeRole: str('start|normal|end'), kind: str('节点类型'), x: { type: 'number', description: 'x' }, y: { type: 'number', description: 'y' }, prompt: str('提示词'), outcome: str('结果键'), configJson: str('配置 JSON'), skills: strArr('技能'), models: strArr('模型'), ownedSkills: ownedSkillsArg('归属技能'), assigneeKind: str('agent|human|l1_owner'), agentId: str('指派 Agent') } } },
+        nodes: { type: 'array', description: '节点数组', items: { type: 'object', required: ['key'], properties: { key: str('节点键'), name: str('名称'), nodeRole: str('start|normal|end'), kind: str('节点类型'), x: { type: 'number', description: 'x' }, y: { type: 'number', description: 'y' }, prompt: str('提示词'), outcome: str('结果键'), configJson: str('配置 JSON'), skills: strArr('技能'), ownedSkills: ownedSkillsArg('归属技能'), assigneeKind: str('agent|human|l1_owner'), agentId: str('指派 Agent'), sessionKey: str('绑定会话 key') } } },
         edges: { type: 'array', description: '边数组', items: { type: 'object', required: ['fromKey', 'toKey'], properties: { fromKey: str('起点'), toKey: str('终点'), kind: str('flow|rework'), guardJson: str('条件'), maxIterations: int('最大返工次数'), label: str('标签') } } },
+        sessions: { type: 'array', description: '会话数组（整体替换）', items: { type: 'object', required: ['key'], properties: { key: str('会话 key'), name: str('会话名'), kind: str('agent|human|l1_owner'), agentId: str('绑定的 Agent id'), model: str('默认模型（provider/model，空串表示沿用默认）') } } },
       }, ['versionId'], 'update'],
       ['piline_workflow_draft', '为已发布工作流开新草稿。', { graphId: str('graphId') }, ['graphId'], 'draft'],
       ['piline_workflow_publish', '发布工作流版本（不可变）。', { versionId: str('版本 id') }, ['versionId'], 'publish'],
@@ -153,7 +154,7 @@ export function registerAutomation(ctx: any, service: any) {
       ['piline_workflow_import', '导入 piline.workflow JSON。', { workflow: { type: 'object', description: 'JSON 内容' } }, ['workflow'], 'import'],
       ['piline_workflow_export', '导出 piline.workflow JSON。', { graphId: str('graphId') }, ['graphId'], 'export', false],
     ]);
-    const agentProps = { name: str('名称'), displayName: str('显示名'), role: str('角色'), kind: str('agent|human'), model: str('模型'), models: strArr('模型列表'), basePrompt: str('基础提示词'), avatarColor: str('头像色'), avatarSeed: str('头像 seed'), skills: strArr('skill keys'), ownedSkills: ownedSkillsArg('归属技能') };
+    const agentProps = { name: str('名称'), displayName: str('显示名'), role: str('角色'), kind: str('agent|human'), basePrompt: str('基础提示词'), avatarColor: str('头像色'), avatarSeed: str('头像 seed'), skills: strArr('skill keys'), ownedSkills: ownedSkillsArg('归属技能') };
     scopedTools('agentStore', 'Agent', 'shared:agent:', [
       ['piline_agent_list', '列出 Agent。', {}, [], 'list', false, false],
       ['piline_agent_get', '读取单个 Agent。', { agentId: str('agentId 或 name') }, ['agentId'], 'get', false],

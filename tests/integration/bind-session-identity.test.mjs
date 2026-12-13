@@ -60,7 +60,7 @@ test('bind: 名字当 childSessionId 解析不出 → 403，agent_sessions 零�
   try {
     const graph = publishGraph(svc, '名字拒绝流', [
       { key: 'start', name: '开始', nodeRole: 'start', kind: 'marker' },
-      { key: 'n2', name: '施工', nodeRole: 'normal', kind: 'agent', assigneeKind: 'agent', agentId: 'test-dev', prompt: 'p' },
+      { key: 'n2', name: '施工', nodeRole: 'normal', kind: 'agent', assigneeKind: 'agent', agentId: 'test_dev', prompt: 'p' },
       { key: 'end', name: '完成', nodeRole: 'end', kind: 'marker' },
     ], [{ fromKey: 'start', toKey: 'n2' }, { fromKey: 'n2', toKey: 'end' }]);
     const run = await svc.runTask({ graphId: graph.id, title: '名字拒绝', description: '名字拒绝正文' }, { id: 'main-1' });
@@ -68,7 +68,7 @@ test('bind: 名字当 childSessionId 解析不出 → 403，agent_sessions 零�
     const n2 = svc.db.prepare("SELECT * FROM nodes WHERE task_id=? AND template_node_key='n2'").get(run.taskId);
     const before = sessionCount(svc, run.taskId);
     await assert.rejects(
-      () => svc.bindL2(run.l1SessionId, { childSessionId: 'luna-t002', nodeId: n2.id, agentId: 'test-dev' }, { id: run.l1SessionId }),
+      () => svc.bindL2(run.l1SessionId, { childSessionId: 'luna-t002', nodeId: n2.id, agentId: 'test_dev' }, { id: run.l1SessionId }),
       e => e.code === 'bind/unknown-child' && e.status === 403 && /不是名字/.test(e.message),
       'a NAME must be refused with bind/unknown-child 403',
     );
@@ -77,7 +77,7 @@ test('bind: 名字当 childSessionId 解析不出 → 403，agent_sessions 零�
     svc.db.prepare("INSERT INTO agent_sessions (id,workspace_id,task_id,role,session_id,parent_session_id,status) VALUES ('hist', 'ws-1', ?, 'L2', 'luna-t002-r2', ?, 'active')").run(run.taskId, run.l1SessionId);
     const withHist = sessionCount(svc, run.taskId);
     await assert.rejects(
-      () => svc.bindL2(run.l1SessionId, { childSessionId: 'luna-t002-r2', nodeId: n2.id, agentId: 'test-dev' }, { id: run.l1SessionId }),
+      () => svc.bindL2(run.l1SessionId, { childSessionId: 'luna-t002-r2', nodeId: n2.id, agentId: 'test_dev' }, { id: run.l1SessionId }),
       e => e.code === 'bind/unknown-child' && e.status === 403,
       'a legacy name row must not make the name resolvable',
     );
@@ -93,20 +93,20 @@ test('bind: 同一 Agent 第二次 bind → reused:true 且 agent_sessions 行�
     const graph = publishGraph(svc, '复用流', [
       { key: 'start', name: '开始', nodeRole: 'start', kind: 'marker' },
       { key: 'n1', name: '定义', nodeRole: 'normal', kind: 'agent', assigneeKind: 'l1_owner', prompt: 'p' },
-      { key: 'n2', name: '施工甲', nodeRole: 'normal', kind: 'agent', assigneeKind: 'agent', agentId: 'test-dev', prompt: 'p' },
-      { key: 'n3', name: '施工乙', nodeRole: 'normal', kind: 'agent', assigneeKind: 'agent', agentId: 'test-dev', prompt: 'p' },
+      { key: 'n2', name: '施工甲', nodeRole: 'normal', kind: 'agent', assigneeKind: 'agent', agentId: 'test_dev', prompt: 'p' },
+      { key: 'n3', name: '施工乙', nodeRole: 'normal', kind: 'agent', assigneeKind: 'agent', agentId: 'test_dev', prompt: 'p' },
       { key: 'end', name: '完成', nodeRole: 'end', kind: 'marker' },
     ], [{ fromKey: 'start', toKey: 'n1' }, { fromKey: 'n1', toKey: 'n2' }, { fromKey: 'n2', toKey: 'n3' }, { fromKey: 'n3', toKey: 'end' }]);
     const run = await svc.runTask({ graphId: graph.id, title: '复用', description: '复用正文' }, { id: 'main-1' });
     passStartNode(svc, run.l1SessionId, run.taskId);
     svc.onSubagentStart({ id: 'child-uuid-1', parentSessionId: run.l1SessionId });
     const nodeOf = key => svc.db.prepare('SELECT * FROM nodes WHERE task_id=? AND template_node_key=?').get(run.taskId, key);
-    const first = await svc.bindL2(run.l1SessionId, { childSessionId: 'child-uuid-1', nodeId: nodeOf('n2').id, agentId: 'test-dev' });
+    const first = await svc.bindL2(run.l1SessionId, { childSessionId: 'child-uuid-1', nodeId: nodeOf('n2').id, agentId: 'test_dev' });
     assert.ok(!first.reused, 'first bind is not a reuse');
     const afterFirst = sessionCount(svc, run.taskId);
     /* 真实运行时里，冗余派生的第二个 child 会经 onSubagentStart 钩子进入运行时上报。 */
     svc.onSubagentStart({ id: 'child-uuid-2', parentSessionId: run.l1SessionId });
-    const second = await svc.bindL2(run.l1SessionId, { childSessionId: 'child-uuid-2', nodeId: nodeOf('n3').id, agentId: 'test-dev' });
+    const second = await svc.bindL2(run.l1SessionId, { childSessionId: 'child-uuid-2', nodeId: nodeOf('n3').id, agentId: 'test_dev' });
     assert.equal(second.reused, true, 'second bind reports reuse');
     assert.ok(second.reusedSessionId, 'reuse carries the surviving session id');
     assert.equal(second.reusedSessionId, 'child-uuid-1');
@@ -114,7 +114,7 @@ test('bind: 同一 Agent 第二次 bind → reused:true 且 agent_sessions 行�
        运行时钩子写入的那一行，不得出现第二条绑定行。 */
     assert.equal(svc.db.prepare("SELECT COUNT(*) AS n FROM agent_sessions WHERE task_id=? AND session_id='child-uuid-2'").get(run.taskId).n, 1,
       'redundant child gets exactly the runtime-hook row, no bind row');
-    const inst = svc.db.prepare("SELECT session_id FROM agent_instances WHERE task_id=? AND agent_id='test-dev'").get(run.taskId);
+    const inst = svc.db.prepare("SELECT session_id FROM agent_instances WHERE task_id=? AND agent_id='test_dev'").get(run.taskId);
     assert.equal(inst.session_id, 'child-uuid-1', 'instance session untouched by reuse');
     /* 复用会话被重指到新节点：node_id 更新到 n3。 */
     const repointed = svc.db.prepare("SELECT node_id FROM agent_sessions WHERE task_id=? AND session_id='child-uuid-1'").get(run.taskId).node_id;
@@ -145,8 +145,9 @@ test('实例命名（2026-12-10）：L1＝任务号-标题，L2＝Agent 名，id
     assert.equal(inst.runtime_name, 'T001-dev', 'id = T + task number + role token');
     assert.equal(inst.display_name, 'Luna 施工', 'L2 display name is the Agent name');
     const l1 = svc.db.prepare('SELECT runtime_name, display_name FROM agent_instances WHERE task_id=? AND kind=?').get(run.taskId, 'L1');
-    /* 夹具 Agent test-lead（role「测试负责人」无 ASCII/中文映射）→ 角色令牌取名字 test-lead。 */
-    assert.equal(l1.runtime_name, 'T001-test-lead', 'L1 id uses its own role');
+    /* 夹具 Agent test_lead（role「测试负责人」无 ASCII/中文映射）→ 角色令牌取名字；
+       v0.3.0 M1 后名字是 slug（下划线），asciiToken 会去掉下划线得 testlead。 */
+    assert.equal(l1.runtime_name, 'T001-testlead', 'L1 id uses its own role');
     assert.equal(l1.display_name, '001-克隆名', 'L1 display name = task number + title');
     assert.equal(dshSpawnNameOf(inst.runtime_name), 't001-dev', 'spawn name starts with a letter');
     assert.equal(instanceRoleToken({ display_name: 'Neo（Aud）' }), 'aud');

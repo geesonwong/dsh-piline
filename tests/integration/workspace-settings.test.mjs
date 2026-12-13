@@ -31,7 +31,7 @@ function insertPublishedGraph(svc, { graphId = 'g1', versionId = 'gv1', nodeId =
   const db = svc.db;
   db.prepare("INSERT INTO graphs (id,workspace_id,key,name) VALUES (?,?,?,?)").run(graphId, svc.workspaceId, `key-${graphId}`, `工作流-${graphId}`);
   /* 已发布版本不可变（触发器），先以草稿插入节点再发布。 */
-  db.prepare("INSERT INTO graph_versions (id,graph_id,version,status,default_l1_agent_id) VALUES (?,?,?,'draft','test-lead')")
+  db.prepare("INSERT INTO graph_versions (id,graph_id,version,status,default_l1_agent_id) VALUES (?,?,?,'draft','test_lead')")
     .run(versionId, graphId, 1);
   db.prepare("INSERT INTO graph_nodes (id,graph_version_id,key,name,kind,node_role,prompt) VALUES (?,?,?,?,?,?,?)")
     .run(nodeId, versionId, 'n1', '实现节点', 'agent', 'normal', NODE);
@@ -59,9 +59,9 @@ test('workspaceInfo: 字段与计数正确（未归档任务/工作流、Agent �
     assert.ok(before.agentCount > 0, 'fixture provides agent-kind agents');
 
     insertPublishedGraph(svc);
-    db.prepare("INSERT INTO tasks (id,workspace_id,graph_id,graph_version_id,display_id,root_session_id,title,l1_agent_id,status) VALUES (?,?,?,?,?,?,?,'test-lead','not_started')")
+    db.prepare("INSERT INTO tasks (id,workspace_id,graph_id,graph_version_id,display_id,root_session_id,title,l1_agent_id,status) VALUES (?,?,?,?,?,?,?,'test_lead','not_started')")
       .run('t1', svc.workspaceId, 'g1', 'gv1', 'T001', 'main-1', '计数用任务');
-    db.prepare("INSERT INTO tasks (id,workspace_id,graph_id,graph_version_id,display_id,root_session_id,title,l1_agent_id,status,archived_at) VALUES (?,?,?,?,?,?,?,'test-lead','not_started',?)")
+    db.prepare("INSERT INTO tasks (id,workspace_id,graph_id,graph_version_id,display_id,root_session_id,title,l1_agent_id,status,archived_at) VALUES (?,?,?,?,?,?,?,'test_lead','not_started',?)")
       .run('t2', svc.workspaceId, 'g1', 'gv1', 'T002', 'main-1', '已归档任务', Date.now());
 
     const after = svc.state('main-1').workspaceInfo;
@@ -78,10 +78,10 @@ test('workspace.prompt.preview: 层序/标题与 promptLayers 逐字节一致；
   try {
     svc.ensure('main-1');
     svc.setProjectPrompt({ prompt: PROJ });
-    const agentRow = svc.db.prepare("SELECT * FROM agents WHERE id='test-lead'").get();
+    const agentRow = svc.db.prepare("SELECT * FROM agents WHERE id='test_lead'").get();
     const agentPrompt = agentBasePrompt(agentRow);
 
-    const noNode = svc.action({ sessionId: 'main-1', type: 'workspace.prompt.preview', payload: { agentId: 'test-lead' } });
+    const noNode = svc.action({ sessionId: 'main-1', type: 'workspace.prompt.preview', payload: { agentId: 'test_lead' } });
     const expectedNoNode = promptLayers({ projectPrompt: PROJ, agentPrompt });
     assert.equal(noNode.text, expectedNoNode, 'matches promptLayers verbatim (no node)');
     const i1 = noNode.text.indexOf(PROMPT_LAYER_PROJECT_TITLE);
@@ -90,7 +90,7 @@ test('workspace.prompt.preview: 层序/标题与 promptLayers 逐字节一致；
     assert.ok(!noNode.text.includes(PROMPT_LAYER_NODE_TITLE), 'mission/node layer omitted without nodeId');
 
     insertPublishedGraph(svc);
-    const withNode = svc.action({ sessionId: 'main-1', type: 'workspace.prompt.preview', payload: { agentId: 'test-lead', nodeId: 'gn1' } });
+    const withNode = svc.action({ sessionId: 'main-1', type: 'workspace.prompt.preview', payload: { agentId: 'test_lead', nodeId: 'gn1' } });
     const expectedNode = promptLayers({ projectPrompt: PROJ, agentPrompt, mission: NODE, missionTitle: PROMPT_LAYER_NODE_TITLE });
     assert.equal(withNode.text, expectedNode, 'matches promptLayers verbatim (with node)');
     const j1 = withNode.text.indexOf(PROMPT_LAYER_PROJECT_TITLE);
@@ -112,9 +112,9 @@ test('workspace.prompt.preview: 非法输入报 400', () => {
     insertPublishedGraph(svc);
     /* 草稿版本的节点不属于已发布工作流 */
     insertPublishedGraph(svc, { graphId: 'g2', versionId: 'gv2', nodeId: 'gn2', status: 'draft' });
-    assert.throws(() => act({ agentId: 'test-lead', nodeId: 'gn2' }), e => e.status === 400 && e.code === 'workspace.prompt/invalid', 'draft-version node rejected');
-    assert.throws(() => act({ agentId: 'test-lead', nodeId: 'no-such-node' }), e => e.status === 400, 'unknown node');
-    const ok = act({ agentId: 'test-lead', nodeId: 'gn1' });
+    assert.throws(() => act({ agentId: 'test_lead', nodeId: 'gn2' }), e => e.status === 400 && e.code === 'workspace.prompt/invalid', 'draft-version node rejected');
+    assert.throws(() => act({ agentId: 'test_lead', nodeId: 'no-such-node' }), e => e.status === 400, 'unknown node');
+    const ok = act({ agentId: 'test_lead', nodeId: 'gn1' });
     assert.ok(ok.text.includes(NODE), 'published node still previews');
     /* human Agent 不参与预览 */
     const human = svc.db.prepare("SELECT id FROM agents WHERE deleted_at IS NULL AND kind='human' LIMIT 1").get();

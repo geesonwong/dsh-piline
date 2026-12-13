@@ -49,7 +49,8 @@ test('a fresh profile gets the example published and ready to run', () => {
     assert.equal(g.key, 'builtin-getting-started');
     assert.equal(JSON.parse(svc.global.prepare('SELECT value FROM global_settings WHERE key=?').get(MARKER).value).applied.length, 1);
     assert.ok(state.agents.some(a => a.name === 'pilot' && a.kind === 'agent'), '示例 Agent 存在');
-    assert.ok(state.agents.some(a => a.name === 'Boss' && a.kind === 'human'), '真人 Boss 存在');
+    /* v0.3.0 v20：全局库去真人——真人只存在于工作区。 */
+    assert.ok(state.agents.every(a => a.kind !== 'human'), '全局库没有真人（v20）');
   } finally { close(); }
 });
 

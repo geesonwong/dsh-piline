@@ -1,7 +1,7 @@
 /* 测试夹具：种子不再内置任何机器 Agent / 共享工作流（2026-12-11 Geeson 拍板，
    首发前清掉旧看板体系的种子）。用例需要 Agent 或共享工作流时，从这里显式建：
    - newTestService(ctx, config, opts)：建 PilineService，并给**每个**打开的工作区
-     装入中性命名的测试 Agent（默认 test-lead / test-dev，可用 opts.agents 指定）；
+     装入中性命名的测试 Agent（默认 test_lead / test_dev，可用 opts.agents 指定）；
      opts.globalAgents 给全局库装同名共享 Agent；opts.sharedGraph 再建一张已发布的
      共享测试工作流 g-test-flow。
    - seedTestAgents(db, workspaceId, ids) / seedSharedTestAgents(globalDb, ids) /
@@ -11,17 +11,17 @@ import { PilineService } from '../../lib/host/service.js';
 import { withImmediateTx } from '../../lib/host/db.js';
 
 /* 旧种子名 → 中性测试名。只给迁移用例做对照，夹具本身不写旧名字。 */
-export const TEST_LEAD = 'test-lead';
-export const TEST_DEV = 'test-dev';
-export const ALL_TEST_AGENTS = [TEST_LEAD, TEST_DEV, 'test-arch', 'test-designer', 'test-researcher'];
+export const TEST_LEAD = 'test_lead';
+export const TEST_DEV = 'test_dev';
+export const ALL_TEST_AGENTS = [TEST_LEAD, TEST_DEV, 'test_arch', 'test_designer', 'test_researcher'];
 export const SHARED_TEST_GRAPH = 'g-test-flow';
 
 const AGENT_META = {
   [TEST_LEAD]: { role: '测试负责人', color: '#0b7285', seed: 'lead01', prompt: '你是测试负责人：领取并完成指派给你的节点。' },
   [TEST_DEV]: { role: '测试开发', color: '#2b6cb0', seed: 'dev001', prompt: '你是测试开发：按节点提示词施工并汇报。' },
-  'test-arch': { role: '测试架构', color: '#0891b2', seed: 'arch01', prompt: '你是测试架构：给出约束与意见。' },
-  'test-designer': { role: '测试设计', color: '#7c3aed', seed: 'design01', prompt: '你是测试设计：给出方案。' },
-  'test-researcher': { role: '测试调研', color: '#0f766e', seed: 'research01', prompt: '你是测试调研：收集证据并给结论。' },
+  'test_arch': { role: '测试架构', color: '#0891b2', seed: 'arch01', prompt: '你是测试架构：给出约束与意见。' },
+  'test_designer': { role: '测试设计', color: '#7c3aed', seed: 'design01', prompt: '你是测试设计：给出方案。' },
+  'test_researcher': { role: '测试调研', color: '#0f766e', seed: 'research01', prompt: '你是测试调研：收集证据并给结论。' },
 };
 
 export function seedTestAgents(db, workspaceId, ids = [TEST_LEAD, TEST_DEV]) {
@@ -29,8 +29,8 @@ export function seedTestAgents(db, workspaceId, ids = [TEST_LEAD, TEST_DEV]) {
   for (const id of ids) {
     const m = AGENT_META[id];
     if (!m) throw new Error(`unknown test agent: ${id}`);
-    db.prepare(`INSERT OR IGNORE INTO agents (id,workspace_id,kind,name,display_name,role,avatar_color,avatar_seed,base_prompt,model)
-      VALUES (?,?,'agent',?,?,?,?,?,?, '')`).run(id, ws, id, id, m.role, m.color, m.seed, m.prompt);
+    db.prepare(`INSERT OR IGNORE INTO agents (id,workspace_id,kind,name,display_name,role,avatar_color,avatar_seed,base_prompt)
+      VALUES (?,?,'agent',?,?,?,?,?,?)`).run(id, ws, id, id, m.role, m.color, m.seed, m.prompt);
   }
   return ids;
 }
@@ -39,13 +39,13 @@ export function seedSharedTestAgents(globalDb, ids = ALL_TEST_AGENTS) {
   for (const id of ids) {
     const m = AGENT_META[id];
     if (!m) throw new Error(`unknown test agent: ${id}`);
-    globalDb.prepare(`INSERT OR IGNORE INTO global_agents (id,kind,name,display_name,role,avatar_color,avatar_seed,base_prompt,model)
-      VALUES (?,'agent',?,?,?,?,?,?,'')`).run(id, id, id, m.role, m.color, m.seed, m.prompt);
+    globalDb.prepare(`INSERT OR IGNORE INTO global_agents (id,kind,name,display_name,role,avatar_color,avatar_seed,base_prompt)
+      VALUES (?,'agent',?,?,?,?,?,?)`).run(id, id, id, m.role, m.color, m.seed, m.prompt);
   }
   return ids;
 }
 
-/* 一张已发布的共享测试工作流：开始 → 执行（Agent test-dev）→ 完成，默认负责人 test-lead。 */
+/* 一张已发布的共享测试工作流：开始 → 执行（Agent test_dev）→ 完成，默认负责人 test_lead。 */
 export function seedSharedTestWorkflow(globalDb) {
   seedSharedTestAgents(globalDb, [TEST_LEAD, TEST_DEV]);
   const gid = SHARED_TEST_GRAPH;

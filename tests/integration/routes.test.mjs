@@ -1,12 +1,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PilineService } from '../../lib/host/service.js';
 import { newTestService } from '../fixtures/seed-fixture.mjs';
 import { openDemo, seedDemo } from '../fixtures/demo-fixture.mjs';
 import { registerRoutes } from '../../lib/host/routes.js';
+
+/* 版本号唯一真身在 package.json（构建期注入 Host），测试读同一份，改版本不再红。 */
+const PKG_VERSION = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')).version;
 
 function make() {
   const root = mkdtempSync(join(tmpdir(), 'piline-route-'));
@@ -151,7 +154,7 @@ test('GET state, POST action, export and import through the JSON routes', async 
     const globalRes = await x.routes.get('/api/piline/global').fetch(new Request('http://local/api/piline/global'));
     const globalBody = await globalRes.json();
     assert.equal(globalRes.status, 200);
-    assert.equal(globalBody.data.global.meta.pluginVersion, '0.9.0');
+    assert.equal(globalBody.data.global.meta.pluginVersion, PKG_VERSION);
     assert.equal(globalBody.data.workspaces.length, 1);
 
     const sharedRes = await x.routes.get('/api/piline/global/state').fetch(new Request('http://local/api/piline/global/state'));

@@ -3,3 +3,5 @@ node_modules/
 *.log
 .piline/
 *.tgz
+.piline/db/
+.piline/tasks/

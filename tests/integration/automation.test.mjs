@@ -74,7 +74,9 @@ test('v1 database migrates to the current schema once, keeps rows, and reopens c
     assert.equal(db.prepare('SELECT schema_version FROM workspace_meta WHERE id=1').get().schema_version, SCHEMA_VERSION);
     const cols = db.prepare("SELECT name FROM pragma_table_info('tasks')").all().map(c => c.name);
     for (const c of ['priority', 'cycle', 'temp_dir', 'revision', 'archived_at']) assert.ok(cols.includes(c), `tasks.${c} added`);
-    assert.ok(db.prepare("SELECT name FROM pragma_table_info('agents')").all().map(c => c.name).includes('models_json'), 'agents.models_json added');
+    const agentCols = db.prepare("SELECT name FROM pragma_table_info('agents')").all().map(c => c.name);
+    assert.ok(!agentCols.includes('model') && !agentCols.includes('models_json'), 'v24 dropped agents.model/models_json');
+    assert.ok(db.prepare("SELECT name FROM pragma_table_info('graph_sessions')").all().map(c => c.name).includes('model'), 'v24 added graph_sessions.model');
     for (const table of ['agent_sessions', 'node_leases', 'dispatches', 'task_events', 'human_asks', 'agent_consults', 'task_notices', 'agent_tool_audit', 'schema_migrations']) {
       assert.ok(db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name=?").get(table), `${table} created`);
     }
@@ -82,7 +84,7 @@ test('v1 database migrates to the current schema once, keeps rows, and reopens c
       assert.equal(db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name=?").get(legacyTable), undefined, `${legacyTable} retired`);
     }
     assert.equal(db.prepare("SELECT count(*) n FROM agents WHERE deleted_at IS NULL").get().n, 1, 'legacy agent survives migration');
-    assert.equal(db.prepare("SELECT name FROM agents WHERE id='legacy-agent'").get()?.name, 'legacy-agent');
+    assert.equal(db.prepare("SELECT name FROM agents WHERE id='legacy-agent'").get()?.name, 'legacy_agent', 'v19 slug cleanup renames the legacy name');
     assert.equal(db.prepare('PRAGMA foreign_key_check').all().length, 0, 'foreign keys intact after migration');
     db.close();
 
@@ -119,7 +121,7 @@ test('task fields priority/cycle validate, temp dir is created, update bumps rev
     assert.ok(t2.revision >= 2, 'revision bumped');
     assert.ok(svc.db.prepare('SELECT count(*) n FROM task_events WHERE task_id=? AND seq >= 1').get(t.id).n >= 1);
     // optimistic lock: a stale baseRevision is rejected by a bound L1
-    svc.bindTaskSession({ taskId: t.id, role: 'L1', sessionId: 'l1-x', agentId: 'test-lead' });
+    svc.bindTaskSession({ taskId: t.id, role: 'L1', sessionId: 'l1-x', agentId: 'test_lead' });
     assert.throws(() => svc.updateTaskFields('l1-x', { taskId: t.id, baseRevision: 0, title: '过期写入' }), /conflict/i);
     // the agent tool path requires a bound L1/L2
     assert.throws(() => svc.updateTaskFields('stranger-session', { taskId: t.id, title: 'x' }), /workspace|not attached/i);
@@ -136,10 +138,10 @@ test('node lease/complete: L2 completes own node, human rejected, cross-task for
     svc.action({ type: 'task.start', payload: { taskId: t.id } });
     const research = t.nodes.find(n => n.templateKey === 'research');
     const review = t.nodes.find(n => n.templateKey === 'review');
-    bind(svc, { taskId: t.id, role: 'L1', sessionId: 'l1-s', agentId: 'test-lead' });
+    bind(svc, { taskId: t.id, role: 'L1', sessionId: 'l1-s', agentId: 'test_lead' });
     /* 2026-12-08：开始节点由任务负责人执行，先完成 S，业务节点才就绪。 */
     passStartNode(svc, 'l1-s', t.id);
-    bind(svc, { taskId: t.id, role: 'L2', sessionId: 'l2-s', agentId: 'test-dev', nodeId: research.id });
+    bind(svc, { taskId: t.id, role: 'L2', sessionId: 'l2-s', agentId: 'test_dev', nodeId: research.id });
 
     // human nodes are never agent-completable or claimable
     assert.throws(() => svc.completeNode('l2-s', { nodeId: review.id, evidence: 'x' }), /human|人工/i);
@@ -157,7 +159,7 @@ test('node lease/complete: L2 completes own node, human rejected, cross-task for
        so the L1 may claim it - and the held lease still blocks everyone else. */
     assert.throws(() => svc.claimNode('l1-s', { nodeId: research.id }), /lease/);
     /* the lease still blocks another session bound to the same node */
-    svc.bindTaskSession({ taskId: t.id, role: 'L2', sessionId: 'l2-s2', parentSessionId: 'l1-s', nodeId: research.id, agentId: 'test-dev' });
+    svc.bindTaskSession({ taskId: t.id, role: 'L2', sessionId: 'l2-s2', parentSessionId: 'l1-s', nodeId: research.id, agentId: 'test_dev' });
     assert.throws(() => svc.claimNode('l2-s2', { nodeId: research.id }), /lease/);
     assert.throws(() => svc.completeNode('l2-s', { nodeId: research.id, evidence: '' }), /evidence/);
     const done = svc.completeNode('l2-s', { nodeId: research.id, evidence: 'evidence/readme-metrics.md 已产出' });
@@ -179,7 +181,7 @@ test('dispatch outbox: dedupe, failure retries to dead, then success delivers', 
     const s1 = svc.action({ type: 'task.create', payload: { graphId: graph.id, title: '外发任务', description: 'dispatch 外发' } });
     const t = s1.tasks.find(x => x.title === '外发任务');
     bind(svc, { taskId: t.id, role: 'L0', sessionId: 'main-1' });
-    bind(svc, { taskId: t.id, role: 'L1', sessionId: 'l1-s', agentId: 'test-lead' });
+    bind(svc, { taskId: t.id, role: 'L1', sessionId: 'l1-s', agentId: 'test_lead' });
     assert.equal(enqueueDispatch(svc.db, { taskId: t.id, targetSessionId: 'l1-s', targetRole: 'L1', type: 'node.ready', payload: {} }), 'enqueued');
     assert.equal(enqueueDispatch(svc.db, { taskId: t.id, targetSessionId: 'l1-s', targetRole: 'L1', type: 'node.ready', payload: {} }), 'duplicate', 'dedupe_key collapses repeats');
 
@@ -260,7 +262,7 @@ test('agent tree exposes L0/L1/L2 with contract fields and reflects exits', asyn
     /* 2026-12-08：开始节点由任务负责人执行，先完成 S 再进入业务节点。 */
     passStartNode(svc, run.l1SessionId, run.taskId);
     svc.onSubagentStart({ id: 'l2-child-1', parentSessionId: run.l1SessionId, provider: 'spawn' });
-    svc.bindTaskSession({ taskId: run.taskId, role: 'L2', sessionId: 'l2-child-1', parentSessionId: run.l1SessionId, agentId: 'test-dev' });
+    svc.bindTaskSession({ taskId: run.taskId, role: 'L2', sessionId: 'l2-child-1', parentSessionId: run.l1SessionId, agentId: 'test_dev' });
     svc.onAgentStatus({ agent: { id: run.l1SessionId }, status: 'running' });
     const tree = svc.state().agentTree;
     for (const node of tree.flat) {
@@ -326,7 +328,7 @@ test('tools register with role gates and enforce human/confirm semantics end-to-
     const run = await svc.runTask({ graphId: graph.id, title: '工具任务', description: 'x' }, { id: 'main-1' });
     /* 2026-12-08：开始节点由任务负责人执行，先完成 S 再进入业务节点。 */
     passStartNode(svc, run.l1SessionId, run.taskId);
-    svc.bindTaskSession({ taskId: run.taskId, role: 'L2', sessionId: 'l2-x', parentSessionId: run.l1SessionId, agentId: 'test-dev' });
+    svc.bindTaskSession({ taskId: run.taskId, role: 'L2', sessionId: 'l2-x', parentSessionId: run.l1SessionId, agentId: 'test_dev' });
     assert.equal(when('piline_node_complete', 'l2-x'), true, 'L2 sees node tools');
     /* R4 问题 1 修复：L0 工具不再挂 when（无 tool set 路径会被整体排除），
        角色边界移入 execute：L1/L2 调用被 403 拒绝，根会话（默认 L0）可执行。 */
@@ -375,7 +377,7 @@ test('tools register with role gates and enforce human/confirm semantics end-to-
 
     // referenced agent delete is refused with a readable error
     const agentDel = registered.get('piline_agent_delete');
-    await assert.rejects(() => agentDel.def.execute({ agentId: 'test-lead', confirm: true }, { agent: { id: 'main-1' }, callId: 'c5' }), /in-use|引用/);
+    await assert.rejects(() => agentDel.def.execute({ agentId: 'test_lead', confirm: true }, { agent: { id: 'main-1' }, callId: 'c5' }), /in-use|引用/);
   } finally {
     dispose();
     close(svc, root);

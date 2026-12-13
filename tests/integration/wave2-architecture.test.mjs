@@ -247,8 +247,8 @@ test('4. Template lineage persisted on instantiate + deleteAgent blocks agents r
     }
 
     // Create an extra agent referenced ONLY by a runtime task node (not in any graph_versions/node_assignments/tasks.l1_agent_id)
-    const st = svc.action({ sessionId: 'main-1', type: 'agent.create', payload: { name: 'runtime-only-agent' } });
-    const rtAgent = st.agents.find(a => a.name === 'runtime-only-agent');
+    const st = svc.action({ sessionId: 'main-1', type: 'agent.create', payload: { name: 'runtime_only_agent' } });
+    const rtAgent = st.agents.find(a => a.name === 'runtime_only_agent');
     const g = publishSampleGraph(svc, 'main-1', '引用守卫图');
     const task = svc.createTaskRow({ graphId: g.id, title: '引用任务', description: '校验删除拦截' });
     const n1 = svc.db.prepare("SELECT id FROM nodes WHERE task_id=? AND template_node_key='n1'").get(task.id);

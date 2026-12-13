@@ -23,7 +23,7 @@ export { PilineError };
 export { reconcileTasks } from './domain/task-engine.js';
 export { instanceRoleToken, taskNumOf, instanceHandleOf, dshSpawnNameOf } from './domain/agent.js';
 export { PROJECT_PROMPT_KEY, PROJECT_PROMPT_MAX_CHARS, normalizeProjectPrompt, projectPromptOfDb, DEFAULT_L1_AGENT_KEY, agentBasePrompt } from './domain/skills-config.js';
-export { sanitizeNodeList, nodeListJson, nodeSkills, nodeModels, mergeSkills, nodeExportView, nodeView, isProviderModel, graphConfigWarnings } from '../shared/wf-validate.js';
+export { sanitizeNodeList, nodeListJson, nodeSkills, mergeSkills, nodeExportView, nodeView, isProviderModel, splitProviderModel, graphConfigWarnings } from '../shared/wf-validate.js';
 const GLOBAL_PATHS = { globalDbPath: resolveGlobalDbPath, profileDir: resolveProfileDir, workspaceDbPath: resolveWorkspaceDbPath };
 
 export class PilineService {
@@ -66,7 +66,7 @@ export class PilineService {
   ensureGlobalDb() {
     if (this.closed) throw new PilineError('plugin/closed', 'PiLine is shutting down.', 503);
     const wasReady = this.storeManager.globalReady, instanceId = this.ctx.profileContext?.name || 'local';
-    const g = this.storeManager.openGlobal(this.ctx, { ...Wf.GLOBAL_DB_OPTS, instanceId, pluginVersion: '0.9.0' });
+    const g = this.storeManager.openGlobal(this.ctx, { ...Wf.GLOBAL_DB_OPTS, instanceId, pluginVersion: __PLUGIN_VERSION__ });
     if (!wasReady) Wf.bootstrapGlobalDb(g.db, instanceId, Wf.BUILTIN_PRESETS_DIR);
     return g.db;
   }

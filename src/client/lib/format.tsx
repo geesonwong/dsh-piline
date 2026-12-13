@@ -99,19 +99,26 @@ export function wfMetaLine(graph: any, scope: string) {
 }
 export const usageOf = (agentId: string, graphs: any[]) => (graphs || []).flatMap((g: any) => (g.nodes || []).filter((n: any) => n.agentId === agentId).map((n: any) => ({ graph: g.name, node: n.name })));
 export const agentKeyOf = (name: any): string => String(name || '').trim().toLowerCase().replace(/[^a-z0-9\u4e00-\u9fa5_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48) || `agent-${Date.now().toString(36)}`;
+/* v0.3.0 M2：Slug ID 前端派生——小写、非 [a-z0-9] 转 _、压缩连续 _、去首尾 _、截断 48。 */
+export const slugifyName = (v: any): string => String(v || '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/_+/g, '_').replace(/^_+|_+$/g, '').slice(0, 48);
+export const AGENT_SLUG_RE = /^[a-z0-9_]{1,48}$/;
+/* v0.4 M3：会话稳定 key 的客户端派生（与 host design-repo.ts sessionKeyOf 同规则，改动必须两边同步）：
+   剥 clone:agent: 前缀 → 小写去非 [a-z0-9] → 取前 8 位（空则 x）→ 's_' 前缀。 */
+export const graphSessionKeyOf = (agentId: any): string => 's_' + (String(agentId || '').replace(/^clone:agent:/i, '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 8) || 'x');
 export const modelsOf = (a: any): string[] => [...new Set([...(Array.isArray(a?.models) ? a.models : []), ...(a?.model ? [a.model] : [])].map((x: any) => String(x ?? '').trim()).filter(Boolean))];
 export const strListOf = (v: any): string[] => Array.isArray(v) ? [...new Set(v.map((x: any) => String(x ?? '').trim()).filter(Boolean))] : [];
 export const srcTagOf = (a: any, scope: string): string => (scope === 'global' || isShared(a && a.id)) ? tr('workflows.srcGlobal') : tr('workflows.srcOwn');
 
 export const normalizeModelName = (raw: any): string => { const s = String(raw || ''), i = s.lastIndexOf('|'); return (i >= 0 ? s.slice(i + 1).trim() : s.trim()) || String(raw || ''); };
 export const catalogModelOptions = (catalog: any) => (catalog?.providers || []).flatMap((p: any) => (p.models || []).map((m: any) => ({
-  value: `${p.id}:${m.id}`, label: normalizeModelName(m.name || m.id), group: p.name || p.id, keywords: `${p.id} ${p.name || ''} ${m.id} ${m.name || ''}`,
+  value: `${p.id}/${m.id}`, label: normalizeModelName(m.name || m.id), sub: `${p.id}/${m.id}`, group: p.name || p.id, keywords: `${p.id} ${p.name || ''} ${m.id} ${m.name || ''}`,
 })));
 export const formatModelOption = (v: any): string => String(v || '').replace(':', '/');
 export function modelDisplayLabel(v: any, catalogOrOptions?: any): string {
   const s = String(v || '');
   if (Array.isArray(catalogOrOptions)) { const o = catalogOrOptions.find((x: any) => x.value === s); if (o) return o.label; }
-  const i = s.indexOf(':'), provider = i > 0 ? s.slice(0, i) : '', id = i > 0 ? s.slice(i + 1) : s;
+  const slash = s.indexOf('/'), colon = s.indexOf(':'), i = slash > 0 ? slash : colon;
+  const provider = i > 0 ? s.slice(0, i) : '', id = i > 0 ? s.slice(i + 1) : s;
   for (const p of (catalogOrOptions?.providers || [])) {
     if (provider && p.id !== provider) continue;
     const m = (p.models || []).find((x: any) => x.id === id);

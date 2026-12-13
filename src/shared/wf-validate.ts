@@ -25,17 +25,15 @@ function dedupeStrings(items: any[], limit: number): string[] {
 export const sanitizeNodeList = (input: any): string[] => dedupeStrings(parseNodeList(input), 50);
 export const nodeListJson = (input: any): string => JSON.stringify(sanitizeNodeList(input));
 export const nodeSkills = (node: any): string[] => sanitizeNodeList(node?.skills_json ?? node?.skillsJson ?? node?.skills);
-export const nodeModels = (node: any): string[] => sanitizeNodeList(node?.models_json ?? node?.modelsJson ?? node?.models);
 export const mergeSkills = (a: any, b: any): string[] =>
   dedupeStrings([...(Array.isArray(a) ? a : []), ...(Array.isArray(b) ? b : [])], 200);
 
 function projectNode(row: any, withRole: boolean) {
-  const { skillsJson, modelsJson, ownedSkillsJson, skills_json, models_json, owned_skills_json, ...rest } = row || {};
+  const { skillsJson, ownedSkillsJson, skills_json, owned_skills_json, ...rest } = row || {};
   return {
     ...rest,
     ...(withRole ? { role: row?.nodeRole } : {}),
     skills: sanitizeNodeList(skillsJson ?? skills_json),
-    models: sanitizeNodeList(modelsJson ?? models_json),
     ownedSkills: parseOwnedSkills(ownedSkillsJson ?? owned_skills_json),
   };
 }
@@ -50,13 +48,20 @@ export function isProviderModel(value: any): boolean {
   return parts.length === 2 && parts.every(p => p.length > 0);
 }
 
+export function splitProviderModel(value: any): { provider: string; model: string } | null {
+  const s = String(value ?? '').trim();
+  if (!isProviderModel(s)) return null;
+  const idx = s.indexOf('/');
+  const provider = s.slice(0, idx).trim();
+  const model = s.slice(idx + 1).trim();
+  if (!provider || !model) return null;
+  return { provider, model };
+}
+
 export function graphConfigWarnings(input: any = {}): string[] {
   const warnings: string[] = [];
   for (const node of Array.isArray(input.nodes) ? input.nodes : []) {
     const label = node?.key || node?.name || '?';
-    for (const m of nodeModels(node)) {
-      if (!isProviderModel(m)) warnings.push(`节点 ${label} 的模型 ${m} 不是 provider/model 形态（仅警告，不阻塞发布）。`);
-    }
     if (parseNodeList(node?.skills_json ?? node?.skillsJson).some(i => !String(i ?? '').trim())) {
       warnings.push(`节点 ${label} 的 Skills 含空项，运行时会忽略。`);
     }
@@ -128,12 +133,41 @@ export function validateGraphDefinition(input: any = {}): string[] {
   }
   if (nodes.length && q.length !== nodes.length) errors.push('Flow edges must not form a cycle.');
 
+  /* v0.4 M1：会话校验——只在版本带 sessions 定义时启用（旧客户端不传则由写路径自动生成）。 */
+  const sessions: any[] = Array.isArray(input.sessions) ? input.sessions : [];
+  if (sessions.length) {
+    const l1s = sessions.filter(x => x.kind === 'l1_owner');
+    if (l1s.length !== 1 || l1s[0].key !== 'l1') errors.push('Exactly one L1 owner session with key \'l1\' is required.');
+    if (new Set(sessions.map(x => x.key)).size !== sessions.length) errors.push('Session keys must be unique within a version.');
+    for (const x of sessions) {
+      if (x.kind === 'l1_owner' && x.agentId) errors.push(`Session ${x.key} (l1_owner) must not bind an agent.`);
+      if (x.kind === 'agent' && !x.agentId) errors.push(`Session ${x.key} (agent) must bind an agent.`);
+      if (x.kind !== 'l1_owner' && !x.agentId && String(input.scope || 'workspace') === 'workspace') errors.push(`Session ${x.key} (${x.kind}) must bind an agent.`);
+      const m = String(x.model ?? '').trim();
+      if (m && !isProviderModel(m)) errors.push(`Session ${x.key} model ${m} must be in provider/model format.`);
+    }
+  }
+  const sessionByKey = new Map(sessions.map(x => [x.key, x]));
   for (const n of nodes) {
     if (n.nodeRole !== 'normal') continue;
     if (!['agent', 'human', 'collab'].includes(n.kind)) { errors.push(`Node ${n.key} must be an agent, human or collab node.`); continue; }
+    /* v0.4 M5 关系校验：带会话定义时，normal 节点必须有会话——但仅当「存在可绑的会话」时才报错。
+       导入/旧数据路径可能还没有 human 会话（写路径会自动补），此时缺绑定不算错误，避免误伤。 */
+    if (sessions.length && !n.sessionKey
+        && sessions.some(x => n.kind === 'human' ? x.kind === 'human' : (x.kind === 'agent' || x.kind === 'l1_owner')))
+      errors.push(`Node ${n.key} has no session.`);
+    /* v0.4 M1：节点显式 sessionKey 必须存在于本版本会话，且 kind 匹配（human 节点只能绑 human 会话）。 */
+    if (n.sessionKey) {
+      const sess = sessionByKey.get(String(n.sessionKey));
+      if (!sess) errors.push(`Node ${n.key} references unknown session ${n.sessionKey}.`);
+      else if (n.kind === 'human' ? sess.kind !== 'human' : sess.kind === 'human') errors.push(`Node ${n.key} session ${n.sessionKey} kind mismatch.`);
+    }
     const ak = n.assigneeKind || null;
     if (n.kind === 'human') {
-      if (ak !== 'human' || !n.agentId) errors.push(`Human node ${n.key} needs a human assignee.`);
+      /* v0.3.0 v20：全局库不允许出现真人——global 模板的人工节点允许 agent_id 为空
+         （靠 assignee_kind + agent_snapshot_json 表达，复制到工作区时再映射本地真人）。 */
+      const scope = String(input.scope || 'workspace');
+      if (ak !== 'human' || (!n.agentId && scope === 'workspace')) errors.push(`Human node ${n.key} needs a human assignee.`);
       else if (n.agentKind && n.agentKind !== 'human') errors.push(`Node ${n.key} needs a matching human assignee.`);
     } else {
       if (ak !== 'l1_owner') {

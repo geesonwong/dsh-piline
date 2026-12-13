@@ -8,10 +8,10 @@ import { syncGlobalSkillPackages } from '../core/migrator.js';
 import { type WorkspaceContext } from '../core/store-manager.js';
 import { embeddedOwnedSkillNames, ownedSkillNames, ownedSkillNamesNeedingCatalog, ownedSkillsConflictErrors, parseOwnedSkills } from '../../shared/owned-skills.js';
 import { graphConfigWarnings, mergeSkills, nodeListJson, nodeSkills, sanitizeNodeList, validateGraphDefinition } from '../../shared/wf-validate.js';
-import { SCOPE_TABLES, Scope, agentModels, cloneVersionAsDraft, listDesignGraphs, loadGraphDefinition, readVersionExportData, sanitizeModels, saveDraftDiff, toDbEdgeRow, toDbNodeRow, writeVersionContents } from '../repo/design-repo.js';
-import { getSetting, setSetting } from '../repo/collab-repo.js';
+import { SCOPE_TABLES, Scope, cloneVersionAsDraft, listDesignGraphs, loadGraphDefinition, readVersionExportData, saveDraftDiff, toDbEdgeRow, toDbNodeRow, writeVersionContents } from '../repo/design-repo.js';
+import { deleteSetting, getSetting, setSetting } from '../repo/collab-repo.js';
 import { assertWorkspaceAgentId, createAgentDomain, firstAvailableAgent, globalBareId, resolveCreateGraphDefaultL1, saveAgentDomain } from './agent.js';
-import { AGENT_FILE_FORMAT, WORKFLOW_FILE_FORMAT, discoverWorkspaceSkills, fallbackReservedSkillNames, findProjectRoot, listConfigFiles, readConfigFile, recordConfigError, requireSkillCatalog, resolveConfigDirs, validateOwnedSkillListAsync, validateOwnedSkillListSync, writeOwnedSkills } from './skills-config.js';
+import { AGENT_FILE_FORMAT, WORKFLOW_FILE_FORMAT, configExportAllDomain, discoverWorkspaceSkills, fallbackReservedSkillNames, findProjectRoot, listConfigFiles, readConfigFile, recordConfigError, requireSkillCatalog, resolveConfigDirs, validateOwnedSkillListAsync, validateOwnedSkillListSync, writeOwnedSkills } from './skills-config.js';
 import { reconcileTasks } from './task-engine.js';
 
 const KEY_RE = /^[A-Za-z0-9_-]{1,64}$/, BUILTIN_PRESETS_KEY = 'builtin_presets';
@@ -49,8 +49,8 @@ export function saveGraphDomain(db: any, scope: Scope, p: any = {}) {
   const t = SCOPE_TABLES[scope], v = getVersionRow(db, scope, p.versionId);
   assertCond(v.status === 'draft', 'version/published', scope === 'global' ? 'Published shared versions are immutable; create a new draft.' : 'Published versions are immutable; create a new draft.');
   const nodes = (Array.isArray(p.nodes) ? p.nodes : db.prepare(
-    `SELECT n.key,n.name,n.kind,n.node_role nodeRole,n.layout_x x,n.layout_y y,n.prompt,n.outcome,n.config_json configJson,n.skills_json skillsJson,n.models_json modelsJson,a.assignee_kind assigneeKind,a.agent_id agentId FROM ${t.nodes} n LEFT JOIN ${t.assignments} a ON a.graph_version_id=n.graph_version_id AND a.node_key=n.key WHERE n.graph_version_id=? ORDER BY n.sort_order, n.id`,
-  ).all(v.id).map((n: any) => ({ ...n, skills: sanitizeNodeList(n.skillsJson), models: sanitizeNodeList(n.modelsJson), ownedSkills: undefined })))
+    `SELECT n.key,n.name,n.kind,n.node_role nodeRole,n.layout_x x,n.layout_y y,n.prompt,n.outcome,n.config_json configJson,n.skills_json skillsJson,a.assignee_kind assigneeKind,a.agent_id agentId,a.session_key sessionKey FROM ${t.nodes} n LEFT JOIN ${t.assignments} a ON a.graph_version_id=n.graph_version_id AND a.node_key=n.key WHERE n.graph_version_id=? ORDER BY n.sort_order, n.id`,
+  ).all(v.id).map((n: any) => ({ ...n, skills: sanitizeNodeList(n.skillsJson), ownedSkills: undefined })))
     .map((n: any) => ({ ...n, agentId: n.agentId ?? n.assigneeAgentId }));
   const edges = Array.isArray(p.edges) ? p.edges : db.prepare(`SELECT from_key fromKey,to_key toKey,kind,guard_json guardJson,max_iterations maxIterations,label FROM ${t.edges} WHERE graph_version_id=?`).all(v.id);
   assertCond(nodes.filter((n: any) => n.nodeRole === 'start').length === 1 && nodes.filter((n: any) => n.nodeRole === 'end').length === 1, 'graph/endpoints', 'Exactly one Start and one End are required.');
@@ -81,15 +81,27 @@ export function saveGraphDomain(db: any, scope: Scope, p: any = {}) {
     defaultL1AgentId = candidate;
   }
   const draftRevision = withImmediateTx(db, tx => saveDraftDiff(tx, scope, v, {
-    nodes, edges, name: p.name, description: p.description, defaultL1AgentId, expectedDraftRevision: p.expectedDraftRevision, ownedByKey,
+    nodes, edges, name: p.name, description: p.description, defaultL1AgentId, expectedDraftRevision: p.expectedDraftRevision, ownedByKey, sessions: p.sessions,
     resolveAssignment: (tx2: any, n: any, kind: string) => {
       const assigneeKind = n.assigneeKind || (kind === 'human' ? 'human' : 'agent');
-      if (assigneeKind === 'l1_owner') return { assigneeKind, agentId: null, snapshotJson: '{}' };
-      const agentId = scope === 'workspace' && n.agentId ? assertWorkspaceAgentId(n.agentId) : (n.agentId || null);
+      if (assigneeKind === 'l1_owner') return { assigneeKind, agentId: null, sessionKey: 'l1', snapshotJson: '{}' };
+      /* v0.3.0 v20：全局库不允许出现真人——global 的人工节点只落 assignee_kind='human'
+         与 agent_snapshot_json（名字来自指派对象或调用方 agentName），agent_id 一律 NULL；
+         复制到工作区时再映射到本地真人。 */
+      if (scope === 'global' && kind === 'human') {
+        const ref = n.agentId ? tx2.prepare(`SELECT kind,name,display_name FROM ${t.agents} WHERE id=?`).get(n.agentId) : null;
+        assertCond(!ref || ref.kind === 'human', 'graph/assignment', `Node ${n.key} needs a matching human assignee.`);
+        return { assigneeKind: 'human', agentId: null, sessionKey: 'human', snapshotJson: JSON.stringify({ name: ref?.display_name || ref?.name || n.agentName || '' }) };
+      }
+      /* 真人不是模板：v19 迁移把保留下来的工作区真人沿用了旧克隆 id（clone:agent:Geeson），
+         走 assertWorkspaceAgentId 会被误判成「全局 Agent 模板」而拒绝保存整张图。
+         真人一律按 id 直查；只有机器 Agent 才做模板校验。 */
+      const agentId = scope === 'workspace' && n.agentId && kind !== 'human' ? assertWorkspaceAgentId(n.agentId) : (n.agentId || null);
       assertCond(agentId, 'graph/assignment', `Node ${n.key} needs an agent.`);
       const agent = tx2.prepare(`SELECT kind,name FROM ${t.agents} WHERE id=?`).get(agentId), wantKind = kind === 'human' ? 'human' : 'agent';
       assertCond(agent?.kind === wantKind, 'graph/assignment', `Node ${n.key} needs a matching ${wantKind} assignee.`);
-      return { assigneeKind, agentId, snapshotJson: scope === 'workspace' ? JSON.stringify({ name: agent.name }) : '{}' };
+      /* v0.4 M1：节点显式带 sessionKey 就落库（M3 会话选择器），否则留 NULL 由写路径回填。 */
+      return { assigneeKind, agentId, sessionKey: n.sessionKey ? String(n.sessionKey) : undefined, snapshotJson: scope === 'workspace' ? JSON.stringify({ name: agent.name }) : '{}' };
     },
   }));
   return { graphId: v.graph_id, versionId: v.id, draftRevision };
@@ -153,7 +165,7 @@ export function exportWorkflowDomain(db: any, scope: Scope, graphId: string) {
   return {
     format: 'piline.workflow', formatVersion: 1, exportedAt: new Date().toISOString(), graph: { key: g.key, name: g.name, description: g.description },
     version: { number: snap.number, defaultL1Agent: snap.defaultL1Agent }, defaultL1Agent: snap.defaultL1Agent,
-    nodes: snap.nodes, edges: snap.edges, assignments: snap.assignments, agents: snap.agents, ...(scope === 'global' ? { sourceScope: 'global' } : {}),
+    nodes: snap.nodes, edges: snap.edges, assignments: snap.assignments, agents: snap.agents, sessions: snap.sessions || [], ...(scope === 'global' ? { sourceScope: 'global' } : {}),
   };
 }
 export function importWorkflowDomain(db: any, scope: Scope, workspaceId: string | null, rawInput: any) {
@@ -174,13 +186,16 @@ export function importWorkflowDomain(db: any, scope: Scope, workspaceId: string 
     const ensureAgent = (snap: any, fallbackKind?: string) => {
       if (!snap) return null;
       if (snap.name && byName.has(snap.name)) return byName.get(snap.name);
-      if (scope === 'workspace' && fallbackKind === 'human' && human) return human;
+      if (fallbackKind === 'human' && human) return human;
       const id = scope === 'workspace' ? `import-${randomUUID()}` : randomUUID(), kind = snap.kind === 'human' || fallbackKind === 'human' ? 'human' : 'agent';
-      const name = snap.name || `${scope === 'global' ? 'shared-' : ''}agent-${id.slice(-6)}`, models = kind === 'human' ? [] : sanitizeModels(snap.models ?? (snap.model ? [snap.model] : []));
+      /* v0.3.0 v20：全局库不允许出现真人——global 导入时 human 节点不建 Agent 行，
+         靠 assignee_kind='human' + agent_snapshot_json 表达，复制到工作区时再映射。 */
+      if (scope === 'global' && kind === 'human') return null;
+      const name = snap.name || `${scope === 'global' ? 'shared-' : ''}agent-${id.slice(-6)}`;
       insertRow(tx, t.agents, {
         id, ...(t.hasWorkspaceId ? { workspace_id: workspaceId } : {}), kind, name, display_name: snap.displayName || name, role: snap.role || '',
         avatar_color: snap.avatarColor || '#64748b', avatar_seed: snap.avatarSeed || name, base_prompt: snap.basePrompt || '',
-        model: models[0] || '', models_json: JSON.stringify(models), owned_skills_json: JSON.stringify(parseOwnedSkills(snap.ownedSkills)),
+        owned_skills_json: JSON.stringify(parseOwnedSkills(snap.ownedSkills)),
       });
       const created = tx.prepare(`SELECT * FROM ${t.agents} WHERE id=?`).get(id);
       return (byName.set(name, created), created);
@@ -189,12 +204,30 @@ export function importWorkflowDomain(db: any, scope: Scope, workspaceId: string 
     assertCond(defaultAgent, 'import/l1', scope === 'global' ? '导入失败：文件里没有可用的负责人 Agent。请先新建一个共享 Agent，再重新导入。' : '导入失败：文件里没有可用的负责人 Agent，本工作区也没有机器 Agent。请先新建一个 Agent，再重新导入。');
     insertRow(tx, t.graphs, { id: graphId, ...(t.hasWorkspaceId ? { workspace_id: workspaceId } : {}), key, name: data.graph?.name || (scope === 'global' ? '导入的共享工作流' : '导入的工作流'), description: data.graph?.description || '' });
     insertRow(tx, t.versions, { id: versionId, graph_id: graphId, version: 1, status: 'draft', default_l1_agent_id: defaultAgent.id });
+    /* v0.4 M4：导入带会话——按 key 归一化，缺 l1 会话自动补；节点 sessionKey 原样保留（存在才收）。 */
+    const rawSessions: any[] = Array.isArray(data.sessions) ? data.sessions : [];
+    const sessByKey = new Map<string, any>();
+    for (const x of rawSessions) {
+      const key = String(x?.key || '').trim();
+      if (!key || sessByKey.has(key)) continue;
+      const kind = x.kind === 'human' ? 'human' : x.kind === 'agent' ? 'agent' : 'l1_owner';
+      let agentId: string | null = null;
+      if (kind !== 'l1_owner') {
+        const snap = data.agents?.find((ag: any) => ag.name === x.agentName) || (x.agentName ? { name: x.agentName, kind: kind === 'human' ? 'human' : 'agent' } : null);
+        const local = ensureAgent(snap, kind === 'human' ? 'human' : 'agent');
+        agentId = local?.id ?? null;
+      }
+      sessByKey.set(key, { key, name: String(x.name || key), kind, agentId, model: kind === 'human' ? '' : String(x.model ?? '').trim() });
+    }
+    if (!sessByKey.has('l1')) sessByKey.set('l1', { key: 'l1', name: '任务负责人', kind: 'l1_owner', agentId: null, model: '' });
+    const importedSessions = [...sessByKey.values()];
     writeVersionContents(tx, scope, versionId, {
       nodes: data.nodes.map((n: any, i: number) => toDbNodeRow(n, i)), edges: data.edges.map(toDbEdgeRow),
       assignments: (data.assignments || []).map((a: any) => {
         const agent = a.assigneeKind === 'l1_owner' ? null : ensureAgent(data.agents?.find((x: any) => x.name === a.agentName) || (a.agentName ? { name: a.agentName, kind: a.nodeKind } : null), a.nodeKind);
-        return { node_key: a.nodeKey, node_kind: a.nodeKind, assignee_kind: a.assigneeKind, agent_id: agent?.id || null, agent_snapshot_json: scope === 'workspace' && agent ? JSON.stringify({ name: agent.name, avatarSeed: agent.avatar_seed }) : '{}' };
+        return { node_key: a.nodeKey, node_kind: a.nodeKind, assignee_kind: a.assigneeKind, agent_id: agent?.id || null, session_key: a.sessionKey && sessByKey.has(a.sessionKey) ? a.sessionKey : null, agent_snapshot_json: scope === 'workspace' && agent ? JSON.stringify({ name: agent.name, avatarSeed: agent.avatar_seed }) : scope === 'global' && a.assigneeKind === 'human' ? JSON.stringify({ name: a.agentName || '' }) : '{}' };
       }),
+      sessions: importedSessions,
     });
     if (scope === 'global') syncGlobalSkillPackages(tx);
   });
@@ -212,13 +245,12 @@ export function instantiateGlobalAgentInTx(tx: any, globalDb: any, workspaceId: 
     tx.prepare('UPDATE agents SET owned_skills_json=?, origin_template_id=COALESCE(origin_template_id,?), origin_synced_at=?, updated_at=? WHERE id=?').run(JSON.stringify([...new Set([...ownedSkillNames(existing.owned_skills_json), ...ownedNames])].map(name => ({ name }))), globalAgentId, now, now, existing.id);
   } else {
     let name = a.name, n = 2;
-    while (tx.prepare('SELECT 1 FROM agents WHERE workspace_id=? AND name=? AND deleted_at IS NULL').get(workspaceId, name)) name = `${a.name}-copy${n++}`;
+    while (tx.prepare('SELECT 1 FROM agents WHERE workspace_id=? AND name=? AND deleted_at IS NULL').get(workspaceId, name)) name = `${a.name}_copy${n++}`;
     targetId = randomUUID();
-    const models = agentModels(a);
     insertRow(tx, 'agents', {
       id: targetId, workspace_id: workspaceId, kind: a.kind, name, display_name: a.display_name || name, role: a.role || '',
-      avatar_color: a.avatar_color || '#64748b', avatar_seed: a.avatar_seed || name, base_prompt: a.base_prompt || '', model: models[0] || a.model || '',
-      models_json: JSON.stringify(models), owned_skills_json: JSON.stringify(ownedNames.map(on => ({ name: on }))), origin_template_id: globalAgentId, origin_synced_at: now,
+      avatar_color: a.avatar_color || '#64748b', avatar_seed: a.avatar_seed || name, base_prompt: a.base_prompt || '',
+      owned_skills_json: JSON.stringify(ownedNames.map(on => ({ name: on }))), origin_template_id: globalAgentId, origin_synced_at: now,
     });
   }
   for (const sk of new Set([...gSkillKeys, ...ownedNames])) insertRow(tx, 'agent_skills', { id: randomUUID(), agent_id: targetId, skill_key: sk }, true);
@@ -258,22 +290,37 @@ export async function instantiateWorkflowDomain(hostCtx: any, wctx: WorkspaceCon
     for (const node of gNodes) {
       const a = assignMap.get(node.key), base = { node_key: node.key, node_kind: node.kind };
       if (node.node_role !== 'normal' || !a) continue;
-      if (a.assignee_kind === 'l1_owner') { assignments.push({ ...base, assignee_kind: 'l1_owner', agent_id: null, agent_snapshot_json: '{}' }); continue; }
+      if (a.assignee_kind === 'l1_owner') { assignments.push({ ...base, assignee_kind: 'l1_owner', agent_id: null, session_key: a.session_key || 'l1', agent_snapshot_json: '{}' }); continue; }
       const ga = a.agent_id ? wctx.globalDb.prepare('SELECT id,name,kind,display_name FROM global_agents WHERE id=? AND deleted_at IS NULL').get(a.agent_id) : null;
       if (ga?.kind === 'human' || a.assignee_kind === 'human') {
         let gname = ga?.name || ''; if (!gname) try { gname = JSON.parse(a.agent_snapshot_json || '{}').name || ''; } catch {}
         const disp = ga?.display_name || gname, findH = (c: string, arg: any) => tx.prepare(`SELECT * FROM agents WHERE workspace_id=? AND kind='human' AND deleted_at IS NULL AND ${c}`).get(wctx.workspaceId, arg);
-        const local = mustGet((ga && findH('id=?', `clone:agent:${ga.id}`)) || (disp && findH('display_name=?', disp)) || (gname && findH('name=?', gname)), 'agent/human-missing', `工作区里没有真人「${disp || gname}」，请先在 Agent 页新建该真人，再复制工作流。`, 400);
+        /* v0.3.0 M1：真人 slug 恒为 human——既有 clone/display_name/name 匹配链之外，
+           兜底映射到工作区唯一的存活真人（真人必然存在且不可新增/删除）。 */
+        const humanFallback = () => tx.prepare("SELECT * FROM agents WHERE workspace_id=? AND kind='human' AND deleted_at IS NULL ORDER BY created_at LIMIT 1").get(wctx.workspaceId);
+        const local = mustGet((ga && findH('id=?', `clone:agent:${ga.id}`)) || (disp && findH('display_name=?', disp)) || (gname && findH('name=?', gname)) || humanFallback(), 'agent/human-missing', `工作区里没有真人「${disp || gname}」，请先在 Agent 页新建该真人，再复制工作流。`, 400);
         humans.push({ name: local.name, agentId: local.id });
-        assignments.push({ ...base, assignee_kind: 'human', agent_id: local.id, agent_snapshot_json: JSON.stringify({ name: local.name }) });
+        assignments.push({ ...base, assignee_kind: 'human', agent_id: local.id, session_key: a.session_key || 'human', agent_snapshot_json: JSON.stringify({ name: local.name }) });
       } else {
         const la = agentFor(a.agent_id);
-        assignments.push({ ...base, assignee_kind: la?.kind === 'human' ? 'human' : 'agent', agent_id: la?.id || null, agent_snapshot_json: JSON.stringify(la ? { name: la.name } : {}) });
+        assignments.push({ ...base, assignee_kind: la?.kind === 'human' ? 'human' : 'agent', agent_id: la?.id || null, session_key: a.session_key || null, agent_snapshot_json: JSON.stringify(la ? { name: la.name } : {}) });
       }
     }
+    /* v0.4 M4：模板复制带会话——key 原样保留（版本内稳定标识），Agent 映射到本地副本，
+       human 会话映射到工作区唯一真人，l1_owner 会话映射到复制后的 L1 Agent。 */
+    const gSessions = wctx.globalDb.prepare('SELECT * FROM global_graph_sessions WHERE graph_version_id=? ORDER BY created_at, key').all(v.id);
+    const localSessions = gSessions.map((s: any) => {
+      if (s.kind === 'l1_owner') return { key: s.key, name: s.name, kind: 'l1_owner', agentId: null, model: s.model || '' };
+      if (s.kind === 'human') {
+        const h = tx.prepare("SELECT * FROM agents WHERE workspace_id=? AND kind='human' AND deleted_at IS NULL ORDER BY created_at LIMIT 1").get(wctx.workspaceId);
+        return { key: s.key, name: s.name || h?.display_name || h?.name || '真人', kind: 'human', agentId: h?.id || null, model: '' };
+      }
+      const local = s.agent_id ? agentFor(s.agent_id) : null;
+      return { key: s.key, name: s.name, kind: 'agent', agentId: local?.id || null, model: s.model || '' };
+    });
     writeVersionContents(tx, 'workspace', localVersionId, {
       nodes: gNodes.map((node: any, i: number) => toDbNodeRow(node, node.sort_order ?? i, { skills_json: nodeListJson(mergeSkills(nodeSkills(node), ownedSkillNames(node.owned_skills_json))), owned_skills_json: JSON.stringify(ownedSkillNames(node.owned_skills_json).map(name => ({ name }))) })),
-      assignments, edges: gEdges.map(toDbEdgeRow),
+      assignments, edges: gEdges.map(toDbEdgeRow), sessions: localSessions,
     });
   });
   return { graphId: localGraphId, versionId: localVersionId, graphName, humans, agents: [...copied.entries()].map(([templateId, r]) => ({ templateId, agentId: r.agent.id, reused: r.reused, name: r.agent.display_name || r.agent.name })), ...writeTemplateSkillsToProject(wctx.workspace.path, [...mergedSkills.values()]) };
@@ -304,12 +351,15 @@ export function applyBuiltinPresetsDomain(globalDb: any, presetsDir: string) {
 export function bootstrapGlobalDb(globalDb: any, instanceId: string, presetsDir: string) {
   const meta = globalDb.prepare('SELECT instance_id, plugin_version FROM global_meta WHERE id=1').get();
   if (meta && String(meta.instance_id || '').startsWith('/')) globalDb.prepare('UPDATE global_meta SET instance_id=? WHERE id=1').run(instanceId);
-  if (meta && meta.plugin_version !== '0.9.0') globalDb.prepare("UPDATE global_meta SET plugin_version='0.9.0' WHERE id=1").run();
+  if (meta && meta.plugin_version !== __PLUGIN_VERSION__) globalDb.prepare(`UPDATE global_meta SET plugin_version='${__PLUGIN_VERSION__}' WHERE id=1`).run();
   return applyBuiltinPresetsDomain(globalDb, presetsDir);
 }
 export function openWorkspaceDomain(storeManager: any, ws: any) {
   const store = storeManager.openWorkspace(ws, { ...WORKSPACE_DB_OPTS, onOpened: (s: any) => { reconcileTasks(s.db); s.configDiag = { dir: resolveConfigDirs(ws.path).dir, agentFiles: 0, workflowFiles: 0, errors: [], lastExportAt: null, lastImportAt: null, bootstrappedAt: null }; } });
   try { bootstrapConfigImportDomain(storeManager.contextFor(store, null)); } catch {}
+  /* v0.3.0 M1.5：本次升级跨过 019（真人 slug 改名）的工作区，首次打开自动重建一次配置镜像；
+     幂等（只跑一次），失败只记日志不阻断打开，pending 标记保留待下次重试。 */
+  try { rebuildConfigMirrorDomain(storeManager.contextFor(store, null)); } catch {}
   return store;
 }
 
@@ -320,7 +370,6 @@ function importConfigAgent(wctx: WorkspaceContext, data: any, overwrite = false)
   const fields = {
     name, displayName: a.displayName || name, role: a.role || '', kind: a.kind === 'human' ? 'human' : 'agent',
     avatarColor: a.avatarColor || undefined, avatarSeed: a.avatarSeed || undefined, basePrompt: a.basePrompt || '',
-    models: Array.isArray(a.models) ? a.models : (a.model ? [a.model] : []),
     skills: (Array.isArray(a.skills) ? a.skills : []).map((s: any) => (typeof s === 'string' ? s : s?.skillKey)).filter(Boolean),
     ownedSkills: Array.isArray(a.ownedSkills) ? a.ownedSkills : [],
   };
@@ -343,7 +392,9 @@ function importConfigWorkflowFile(wctx: WorkspaceContext, data: any, overwrite =
     if (latest().status !== 'draft') newDraftDomain(wctx.db, 'workspace', graphId);
     const byName = new Map<string, string>(wctx.db.prepare('SELECT id,name FROM agents WHERE deleted_at IS NULL').all().map((a: any) => [a.name, a.id])), amap = new Map<string, any>((snap.assignments || []).map((a: any) => [a.nodeKey, a]));
     const nodes = (snap.nodes || []).map((n: any) => { const a = amap.get(n.key), ak = a?.assigneeKind || (n.kind === 'human' ? 'human' : 'agent'); return { ...n, assigneeKind: ak, agentId: a && ak !== 'l1_owner' && a.agentName ? byName.get(a.agentName) : undefined }; });
-    saveGraphDomain(wctx.db, 'workspace', { versionId: latest().id, nodes, edges: snap.edges || [], defaultL1AgentId: snap.defaultL1Agent ? byName.get(snap.defaultL1Agent) : undefined, ...extra });
+    /* v0.4 M4：镜像里的会话 agentName 映射回本地 agent_id。 */
+    const sessions = (snap.sessions || []).map((x: any) => x.kind === 'l1_owner' ? { ...x, agentId: null } : { ...x, agentId: x.agentName ? (byName.get(x.agentName) || null) : null });
+    saveGraphDomain(wctx.db, 'workspace', { versionId: latest().id, nodes, edges: snap.edges || [], defaultL1AgentId: snap.defaultL1Agent ? byName.get(snap.defaultL1Agent) : undefined, sessions, ...extra });
   };
   if (existing) ensureDraftAndSave(data, { name: data.graph.name, description: data.graph.description });
   if (data.status === 'published') commitPublishVersion(wctx.db, 'workspace', latest().id);
@@ -356,6 +407,21 @@ function runConfigBatch(wctx: WorkspaceContext, overwrite: boolean, onErr: (kind
     for (const f of listConfigFiles(dir)) { try { out[key].push(fn(wctx, readConfigFile(dir, f), overwrite)); } catch (e) { onErr(kind, f, e); } }
   }
   return out as { agents: any[]; workflows: any[] };
+}
+/* v0.3.0 M1.5：v18→v19 升级会改真人 slug（Boss → human），旧配置镜像文件名会变孤儿。
+   迁移在 workspace_settings 里留 pending 标记；本函数在首次打开工作区时消费它：
+   用现有 configExportAllDomain 全量重建（写新名 + 剪孤儿），成功后清除标记；
+   失败只记日志（configDiag），标记保留，下次打开自动重试。 */
+export function rebuildConfigMirrorDomain(wctx: WorkspaceContext) {
+  if (getSetting(wctx.db, 'workspace_settings', 'v19_config_mirror_pending') !== '1') return { rebuilt: false };
+  try {
+    const result = configExportAllDomain(wctx);
+    deleteSetting(wctx.db, 'workspace_settings', 'v19_config_mirror_pending');
+    return { rebuilt: true, ...result };
+  } catch (e: any) {
+    recordConfigError(wctx.store, 'v19.mirror', e);
+    return { rebuilt: false, error: String(e?.message || e).slice(0, 300) };
+  }
 }
 export function bootstrapConfigImportDomain(wctx: WorkspaceContext) {
   if (wctx.db.prepare("SELECT 1 FROM agents WHERE kind='agent' AND deleted_at IS NULL AND id NOT LIKE 'clone:%' LIMIT 1").get() || wctx.db.prepare("SELECT 1 FROM graphs WHERE archived_at IS NULL AND id NOT LIKE 'clone:%' LIMIT 1").get()) return { bootstrapped: false, reason: 'library-not-empty' };

@@ -59,8 +59,8 @@ function publishSameAgentGraph(svc, name) {
     nodes: [
       { key: 'start', name: '开始', nodeRole: 'start', kind: 'marker', x: 0, y: 0 },
       { key: 'n1', name: '需求澄清', nodeRole: 'normal', kind: 'agent', assigneeKind: 'l1_owner', prompt: '澄清需求', x: 100, y: 80 },
-      { key: 'n2', name: '编码实现', nodeRole: 'normal', kind: 'agent', assigneeKind: 'agent', agentId: 'test-dev', prompt: '实现', x: 100, y: 160 },
-      { key: 'n3', name: '补充实现', nodeRole: 'normal', kind: 'agent', assigneeKind: 'agent', agentId: 'test-dev', prompt: '续做', x: 100, y: 240 },
+      { key: 'n2', name: '编码实现', nodeRole: 'normal', kind: 'agent', assigneeKind: 'agent', agentId: 'test_dev', prompt: '实现', x: 100, y: 160 },
+      { key: 'n3', name: '补充实现', nodeRole: 'normal', kind: 'agent', assigneeKind: 'agent', agentId: 'test_dev', prompt: '续做', x: 100, y: 240 },
       { key: 'end', name: '完成', nodeRole: 'end', kind: 'marker', x: 0, y: 320 },
     ],
     edges: [{ fromKey: 'start', toKey: 'n1' }, { fromKey: 'n1', toKey: 'n2' }, { fromKey: 'n2', toKey: 'n3' }, { fromKey: 'n3', toKey: 'end' }],
@@ -139,13 +139,13 @@ test('bind reuse: second bind of the same agent reuses the live instance session
     const n1 = nodes.find(n => n.template_node_key === 'n1');
     const n2 = nodes.find(n => n.template_node_key === 'n2');
     const n3 = nodes.find(n => n.template_node_key === 'n3');
-    const devId = svc.db.prepare('SELECT id FROM agents WHERE name=?').get('test-dev').id;
+    const devId = svc.db.prepare('SELECT id FROM agents WHERE name=?').get('test_dev').id;
 
     svc.claimNode(l1, { nodeId: n1.id });
     svc.completeNode(l1, { nodeId: n1.id, evidence: 'notes/澄清.md' });
     const l2a = fake.startChild();
     svc.onSubagentStart({ id: l2a, parentSessionId: l1, provider: 'spawn' });
-    const bind1 = await svc.bindL2(l1, { childSessionId: l2a, agentId: 'test-dev', nodeId: n2.id });
+    const bind1 = await svc.bindL2(l1, { childSessionId: l2a, agentId: 'test_dev', nodeId: n2.id });
     assert.notEqual(bind1.reused, true, 'first bind claims the instance session');
     const inst = () => svc.db.prepare('SELECT * FROM agent_instances WHERE task_id=? AND agent_id=?').get(run.taskId, devId);
     assert.equal(inst().session_id, l2a);
@@ -155,7 +155,7 @@ test('bind reuse: second bind of the same agent reuses the live instance session
     /* L1 (wrongly, per old skill wording) derives a second child for n3. */
     const l2b = fake.startChild();
     svc.onSubagentStart({ id: l2b, parentSessionId: l1, provider: 'spawn' });
-    const bind2 = await svc.bindL2(l1, { childSessionId: l2b, agentId: 'test-dev', nodeId: n3.id });
+    const bind2 = await svc.bindL2(l1, { childSessionId: l2b, agentId: 'test_dev', nodeId: n3.id });
     assert.equal(bind2.reused, true, 'live instance session is reused, not replaced');
     assert.equal(bind2.reusedSessionId, l2a, 'the L1 is told which session to hand the node to');
     assert.equal(svc.db.prepare('SELECT count(*) n FROM agent_instances WHERE task_id=? AND agent_id=?').get(run.taskId, devId).n, 1, 'still exactly one instance for the agent');
@@ -191,19 +191,19 @@ test('bind reuse: closed instance session lets a new child take over', async () 
     const n1 = nodes.find(n => n.template_node_key === 'n1');
     const n2 = nodes.find(n => n.template_node_key === 'n2');
     const n3 = nodes.find(n => n.template_node_key === 'n3');
-    const devId = svc.db.prepare('SELECT id FROM agents WHERE name=?').get('test-dev').id;
+    const devId = svc.db.prepare('SELECT id FROM agents WHERE name=?').get('test_dev').id;
 
     svc.claimNode(l1, { nodeId: n1.id });
     svc.completeNode(l1, { nodeId: n1.id, evidence: 'notes/澄清.md' });
     const l2a = fake.startChild();
     svc.onSubagentStart({ id: l2a, parentSessionId: l1, provider: 'spawn' });
-    await svc.bindL2(l1, { childSessionId: l2a, agentId: 'test-dev', nodeId: n2.id });
+    await svc.bindL2(l1, { childSessionId: l2a, agentId: 'test_dev', nodeId: n2.id });
 
     /* the L2 genuinely finished → its session is closed */
     svc.db.prepare("UPDATE agent_sessions SET status='closed' WHERE session_id=?").run(l2a);
     const l2c = fake.startChild();
     svc.onSubagentStart({ id: l2c, parentSessionId: l1, provider: 'spawn' });
-    const bind = await svc.bindL2(l1, { childSessionId: l2c, agentId: 'test-dev', nodeId: n3.id });
+    const bind = await svc.bindL2(l1, { childSessionId: l2c, agentId: 'test_dev', nodeId: n3.id });
     assert.notEqual(bind.reused, true, 'closed session does not count as reusable');
     const inst = svc.db.prepare('SELECT * FROM agent_instances WHERE task_id=? AND agent_id=?').get(run.taskId, devId);
     assert.equal(inst.session_id, l2c, 'instance session updated to the new child');
@@ -225,7 +225,7 @@ test('collab: publishable with an Agent assignee, rejected without, and it stops
       versionId: graph.versionId,
       nodes: [
         { key: 'start', name: '开始', nodeRole: 'start', kind: 'marker', x: 0, y: 0 },
-        { key: 'n1', name: '人机共编', nodeRole: 'normal', kind: 'collab', assigneeKind: 'agent', agentId: 'test-dev', prompt: '人机协作完成本环节', x: 100, y: 80 },
+        { key: 'n1', name: '人机共编', nodeRole: 'normal', kind: 'collab', assigneeKind: 'agent', agentId: 'test_dev', prompt: '人机协作完成本环节', x: 100, y: 80 },
         { key: 'end', name: '完成', nodeRole: 'end', kind: 'marker', x: 0, y: 160 },
       ],
       edges: [{ fromKey: 'start', toKey: 'n1' }, { fromKey: 'n1', toKey: 'end' }],
@@ -243,7 +243,7 @@ test('collab: publishable with an Agent assignee, rejected without, and it stops
       versionId: graph2.versionId,
       nodes: [
         { key: 'start', name: '开始', nodeRole: 'start', kind: 'marker', x: 0, y: 0 },
-        { key: 'n1', name: '人机共编', nodeRole: 'normal', kind: 'collab', assigneeKind: 'agent', agentId: 'test-dev', prompt: 'x', x: 100, y: 80 },
+        { key: 'n1', name: '人机共编', nodeRole: 'normal', kind: 'collab', assigneeKind: 'agent', agentId: 'test_dev', prompt: 'x', x: 100, y: 80 },
         { key: 'end', name: '完成', nodeRole: 'end', kind: 'marker', x: 0, y: 160 },
       ],
       edges: [{ fromKey: 'start', toKey: 'n1' }, { fromKey: 'n1', toKey: 'end' }],
@@ -265,8 +265,8 @@ test('collab: publishable with an Agent assignee, rejected without, and it stops
     const n1 = svc.db.prepare("SELECT * FROM nodes WHERE task_id=? AND template_node_key='n1'").get(run.taskId);
     const l2 = fake.startChild();
     svc.onSubagentStart({ id: l2, parentSessionId: l1, provider: 'spawn' });
-    const bind = await svc.bindL2(l1, { childSessionId: l2, agentId: 'test-dev', nodeId: n1.id });
-    assert.equal(bind.agentId, 'test-dev', 'collab binds like an agent node');
+    const bind = await svc.bindL2(l1, { childSessionId: l2, agentId: 'test_dev', nodeId: n1.id });
+    assert.equal(bind.agentId, 'test_dev', 'collab binds like an agent node');
     svc.claimNode(l2, { nodeId: n1.id });
     /* 2026-12-10 Geeson 订：人机协作节点交付后停在人工闸门，人放行才推进。
        原先这里断言「按 agent 节点直接推进」，该口径已被这条决定取代。 */

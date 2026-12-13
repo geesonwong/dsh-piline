@@ -53,7 +53,7 @@ test('a node opens a conversation only for work bound to it; a human node never 
         { key: 'start', name: '开始', nodeRole: 'start', kind: 'marker' },
         { key: 'n1', name: '负责人自己做的环节', nodeRole: 'normal', kind: 'agent', assigneeKind: 'l1_owner', prompt: '做' },
         { key: 'n2', name: '人工验收', nodeRole: 'normal', kind: 'human', assigneeKind: 'human', agentId: 'Boss' },
-        { key: 'n3', name: '开发环节', nodeRole: 'normal', kind: 'agent', assigneeKind: 'agent', agentId: 'test-dev', prompt: '做' },
+        { key: 'n3', name: '开发环节', nodeRole: 'normal', kind: 'agent', assigneeKind: 'agent', agentId: 'test_dev', prompt: '做' },
         { key: 'end', name: '完成', nodeRole: 'end', kind: 'marker' },
       ],
       edges: [{ fromKey: 'start', toKey: 'n1' }, { fromKey: 'n1', toKey: 'n2' }, { fromKey: 'n2', toKey: 'n3' }, { fromKey: 'n3', toKey: 'end' }],
@@ -67,7 +67,7 @@ test('a node opens a conversation only for work bound to it; a human node never 
     /* Creation pre-assigns the task owner's instance to the human node too; that
      * must not turn into a clickable conversation. */
     for (const n of byKey('n2')) {
-      assert.ok(n.assigneeAgentInstanceId, '前提成立：真人节点上预填了实例');
+      assert.equal(n.assigneeAgentInstanceId, null, 'v0.4 M2：真人节点不建实例');
       assert.equal(n.assigneeKind, 'human');
       assert.equal(n.assigneeSessionId, null, '真人节点没有可打开的 Agent 会话');
     }
@@ -84,7 +84,7 @@ test('a node opens a conversation only for work bound to it; a human node never 
     /* …and a session bound to a node stays openable after the work moved on. */
     const n3 = byKey('n3')[0];
     svc.db.prepare(`INSERT INTO agent_sessions (id,workspace_id,task_id,node_id,role,session_id,parent_session_id,agent_id,status,bound_at)
-      VALUES ('bs1',?,?,?,'L2','sess-l2','sess-l1','test-dev','closed',1)`).run(svc.workspaceId, task.id, n3.id);
+      VALUES ('bs1',?,?,?,'L2','sess-l2','sess-l1','test_dev','closed',1)`).run(svc.workspaceId, task.id, n3.id);
     for (const n of byKey('n3')) assert.equal(n.assigneeSessionId, 'sess-l2', '绑定过的环节保留它的会话');
   } finally { close(svc, root); }
 });

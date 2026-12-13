@@ -5,11 +5,14 @@ import { insertRow, withImmediateTx } from '../core/db.js';
 import { syncGlobalSkillPackages } from '../core/migrator.js';
 import { type WorkspaceContext } from '../core/store-manager.js';
 import { compactOwnedSkills, ownedSkillNames } from '../../shared/owned-skills.js';
-import { SCOPE_TABLES, Scope, agentModels, countAgentReferences, listDesignAgents, replaceAgentSkills, sanitizeModels } from '../repo/design-repo.js';
+import { SCOPE_TABLES, Scope, countAgentReferences, listDesignAgents, replaceAgentSkills } from '../repo/design-repo.js';
 import { deleteSetting, getSetting, insertTaskEvent, setSetting } from '../repo/collab-repo.js';
 import { DEFAULT_L1_AGENT_KEY, validateOwnedSkillListSync } from './skills-config.js';
 
 const ROLE_CN_TOKEN: Record<string, string> = { '产品策划': 'pm', '开发': 'dev', '验收': 'aud', '架构': 'arch', '设计': 'design', '调研': 'research' };
+/* v0.3.0 M1：Agent Slug ID 契约——[a-z0-9_]{1,48}，创建后不可变；真人 slug 恒为 human。 */
+export const AGENT_SLUG_RE = /^[a-z0-9_]{1,48}$/;
+const SLUG_RE = AGENT_SLUG_RE;
 const asciiToken = (v: any) => String(v || '').toLowerCase().replace(/[^a-z0-9-]/g, '').replace(/-+/g, '-').replace(/^-+|-+$/g, '');
 const ownedJsonFor = (scope: Scope, owned: any[]) => JSON.stringify(scope === 'workspace' ? compactOwnedSkills(owned) : owned);
 const findAgent = (db: any, scope: Scope, id: any, onlyLive = false) => mustGet(
@@ -68,35 +71,46 @@ export function resolveCreateGraphDefaultL1(tx: any, p: any = {}): string {
   const stored = getSetting(tx, 'workspace_settings', DEFAULT_L1_AGENT_KEY).trim();
   return stored && tx.prepare("SELECT 1 FROM agents WHERE id=? AND deleted_at IS NULL AND kind='agent'").get(stored) ? stored : firstAvailableAgent(tx, 'workspace');
 }
-export const sharedAgentsProjection = (globalDb: any) => listDesignAgents(globalDb, 'global').map(a => ({ ...a, id: `shared:agent:${a.id}`, sourceId: a.id }));
+/* v0.3.0 v20：全局库不允许出现真人——共享 Agent 投影一律过滤 kind='human'。 */
+export const sharedAgentsProjection = (globalDb: any) => listDesignAgents(globalDb, 'global').filter(a => a.kind !== 'human').map(a => ({ ...a, id: `shared:agent:${a.id}`, sourceId: a.id }));
 
 export function createAgentDomain(db: any, scope: Scope, workspaceId: string | null, p: any = {}) {
-  const t = SCOPE_TABLES[scope], name = String(p.name || '').trim();
+  const t = SCOPE_TABLES[scope];
+  /* v0.3.0 M1：name 即 Slug ID（[a-z0-9_]{1,48}），创建后不可变；真人 slug 恒为 human。 */
+  const kind = p.kind === 'human' ? 'human' : 'agent';
+  /* v0.3.0 v20：全局库禁止创建真人（agent/human-global-forbidden），防止再从 API/工具造出全局真人。 */
+  assertCond(!(scope === 'global' && kind === 'human'), 'agent/human-global-forbidden', '全局库不允许创建真人：真人只存在于工作区，模板里的真人节点用 assignee_kind 表达。', 400);
+  const name = kind === 'human' ? 'human' : String(p.name || '').trim();
   assertCond(name, 'agent/name', 'Agent name is required.');
-  const kind = p.kind === 'human' ? 'human' : 'agent', models = kind === 'human' ? [] : sanitizeModels(p.models ?? (p.model ? [p.model] : []));
+  assertCond(SLUG_RE.test(name), 'agent/slug-invalid', 'Slug 只能包含小写英文字母、数字和下划线，长度 1–48。', 400);
   const owned = validateOwnedSkillListSync(p.ownedSkills, `Agent ${name}`, scope === 'workspace'), id = randomUUID();
   const skillKeys = [...(Array.isArray(p.skills) ? p.skills : []), ...(scope === 'workspace' ? owned.map((s: any) => s.name) : [])];
-  withImmediateTx(db, tx => {
-    insertRow(tx, t.agents, {
-      id, ...(t.hasWorkspaceId ? { workspace_id: workspaceId } : {}), kind, name, display_name: p.displayName || name, role: p.role || '',
-      avatar_color: p.avatarColor || '#64748b', avatar_seed: p.avatarSeed || name, base_prompt: p.basePrompt || '',
-      model: models[0] || '', models_json: JSON.stringify(models), owned_skills_json: ownedJsonFor(scope, owned),
+  try {
+    withImmediateTx(db, tx => {
+      insertRow(tx, t.agents, {
+        id, ...(t.hasWorkspaceId ? { workspace_id: workspaceId } : {}), kind, name, display_name: p.displayName || p.name || name, role: p.role || '',
+        avatar_color: p.avatarColor || '#64748b', avatar_seed: p.avatarSeed || name, base_prompt: p.basePrompt || '',
+        owned_skills_json: ownedJsonFor(scope, owned),
+      });
+      if (skillKeys.length) replaceAgentSkills(tx, scope, id, skillKeys);
+      if (scope === 'global') syncGlobalSkillPackages(tx);
     });
-    if (skillKeys.length) replaceAgentSkills(tx, scope, id, skillKeys);
-    if (scope === 'global') syncGlobalSkillPackages(tx);
-  });
+  } catch (e: any) {
+    if (/UNIQUE constraint failed/.test(String(e?.message || '')) && /\.name|agents\.name|global_agents\.name/.test(String(e?.message || '')))
+      throw new PilineError('agent/slug-taken', `Slug「${name}」已被本库另一个未删除的 Agent 使用。`, 409);
+    throw e;
+  }
   return { id, name };
 }
 export function saveAgentDomain(db: any, scope: Scope, p: any = {}) {
   const t = SCOPE_TABLES[scope], a = findAgent(db, scope, p.agentId);
   assertEditableAgent(scope, a.id);
-  const name = String(p.name || a.name).trim();
-  assertCond(name, 'agent/name', 'Agent name is required.');
+  /* v0.3.0 M1：Slug 不可变——save 一律沿用库里的 name；传入不同 name 时静默忽略（Lead 选定口径）。 */
+  const name = String(a.name);
   const owned = p.ownedSkills !== undefined ? validateOwnedSkillListSync(p.ownedSkills, `Agent ${name}`, scope === 'workspace') : null, ownedJson = owned ? ownedJsonFor(scope, owned) : null;
-  const models = a.kind === 'human' ? [] : (Array.isArray(p.models) ? sanitizeModels(p.models) : (p.model !== undefined ? sanitizeModels([p.model]) : agentModels(a)));
   withImmediateTx(db, tx => {
-    tx.prepare(`UPDATE ${t.agents} SET name=?,display_name=?,role=?,model=?,models_json=?,avatar_color=?,avatar_seed=?,base_prompt=?,owned_skills_json=COALESCE(?,owned_skills_json),updated_at=? WHERE id=?`)
-      .run(name, p.displayName || name, p.role ?? a.role, models[0] || '', JSON.stringify(models), p.avatarColor || a.avatar_color, p.avatarSeed || a.avatar_seed, p.basePrompt ?? a.base_prompt, ownedJson, Date.now(), a.id);
+    tx.prepare(`UPDATE ${t.agents} SET name=?,display_name=?,role=?,avatar_color=?,avatar_seed=?,base_prompt=?,owned_skills_json=COALESCE(?,owned_skills_json),updated_at=? WHERE id=?`)
+      .run(name, p.displayName || name, p.role ?? a.role, p.avatarColor || a.avatar_color, p.avatarSeed || a.avatar_seed, p.basePrompt ?? a.base_prompt, ownedJson, Date.now(), a.id);
     if (Array.isArray(p.skills) || (scope === 'workspace' && owned)) {
       const base = Array.isArray(p.skills) ? p.skills : tx.prepare(`SELECT skill_key FROM ${t.agentSkills} WHERE agent_id=?`).all(a.id).map((r: any) => r.skill_key);
       replaceAgentSkills(tx, scope, a.id, [...base, ...(scope === 'workspace' ? ownedSkillNames(ownedJson ?? a.owned_skills_json) : [])]);
@@ -114,6 +128,7 @@ export function setAvatarDomain(db: any, scope: Scope, p: any = {}) {
 export function deleteAgentDomain(db: any, scope: Scope, p: any = {}) {
   const a = findAgent(db, scope, p.agentId, true);
   assertEditableAgent(scope, a.id);
+  assertCond(a.kind !== 'human', 'agent/human-fixed', '真人是内置角色，不能删除。', 409);
   if (!p.confirm) return { confirmationNeeded: true, message: scope === 'global' ? `将软删共享 Agent ${a.name}；请向用户确认后带 confirm:true 重试。` : `将软删 Agent ${a.name}；请确认后带 confirm:true 重试。` };
   const refs = countAgentReferences(db, scope, a.id);
   assertCond(!refs, 'agent/in-use', scope === 'global' ? `被 ${refs} 处引用（共享图版本默认 L1/节点指派），禁止删除。` : `被 ${refs} 处引用（版本默认 L1/Task/节点指派/任务实例），禁止删除。`, 409);

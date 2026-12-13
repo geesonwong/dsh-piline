@@ -22,10 +22,10 @@ test('global design state exposes shared agents and a published shared workflow'
   try {
     const g = svc.globalDesignState();
     assert.equal(g.scope, 'global');
-    assert.ok(g.agents.some(a => a.id === 'test-lead' && a.scope === 'global'));
+    assert.ok(g.agents.some(a => a.id === 'test_lead' && a.scope === 'global'));
     assert.ok(g.graphs.some(x => x.id === 'g-test-flow' && x.versionStatus === 'published'));
     const s = openDemo(svc, 's1');
-    assert.ok(s.agents.some(a => a.id === 'shared:agent:test-lead'));
+    assert.ok(s.agents.some(a => a.id === 'shared:agent:test_lead'));
     assert.ok(s.graphs.some(x => x.id === 'shared:graph:g-test-flow' && x.scope === 'global'));
   } finally { close(svc, root); }
 });
@@ -56,7 +56,7 @@ test('global graph design can create, save and publish its own version', () => {
       versionId: graph.versionId, name: graph.name,
       nodes: [
         { key: 'start', name: '开始', nodeRole: 'start', kind: 'marker', x: 180, y: 0 },
-        { key: 'n1', name: '开发', nodeRole: 'normal', kind: 'agent', assigneeKind: 'agent', agentId: 'test-dev', prompt: '完成开发', x: 120, y: 100 },
+        { key: 'n1', name: '开发', nodeRole: 'normal', kind: 'agent', assigneeKind: 'agent', agentId: 'test_dev', prompt: '完成开发', x: 120, y: 100 },
         { key: 'end', name: '完成', nodeRole: 'end', kind: 'marker', x: 180, y: 190 },
       ],
       edges: [{ fromKey: 'start', toKey: 'n1' }, { fromKey: 'n1', toKey: 'end' }],
@@ -70,37 +70,39 @@ test('global graph design can create, save and publish its own version', () => {
 test('global agent edits persist in the shared profile', () => {
   const { root, ctx } = make(); const svc = newTestService(ctx, {}, SHARED);
   try {
-    const r = svc.globalAction({ type: 'agent.save', payload: { agentId: 'test-dev', role: 'L2 · 施工', basePrompt: '共享提示词' } });
-    const a = r.agents.find(x => x.id === 'test-dev');
+    const r = svc.globalAction({ type: 'agent.save', payload: { agentId: 'test_dev', role: 'L2 · 施工', basePrompt: '共享提示词' } });
+    const a = r.agents.find(x => x.id === 'test_dev');
     assert.equal(a.role, 'L2 · 施工');
     assert.equal(a.basePrompt, '共享提示词');
   } finally { close(svc, root); }
 });
 
-test('agents keep an ordered model list; the first model stays the legacy primary', async () => {
+test('v24: agents drop model/models; session model survives global -> workspace instantiate', async () => {
   const { root, ctx } = make(); const svc = newTestService(ctx, {}, SHARED);
   try {
-    /* 阶段 4：夹具工作区已有同名 test-dev（会走复用），这里用没有同名工作区
-       Agent 的 test-arch 来证明「复制保留模型」。 */
-    const g = svc.globalAction({ type: 'agent.save', payload: {
-      agentId: 'test-arch',
-      models: ['glm-5.3-flash', 'deepseek-v4.1-flash', 'glm-5.3-flash'],
+    const shared = svc.globalDesignState().agents.find(x => x.id === 'test_arch');
+    assert.equal('model' in shared, false, 'v24 agent has no model field');
+    assert.equal('models' in shared, false, 'v24 agent has no models field');
+    const created = svc.globalAction({ type: 'graph.create', payload: { name: '带会话模型的共享流' } });
+    const g = created.graphs.find(x => x.name === '带会话模型的共享流');
+    svc.globalAction({ type: 'graph.save', payload: {
+      versionId: g.versionId, name: g.name, defaultL1AgentId: 'test_lead',
+      nodes: [
+        { key: 'start', name: '开始', nodeRole: 'start', kind: 'marker' },
+        { key: 'n1', name: '设计', nodeRole: 'normal', kind: 'agent', assigneeKind: 'agent', agentId: 'test_arch', sessionKey: 's_arch', prompt: '写方案' },
+        { key: 'end', name: '完成', nodeRole: 'end', kind: 'marker' },
+      ],
+      edges: [{ fromKey: 'start', toKey: 'n1' }, { fromKey: 'n1', toKey: 'end' }],
+      sessions: [
+        { key: 'l1', name: 'L1 test_lead', kind: 'l1_owner', model: 'zai/glm-5.4' },
+        { key: 's_arch', name: 'L2 test_arch', kind: 'agent', agentId: 'test_arch', model: 'bailian/qwen-plus' },
+      ],
     } });
-    const shared = g.agents.find(x => x.id === 'test-arch');
-    assert.deepEqual(shared.models, ['glm-5.3-flash', 'deepseek-v4.1-flash'], 'trimmed, deduped, ordered');
-    assert.equal(shared.model, 'glm-5.3-flash');
-
-    const copied = await svc.action({ sessionId: 's1', type: 'agent.instantiate', payload: { agentId: 'shared:agent:test-arch' } });
-    const local = copied.agents.find(x => x.name === 'test-arch' && !x.id.startsWith('shared:'));
-    assert.deepEqual(local.models, ['glm-5.3-flash', 'deepseek-v4.1-flash'], 'copy keeps models');
-    assert.equal(local.model, 'glm-5.3-flash');
-
-    const saved = svc.action({ sessionId: 's1', type: 'agent.save', payload: {
-      agentId: local.id, models: ['deepseek-v4.1-flash'],
-    } });
-    const local2 = saved.agents.find(x => x.id === local.id);
-    assert.deepEqual(local2.models, ['deepseek-v4.1-flash']);
-    assert.equal(local2.model, 'deepseek-v4.1-flash');
+    svc.globalAction({ type: 'graph.publish', payload: { versionId: g.versionId } });
+    const copied = await svc.action({ sessionId: 's1', type: 'workflow.instantiate', payload: { graphId: `shared:graph:${g.id}` } });
+    const localGraph = copied.graphs.find(x => x.id === copied.result.graphId);
+    assert.equal(localGraph.sessions.find(s => s.key === 'l1')?.model, 'zai/glm-5.4', 'l1 session model copied');
+    assert.equal(localGraph.sessions.find(s => s.key === 's_arch')?.model, 'bailian/qwen-plus', 'agent session model copied');
   } finally { close(svc, root); }
 });
 
@@ -116,8 +118,8 @@ test('复制模板到工作区（workflow/agent.instantiate）产生可编辑的
     assert.ok(s1.result.agents.length >= 2, '模板里的 Agent（默认 L1 + 节点指派）都有对应');
     for (const a of s1.result.agents) assert.ok(!/^(shared|clone):/.test(a.agentId), '对应的是工作区自己的 Agent');
     assert.ok(s1.result.agents.some(a => a.reused === true), '同名工作区 Agent 走复用并记录在结果里');
-    const s2 = await svc.action({ sessionId: 's1', type: 'agent.instantiate', payload: { agentId: 'shared:agent:test-dev' } });
-    assert.ok(s2.agents.some(a => a.name === 'test-dev' && !a.id.startsWith('shared:')), '再次复制复用同名工作区 Agent');
+    const s2 = await svc.action({ sessionId: 's1', type: 'agent.instantiate', payload: { agentId: 'shared:agent:test_dev' } });
+    assert.ok(s2.agents.some(a => a.name === 'test_dev' && !a.id.startsWith('shared:')), '再次复制复用同名工作区 Agent');
     assert.equal(s2.result.agents[0].reused, true, '复用记在结果里');
   } finally { close(svc, root); }
 });
@@ -145,7 +147,7 @@ test('shared workflow export is self-contained and imports into a workspace draf
     const exported = svc.exportGlobalWorkflow({ graphId: 'g-test-flow' });
     assert.equal(exported.format, 'piline.workflow');
     assert.ok(exported.nodes.length >= 3);
-    assert.ok(exported.agents.some(a => a.name === 'test-dev'));
+    assert.ok(exported.agents.some(a => a.name === 'test_dev'));
     const imported = svc.importWorkflow({ sessionId: 's1', workflow: exported });
     assert.ok(imported.graphs.some(g => g.key.startsWith('test-flow') && g.versionStatus === 'draft'));
     const globalImported = svc.importGlobalWorkflow({ workflow: exported });
@@ -160,28 +162,28 @@ test('全局即模板：节点指派与默认 L1 传全局 Agent id 被拒并提
     const g = created.graphs.find(x => x.name === '本地用共享 Agent');
     const nodes = [
       { key: 'start', name: '开始', nodeRole: 'start', kind: 'marker' },
-      { key: 'n1', name: '共享开发', nodeRole: 'normal', kind: 'agent', assigneeKind: 'agent', agentId: 'shared:agent:test-dev', prompt: '完成开发' },
+      { key: 'n1', name: '共享开发', nodeRole: 'normal', kind: 'agent', assigneeKind: 'agent', agentId: 'shared:agent:test_dev', prompt: '完成开发' },
       { key: 'end', name: '完成', nodeRole: 'end', kind: 'marker' },
     ];
     assert.throws(
       () => svc.action({ sessionId: 's1', type: 'graph.save', payload: {
-        versionId: g.versionId, name: g.name, defaultL1AgentId: 'test-dev',
+        versionId: g.versionId, name: g.name, defaultL1AgentId: 'test_dev',
         nodes, edges: [{ fromKey: 'start', toKey: 'n1' }, { fromKey: 'n1', toKey: 'end' }],
       } }),
       /复制到工作区/, '节点指派全局 Agent 被拒');
     assert.throws(
       () => svc.action({ sessionId: 's1', type: 'graph.save', payload: {
-        versionId: g.versionId, name: g.name, defaultL1AgentId: 'shared:agent:test-lead',
+        versionId: g.versionId, name: g.name, defaultL1AgentId: 'shared:agent:test_lead',
         nodes: [
           { key: 'start', name: '开始', nodeRole: 'start', kind: 'marker' },
-          { key: 'n1', name: '本地开发', nodeRole: 'normal', kind: 'agent', assigneeKind: 'agent', agentId: 'test-dev', prompt: '完成开发' },
+          { key: 'n1', name: '本地开发', nodeRole: 'normal', kind: 'agent', assigneeKind: 'agent', agentId: 'test_dev', prompt: '完成开发' },
           { key: 'end', name: '完成', nodeRole: 'end', kind: 'marker' },
         ],
         edges: [{ fromKey: 'start', toKey: 'n1' }, { fromKey: 'n1', toKey: 'end' }],
       } }),
       /复制到工作区/, '默认 L1 全局 Agent 被拒');
     assert.throws(
-      () => svc.action({ sessionId: 's1', type: 'workspace.defaultL1Agent.set', payload: { agentId: 'shared:agent:test-lead' } }),
+      () => svc.action({ sessionId: 's1', type: 'workspace.defaultL1Agent.set', payload: { agentId: 'shared:agent:test_lead' } }),
       /复制到工作区/, '设置默认任务负责人为全局 Agent 被拒');
   } finally { close(svc, root); }
 });
@@ -222,7 +224,7 @@ test('任务钉住创建时的工作区工作流版本：新版本只影响之�
     /* 同一条工作区工作流开新草稿改 v2，再发布；v1 任务不变。 */
     const drafted = await svc.action({ sessionId: 's1', type: 'graph.newDraft', payload: { graphId: inst.result.graphId } });
     const draft = drafted.graphs.find(g => g.id === inst.result.graphId);
-    const devCopy = inst.result.agents.find(a => a.templateId === 'test-dev');
+    const devCopy = inst.result.agents.find(a => a.templateId === 'test_dev');
     await svc.action({ sessionId: 's1', type: 'graph.save', payload: {
       versionId: draft.versionId, name: draft.name,
       nodes: [
@@ -246,7 +248,7 @@ test('import rejects unsafe node keys that could reach HTML attributes', () => {
   try {
     const bad = {
       format: 'piline.workflow', formatVersion: 1,
-      graph: { key: 'bad', name: 'bad' }, defaultL1Agent: 'test-lead',
+      graph: { key: 'bad', name: 'bad' }, defaultL1Agent: 'test_lead',
       nodes: [
         { key: 'start', name: '开始', nodeRole: 'start', kind: 'marker' },
         { key: 'x" onclick="alert(1)', name: '坏节点', nodeRole: 'normal', kind: 'agent' },
@@ -270,9 +272,9 @@ test('any agent can be the default L1; humans cannot', () => {
     const created = svc.action({ sessionId: 's1', type: 'graph.create', payload: { name: 'L1 守卫' } });
     const g = created.graphs.find(x => x.name === 'L1 守卫');
     const ok = svc.action({ sessionId: 's1', type: 'graph.save', payload: {
-      versionId: g.versionId, name: g.name, defaultL1AgentId: 'test-dev', nodes, edges: [],
+      versionId: g.versionId, name: g.name, defaultL1AgentId: 'test_dev', nodes, edges: [],
     } });
-    assert.equal(ok.graphs.find(x => x.id === g.id).defaultL1AgentId, 'test-dev', 'any agent can own L1');
+    assert.equal(ok.graphs.find(x => x.id === g.id).defaultL1AgentId, 'test_dev', 'any agent can own L1');
     assert.throws(() => svc.action({ sessionId: 's1', type: 'graph.save', payload: {
       versionId: g.versionId, name: g.name, defaultL1AgentId: 'Boss', nodes, edges: [],
     } }), /Default L1/, 'a human cannot own L1');
@@ -283,9 +285,9 @@ test('any agent can be the default L1; humans cannot', () => {
       versionId: gg.versionId, name: gg.name, defaultL1AgentId: 'Boss', nodes, edges: [],
     } }), /Default L1/);
     const gok = svc.globalAction({ type: 'graph.save', payload: {
-      versionId: gg.versionId, name: gg.name, defaultL1AgentId: 'test-dev', nodes, edges: [],
+      versionId: gg.versionId, name: gg.name, defaultL1AgentId: 'test_dev', nodes, edges: [],
     } });
-    assert.equal(gok.graphs.find(x => x.id === gg.id).defaultL1AgentId, 'test-dev');
+    assert.equal(gok.graphs.find(x => x.id === gg.id).defaultL1AgentId, 'test_dev');
   } finally { close(svc, root); }
 });
 
@@ -305,14 +307,14 @@ test('global save rejects unsafe rework, endpoint edges and mismatched human/age
     const g = svc.globalAction({ type: 'graph.create', payload: { name: '全局校验' } }).graphs.find(x => x.name === '全局校验');
     const base = [
       { key: 'start', name: '开始', nodeRole: 'start', kind: 'marker' },
-      { key: 'n1', name: '环节', nodeRole: 'normal', kind: 'agent', assigneeKind: 'agent', agentId: 'test-dev' },
+      { key: 'n1', name: '环节', nodeRole: 'normal', kind: 'agent', assigneeKind: 'agent', agentId: 'test_dev' },
       { key: 'end', name: '完成', nodeRole: 'end', kind: 'marker' },
     ];
     assert.throws(() => svc.globalAction({ type: 'graph.save', payload: { versionId: g.versionId, nodes: base, edges: [{ fromKey: 'end', toKey: 'n1' }] } }), /leave End|enter Start/);
     assert.throws(() => svc.globalAction({ type: 'graph.save', payload: { versionId: g.versionId, nodes: base, edges: [{ fromKey: 'start', toKey: 'n1' }, { fromKey: 'end', toKey: 'n1', kind: 'rework' }] } }), /leave End|Rework/);
     assert.throws(() => svc.globalAction({ type: 'graph.save', payload: { versionId: g.versionId, nodes: [
       { key: 'start', name: '开始', nodeRole: 'start', kind: 'marker' },
-      { key: 'n1', name: '人工', nodeRole: 'normal', kind: 'human', assigneeKind: 'human', agentId: 'test-dev' },
+      { key: 'n1', name: '人工', nodeRole: 'normal', kind: 'human', assigneeKind: 'human', agentId: 'test_dev' },
       { key: 'end', name: '完成', nodeRole: 'end', kind: 'marker' },
     ], edges: [{ fromKey: 'start', toKey: 'n1' }, { fromKey: 'n1', toKey: 'end' }] } }), /matching human/);
   } finally { close(svc, root); }
@@ -327,7 +329,7 @@ test('rework marks the target ready and stops at max_iterations', () => {
       versionId: g.versionId, name: g.name,
       nodes: [
         { key: 'start', name: '开始', nodeRole: 'start', kind: 'marker' },
-        { key: 'n1', name: '开发', nodeRole: 'normal', kind: 'agent', assigneeKind: 'agent', agentId: 'test-dev', prompt: '完成开发' },
+        { key: 'n1', name: '开发', nodeRole: 'normal', kind: 'agent', assigneeKind: 'agent', agentId: 'test_dev', prompt: '完成开发' },
         { key: 'n2', name: '评审', nodeRole: 'normal', kind: 'human', assigneeKind: 'human', agentId: 'Boss' },
         { key: 'end', name: '完成', nodeRole: 'end', kind: 'marker' },
       ],
@@ -356,7 +358,7 @@ test('graph serialization carries updatedAt and workspace-local taskCount', () =
     const local = s.graphs.find(g => g.key === 'dev');
     assert.ok(local, 'fixture workspace graph');
     assert.ok(local.updatedAt && !Number.isNaN(Date.parse(local.updatedAt)), 'workspace graph carries updatedAt');
-    assert.equal(local.defaultL1Name, 'test-lead', 'graph carries the default L1 display name');
+    assert.equal(local.defaultL1Name, 'test_lead', 'graph carries the default L1 display name');
     assert.equal(typeof local.taskCount, 'number', 'workspace graph counts local tasks');
     assert.ok(local.taskCount >= 1, 'demo task counts toward its graph');
     const shared = s.graphs.find(g => g.id === 'shared:graph:g-test-flow');
@@ -377,7 +379,7 @@ test('publish enforces prompt/assignment/cycle/rework rules while save allows ha
     const g = created.graphs.find(x => x.name === '发布校验');
     const base = [
       { key: 'start', name: '开始', nodeRole: 'start', kind: 'marker' },
-      { key: 'n1', name: '未完成环节', nodeRole: 'normal', kind: 'agent', assigneeKind: 'agent', agentId: 'test-dev' },
+      { key: 'n1', name: '未完成环节', nodeRole: 'normal', kind: 'agent', assigneeKind: 'agent', agentId: 'test_dev' },
       { key: 'end', name: '完成', nodeRole: 'end', kind: 'marker' },
     ];
     const saved = svc.action({ sessionId: 's1', type: 'graph.save', payload: {
@@ -399,7 +401,7 @@ test('publish enforces prompt/assignment/cycle/rework rules while save allows ha
     const draft = svc.action({ sessionId: 's1', type: 'graph.newDraft', payload: { graphId: g.id } }).graphs.find(x => x.id === g.id);
     const cyclic = [
       { key: 'start', name: '开始', nodeRole: 'start', kind: 'marker' },
-      { key: 'a', name: 'A', nodeRole: 'normal', kind: 'agent', assigneeKind: 'agent', agentId: 'test-dev', prompt: 'A' },
+      { key: 'a', name: 'A', nodeRole: 'normal', kind: 'agent', assigneeKind: 'agent', agentId: 'test_dev', prompt: 'A' },
       { key: 'b', name: 'B', nodeRole: 'normal', kind: 'agent', assigneeKind: 'l1_owner', prompt: 'B' },
       { key: 'end', name: '完成', nodeRole: 'end', kind: 'marker' },
     ];
@@ -421,30 +423,34 @@ test('publish enforces prompt/assignment/cycle/rework rules while save allows ha
 
 /* ===== 真人指派模板复制（缺陷修复：真人节点不再走 Agent 复制路径）===== *//* ===== 真人指派模板复制（缺陷修复：真人节点不再走 Agent 复制路径）===== */
 function seedGlobalHuman(globalDb, name) {
-  globalDb.prepare(`INSERT OR IGNORE INTO global_agents (id,kind,name,display_name,role,avatar_color,avatar_seed,base_prompt,model)
-    VALUES (?,'human',?,?,?,'人工裁决','#c92a2a','','')`).run(name, name, name, name);
+  globalDb.prepare(`INSERT OR IGNORE INTO global_agents (id,kind,name,display_name,role,avatar_color,avatar_seed,base_prompt)
+    VALUES (?,'human',?,?,?,'人工裁决','#c92a2a','')`).run(name, name, name, name);
 }
 function seedWorkspaceHuman(db, { id, name, displayName }) {
   const ws = db.prepare('SELECT workspace_id FROM workspace_meta WHERE id=1').get()?.workspace_id;
-  db.prepare(`INSERT OR IGNORE INTO agents (id,workspace_id,kind,name,display_name,role,avatar_color,avatar_seed,base_prompt,model)
-    VALUES (?,?,'human',?,?,?,'人工裁决','human01','','')`).run(id, ws, name, displayName, name);
+  db.prepare(`INSERT OR IGNORE INTO agents (id,workspace_id,kind,name,display_name,role,avatar_color,avatar_seed,base_prompt)
+    VALUES (?,?,'human',?,?,?,'人工裁决','human01','')`).run(id, ws, name, displayName, name);
 }
-/* 一张已发布全局模板：n1 真人节点（指派全局真人）→ n2 Agent 节点（test-dev）。 */
+/* 一张已发布全局模板：n1 真人节点（v20：不指派全局真人，快照带名字）→ n2 Agent 节点（test_dev）。 */
 async function publishHumanTemplate(svc) {
-  seedGlobalHuman(svc.global, 'boss-human');
   const g0 = svc.globalAction({ type: 'graph.create', payload: { name: '真人模板流' } });
   const g = g0.graphs.find(x => x.name === '真人模板流');
   svc.globalAction({ type: 'graph.save', payload: {
     versionId: g.versionId, name: g.name,
     nodes: [
       { key: 'start', name: '开始', nodeRole: 'start', kind: 'marker' },
-      { key: 'n1', name: '人工拍板', nodeRole: 'normal', kind: 'human', assigneeKind: 'human', agentId: 'boss-human', prompt: '拍板' },
-      { key: 'n2', name: '施工', nodeRole: 'normal', kind: 'agent', assigneeKind: 'agent', agentId: 'test-dev', prompt: '施工' },
+      { key: 'n1', name: '人工拍板', nodeRole: 'normal', kind: 'human', assigneeKind: 'human', agentName: 'boss-human', prompt: '拍板' },
+      { key: 'n2', name: '施工', nodeRole: 'normal', kind: 'agent', assigneeKind: 'agent', agentId: 'test_dev', prompt: '施工' },
       { key: 'end', name: '完成', nodeRole: 'end', kind: 'marker' },
     ],
     edges: [{ fromKey: 'start', toKey: 'n1' }, { fromKey: 'n1', toKey: 'n2' }, { fromKey: 'n2', toKey: 'end' }],
   } });
   await svc.globalAction({ type: 'graph.publish', payload: { versionId: g.versionId } });
+  /* v20 存储判据：模板 human 指派保留 assignee_kind，agent_id 为 NULL，名字进快照。 */
+  const narow = svc.global.prepare("SELECT agent_id, assignee_kind, agent_snapshot_json FROM global_node_assignments WHERE node_key='n1' AND graph_version_id=?").get(g.versionId);
+  assert.equal(narow.assignee_kind, 'human', 'template human assignment keeps assignee_kind');
+  assert.equal(narow.agent_id, null, 'template human assignment agent_id NULL (v20)');
+  assert.deepEqual(JSON.parse(narow.agent_snapshot_json), { name: 'boss-human' }, 'template human snapshot carries the name');
   return g;
 }
 function countGraphs(svc) { return svc.db.prepare('SELECT count(*) n FROM graphs').get().n; }
@@ -506,6 +512,8 @@ test('工作区没有任何匹配真人：整单复制失败（agent/human-missi
   try {
     const g = await publishHumanTemplate(svc);
     openDemo(svc, 's1');
+    /* v0.3.0 M1 之后真人 slug 固定且必然存在，只有把它软删才能构造「无真人」场景。 */
+    svc.db.prepare("UPDATE agents SET deleted_at=1 WHERE kind='human'").run();
     const graphsBefore = countGraphs(svc); const agentsBefore = countAgents(svc);
     await assert.rejects(
       () => svc.action({ sessionId: 's1', type: 'workflow.instantiate', payload: { graphId: `shared:graph:${g.id}` } }),

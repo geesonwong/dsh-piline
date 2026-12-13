@@ -39,8 +39,8 @@ test('default_l1_agent: read empty by default; set/validate/clear round trip', (
   const { root, ctx } = make(); const svc = newTestService(ctx, {}, { agents: ALL_TEST_AGENTS });
   try {
     assert.equal(svc.state('main-1').workspaceSettings.defaultL1Agent, '', 'unset by default');
-    assert.equal(svc.action({ type: 'workspace.defaultL1Agent.set', payload: { agentId: 'test-arch' } }).workspaceSettings.defaultL1Agent, 'test-arch');
-    assert.equal(svc.state('main-1').workspaceSettings.defaultL1Agent, 'test-arch', 'read back from workspace_settings');
+    assert.equal(svc.action({ type: 'workspace.defaultL1Agent.set', payload: { agentId: 'test_arch' } }).workspaceSettings.defaultL1Agent, 'test_arch');
+    assert.equal(svc.state('main-1').workspaceSettings.defaultL1Agent, 'test_arch', 'read back from workspace_settings');
     assert.equal(svc.action({ type: 'workspace.defaultL1Agent.set', payload: { agentId: '' } }).workspaceSettings.defaultL1Agent, '', 'empty clears');
     assert.equal(svc.db.prepare('SELECT count(*) n FROM workspace_settings WHERE key=?').get('default_l1_agent').n, 0, 'clear deletes the row');
     // 校验：不存在 / 已删 / 真人 → 400，且存储不变
@@ -55,31 +55,31 @@ test('default_l1_agent: read empty by default; set/validate/clear round trip', (
 test('graph.create: setting applies when caller omits default L1; explicit wins; unset falls back to the first available agent', async () => {
   const { root, ctx } = make(); const svc = newTestService(ctx, {}, { agents: ALL_TEST_AGENTS });
   try {
-    // 未设置：取第一个可用 Agent（夹具里最早建的 test-lead）
+    // 未设置：取第一个可用 Agent（夹具里最早建的 test_lead）
     await new Promise(r => setTimeout(r, 3));
     const g1 = svc.action({ type: 'graph.create', payload: { name: 'A 未设置' } });
     const v1 = g1.graphs.find(x => x.name === 'A 未设置');
     const row1 = svc.db.prepare('SELECT default_l1_agent_id d FROM graph_versions WHERE graph_id=?').get(v1.id);
-    assert.equal(row1.d, 'test-lead', 'unset -> first available agent (test-lead)');
+    assert.equal(row1.d, 'test_lead', 'unset -> first available agent (test_lead)');
     // 显式优先：显式指定的值不经过设置
     await new Promise(r => setTimeout(r, 3));
-    const g2 = svc.action({ type: 'graph.create', payload: { name: 'B 显式', defaultL1AgentId: 'test-arch' } });
+    const g2 = svc.action({ type: 'graph.create', payload: { name: 'B 显式', defaultL1AgentId: 'test_arch' } });
     const row2 = svc.db.prepare('SELECT default_l1_agent_id d FROM graph_versions WHERE graph_id=?').get(g2.graphs.find(x => x.name === 'B 显式').id);
-    assert.equal(row2.d, 'test-arch', 'explicit defaultL1AgentId wins');
+    assert.equal(row2.d, 'test_arch', 'explicit defaultL1AgentId wins');
     // 显式非法 → 400
     assert.throws(() => svc.action({ type: 'graph.create', payload: { name: 'B2 非法', defaultL1AgentId: 'nope' } }), error => error && error.code === 'workspace.defaultL1Agent/invalid' && error.status === 400);
     // 设置生效：未显式指定时新草稿取设置值
-    svc.action({ type: 'workspace.defaultL1Agent.set', payload: { agentId: 'test-arch' } });
+    svc.action({ type: 'workspace.defaultL1Agent.set', payload: { agentId: 'test_arch' } });
     await new Promise(r => setTimeout(r, 3));
     const g3 = svc.action({ type: 'graph.create', payload: { name: 'C 设置生效' } });
     const row3 = svc.db.prepare('SELECT default_l1_agent_id d FROM graph_versions WHERE graph_id=?').get(g3.graphs.find(x => x.name === 'C 设置生效').id);
-    assert.equal(row3.d, 'test-arch', 'unset caller picks up the workspace setting');
+    assert.equal(row3.d, 'test_arch', 'unset caller picks up the workspace setting');
     // 设置值失效（Agent 被删）→ 回落到第一个可用 Agent
-    deleteAgent(svc, 'test-arch');
+    deleteAgent(svc, 'test_arch');
     await new Promise(r => setTimeout(r, 3));
     const g4 = svc.action({ type: 'graph.create', payload: { name: 'D 失效回落' } });
     const row4 = svc.db.prepare('SELECT default_l1_agent_id d FROM graph_versions WHERE graph_id=?').get(g4.graphs.find(x => x.name === 'D 失效回落').id);
-    assert.equal(row4.d, 'test-lead', 'stale setting falls back to the first available agent');
+    assert.equal(row4.d, 'test_lead', 'stale setting falls back to the first available agent');
   } finally { close(svc, root); }
 });
 
@@ -88,15 +88,15 @@ test('graph.newDraft keeps copying the previous version L1 (setting does not lea
   try {
     svc.state('main-1');
     await new Promise(r => setTimeout(r, 3));
-    const g = svc.action({ type: 'graph.create', payload: { name: 'E', defaultL1AgentId: 'test-arch' } });
+    const g = svc.action({ type: 'graph.create', payload: { name: 'E', defaultL1AgentId: 'test_arch' } });
     const gid = g.graphs.find(x => x.name === 'E').id;
     const vid = svc.db.prepare('SELECT id FROM graph_versions WHERE graph_id=? ORDER BY version DESC LIMIT 1').get(gid).id;
     svc.db.prepare("INSERT INTO graph_edges (id,graph_version_id,from_key,to_key,kind) VALUES ('e-se',?,'start','end','flow')").run(vid);
     svc.action({ type: 'graph.publish', payload: { versionId: vid } });
-    svc.action({ type: 'workspace.defaultL1Agent.set', payload: { agentId: 'test-lead' } });
+    svc.action({ type: 'workspace.defaultL1Agent.set', payload: { agentId: 'test_lead' } });
     svc.action({ type: 'graph.newDraft', payload: { graphId: gid } });
     const rows = svc.db.prepare('SELECT version, default_l1_agent_id d FROM graph_versions WHERE graph_id=? ORDER BY version').all(gid);
-    assert.equal(rows[1].d, 'test-arch', 'new draft copies the published version L1, not the setting');
+    assert.equal(rows[1].d, 'test_arch', 'new draft copies the published version L1, not the setting');
   } finally { close(svc, root); }
 });
 
@@ -116,9 +116,9 @@ test('workspace.taskDirs.get: root, temp_dir parity and real-fs exists flags (re
     const dirB = join(rootDir, '251209-T002');
     mkdirSync(dirA, { recursive: true }); // dirB 故意不创建
     svc.db.prepare(`INSERT INTO tasks (id,workspace_id,display_id,root_session_id,graph_id,graph_version_id,title,l1_agent_id,status,temp_dir,created_at)
-      VALUES ('t-a','ws-1','T001','s1',?,?, '甲任务','test-lead','running',?, 1000)`).run(gid, vid, dirA);
+      VALUES ('t-a','ws-1','T001','s1',?,?, '甲任务','test_lead','running',?, 1000)`).run(gid, vid, dirA);
     svc.db.prepare(`INSERT INTO tasks (id,workspace_id,display_id,root_session_id,graph_id,graph_version_id,title,l1_agent_id,status,temp_dir,created_at)
-      VALUES ('t-b','ws-1','T002','s1',?,?, '乙任务','test-lead','not_started',?, 2000)`).run(gid, vid, dirB);
+      VALUES ('t-b','ws-1','T002','s1',?,?, '乙任务','test_lead','not_started',?, 2000)`).run(gid, vid, dirB);
     const view = svc.action({ type: 'workspace.taskDirs.get', payload: {} });
     assert.equal(view.root, rootDir, 'root = <workspace>/.piline/tasks resolved from the real fs');
     const seeded = view.tasks.filter(x => x.taskId === 't-a' || x.taskId === 't-b').map(x => x.taskId);
@@ -129,7 +129,7 @@ test('workspace.taskDirs.get: root, temp_dir parity and real-fs exists flags (re
     assert.equal(b.dir, dirB); assert.equal(b.exists, false, 'missing dir flagged, never created');
     assert.equal(existsSync(dirB), false, 'action must not create any directory');
     assertLosslessJson(assert, view, 'workspace.taskDirs.get');
-    assertLosslessJson(assert, svc.action({ type: 'workspace.defaultL1Agent.set', payload: { agentId: 'test-lead' } }), 'workspace.defaultL1Agent.set');
+    assertLosslessJson(assert, svc.action({ type: 'workspace.defaultL1Agent.set', payload: { agentId: 'test_lead' } }), 'workspace.defaultL1Agent.set');
   } finally { close(svc, root); }
 });
 

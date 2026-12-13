@@ -74,7 +74,7 @@ export function createAgentStore(svc: any, rawScope = 'workspace', sessionId?: s
   const run = (type: string, payload: any) => (global ? (svc.globalAction({ type, payload }), svc.noteChange(), { agents: all() }) : { agents: svc.action({ sessionId: sid, type, payload }).agents });
   return {
     scope: global ? 'global' : 'workspace',
-    list: () => ({ agents: all().map((a: any) => ({ id: a.id, name: a.name, displayName: a.displayName, role: a.role, kind: a.kind, model: a.model, models: a.models, skills: a.skills, ...(global ? { scope: 'global', shared: true } : {}) })) }),
+    list: () => ({ agents: all().map((a: any) => ({ id: a.id, name: a.name, displayName: a.displayName, role: a.role, kind: a.kind, skills: a.skills, ...(global ? { scope: 'global', shared: true } : {}) })) }),
     get: (p: any) => { const id = bare(p?.agentId); return { agent: all().find((a: any) => a.id === id || a.name === id || (!global && a.sourceId === id)) || null }; },
     create: async (p: any) => run('agent.create', await norm(p, `Agent ${p?.name || ''}`)),
     update: async (p: any) => run('agent.save', { ...(await norm(p, `Agent ${p?.name || p?.agentId || ''}`)), ...(global ? { agentId: bare(p?.agentId) } : {}) }),

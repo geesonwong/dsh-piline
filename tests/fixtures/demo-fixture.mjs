@@ -18,7 +18,7 @@ export function seedDemo(db) {
       .run('demo-graph', workspaceId, 'dev', '开发', 'PiLine 示例工作流');
     tx.prepare(`INSERT INTO graph_versions
       (id,graph_id,version,status,default_l1_agent_id)
-      VALUES (?,?,?,?,?)`).run('demo-graph-v1', 'demo-graph', 1, 'draft', 'test-lead');
+      VALUES (?,?,?,?,?)`).run('demo-graph-v1', 'demo-graph', 1, 'draft', 'test_lead');
     const node = tx.prepare(`INSERT INTO graph_nodes
       (id,graph_version_id,key,name,kind,node_role,layout_x,layout_y,prompt,config_json,sort_order)
       VALUES (?,?,?,?,?,?,?,?,?,?,?)`);
@@ -29,7 +29,7 @@ export function seedDemo(db) {
     const assign = tx.prepare(`INSERT INTO node_assignments
       (id,graph_version_id,node_key,node_kind,assignee_kind,agent_id,agent_snapshot_json)
       VALUES (?,?,?,?,?,?,?)`);
-    assign.run('demo-a1', 'demo-graph-v1', 'research', 'agent', 'agent', 'test-lead', '{"name":"test-lead"}');
+    assign.run('demo-a1', 'demo-graph-v1', 'research', 'agent', 'agent', 'test_lead', '{"name":"test_lead"}');
     assign.run('demo-a2', 'demo-graph-v1', 'review', 'human', 'human', 'Boss', '{"name":"Boss"}');
     const edge = tx.prepare(`INSERT INTO graph_edges
       (id,graph_version_id,from_key,to_key,kind,label) VALUES (?,?,?,?,?,?)`);
@@ -41,7 +41,7 @@ export function seedDemo(db) {
     tx.prepare(`INSERT INTO tasks
       (id,workspace_id,display_id,root_session_id,source_session_id,graph_id,graph_version_id,title,description,l1_agent_id,status,priority,cycle,temp_dir,revision)
       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run('demo-task', workspaceId, 'T001', 'demo', '', 'demo-graph', 'demo-graph-v1',
-      'PiLine 任务面板', '把任务、工作流和 Agent 放进 DSH 面板。', 'test-lead', 'running', 2, '', '', 1);
+      'PiLine 任务面板', '把任务、工作流和 Agent 放进 DSH 面板。', 'test_lead', 'running', 2, '', '', 1);
     const wsPath = tx.prepare('SELECT workspace_path FROM workspace_meta WHERE id=1').get()?.workspace_path;
     const demoDir = wsPath ? ensureTaskDir(wsPath, { id: 'demo-task', display_id: 'T001', title: 'PiLine 任务面板', graph_version_id: 'demo-graph-v1', temp_dir: null }) : '';
     tx.prepare('UPDATE tasks SET temp_dir=? WHERE id=?').run(demoDir, 'demo-task');
@@ -49,7 +49,7 @@ export function seedDemo(db) {
       (id,task_id,display_id,template_node_key,name,kind,node_role,status,is_ready,assignee_agent_id,layout_x,layout_y,prompt)
       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`);
     taskNode.run('demo-tn-start', 'demo-task', 'S', 'start', '开始', 'marker', 'start', 'completed', 0, null, 180, 0, '');
-    taskNode.run('demo-tn-1', 'demo-task', '1', 'research', '筛选与澄清', 'agent', 'normal', 'running', 0, 'test-lead', 180, 90, '把任务目标、约束和验收边界问清楚。');
+    taskNode.run('demo-tn-1', 'demo-task', '1', 'research', '筛选与澄清', 'agent', 'normal', 'running', 0, 'test_lead', 180, 90, '把任务目标、约束和验收边界问清楚。');
     taskNode.run('demo-tn-2', 'demo-task', '2', 'review', '人工评审', 'human', 'normal', 'not_started', 1, 'Boss', 180, 180, '确认范围与风险。');
     taskNode.run('demo-tn-end', 'demo-task', 'E', 'end', '完成', 'marker', 'end', 'not_started', 0, null, 180, 270, '');
     const taskEdge = tx.prepare('INSERT INTO node_edges (id,task_id,from_node_id,to_node_id,kind,label) VALUES (?,?,?,?,?,?)');
@@ -66,7 +66,7 @@ export function seedDemo(db) {
 /* 打开工作区库、装入夹具、再读一次状态。幂等：已有工作流时不重复装。 */
 export function openDemo(svc, sessionId) {
   svc.state(sessionId);
-  /* 夹具用到的 Agent（test-lead）显式建，不依赖种子。 */
+  /* 夹具用到的 Agent（test_lead）显式建，不依赖种子。 */
   seedTestAgents(svc.db, svc.workspaceId);
   seedDemo(svc.db);
   return svc.state(sessionId);

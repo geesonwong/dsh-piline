@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { PilineService } from '../../lib/host/service.js';
-import { ensureDatabase, SCHEMA_VERSION } from '../../lib/host/lifecycle.js';
+import { ensureDatabase, SCHEMA_VERSION, GLOBAL_SCHEMA_VERSION } from '../../lib/host/lifecycle.js';
 import { createLegacyWorkspaceDb, createLegacyGlobalDb } from '../fixtures/legacy-db.mjs';
 import { registerAutomation } from '../../lib/host/tools.js';
 import { newTestService, TEST_LEAD } from '../fixtures/seed-fixture.mjs';
@@ -144,7 +144,7 @@ test('migration v17->v18: 两库都新增 owned_skills_json，默认 []，数据
     wsDb.close();
     const upWs = ensureDatabase(wsPath, { kind: 'workspace', schemaPath: workspaceSchemaPath, workspaceId: 'ws-1', workspacePath: join(root, 'ws') });
     assert.equal(upWs.schemaVersion, SCHEMA_VERSION);
-    assert.equal(SCHEMA_VERSION, 18, 'schema bumped to 18 (v2 restructure)');
+    assert.equal(SCHEMA_VERSION, 25, 'schema bumped to 25 (v25 任务级会话模型)');
     for (const table of ['agents', 'graph_nodes']) {
       const col = upWs.db.prepare(`SELECT dflt_value d FROM pragma_table_info('${table}') WHERE name='owned_skills_json'`).get();
       assert.ok(col, `${table}.owned_skills_json exists after migration`);
@@ -158,7 +158,7 @@ test('migration v17->v18: 两库都新增 owned_skills_json，默认 []，数据
     assert.equal(gDb.prepare("SELECT count(*) n FROM pragma_table_info('global_agents') WHERE name='owned_skills_json'").get().n, 0, 'global v16 has no owned_skills_json');
     gDb.close();
     const upGlobal = ensureDatabase(globalPath, { kind: 'global', schemaPath: globalSchemaPath, instanceId: 'test' });
-    assert.equal(upGlobal.schemaVersion, SCHEMA_VERSION);
+    assert.equal(upGlobal.schemaVersion, GLOBAL_SCHEMA_VERSION);
     for (const table of ['global_agents', 'global_graph_nodes']) {
       const col = upGlobal.db.prepare(`SELECT dflt_value d FROM pragma_table_info('${table}') WHERE name='owned_skills_json'`).get();
       assert.ok(col, `${table}.owned_skills_json exists after migration`);
@@ -230,10 +230,10 @@ function makeHarness({ projectRoot = true } = {}) {
    ga-dev 自带 agent-skill 与 base-skill；默认 L1 是 ga-lead。 */
 function seedGlobalTemplate(h, { nodeSkill = owned('node-skill', { 'references/x.md': 'ref' }), agentSkill = owned('agent-skill'), conflict = false } = {}) {
   const g = h.svc.global;
-  g.prepare(`INSERT INTO global_agents (id,kind,name,display_name,role,avatar_color,avatar_seed,base_prompt,model,owned_skills_json)
-    VALUES ('ga-lead','agent','ga-lead','全局负责人','负责人','#123456','leadseed','你是负责人','', '[]')`).run();
-  g.prepare(`INSERT INTO global_agents (id,kind,name,display_name,role,avatar_color,avatar_seed,base_prompt,model,owned_skills_json)
-    VALUES ('ga-dev','agent','ga-dev','全局开发','开发','#654321','devseed','你是开发','', ?)`)
+  g.prepare(`INSERT INTO global_agents (id,kind,name,display_name,role,avatar_color,avatar_seed,base_prompt,owned_skills_json)
+    VALUES ('ga-lead','agent','ga-lead','全局负责人','负责人','#123456','leadseed','你是负责人','[]')`).run();
+  g.prepare(`INSERT INTO global_agents (id,kind,name,display_name,role,avatar_color,avatar_seed,base_prompt,owned_skills_json)
+    VALUES ('ga-dev','agent','ga-dev','全局开发','开发','#654321','devseed','你是开发',?)`)
     .run(JSON.stringify([agentSkill]));
   g.prepare("INSERT INTO global_agent_skills (id,agent_id,skill_key) VALUES ('gas-dev-base','ga-dev','base-skill')").run();
   g.prepare("INSERT INTO global_graphs (id,key,name,description) VALUES ('gg-1','gg','全局模板','测试')").run();
@@ -483,7 +483,7 @@ test('piline_run: 节点或 Agent 引用的技能缺失时任务不启动，并�
   try {
     openDemo(h.svc, SESSION);
     seedSkillGraph(h.svc);
-    h.svc.db.prepare("INSERT INTO agent_skills (id,agent_id,skill_key) VALUES ('as-missing','test-lead','agent-missing')").run();
+    h.svc.db.prepare("INSERT INTO agent_skills (id,agent_id,skill_key) VALUES ('as-missing','test_lead','agent-missing')").run();
     h.svc.ctx.skills = { list: async () => [{ name: 'kit-git-ops', source: 'user-agents' }] };
     await assert.rejects(
       () => h.svc.runTask({ graphId: 'g-skill', title: '缺技能任务', description: '验证启动拦截' }, { id: SESSION }),
@@ -508,10 +508,10 @@ test('ownedSkills 端到端：piline_agent_create 接受 ownedSkills，写入库
   const h = makeHarness();
   try {
     const created = await h.call('piline_agent_create', {
-      name: '技能主人',
+      name: 'skill_owner',
       ownedSkills: [{ name: 'caller-alias', files: { 'SKILL.md': skillFile('owned-by-agent') } }],
     });
-    const agent = created.agents.find(a => a.name === '技能主人');
+    const agent = created.agents.find(a => a.name === 'skill_owner');
     assert.ok(agent);
     const row = h.svc.db.prepare('SELECT owned_skills_json FROM agents WHERE id=?').get(agent.id);
     assert.deepEqual(JSON.parse(row.owned_skills_json), [{ name: 'owned-by-agent', files: { 'SKILL.md': skillFile('owned-by-agent') } }]);
@@ -523,7 +523,7 @@ test('ownedSkills: 宿主清单里非协议名的 runtime 技能同名也拒绝�
   try {
     h.setSkills([{ name: 'runtime-custom', source: 'runtime' }]);
     await assert.rejects(
-      () => h.call('piline_agent_create', { name: '运行时撞名', ownedSkills: [owned('runtime-custom')] }),
+      () => h.call('piline_agent_create', { name: 'runtime_clash', ownedSkills: [owned('runtime-custom')] }),
       /与宿主已有 Skill 同名/,
     );
   } finally { h.teardown(); }
@@ -533,10 +533,10 @@ test('ownedSkills: 与系统目录同名的 Agent 归属技能在保存时被拒
   const h = makeHarness();
   try {
     await assert.rejects(
-      () => h.call('piline_agent_create', { name: '撞名主人', ownedSkills: [owned('piline-node')] }),
+      () => h.call('piline_agent_create', { name: 'clash_owner', ownedSkills: [owned('piline-node')] }),
       /与宿主已有 Skill 同名/,
     );
-    assert.equal(h.svc.db.prepare("SELECT count(*) n FROM agents WHERE name='撞名主人'").get().n, 0, '拒绝时不落库');
+    assert.equal(h.svc.db.prepare("SELECT count(*) n FROM agents WHERE name='clash_owner'").get().n, 0, '拒绝时不落库');
   } finally { h.teardown(); }
 });
 
@@ -664,8 +664,8 @@ test('piline_skill_delete：引用者只有当前主人自己时放行并把主�
     /* ① 两个主人同时引用：即使带上当前主人标识也拦下。 */
     await h.call('piline_skill_save', { files: { 'SKILL.md': skillFile('solo-skill') } });
     await h.call('piline_agent_update', { agentId: TEST_LEAD, ownedSkills: [{ name: 'solo-skill' }] });
-    const other = await h.call('piline_agent_create', { name: '另一个主人', displayName: '另一个主人' });
-    const otherAgent = other.agents.find(a => a.name === '另一个主人');
+    const other = await h.call('piline_agent_create', { name: 'another_owner', displayName: 'another_owner' });
+    const otherAgent = other.agents.find(a => a.name === 'another_owner');
     await h.call('piline_agent_update', { agentId: otherAgent.id, ownedSkills: [{ name: 'solo-skill' }] });
     await assert.rejects(
       () => h.call('piline_skill_delete', { name: 'solo-skill', owner: { kind: 'agent', name: TEST_LEAD } }),

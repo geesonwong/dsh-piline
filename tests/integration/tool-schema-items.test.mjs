@@ -53,8 +53,13 @@ test('piline_workflow_update 的 nodes/edges 元素定义与 graph.save 落库�
     const p = defs.piline_workflow_update.parameters.properties;
     assert.equal(p.nodes.items.type, 'object');
     assert.deepEqual(p.nodes.items.required, ['key']);
-    for (const k of ['name', 'nodeRole', 'kind', 'x', 'y', 'prompt', 'outcome', 'configJson', 'assigneeKind', 'agentId', 'skills', 'models'])
+    for (const k of ['name', 'nodeRole', 'kind', 'x', 'y', 'prompt', 'outcome', 'configJson', 'assigneeKind', 'agentId', 'sessionKey', 'skills'])
       assert.ok(k in p.nodes.items.properties, `nodes.items 缺字段 ${k}`);
+    assert.equal('models' in p.nodes.items.properties, false, 'v24: nodes.items 不再含 models');
+    assert.equal(p.sessions.items.type, 'object');
+    assert.deepEqual(p.sessions.items.required, ['key']);
+    for (const k of ['key', 'name', 'kind', 'agentId', 'model'])
+      assert.ok(k in p.sessions.items.properties, `sessions.items 缺字段 ${k}`);
     assert.equal(p.edges.items.type, 'object');
     assert.deepEqual(p.edges.items.required, ['fromKey', 'toKey']);
     for (const k of ['kind', 'guardJson', 'maxIterations', 'label'])

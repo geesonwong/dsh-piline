@@ -12,7 +12,9 @@ import { renderMarkdown } from '../../markdown';
 import { TASK_COLUMN_IDS } from '../../../shared/contracts';
 
 const MAX_PROMPT_CHARS = 131072;
-const WS_MENU_GROUPS = [{ id: 'prompt', key: 'ws.nav.prompt' }, { id: 'preferences', key: 'ws.nav.preferences' }, { id: 'appearance', key: 'ws.nav.appearance' }, { id: 'overview', key: 'ws.nav.overview' }] as const;
+/* 项目提示词分区暂时关闭（2026-12-12 Geeson）：菜单项与正文入口都不渲染，
+   代码、字典与 Host 的 workspace.prompt.* 接口原样保留，恢复时把 prompt 项加回菜单即可。 */
+const WS_MENU_GROUPS = [{ id: 'preferences', key: 'ws.nav.preferences' }, { id: 'appearance', key: 'ws.nav.appearance' }, { id: 'overview', key: 'ws.nav.overview' }] as const;
 type GroupId = (typeof WS_MENU_GROUPS)[number]['id'];
 const Panel = ({ id, title, desc, headRight, children }: any) => <div className="pl-card pl-ws-panel" id={id}>{headRight ? <div className="pl-ws-subhead"><h3 style={{ margin: 0 }}>{tr(title)}</h3>{headRight}</div> : <h3>{tr(title)}</h3>}<p className="pl-ws-desc">{tr(desc)}</p>{children}</div>;
 const Stage = ({ label, children }: any) => <div className="pl-ws-stage" role="tabpanel" aria-label={label}>{children}</div>;
@@ -23,7 +25,8 @@ const SegRow = ({ label, items, active, onSelect }: any) => (
     <div className="pl-ws-setting-ctl"><div className="pl-seg" role="group" aria-label={label}>{items.map(([v, text]: [string, string]) => <button key={v} type="button" className={active === v ? 'on' : ''} aria-pressed={active === v} onClick={() => onSelect(v)}>{text}</button>)}</div></div></div>
 );
 
-function PromptSection({ state, act, busy, setToast, sessionId, agents, agentLabel }: any) {
+/* 暂时不挂载：保留完整实现，恢复时在 WorkspaceSettingsPage 的分支里接回来。 */
+export function PromptSection({ state, act, busy, setToast, sessionId, agents, agentLabel }: any) {
   const saved = String(state?.workspaceSettings?.projectPrompt || ''), [draft, setDraft] = useState(saved), chars = [...draft].length;
   useEffect(() => { setDraft(saved); }, [saved]);
   const nodeOptions = useMemo(() => (state?.graphs || []).filter((x: any) => x.versionStatus === 'published').flatMap((g: any) => (g.nodes || []).filter((n: any) => String(n.prompt || '').trim()).map((n: any) => ({ id: n.id, label: `${g.name} · ${n.name}` }))), [state?.graphs]);
@@ -122,14 +125,13 @@ function OverviewSection({ state, act, busy, setToast, ctx, sessionId }: any) {
 
 /* Workspace settings page (§6.30): left menu + 4 sections (Prompt / Preferences / Appearance / Overview). */
 export function WorkspaceSettingsPage({ state, act, busy, setToast, ctx, sessionId }: any) {
-  const [activeGroup, setActiveGroup] = useState<GroupId>('prompt');
+  const [activeGroup, setActiveGroup] = useState<GroupId>('preferences');
   const selectableAgents = useMemo(() => (state?.agents || []).filter((a: any) => a.kind === 'agent' && !/^(clone|shared):/.test(String(a.id || ''))), [state?.agents]);
   const agentLabel = (a: any) => { const d = String(a.displayName || a.name || ''), n = String(a.name || ''); return selectableAgents.filter((x: any) => String(x.displayName || x.name || '') === d).length > 1 && d !== n ? `${d} (${n})` : d; };
   const common = { state, act, busy };
   return (<div className="pl-ws-shell"><nav className="pl-ws-menu" role="tablist" aria-label={tr('ws.sectionNavAria')}>
     {WS_MENU_GROUPS.map(g => <button key={g.id} type="button" role="tab" className={activeGroup === g.id ? 'on' : ''} aria-selected={activeGroup === g.id} onClick={() => setActiveGroup(g.id)}>{tr(g.key)}</button>)}</nav>
-    {activeGroup === 'prompt' ? <PromptSection {...common} setToast={setToast} sessionId={sessionId} agents={selectableAgents} agentLabel={agentLabel} />
-      : activeGroup === 'preferences' ? <PreferencesSection {...common} agents={selectableAgents} agentLabel={agentLabel} />
+    {activeGroup === 'preferences' ? <PreferencesSection {...common} agents={selectableAgents} agentLabel={agentLabel} />
       : activeGroup === 'appearance' ? <AppearanceSection />
       : <OverviewSection {...common} setToast={setToast} ctx={ctx} sessionId={sessionId} />}</div>);
 }

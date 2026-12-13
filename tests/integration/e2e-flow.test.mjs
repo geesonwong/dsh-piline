@@ -64,7 +64,7 @@ async function publishSyntheticGraph(svc) {
     nodes: [
       { key: 'start', name: '开始', nodeRole: 'start', kind: 'marker', x: 0, y: 0 },
       { key: 'n1', name: '需求澄清', nodeRole: 'normal', kind: 'agent', assigneeKind: 'l1_owner', prompt: '澄清需求并拆出验收点', x: 100, y: 80 },
-      { key: 'n2', name: '编码实现', nodeRole: 'normal', kind: 'agent', assigneeKind: 'agent', agentId: 'test-dev', prompt: '按需求实现并自测', x: 100, y: 160 },
+      { key: 'n2', name: '编码实现', nodeRole: 'normal', kind: 'agent', assigneeKind: 'agent', agentId: 'test_dev', prompt: '按需求实现并自测', x: 100, y: 160 },
       { key: 'end', name: '完成', nodeRole: 'end', kind: 'marker', x: 0, y: 240 },
     ],
     edges: [{ fromKey: 'start', toKey: 'n1' }, { fromKey: 'n1', toKey: 'n2' }, { fromKey: 'n2', toKey: 'end' }],
@@ -138,8 +138,8 @@ test('synthetic workflow: run→L1 N1→engine dispatch→L2 bind refill→L2 N2
     /* 4. L1 derives the L2 via the subagent tool, then binds it. */
     const l2 = fake.startChild(l1);
     svc.onSubagentStart({ id: l2, parentSessionId: l1, provider: 'spawn' }); // DSH hook
-    const bind = await svc.bindL2(l1, { childSessionId: l2, agentId: 'test-dev', nodeId: n2.id });
-    assert.equal(bind.agentId, 'test-dev');
+    const bind = await svc.bindL2(l1, { childSessionId: l2, agentId: 'test_dev', nodeId: n2.id });
+    assert.equal(bind.agentId, 'test_dev');
     assert.deepEqual(bind.readyNodeIds, [n2.id], 'bind refills the ready node');
     // l2Prompt is directly handoff-able: mission facts + node order + discipline.
     assert.ok(bind.l2Prompt.includes(run.tempDir), 'l2Prompt carries the task temp dir');
@@ -154,7 +154,7 @@ test('synthetic workflow: run→L1 N1→engine dispatch→L2 bind refill→L2 N2
     assert.equal(await sweepOnce(svc), 2, 'derive notice to L1 + refilled node.ready to L2');
     assert.equal(sentTo(fake, l2, 'node.ready').length, 1, 'L2 got exactly one node.ready');
     assert.equal(await sweepOnce(svc), 0, 'second sweep is a no-op (no duplicates)');
-    await svc.bindL2(l1, { childSessionId: l2, agentId: 'test-dev', nodeId: n2.id });
+    await svc.bindL2(l1, { childSessionId: l2, agentId: 'test_dev', nodeId: n2.id });
     assert.equal(sentTo(fake, l2, 'node.ready').length, 1, 're-bind enqueues nothing new (dedupe_key)');
     assert.equal(svc.db.prepare("SELECT count(*) n FROM dispatches WHERE task_id=? AND type='node.ready' AND target_session_id=?").get(run.taskId, l2).n, 1);
 
@@ -202,7 +202,7 @@ test('L2 never crosses into human gates, foreign nodes or foreign tasks', async 
     const endNode = nodes.find(n => n.node_role === 'end');
     const child = fake.startChild(l1);
     svc.onSubagentStart({ id: child, parentSessionId: l1 });
-    const bind = await svc.bindL2(l1, { childSessionId: child, agentId: 'test-dev', nodeId: n2.id });
+    const bind = await svc.bindL2(l1, { childSessionId: child, agentId: 'test_dev', nodeId: n2.id });
     assert.equal(bind.nodeId, n2.id);
 
     // bindL2 refuses human nodes and markers outright — in the human task the
@@ -215,7 +215,7 @@ test('L2 never crosses into human gates, foreign nodes or foreign tasks', async 
     const hNode = humanNodes.find(n => n.template_node_key === 'h');
     const child2 = fake.startChild(l1b);
     svc.onSubagentStart({ id: child2, parentSessionId: l1b });
-    await svc.bindL2(l1b, { childSessionId: child2, agentId: 'test-lead' }); // 带 Agent 身份的普通绑定（E：无身份绑定已被 agent/unresolved 拒绝）
+    await svc.bindL2(l1b, { childSessionId: child2, agentId: 'test_lead' }); // 带 Agent 身份的普通绑定（E：无身份绑定已被 agent/unresolved 拒绝）
     await assert.rejects(() => svc.bindL2(l1b, { childSessionId: child2, nodeId: hNode.id }), /agent node/, 'human node cannot be bound to an L2');
     await assert.rejects(() => svc.bindL2(l1, { childSessionId: child, nodeId: endNode.id }), /agent node/, 'End marker cannot be bound to an L2');
 
