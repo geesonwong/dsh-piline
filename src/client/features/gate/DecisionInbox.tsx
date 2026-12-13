@@ -1,7 +1,8 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { tr } from '../../i18n';
 import { relativeTime, taskHumanBlocked } from '../../lib/format';
 import { decisionBus } from '../../store/decision-bus';
+import { FoldIcon } from '../../components/Icons';
 
 export type DecisionCard = { key: string; heavy: boolean; taskId: string; nodeId?: string; batchId?: string; taskLabel: string; nodeName: string; fromName: string; at: any; count: number; expired: boolean };
 const ts = (v: any) => Number(v) || 0;
@@ -28,12 +29,21 @@ export function decisionCards(state: any): DecisionCard[] {
 }
 
 /** 插件页顶部提醒卡：只写来源（任务 · 环节 · Agent · 时间），不展示题目；点击在弹框里逐题作答。 */
+const COLLAPSE_KEY = 'piline.inbox.collapsed';
+/** 待决策「篮子」：可折叠（状态记在本机），卡片小固定宽度横向流式排列，尽量少占地方。 */
 export function DecisionInbox({ state }: any) {
   const cards = decisionCards(state);
+  const [collapsed, setCollapsed] = useState<boolean>(() => { try { return localStorage.getItem(COLLAPSE_KEY) === '1'; } catch { return false; } });
+  const toggle = () => setCollapsed((v) => { const n = !v; try { localStorage.setItem(COLLAPSE_KEY, n ? '1' : '0'); } catch {} return n; });
   if (!cards.length) return null;
-  return (<div className="pl-inbox" role="region" aria-label={tr('inbox.title')}>
-    <div className="pl-inbox-head"><span className="pl-inbox-badge">{cards.length}</span>{tr('inbox.title')}</div>
-    <div className="pl-inbox-cards">{cards.map((c) => (<button key={c.key} className={'pl-inbox-card' + (c.heavy ? ' heavy' : '')}
+  const expanded = !collapsed;
+  return (<div className={'pl-inbox' + (expanded ? '' : ' collapsed')} role="region" aria-label={tr('inbox.title')}>
+    <button type="button" className="pl-inbox-head" onClick={toggle} aria-expanded={expanded} title={tr(expanded ? 'inbox.collapse' : 'inbox.expand')}>
+      <span className="pl-chev-btn" aria-hidden="true"><FoldIcon open={expanded} size={13} /></span>
+      <span className="pl-inbox-badge">{cards.length}</span>{tr('inbox.title')}
+      {collapsed ? <span className="pl-inbox-sum">{cards.map((c) => c.taskLabel.split(' ')[0]).filter((v, i, a) => a.indexOf(v) === i).join(' · ')}</span> : null}
+      <span className="pl-spacer" /><span className="pl-inbox-hint">{tr(expanded ? 'inbox.collapse' : 'inbox.expand')}</span></button>
+    <div className="pl-inbox-cards" hidden={collapsed}>{cards.map((c) => (<button key={c.key} className={'pl-inbox-card' + (c.heavy ? ' heavy' : '')}
       onClick={() => decisionBus.open(c.heavy ? { kind: 'gate', taskId: c.taskId, nodeId: c.nodeId } : { kind: 'askBatch', batchId: c.batchId, taskId: c.taskId })}>
       <span className="pl-inbox-card-top"><span className="pl-id">{c.taskLabel.split(' ')[0]}</span><span className="pl-inbox-card-task">{c.taskLabel.split(' ').slice(1).join(' ')}</span>
         <span className="pl-inbox-card-kind">{tr(c.heavy ? 'inbox.kindHeavy' : 'inbox.kindLight')}</span><span className="pl-spacer" /><span className="pl-inbox-card-at">{relativeTime(c.at) || ''}</span></span>
