@@ -10,8 +10,8 @@
     "excluded": "品牌名 PiLine、DSH、Start/End/flow/rework 等协议词保留原文不设键；动态数据（Agent 名、任务标题、工作流名、模型名、Skill 名、工作区名、Cycle 名）不翻译",
     "combos": "组合行由键以 “ · ” 拼接，不单设键：工作流元信息「{n} 节点 · {n} 返工边 · {n} 个任务 · 更新 {age}」= workflows.nodeCount + workflows.reworkCount + workflows.taskCount + common.updatedAge；出边行「{target} · {kind}」= workflows.inspector.outEdgeItem；共享后缀 = common.sharedSuffix",
     "totals": {
-      "zh": 932,
-      "en": 932
+      "zh": 933,
+      "en": 933
     }
   },
   "zh": {
@@ -924,11 +924,11 @@
     "skills.collapse": "收起简介",
     "common.clear": "清空",
     "skills.tagProject": "项目",
-    "inbox.kindLight": "轻询问",
-    "inbox.kindHeavy": "重决策",
+    "inbox.kindLight": "询问",
+    "inbox.kindHeavy": "等待",
     "inbox.askCount": "{n} 题待答",
     "inbox.openAsk": "去回答",
-    "inbox.openGate": "去裁决",
+    "inbox.openGate": "去确认",
     "dp.recommended": "建议",
     "dp.batchStep": "第 {n} / {total} 题",
     "dp.pickMulti": "选择答案（可多选）",
@@ -946,7 +946,8 @@
     "inbox.openTask": "去处理",
     "inbox.blockedGeneric": "执行者做不下去了，需要人处理",
     "inbox.blockedExternal": "在等外部条件（接口、依赖或授权），需要人处理",
-    "inbox.blockedHuman": "需要人工处理"
+    "inbox.blockedHuman": "需要人工处理",
+    "inbox.waitingOn": "在等你就「{node}」给出结论"
   },
   "en": {
     "prompt.diffSummary": "+{added} / -{removed} lines",
@@ -1858,11 +1859,11 @@
     "skills.collapse": "Collapse description",
     "common.clear": "Clear",
     "skills.tagProject": "Project",
-    "inbox.kindLight": "Question",
-    "inbox.kindHeavy": "Decision",
+    "inbox.kindLight": "Ask",
+    "inbox.kindHeavy": "Waiting",
     "inbox.askCount": "{n} to answer",
     "inbox.openAsk": "Answer",
-    "inbox.openGate": "Decide",
+    "inbox.openGate": "Confirm",
     "dp.recommended": "Suggested",
     "dp.batchStep": "Question {n} of {total}",
     "dp.pickMulti": "Choose answers (multiple allowed)",
@@ -1877,9 +1878,10 @@
     "inbox.kindBlocked": "Blocked",
     "inbox.blockedBy": "Blocked on {name}",
     "inbox.needsHuman": "Needs a human",
-    "inbox.openTask": "Open task",
+    "inbox.openTask": "Resolve",
     "inbox.blockedGeneric": "The executor could not continue; needs a human",
     "inbox.blockedExternal": "Waiting on something external (API, dependency or approval); needs a human",
-    "inbox.blockedHuman": "Needs a human"
+    "inbox.blockedHuman": "Needs a human",
+    "inbox.waitingOn": "Waiting for your verdict on “{node}”"
   }
 }

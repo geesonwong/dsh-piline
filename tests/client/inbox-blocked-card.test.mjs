@@ -31,7 +31,8 @@ function loadDecisionCards() {
   assert.ok(m, 'taskHumanBlocked found in format.tsx');
   const taskHumanBlocked = new Function('return (' + m[1].replace(/: any/g, '') + ');')();
   /* region 里现在会调 tr() 做原因兜底，给它真实的字典查值。 */
-  const tr = (k) => dict.zh[k] ?? dict.en[k] ?? k;
+  /* 与真实 tr() 一致：取字典值并替换 {var} 占位符，否则带占位符的文案（如 waitingOn）测不出真行为。 */
+  const tr = (k, vars = {}) => String(dict.zh[k] ?? dict.en[k] ?? k).replace(/\{(\w+)\}/g, (_, n) => (n in vars ? String(vars[n]) : `{${n}}`));
   return new Function('taskHumanBlocked', 'tr', region + '\nreturn decisionCards;')(taskHumanBlocked, tr);
 }
 const decisionCards = loadDecisionCards();
@@ -146,4 +147,47 @@ test('⑥ 原因永远不为空：有通知用通知，没有通知（早于「�
   // when a notice exists it wins over the fallback
   assert.equal(decisionCards({ tasks: [task()] })[0].reason, '等待外部接口');
   for (const k of ['inbox.blockedGeneric', 'inbox.blockedExternal', 'inbox.blockedHuman']) assert.ok(dict.zh[k] && dict.en[k], `${k} in both languages`);
+});
+
+test('⑦ 任务已关（终止/完成/归档）不再出任何卡：它的问题无人可答、环节无需解除；开着的任务不受影响', () => {
+  /* 真实现场：T010 被 piline_stop 终止后，两条提问仍是 pending，卡片一直悬着。 */
+  const asksOf = (taskId) => [{ id: 'q1', batchId: 'B1', taskId, status: 'pending', createdAt: 1700000000000, taskDisplayId: 'T010', taskTitle: '消息机制实测', title: '你现在停下后，是否还会去派生 L2？', question: '你现在停下后，是否还会去派生 L2？' }];
+  const mk = (status, extra = {}) => ({ id: 't10', displayId: 'T010', title: '消息机制实测', ownerName: 'Neo', updatedAt: 1700000000000, status, nodes: [], ...extra });
+  assert.equal(decisionCards({ tasks: [mk('terminated')], asks: asksOf('t10') }).length, 0, 'a terminated task yields no ask card');
+  assert.equal(decisionCards({ tasks: [mk('completed')], asks: asksOf('t10') }).length, 0, 'nor a completed one');
+  assert.equal(decisionCards({ tasks: [mk('running', { archivedAt: 1700000001000 })], asks: asksOf('t10') }).length, 0, 'nor an archived one');
+  assert.equal(decisionCards({ tasks: [mk('running')], asks: asksOf('t10') }).length, 1, 'an open task still shows its ask (D7: timeout/expired stays answerable)');
+  // a blocked node on a closed task is likewise not actionable
+  const closedBlocked = mk('terminated', { nodes: [{ id: 'n1', name: '实现', status: 'blocked', blockedReason: 'external', updatedAt: 1 }] });
+  assert.equal(decisionCards({ tasks: [closedBlocked] }).length, 0, 'a blocked node on a terminated task yields no card');
+});
+
+test('⑧ 三类卡片都有中间一行（高度一致，不再悬空）；询问取第一题、等待取环节、受阻取原因', () => {
+  const state = { tasks: [
+    { id: 't1', displayId: 'T1', title: '甲', ownerName: 'Neo', status: 'running', updatedAt: 1, nodes: [{ id: 'n1', name: 'S1 需求共创', status: 'blocked', blockedReason: 'human', updatedAt: 1 }] },
+    { id: 't2', displayId: 'T2', title: '乙', ownerName: 'Neo', status: 'running', updatedAt: 1, nodes: [{ id: 'n2', name: '实现', status: 'blocked', blockedReason: 'external', assigneeName: 'Larry', updatedAt: 1 }] },
+  ], asks: [{ id: 'q1', batchId: 'B1', taskId: 't1', status: 'pending', createdAt: 2, taskDisplayId: 'T1', taskTitle: '甲', title: '要不要支持暗色模式？' }] };
+  const by = Object.fromEntries(decisionCards(state).map((c) => [c.kind + ':' + c.key, c]));
+  const ask = Object.values(by).find((c) => c.kind === 'light'), wait = Object.values(by).find((c) => c.kind === 'heavy'), blocked = Object.values(by).find((c) => c.kind === 'blocked');
+  assert.equal(ask.brief, '要不要支持暗色模式？', 'ask → the first question');
+  assert.ok(wait.brief && /S1 需求共创/.test(wait.brief), 'waiting → names the node it waits on');
+  assert.ok(blocked.reason && blocked.reason.length > 0, 'blocked → its reason');
+  for (const c of [ask, wait, blocked]) assert.ok((c.kind === 'blocked' ? c.reason : c.brief), `${c.kind} has a middle line`);
+  // and the component always renders the row (an empty placeholder keeps the height when there is no text)
+  assert.match(inboxSrc, /pl-inbox-row reason empty/, 'the middle row is always rendered');
+  assert.match(inboxSrc, /card\.kind === 'blocked' \? card\.reason : card\.brief/, 'the row shows reason for blocked, brief otherwise');
+});
+
+test('⑨ 三类命名：受阻 / 询问 / 等待（英文 Blocked / Ask / Waiting），旧名不再出现', () => {
+  assert.equal(dict.zh['inbox.kindBlocked'], '受阻'); assert.equal(dict.en['inbox.kindBlocked'], 'Blocked');
+  assert.equal(dict.zh['inbox.kindLight'], '询问');   assert.equal(dict.en['inbox.kindLight'], 'Ask');
+  assert.equal(dict.zh['inbox.kindHeavy'], '等待');   assert.equal(dict.en['inbox.kindHeavy'], 'Waiting');
+  assert.doesNotMatch(dict.zh['inbox.kindLight'] + dict.zh['inbox.kindHeavy'], /轻询问|重决策/, 'old kind names are gone');
+  assert.equal(dict.zh['inbox.openGate'], '去确认', 'waiting is confirmed, not "decided"');
+  // 代码也必须指向这些键：只改字典不改引用，界面会显示原始 key
+  const kindTable2 = inboxSrc.match(/const KIND: Record<DecisionKind,[\s\S]*?\n\};/); assert.ok(kindTable2, 'KIND table');
+  assert.match(kindTable2[0], /light:\s*\{ badge: 'inbox\.kindLight'/, 'light → kindLight');
+  assert.match(kindTable2[0], /heavy:\s*\{ badge: 'inbox\.kindHeavy'/, 'heavy → kindHeavy');
+  assert.match(kindTable2[0], /blocked:\s*\{ badge: 'inbox\.kindBlocked'/, 'blocked → kindBlocked');
+  assert.match(kindTable2[0], /action: 'inbox\.openGate'/, 'waiting → openGate');
 });

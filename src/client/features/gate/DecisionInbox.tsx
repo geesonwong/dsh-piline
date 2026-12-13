@@ -6,7 +6,7 @@ import { FoldIcon } from '../../components/Icons';
 
 /** 三类待决策卡：轻询问（Agent 提的一组问题）、重决策（人工环节等裁决）、受阻（执行者做不下去了）。 */
 export type DecisionKind = 'light' | 'heavy' | 'blocked';
-export type DecisionCard = { key: string; kind: DecisionKind; taskId: string; nodeId?: string; batchId?: string; taskLabel: string; nodeName: string; fromName: string; at: any; count: number; expired: boolean; reason?: string };
+export type DecisionCard = { key: string; kind: DecisionKind; taskId: string; nodeId?: string; batchId?: string; taskLabel: string; nodeName: string; fromName: string; at: any; count: number; expired: boolean; reason?: string; brief?: string };
 const ts = (v: any) => Number(v) || 0;
 /** 受阻码 → 用户看得懂的一句话（通知缺失时的兜底）。 */
 const BLOCKED_REASON_KEYS: Record<string, string> = { external: 'inbox.blockedExternal', human: 'inbox.blockedHuman' };
@@ -19,10 +19,15 @@ export const taskNodesStuck = (t: any) => (t?.nodes || []).filter((n: any) => n.
 export function decisionCards(state: any): DecisionCard[] {
   const cards: DecisionCard[] = [];
   const label = (t: any) => `${t.displayId || ''} ${t.title || ''}`.trim();
+  /* 任务已关（终止 / 完成 / 归档）就不再出卡：它的问题已无人可答、环节已无需解除，留着只会像 T010 那样悬在那。
+     注意这与 D7「超时问题仍留收件箱可补答」不冲突——D7 说的是仍然开着的任务。 */
+  const open = (t: any) => !t?.archivedAt && t?.status !== 'terminated' && t?.status !== 'completed';
   for (const t of (state?.tasks || [])) {
+    if (!open(t)) continue;
     for (const n of taskHumanBlocked(t)) cards.push({
       key: 'g:' + n.id, kind: 'heavy', taskId: t.id, nodeId: n.id, taskLabel: label(t),
       nodeName: n.name || '', fromName: t.ownerName || 'Agent', at: n.updatedAt || t.updatedAt, count: 1, expired: false,
+      brief: tr('inbox.waitingOn', { node: n.name || '' }),
     });
     /* v0.4.0 消息机制：执行者受阻后不再叫醒 L1，改为在这里给人一张卡，写清哪个环节、为什么。 */
     for (const n of taskNodesStuck(t)) {
@@ -42,6 +47,8 @@ export function decisionCards(state: any): DecisionCard[] {
   const batches = new Map<string, any>();
   for (const m of (Array.isArray(state?.asks) ? state.asks : [])) {
     if (!m?.batchId || m.status === 'answered') continue;
+    const taskOpen = (state?.tasks || []).find((t: any) => t.id === m.taskId);
+    if (taskOpen && !open(taskOpen)) continue;
     const b = batches.get(m.batchId);
     if (b) { b.count += 1; b.expired = b.expired || m.status === 'expired'; }
     else batches.set(m.batchId, { ...m, count: 1, expired: m.status === 'expired' });
@@ -49,6 +56,8 @@ export function decisionCards(state: any): DecisionCard[] {
   for (const b of batches.values()) cards.push({
     key: 'a:' + b.batchId, kind: 'light', taskId: b.taskId, batchId: b.batchId, taskLabel: `${b.taskDisplayId || ''} ${b.taskTitle || ''}`.trim(),
     nodeName: b.batchNodeName || b.nodeName || '', fromName: b.batchFromName || b.fromName || 'Agent', at: b.batchFirstAt || b.createdAt, count: b.count, expired: b.expired,
+    /* 中间一行：这组问题的第一题，让人不点开也知道在问什么。 */
+    brief: String(b.title || b.question || '').trim(),
   });
   const rank: Record<DecisionKind, number> = { blocked: 2, heavy: 1, light: 0 };
   return cards.sort((a, b) => (rank[b.kind] - rank[a.kind]) || (ts(b.at) - ts(a.at)));
@@ -73,7 +82,9 @@ function InboxCard({ card, state, openTask }: { card: DecisionCard; state: any; 
     <span className="pl-inbox-row top"><span className="pl-id">{words[0]}</span><span className="pl-inbox-card-task">{words.slice(1).join(' ')}</span>
       <span className="pl-inbox-card-kind">{tr(k.badge)}</span><span className="pl-spacer" /><span className="pl-inbox-card-at">{relativeTime(card.at) || ''}</span></span>
     <span className="pl-inbox-row src">{card.nodeName ? <span className="pl-inbox-node">{card.nodeName}</span> : null}{k.source(card)}</span>
-    {card.kind === 'blocked' && card.reason ? <span className="pl-inbox-row reason" title={card.reason}>{card.reason}</span> : null}
+    {(card.kind === 'blocked' ? card.reason : card.brief)
+      ? <span className="pl-inbox-row reason" title={card.kind === 'blocked' ? card.reason : card.brief}>{card.kind === 'blocked' ? card.reason : card.brief}</span>
+      : <span className="pl-inbox-row reason empty" aria-hidden="true">&nbsp;</span>}
     <span className="pl-inbox-row foot"><span className="pl-inbox-card-kind sub">{foot}</span>
       {card.expired ? <span className="pl-inbox-expired">{tr('inbox.expired')}</span> : null}<span className="pl-spacer" /><span className="go">{tr(k.action)} →</span></span>
   </button>);
