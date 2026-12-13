@@ -10,8 +10,8 @@
     "excluded": "品牌名 PiLine、DSH、Start/End/flow/rework 等协议词保留原文不设键；动态数据（Agent 名、任务标题、工作流名、模型名、Skill 名、工作区名、Cycle 名）不翻译",
     "combos": "组合行由键以 “ · ” 拼接，不单设键：工作流元信息「{n} 节点 · {n} 返工边 · {n} 个任务 · 更新 {age}」= workflows.nodeCount + workflows.reworkCount + workflows.taskCount + common.updatedAge；出边行「{target} · {kind}」= workflows.inspector.outEdgeItem；共享后缀 = common.sharedSuffix",
     "totals": {
-      "zh": 928,
-      "en": 928
+      "zh": 926,
+      "en": 926
     }
   },
   "zh": {
@@ -784,7 +784,7 @@
     "skills.ownHintGlobal": "Skill 内容随模板保存；复制到工作区后随工作区保存。",
     "skills.ownHintWorkspace": "Skill 内容保存在本工作区，供这里的 Agent 与节点使用。",
     "skills.tagRef": "引用",
-    "skills.tagOwn": "自己的",
+    "skills.tagOwn": "专属",
     "skills.emptyRef": "系统里还没有可引用的 Skill",
     "skills.emptyOwn": "还没有自己的 Skill",
     "skills.upload": "上传 Skill",
@@ -935,13 +935,11 @@
     "tasks.wizard.invalidModel": "请修正格式不合法的模型（需为 provider/model）",
     "tasks.wizard.emptySessions": "该工作流没有可配置的会话。",
     "skills.selectedTitle": "已选 Skill",
-    "skills.selectedHint": "这里列出本环节最终启用的全部 Skill（引用与专属混排）。",
     "skills.poolTitle": "可选 Skill",
-    "skills.emptySelected": "还没有启用任何 Skill；从下方候选池点选，或上传一个。",
+    "skills.emptySelected": "还没有启用任何 Skill，从左侧勾选引用或点击「上传 Skill」。",
     "skills.removeRef": "取消引用",
     "skills.expand": "展开简介",
     "skills.collapse": "收起简介",
-    "skills.tagWsAvailable": "本工作区",
     "common.clear": "清空"
   },
   "en": {
@@ -1865,13 +1863,11 @@
     "tasks.wizard.invalidModel": "Fix invalid model format (expected provider/model)",
     "tasks.wizard.emptySessions": "No configurable sessions in this workflow.",
     "skills.selectedTitle": "Selected Skills",
-    "skills.selectedHint": "Every skill this node ends up using, referenced and owned together.",
     "skills.poolTitle": "Available Skills",
-    "skills.emptySelected": "No skill enabled yet; pick from the pool below or upload one.",
+    "skills.emptySelected": "No skills selected yet. Check from the left pool or click Upload skill.",
     "skills.removeRef": "Remove reference",
     "skills.expand": "Expand description",
     "skills.collapse": "Collapse description",
-    "skills.tagWsAvailable": "In workspace",
     "common.clear": "Clear"
   }
 }

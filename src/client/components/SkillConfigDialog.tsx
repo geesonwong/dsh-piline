@@ -35,17 +35,27 @@ export function SkillConfigDialog({ scope, skills, ownedSkills, catalog, getWork
   const [wsSkills, setWsSkills] = useState(() => (catalog?.ownedSkills || []).map((i: any) => ({ name: String(i.name || ''), description: String(i.description || '') })));
   const [owned, setOwned] = useState<Owned[]>(() => parseOwnedSkills(ownedSkills).map(s => (workspace ? { name: s.name } : { name: s.name, files: { ...s.files } })).sort(byName));
   const [editing, setEditing] = useState<Editing | null>(null), [skillQuery, setSkillQuery] = useState('');
-  /* v0.4.4：条目展开态——点击展开完整简介，失焦/点别处自然收回（同一时刻只展开一条）。 */
+  /* v0.4.4：点击条目正文平滑展开完整简介，移开焦点或点别处自然收缩（精确匹配当前展开条目）。 */
   const [expanded, setExpanded] = useState<string | null>(null);
-  const listRef = useRef<HTMLDivElement | null>(null);
+  const pickRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
     if (!expanded) return;
-    const onDoc = (e: FocusEvent | MouseEvent) => { if (listRef.current && !listRef.current.contains((e.target as Node) || null)) setExpanded(null); };
-    const onBlur = (e: FocusEvent) => onDoc(e);
-    document.addEventListener('mousedown', onDoc); document.addEventListener('focusin', onBlur);
-    return () => { document.removeEventListener('mousedown', onDoc); document.removeEventListener('focusin', onBlur); };
+    const collapseIfOutside = (target: EventTarget | null) => {
+      const node = target instanceof Node ? target : null;
+      const activeEl = pickRef.current?.querySelector(`[data-skill-exp="${CSS.escape(expanded)}"]`);
+      if (!activeEl || !node || !activeEl.contains(node)) setExpanded(null);
+    };
+    const onDown = (e: MouseEvent) => collapseIfOutside(e.target);
+    const onFocus = (e: FocusEvent) => collapseIfOutside(e.target);
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('focusin', onFocus);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('focusin', onFocus);
+    };
   }, [expanded]);
-  /* v0.4 M9：配置弹框搜索——按 name/description 不区分大小写筛选，命中片段高亮。 */
+
+  /* v0.4 M9：配置弹框搜索——按 name/description 不区分大小写筛选，命中片段高亮，Esc 清空。 */
   const q = skillQuery.trim().toLowerCase();
   const matches = (item: any) => !q || String(item.name || '').toLowerCase().includes(q) || String(item.description || '').toLowerCase().includes(q);
   const hl = (text: any) => {
@@ -125,9 +135,8 @@ export function SkillConfigDialog({ scope, skills, ownedSkills, catalog, getWork
     onClose();
   };
 
-  /* v0.4.4 结构：以「已选 / 候选」为主轴（不再是「引用 / 专属」两列）。
-     已选区 = 引用 ∪ 专属，按名字混排，一眼看全本主人最终启用哪些 Skill；
-     候选池 = 系统底座，搜索框与「上传」同处池头（搜索框是池的内在部分，不再被网格当成一列）。 */
+  /* v0.4.4 双栏主轴：左栏「可选 Skill 池」（搜索 + 上传同处栏头，单一勾选语义）；
+     右栏「已选 Skill」（引用 ∪ 专属混排，一眼看全本主人最终启用的全部 Skill）。 */
   const selectedRows = useMemo(() => {
     const rows: Array<{ name: string; description: string; kind: 'ref' | 'own' }> = [];
     for (const name of refs) rows.push({ name, description: baseByName.get(name)?.description || '', kind: 'ref' });
@@ -136,123 +145,125 @@ export function SkillConfigDialog({ scope, skills, ownedSkills, catalog, getWork
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [refs, owned, baseByName, wsSkills]);
   const poolRows = useMemo(() => baseSkills.filter(matches), [baseSkills, q]);
-  /* 专属 Skill 不在系统池里：把工作区里已上传但本主人尚未启用的，也放进候选池（标「可引用」形态），避免上传后找不到。 */
-  const extraPool = useMemo(() => wsSkills.filter((i: { name: string; description: string }) => !baseNames.includes(i.name) && !owned.some(o => o.name === i.name) && matches(i)), [wsSkills, baseNames, owned, q]);
-  const adoptExtra = (name: string) => { setOwned(p => [...p.filter(i => i.name !== name), { name }].sort(byName)); setExpanded(null); };
 
   return (
     <Modal onClose={onClose} label={tr('skills.configTitle')} scope wide>
-      <h2>{tr('skills.configTitle')}</h2>
-      {error ? <div className="pl-error" style={{ marginBottom: 8 }}>{error}</div> : null}
-      {editing ? (
-        <div className="pl-skill-editor">
-          <div className="pl-skill-editor-head">
-            <h3>{tr(editing.originalName ? 'skills.editingExisting' : 'skills.editingNew')}</h3>
-            <button type="button" className="pl-mini" onClick={closeEditor}>{tr('skills.back')}</button></div>
-          <div className="pl-skill-meta">
-            <div className="pl-skill-kv"><span>{tr('skills.nameLabel')}</span><strong>{editing.name || '—'}</strong></div>
-            <div className="pl-skill-kv"><span>{tr('skills.descLabel')}</span><span>{descOf(editing.name, editing.files) || '—'}</span></div></div>
-          <div className="pl-skill-files">{Object.keys(editing.files).sort().map(path => (
-            <div className="pl-skill-file" key={path}>
-              <div className="pl-skill-file-head"><code>{path}</code>{path === 'SKILL.md' ? null : <button type="button" className="pl-mini" onClick={() => removeFile(path)}>{tr('skills.fileRemove')}</button>}</div>
-              <textarea className="pl-textarea pl-skill-file-body" value={editing.files[path]} spellCheck={false} aria-label={path} onChange={e => setFileContent(path, e.target.value)} />
-            </div>))}</div>
-          <div className="pl-skill-addfile">
-            <input className="pl-input" value={filePath} placeholder={tr('skills.fileAddPlaceholder')} aria-label={tr('skills.fileAddPlaceholder')} onChange={e => setFilePath(e.target.value)} />
-            <button type="button" className="pl-mini" disabled={!filePath.trim()} onClick={addFile}>{tr('skills.fileAdd')}</button></div>
-          <div className="pl-edit-actions"><span className="pl-spacer" />
-            <button type="button" className="pl-button" onClick={closeEditor}>{tr('common.cancel')}</button>
-            <button type="button" className="pl-button primary" disabled={busy} onClick={saveEditing}>{tr('skills.save')}</button></div>
-        </div>
-      ) : (
-        <div className="pl-skill-pick">
-          {/* ── 已选：引用 + 专属 混排 ── */}
-          <section className="pl-skill-pick-sec" aria-label={tr('skills.selectedTitle')}>
-            <div className="pl-skill-pick-head">
-              <h3>{tr('skills.selectedTitle')}<span className="pl-skill-pick-cnt">{selectedRows.length}</span></h3>
-              <span className="pl-muted">{tr('skills.selectedHint')}</span>
-            </div>
-            <div className="pl-skill-pick-list" role="list">
-              {selectedRows.length ? selectedRows.map(row => {
-                const isOpen = expanded === 'sel:' + row.name, isOwn = row.kind === 'own';
-                return (
-                  <div key={row.name} role="listitem" className={'pl-skill-item sel' + (isOpen ? ' open' : '')}
-                    tabIndex={0} aria-expanded={isOpen}
-                    onClick={() => setExpanded(isOpen ? null : 'sel:' + row.name)}
-                    onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setExpanded(isOpen ? null : 'sel:' + row.name); } }}>
-                    <span className={'pl-skill-kind ' + row.kind} title={tr(isOwn ? 'skills.tagOwn' : 'skills.tagRef')}>{tr(isOwn ? 'skills.tagOwn' : 'skills.tagRef')}</span>
-                    <div className="pl-skill-item-main">
-                      <div className="pl-skill-name">{hl(row.name)}</div>
-                      {row.description ? <div className="pl-skill-desc"><div className="pl-skill-desc-clip"><div className="pl-skill-desc-full">{hl(row.description)}</div></div></div> : null}
-                    </div>
-                    <div className="pl-skill-item-acts" onClick={e => e.stopPropagation()}>
-                      {isOwn ? (
-                        <>
-                          <button type="button" className="pl-icon-btn" disabled={busy} title={tr('common.edit')} aria-label={tr('common.edit')} onClick={() => openEditor(row.name)}>{tr('common.edit')}</button>
-                          <button type="button" className="pl-icon-btn" disabled={busy} title={tr('skills.disown')} aria-label={tr('skills.disown')} onClick={() => disownOwned(row.name)}>{tr('skills.disown')}</button>
-                          <button type="button" className="pl-icon-btn danger" disabled={busy} title={tr('common.delete')} aria-label={tr('common.delete')}
-                            onClick={() => removeOwned(row.name)}>{tr(confirmName === row.name ? (workspace ? 'skills.confirmDeleteOwn' : 'skills.confirmDelete') : 'common.delete')}</button>
-                        </>
-                      ) : (
-                        <button type="button" className="pl-icon-btn" disabled={busy} title={tr('skills.removeRef')} aria-label={tr('skills.removeRef')} onClick={() => toggleRef(row.name, false)}>×</button>
-                      )}
-                    </div>
-                  </div>);
-              }) : <div className="pl-agent-note">{tr('skills.emptySelected')}</div>}
-            </div>
-          </section>
-
-          {/* ── 候选池：搜索 + 上传 同处池头 ── */}
-          <section className="pl-skill-pick-sec pool" aria-label={tr('skills.poolTitle')}>
-            <div className="pl-skill-pool-bar">
-              <div className="pl-skill-searchbox">
-                <input className="pl-input pl-skill-search" value={skillQuery} placeholder={tr('skills.configSearchPlaceholder')} aria-label={tr('skills.configSearchPlaceholder')}
-                  onKeyDown={e => { if (e.key === 'Escape') { setSkillQuery(''); } }} onChange={e => setSkillQuery(e.target.value)} />
-                {q ? <button type="button" className="pl-skill-search-clear" aria-label={tr('common.clear')} title={tr('common.clear')} onClick={clearQuery}>×</button> : null}
-              </div>
-              <button type="button" className="pl-button" disabled={busy} onClick={() => dirRef.current?.click()}>{tr('skills.upload')}</button>
-              <input type="file" ref={dirRef} multiple webkitdirectory="" style={{ display: 'none' }} aria-label={tr('skills.uploadAria')} onChange={onDirPick} />
-            </div>
-            <div className="pl-skill-pick-list" role="list" ref={listRef}>
-              {poolRows.length ? poolRows.map(item => {
-                const on = refs.has(item.name), key = 'pool:' + item.name, isOpen = expanded === key;
-                return (
-                  <div key={item.name} role="listitem" className={'pl-skill-item' + (on ? ' on' : '') + (isOpen ? ' open' : '')}
-                    tabIndex={0} aria-expanded={isOpen} aria-selected={on} data-skill-pool={item.name}
-                    onClick={() => { toggleRef(item.name, !on); setExpanded(null); }}
-                    onKeyDown={e => {
-                      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleRef(item.name, !on); setExpanded(null); }
-                      else if (e.key === 'ArrowRight') { e.preventDefault(); setExpanded(isOpen ? null : key); }
-                    }}>
-                    <span className="pl-skill-check" aria-hidden="true">{on ? '✓' : ''}</span>
-                    <div className="pl-skill-item-main">
-                      <div className="pl-skill-name">{hl(item.name)}</div>
-                      {item.description ? <div className="pl-skill-desc"><div className="pl-skill-desc-clip"><div className="pl-skill-desc-full">{hl(item.description)}</div></div></div> : null}
-                    </div>
-                    <button type="button" className="pl-skill-more" aria-label={tr(isOpen ? 'skills.collapse' : 'skills.expand')} title={tr(isOpen ? 'skills.collapse' : 'skills.expand')}
-                      aria-expanded={isOpen} tabIndex={-1}
-                      onClick={e => { e.stopPropagation(); setExpanded(isOpen ? null : key); }}>⌄</button>
-                  </div>);
-              }) : null}
-              {extraPool.length ? extraPool.map((item: { name: string; description: string }) => (
-                <div key={item.name} role="listitem" className="pl-skill-item extra" tabIndex={0} data-skill-pool={item.name}
-                  onClick={() => adoptExtra(item.name)}
-                  onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); adoptExtra(item.name); } }}>
-                  <span className="pl-skill-check" aria-hidden="true">＋</span>
-                  <div className="pl-skill-item-main">
-                    <div className="pl-skill-name">{hl(item.name)}</div>
-                    {item.description ? <div className="pl-skill-desc"><div className="pl-skill-desc-clip"><div className="pl-skill-desc-full">{hl(item.description)}</div></div></div> : null}
+      <div className="pl-modal-col pl-skill-modal">
+        <h2>{tr('skills.configTitle')}</h2>
+        {error ? <div className="pl-error" style={{ marginBottom: 8, flex: 'none' }}>{error}</div> : null}
+        {editing ? (
+          <div className="pl-skill-editor">
+            <div className="pl-skill-editor-head">
+              <h3>{tr(editing.originalName ? 'skills.editingExisting' : 'skills.editingNew')}</h3>
+              <button type="button" className="pl-mini" onClick={closeEditor}>{tr('skills.back')}</button></div>
+            <div className="pl-skill-meta">
+              <div className="pl-skill-kv"><span>{tr('skills.nameLabel')}</span><strong>{editing.name || '—'}</strong></div>
+              <div className="pl-skill-kv"><span>{tr('skills.descLabel')}</span><span>{descOf(editing.name, editing.files) || '—'}</span></div></div>
+            <div className="pl-skill-files">{Object.keys(editing.files).sort().map(path => (
+              <div className="pl-skill-file" key={path}>
+                <div className="pl-skill-file-head"><code>{path}</code>{path === 'SKILL.md' ? null : <button type="button" className="pl-mini" onClick={() => removeFile(path)}>{tr('skills.fileRemove')}</button>}</div>
+                <textarea className="pl-textarea pl-skill-file-body" value={editing.files[path]} spellCheck={false} aria-label={path} onChange={e => setFileContent(path, e.target.value)} />
+              </div>))}</div>
+            <div className="pl-skill-addfile">
+              <input className="pl-input" value={filePath} placeholder={tr('skills.fileAddPlaceholder')} aria-label={tr('skills.fileAddPlaceholder')} onChange={e => setFilePath(e.target.value)} />
+              <button type="button" className="pl-mini" disabled={!filePath.trim()} onClick={addFile}>{tr('skills.fileAdd')}</button></div>
+            <div className="pl-modal-actions">
+              <button type="button" className="pl-button" onClick={closeEditor}>{tr('common.cancel')}</button>
+              <button type="button" className="pl-button primary" disabled={busy} onClick={saveEditing}>{tr('skills.save')}</button></div>
+          </div>
+        ) : (
+          <>
+            <div className="pl-skill-pick" ref={pickRef}>
+              {/* ── 左栏：可选 Skill 池（搜索 + 上传同处栏头，单一勾选语义） ── */}
+              <section className="pl-skill-pane pool" aria-label={tr('skills.poolTitle')}>
+                <div className="pl-skill-pane-head">
+                  <h3>{tr('skills.poolTitle')}<span className="pl-skill-pick-cnt">{poolRows.length}</span></h3>
+                </div>
+                <div className="pl-skill-pool-bar">
+                  <div className="pl-skill-searchbox">
+                    <input className="pl-input pl-skill-search" value={skillQuery} placeholder={tr('skills.configSearchPlaceholder')} aria-label={tr('skills.configSearchPlaceholder')}
+                      onKeyDown={e => { if (e.key === 'Escape') { setSkillQuery(''); } }} onChange={e => setSkillQuery(e.target.value)} />
+                    {q ? <button type="button" className="pl-skill-search-clear" aria-label={tr('common.clear')} title={tr('common.clear')} onClick={clearQuery}>×</button> : null}
                   </div>
-                  <span className="pl-skill-tag">{tr('skills.tagWsAvailable')}</span>
-                </div>)) : null}
-              {!poolRows.length && !extraPool.length ? <div className="pl-agent-note">{q ? tr('skills.emptySearch', { q: skillQuery.trim() }) : tr('skills.emptyRef')}</div> : null}
+                  <button type="button" className="pl-button" disabled={busy} onClick={() => dirRef.current?.click()}>{tr('skills.upload')}</button>
+                  <input type="file" ref={dirRef} multiple webkitdirectory="" style={{ display: 'none' }} aria-label={tr('skills.uploadAria')} onChange={onDirPick} />
+                </div>
+                <div className="pl-skill-pick-list" role="list">
+                  {poolRows.length ? poolRows.map(item => {
+                    const on = refs.has(item.name), expKey = 'pool:' + item.name, isOpen = expanded === expKey;
+                    return (
+                      <div key={item.name} role="listitem" data-skill-pool={item.name} data-skill-exp={expKey}
+                        className={'pl-skill-item' + (on ? ' on' : '') + (isOpen ? ' open' : '')}
+                        tabIndex={0} aria-expanded={isOpen}
+                        onClick={() => setExpanded(isOpen ? null : expKey)}
+                        onKeyDown={e => {
+                          if (e.key === 'Enter') { e.preventDefault(); setExpanded(isOpen ? null : expKey); }
+                          else if (e.key === ' ') { e.preventDefault(); toggleRef(item.name, !on); }
+                        }}>
+                        <button type="button" role="checkbox" aria-checked={on} aria-label={item.name} className="pl-skill-check"
+                          onClick={e => { e.stopPropagation(); toggleRef(item.name, !on); }}>{on ? '✓' : ''}</button>
+                        <div className="pl-skill-item-main">
+                          <div className="pl-skill-name">{hl(item.name)}</div>
+                          {item.description ? (
+                            <div className="pl-skill-desc">
+                              <div className="pl-skill-desc-clip"><div className="pl-skill-desc-full">{hl(item.description)}</div></div>
+                            </div>
+                          ) : null}
+                        </div>
+                      </div>);
+                  }) : <div className="pl-agent-note">{q ? tr('skills.emptySearch', { q: skillQuery.trim() }) : tr('skills.emptyRef')}</div>}
+                </div>
+              </section>
+
+              {/* ── 右栏：已选 Skill（引用 + 专属 混排） ── */}
+              <section className="pl-skill-pane selected" aria-label={tr('skills.selectedTitle')}>
+                <div className="pl-skill-pane-head">
+                  <h3>{tr('skills.selectedTitle')}<span className="pl-skill-pick-cnt">{selectedRows.length}</span></h3>
+                </div>
+                <div className="pl-skill-pick-list" role="list">
+                  {selectedRows.length ? selectedRows.map(row => {
+                    const isOwn = row.kind === 'own', expKey = 'sel:' + row.name, isOpen = expanded === expKey;
+                    return (
+                      <div key={row.name} role="listitem" data-skill-sel={row.name} data-skill-exp={expKey}
+                        className={'pl-skill-item sel' + (isOwn ? ' own' : '') + (isOpen ? ' open' : '')}
+                        tabIndex={0} aria-expanded={isOpen}
+                        onClick={() => setExpanded(isOpen ? null : expKey)}
+                        onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setExpanded(isOpen ? null : expKey); } }}>
+                        <div className="pl-skill-item-main">
+                          <div className="pl-skill-sel-top">
+                            <span className="pl-skill-name">{row.name}</span>
+                            <span className={'pl-skill-kind ' + row.kind}>{tr(isOwn ? 'skills.tagOwn' : 'skills.tagRef')}</span>
+                          </div>
+                          {row.description ? (
+                            <div className="pl-skill-desc">
+                              <div className="pl-skill-desc-clip"><div className="pl-skill-desc-full">{row.description}</div></div>
+                            </div>
+                          ) : null}
+                        </div>
+                        <div className="pl-skill-item-acts" onClick={e => e.stopPropagation()}>
+                          {isOwn ? (
+                            <>
+                              <button type="button" className="pl-icon-btn" disabled={busy} title={tr('common.edit')} aria-label={tr('common.edit')} onClick={() => openEditor(row.name)}>{tr('common.edit')}</button>
+                              <button type="button" className="pl-icon-btn" disabled={busy} title={tr('skills.disown')} aria-label={tr('skills.disown')} onClick={() => disownOwned(row.name)}>{tr('skills.disown')}</button>
+                              <button type="button" className="pl-icon-btn danger" disabled={busy} title={tr('common.delete')} aria-label={tr('common.delete')}
+                                onClick={() => removeOwned(row.name)}>{tr(confirmName === row.name ? (workspace ? 'skills.confirmDeleteOwn' : 'skills.confirmDelete') : 'common.delete')}</button>
+                            </>
+                          ) : (
+                            <button type="button" className="pl-icon-btn" disabled={busy} title={tr('skills.removeRef')} aria-label={tr('skills.removeRef')} onClick={() => toggleRef(row.name, false)}>×</button>
+                          )}
+                        </div>
+                      </div>);
+                  }) : <div className="pl-agent-note">{tr('skills.emptySelected')}</div>}
+                </div>
+              </section>
             </div>
-          </section>
-        </div>
-      )}
-      <div className="pl-edit-actions"><span className="pl-spacer" />
-        <button type="button" className="pl-button" onClick={onClose}>{tr('common.cancel')}</button>
-        {editing ? null : <button type="button" className="pl-button primary" onClick={apply}>{tr('common.confirm')}</button>}</div>
+            <div className="pl-modal-actions">
+              <button type="button" className="pl-button" onClick={onClose}>{tr('common.cancel')}</button>
+              <button type="button" className="pl-button primary" onClick={apply}>{tr('common.confirm')}</button>
+            </div>
+          </>
+        )}
+      </div>
     </Modal>
   );
 }

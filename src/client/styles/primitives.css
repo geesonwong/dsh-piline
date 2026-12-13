@@ -286,6 +286,6 @@
 .pl-session-model-input.invalid{border-color:var(--dsw-alias-state-error-primary)}
 .pl-session-model-clear{position:absolute;right:5px;border:0;background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer;font-size:var(--pl-font-sm);line-height:1;padding:2px 4px}
 .pl-session-model-clear:hover{color:var(--dsw-alias-label-primary)}
-/* v0.4 M9：Skill 配置弹框搜索——命中片段高亮（主题色底），无结果空态由列表自身渲染 */
-.pl-skill-search{margin-bottom:10px}
+/* v0.4 M9：Skill 配置弹框搜索——命中片段高亮（主题色底），无结果空态由列表自身渲染。
+   v0.4.4 返工：删除残留的 .pl-skill-search{margin-bottom:10px}——它把搜索框往下顶 10px 叠进按钮行（真机缺陷）。 */
 .pl-fk-hl{background:color-mix(in srgb,var(--pl-scope-own) 30%,transparent);color:var(--dsw-alias-label-primary);border-radius:3px;padding:0 2px;font-weight:700}
