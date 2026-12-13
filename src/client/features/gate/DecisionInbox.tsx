@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
-import { tr } from '../../i18n';
+import { tr, errText } from '../../i18n';
 import { relativeTime, taskHumanBlocked } from '../../lib/format';
 import { decisionBus } from '../../store/decision-bus';
+import { postAction } from '../../store/api';
 import { FoldIcon } from '../../components/Icons';
 
 /** 三类待决策卡：轻询问（Agent 提的一组问题）、重决策（人工环节等裁决）、受阻（执行者做不下去了）。 */
@@ -71,13 +72,23 @@ const KIND: Record<DecisionKind, { badge: string; source: (c: DecisionCard) => s
 };
 
 /** 单张待决策卡。四行固定结构：任务行 / 来源行 /（仅受阻）原因行 / 页脚行。 */
-function InboxCard({ card, state, openTask }: { card: DecisionCard; state: any; openTask?: (t: any) => void }) {
+function InboxCard({ card, state, sessionId, onError }: { card: DecisionCard; state: any; sessionId?: string; onError?: (msg: string) => void }) {
   const k = KIND[card.kind];
   const words = card.taskLabel.split(' ');
   const foot = card.kind === 'light' ? tr(k.foot, { n: card.count }) : tr(k.foot);
-  const onClick = () => card.kind === 'blocked'
-    ? (openTask ? openTask((state?.tasks || []).find((t: any) => t.id === card.taskId)) : null)
-    : decisionBus.open(k.open(card));
+  const [ignoring, setIgnoring] = useState(false);
+  const onClick = () => decisionBus.open(card.kind === 'blocked'
+    ? { kind: 'blocked', taskId: card.taskId, nodeId: card.nodeId, reason: card.reason }
+    : k.open(card));
+  /* 「忽略」（Geeson D2-A）：人在聊天里聊开了、Agent 却忘了入账时，给卡片一个出口。只对询问卡——等待要你确认，受阻要你解除，都不能「忽略」。 */
+  const ignore = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (ignoring || !card.batchId) return;
+    setIgnoring(true);
+    const r: any = await postAction('workspace', 'ask.ignore', { batchId: card.batchId, note: tr('inbox.ignoredNote') }, sessionId);
+    setIgnoring(false);
+    if (!r.ok) { onError?.(errText(r.error, r.code)); return; } /* 失败不能静默：忽略没生效时卡片还在，要让人知道为什么。 */
+  };
   return (<button type="button" className={'pl-inbox-card kind-' + card.kind} data-kind={card.kind} onClick={onClick} title={card.reason || undefined}>
     <span className="pl-inbox-row top"><span className="pl-id">{words[0]}</span><span className="pl-inbox-card-task">{words.slice(1).join(' ')}</span>
       <span className="pl-inbox-card-kind">{tr(k.badge)}</span><span className="pl-spacer" /><span className="pl-inbox-card-at">{relativeTime(card.at) || ''}</span></span>
@@ -86,14 +97,17 @@ function InboxCard({ card, state, openTask }: { card: DecisionCard; state: any; 
       ? <span className="pl-inbox-row reason" title={card.kind === 'blocked' ? card.reason : card.brief}>{card.kind === 'blocked' ? card.reason : card.brief}</span>
       : <span className="pl-inbox-row reason empty" aria-hidden="true">&nbsp;</span>}
     <span className="pl-inbox-row foot"><span className="pl-inbox-card-kind sub">{foot}</span>
-      {card.expired ? <span className="pl-inbox-expired">{tr('inbox.expired')}</span> : null}<span className="pl-spacer" /><span className="go">{tr(k.action)} →</span></span>
+      {card.expired ? <span className="pl-inbox-expired">{tr('inbox.expired')}</span> : null}<span className="pl-spacer" />
+      {card.kind === 'light' ? <span className="pl-inbox-ignore" role="button" tabIndex={0} aria-label={tr('inbox.ignore')} title={tr('inbox.ignoreTip')}
+        onClick={ignore} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); ignore(e as any); } }}>{ignoring ? tr('dp.working') : tr('inbox.ignore')}</span> : null}
+      <span className="go">{tr(k.action)} →</span></span>
   </button>);
 }
 
 /** 插件页顶部提醒卡：只写来源（任务 · 环节 · Agent · 时间），不展示题目；点击在弹框里逐题作答。 */
 const COLLAPSE_KEY = 'piline.inbox.collapsed';
 /** 待决策「篮子」：可折叠（状态记在本机），卡片小固定宽度横向流式排列，尽量少占地方。 */
-export function DecisionInbox({ state, openTask }: any) {
+export function DecisionInbox({ state, openTask, sessionId, onError }: any) {
   const cards = decisionCards(state);
   const [collapsed, setCollapsed] = useState<boolean>(() => { try { return localStorage.getItem(COLLAPSE_KEY) === '1'; } catch { return false; } });
   const toggle = () => setCollapsed((v) => { const n = !v; try { localStorage.setItem(COLLAPSE_KEY, n ? '1' : '0'); } catch {} return n; });
@@ -105,6 +119,6 @@ export function DecisionInbox({ state, openTask }: any) {
       <span className="pl-inbox-badge">{cards.length}</span>{tr('inbox.title')}
       {collapsed ? <span className="pl-inbox-sum">{cards.map((c) => c.taskLabel.split(' ')[0]).filter((v, i, a) => a.indexOf(v) === i).join(' · ')}</span> : null}
       <span className="pl-spacer" /><span className="pl-inbox-hint">{tr(expanded ? 'inbox.collapse' : 'inbox.expand')}</span></button>
-    <div className="pl-inbox-cards" hidden={collapsed}>{cards.map((c) => <InboxCard key={c.key} card={c} state={state} openTask={openTask} />)}</div>
+    <div className="pl-inbox-cards" hidden={collapsed}>{cards.map((c) => <InboxCard key={c.key} card={c} state={state} sessionId={sessionId} onError={onError} />)}</div>
   </div>);
 }

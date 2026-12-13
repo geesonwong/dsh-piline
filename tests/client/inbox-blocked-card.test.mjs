@@ -191,3 +191,42 @@ test('⑨ 三类命名：受阻 / 询问 / 等待（英文 Blocked / Ask / Waiti
   assert.match(kindTable2[0], /blocked:\s*\{ badge: 'inbox\.kindBlocked'/, 'blocked → kindBlocked');
   assert.match(kindTable2[0], /action: 'inbox\.openGate'/, 'waiting → openGate');
 });
+
+/* ── 受阻卡「解除」弹框与询问卡「忽略」（D1-A / D2-A）────────────────────────── */
+const panelSrc = readFileSync(new URL('../../src/client/features/gate/DecisionPanel.tsx', import.meta.url), 'utf8');
+const panelBundle = readFileSync(new URL('../../lib/client.js', import.meta.url), 'utf8');
+
+test('⑩ 受阻卡点开进「解除」弹框，不再只是跳任务；弹框有四类动作并派发到 node.resolveBlocked', () => {
+  // the card opens the blocked dialog through the same bus as the other two kinds (one dialog, three modes)
+  assert.match(inboxSrc, /decisionBus\.open\(card\.kind === 'blocked'\s*\?\s*\{ kind: 'blocked', taskId: card\.taskId, nodeId: card\.nodeId, reason: card\.reason \}/, 'the blocked card opens a blocked dialog carrying its reason');
+  assert.doesNotMatch(inboxSrc, /openTask\(\(state\?\.tasks/, 'it no longer just jumps to the task');
+  // the dialog knows the mode and dispatches the right action
+  assert.match(panelSrc, /isBlocked = target\.kind === 'blocked'/, 'panel recognises the blocked mode');
+  assert.match(panelSrc, /type = 'node\.resolveBlocked'; payload = \{ taskId: target\.taskId, nodeId: target\.nodeId, action: choice/, 'dispatches to node.resolveBlocked with the chosen action');
+  for (const a of ['resume', 'reassign', 'skip', 'terminate']) assert.ok(panelSrc.includes(`id: '${a}'`), `offers the ${a} action`);
+  // skip / terminate are destructive: the confirm button must wear the warn style
+  assert.match(panelSrc, /isBlocked && \(choice === 'skip' \|\| choice === 'terminate'\)\) \? ' warn' : ''/, 'skip and terminate are styled as destructive');
+  // reassign requires a pick and the picker is sourced from real instances, not workflow session definitions
+  assert.match(panelSrc, /if \(choice === 'reassign' && !dest\) \{ setError\(tr\('dp\.pickAgent'\)\); return; \}/, 'reassign without a pick is refused');
+  assert.match(panelSrc, /\(task\.instances \|\| \[\]\)\.filter\(\(i: any\) => i\.kind === 'L2'/, 'picker is built from task.instances (live instances)');
+  // a node that is no longer blocked shows a gone notice instead of the actions
+  assert.match(panelSrc, /node\.status !== 'blocked' \? <div className="pl-dp-bg"><span className="pl-dp-q">\{tr\('dp\.resolveGone'\)\}/, 'already-resolved node shows a gone notice');
+  assert.ok(panelBundle.includes(dict.zh['dp.resolveSkip']) && panelBundle.includes(dict.en['dp.resolveSkip']), 'built bundle embeds the resolve copy');
+});
+
+test('⑪ 「忽略」只在询问卡上；等待与受阻不给忽略；派发 ask.ignore；失败不静默', () => {
+  assert.match(inboxSrc, /\{card\.kind === 'light' \? <span className="pl-inbox-ignore"/, 'only the ask card renders the ignore control');
+  assert.match(inboxSrc, /postAction\('workspace', 'ask\.ignore', \{ batchId: card\.batchId, note: tr\('inbox\.ignoredNote'\) \}, sessionId\)/, 'dispatches ask.ignore for that batch');
+  assert.match(inboxSrc, /if \(!r\.ok\) \{ onError\?\.\(errText\(r\.error, r\.code\)\); return; \}/, 'a failed ignore is reported, not swallowed');
+  assert.doesNotMatch(inboxSrc, /decisionBus\.emitError/, 'no call to a non-existent bus method (that was a silent-failure bug)');
+  assert.match(inboxSrc, /e\.stopPropagation\(\)/, 'clicking ignore does not also open the dialog');
+  // the host toast's real shape is {text, kind} — a wrong key would render as a neutral 2.6s toast
+  const tv = readFileSync(new URL('../../src/client/features/tasks/TasksView.tsx', import.meta.url), 'utf8');
+  const inboxMount = (tv.split('\n').find((l) => l.includes('<DecisionInbox')) || '');
+  assert.match(inboxMount, /sessionId=\{sessionId\}/, 'the inbox receives the session id (needed to attribute the ignore)');
+  assert.ok(inboxMount.includes("setToast({ text: m, kind: 'error' })"), 'errors go through the toast with kind:error'); // literal match: the arrow's braces break a regex here
+  const cssIgnore = readFileSync(new URL('../../src/client/styles/tasks.css', import.meta.url), 'utf8');
+  assert.match(cssIgnore, /\.pl-inbox-ignore\{[^}]*opacity:0/, 'ignore is quiet by default');
+  assert.match(cssIgnore, /\.pl-inbox-card:hover \.pl-inbox-ignore,\.pl-inbox-ignore:focus-visible\{opacity:1\}/, 'and appears on hover or keyboard focus (still reachable by keyboard)');
+  assert.ok(!/#[0-9a-fA-F]{3,8}\b/.test(cssIgnore.split('\n').filter(l => l.includes('pl-inbox-ignore')).join('\n')), 'ignore styles use tokens only');
+});

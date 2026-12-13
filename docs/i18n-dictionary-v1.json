@@ -10,8 +10,8 @@
     "excluded": "品牌名 PiLine、DSH、Start/End/flow/rework 等协议词保留原文不设键；动态数据（Agent 名、任务标题、工作流名、模型名、Skill 名、工作区名、Cycle 名）不翻译",
     "combos": "组合行由键以 “ · ” 拼接，不单设键：工作流元信息「{n} 节点 · {n} 返工边 · {n} 个任务 · 更新 {age}」= workflows.nodeCount + workflows.reworkCount + workflows.taskCount + common.updatedAge；出边行「{target} · {kind}」= workflows.inspector.outEdgeItem；共享后缀 = common.sharedSuffix",
     "totals": {
-      "zh": 933,
-      "en": 933
+      "zh": 951,
+      "en": 951
     }
   },
   "zh": {
@@ -947,7 +947,25 @@
     "inbox.blockedGeneric": "执行者做不下去了，需要人处理",
     "inbox.blockedExternal": "在等外部条件（接口、依赖或授权），需要人处理",
     "inbox.blockedHuman": "需要人工处理",
-    "inbox.waitingOn": "在等你就「{node}」给出结论"
+    "inbox.waitingOn": "在等你就「{node}」给出结论",
+    "dp.blockedTitle": "解除受阻",
+    "dp.resolveSubmit": "确认解除",
+    "dp.resolved": "已解除",
+    "dp.resolveGone": "这个环节已经不在受阻状态。",
+    "dp.resolveNote": "补充说明（可选）",
+    "dp.resolveResume": "已就绪，继续",
+    "dp.resolveResumeDesc": "外部条件已满足（接口、依赖、授权…），让原来的执行者接着做这一步。",
+    "dp.resolveReassign": "换人重做",
+    "dp.resolveReassignDesc": "这一步换一个 Agent 从头做。只能选这个任务里已经有会话的 Agent。",
+    "dp.resolveSkip": "跳过这一步",
+    "dp.resolveSkipDesc": "判定这一步可以不做：按「已处理」记录并继续后面的流程。会留痕说明是人工跳过的。",
+    "dp.resolveTerminate": "终止任务",
+    "dp.resolveTerminateDesc": "不做了，结束整个任务。之后的步骤都不会再执行。",
+    "dp.pickAgent": "改派给：",
+    "dp.noReassignable": "没有可改派的 Agent——这个任务里没有其他带会话的 Agent。",
+    "inbox.ignore": "忽略",
+    "inbox.ignoreTip": "在聊天里已经聊过、Agent 却没有记录时用：这组问题按「人工忽略」关闭，并通知 Agent 不要再问。",
+    "inbox.ignoredNote": "已在聊天中沟通，无需再答"
   },
   "en": {
     "prompt.diffSummary": "+{added} / -{removed} lines",
@@ -1882,6 +1900,24 @@
     "inbox.blockedGeneric": "The executor could not continue; needs a human",
     "inbox.blockedExternal": "Waiting on something external (API, dependency or approval); needs a human",
     "inbox.blockedHuman": "Needs a human",
-    "inbox.waitingOn": "Waiting for your verdict on “{node}”"
+    "inbox.waitingOn": "Waiting for your verdict on “{node}”",
+    "dp.blockedTitle": "Resolve blocked node",
+    "dp.resolveSubmit": "Resolve",
+    "dp.resolved": "Resolved",
+    "dp.resolveGone": "This node is no longer blocked.",
+    "dp.resolveNote": "Add a note (optional)",
+    "dp.resolveResume": "Ready — continue",
+    "dp.resolveResumeDesc": "The external condition is now met (API, dependency, approval…). The same executor picks up where it left off.",
+    "dp.resolveReassign": "Reassign",
+    "dp.resolveReassignDesc": "A different Agent redoes this step from the beginning. Only Agents that already have a session in this task can be chosen.",
+    "dp.resolveSkip": "Skip this step",
+    "dp.resolveSkipDesc": "Decide this step is not needed: it is recorded as handled and the flow continues. A note records that a human skipped it.",
+    "dp.resolveTerminate": "Terminate task",
+    "dp.resolveTerminateDesc": "Stop here and end the whole task. No later step will run.",
+    "dp.pickAgent": "Reassign to:",
+    "dp.noReassignable": "No Agent to reassign to — this task has no other Agent with a session.",
+    "inbox.ignore": "Ignore",
+    "inbox.ignoreTip": "Use when you already settled this in chat but the Agent never recorded it: the group is closed as ignored and the Agent is told not to ask again.",
+    "inbox.ignoredNote": "Already settled in chat; no answer needed"
   }
 }

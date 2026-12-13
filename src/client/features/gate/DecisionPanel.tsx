@@ -21,15 +21,26 @@ export function DecisionPanel({ state, sessionId }: any) {
   const [comment, setComment] = useState(''), [step, setStep] = useState(0), [drafts, setDrafts] = useState<Record<string, AskDraft>>({});
   const [busy, setBusy] = useState(false), [error, setError] = useState<string | null>(null), [done, setDone] = useState<string | null>(null);
 
-  useEffect(() => decisionBus.subscribe((t: any) => { setTarget(t); setChoice('approve'); setDest(null); setComment(''); setStep(0); setDrafts({}); setError(null); setDone(null); }), []);
+  useEffect(() => decisionBus.subscribe((t: any) => { setTarget(t); setChoice(t?.kind === 'blocked' ? 'resume' : 'approve'); setDest(null); setComment(''); setStep(0); setDrafts({}); setError(null); setDone(null); }), []);
   const busyRef = useRef(busy); busyRef.current = busy;
   const close = useCallback(() => { if (!busyRef.current) setTarget(null); }, []);
   useDialogFocus(panelRef, close, !!target);
   if (!target) return null;
 
-  const isGate = target.kind === 'gate', isBatch = target.kind === 'askBatch';
+  const isGate = target.kind === 'gate', isBatch = target.kind === 'askBatch', isBlocked = target.kind === 'blocked';
   const task = (state?.tasks || []).find((t: any) => t.id === target.taskId) || null;
-  const node = isGate && task ? (task.nodes || []).find((n: any) => n.id === target.nodeId) : null;
+  const node = (isGate || isBlocked) && task ? (task.nodes || []).find((n: any) => n.id === target.nodeId) : null;
+  /* 受阻卡的「解除」（Geeson D1-A）：四类动作。改派只列本任务里**有会话**的 Agent——实例是按会话建的，没有会话的 Agent 无法直接改派（Host 也会拒）。 */
+  const RESOLVE_ACTIONS = [
+    { id: 'resume', label: 'dp.resolveResume', desc: 'dp.resolveResumeDesc' },
+    { id: 'reassign', label: 'dp.resolveReassign', desc: 'dp.resolveReassignDesc' },
+    { id: 'skip', label: 'dp.resolveSkip', desc: 'dp.resolveSkipDesc' },
+    { id: 'terminate', label: 'dp.resolveTerminate', desc: 'dp.resolveTerminateDesc' },
+  ];
+  /* 数据源是 task.instances（本次任务的真实例），不是 task.sessions（那只是工作流的会话定义）。
+     只列有会话的 L2 Agent，并排除当前责任人。 */
+  const agentName = (id: string) => (state?.agents || []).find((a: any) => a.id === id)?.displayName || (state?.agents || []).find((a: any) => a.id === id)?.name || id;
+  const reassignable = isBlocked && task ? (task.instances || []).filter((i: any) => i.kind === 'L2' && i.agentId && i.agentId !== node?.assigneeAgentId).map((i: any) => ({ agentId: i.agentId, name: agentName(i.agentId) })) : [];
   const batch = isBatch ? (state?.asks || []).filter((m: any) => m.batchId === target.batchId && m.status !== 'answered').sort((a: any, b: any) => (a.seq || 0) - (b.seq || 0)) : [];
   const cur = batch[step] || batch[0] || null, curDraft = cur ? (drafts[cur.id] || { selected: [], text: '' }) : { selected: [], text: '' };
   const targets = isGate && task ? (task.edges || []).filter((e: any) => e.kind === 'rework' && e.fromId === target.nodeId).map((e: any) => ({ nodeId: e.toId, name: (task.nodes || []).find((n: any) => n.id === e.toId)?.name || e.toId, used: e.currentIterations || 0, max: e.maxIterations || 0 })) : [];
@@ -41,7 +52,10 @@ export function DecisionPanel({ state, sessionId }: any) {
   const submit = async () => {
     if (busy) return;
     let payload: any, type: string;
-    if (isGate) {
+    if (isBlocked) {
+      if (choice === 'reassign' && !dest) { setError(tr('dp.pickAgent')); return; }
+      type = 'node.resolveBlocked'; payload = { taskId: target.taskId, nodeId: target.nodeId, action: choice, ...(choice === 'reassign' ? { agentId: dest } : {}), ...(comment.trim() ? { note: comment.trim() } : {}) };
+    } else if (isGate) {
       if (choice === 'rework') { if (!targets.length) { setError(tr('dp.noTarget')); return; } if (!comment.trim()) { setError(tr('dp.commentNeed')); return; } }
       type = 'task.gate'; payload = { taskId: target.taskId, nodeId: target.nodeId, verdict: choice, ...(choice === 'rework' ? { targetNodeId: dest || targets[0]?.nodeId } : {}), ...(comment.trim() ? { note: comment.trim() } : {}) };
     } else {
@@ -56,20 +70,31 @@ export function DecisionPanel({ state, sessionId }: any) {
     setDone(isGate ? choice : String(r.data?.result?.receipt || tr('inbox.answered')));
   };
 
-  const verdict = String(task?.note?.verdict || node?.prompt || ''), title = tr(isGate ? 'dp.gateTitle' : 'dp.askTitle');
-  const submitLabel = isGate ? (busy ? tr('dp.working') : done ? tr('dp.decided') : choice === 'approve' ? tr('dp.submitDecision') : choice === 'rework' ? tr('dp.submitRework') : tr('gate.abort')) : (busy ? tr('dp.working') : tr('dp.submitBatch'));
+  const verdict = String(task?.note?.verdict || node?.prompt || ''), title = tr(isBlocked ? 'dp.blockedTitle' : isGate ? 'dp.gateTitle' : 'dp.askTitle');
+  const submitLabel = isBlocked ? (busy ? tr('dp.working') : done ? tr('dp.resolved') : tr('dp.resolveSubmit')) : isGate ? (busy ? tr('dp.working') : done ? tr('dp.decided') : choice === 'approve' ? tr('dp.submitDecision') : choice === 'rework' ? tr('dp.submitRework') : tr('gate.abort')) : (busy ? tr('dp.working') : tr('dp.submitBatch'));
   const last = step >= batch.length - 1;
   const footer = (<>{error ? <div className="pl-dp-error" role="alert">{error}</div> : null}
-    {done ? <div className="pl-dp-done">{isGate ? tr('dp.decided') : tr('dp.batchDone', { name: cur?.batchFromName || cur?.fromName || 'Agent', receipt: done })}</div> : null}
+    {done ? <div className="pl-dp-done">{isBlocked ? tr('dp.resolved') : isGate ? tr('dp.decided') : tr('dp.batchDone', { name: cur?.batchFromName || cur?.fromName || 'Agent', receipt: done })}</div> : null}
     <div className="pl-dp-bar"><button className="pl-button ghost" onClick={close} disabled={busy}>{tr('dp.later')}</button>
       {!isGate && step > 0 ? <button className="pl-button" onClick={() => setStep((s) => s - 1)} disabled={busy}>{tr('dp.prev')}</button> : null}
       {!isGate && !last ? <button className="pl-button primary" onClick={() => setStep((s) => s + 1)} disabled={busy}>{tr('dp.next')}</button> : null}
-      <button className={'pl-button primary' + (isGate && choice === 'rework' ? ' warn' : '')} onClick={submit} disabled={busy || !!done || (!isGate && !last)}>{submitLabel}</button></div></>);
+      <button className={'pl-button primary' + ((isGate && choice === 'rework') || (isBlocked && (choice === 'skip' || choice === 'terminate')) ? ' warn' : '')} onClick={submit} disabled={busy || !!done || (isBatch && !last) || (isBlocked && choice === 'reassign' && !reassignable.length)}>{submitLabel}</button></div></>);
 
   return (<div className="pl-modal pl-modal-dp" onClick={close} role="presentation">
     <div className={'pl-dp-panel' + (isGate ? ' wide' : '')} ref={panelRef} onClick={e => e.stopPropagation()} role="dialog" aria-modal="true" aria-label={title}>
       <div className="pl-dp-head"><span className="pl-dp-title">{title}</span>{task ? <><span className="pl-id">{task.displayId}</span><span className="pl-dp-sub">{task.title}</span></> : null}<span className="pl-spacer" /><button className="pl-button ghost" onClick={close} aria-label={tr('dp.close')}>✕</button></div>
-      {isGate && (!task || !node) || isBatch && !batch.length ? <div className="pl-dp-body">{tr('dp.gone')}<div className="pl-dp-bar"><button className="pl-button" onClick={close}>{tr('dp.close')}</button></div></div>
+      {(isGate || isBlocked) && (!task || !node) || isBatch && !batch.length ? <div className="pl-dp-body">{tr('dp.gone')}<div className="pl-dp-bar"><button className="pl-button" onClick={close}>{tr('dp.close')}</button></div></div>
+        : isBlocked ? (<div className="pl-dp-body">
+          {node.status !== 'blocked' ? <div className="pl-dp-bg"><span className="pl-dp-q">{tr('dp.resolveGone')}</span></div> : (<>
+          <div className="pl-dp-bg"><span className="pl-dp-q">{node.name}</span><span className="pl-dp-qdetail">{target.reason || tr('inbox.blockedGeneric')}</span></div>
+          <div className="pl-dp-meta">{node.assigneeName ? tr('inbox.blockedBy', { name: node.assigneeName }) : null}</div>
+          <div className="pl-dp-sec">{tr('dp.yourDecision')}</div>
+          {RESOLVE_ACTIONS.map((a) => (<React.Fragment key={a.id}>
+            <OptionRow label={tr(a.label)} desc={a.id === 'reassign' && !reassignable.length ? tr('dp.noReassignable') : tr(a.desc)} on={choice === a.id} onClick={() => { setChoice(a.id); setDest(a.id === 'reassign' ? (reassignable[0]?.agentId || null) : null); }} />
+            {a.id === 'reassign' && choice === 'reassign' && reassignable.length ? <div className="pl-dp-dest">{tr('dp.pickAgent')}{reassignable.map((s: any) => <button key={s.agentId} className={'pl-button sm' + (dest === s.agentId ? ' primary' : '')} onClick={() => setDest(s.agentId)}>{s.name}</button>)}</div> : null}
+          </React.Fragment>))}
+          <textarea className="pl-dp-text" rows={2} value={comment} placeholder={tr('dp.resolveNote')} disabled={busy || !!done} onChange={e => setComment(e.target.value)} />{footer}</>)}
+        </div>)
         : isGate ? (<div className="pl-dp-body">
           <div className="pl-dp-flow">{steps.map((s: any, i: number) => <React.Fragment key={s.id}>{i ? <span className={'ln' + (isStepDone(s.status) ? ' done' : '')} /> : null}<span className={'st' + (isStepDone(s.status) ? ' done' : '') + (s.id === node?.id ? ' cur' : '')}><i />{s.name}</span></React.Fragment>)}</div>
           <div className="pl-dp-grid"><div>
