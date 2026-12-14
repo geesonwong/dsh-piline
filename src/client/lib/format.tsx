@@ -4,7 +4,7 @@ import { pluralText } from '../../shared/ui-format';
 import { tr } from '../i18n';
 import { Avatar } from '../components/Avatar';
 import { StatusIcon } from '../components/Icons';
-import { LEGACY_STATUS_LABEL, TASK_STATUS_LABEL, NODE_STATUS_LABEL } from '../../shared/status';
+import { LEGACY_STATUS_LABEL, TASK_STATUS_LABEL, NODE_STATUS_LABEL, TASK_OUTCOME_LABEL, PAUSE_PHASE_LABEL } from '../../shared/status';
 
 const h = React.createElement;
 /** 旧 UI 状态名（todo/running/blocked/done/terminated/paused）的标签，引用共享词表。 */
@@ -15,6 +15,14 @@ export const taskStatusText = (s: any): string => (s && (TASK_STATUS_LABEL as Re
 /** v0.4.0 M1：环节显示状态（displayStatus 回退旧 status）+ 按词表取标签。 */
 export const nodeDisplayStatus = (n: any): string => (n && (n.displayStatus || n.status)) || '';
 export const nodeStatusText = (s: any): string => { const k = s && ((NODE_STATUS_LABEL as Record<string, string>)[s] || STATUS_LABEL[s]); return k ? tr(k) : (s || ''); };
+/** v0.4.0 M2：状态旁的附加文字——暂停阶段（D10 收尾中）或已完成时的 outcome（成功/取消/中止）。 */
+export const taskStatusExtra = (t: any): string => {
+  if (!t) return '';
+  if (t.status === 'paused' && t.pausePhase === 'draining') return tr(PAUSE_PHASE_LABEL.draining);
+  if ((t.status === 'done' || t.status === 'completed') && t.outcome) { const k = TASK_OUTCOME_LABEL[String(t.outcome)]; return k ? tr(k) : ''; }
+  return '';
+};
+
 export const statusBadge = (s: any) => h('span', { className: 'pl-sbadge ' + (s || '') }, statusText(s));
 export const statusCell = (s: any) => h('span', { className: 'pl-pstatus ' + (s || '') }, h(StatusIcon, { status: s, size: 16 }), statusText(s));
 

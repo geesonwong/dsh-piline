@@ -1,4 +1,4 @@
-// 5-Dimensional Automated Database Gate for dsh-piline (Global v24 / Workspace v26 / D1=A):
+// 5-Dimensional Automated Database Gate for dsh-piline (Global v24 / Workspace v27 / D1=A):
 //   Dim 1: Dual-path schema equivalence (fresh vs legacy v1/v10/v15/v17/v24 upgrades)
 //   Dim 2: Global <-> Workspace constraint & trigger symmetry (reverse probes)
 //   Dim 3: Zero duplicate B-Tree indexes across every table in both databases
@@ -50,7 +50,7 @@ async function loadHostModules() {
       fromHost: true,
     };
   }
-  return { ensureDatabase: null, GLOBAL_SCHEMA_VERSION: 24, WORKSPACE_SCHEMA_VERSION: 26, enqueueDispatch: null, fromHost: false };
+  return { ensureDatabase: null, GLOBAL_SCHEMA_VERSION: 24, WORKSPACE_SCHEMA_VERSION: 27, enqueueDispatch: null, fromHost: false };
 }
 
 function tableNames(db) {
@@ -327,7 +327,7 @@ try {
   const freshWs = new DatabaseSync(':memory:');
   freshWs.exec('PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000');
   freshWs.exec(readFileSync(workspaceSchemaPath, 'utf8'));
-  freshWs.prepare('INSERT INTO workspace_meta (id,schema_version,workspace_id,workspace_path,next_task_seq) VALUES (1,26,?,?,1)')
+  freshWs.prepare('INSERT INTO workspace_meta (id,schema_version,workspace_id,workspace_path,next_task_seq) VALUES (1,27,?,?,1)')
     .run('piline', '/tmp/piline-verify');
   freshWs.exec(readFileSync(workspaceSeedPath, 'utf8'));
 
@@ -381,8 +381,8 @@ try {
   // DIM 1: Dual-path schema equivalence (fresh Global v24 / Workspace v26 vs legacy upgrades)
   // =========================================================================
   if (host.ensureDatabase) {
-    // Workspace upgrades: v1, v15, v17 (legacy tables), v24 (instance model backfill)
-    for (const ver of [1, 15, 17, 24]) {
+    // Workspace upgrades: v1, v15, v17 (legacy tables), v24 (instance model backfill), v26 (paused rows -> 027)
+    for (const ver of [1, 15, 17, 24, 26]) {
       const p = join(scratch, `ws-v${ver}.db`);
       const legacy = buildLegacyWorkspace(p, ver);
       if (ver === 17) {
@@ -416,11 +416,20 @@ try {
         legacy.prepare("INSERT INTO agent_instances (id,workspace_id,root_session_id,task_id,agent_id,session_key,parent_agent_instance_id,kind,is_task_owner,depth,seq,runtime_name,display_name,path,status) VALUES ('ai-l2','verify-ws','r1','t1','a2','s_a2','ai-l1','L2',0,2,1,'t001-a2','L2','root/t001-a2','active')").run();
         legacy.prepare("INSERT INTO agent_instances (id,workspace_id,root_session_id,task_id,agent_id,session_key,parent_agent_instance_id,kind,is_task_owner,depth,seq,runtime_name,display_name,path,status) VALUES ('ai-miss','verify-ws','r1','t1','a2','s_missing','ai-l1','L2',0,2,2,'t001-miss','Miss','root/t001-miss','active')").run();
       }
+      if (ver === 26) {
+        legacy.prepare("INSERT INTO agents (id,workspace_id,kind,name,avatar_seed) VALUES ('a1','verify-ws','agent','a1','seed01')").run();
+        legacy.prepare("INSERT INTO graphs (id,workspace_id,key,name) VALUES ('g1','verify-ws','k1','G')").run();
+        legacy.prepare("INSERT INTO graph_versions (id,graph_id,version,status,default_l1_agent_id) VALUES ('gv1','g1',1,'draft','a1')").run();
+        legacy.prepare("UPDATE graph_versions SET status='published', published_at=1700000000000 WHERE id='gv1'").run();
+        legacy.prepare("INSERT INTO tasks (id,workspace_id,display_id,root_session_id,graph_id,graph_version_id,title,l1_agent_id,status,status_reason) VALUES ('t-paused','verify-ws','T001','r1','g1','gv1','Paused Task','a1','blocked','paused')").run();
+        legacy.prepare("INSERT INTO tasks (id,workspace_id,display_id,root_session_id,graph_id,graph_version_id,title,l1_agent_id,status,status_reason) VALUES ('t-blocked','verify-ws','T002','r1','g1','gv1','Legacy Blocked','a1','blocked','l1-exited')").run();
+        legacy.prepare("INSERT INTO tasks (id,workspace_id,display_id,root_session_id,graph_id,graph_version_id,title,l1_agent_id,status) VALUES ('t-run','verify-ws','T003','r1','g1','gv1','Running Task','a1','running')").run();
+      }
       legacy.close();
       const up = host.ensureDatabase(p, { kind: 'workspace', schemaPath: workspaceSchemaPath, workspaceId: 'verify-ws', workspacePath: '/tmp/piline-verify' });
-      assert(up.schemaVersion === 26, `workspace v${ver} -> v26 schemaVersion`);
-      assertSchemaEquivalent(`workspace v${ver}->v26`, freshWs, up.db);
-      assertZeroDuplicateIndexes(`workspace v${ver}->v26`, up.db);
+      assert(up.schemaVersion === 27, `workspace v${ver} -> v27 schemaVersion`);
+      assertSchemaEquivalent(`workspace v${ver}->v27`, freshWs, up.db);
+      assertZeroDuplicateIndexes(`workspace v${ver}->v27`, up.db);
       assert(up.db.prepare("SELECT value FROM workspace_settings WHERE key='v19_config_mirror_pending'").get()?.value === '1',
         `workspace v${ver}->v19 leaves config-mirror pending flag`);
       if (ver === 17) {
@@ -442,6 +451,14 @@ try {
         assert(up.db.prepare("SELECT model FROM agent_instances WHERE id='ai-l1'").get().model === 'zai/glm-5.4', 'v24->v25 backfilled L1 agent_instances.model');
         assert(up.db.prepare("SELECT model FROM agent_instances WHERE id='ai-l2'").get().model === 'bailian/qwen-max', 'v24->v25 backfilled L2 agent_instances.model');
         assert(up.db.prepare("SELECT model FROM agent_instances WHERE id='ai-miss'").get().model === '', 'v24->v25 missing session keeps empty string');
+      }
+      if (ver === 26) {
+        const pausedTask = up.db.prepare("SELECT status,status_reason FROM tasks WHERE id='t-paused'").get();
+        assert(pausedTask.status === 'paused' && pausedTask.status_reason === null, 'v26->v27 paused row promoted to status=paused with status_reason=NULL');
+        const blockedTask = up.db.prepare("SELECT status,status_reason FROM tasks WHERE id='t-blocked'").get();
+        assert(blockedTask.status === 'running' && blockedTask.status_reason === null, 'v26->v27 legacy blocked row downgraded to running (task-level blocked removed)');
+        assert(up.db.prepare("SELECT status FROM tasks WHERE id='t-run'").get().status === 'running', 'v26->v27 running row untouched');
+        rejectOn(up.db, 'v27 tasks.status rejects blocked', "INSERT INTO tasks (id,workspace_id,display_id,root_session_id,graph_id,graph_version_id,title,l1_agent_id,status) VALUES ('t-bad','verify-ws','T009','r1','g1','gv1','Bad','a1','blocked')");
       }
       up.db.close();
     }
@@ -522,7 +539,7 @@ try {
       }
       up.db.close();
     }
-  console.log('PASS [Dim 1] Dual-path schema equivalence (Workspace v1/v15/v17/v24 -> v26 & Global v1/v10/v15-no-sort/v17 -> v24)');
+  console.log('PASS [Dim 1] Dual-path schema equivalence (Workspace v1/v15/v17/v24/v26 -> v27 & Global v1/v10/v15-no-sort/v17 -> v24)');
   } else {
     console.log('PASS [Dim 1] Fresh schema shape verified (standalone db/ mode)');
   }
@@ -705,7 +722,7 @@ try {
   // DIM 5: Migration step rollback & Rework round 2/3 outbox probe
   // =========================================================================
   if (host.ensureDatabase && host.enqueueDispatch) {
-    // 5a. Fault injection at step k=17 -> rolls back cleanly to k-1=16, then resumes idempotently to 26
+    // 5a. Fault injection at step k=17 -> rolls back cleanly to k-1=16, then resumes idempotently to 27
     const migDir = join(scratch, 'fault-migs');
     cpSync(join(here, 'workspace'), migDir, { recursive: true });
     const step17Path = join(migDir, '017_owned_skills.sql');
@@ -736,11 +753,11 @@ try {
     const leakedCol = checkDb.prepare("SELECT count(*) n FROM pragma_table_info('agents') WHERE name='owned_skills_json'").get().n;
     checkDb.close();
     assert(verAfterFail === 16, `expected schema_version=16 after step 17 fault, got ${verAfterFail}`);
-    assert(migsAfterFail.includes(16) && !migsAfterFail.includes(17) && !migsAfterFail.includes(18) && !migsAfterFail.includes(19) && !migsAfterFail.includes(20) && !migsAfterFail.includes(21) && !migsAfterFail.includes(22) && !migsAfterFail.includes(23) && !migsAfterFail.includes(24) && !migsAfterFail.includes(25) && !migsAfterFail.includes(26),
+    assert(migsAfterFail.includes(16) && !migsAfterFail.includes(17) && !migsAfterFail.includes(18) && !migsAfterFail.includes(19) && !migsAfterFail.includes(20) && !migsAfterFail.includes(21) && !migsAfterFail.includes(22) && !migsAfterFail.includes(23) && !migsAfterFail.includes(24) && !migsAfterFail.includes(25) && !migsAfterFail.includes(26) && !migsAfterFail.includes(27),
       `schema_migrations stopped at 16: [${migsAfterFail.join(',')}]`);
     assert(leakedCol === 0, 'step 17 ALTER TABLE rolled back completely (no leaked owned_skills_json column)');
 
-    // Restore step 17 and resume idempotently to v26
+    // Restore step 17 and resume idempotently to v27
     writeFileSync(step17Path, originalStep17);
     const resumed = host.ensureDatabase(faultDbPath, {
       kind: 'workspace',
@@ -749,13 +766,13 @@ try {
       workspaceId: 'verify-rb',
       workspacePath: '/tmp/piline-rb',
     });
-    assert(resumed.schemaVersion === 26, `resumed migration reaches 26, got ${resumed.schemaVersion}`);
+    assert(resumed.schemaVersion === 27, `resumed migration reaches 27, got ${resumed.schemaVersion}`);
     const migsAfterResume = resumed.db.prepare('SELECT version FROM schema_migrations ORDER BY version').all().map(r => r.version);
-    assert(migsAfterResume.includes(16) && migsAfterResume.includes(17) && migsAfterResume.includes(18) && migsAfterResume.includes(19) && migsAfterResume.includes(20) && migsAfterResume.includes(21) && migsAfterResume.includes(22) && migsAfterResume.includes(23) && migsAfterResume.includes(24) && migsAfterResume.includes(25) && migsAfterResume.includes(26),
-      `schema_migrations contains 16..26 after resume: [${migsAfterResume.join(',')}]`);
-    assertSchemaEquivalent('rollback-resumed v15->v26', freshWs, resumed.db);
+    assert(migsAfterResume.includes(16) && migsAfterResume.includes(17) && migsAfterResume.includes(18) && migsAfterResume.includes(19) && migsAfterResume.includes(20) && migsAfterResume.includes(21) && migsAfterResume.includes(22) && migsAfterResume.includes(23) && migsAfterResume.includes(24) && migsAfterResume.includes(25) && migsAfterResume.includes(26) && migsAfterResume.includes(27),
+      `schema_migrations contains 16..27 after resume: [${migsAfterResume.join(',')}]`);
+    assertSchemaEquivalent('rollback-resumed v15->v27', freshWs, resumed.db);
     resumed.db.close();
-    console.log('PASS [Dim 5a] Migration step k=17 fault rolls back to k-1=16 and resumes idempotently to 26');
+    console.log('PASS [Dim 5a] Migration step k=17 fault rolls back to k-1=16 and resumes idempotently to 27');
 
     // 5b. Rework round 1/2/3 causal outbox probe (enqueueDispatch with distinct causeId)
     const r1 = host.enqueueDispatch(freshWs, {

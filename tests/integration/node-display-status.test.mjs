@@ -93,8 +93,8 @@ test('已暂停覆盖（D11）：未开始/待领取/受阻 → paused；进行�
     setNode(svc, taskId, 'n_wait', 'blocked', 0, 'human');
     setNode(svc, taskId, 'n_ext', 'blocked', 0, 'external');
     setNode(svc, taskId, 'n_done', 'completed', 0);
-    /* M1 仍沿用旧暂停写法 blocked + status_reason='paused'（M2 迁移 027 才升格为 status='paused'）。 */
-    svc.db.prepare("UPDATE tasks SET status='blocked', status_reason='paused' WHERE id=?").run(taskId);
+    /* M2：暂停已升格为 status='paused'（迁移 027）。 */
+    svc.db.prepare("UPDATE tasks SET status='paused', status_reason=NULL WHERE id=?").run(taskId);
     const nodes = byKey(nodesOf(svc, taskId));
     for (const k of ['n_not', 'n_ready', 'n_ext', 'end']) assert.equal(nodes[k].displayStatus, 'paused', `${k} 被已暂停覆盖`);
     assert.equal(nodes.n_run.displayStatus, 'running');

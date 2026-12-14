@@ -5,7 +5,7 @@ import { mustGet } from '../core/errors.js';
 import { insertRow } from '../core/db.js';
 import { deriveNodeDisplayStatus } from '../../shared/status.js';
 
-export const statusOf = (s: string) => (({ not_started: 'todo', running: 'running', blocked: 'blocked', completed: 'done', terminated: 'terminated' } as any)[s] || s);
+export const statusOf = (s: string) => (({ not_started: 'todo', running: 'running', paused: 'paused', blocked: 'blocked', completed: 'done', terminated: 'terminated' } as any)[s] || s);
 
 export function padDisplayId(d: any): string {
   const s = String(d || '').trim(), m = /^T(\d+)$/i.exec(s);
@@ -72,9 +72,11 @@ export function loadWorkspaceSnapshot(db: any) {
     tasks: tasks.map((t: any) => {
       const gid = String(t.graphId), st = statusOf(t.status);
       const nodes = (rawNodesByTask.get(t.id) || []).map((n: any) => hydrateNode(n, latestSessByNode, instSess, t));
+      /* v0.4.0 M2（D10）：暂停分两段显示——仍有环节在收尾（running）→ draining（收尾中），否则 paused（已暂停）。 */
+      const pausePhase = st === 'paused' ? (nodes.some((n: any) => n.status === 'running') ? 'draining' : 'paused') : null;
       return {
         ...t, graphId: gid.startsWith('clone:graph:') ? `shared:graph:${gid.slice('clone:graph:'.length)}` : t.graphId,
-        note: parseTaskNote(t.note), status: st, statusLabel: st, displayId: padDisplayId(t.displayId),
+        note: parseTaskNote(t.note), status: st, statusLabel: st, displayId: padDisplayId(t.displayId), pausePhase,
         nodes, edges: edgesByTask.get(t.id) || [], runningAgents: runningCount.get(t.id) || 0,
         consults: consultsByTask.get(t.id) || [], notices: noticesByTask.get(t.id) || [],
         events: (eventsByTask.get(t.id) || []).slice().reverse(), decisions: (decisionsByTask.get(t.id) || []).slice().reverse(),
@@ -111,10 +113,12 @@ export function loadScopedTaskState(db: any, taskId: string, serverTime: string)
   const consults = db.prepare(`${CONSULT_SELECT} WHERE c.task_id=? ORDER BY c.created_at DESC LIMIT 10`).all(id).map(({ taskId: _tid, ...r }: any) => r);
   const agentIds = [...new Set([t.l1_agent_id, ...nodes.map((n: any) => n.assigneeAgentId), ...instances.map((i: any) => i.agentId)].filter(Boolean))];
   const agents = agentIds.length ? db.prepare(`SELECT id,name,display_name displayName,kind,role FROM agents WHERE id IN (${agentIds.map(() => '?').join(',')})`).all(...agentIds) : [];
+  const st = statusOf(t.status), pausePhase = st === 'paused' ? (nodes.some((n: any) => n.status === 'running') ? 'draining' : 'paused') : null;
   return {
     scope: 'task', taskId: id, instances, agents, serverTime,
     tasks: [{
-      id: t.id, displayId: padDisplayId(t.display_id), title: t.title, description: t.description, status: statusOf(t.status), statusReason: t.status_reason,
+      id: t.id, displayId: padDisplayId(t.display_id), title: t.title, description: t.description, status: st, statusReason: t.status_reason,
+      pausePhase, outcome: t.outcome,
       priority: t.priority, cycle: t.cycle, module: t.module, revision: t.revision, note: parseTaskNote(t.note), tempDir: t.temp_dir,
       nodes, edges, events, notices, consults, runningAgents: instances.filter((i: any) => i.status === 'active' && i.sessionId).length,
     }],

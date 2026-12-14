@@ -33,7 +33,7 @@ test('wordbook: label maps cover exactly the declared status sets', () => {
 
 test('wordbook: every i18n key exists in zh and en with a non-empty value', () => {
   const keys = new Set();
-  for (const map of [status.TASK_STATUS_LABEL, status.NODE_STATUS_LABEL, status.SESSION_STATUS_LABEL, status.TREE_STATE_LABEL, status.ATTENTION_LABEL, status.LEGACY_STATUS_LABEL]) {
+  for (const map of [status.TASK_STATUS_LABEL, status.NODE_STATUS_LABEL, status.SESSION_STATUS_LABEL, status.TREE_STATE_LABEL, status.ATTENTION_LABEL, status.LEGACY_STATUS_LABEL, status.TASK_OUTCOME_LABEL, status.PAUSE_PHASE_LABEL]) {
     for (const k of Object.values(map)) keys.add(k);
   }
   for (const [key, label] of [...status.TASK_FILTERS, ...status.TASK_STATUS_FILTERS]) keys.add(label);
@@ -50,11 +50,8 @@ test('wordbook: every i18n key exists in zh and en with a non-empty value', () =
 });
 
 test('wordbook: Task status set equals tasks.status CHECK in schema.sql', () => {
-  /* 过渡期说明：旧暂停写成 status='blocked' + status_reason='paused'，M1 结束前 host 仍这么写；
-     所以 M0 只把 'paused' 加进 schema CHECK，'blocked' 留给迁移 027（M2）移除后再收紧为严格相等。 */
-  const schemaStates = statusCheckValues('tasks');
-  assert.ok(schemaStates.includes('blocked'), 'legacy blocked stays valid until migration 027');
-  assert.deepEqual(schemaStates.filter(s => s !== 'blocked'), [...status.TASK_STATUSES].sort());
+  /* M2 起迁移 027 重建 tasks 表，CHECK 与词表严格一致（不再含 blocked）。 */
+  assert.deepEqual(statusCheckValues('tasks'), [...status.TASK_STATUSES].sort());
 });
 
 test('wordbook: Node db status set equals nodes.status CHECK in schema.sql', () => {

@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { tr } from '../i18n';
-import { priorityBadge, statusText, relativeTime, timeTitle, pressable, agentById, nodeDisplayStatus } from '../lib/format';
+import { priorityBadge, statusText, relativeTime, timeTitle, pressable, agentById, nodeDisplayStatus, taskStatusExtra } from '../lib/format';
 import { wfSizeOf, wfLayout, wfHasPos, wfRows, wfReworkBulge } from '../../shared/wf-coords';
 import { fitCenter } from '../../shared/canvas-fit';
 import { StatusIcon, NodeKindIcon } from './Icons';
@@ -115,7 +115,7 @@ function NodeBars({ nodes }: { nodes: any[] }) {
 export const TaskCanvas = ({ task, agents, onClose, backLabel }: { task: any; agents: any; onClose: () => void; backLabel?: string }) => (<>
   <div className="pl-instance-band">
     <span className="pl-id">{task.displayId}</span><strong>{task.title}</strong>
-    <span className={'pl-pstatus ' + (task.status || '')}><StatusIcon status={task.status} size={16} />{statusText(task.status)}</span>
+    <span className={'pl-pstatus ' + (task.status || '')}><StatusIcon status={task.status} size={16} />{statusText(task.status)}{taskStatusExtra(task) ? <span className="pl-status-extra">{taskStatusExtra(task)}</span> : null}</span>
     <NodeBars nodes={task.nodes} />
     {task.priority != null && priorityBadge(task.priority) ? <span className={'pl-pri p' + task.priority}>P{task.priority}</span> : null}
     {task.cycle ? <span className="pl-cycle">{task.cycle}</span> : null}

@@ -289,3 +289,4 @@
 .pl-tt-status.ready,.pl-pstatus.ready,.pl-tt-cur.ready,.pl-subrow .stt.ready,.pl-zen-node .st.ready,.pl-sbadge.ready{color:var(--dsw-alias-brand-primary)}
 .pl-tt-status.awaiting,.pl-pstatus.awaiting,.pl-tt-cur.awaiting,.pl-subrow .stt.awaiting,.pl-zen-node .st.awaiting,.pl-sbadge.awaiting{color:var(--dsw-alias-state-warn-primary)}
 .pl-tt-status.unexecuted,.pl-pstatus.unexecuted,.pl-tt-cur.unexecuted,.pl-subrow .stt.unexecuted,.pl-zen-node .st.unexecuted,.pl-sbadge.unexecuted,.pl-tt-status.paused,.pl-pstatus.paused,.pl-tt-cur.paused,.pl-subrow .stt.paused,.pl-zen-node .st.paused,.pl-sbadge.paused{color:var(--dsw-alias-label-secondary)}
+.pl-status-extra{color:var(--dsw-alias-label-secondary);font-size:var(--pl-font-xs);font-weight:400}

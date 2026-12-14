@@ -195,7 +195,7 @@ export function reconcileTasks(db: any): number {
   let changed = 0;
   const now = Date.now();
   withImmediateTx(db, tx => {
-    for (const task of tx.prepare("SELECT id,status,status_reason FROM tasks WHERE status IN ('running','not_started','paused','blocked')").all()) {
+    for (const task of tx.prepare("SELECT id,status FROM tasks WHERE status IN ('running','not_started','paused')").all()) {
       /* v0.4.0 M1：暂停中的任务不推进下游（开新活冻结；恢复时由 resume catch-up 统一补派）。 */
       if (isTaskPaused(task)) continue;
       if (!['running', 'not_started'].includes(task.status)) continue;
@@ -643,15 +643,27 @@ export function applyTaskPatchDomain(wctx: WorkspaceContext, task: any, patch: a
     recordRevision(tx, { taskId: task.id, eventType: 'task.update', note: `${by} 修改：${keys.join(', ')}`, payload: { by, fields: keys } });
   });
 }
-function mutateTaskState(wctx: WorkspaceContext, taskId: string, eventType: string, note: string, fn: (tx: any, t: any, now: number) => void) {
+export function archiveTaskDomain(wctx: WorkspaceContext, taskId: string) {
   const t = getTaskById(wctx.db, taskId);
-  withImmediateTx(wctx.db, tx => { fn(tx, t, Date.now()); recordRevision(tx, { taskId: t.id, eventType, note, payload: {} }); });
+  /* v0.4.0 M2（D2 / D15）：归档只是打 archived_at 标记，不改状态 / outcome / closed_at；只允许归档终态任务。 */
+  assertCond(['completed', 'terminated'].includes(t.status), 'task/not-archivable', '只有已完成或已终止的任务可以归档。', 409);
+  withImmediateTx(wctx.db, tx => {
+    const now = Date.now();
+    tx.prepare('UPDATE tasks SET archived_at=?, updated_at=? WHERE id=?').run(now, now, t.id);
+    tx.prepare("UPDATE dispatches SET state='dead', last_error='task archived', updated_at=? WHERE task_id=? AND state='pending'").run(now, t.id);
+    recordRevision(tx, { taskId: t.id, eventType: 'task.archive', note: '归档（软删，不物理删除）', payload: {} });
+  });
 }
-export const archiveTaskDomain = (wctx: WorkspaceContext, taskId: string) => mutateTaskState(wctx, taskId, 'task.archive', '归档（软删，不物理删除）', (tx, t, now) => {
-  tx.prepare("UPDATE tasks SET archived_at=?, status='terminated', outcome=COALESCE(outcome,'cancel'), closed_at=COALESCE(closed_at,?), updated_at=? WHERE id=?").run(now, now, now, t.id);
-  tx.prepare("UPDATE dispatches SET state='dead', last_error='task archived', updated_at=? WHERE task_id=? AND state='pending'").run(now, t.id);
-});
-export const pauseTaskDomain = (wctx: WorkspaceContext, taskId: string) => mutateTaskState(wctx, taskId, 'task.pause', '暂停', (tx, t, now) => tx.prepare("UPDATE tasks SET status='blocked', status_reason='paused', updated_at=? WHERE id=? AND status IN ('not_started','running')").run(now, t.id));
+export function pauseTaskDomain(wctx: WorkspaceContext, taskId: string) {
+  const t = getTaskById(wctx.db, taskId);
+  /* v0.4.0 M2：只有进行中的任务可以暂停；暂停 = status='paused'，不再写 status_reason。 */
+  assertCond(t.status === 'running', 'task/not-running', '只有进行中的任务可以暂停。', 409);
+  withImmediateTx(wctx.db, tx => {
+    const done = tx.prepare("UPDATE tasks SET status='paused', status_reason=NULL, updated_at=? WHERE id=? AND status='running'").run(Date.now(), t.id);
+    assertCond(done.changes === 1, 'task/not-running', '只有进行中的任务可以暂停。', 409);
+    recordRevision(tx, { taskId: t.id, eventType: 'task.pause', note: '暂停', payload: {} });
+  });
+}
 /** v0.4.0 M1 恢复追赶：暂停期间只记录下来的裁决（resolve / reassign / 打回）没有派活；恢复后把
  *  前置已齐的未开始环节置就绪（人工环节进待确认），并对就绪 / 已就绪的未开始环节补派。Dedupe 幂等。 */
 function catchUpAfterResume(tx: any, globalDb: any, task: any, now: number): number {
@@ -676,11 +688,14 @@ function catchUpAfterResume(tx: any, globalDb: any, task: any, now: number): num
 }
 export function resumeTaskDomain(wctx: WorkspaceContext, taskId: string) {
   const t = getTaskById(wctx.db, taskId);
+  /* v0.4.0 M2：只有 status='paused' 可以恢复（其他状态 409）。 */
+  assertCond(t.status === 'paused', 'task/not-paused', '只有已暂停的任务可以恢复。', 409);
   withImmediateTx(wctx.db, tx => {
-    const now = Date.now(), paused = isTaskPaused(t);
-    if (paused) tx.prepare("UPDATE tasks SET status='running', status_reason=NULL, updated_at=? WHERE id=?").run(now, t.id);
+    const now = Date.now();
+    const done = tx.prepare("UPDATE tasks SET status='running', status_reason=NULL, updated_at=? WHERE id=? AND status='paused'").run(now, t.id);
+    assertCond(done.changes === 1, 'task/not-paused', '只有已暂停的任务可以恢复。', 409);
     recordRevision(tx, { taskId: t.id, eventType: 'task.resume', note: '恢复', payload: {} });
-    if (paused) catchUpAfterResume(tx, wctx.globalDb, tx.prepare('SELECT * FROM tasks WHERE id=?').get(t.id), now);
+    catchUpAfterResume(tx, wctx.globalDb, tx.prepare('SELECT * FROM tasks WHERE id=?').get(t.id), now);
   });
 }
 

@@ -108,8 +108,8 @@ test('piline-pause/resume: resolve by display_id; unknown ref lists running task
 
     const paused = await call('piline-pause', displayId);
     assert.equal(paused.kind, 'success');
-    assert.equal(svc.db.prepare('SELECT status FROM tasks WHERE id=?').get(run.taskId).status, 'blocked');
-    assert.equal(svc.db.prepare('SELECT status_reason FROM tasks WHERE id=?').get(run.taskId).status_reason, 'paused');
+    assert.equal(svc.db.prepare('SELECT status FROM tasks WHERE id=?').get(run.taskId).status, 'paused');
+    assert.equal(svc.db.prepare('SELECT status_reason FROM tasks WHERE id=?').get(run.taskId).status_reason, null);
 
     const resumed = await call('piline-resume', displayId);
     assert.equal(resumed.kind, 'success');
@@ -118,7 +118,7 @@ test('piline-pause/resume: resolve by display_id; unknown ref lists running task
     // full task id works too
     const paused2 = await call('piline-pause', run.taskId);
     assert.equal(paused2.kind, 'success');
-    assert.equal(svc.db.prepare('SELECT status FROM tasks WHERE id=?').get(run.taskId).status, 'blocked');
+    assert.equal(svc.db.prepare('SELECT status FROM tasks WHERE id=?').get(run.taskId).status, 'paused');
   } finally { close(svc, root); }
 });
 

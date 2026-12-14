@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { tr, eventCodeLabel } from '../../i18n';
-import { statusText, statusCell, priorityBadge, friendlyTimeCell, owner, agentById, taskHumanBlocked, taskSegments, nodeDisplayStatus, nodeStatusText } from '../../lib/format';
+import { statusText, statusCell, priorityBadge, friendlyTimeCell, owner, agentById, taskHumanBlocked, taskSegments, nodeDisplayStatus, nodeStatusText, taskStatusExtra } from '../../lib/format';
 import { useStoreTick } from '../../store/piline-store';
 import { PL_DRAWER_W, loadDrawerWidth, saveDrawerWidth, loadDrawerTab, saveDrawerTab } from '../../store/prefs';
 import { decisionBus } from '../../store/decision-bus';
@@ -123,7 +123,7 @@ export function TaskDetailDrawer({ task, agents, act, busy, close, onClose, onEd
       {fresh ? <div className="pl-drawer-fresh" role="status">{tr('tasks.detail.fresh')}</div> : null}
       <div className="pl-drawer-a"><button className="pl-drawer-close pl-iconbtn" onClick={closeStable} aria-label={tr('common.close')} title={tr('common.close')}>✕</button>
         <div className="pl-a-kicker"><span className="pl-id">{task.displayId}</span>{task.graphName ? <span className="gk" style={{ fontSize: 'var(--pl-font-sm)' }}>{'· ' + task.graphName + (task.graphVersion ? ` v${task.graphVersion}` : '')}</span> : null}
-          <span className="pl-spacer" />{statusCell(task.status)}<button className="pl-button" title={tr('common.edit')} onClick={() => onEdit(task)}>{tr('common.edit')}</button>
+          <span className="pl-spacer" />{statusCell(task.status)}{taskStatusExtra(task) ? <span className="pl-status-extra">{taskStatusExtra(task)}</span> : null}<button className="pl-button" title={tr('common.edit')} onClick={() => onEdit(task)}>{tr('common.edit')}</button>
           {leaderSessionId ? <button className="pl-button" title={leaderSessionId} onClick={() => openAgentSession(ctx, leaderSessionId)}>{tr('tasks.detail.openSession')}</button> : null}
           <div className="pl-drawer-more"><button className="pl-iconbtn" aria-label={tr('common.more')} aria-haspopup="menu" aria-expanded={menuOpen} title={tr('common.more')} onClick={() => setMenuOpen(v => !v)}>⋯</button>
             {menuOpen ? <div className="pl-menu pl-drawer-menu" role="menu">

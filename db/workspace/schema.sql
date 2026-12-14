@@ -1,4 +1,4 @@
--- PiLine SQLite workspace schema v25 (v24 + 025_instance_model: 任务级会话模型实例化)
+-- PiLine SQLite workspace schema v27 (v26 + 027_status_machine: Task paused / 归档分离)
 -- One file per canonical workspace at <workspace>/.piline/db/piline.db.
 -- Global meta/settings/templates live in $DSH_PROFILE_DIR/.piline/db/global.db.
 -- Apply inside one explicit write transaction after PRAGMA foreign_keys=ON and WAL.
@@ -216,7 +216,7 @@ CREATE TABLE tasks (
   description           TEXT NOT NULL DEFAULT '',
   l1_agent_id           TEXT NOT NULL,
   l1_agent_instance_id  TEXT,
-  status                TEXT NOT NULL DEFAULT 'not_started' CHECK (status IN ('not_started','running','paused','blocked','completed','terminated')),
+  status                TEXT NOT NULL DEFAULT 'not_started' CHECK (status IN ('not_started','running','paused','completed','terminated')),
   status_reason         TEXT,
   completed_end_node_id TEXT,
   outcome               TEXT CHECK (outcome IS NULL OR outcome IN ('success','cancel','abort')),

@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useLayoutEffect, useRef } from 'react';
 import { tr } from '../../i18n';
-import { statusText, statusBadge, priorityBadge, relativeTime, timeTitle, owner, pressable, taskNormalNodes, taskHumanBlocked, taskAnyBlocked, taskCurrentNode, taskSegments, taskRank, taskCountText, groupAggregate, taskMatches, nodeDisplayStatus, nodeStatusText } from '../../lib/format';
+import { statusText, statusBadge, priorityBadge, relativeTime, timeTitle, owner, pressable, taskNormalNodes, taskHumanBlocked, taskAnyBlocked, taskCurrentNode, taskSegments, taskRank, taskCountText, groupAggregate, taskMatches, nodeDisplayStatus, nodeStatusText, taskStatusExtra } from '../../lib/format';
 import { loadWtPrefs, saveWtPrefs } from '../../store/prefs';
 import { appendToComposer } from '../../bridge/composer';
 import { openAgentSession } from '../../bridge/resource';
@@ -23,8 +23,8 @@ const nodeOwnerOf = (agents: Map<string, any>, n: any) => (n.assigneeAgentId ? a
 const nameOf = (a: any) => a.displayName || a.name, DASH = <span className="pl-muted">—</span>;
 const TimeCell = ({ at }: any) => <span className="pl-time" title={timeTitle(at)}>{relativeTime(at) || '—'}</span>;
 const StatusCell = ({ row, size }: any) => {
-  const st = row.displayStatus || row.status;
-  return <span className={'pl-tt-status ' + statusTone(st)}><StatusIcon status={st} size={size} /><span className="txt">{row.displayStatus ? nodeStatusText(st) : statusText(st)}</span></span>;
+  const st = row.displayStatus || row.status, extra = row.displayStatus ? '' : taskStatusExtra(row);
+  return <span className={'pl-tt-status ' + statusTone(st)}><StatusIcon status={st} size={size} /><span className="txt">{row.displayStatus ? nodeStatusText(st) : statusText(st)}{extra ? <span className="pl-status-extra">{' · ' + extra}</span> : null}</span></span>;
 };
 const EmptyBox = ({ title, hint, children }: any) => <div className="pl-empty"><strong>{title}</strong>{hint}{children}</div>;
 
@@ -162,7 +162,7 @@ export function TasksView(props: any) {
       {wfOpen(grp) ? grp.tasks.map(t => {
         const cur = taskCurrentNode(t), lead = leadOf(t), open = openNodes.has(t.id), nodes = t.nodes || [], hasNodes = nodes.length > 0, st = taskSegments(t);
         return <div className="pl-task-card" key={t.id} ref={setRowRef(t.id)} onClick={onRowActivate(t, hasNodes)}>{expBtn(t, open, hasNodes, 'pl-tt-exp pl-tc-exp')}
-          <button className="pl-tc-title" onClick={() => openTask(t)} title={t.title}>{t.title}</button><div className="pl-tc-top">{statusBadge(t.status)}<TimeCell at={t.updatedAt} /></div>
+          <button className="pl-tc-title" onClick={() => openTask(t)} title={t.title}>{t.title}</button><div className="pl-tc-top">{statusBadge(t.status)}{taskStatusExtra(t) ? <span className="pl-status-extra">{taskStatusExtra(t)}</span> : null}<TimeCell at={t.updatedAt} /></div>
           <div className="pl-tc-meta" title={metaJoin([cur ? cur.name : '', lead ? nameOf(lead) : ''])}>{idBtn(t)}{cur ? <><span className="sep">·</span><span className="cur" title={cur.name}>{cur.name}</span></> : null}{lead ? <><span className="sep">·</span>{owner(lead, null, 18)}</> : null}</div><span className="pl-tc-prog">{`${st.done}/${st.total}`}</span>
           {open && hasNodes ? <div className="pl-tc-subs">{nodes.map((n: any, i: number) => {
             const who = nodeOwnerOf(agents, n), label = who ? nameOf(who) : '', st = nodeDisplayStatus(n);

@@ -6,8 +6,8 @@ export type ActorRole = 'L0' | 'L1' | 'L2';
 export type NodeRole = 'start' | 'normal' | 'end';
 export type NodeKind = 'marker' | 'agent' | 'human' | 'collab';
 export type EdgeKind = 'flow' | 'rework';
-export type TaskDbStatus = 'not_started' | 'running' | 'blocked' | 'completed' | 'terminated';
-export type TaskUiStatus = 'todo' | 'running' | 'blocked' | 'done' | 'terminated';
+export type TaskDbStatus = 'not_started' | 'running' | 'paused' | 'completed' | 'terminated';
+export type TaskUiStatus = 'todo' | 'running' | 'blocked' | 'paused' | 'done' | 'terminated';
 export type NodeDbStatus = 'not_started' | 'running' | 'blocked' | 'completed';
 export type NodeUiStatus = 'todo' | 'running' | 'blocked' | 'done';
 
@@ -60,7 +60,7 @@ export interface GraphView {
 }
 export interface TaskNodeView {
   id: string; displayId: string; templateKey?: string; name: string; nodeRole: NodeRole; kind: NodeKind;
-  status: NodeUiStatus; statusLabel?: string; isReady: number | boolean; blockedReason?: string | null;
+  status: NodeUiStatus; statusLabel?: string; displayStatus?: string; isReady: number | boolean; blockedReason?: string | null;
   prompt?: string; outcome?: string | null; assigneeKind?: string | null; assigneeAgentId?: string | null;
   assigneeName?: string | null; assigneeSessionId?: string | null; skills?: string[];
 }
@@ -70,7 +70,7 @@ export interface TaskEdgeView {
 }
 export interface TaskView {
   id: string; displayId: string; title: string; description: string; priority: number; cycle: string; module: string;
-  status: TaskUiStatus; statusReason?: string | null; outcome?: string | null; revision: number; tempDir?: string;
+  status: TaskUiStatus; statusReason?: string | null; pausePhase?: 'draining' | 'paused' | null; outcome?: string | null; revision: number; tempDir?: string;
   note: Record<string, string>; graphId: string; graphName?: string; graphVersionId?: string;
   l1AgentId?: string | null; l1SessionId?: string | null; runningAgents?: number;
   nodes: TaskNodeView[]; edges: TaskEdgeView[];

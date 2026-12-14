@@ -1,4 +1,4 @@
-/* v0.4.0 M1：暂停冻结（库不动，仍写 blocked + status_reason='paused'）。
+/* v0.4.0 M1/M2：暂停冻结（M2 起 status='paused'）。
    覆盖：paused 时 complete 不推进下游、claim 被拒、resolve 记录不派活、恢复后追赶派活、打回超限不改任务状态。 */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -54,8 +54,8 @@ test('暂停时 complete 不推进下游；恢复后追赶把前置已齐环节�
   try {
     const { run, l2, work, tail } = await setup(svc, '暂停冻结流');
     svc.pauseTask({ taskId: run.taskId });
-    assert.equal(taskRow(svc, run.taskId).status, 'blocked');
-    assert.equal(taskRow(svc, run.taskId).status_reason, 'paused');
+    assert.equal(taskRow(svc, run.taskId).status, 'paused');
+    assert.equal(taskRow(svc, run.taskId).status_reason, null);
 
     const before = dispatchCount(svc, run.taskId, tail.id);
     const result = svc.completeNode(l2, { nodeId: work.id, evidence: '本轮已交付' });
@@ -64,7 +64,7 @@ test('暂停时 complete 不推进下游；恢复后追赶把前置已齐环节�
     assert.equal(row(svc, tail.id).status, 'not_started', '下游未开始');
     assert.equal(row(svc, tail.id).is_ready, 0, '暂停时不得置 is_ready');
     assert.equal(dispatchCount(svc, run.taskId, tail.id), before, '暂停时不得 enqueueDispatch');
-    assert.equal(taskRow(svc, run.taskId).status, 'blocked', '任务保持暂停');
+    assert.equal(taskRow(svc, run.taskId).status, 'paused', '任务保持暂停');
     assert.ok(svc.db.prepare("SELECT 1 FROM task_events WHERE task_id=? AND type='node.complete' AND node_id=?").get(run.taskId, work.id), '事件照常记录');
 
     svc.resumeTask({ taskId: run.taskId });
@@ -109,7 +109,7 @@ test('resolve 在暂停时记录裁决（事件）但不派活；恢复后追赶
     assert.equal(dispatchCount(svc, run.taskId, work.id), before, '暂停时记录裁决但不派活');
     assert.equal(row(svc, work.id).status, 'not_started');
     assert.equal(row(svc, work.id).is_ready, 0, '暂停时不置 is_ready');
-    assert.equal(taskRow(svc, run.taskId).status, 'blocked', '任务仍暂停');
+    assert.equal(taskRow(svc, run.taskId).status, 'paused', '任务仍暂停');
 
     svc.resumeTask({ taskId: run.taskId });
     assert.equal(row(svc, work.id).is_ready, 1, '恢复后追赶置就绪');
@@ -146,16 +146,16 @@ test('打回超限：环节标 blocked/failed，任务状态不变（paused 保�
     svc.claimNode(l1, { nodeId: nodeOf('n2').id });
 
     svc.pauseTask({ taskId: run.taskId });
-    assert.equal(taskRow(svc, run.taskId).status, 'blocked');
-    assert.equal(taskRow(svc, run.taskId).status_reason, 'paused');
+    assert.equal(taskRow(svc, run.taskId).status, 'paused');
+    assert.equal(taskRow(svc, run.taskId).status_reason, null);
     const out = svc.completeNode(l1, { nodeId: nodeOf('n2').id, evidence: 'v2', verdict: 'reject', reason: 'r2', targetNodeKey: 'n1' });
     assert.equal(out.blocked, true);
     const n2After = nodeOf('n2');
     assert.equal(n2After.status, 'blocked');
     assert.equal(n2After.blocked_reason, 'failed');
     const taskAfter = taskRow(svc, run.taskId);
-    assert.equal(taskAfter.status, 'blocked', '不把任务改成别的状态');
-    assert.equal(taskAfter.status_reason, 'paused', '任务保持暂停（不再写 rework-limit）');
+    assert.equal(taskAfter.status, 'paused', '不把任务改成别的状态');
+    assert.equal(taskAfter.status_reason, null, '任务保持暂停（不再写任何 status_reason）');
     const ev = svc.db.prepare("SELECT payload_json FROM task_events WHERE task_id=? AND node_id=? AND type='node.reject' ORDER BY rowid DESC LIMIT 1").get(run.taskId, n2After.id);
     assert.equal(JSON.parse(ev.payload_json).limitExceeded, true, 'M3 可识别 limitExceeded 事件');
   } finally { svc.close(); rmSync(root, { recursive: true, force: true }); }
@@ -173,7 +173,7 @@ test('执行者崩溃续做（D12）：暂停时 recoverCrashedL2 照常放行�
     assert.equal(row(svc, work.id).status, 'not_started');
     assert.equal(row(svc, work.id).is_ready, 1);
     assert.ok(svc.db.prepare("SELECT 1 FROM task_events WHERE task_id=? AND node_id=? AND type='node.respawn'").get(run.taskId, work.id));
-    assert.equal(taskRow(svc, run.taskId).status, 'blocked', '恢复续做不改变任务暂停状态');
+    assert.equal(taskRow(svc, run.taskId).status, 'paused', '恢复续做不改变任务暂停状态');
     const before = dispatchCount(svc, run.taskId, work.id);
     const spawnedCount = await sweepSpawnL2(svc);
     assert.ok(spawnedCount >= 1, '暂停中只为崩溃续做的环节派生新 L2');

@@ -23,7 +23,7 @@ export function l2SpawnCandidates(db: any): any[] {
     FROM nodes n JOIN agent_instances ai ON ai.id = n.assignee_agent_instance_id
     JOIN tasks t ON t.id = n.task_id
     WHERE n.is_ready = 1 AND n.status = 'not_started' AND n.kind IN ('agent','collab') AND n.node_role = 'normal'
-      AND t.status IN ('running','paused','blocked')
+      AND t.status IN ('running','paused')
       AND ai.session_id IS NULL
       AND ai.id IS NOT t.l1_agent_instance_id
     ORDER BY n.updated_at ASC`).all();
@@ -31,8 +31,7 @@ export function l2SpawnCandidates(db: any): any[] {
      （node.respawn 事件晚于最近一次 task.pause）的续做（D12）。 */
   return rows.filter((c: any) => {
     if (c.task_status === 'running') return true;
-    const paused = c.task_status === 'paused' || (c.task_status === 'blocked' && c.task_status_reason === 'paused');
-    if (!paused) return false;
+    if (c.task_status !== 'paused') return false;
     return Boolean(db.prepare("SELECT 1 FROM task_events r WHERE r.task_id=? AND r.node_id=? AND r.type='node.respawn' AND r.created_at >= COALESCE((SELECT MAX(p.created_at) FROM task_events p WHERE p.task_id=? AND p.type='task.pause'), 0) LIMIT 1").get(c.task_id, c.node_id, c.task_id));
   });
 }
@@ -51,8 +50,8 @@ export function recoverCrashedL2(service: any): number {
       JOIN agent_sessions s ON s.session_id = ai.session_id
       JOIN tasks t ON t.id = n.task_id
       WHERE n.status = 'running' AND n.kind IN ('agent','collab') AND n.node_role = 'normal'
-        AND t.status IN ('running','paused','blocked')
-        AND s.status IN ('failed','closed')`).all().filter((c: any) => c.task_status === 'running' || isTaskPaused({ status: c.task_status, statusReason: c.task_status_reason }));
+        AND t.status IN ('running','paused')
+        AND s.status IN ('failed','closed')`).all().filter((c: any) => c.task_status === 'running' || c.task_status === 'paused');
     for (const c of stuck) {
       const tries = Number(db.prepare("SELECT count(*) c FROM task_events WHERE task_id=? AND node_id=? AND type='node.respawn'").get(c.task_id, c.node_id)?.c || 0);
       if (tries >= 2) {

@@ -125,11 +125,9 @@ export const NODE_TRANSITIONS: Record<NodeDisplayStatus, ReadonlySet<NodeDisplay
 
 export const isClosedTaskStatus = (s: unknown): boolean => s === 'completed' || s === 'terminated';
 
-/** 旧暂停写成 blocked + status_reason='paused'（M1 仍这样写），M2 起改为 status='paused'。 */
+/** v0.4.0 M2：暂停是 Task 的一等状态（迁移 027 起不再用 blocked + status_reason='paused'）。 */
 export function isTaskPaused(task: any): boolean {
-  const status = task?.status;
-  if (status === 'paused') return true;
-  return status === 'blocked' && (task?.statusReason === 'paused' || task?.status_reason === 'paused');
+  return task?.status === 'paused';
 }
 
 /** Node 显示状态推导（M1）：库状态 + is_ready + blocked_reason + 所属任务状态 → displayStatus。
@@ -163,3 +161,16 @@ export const STATUS_TONE: Record<string, string> = {
   terminated: 'terminated',
 };
 export const statusTone = (s: unknown): string => STATUS_TONE[String(s ?? '')] || String(s ?? '');
+
+/** 任务完成时的结果标签（outcome：成功 / 取消 / 中止）。 */
+export const TASK_OUTCOME_LABEL: Record<string, string> = {
+  success: 'task.outcome.success',
+  cancel: 'task.outcome.cancel',
+  abort: 'task.outcome.abort',
+};
+
+/** 暂停两段显示（D10）：draining = 收尾中（仍有环节 running）；paused = 已暂停。 */
+export const PAUSE_PHASE_LABEL: Record<string, string> = {
+  draining: 'task.pausePhase.draining',
+  paused: 'task.pausePhase.paused',
+};
