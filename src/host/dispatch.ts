@@ -1,6 +1,6 @@
 // Dispatch outbox + unified task_events revision writer + multi-workspace ask expiry loop.
 import { insertRow } from './core/db.js';
-import { canOpenTopLevelL1, isTopLevelL1, liveAgentOfSession, promptTopLevelSession } from './domain/l1-session.js';
+import { canOpenTopLevelL1, followupTopLevelSession, isTopLevelL1, liveAgentOfSession, promptTopLevelSession } from './domain/l1-session.js';
 import { recoverCrashedL2, sweepSpawnL2 } from './domain/l2-spawn.js';
 
 const envPos = (k: string, def: number) => (Number(process.env[k]) > 0 ? Number(process.env[k]) : def);
@@ -53,7 +53,10 @@ export async function sweepOnce(service: any) {
         /* v0.4.0：顶层 L1 会话走宿主会话消息（不在线时由宿主先唤醒）；其余目标走子代理通道。
            发送方取该目标所在树：L1 为顶层会话时用 L1 自己的 Agent，L1 仍是子代理时沿用主会话。 */
         if (row.target_role === 'L1' && isTopLevelL1(db, row.target_session_id) && canOpenTopLevelL1(runtime)) {
-          if (!(await promptTopLevelSession(runtime, row.target_session_id, text, AbortSignal.timeout(SEND_TIMEOUT_MS)))) throw new Error('宿主未提供会话消息接口，无法投递给顶层 L1');
+          /* v0.4.0 消息机制实验：只把 node.ready 改成「带来源标记的 Agent 消息」（宿主渲染成触发箱），
+             正文保持原样；其余 7 种派工单与「该会话没有在线 Agent」时仍走原来的会话消息接口。 */
+          const delivered = row.type === 'node.ready' && (await followupTopLevelSession(runtime, row.target_session_id, text)) === 'followup';
+          if (!delivered && !(await promptTopLevelSession(runtime, row.target_session_id, text, AbortSignal.timeout(SEND_TIMEOUT_MS)))) throw new Error('宿主未提供会话消息接口，无法投递给顶层 L1');
         } else {
           const l1 = db.prepare("SELECT ai.session_id FROM agent_instances ai JOIN tasks t ON t.l1_agent_instance_id=ai.id WHERE t.id=?").get(row.task_id)?.session_id || null;
           let sender = l1 && String(l1) !== String(row.target_session_id) ? await liveAgentOfSession(runtime, l1) : undefined;

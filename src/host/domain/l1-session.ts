@@ -4,6 +4,7 @@
 // 顶层 L1 的 parent_session_id 为 NULL，子代理 L1 指向派生它的主会话。
 import { randomUUID } from 'node:crypto';
 import { type WorkspaceContext } from '../core/store-manager.js';
+import { createDispatchMessage } from './dispatch-message.js';
 
 const sessionApi = (runtime: any) => runtime?.sessionController || null;
 /** 宿主是否具备「顶层会话」能力：能建会话且能给它发消息。 */
@@ -38,6 +39,16 @@ export async function promptTopLevelSession(runtime: any, sessionId: string, tex
   if (!sc || typeof sc.prompt !== 'function') return false;
   await sc.prompt({ requestId: randomUUID(), sessionId, mode: 'queue', content: [{ type: 'text', text }] }, signal);
   return true;
+}
+/** 顶层 L1 会话的另一种投递通道：带来源标记的 Agent 消息（宿主渲染成触发箱，不再是普通气泡）。
+    只在该会话有在线 Agent 且它有 followup 时成立；否则返回 'unavailable'，由调用方回落到会话消息接口。 */
+export type TopLevelDelivery = 'followup' | 'unavailable';
+export async function followupTopLevelSession(runtime: any, sessionId: string, text: string): Promise<TopLevelDelivery> {
+  let agent: any;
+  try { agent = await liveAgentOfSession(runtime, sessionId); } catch { return 'unavailable'; }
+  if (!agent || typeof agent.followup !== 'function') return 'unavailable';
+  /* followup 是同步入队：抛错即未投递，回落不会重复发送。 */
+  try { agent.followup(createDispatchMessage(text)); return 'followup'; } catch { return 'unavailable'; }
 }
 /** 取消顶层会话当前这一轮（终止任务用）。 */
 export const cancelTopLevelSession = async (runtime: any, sessionId: string) => { try { const sc = sessionApi(runtime); if (typeof sc?.cancel === 'function') await sc.cancel({ sessionId }); } catch {} };
