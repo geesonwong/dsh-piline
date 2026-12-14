@@ -1,5 +1,6 @@
 // Dispatch outbox + unified task_events revision writer + multi-workspace ask expiry loop.
 import { insertRow } from './core/db.js';
+import { formatDispatchText } from './domain/dispatch-message.js';
 import { canOpenTopLevelL1, followupTopLevelSession, isTopLevelL1, liveAgentOfSession, promptTopLevelSession } from './domain/l1-session.js';
 import { recoverCrashedL2, sweepSpawnL2 } from './domain/l2-spawn.js';
 
@@ -48,14 +49,17 @@ export async function sweepOnce(service: any) {
       db.prepare("UPDATE dispatches SET attempts=attempts+1, updated_at=? WHERE id=? AND state='pending'").run(Date.now(), row.id);
       const attempts = row.attempts + 1, l0 = db.prepare("SELECT session_id FROM agent_sessions WHERE task_id=? AND role='L0' ORDER BY bound_at LIMIT 1").get(row.task_id);
       try {
-        const env = envelopeOf(row, db.prepare('SELECT revision FROM tasks WHERE id=?').get(row.task_id)?.revision ?? 0);
-        const text = `[PiLine ${row.type}]${env.payload?.nodeName ? `（${env.payload.nodeName}）` : ''} task=${row.task_id}${row.node_id ? ` node=${row.node_id}` : ''}\n${JSON.stringify(env)}`;
+        /* v0.4.0：派工单正文改为人读在上、机读在下（formatDispatchText 纯函数），两条投递通道共用。
+           tasks 行（revision/display_id/title）一次查出，不再为取标题多查一轮。 */
+        const taskRow = db.prepare('SELECT revision, display_id, title FROM tasks WHERE id=?').get(row.task_id);
+        const env = envelopeOf(row, taskRow?.revision ?? 0);
+        const text = formatDispatchText(env, taskRow);
         /* v0.4.0：顶层 L1 会话走宿主会话消息（不在线时由宿主先唤醒）；其余目标走子代理通道。
            发送方取该目标所在树：L1 为顶层会话时用 L1 自己的 Agent，L1 仍是子代理时沿用主会话。 */
         if (row.target_role === 'L1' && isTopLevelL1(db, row.target_session_id) && canOpenTopLevelL1(runtime)) {
-          /* v0.4.0 消息机制实验：只把 node.ready 改成「带来源标记的 Agent 消息」（宿主渲染成触发箱），
-             正文保持原样；其余 7 种派工单与「该会话没有在线 Agent」时仍走原来的会话消息接口。 */
-          const delivered = row.type === 'node.ready' && (await followupTopLevelSession(runtime, row.target_session_id, text)) === 'followup';
+          /* v0.4.0 消息机制（Geeson D1-A 全量铺开）：所有类型发给顶层 L1 都先走「带来源标记的 Agent 消息」
+             （宿主渲染成触发箱）；该会话没有在线 Agent 时回落到会话消息接口——任何类型都不许因此进死信。 */
+          const delivered = (await followupTopLevelSession(runtime, row.target_session_id, text)) === 'followup';
           if (!delivered && !(await promptTopLevelSession(runtime, row.target_session_id, text, AbortSignal.timeout(SEND_TIMEOUT_MS)))) throw new Error('宿主未提供会话消息接口，无法投递给顶层 L1');
         } else {
           const l1 = db.prepare("SELECT ai.session_id FROM agent_instances ai JOIN tasks t ON t.l1_agent_instance_id=ai.id WHERE t.id=?").get(row.task_id)?.session_id || null;
