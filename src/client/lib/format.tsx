@@ -4,10 +4,11 @@ import { pluralText } from '../../shared/ui-format';
 import { tr } from '../i18n';
 import { Avatar } from '../components/Avatar';
 import { StatusIcon } from '../components/Icons';
+import { LEGACY_STATUS_LABEL, TASK_STATUS_LABEL } from '../../shared/status';
 
 const h = React.createElement;
-export const STATUS_LABEL: Record<string, string> = { todo: 'canvas.nodeStatus.todo', running: 'canvas.nodeStatus.running', blocked: 'canvas.nodeStatus.blocked', done: 'canvas.nodeStatus.done', terminated: 'canvas.nodeStatus.terminated' };
-const TASK_STATUS_LABEL = { not_started: 'canvas.nodeStatus.todo', running: 'canvas.nodeStatus.running', blocked: 'canvas.nodeStatus.blocked', completed: 'canvas.nodeStatus.done', terminated: 'canvas.nodeStatus.terminated' };
+/** 旧 UI 状态名（todo/running/blocked/done/terminated/paused）的标签，引用共享词表。 */
+export const STATUS_LABEL: Record<string, string> = LEGACY_STATUS_LABEL;
 
 export const statusText = (s: any): string => (s && STATUS_LABEL[s]) ? tr(STATUS_LABEL[s]) : (s || '');
 export const taskStatusText = (s: any): string => (s && (TASK_STATUS_LABEL as Record<string, string>)[s]) ? tr((TASK_STATUS_LABEL as Record<string, string>)[s]) : tr('ws.taskDirsStatusUnknown');

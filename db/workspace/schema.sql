@@ -216,7 +216,7 @@ CREATE TABLE tasks (
   description           TEXT NOT NULL DEFAULT '',
   l1_agent_id           TEXT NOT NULL,
   l1_agent_instance_id  TEXT,
-  status                TEXT NOT NULL DEFAULT 'not_started' CHECK (status IN ('not_started','running','blocked','completed','terminated')),
+  status                TEXT NOT NULL DEFAULT 'not_started' CHECK (status IN ('not_started','running','paused','blocked','completed','terminated')),
   status_reason         TEXT,
   completed_end_node_id TEXT,
   outcome               TEXT CHECK (outcome IS NULL OR outcome IN ('success','cancel','abort')),

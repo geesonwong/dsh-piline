@@ -4,9 +4,10 @@ import { relativeTime } from '../../lib/format';
 import { loadTreeUi, saveTreeUi } from '../../store/prefs';
 import { ChevronsIcon, FoldIcon } from '../../components/Icons';
 import { Avatar } from '../../components/Avatar';
+import { TREE_STATES, TREE_STATE_LABEL as WORD_TREE_STATE_LABEL } from '../../../shared/status';
 
-const TREE_STATES = ['running', 'idle', 'done', 'planned'];
-const TREE_STATE_LABEL: Record<string, string> = { running: 'agents.tree.st.running', idle: 'agents.tree.st.idle', done: 'agents.tree.st.completed', planned: 'agents.tree.st.planned' };
+const TREE_STATE_LABEL: Record<string, string> = WORD_TREE_STATE_LABEL;
+const TREE_FILTER_STATES = TREE_STATES.filter(s => s !== 'planned');
 const treeStateOf = (t: any) => TREE_STATES.includes(t.state) ? t.state : (t.status === 'running' ? 'running' : 'idle');
 const shortTaskLabel = (label: string, id: string) => { const m = String(label || '').match(/^\S+/); return m && /^[A-Za-z]+-?\d+$/.test(m[0]) ? m[0] : (String(label || id || '').trim().slice(0, 10) || tr('agents.tree.f.task')); };
 const flatOf = (list: any[], acc: any[] = []) => { for (const n of list) { acc.push(n); flatOf(n.children || [], acc); } return acc; };
@@ -58,7 +59,7 @@ export function AgentTree({ treeData, agents, instances, onOpen, hideTitle }: an
     {hideTitle ? null : <h4>{tr('agents.tree.title')}</h4>}
     <div className="pl-tree-filters">
       <div className="pl-seg pl-tree-seg" role="group" aria-label={tr('agents.tree.f.status')}>
-        {([['all', 'agents.tree.f.all'], ['running', 'agents.tree.st.running'], ['idle', 'agents.tree.st.idle'], ['done', 'agents.tree.st.completed']] as const).map(([k, label]) => <button key={k} className={statusF === k ? 'on' : ''} aria-pressed={statusF === k} title={tr(label)} onClick={() => setStatusF(k)}>{tr(label)}<span className="pl-tree-cnt">{counts[k]}</span></button>)}</div>
+        {([['all', 'agents.tree.f.all'], ...TREE_FILTER_STATES.map(s => [s, TREE_STATE_LABEL[s]] as const)] as ReadonlyArray<readonly [string, string]>).map(([k, label]) => <button key={k} className={statusF === k ? 'on' : ''} aria-pressed={statusF === k} title={tr(label)} onClick={() => setStatusF(k)}>{tr(label)}<span className="pl-tree-cnt">{counts[k]}</span></button>)}</div>
       {tasks.size ? <select className="pl-select pl-tree-task" value={taskF} aria-label={tr('agents.tree.f.task')} title={taskF === 'all' ? tr('agents.tree.f.task') : (tasks.get(taskF) || '')} onChange={e => setTaskF(e.target.value)}>
         <option value="all">{tr('agents.tree.f.task')}</option>{[...tasks].map(([id, label]) => <option key={id} value={id} title={label}>{shortTaskLabel(label, id)}</option>)}</select> : null}
       <div className="pl-tree-filters-r">

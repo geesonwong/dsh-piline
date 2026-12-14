@@ -12,10 +12,11 @@ import { TaskCanvas } from '../../components/FlowCanvasCore';
 import { copyToast } from '../shells/PanelShell';
 import { DecisionInbox } from '../gate/DecisionInbox';
 import { TASK_COLUMN_IDS } from '../../../shared/contracts';
+import { TASK_FILTERS } from '../../../shared/status';
 import { priorityColorKey, bulkExpandState, collapseToTasksState } from '../../../shared/task-view';
 import { taskBreakpoint, metaJoin } from '../../../shared/ui-format';
 
-const FILTERS = [['all', 'common.all'], ['running', 'canvas.nodeStatus.running'], ['pending', 'tasks.filterPending'], ['done', 'canvas.nodeStatus.done']] as const;
+const FILTERS = TASK_FILTERS;
 const ts = (v: any) => Number(new Date(v || 0)), isMarker = (n: any) => n.nodeRole === 'start' || n.nodeRole === 'end';
 const nodeNo = (n: any, i: number) => (n.nodeRole === 'start' ? 'S' : n.nodeRole === 'end' ? 'E' : (n.displayId || String(i + 1)));
 const nodeOwnerOf = (agents: Map<string, any>, n: any) => (n.assigneeAgentId ? agents.get(n.assigneeAgentId) : null) || (n.assigneeName ? { name: n.assigneeName, displayName: n.assigneeName } : null);
@@ -42,7 +43,7 @@ export function TasksView(props: any) {
   const wsId = String(state.workspace?.id || state.workspace?.path || 'default'), bootRef = useRef<any>(null);
   if (bootRef.current === null) bootRef.current = loadWtPrefs(wsId);
   const boot = bootRef.current, bootSet = (v: any) => new Set(Array.isArray(v) ? v : []);
-  const [filter, setFilter] = useState<string>(() => (['all', 'running', 'pending', 'done'].includes(boot.filter) ? boot.filter : 'all'));
+  const [filter, setFilter] = useState<string>(() => (TASK_FILTERS.some(([k]) => k === boot.filter) ? boot.filter : 'all'));
   const [zen, setZen] = useState<boolean>(() => boot.zen === true), [query, setQuery] = useState<string>(() => (typeof boot.query === 'string' ? boot.query : ''));
   const [colOpen, setColOpen] = useState(false), [pendingCols, setPendingCols] = useState<string[] | null>(null);
   const [openedWfs, setOpenedWfs] = useState<Set<string>>(() => bootSet(boot.opened)), [closedWfs, setClosedWfs] = useState<Set<string>>(() => bootSet(boot.closed));
