@@ -12,6 +12,11 @@
 --    status 映射 active→running / completed→closed / 其余原样；last_active_at 取 updated_at；
 --    parent_session_id 只在 L2 且原为空时补（L1 受 CHECK 约束必须为 NULL）；role='L0' 丢弃（Q1）。
 --    旧绑定中找不到对应实例的行（历史重复绑定 / 无实例）在新模型里没有可合并的会话行，丢弃。
+-- 2b) 迁移期真实状态校正：暂停中的任务不可能有在跑的会话。现网 v26 的暂停任务是
+--    tasks.status='blocked' + status_reason='paused'（027 升格为 paused）；旧绑定表里
+--    这些任务的 L1/L2 绑定可能仍是 active，按第 3 步会映射成 running，导致界面把暂停任务
+--    误显示为「暂停中·收尾中」。故在合并后把「所属任务 status='paused'」的 running
+--    会话行校正为 idle（只改迁移结果，不改表结构；运行中/已完成任务的映射不受影响）。
 -- 4) 删旧表 agent_instances / agent_sessions，新表改名 agent_sessions。
 -- 5) 改名列并重建受影响的表（SQLite 改 CHECK/FK 目标须重建）：
 --    nodes.assignee_agent_instance_id → assignee_session_id
@@ -85,6 +90,14 @@ WHERE EXISTS (
   SELECT 1 FROM agent_sessions b
   WHERE b.session_id = agent_sessions_new.session_id AND b.role IN ('L1','L2')
 );
+
+-- ===== 2b: 暂停任务的会话状态校正 =====
+-- 暂停中的任务不可能有在跑的会话：旧绑定 active → running 的映射对这些暂停任务是过时的。
+-- 必须在 027（把 blocked+status_reason='paused' 升格为 paused）之后执行，故此处按 tasks.status='paused' 判断。
+UPDATE agent_sessions_new
+SET status = 'idle'
+WHERE status = 'running'
+  AND task_id IN (SELECT id FROM tasks WHERE status = 'paused');
 
 -- ===== 3: 换表 =====
 DROP TABLE agent_sessions;

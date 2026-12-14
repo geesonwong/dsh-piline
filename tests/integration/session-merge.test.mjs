@@ -249,3 +249,40 @@ test('④ v26 旧库 → v28 迁移：实例与绑定按 session_id 合并，L0/
     } finally { opened.db.close(); }
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
+
+test('⑤ v26 迁移校正：暂停任务的旧 active 绑定落回 idle，运行中任务仍 running', () => {
+  const root = mkdtempSync(join(tmpdir(), 'piline-merge-paused-'));
+  try {
+    const dbPath = join(root, 'ws.db');
+    const old = createLegacyWorkspaceDb(dbPath, 26);
+    old.exec('PRAGMA foreign_keys=OFF');
+    old.exec(`
+      INSERT INTO agents (id,workspace_id,kind,name,display_name) VALUES ('a1','ws','agent','lead','Lead');
+      INSERT INTO graphs (id,workspace_id,key,name) VALUES ('g1','ws','k1','G');
+      INSERT INTO graph_versions (id,graph_id,version,status,default_l1_agent_id,published_at,published_by) VALUES ('gv1','g1',1,'published','a1',1000,'u');
+      INSERT INTO tasks (id,workspace_id,display_id,root_session_id,graph_id,graph_version_id,title,l1_agent_id,status,status_reason) VALUES
+        ('t-paused','ws','T001','piline:t1','g1','gv1','暂停任务','a1','blocked','paused'),
+        ('t-run','ws','T002','piline:t2','g1','gv1','运行任务','a1','running',NULL);
+      INSERT INTO agent_instances (id,workspace_id,root_session_id,task_id,agent_id,parent_agent_instance_id,kind,is_task_owner,role,depth,seq,runtime_name,display_name,path,session_id,status,spawned_at,closed_at,session_key,model) VALUES
+        ('ai-p1','ws','p1','t-paused','a1',NULL,'L1',1,'owner',1,0,'T001-lead','Lead','root','sess-p1','active',1000,NULL,'l1','zai/x'),
+        ('ai-r1','ws','p2','t-run','a1',NULL,'L1',1,'owner',1,0,'T002-lead','Lead','root','sess-r1','active',2000,NULL,'l1','zai/x');
+      UPDATE tasks SET l1_agent_instance_id='ai-p1' WHERE id='t-paused';
+      UPDATE tasks SET l1_agent_instance_id='ai-r1' WHERE id='t-run';
+      INSERT INTO agent_sessions (id,workspace_id,task_id,node_id,role,session_id,parent_session_id,agent_id,agent_instance_id,status,bound_at,updated_at) VALUES
+        ('bp','ws','t-paused',NULL,'L1','sess-p1',NULL,'a1','ai-p1','active',500,5555),
+        ('br','ws','t-run',NULL,'L1','sess-r1',NULL,'a1','ai-r1','active',600,6666);
+    `);
+    old.close();
+
+    const opened = ensureDatabase(dbPath, { kind: 'workspace', schemaPath, migrationsDir: join(here, 'db/workspace'), workspaceId: 'ws', workspacePath: root });
+    try {
+      const db = opened.db;
+      assert.equal(opened.schemaVersion, 28);
+      assert.equal(db.prepare("SELECT status FROM tasks WHERE id='t-paused'").get().status, 'paused', '027 把 blocked+paused 升格为 paused');
+      assert.equal(db.prepare("SELECT status FROM agent_sessions WHERE id='ai-p1'").get().status, 'idle', '暂停任务的旧 active 绑定迁移后是 idle（不可能在跑）');
+      assert.equal(db.prepare("SELECT status FROM agent_sessions WHERE id='ai-r1'").get().status, 'running', '运行中任务的旧 active 绑定仍映射为 running');
+      assert.equal(db.prepare("SELECT count(*) n FROM agent_sessions WHERE task_id='t-paused' AND status='running'").get().n, 0, '暂停任务不存在 running 会话行');
+      assert.equal(db.prepare('PRAGMA foreign_key_check').all().length, 0, 'FK clean');
+    } finally { opened.db.close(); }
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
