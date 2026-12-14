@@ -10,8 +10,8 @@
     "excluded": "品牌名 PiLine、DSH、Start/End/flow/rework 等协议词保留原文不设键；动态数据（Agent 名、任务标题、工作流名、模型名、Skill 名、工作区名、Cycle 名）不翻译",
     "combos": "组合行由键以 “ · ” 拼接，不单设键：工作流元信息「{n} 节点 · {n} 返工边 · {n} 个任务 · 更新 {age}」= workflows.nodeCount + workflows.reworkCount + workflows.taskCount + common.updatedAge；出边行「{target} · {kind}」= workflows.inspector.outEdgeItem；共享后缀 = common.sharedSuffix",
     "totals": {
-      "zh": 951,
-      "en": 951
+      "zh": 957,
+      "en": 957
     }
   },
   "zh": {
@@ -965,7 +965,13 @@
     "dp.noReassignable": "没有可改派的 Agent——这个任务里没有其他带会话的 Agent。",
     "inbox.ignore": "忽略",
     "inbox.ignoreTip": "在聊天里已经聊过、Agent 却没有记录时用：这组问题按「人工忽略」关闭，并通知 Agent 不要再问。",
-    "inbox.ignoredNote": "已在聊天中沟通，无需再答"
+    "inbox.ignoredNote": "已在聊天中沟通，无需再答",
+    "dp.ignoreConfirmTitle": "确认忽略这组提问？",
+    "dp.ignoreConfirmBody": "{name} 提的这 {n} 个问题将全部按「人工忽略」关闭，不再等待你作答。{name} 会收到「用户已忽略」的通知，并被明确告知不要再追问这组问题，它会按自己的判断继续往下做。\n\n适用场景：你已经和 {name} 在聊天里把这件事聊清楚了，但它没有记录。如果你只是暂时不想答，请用「稍后再说」。",
+    "dp.ignoreNoteLabel": "补充说明（可选，会一并告诉 {name}）",
+    "dp.ignoreConfirm": "确认忽略",
+    "dp.ignoreCancel": "返回作答",
+    "dp.ignoredDone": "已忽略 {name} 的 {n} 个问题，并已通知 {name}。"
   },
   "en": {
     "prompt.diffSummary": "+{added} / -{removed} lines",
@@ -1918,6 +1924,12 @@
     "dp.noReassignable": "No Agent to reassign to — this task has no other Agent with a session.",
     "inbox.ignore": "Ignore",
     "inbox.ignoreTip": "Use when you already settled this in chat but the Agent never recorded it: the group is closed as ignored and the Agent is told not to ask again.",
-    "inbox.ignoredNote": "Already settled in chat; no answer needed"
+    "inbox.ignoredNote": "Already settled in chat; no answer needed",
+    "dp.ignoreConfirmTitle": "Ignore this question group?",
+    "dp.ignoreConfirmBody": "{name}'s {n} question(s) will be closed as ignored and will no longer wait for an answer. {name} is told that the user ignored them and must not ask again; it continues at its own judgement.\n\nUse this when you already settled this with {name} in chat but it was never recorded. If you just want to answer later, use \"Later\" instead.",
+    "dp.ignoreNoteLabel": "Note (optional, also sent to {name})",
+    "dp.ignoreConfirm": "Ignore",
+    "dp.ignoreCancel": "Back to answering",
+    "dp.ignoredDone": "Ignored {n} question(s) from {name}; {name} has been told."
   }
 }

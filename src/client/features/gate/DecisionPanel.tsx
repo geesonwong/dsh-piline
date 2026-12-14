@@ -20,8 +20,10 @@ export function DecisionPanel({ state, sessionId }: any) {
   const panelRef = useRef<HTMLDivElement>(null), [target, setTarget] = useState<any>(null), [choice, setChoice] = useState('approve'), [dest, setDest] = useState<string | null>(null);
   const [comment, setComment] = useState(''), [step, setStep] = useState(0), [drafts, setDrafts] = useState<Record<string, AskDraft>>({});
   const [busy, setBusy] = useState(false), [error, setError] = useState<string | null>(null), [done, setDone] = useState<string | null>(null);
+  /* 「忽略」要二次确认（Geeson 2026-12-14）：confirmIgnore=true 时正文换成确认视图，说清忽略代表什么。 */
+  const [confirmIgnore, setConfirmIgnore] = useState(false), [ignored, setIgnored] = useState(false);
 
-  useEffect(() => decisionBus.subscribe((t: any) => { setTarget(t); setChoice(t?.kind === 'blocked' ? 'resume' : 'approve'); setDest(null); setComment(''); setStep(0); setDrafts({}); setError(null); setDone(null); }), []);
+  useEffect(() => decisionBus.subscribe((t: any) => { setTarget(t); setChoice(t?.kind === 'blocked' ? 'resume' : 'approve'); setDest(null); setComment(''); setStep(0); setDrafts({}); setError(null); setDone(null); setConfirmIgnore(false); setIgnored(false); }), []);
   const busyRef = useRef(busy); busyRef.current = busy;
   const close = useCallback(() => { if (!busyRef.current) setTarget(null); }, []);
   useDialogFocus(panelRef, close, !!target);
@@ -70,12 +72,24 @@ export function DecisionPanel({ state, sessionId }: any) {
     setDone(isGate ? choice : String(r.data?.result?.receipt || tr('inbox.answered')));
   };
 
+  /* 忽略 = 这组问题不答了、按「人工忽略」关闭，并通知发问 Agent 不要再追问。给「在聊天里聊开了、Agent 却忘了入账」兜底。 */
+  const ignore = async () => {
+    if (busy || !isBatch) return;
+    setBusy(true); setError(null);
+    const r: any = await postAction('workspace', 'ask.ignore', { batchId: target.batchId, note: comment.trim() || tr('inbox.ignoredNote') }, sessionId);
+    setBusy(false);
+    if (!r.ok) { setError(errText(r.error, r.code)); return; }
+    setIgnored(true); setDone(String(r.data?.result?.ignored ?? batch.length));
+  };
+
   const verdict = String(task?.note?.verdict || node?.prompt || ''), title = tr(isBlocked ? 'dp.blockedTitle' : isGate ? 'dp.gateTitle' : 'dp.askTitle');
   const submitLabel = isBlocked ? (busy ? tr('dp.working') : done ? tr('dp.resolved') : tr('dp.resolveSubmit')) : isGate ? (busy ? tr('dp.working') : done ? tr('dp.decided') : choice === 'approve' ? tr('dp.submitDecision') : choice === 'rework' ? tr('dp.submitRework') : tr('gate.abort')) : (busy ? tr('dp.working') : tr('dp.submitBatch'));
   const last = step >= batch.length - 1;
   const footer = (<>{error ? <div className="pl-dp-error" role="alert">{error}</div> : null}
     {done ? <div className="pl-dp-done">{isBlocked ? tr('dp.resolved') : isGate ? tr('dp.decided') : tr('dp.batchDone', { name: cur?.batchFromName || cur?.fromName || 'Agent', receipt: done })}</div> : null}
-    <div className="pl-dp-bar"><button className="pl-button ghost" onClick={close} disabled={busy}>{tr('dp.later')}</button>
+    <div className="pl-dp-bar">
+      {isBatch && !done && !confirmIgnore ? <button className="pl-button ghost danger" onClick={() => setConfirmIgnore(true)} disabled={busy} title={tr('inbox.ignoreTip')}>{tr('inbox.ignore')}</button> : null}
+      <button className="pl-button ghost" onClick={close} disabled={busy}>{tr('dp.later')}</button>
       {!isGate && step > 0 ? <button className="pl-button" onClick={() => setStep((s) => s - 1)} disabled={busy}>{tr('dp.prev')}</button> : null}
       {!isGate && !last ? <button className="pl-button primary" onClick={() => setStep((s) => s + 1)} disabled={busy}>{tr('dp.next')}</button> : null}
       <button className={'pl-button primary' + ((isGate && choice === 'rework') || (isBlocked && (choice === 'skip' || choice === 'terminate')) ? ' warn' : '')} onClick={submit} disabled={busy || !!done || (isBatch && !last) || (isBlocked && choice === 'reassign' && !reassignable.length)}>{submitLabel}</button></div></>);
@@ -85,9 +99,19 @@ export function DecisionPanel({ state, sessionId }: any) {
       <div className="pl-dp-head"><span className="pl-dp-title">{title}</span>{task ? <><span className="pl-id">{task.displayId}</span><span className="pl-dp-sub">{task.title}</span></> : null}<span className="pl-spacer" /><button className="pl-button ghost" onClick={close} aria-label={tr('dp.close')}>✕</button></div>
       {/* 已经提交成功（done 有值）就优先显示回执：提交后 asks 立刻变成 answered、batch 随之为空，
           若不先判 done 会落到下面的「已处理或不存在」分支，让人以为没答上。 */}
-      {done ? (<div className="pl-dp-body">
-          <div className="pl-dp-done">{isBlocked ? tr('dp.resolved') : isGate ? tr('dp.decided') : tr('dp.batchDone', { name: target.fromName || cur?.batchFromName || cur?.fromName || 'Agent', receipt: done })}</div>
+    {done ? (<div className="pl-dp-body">
+          <div className="pl-dp-done">{isBlocked ? tr('dp.resolved') : ignored ? tr('dp.ignoredDone', { name: target.fromName || cur?.batchFromName || cur?.fromName || 'Agent', n: done }) : isGate ? tr('dp.decided') : tr('dp.batchDone', { name: target.fromName || cur?.batchFromName || cur?.fromName || 'Agent', receipt: done })}</div>
           <div className="pl-dp-bar"><button className="pl-button primary" onClick={close}>{tr('dp.close')}</button></div>
+        </div>)
+        : confirmIgnore && isBatch ? (<div className="pl-dp-body">
+          <div className="pl-dp-sec">{tr('dp.ignoreConfirmTitle')}</div>
+          <div className="pl-dp-bg"><span className="pl-dp-qdetail pre">{tr('dp.ignoreConfirmBody', { name: (target.fromName || cur?.batchFromName || cur?.fromName || 'Agent'), n: batch.length })}</span></div>
+          <div className="pl-dp-opt static" role="presentation">
+            <span className="tx"><span className="l">{tr('dp.ignoreNoteLabel', { name: (target.fromName || cur?.batchFromName || cur?.fromName || 'Agent') })}</span></span></div>
+          <textarea className="pl-dp-text" rows={2} value={comment} placeholder={tr('dp.resolveNote')} disabled={busy} onChange={e => setComment(e.target.value)} />
+          {error ? <div className="pl-dp-error" role="alert">{error}</div> : null}
+          <div className="pl-dp-bar"><button className="pl-button ghost" onClick={() => { setConfirmIgnore(false); setError(null); }} disabled={busy}>{tr('dp.ignoreCancel')}</button>
+            <span className="pl-spacer" /><button className="pl-button warn" onClick={ignore} disabled={busy}>{busy ? tr('dp.working') : tr('dp.ignoreConfirm')}</button></div>
         </div>)
         : (isGate || isBlocked) && (!task || !node) || isBatch && !batch.length ? <div className="pl-dp-body">{tr('dp.gone')}<div className="pl-dp-bar"><button className="pl-button" onClick={close}>{tr('dp.close')}</button></div></div>
         : isBlocked ? (<div className="pl-dp-body">

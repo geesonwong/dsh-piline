@@ -128,7 +128,7 @@ export function TasksView(props: any) {
   const cell = (id: string, node: React.ReactNode) => <td key={id} className={'pl-ttc-' + id}>{node}</td>;
 
   return (<div ref={mainRef} className={'pl-tv ' + bp}>
-    <DecisionInbox state={state} act={act} busy={busy} openTask={openTask} sessionId={sessionId} onError={(m: string) => setToast({ text: m, kind: 'error' })} />
+    <DecisionInbox state={state} act={act} busy={busy} openTask={openTask} />
     <div className="pl-task-toolbar">
       <div className="pl-seg" role="group">{FILTERS.map(([key, label]) => <button key={key} className={filter === key && !zen ? 'on' : ''} disabled={zen} aria-pressed={filter === key && !zen} onClick={() => setFilter(key)}>{tr(label)}</button>)}</div>
       <span className="pl-spacer" />

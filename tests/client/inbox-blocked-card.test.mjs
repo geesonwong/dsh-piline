@@ -214,21 +214,27 @@ test('⑩ 受阻卡点开进「解除」弹框，不再只是跳任务；弹框�
   assert.ok(panelBundle.includes(dict.zh['dp.resolveSkip']) && panelBundle.includes(dict.en['dp.resolveSkip']), 'built bundle embeds the resolve copy');
 });
 
-test('⑪ 「忽略」只在询问卡上；等待与受阻不给忽略；派发 ask.ignore；失败不静默', () => {
-  assert.match(inboxSrc, /\{card\.kind === 'light' \? <span className="pl-inbox-ignore"/, 'only the ask card renders the ignore control');
-  assert.match(inboxSrc, /postAction\('workspace', 'ask\.ignore', \{ batchId: card\.batchId, note: tr\('inbox\.ignoredNote'\) \}, sessionId\)/, 'dispatches ask.ignore for that batch');
-  assert.match(inboxSrc, /if \(!r\.ok\) \{ onError\?\.\(errText\(r\.error, r\.code\)\); return; \}/, 'a failed ignore is reported, not swallowed');
-  assert.doesNotMatch(inboxSrc, /decisionBus\.emitError/, 'no call to a non-existent bus method (that was a silent-failure bug)');
-  assert.match(inboxSrc, /e\.stopPropagation\(\)/, 'clicking ignore does not also open the dialog');
-  // the host toast's real shape is {text, kind} — a wrong key would render as a neutral 2.6s toast
-  const tv = readFileSync(new URL('../../src/client/features/tasks/TasksView.tsx', import.meta.url), 'utf8');
-  const inboxMount = (tv.split('\n').find((l) => l.includes('<DecisionInbox')) || '');
-  assert.match(inboxMount, /sessionId=\{sessionId\}/, 'the inbox receives the session id (needed to attribute the ignore)');
-  assert.ok(inboxMount.includes("setToast({ text: m, kind: 'error' })"), 'errors go through the toast with kind:error'); // literal match: the arrow's braces break a regex here
-  const cssIgnore = readFileSync(new URL('../../src/client/styles/tasks.css', import.meta.url), 'utf8');
-  assert.doesNotMatch(cssIgnore, /\.pl-inbox-ignore\{[^}]*opacity:0/, 'ignore is NOT hidden (hover-only made it undiscoverable)');
-  assert.match(cssIgnore, /\.pl-inbox-ignore\{[^}]*color:var\(--dsw-alias-label-secondary\)/, 'but it is styled as a secondary action, quieter than the primary');
-  assert.ok(!/#[0-9a-fA-F]{3,8}\b/.test(cssIgnore.split('\n').filter(l => l.includes('pl-inbox-ignore')).join('\n')), 'ignore styles use tokens only');
+test('⑪ 「忽略」不在卡片上，只在询问弹框底部；点了先二次确认，确认后才派发 ask.ignore', () => {
+  // 1) the card is click-to-open only — no ignore control anywhere on it
+  assert.doesNotMatch(inboxSrc, /pl-inbox-ignore/, 'no ignore control on the card');
+  assert.doesNotMatch(inboxSrc, /ask\.ignore/, 'the card never dispatches ask.ignore');
+  assert.doesNotMatch(inboxSrc, /postAction/, 'the card never posts actions — all acting happens in the dialog');
+  assert.doesNotMatch(inboxSrc, /onError|sessionId/, 'the card no longer needs session/error plumbing');
+  assert.match(inboxSrc, /const onClick = \(\) => decisionBus\.open\(card\.kind === 'blocked'/, 'the card just opens its dialog');
+  // 2) the dialog owns it: a button in the ask footer, a confirmation view, then the action
+  assert.match(panelSrc, /\{isBatch && !done && !confirmIgnore \? <button className="pl-button ghost danger" onClick=\{\(\) => setConfirmIgnore\(true\)\}/, 'the ask dialog footer offers Ignore');
+  assert.match(panelSrc, /: confirmIgnore && isBatch \? \(<div className="pl-dp-body">/, 'clicking it opens a confirmation view');
+  assert.match(panelSrc, /tr\('dp\.ignoreConfirmBody', \{ name: [^}]*n: batch\.length \}\)/, 'the confirmation explains what ignoring means, naming the asker and the count');
+  assert.match(panelSrc, /<button className="pl-button warn" onClick=\{ignore\}/, 'only the confirm button performs the ignore');
+  assert.match(panelSrc, /postAction\('workspace', 'ask\.ignore', \{ batchId: target\.batchId, note: comment\.trim\(\) \|\| tr\('inbox\.ignoredNote'\) \}, sessionId\)/, 'it dispatches ask.ignore for that batch');
+  assert.match(panelSrc, /if \(!r\.ok\) \{ setError\(errText\(r\.error, r\.code\)\); return; \}/, 'a failed ignore is reported, not swallowed');
+  assert.match(panelSrc, /setIgnored\(true\); setDone\(/, 'a successful ignore is recorded as an ignore (distinct from an answer)');
+  assert.match(panelSrc, /ignored \? tr\('dp\.ignoredDone'/, 'the success screen says it was ignored');
+  assert.match(panelSrc, /onClick=\{\(\) => \{ setConfirmIgnore\(false\); setError\(null\); \}\}/, 'and can be backed out of');
+  // 3) the copy is complete in both languages and says what ignore means
+  for (const k of ['dp.ignoreConfirmTitle', 'dp.ignoreConfirmBody', 'dp.ignoreNoteLabel', 'dp.ignoreConfirm', 'dp.ignoreCancel', 'dp.ignoredDone']) assert.ok(dict.zh[k] && dict.en[k], k + ' in both languages');
+  assert.match(dict.zh['dp.ignoreConfirmBody'], /不要再追问/, 'the confirmation states the Agent will be told not to ask again');
+  assert.match(dict.zh['dp.ignoreConfirmBody'], /稍后再说/, 'and steers a merely-later user to the right action');
 });
 
 test('⑫ 答完显示回执，不显示「已处理或不存在」：提交成功后 asks 立刻变 answered、batch 为空，done 必须优先判', () => {
