@@ -70,7 +70,7 @@ export interface TaskEdgeView {
 }
 export interface TaskView {
   id: string; displayId: string; title: string; description: string; priority: number; cycle: string; module: string;
-  status: TaskUiStatus; statusReason?: string | null; pausePhase?: 'draining' | 'paused' | null; outcome?: string | null; revision: number; tempDir?: string;
+  status: TaskUiStatus; statusReason?: string | null; pausePhase?: 'draining' | 'paused' | null; attention?: string[]; outcome?: string | null; revision: number; tempDir?: string;
   note: Record<string, string>; graphId: string; graphName?: string; graphVersionId?: string;
   l1AgentId?: string | null; l1SessionId?: string | null; runningAgents?: number;
   nodes: TaskNodeView[]; edges: TaskEdgeView[];

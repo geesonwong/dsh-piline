@@ -1,5 +1,5 @@
 // Dispatch outbox + unified task_events revision writer + multi-workspace ask expiry loop.
-import { insertRow } from './core/db.js';
+import { insertRow, withImmediateTx } from './core/db.js';
 import { formatDispatchText } from './domain/dispatch-message.js';
 import { canOpenTopLevelL1, followupTopLevelSession, isTopLevelL1, liveAgentOfSession, promptTopLevelSession } from './domain/l1-session.js';
 import { recoverCrashedL2, sweepSpawnL2 } from './domain/l2-spawn.js';
@@ -74,8 +74,16 @@ export async function sweepOnce(service: any) {
         sent++;
       } catch (error: any) {
         const msg = String(error?.message || error).slice(0, 400), now = Date.now();
-        if (attempts >= MAX_ATTEMPTS) db.prepare("UPDATE dispatches SET state='dead', last_error=?, updated_at=? WHERE id=?").run(msg, now, row.id);
-        else db.prepare("UPDATE dispatches SET state='pending', next_at=?, last_error=?, updated_at=? WHERE id=?").run(now + BASE_BACKOFF_MS * attempts, msg, now, row.id);
+        if (attempts >= MAX_ATTEMPTS) {
+          db.prepare("UPDATE dispatches SET state='dead', last_error=?, updated_at=? WHERE id=?").run(msg, now, row.id);
+          /* v0.4.0 M3（D17-A）：派给 L1 的活投递失败进死信 → 记 owner.unavailable 关注标记事件（每任务只记一次）。 */
+          if (row.target_role === 'L1') try {
+            withImmediateTx(db, tx => {
+              if (tx.prepare("SELECT 1 FROM task_events WHERE task_id=? AND type='owner.unavailable' LIMIT 1").get(row.task_id)) return;
+              recordRevision(tx, { taskId: row.task_id, nodeId: row.node_id || null, eventType: 'owner.unavailable', note: `派活投递失败：${msg}`, payload: { reason: 'dispatch-dead', dispatchId: row.id }, actorKind: 'engine' });
+            });
+          } catch {}
+        } else db.prepare("UPDATE dispatches SET state='pending', next_at=?, last_error=?, updated_at=? WHERE id=?").run(now + BASE_BACKOFF_MS * attempts, msg, now, row.id);
       }
     }
     if (due.length) service.noteChange();

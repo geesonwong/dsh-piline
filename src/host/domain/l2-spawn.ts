@@ -89,7 +89,17 @@ export async function sweepSpawnL2(service: any): Promise<number> {
       /* L1 不在线时先唤醒它——L2 要挂在它的会话树下（L2 仍属 L1 名下）。 */
       const l1Session = db.prepare("SELECT session_id FROM agent_instances WHERE id=?").get(task.l1_agent_instance_id)?.session_id || null;
       const parent = await liveAgentOfSession(runtime, l1Session);
-      if (!parent) continue;
+      if (!parent) {
+        /* v0.4.0 M3（D17-A）：派活时发现负责人（L1）会话不可用 → 记一条 owner.unavailable 事件（按节点去重），
+           任务页据此显示「负责人不可用」关注标记（仅提醒，不改任务状态）。 */
+        try {
+          withImmediateTx(db, tx => {
+            if (tx.prepare("SELECT 1 FROM task_events WHERE task_id=? AND node_id=? AND type='owner.unavailable' LIMIT 1").get(task.id, c.node_id)) return;
+            recordRevision(tx, { taskId: task.id, nodeId: c.node_id, eventType: 'owner.unavailable', note: '派活时发现负责人（L1）会话不可用，无法派生 L2', payload: { reason: 'l1-session-unavailable', nodeId: c.node_id }, actorKind: 'engine' });
+          });
+        } catch {}
+        continue;
+      }
       const agent = db.prepare('SELECT * FROM agents WHERE id=?').get(c.agent_id);
       const node = db.prepare('SELECT * FROM nodes WHERE id=?').get(c.node_id);
       inFlight.add(c.node_id);

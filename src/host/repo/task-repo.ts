@@ -55,6 +55,10 @@ export function loadWorkspaceSnapshot(db: any) {
   const eventRows = db.prepare("SELECT id,task_id taskId,type,note,actor_kind actorKind,actor_session actorSession,created_at createdAt FROM task_events WHERE task_id IS NOT NULL AND type<>'task.l1-start-prompt' ORDER BY created_at DESC, rowid DESC").all();
   const askRows = db.prepare("SELECT a.id,a.task_id taskId,a.node_id nodeId,a.question title,a.detail,a.options_json optionsJson,a.multi,a.status,a.answer,a.created_at createdAt,a.timeout_at timeoutAt,a.batch_id batchId,a.seq,a.rowid rid,t.display_id taskDisplayId,COALESCE(NULLIF(ag.display_name,''),ag.name,NULLIF(ai.display_name,''),ai.runtime_name,'Agent') fromName,t.title taskTitle,n.name nodeName FROM human_asks a LEFT JOIN tasks t ON t.id=a.task_id LEFT JOIN nodes n ON n.id=a.node_id LEFT JOIN agent_instances ai ON ai.id=a.actor_agent_instance_id LEFT JOIN agents ag ON ag.id=COALESCE(a.actor_agent_id, ai.agent_id) WHERE a.status IN ('pending','expired') ORDER BY a.created_at DESC LIMIT 200").all();
   const settings = new Map<string, string>(db.prepare('SELECT key, value FROM workspace_settings').all().map((r: any) => [r.key, r.value]));
+  /* v0.4.0 M3：关注标记来源集中批量查询（固定查询数，禁止逐任务 N+1）。 */
+  const pendingAskTasks = new Set<string>(db.prepare("SELECT DISTINCT task_id FROM human_asks WHERE status='pending' AND task_id IS NOT NULL").all().map((r: any) => String(r.task_id)));
+  const reworkLimitTasks = new Set<string>(db.prepare("SELECT DISTINCT e.task_id FROM task_events e JOIN nodes n ON n.id=e.node_id WHERE e.type='node.reject' AND json_extract(e.payload_json,'$.limitExceeded')=1 AND n.status='blocked'").all().map((r: any) => String(r.task_id)));
+  const ownerUnavailableTasks = new Set<string>(db.prepare("SELECT DISTINCT task_id FROM task_events WHERE type='owner.unavailable' AND task_id IS NOT NULL").all().map((r: any) => String(r.task_id)));
 
   const latestSessByNode = new Map<string, string>(), instSess = new Map<string, string>(), runningCount = new Map<string, number>();
   for (const s of sessionRows) if (s.node_id && s.session_id && !latestSessByNode.has(s.node_id)) latestSessByNode.set(s.node_id, s.session_id);
@@ -74,9 +78,15 @@ export function loadWorkspaceSnapshot(db: any) {
       const nodes = (rawNodesByTask.get(t.id) || []).map((n: any) => hydrateNode(n, latestSessByNode, instSess, t));
       /* v0.4.0 M2（D10）：暂停分两段显示——仍有环节在收尾（running）→ draining（收尾中），否则 paused（已暂停）。 */
       const pausePhase = st === 'paused' ? (nodes.some((n: any) => n.status === 'running') ? 'draining' : 'paused') : null;
+      const attention: string[] = [];
+      if (nodes.some((n: any) => n.displayStatus === 'awaiting')) attention.push('awaiting_confirm');
+      if (nodes.some((n: any) => n.status === 'blocked' && n.blockedReason !== 'human')) attention.push('needs_handling');
+      if (pendingAskTasks.has(String(t.id))) attention.push('ask_pending');
+      if (reworkLimitTasks.has(String(t.id))) attention.push('rework_limit');
+      if (ownerUnavailableTasks.has(String(t.id))) attention.push('owner_unavailable');
       return {
         ...t, graphId: gid.startsWith('clone:graph:') ? `shared:graph:${gid.slice('clone:graph:'.length)}` : t.graphId,
-        note: parseTaskNote(t.note), status: st, statusLabel: st, displayId: padDisplayId(t.displayId), pausePhase,
+        note: parseTaskNote(t.note), status: st, statusLabel: st, displayId: padDisplayId(t.displayId), pausePhase, attention,
         nodes, edges: edgesByTask.get(t.id) || [], runningAgents: runningCount.get(t.id) || 0,
         consults: consultsByTask.get(t.id) || [], notices: noticesByTask.get(t.id) || [],
         events: (eventsByTask.get(t.id) || []).slice().reverse(), decisions: (decisionsByTask.get(t.id) || []).slice().reverse(),
@@ -114,11 +124,17 @@ export function loadScopedTaskState(db: any, taskId: string, serverTime: string)
   const agentIds = [...new Set([t.l1_agent_id, ...nodes.map((n: any) => n.assigneeAgentId), ...instances.map((i: any) => i.agentId)].filter(Boolean))];
   const agents = agentIds.length ? db.prepare(`SELECT id,name,display_name displayName,kind,role FROM agents WHERE id IN (${agentIds.map(() => '?').join(',')})`).all(...agentIds) : [];
   const st = statusOf(t.status), pausePhase = st === 'paused' ? (nodes.some((n: any) => n.status === 'running') ? 'draining' : 'paused') : null;
+  const attention: string[] = [];
+  if (nodes.some((n: any) => n.displayStatus === 'awaiting')) attention.push('awaiting_confirm');
+  if (nodes.some((n: any) => n.status === 'blocked' && n.blockedReason !== 'human')) attention.push('needs_handling');
+  if (db.prepare("SELECT 1 FROM human_asks WHERE task_id=? AND status='pending' LIMIT 1").get(id)) attention.push('ask_pending');
+  if (db.prepare("SELECT 1 FROM task_events e JOIN nodes n ON n.id=e.node_id WHERE e.task_id=? AND e.type='node.reject' AND json_extract(e.payload_json,'$.limitExceeded')=1 AND n.status='blocked' LIMIT 1").get(id)) attention.push('rework_limit');
+  if (db.prepare("SELECT 1 FROM task_events WHERE task_id=? AND type='owner.unavailable' LIMIT 1").get(id)) attention.push('owner_unavailable');
   return {
     scope: 'task', taskId: id, instances, agents, serverTime,
     tasks: [{
       id: t.id, displayId: padDisplayId(t.display_id), title: t.title, description: t.description, status: st, statusReason: t.status_reason,
-      pausePhase, outcome: t.outcome,
+      pausePhase, outcome: t.outcome, attention,
       priority: t.priority, cycle: t.cycle, module: t.module, revision: t.revision, note: parseTaskNote(t.note), tempDir: t.temp_dir,
       nodes, edges, events, notices, consults, runningAgents: instances.filter((i: any) => i.status === 'active' && i.sessionId).length,
     }],

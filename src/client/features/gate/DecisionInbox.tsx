@@ -24,13 +24,16 @@ export function decisionCards(state: any): DecisionCard[] {
   const open = (t: any) => !t?.archivedAt && t?.status !== 'terminated' && t?.status !== 'completed';
   for (const t of (state?.tasks || [])) {
     if (!open(t)) continue;
-    for (const n of taskHumanBlocked(t)) cards.push({
+    /* v0.4.0 M3：卡片按任务关注标记来源对齐（attention 字段缺失时保持旧行为，兼容缓存/测试夹具）。 */
+    const att = Array.isArray(t.attention) ? t.attention : null;
+    if (!att || att.includes('awaiting_confirm')) for (const n of taskHumanBlocked(t)) cards.push({
       key: 'g:' + n.id, kind: 'heavy', taskId: t.id, nodeId: n.id, taskLabel: label(t),
       nodeName: n.name || '', fromName: t.ownerName || 'Agent', at: n.updatedAt || t.updatedAt, count: 1, expired: false,
       brief: tr('inbox.waitingOn', { node: n.name || '' }),
     });
-    /* v0.4.0 消息机制：执行者受阻后不再叫醒 L1，改为在这里给人一张卡，写清哪个环节、为什么。 */
-    for (const n of taskNodesStuck(t)) {
+    /* v0.4.0 消息机制：执行者受阻后不再叫醒 L1，改为在这里给人一张卡，写清哪个环节、为什么。
+       M3 起：受阻卡 ← attention 含「待你处理」或「打回超限」。 */
+    if (!att || att.includes('needs_handling') || att.includes('rework_limit')) for (const n of taskNodesStuck(t)) {
       /* 优先按 nodeId 精确匹配该环节的受阻通知；通知没带节点时才退回按文案找（任务里只有一个受阻环节时才可靠）。 */
       const stuckText = (x: any) => /受阻/.test(String(x?.summary || x?.title || ''));
       const nodeless = (t.notices || []).filter((x: any) => !x.nodeId && stuckText(x));
@@ -49,6 +52,8 @@ export function decisionCards(state: any): DecisionCard[] {
     if (!m?.batchId || m.status === 'answered') continue;
     const taskOpen = (state?.tasks || []).find((t: any) => t.id === m.taskId);
     if (taskOpen && !open(taskOpen)) continue;
+    /* M3：询问卡 ← attention 含「等你回答」。 */
+    if (taskOpen && Array.isArray(taskOpen.attention) && !taskOpen.attention.includes('ask_pending')) continue;
     const b = batches.get(m.batchId);
     if (b) { b.count += 1; b.expired = b.expired || m.status === 'expired'; }
     else batches.set(m.batchId, { ...m, count: 1, expired: m.status === 'expired' });

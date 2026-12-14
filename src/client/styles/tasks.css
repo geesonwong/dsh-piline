@@ -195,3 +195,6 @@
 .pl-dp-opt.static{cursor:default}
 .pl-button.ghost.danger{color:var(--dsw-alias-state-error-primary)}
 .pl-button.ghost.danger:hover{background:color-mix(in srgb,var(--dsw-alias-state-error-primary) 10%,transparent)}
+
+/* v0.4.0 M3：任务页关注标记筛选组（可多选叠加）。 */
+.pl-attn-seg{flex-wrap:wrap;row-gap:3px}

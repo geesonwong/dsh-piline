@@ -31,6 +31,15 @@ export type TreeState = (typeof TREE_STATES)[number];
 export const ATTENTION_FLAGS = ['awaiting_confirm', 'needs_handling', 'ask_pending', 'rework_limit', 'owner_unavailable'] as const;
 export type AttentionFlag = (typeof ATTENTION_FLAGS)[number];
 
+/** Task 的旧 UI 状态名（Host 任务视图 status 字段沿用）：用于任务页筛选把词表状态映射到视图状态。 */
+export const TASK_UI_STATUS: Record<TaskStatus, string> = {
+  not_started: 'todo',
+  running: 'running',
+  paused: 'paused',
+  completed: 'done',
+  terminated: 'terminated',
+};
+
 export const TASK_STATUS_LABEL: Record<TaskStatus, string> = {
   not_started: 'canvas.nodeStatus.todo',
   running: 'canvas.nodeStatus.running',
