@@ -1,6 +1,6 @@
 # dsh-piline 架构正典（Architecture）
 
-> 适用版本：`dsh-piline` v0.3.0（SQLite Schema 工作区 v26 / 全局 v24 · D1=A 双库架构）  
+> 适用版本：`dsh-piline` v0.3.0（SQLite Schema 工作区 v28 / 全局 v24 · D1=A 双库架构）  
 > 目标读者：维护或二次开发 `dsh-piline` 的工程师与 AI Agent——拿到本文即可快速定位任意模块、理解关键不变量并按门禁安全改码。
 
 ---
@@ -149,7 +149,7 @@ core_storage_layer: 基础设施与双库存储层 (src/host/core/ + db/) {
     style.border-radius: 8
     style.shadow: true
   }
-  ws_db: Workspace SQLite v26\npiline.db\n25 表 · 40 索引 · 28 触发器 {
+  ws_db: Workspace SQLite v28\npiline.db\n24 表 · 37 索引 · 28 触发器 {
     shape: cylinder
     width: 228
     style.border-radius: 8
@@ -170,9 +170,9 @@ core_storage_layer: 基础设施与双库存储层 (src/host/core/ + db/) {
 | `src/host/` | Host 后端源码（经 `esbuild` 逐文件转译为 ESM 至 `lib/host/*.js`，不打包，供测试与运行时按模块导入）。 |
 | `src/shared/` | Host 与 Client 共享的纯 TypeScript 契约、校验与工具函数（10 个模块）。 |
 | `src/client/` | Web Client 源码（Classic TSX，经 `esbuild` 单文件打包为 `lib/client.js`）。 |
-| `db/` | Global（v24）与 Workspace（v26）两套 SQLite DDL、种子脚本、历史增量迁移 SQL 与五维验证门禁 `db/verify.mjs`。 |
+| `db/` | Global（v24）与 Workspace（v28）两套 SQLite DDL、种子脚本、历史增量迁移 SQL 与五维验证门禁 `db/verify.mjs`。 |
 | `scripts/` | 构建与代码生成脚本：`build.mjs`（全量构建）、`gen-file-icons.mjs`（从 `assets/file-icons/` 生成 `src/client/file-icons.ts`）、`export-presets.mjs`（从全局库导出内建预置工作流）。 |
-| `tests/` | 72 个 `*.test.mjs`，按 `unit/`（纯函数）、`protocol/`（RP 验收）、`integration/`（真实 SQLite）、`client/`（前端与产物守卫）四类组织 + `fixtures/` 6 个公共夹具；约定见 `tests/README.md`。 |
+| `tests/` | 106 个 `*.test.mjs`，按 `unit/`（纯函数）、`protocol/`（RP 验收）、`integration/`（真实 SQLite）、`client/`（前端与产物守卫）四类组织 + `fixtures/` 6 个公共夹具；约定见 `tests/README.md`。 |
 | `presets/` | 开箱自带的预置工作流 JSON（当前含 `getting-started.json`：「入门示例：把一件事做完」）。 |
 | `docs/` | 成型文档正本：`ARCHITECTURE.md`（本文）、`DETAIL.md`（功能规格与归属 Skill 细则）、`automation-protocol.md`、`runtime-protocol-v1.md`、`i18n-dictionary-v1.json`（双语字典正本，被 Client 直接 `import`）。 |
 | `locale/` / `assets/` / `cordis.patch.yml` | 插件清单本地化（`en.json` / `zh.json`）、文件类型 SVG 图标源文件、Cordis 自动挂载补丁。 |
@@ -200,7 +200,7 @@ core_storage_layer: 基础设施与双库存储层 (src/host/core/ + db/) {
 | | `agent.ts` | 双作用域 Agent CRUD、5 表引用删除守卫、模板直用拦截（`assertWorkspaceGraphId` / `assertWorkspaceAgentId`）、实例句柄命名规则（`T001-dev` / `t001-dev`）。**v0.3.0 起 `name` 即 Slug ID**：`AGENT_SLUG_RE = /^[a-z0-9_]{1,48}$/`，`create` 校验（`agent/slug-invalid`）且真人强制 `human`，`save` 忽略 name 变更（不可变），重名转 `agent/slug-taken`(409)。 |
 | | `workflow.ts` | 双作用域工作流 CRUD、草稿差量保存与乐观锁、发布预检与 Skill 清单核验、`export/import`、模板 instantiate（含血缘写入与 Skill 落盘）、预置导入与 `.piline/config/` Git 镜像导入。 |
 | | `task-engine.ts` | 任务创建/启动/推进/收口/终止/暂停/恢复/归档、人工闸门裁决、`applyReworkDomain`、节点租约领取/完成/打回/阻塞、重启自愈 `reconcileTasks`、Task 目录管理、Task Note 校验、三层提示词拼接。 |
-| | `session.ts` | 会话角色判定 `roleOfDb`、`requireTaskActorInDb`、`bindL2Domain`（含存活复用与就绪补派）、`subagent/start|end` 与 `agent/status` 回调、按 `canonicalRoot` 隔离的 Agent 树构建 `buildAgentTreeFromContext`。 |
+| | `session.ts` | 会话角色判定 `roleOfDb`、`requireTaskActorInDb`、`bindL2Domain`（含存活复用与就绪补派）、`subagent/start|end` 与 `agent/status` 回调（直写 `agent_sessions.status` / `last_active_at`）、按 `canonicalRoot` 隔离的 Agent 树构建 `buildAgentTreeFromContext`（直接读 `agent_sessions`，`listDescendants` 仅作校对补行）。 |
 | | `interaction.ts` | 提问成组（v26）：`askUserDomain`（登记整组后立即返回回复正文清单，不弹宿主控件、不等待）、`answerBatchDomain`（面板整组一次入账，只压一条 `ask.answered`）、`answerBatchFromChatDomain`（提问的 Agent 在自己会话里入账，不派发）、`batchLabelOf`（组编号 T004-1）、`answerAskDomain`（单题兼容入口）、`expireAskDomain`、`notifyUserDomain`、`consult`/`consultReply`/`consultGet`、`runHumanGate`（只接受明确裁决）。 |
 | | `skills-config.ts` | 四来源 Skill 扫描/统计/只读读取（frontmatter `name` 优先）、工作区 Skill 原子读写与引用删除守卫、项目提示词与任务列配置、安全任务目录浏览/系统打开、宿主 `catalog` 拉取、`.piline/config/` 原子导出。 |
 | `src/host/transport/` | `routes.ts` | 10 条 HTTP JSON 路由 + `GET /api/piline/events/v2` SSE 推送。 |
@@ -239,19 +239,23 @@ core_storage_layer: 基础设施与双库存储层 (src/host/core/ + db/) {
 
 ---
 
-## 3. 双库（工作区 v26 / 全局 v24）数据架构与迁移体系
+## 3. 双库（工作区 v28 / 全局 v24）数据架构与迁移体系
 
-PiLine 采用 **Global DB + Workspace DB 物理隔离** 的双 SQLite（`STRICT` 表 + `WAL` + `PRAGMA foreign_keys=ON`）架构。两库各自独立维护 `schema_migrations`，当前目标版本为 **Global v24 / Workspace v26**（`GLOBAL_SCHEMA_VERSION = 24`、`WORKSPACE_SCHEMA_VERSION = 26`）。
+PiLine 采用 **Global DB + Workspace DB 物理隔离** 的双 SQLite（`STRICT` 表 + `WAL` + `PRAGMA foreign_keys=ON`）架构。两库各自独立维护 `schema_migrations`，当前目标版本为 **Global v24 / Workspace v28**（`GLOBAL_SCHEMA_VERSION = 24`、`WORKSPACE_SCHEMA_VERSION = 28`）。
 
 > **v19（v0.3.0）**：`019_agent_slug.sql` 是纯数据步——把两库 `agents.name` / `global_agents.name` 清洗为合法 Slug（`[a-z0-9_]{1,48}`，真人固定 `human`），并把同库多个真人收敛为一个（按引用数→创建时间保留，其余软删、活动指派列重定向）。迁移不新增表/索引/触发器，`agents.name` 自此即 Agent 的不可变 Slug ID，也是跨模板判重的唯一键。
 
 > **v20（v0.4 M1/M2）**：全局库去真人（人工节点只落 `assignee_kind='human'` + 快照，`agent_id` 置空），`global_agents.name` / 角色派生全面 Slug 化。
 
-> **v21（v0.4 M1）**：`021_graph_sessions.sql` 让**会话成为设计层一等实体**——两库各新增 `graph_sessions`（`key`/`name`/`kind ∈ agent|human|l1_owner`/`agent_id`，`UNIQUE(graph_version_id, key)`，不可变触发器），`node_assignments.session_key` 与 `agent_instances.session_key` 回填（`l1` 固定、真人会话恒 `human`）。会话是节点绑定的对象，Agent 是会话的属性。
+> **v21（v0.4 M1）**：`021_graph_sessions.sql` 让**会话成为设计层一等实体**——两库各新增 `graph_sessions`（`key`/`name`/`kind ∈ agent|human|l1_owner`/`agent_id`，`UNIQUE(graph_version_id, key)`，不可变触发器），`node_assignments.session_key` 与运行时实例的 `session_key` 回填（`l1` 固定、真人会话恒 `human`）。会话是节点绑定的对象，Agent 是会话的属性。
 
-> **v25（v0.4.3）**：`db/workspace/025_instance_model.sql` 为工作区 `agent_instances` 新增 `model TEXT NOT NULL DEFAULT ''`（存量回填自所属版本 `graph_sessions.model`；全局库无实例表，保持 v24）。新建任务两步向导允许按会话覆盖本次任务实例化后的模型（含显式清空回宿主默认），L1 启动与派发给 L2 均以实例模型为准并按宿主契约成对拆分 `provider` 与 `model`。
+> **v25（v0.4.3）**：`db/workspace/025_instance_model.sql` 为工作区运行时实例表（v28 已并入 `agent_sessions`）新增 `model TEXT NOT NULL DEFAULT ''`（存量回填自所属版本 `graph_sessions.model`；全局库无实例表，保持 v24）。新建任务两步向导允许按会话覆盖本次任务实例化后的模型（含显式清空回宿主默认），L1 启动与派发给 L2 均以实例模型为准并按宿主契约成对拆分 `provider` 与 `model`。
 
 > **v26（v0.4.0）**：`db/workspace/026_ask_batches.sql` 为工作区 `human_asks` 新增 `batch_id TEXT NOT NULL DEFAULT ''`、`seq INTEGER NOT NULL DEFAULT 0`、`detail TEXT NOT NULL DEFAULT ''`（历史行回填 `batch_id = id`，`options_json` 历史字符串数组由读取方归一化）。提问按「同任务 + 同环节 + 同发问 Agent 实例的未答问题」成组，组编号形如 `T004-1`；全局库无该表，保持 v24。
+
+> **v27（v0.4.0）**：`db/workspace/027_status_machine.sql` 把「暂停」升格为独立 Task 状态：`paused` 仅从 `running` 进入（`409 task/not-pausable`）；任务级 `blocked` 取消——旧 `blocked + status_reason='paused'` 行转 `paused` 并清空原因，其余旧 `blocked` 行降级为 `running`；归档改为只写 `archived_at` 标记、不改状态，只允许归档 `completed` / `terminated`。工作区 schema 版本升 27。
+
+> **v28（v0.4.0）**：`db/workspace/028_session_merge.sql` 把 `agent_instances`（已合并）与旧 `agent_sessions` 绑定表合并为单表 `agent_sessions`——一行 = 任务里的一个会话（`role ∈ L1|L2`、`status ∈ planned|running|idle|closed|failed`、`parent_session_id` 成树、`UNIQUE(task_id, session_key)`）；`nodes` / `tasks` / `node_runs` / `task_events` / `task_artifacts` / `human_asks` / `agent_consults` / `task_notices` 的实例外键列统一改名 `*_session_id`，原 DSH 会话串保留在 `*_runtime_session_id`；L0 主对话不进表。迁移期把暂停任务里旧 active 绑定映射出的 `running` 会话校正为 `idle`（暂停任务不可能有在跑会话）。工作区 schema 版本升 28。
 
 ### 3.1 双库数据域结构图
 
@@ -266,7 +270,7 @@ vars: {
 grid-rows: 2
 grid-gap: 14
 
-global_db: Global DB · $DSH_PROFILE_DIR/.piline/db/global.db (12 表 · 8 索引 · 19 触发器) {
+global_db: Global DB · $DSH_PROFILE_DIR/.piline/db/global.db (13 表 · 9 索引 · 22 触发器) {
   style.border-radius: 10
   grid-columns: 3
   grid-gap: 12
@@ -276,7 +280,7 @@ global_db: Global DB · $DSH_PROFILE_DIR/.piline/db/global.db (12 表 · 8 索�
     style.border-radius: 8
     style.shadow: true
   }
-  g_design: 共享模板设计域 (7 表 · 同构)\nglobal_agents · global_agent_skills\nglobal_graphs · global_graph_versions\nglobal_graph_nodes · edges · assignments {
+  g_design: 共享模板设计域 (8 表 · 同构)\nglobal_agents · global_agent_skills\nglobal_graphs · global_graph_versions\nglobal_graph_nodes · edges · assignments\nglobal_graph_sessions {
     width: 228
     style.border-radius: 8
     style.shadow: true
@@ -288,7 +292,7 @@ global_db: Global DB · $DSH_PROFILE_DIR/.piline/db/global.db (12 表 · 8 索�
   }
 }
 
-workspace_db: Workspace DB · <workspace>/.piline/db/piline.db (24 表 · 38 索引 · 25 触发器) {
+workspace_db: Workspace DB · <workspace>/.piline/db/piline.db (24 表 · 37 索引 · 28 触发器) {
   style.border-radius: 10
   grid-columns: 3
   grid-gap: 12
@@ -303,12 +307,12 @@ workspace_db: Workspace DB · <workspace>/.piline/db/piline.db (24 表 · 38 索
     style.border-radius: 8
     style.shadow: true
   }
-  w_graphs: 工作流版本设计 (5 表)\ngraphs (+ origin_template_*)\ngraph_versions (draft_revision)\ngraph_nodes · graph_edges · node_assignments {
+  w_graphs: 工作流版本设计 (6 表)\ngraphs (+ origin_template_*)\ngraph_versions (draft_revision)\ngraph_nodes · graph_edges · node_assignments\ngraph_sessions {
     width: 228
     style.border-radius: 8
     style.shadow: true
   }
-  w_runtime: 任务执行图与产物 (6 表)\ntasks · nodes · node_edges\nnode_runs · agent_instances\ntask_artifacts {
+  w_runtime: 任务执行图与产物 (5 表)\ntasks · nodes · node_edges\nnode_runs · task_artifacts {
     width: 228
     style.border-radius: 8
     style.shadow: true
@@ -318,7 +322,7 @@ workspace_db: Workspace DB · <workspace>/.piline/db/piline.db (24 表 · 38 索
     style.border-radius: 8
     style.shadow: true
   }
-  w_ctrl: 自动化控制面 (4 表)\nagent_sessions · node_leases\ndispatches (cause_id + dedupe_key)\nagent_tool_audit {
+  w_ctrl: 自动化控制面 (4 表)\nagent_sessions (会话单一真身)\nnode_leases · dispatches (cause_id + dedupe_key)\nagent_tool_audit {
     width: 228
     style.border-radius: 8
     style.shadow: true
@@ -336,30 +340,30 @@ workspace_db: Workspace DB · <workspace>/.piline/db/piline.db (24 表 · 38 索
 | 共享模板设计（8） | `global_agents`、`global_agent_skills`、`global_graphs`、`global_graph_versions`、`global_graph_nodes`、`global_graph_edges`、`global_node_assignments`、`global_graph_sessions` | 跨工作区复用的模板资产。`ux_global_agents_name`（`WHERE deleted_at IS NULL`）保障活跃名唯一；`ux_global_gv_draft` 限制每图至多 1 份草稿；22 个触发器强制默认 L1 必须为机器 Agent、边不可出 End/入 Start、返工边必带 guard 与 `max_iterations >= 1`、指派类型匹配，以及**已发布版本全表（含全部列与增删改）不可变**。 |
 | 规范化 Skill 包（2） | `skill_packages`、`skill_package_files` | v18 新增，由 `syncGlobalSkillPackages(tx)` 在迁移与模板写入时从 `owned_skills_json` 自动抽取并按 SHA-256 `content_hash` 幂等同步，避免重复大文本扫描。 |
 
-#### Workspace DB（`db/workspace/schema.sql`：25 表、40 个命名索引、28 个触发器）
+#### Workspace DB（`db/workspace/schema.sql`：24 表、37 个命名索引、28 个触发器）
 
 | 数据域 | 表清单 | 职责与核心约束 |
 |---|---|---|
 | 元数据与配置（3） | `workspace_meta`、`schema_migrations`、`workspace_settings` | 工作区标识、任务递增发号器 `next_task_seq`、迁移记录、工作区配置（`project_prompt`、`default_l1_agent`、`task_columns`）。 |
-| 工作区设计（8） | `agents`、`agent_skills`、`graphs`、`graph_versions`、`graph_nodes`、`graph_edges`、`node_assignments`（含 `session_key`）、`graph_sessions` | 本工作区可执行的 Agent 与工作流定义。结构与 Global 7 表对称；v18 新增模板血缘列与 `draft_revision`，v21 新增 `graph_sessions`；28 个触发器除与全局对称的设计守卫外，还校验 `tasks.l1_agent_id` 必为机器 Agent、`tasks.graph_version_id` 必为已发布且归属同图、`nodes.assignee_agent_id` 类型匹配与 `node_edges` 同任务端点合法性。 |
-| 任务运行时（6） | `tasks`、`nodes`、`node_edges`、`node_runs`、`agent_instances`（含 `session_key`）、`task_artifacts` | 创建任务时按会话实例化（同 Agent 多会话各自独立实例）并冻结为运行时实例图（`nodes` / `node_edges`）与规划实例树（`agent_instances`，L1 `depth=1` + L2 `depth=2`）；`ux_run_active` 保证每节点至多 1 条 `running` 的 `node_runs`；`node_edges.current_iterations <= max_iterations` 兜底返工上限。 |
+| 工作区设计（8） | `agents`、`agent_skills`、`graphs`、`graph_versions`、`graph_nodes`、`graph_edges`、`node_assignments`（含 `session_key`）、`graph_sessions` | 本工作区可执行的 Agent 与工作流定义。结构与 Global 8 表对称；v18 新增模板血缘列与 `draft_revision`，v21 新增 `graph_sessions`；28 个触发器除与全局对称的设计守卫外，还校验 `tasks.l1_agent_id` 必为机器 Agent、`tasks.graph_version_id` 必为已发布且归属同图、`nodes.assignee_agent_id` 类型匹配与 `node_edges` 同任务端点合法性。 |
+| 任务运行时（5） | `tasks`、`nodes`、`node_edges`、`node_runs`、`task_artifacts` | 任务、运行时节点图、每次环节尝试与产物。创建任务时按工作流会话预生成 `agent_sessions` 行（L1 一行 + 每个 agent 会话一行；human 不建），节点通过 `assignee_session_id` 指向执行会话；`ux_run_active` 保证每节点至多 1 条 `running` 的 `node_runs`；`node_edges.current_iterations <= max_iterations` 兜底返工上限。 |
 | 正交交互与统一事件（4） | `human_asks`、`agent_consults`、`task_notices`、`task_events` | v18 将旧 28 列宽表 `agent_messages` 拆分为 3 张语义正交表，合并旧 `events` + `task_revisions` 为统一 `task_events`（并删除无用表 `reminders`）。 |
-| 自动化控制面（4） | `agent_sessions`、`node_leases`、`dispatches`、`agent_tool_audit` | 会话角色绑定（`L0`/`L1`/`L2`）、节点排他租约（`UNIQUE(node_id)`）、Outbox 派发队列（`UNIQUE(dedupe_key)`）、全量 `piline_*` 工具审计日志。 |
+| 自动化控制面（4） | `agent_sessions`、`node_leases`、`dispatches`、`agent_tool_audit` | **会话单一真身**：一行 = 任务里的一个会话（`role ∈ L1|L2`、`status ∈ planned|running|idle|closed|failed`、`parent_session_id` 成树、`UNIQUE(task_id, session_key)`；L0 主对话不进表）。节点排他租约（`UNIQUE(node_id)`）、Outbox 派发队列（`UNIQUE(dedupe_key)`）、全量 `piline_*` 工具审计日志。 |
 
 ### 3.3 迁移引擎与 Pre-flight 老库修复（`src/host/core/migrator.ts`）
 
 `ensureDatabase(dbPath, opts)` 同时驱动 Global 与 Workspace 两套迁移：
 
-1. **全新建库**：检测 `*_meta` 表不存在时，在单条 `BEGIN IMMEDIATE` 事务内执行完整 `schema.sql`、写入 `schema_version = 19`、在 `schema_migrations` 登记 `000_schema_init` 及脚本 SHA-256 前 16 位，并按需执行 `seed.sql`（若无真人则种入 `Boss`）。
+1. **全新建库**：检测 `*_meta` 表不存在时，在单条 `BEGIN IMMEDIATE` 事务内执行完整 `schema.sql`、写入对应库的目标版本（Global v24 / Workspace v28）、在 `schema_migrations` 登记 `000_schema_init` 及脚本 SHA-256 前 16 位，并按需执行 `seed.sql`（若无真人则种入 `Boss`）。
 2. **存量升级前置安全**：
    - 若库版本大于插件目标版本，直接拒绝并关闭连接（防止旧版插件破坏新库）。
    - 对非内存库升级前调用 `backupWithRotation(db, dirname(dbPath), keep = 5)`，通过 `VACUUM INTO` 生成一致性热备并滚动清理超过 5 份的旧备份。
    - 临时关闭 `PRAGMA foreign_keys=OFF` 以支持 SQLite 表重建，并在 `finally` 中恢复。
 3. **Pre-flight 老库修复（Global 专属 `preflightGlobal`）**：
-   - 兼容早期仅含 `global_meta` + `global_settings` 的 2 表老库（v1）：直接应用完整 `schema.sql` 升至 v19 并随后补种 `seed.sql`。
+   - 兼容早期仅含 `global_meta` + `global_settings` 的 2 表老库（v1）：直接应用完整 `schema.sql` 升至当前目标版本（Global v24 / Workspace v28）并随后补种 `seed.sql`。
    - 兼容历史漏列的中间版本（如缺失 `models_json` / `skills_json` / `owned_skills_json` 或 v15 缺失 `global_graph_nodes.sort_order`）：依据 `GLOBAL_COL_REPAIRS` 自动补列，并对 `sort_order` 按 `(node_role='start') DESC, layout_y, layout_x, rowid` 窗口函数回填。
    - 已有 `legacyGlobalStepApplied()` 跳过已由 Pre-flight 补齐的 `< 18` 步骤。
-4. **单步原子提交与外键门禁**：按版本号递增逐个执行 `^\d+_.*\.sql$`；每个文件独占一个 `BEGIN IMMEDIATE` 事务，执行完 v18 全局迁移后自动跑 `syncGlobalSkillPackages(tx)`，登记 `schema_migrations` 与 `*_meta.schema_version`，**在 `COMMIT` 之前执行 `PRAGMA foreign_key_check`**——若存在任何外键违例或 SQL 异常，该步整事务回滚、连接安全关闭，库精确停留在 `k-1` 版本，修复后可幂等续跑至 v19。
+4. **单步原子提交与外键门禁**：按版本号递增逐个执行 `^\d+_.*\.sql$`；每个文件独占一个 `BEGIN IMMEDIATE` 事务，执行完 v18 全局迁移后自动跑 `syncGlobalSkillPackages(tx)`，登记 `schema_migrations` 与 `*_meta.schema_version`，**在 `COMMIT` 之前执行 `PRAGMA foreign_key_check`**——若存在任何外键违例或 SQL 异常，该步整事务回滚、连接安全关闭，库精确停留在 `k-1` 版本，修复后可幂等续跑至当前目标版本（Global v24 / Workspace v28）。
 
 ### 3.4 关键数据机制详解
 
@@ -378,17 +382,22 @@ workspace_db: Workspace DB · <workspace>/.piline/db/piline.db (24 表 · 38 索
   - `task_notices`：单向通知/上浮/汇报（`kind IN ('notify','escalate','report')`、`level IN ('info','warn','error')`、`title`、`body`）。
   - `task_events`：统一承载所有审计事件与任务修订序列，`recordRevision` 在事务内原子递增 `tasks.revision` 并写入同值 `seq`，`actor_kind` 严格约束为 `'agent'|'human'|'l0'|'engine'|'system'`（自动归一化旧值 `'ui' → 'human'`），`payload_json` 受 `CHECK(json_valid(payload_json))` 守护。
 
+- **Task 状态（v27 / v0.4.0）**：5 态 `not_started` / `running` / `paused` / `completed` / `terminated`。暂停仅允许从 `running` 进入；暂停后 `pausePhase` 分两段显示——仍有 `running` 环节时为 `draining`（收尾中），否则 `paused`（已暂停）。归档只写 `archived_at`、不改 `status` / `outcome`，只允许 `completed` / `terminated`。任务级 `blocked` 已取消（打回超限降级为环节受阻 + `attention.rework_limit`）。`outcome`（success / cancel / abort）随完成记录。
+- **Node 显示状态（v0.4 M1）**：库内仍 4 态 `not_started` / `running` / `blocked` / `completed`；读取视图派生 7 个 `displayStatus`：`not_started` / `ready` / `running` / `awaiting` / `blocked` / `completed` / `unexecuted`。规则：任务 `completed` / `terminated` 且环节未完成 → `unexecuted`；环节 `blocked` 且 `blocked_reason='human'` → `awaiting`（待确认）；`not_started` 且 `is_ready=1` → `ready`；`blocked`（非 human）保持 `blocked`；任务 `paused` 时，`not_started` / `ready` / `blocked` 再覆盖为 `paused`（已暂停），`running` / `awaiting` / `completed` 不被覆盖。节点执行会话列是 `nodes.assignee_session_id`（指向 `agent_sessions.id`），视图另给 `assigneeRuntimeSessionId` 供打开 DSH 会话。
+- **关注标记（v0.4 M3）**：与状态正交的 `attention` 标记，按任务批量派生、可叠加筛选，来源 5 个：`awaiting_confirm`（有待确认环节）、`needs_handling`（非人工受阻环节）、`ask_pending`（有待答提问）、`rework_limit`（打回超限且环节仍受阻）、`owner_unavailable`（负责人不可用事件 / 派活死信）。
+- **Agent 树（v0.4 M4）**：直接读 `agent_sessions WHERE task_id IS NOT NULL`，以 `parent_session_id` 建树、根为任务的 L1（`parent_session_id IS NULL`）；树状态 `planned` / `running` / `idle` / `done`（`closed` / `failed` 或所属任务已关闭 → `done`，任务关闭优先）。不再有内存 `dshActivity`、`nodesByInst`、`leaseBySession`；`listDescendants` 仅作校对补行（快照有而表里无 `session_id` 的会话补一行 L2，查不到的保持，D19-A）。
+
 ### 3.5 `db/verify.mjs` 五维自动化门禁
 
 `node db/verify.mjs` 是数据库层的硬门禁，每次改 Schema 或迁移都必须全绿通过：
 
 | 维度 | 校验内容 | 核心断言 |
 |---|---|---|
-| **Dim 1：双路径 Schema 等价** | 将真实历史快照（Workspace `v1`/`v15`/`v17` 含旧表业务数据；Global `v1(2表)`/`v10`/`v15(缺sort_order)`/`v17` 含重名与归属 Skill）经真实 `ensureDatabase` 升至 v19，与全新 `schema.sql` 逐表/逐列/逐索引签名/逐触发器比对。 | 结构 100% 等价 + v17→v18 业务数据无损迁移 + `foreign_key_check` 零违例 + `integrity_check = ok`。 |
+| **Dim 1：双路径 Schema 等价** | 将真实历史快照（Workspace `v1`/`v15`/`v17`/`v26` 含旧表业务数据；Global `v1(2表)`/`v10`/`v15(缺sort_order)`/`v17` 含重名与归属 Skill）经真实 `ensureDatabase` 升至当前版本（Workspace v28 / Global v24），与全新 `schema.sql` 逐表/逐列/逐索引签名/逐触发器比对。 | 结构 100% 等价 + v17→v18 业务数据无损迁移 + `foreign_key_check` 零违例 + `integrity_check = ok`。 |
 | **Dim 2：双库对称性与反向探针** | 在 Global 与 Workspace 两库上执行反向非法写入（重名活跃 Agent、人类作默认 L1、指派类型不匹配、越界边、缺 guard 返工边、修改/删除已发布版本任意表、非法枚举/JSON）。 | 所有非法 SQL 必须被 `CHECK` / `UNIQUE` / `TRIGGER` 明确拒绝。 |
-| **Dim 3：零重复 B-Tree 索引** | 遍历 Global（12 表）与 Workspace（24 表）的 `PRAGMA index_list` + `PRAGMA index_info` + 部分索引 `WHERE` 规范化签名。 | 任何表不允许存在列序与过滤条件相同的重复索引（v18 已清除全部 13 组冗余索引）。 |
-| **Dim 4：热查询 `EXPLAIN QUERY PLAN` 守卫** | 对 6 条核心高频 SQL（`ix_human_asks_timeout`、`ix_agent_consults_route`、`ix_dispatches_due`、`ix_agent_sessions_node`、`ix_node_edges_incoming`、`ix_tasks_active`）跑 `EXPLAIN QUERY PLAN`。 | 必须命中预期索引、禁止意外全表 `SCAN`，排序查询禁止 `USE TEMP B-TREE FOR ORDER BY`。 |
-| **Dim 5：单步回滚与 Rework 多轮 Outbox 探针** | 5a：向 `017_owned_skills.sql` 注入错误 SQL，验证 v15→v19 在第 17 步失败后精确回滚至 16（无残留列），恢复脚本后幂等续跑至 19 且等价；5b：对同节点连续调用 `enqueueDispatch` 模拟第 1/2/3 轮返工与同轮重入。 | 单步回滚干净可续跑；同轮重入返回 `duplicate`，第 2/3 轮均 `enqueued` 且 `cause_id` 完整留存。 |
+| **Dim 3：零重复 B-Tree 索引** | 遍历 Global（13 表）与 Workspace（24 表）的 `PRAGMA index_list` + `PRAGMA index_info` + 部分索引 `WHERE` 规范化签名。 | 任何表不允许存在列序与过滤条件相同的重复索引（v18 已清除全部 13 组冗余索引）。 |
+| **Dim 4：热查询 `EXPLAIN QUERY PLAN` 守卫** | 对 7 条核心高频 SQL（`ix_human_asks_timeout`、`ix_agent_consults_route`、`ix_dispatches_due`、`ix_agent_sessions_task`、`ux_ai_session`、`ix_node_edges_incoming`、`ix_tasks_active`）跑 `EXPLAIN QUERY PLAN`。 | 必须命中预期索引、禁止意外全表 `SCAN`，排序查询禁止 `USE TEMP B-TREE FOR ORDER BY`。 |
+| **Dim 5：单步回滚与 Rework 多轮 Outbox 探针** | 5a：向 `017_owned_skills.sql` 注入错误 SQL，验证 v15→当前版本在第 17 步失败后精确回滚至 16（无残留列），恢复脚本后幂等续跑至当前版本且等价；5b：对同节点连续调用 `enqueueDispatch` 模拟第 1/2/3 轮返工与同轮重入。 | 单步回滚干净可续跑；同轮重入返回 `duplicate`，第 2/3 轮均 `enqueued` 且 `cause_id` 完整留存。 |
 
 ---
 
@@ -428,9 +437,9 @@ DSH Runtime / Browser HTTP / Agent Tools / Slash Commands
    - 统一包装 `{ ok: true, data, rev? }` 或 `{ ok: false, error: { code, message } }`；只有非只读写动作才调用 `service.noteChange()` 并回传递增 `rev`。
 3. **DSH 事件 Hook（`src/host/transport/tools.ts` + `src/host/domain/session.ts`）**：
    - `subagent/provider-added`：发现支持 `prepareContinuable` 的 provider 后缓存为 `runtime.continuableProvider`。
-   - `subagent/start`：记录 `dshChildren` 与运行态，自动在所属工作区库预登记子会话 `agent_sessions`，并在该任务原处于 `l1-exited` 阻塞态时自动恢复。
-   - `subagent/end`：经 `classifyRunEnd(stopReason)` 区分正常回合结束（`completed`/`max-tokens` → `idle`）与异常/主动退出（`failed`/`closed`）。**v0.4.0 起 L1 是顶层会话，不是子代理**：对它的 end 事件不再把 Task 置 `blocked(l1-exited)`；该分支只对历史上的子代理形态 L1 生效。若 L2 结束：**不再向 L1 入队 `agent.exited`**（v0.4.0 消息机制）；L2 正常回合停下而它名下环节仍为 `running` 时，引擎给**同一个 L2 会话**入队带 `resume:true` 的 `node.ready`（最多 2 次，按 `task_events.node.resume` 计数），仍停则 `blockNodeForHuman` 标受阻并写通知。
-   - `agent/status`：更新 `dshActivity` 内存状态，经 1000ms 防抖推送 `noteChange()`，避免高频状态抖动刷爆 SSE。
+   - `subagent/start`：记录 `dshChildren` 与运行态；若该子会话在所属工作区 `agent_sessions` 中还没有 `session_id` 行，补一行 L2（`session_key` 为空，不占工作流会话键），供 Agent 树直接读表展示。
+   - `subagent/end`：经 `classifyRunEnd(stopReason)` 区分正常回合结束（`completed`/`max-tokens` → `idle`）与异常/主动退出（`failed`/`closed`），直接更新 `agent_sessions.status` / `last_active_at` / `closed_at`。L1 是顶层会话，其 end 事件只更新会话状态，**不改 Task 状态**。若 L2 结束：**不再向 L1 入队 `agent.exited`**（v0.4.0 消息机制）；L2 正常回合停下而它名下环节仍为 `running` 时，引擎给**同一个 L2 会话**入队带 `resume:true` 的 `node.ready`（最多 2 次，按 `task_events.node.resume` 计数），仍停则 `blockNodeForHuman` 标受阻并写通知。
+   - `agent/status`：按 DSH 上报直接写 `agent_sessions.status`（`running` → `running`，其余 → `idle`）并刷新 `last_active_at`，经 1000ms 防抖推送 `noteChange()`，避免高频状态抖动刷爆 SSE。
    - `tools/result`：兜底审计任意以 `piline_` 开头的工具调用，通过 `auditSeen`（`BoundedMap(2000)`）按 `callId` 去重，确保不漏记也不双记。
 
 ### 4.3 `StoreManager` + 不可变 `WorkspaceContext` 并发隔离
@@ -443,7 +452,7 @@ DSH Runtime / Browser HTTP / Agent Tools / Slash Commands
 
 ### 4.4 `state()` 批量查询防 N+1
 
-`buildWorkspaceState(wctx, view)`（`src/host/domain/state.ts`）委托 `loadWorkspaceSnapshot(wctx.db)`（`src/host/repo/task-repo.ts`）以**固定常数次 SQL**（约 10–14 条全量查询，与任务数和节点数无关）一次性拉取 `tasks`、`nodes`、`node_edges`、`agent_instances`、`agent_sessions`、`node_leases`、`agent_consults`、`task_notices`、`task_events`、`human_asks` 与 `workspace_settings`，随后在内存通过 `Map` / `groupCapped` 按 `taskId` 聚合装配（每任务截断最近 5 条 consult / 8 条 notice / 5 条 event / 8 条决策记录），并合并 `sharedAgentsProjection` / `sharedGraphsProjection`。`tests/integration/wave2-architecture.test.mjs` 对「15 任务 × 4 节点」强制断言 `db.prepare` 总调用次数 `<= 25`。
+`buildWorkspaceState(wctx, view)`（`src/host/domain/state.ts`）委托 `loadWorkspaceSnapshot(wctx.db)`（`src/host/repo/task-repo.ts`）以**固定常数次 SQL**（约 10–14 条全量查询，与任务数和节点数无关）一次性拉取 `tasks`、`nodes`、`node_edges`、`agent_sessions`（会话单一真身，含全部 L1/L2 会话行）、`node_leases`、`agent_consults`、`task_notices`、`task_events`、`human_asks` 与 `workspace_settings`，随后在内存通过 `Map` / `groupCapped` 按 `taskId` 聚合装配（每任务截断最近 5 条 consult / 8 条 notice / 5 条 event / 8 条决策记录），并合并 `sharedAgentsProjection` / `sharedGraphsProjection`。`tests/integration/wave2-architecture.test.mjs` 对「15 任务 × 4 节点」强制断言 `db.prepare` 总调用次数 `<= 25`。
 
 ### 4.5 `ChangeBus` + SSE 推送与异步 Outbox
 
@@ -484,7 +493,7 @@ DSH Runtime / Browser HTTP / Agent Tools / Slash Commands
 | 终止任务 | `sessionController.cancel`，**不归档**（人要回看最终状态） | `subagents.interrupt` |
 | 任务完成（End 完成） | 自动 `workspaceController.archiveSession`，会话保留可找回 | — |
 
-Agent 运行树里顶层 L1 作为根展示，不挂在 L0 下。宿主不提供 `sessionController` 时 `piline_run` 如实返回 `l1Pending`，不伪造会话。
+Agent 运行树里顶层 L1 作为根展示（根 = 该任务的 L1 会话；L0 不进表、不进树）。树直接读 `agent_sessions`，不再拼内存活动态或租约。宿主不提供 `sessionController` 时 `piline_run` 如实返回 `l1Pending`，不伪造会话。
 
 **引擎把 L1 当工人，不当中介（v0.4.0 Pi Agent 消息机制，`src/host/domain/l2-spawn.ts`）**：`dispatchForTargets` 只把 L1 **自己环节**的 `node.ready`（含 S/E 的 `task.nearing-end`）发给 L1。指派给其他 Agent 的环节若执行者没有在线会话，由巡检 `sweepSpawnL2` 代为派生 L2——挂在 L1 的会话树下（L2 仍属 L1 名下）、绑定实例、用与 `dispatchForTargets` 同一份 `nodeReadyPayload` 直接派活；进程内 `inFlight` 集合保证幂等。受阻、人机环节交付、指派失效、询问路由失败一律**不叫醒 L1**，改为 `escalateNotice` 写通知并由插件页卡片承接。被打回的原因不再经 L1 转述，而是以 `payload.rework`（`reworkReason` / `reworkIteration` / `reworkedAt`）随被打回环节自己的 `node.ready` 走——取自该节点的 `task.rework` 事件，必须在事件落库之后读取。
 
@@ -557,7 +566,7 @@ DSH Web 宿主通过 `window.__ModuleLoader__.load({ id, factory(require) { ... 
   1. **`shells/`**：`PanelShell` 统一顶栏/Toast/并发变更提醒条/浮层出口；`GlobalPanel`（4 页签：工作流/Agent/Skills/设置）；`WorkspacePanel`（5 页签：任务/工作流/Agent/Skills/设置 + 待决策角标）。
   2. **`tasks/`**：`TaskWorkspace`（任务表与可拖拽宽度的 `AgentTree` 分栏）、`TasksView`（窄宽自适应卡片/宽屏分组表/Zen 专注视图/列配置）、`TaskDetailDrawer`（三页签 B/C/D：实例画布、产出文件树 `WorkspaceFiles`、时间线与 Note）、`NewTaskDialog`。
   3. **`workflows/`**：`WorkflowWorkspace`（左目录 + 右预览/编辑；工作区只列自有工作流，入口固定「空白创建 / 模板创建 / 导入」；模板创建是两步弹框——选模板后就地展开引入清单「1 个工作流 + n 个 Agent」，按 slug 排除已存在与真人）、`WorkflowEditor`（含全屏模式与草稿脏检查）、`useWorkflowDraft`（草稿状态机、客户端预校验 `wfValidate` 与 `expectedDraftRevision` 提交）、`WorkflowCanvas`、`WorkflowInspector`、`AgentPicker`。
-  4. **`agents/`**：`AgentPage`（只列工作区自有 Agent，入口固定「空白创建 → 模板创建」，模板创建弹框选全局 Agent 模板后复制；不再显示全局分组、不再新建真人）、`AgentCard`（副标题显示 slug）、`AgentProfile`（新建/编辑/复制模板/归属 Skill；「Slug ID」输入框新建可填、编辑只读、真人固定 `human`；真人可改名与头像但不可删除）、`AgentTree`（L0→L1→L2 实时运行态与会话跳转）。
+  4. **`agents/`**：`AgentPage`（只列工作区自有 Agent，入口固定「空白创建 → 模板创建」，模板创建弹框选全局 Agent 模板后复制；不再显示全局分组、不再新建真人）、`AgentCard`（副标题显示 slug）、`AgentProfile`（新建/编辑/复制模板/归属 Skill；「Slug ID」输入框新建可填、编辑只读、真人固定 `human`；真人可改名与头像但不可删除）、`AgentTree`（各任务 L1→L2 会话树、planned/running/idle/done 四态筛选与「计划中」按钮、会话跳转）。
   5. **`skills/`**：`SkillsPage`（SS/WS 共用的只读四来源 Skill 统计与右侧固定预览窗，工作区路由失败时全局页自动降级回全局引用）。
   6. **`gate/`**：`GateGuide`（对话输入框上方待办闸门提示条）、`GateCardBody`（对话流 `piline_gate` 卡片正文）、`DecisionPanel`（订阅 `decisionBus` 的统一弹框：人工环节裁决，或一组提问逐题作答、最后一次确认提交）、`DecisionInbox`（任务页顶部提醒卡：只写任务/环节/Agent/时间，不展示题目；重决策卡带警示色发光边缘）。
   7. **`settings/`**：`WorkspaceSettingsPage`（偏好 / 外观 / 概览三分区：默认 L1 负责人、任务表列序、主题语言、`.piline/config/` 导入导出、任务目录总览与数据库信息）。项目提示词分区自 v0.3.0 起暂时关闭，`PromptSection` 实现与三层预览保留未挂载。
@@ -579,7 +588,7 @@ DSH Web 宿主通过 `window.__ModuleLoader__.load({ id, factory(require) { ... 
 
 ### 5.7 会话：设计层一等实体（v0.4）
 
-**会话是实体、Agent 与默认模型都是会话的属性**。`graph_sessions`（`key`/`name`/`kind ∈ agent|human|l1_owner`/`agent_id`/`model`）挂在图版本上；`node_assignments.session_key` 把每个 normal 节点绑到一个会话，任务实例化按会话派生 `agent_instances`（`session_key` 随行）——同 Agent 的多个会话在运行时是**独立实例**，互不共享上下文与并行额度。
+**会话是实体、Agent 与默认模型都是会话的属性**。`graph_sessions`（`key`/`name`/`kind ∈ agent|human|l1_owner`/`agent_id`/`model`）挂在图版本上；`node_assignments.session_key` 把每个 normal 节点绑到一个会话，任务实例化按会话派生 `agent_sessions` 行（`session_key` 随行）——一行 = 任务里的一个会话；同 Agent 的多个会话在运行时是**独立会话行**，互不共享上下文与并行额度。
 
 - **稳定 key 规则**（`design-repo.sessionKeyOf`，与 `021` 迁移逐字对应）：`s_` + `agent_id` 剥 `clone:agent:` 前缀、小写去非 `[a-z0-9]`、取前 8 位；同图撞名追加 `_2/_3`。`l1` 与 `human` 是两个保留 key：`l1`（任务负责人会话）固定存在、不可删；`human` 全库唯一（真人会话）。
 - **保存契约（红线 R14）**：`graph.save` 传 `sessions` 数组即整体替换（客户端编辑器始终随保存提交）；不传则 Host 按指派自动重生成——会覆盖用户自定义会话，因此客户端**禁止**回退到不传 `sessions` 的旧路径。
@@ -587,7 +596,7 @@ DSH Web 宿主通过 `window.__ModuleLoader__.load({ id, factory(require) { ... 
 - **模板复制**：`workflow.instantiate` 复制会话集合（`replaceGraphSessions`）并把节点 `session_key` 原样带回，跨模板判重仍以 Agent Slug 为准。
 
 - **默认模型归属（v24 / M10）**：模型只存在于会话（`graph_sessions.model`，单值 `provider/model`），Agent 与节点上不再有模型字段（v24 迁移删除了 `agents.model`、`agents.models_json`、`graph_nodes.models_json`）。会话 `model` 为空表示**沿用宿主默认**（Agent / 全局默认），UI 显示「沿用 Agent」。运行时：L1 启动与节点派发都按「节点所属会话」取模型，同 Agent 的多个会话可各自配不同模型。
-- **任务级会话模型覆盖（v25 / v0.4.3）**：新建任务采用两步向导（基本信息 → 会话模型），第 2 步基于工作流已发布版本的 `publishedSessions` 预填默认模型，允许逐会话改选或显式清空，并固化至 `agent_instances.model`（行存在时以实例值为准，不再回退工作流默认）。运行时经 `splitProviderModel` 成对拆出 `provider` 与 `model`：L1 通过 `startActivation.agentOptions: { provider, model }` 生效，L2 通过 `node.ready`（`modelProvider`/`modelId`）与 `piline_task_get`（`sessions` 清单）交由 L1 成对传给 `subagent({ provider, model })`。
+- **任务级会话模型覆盖（v25 / v0.4.3）**：新建任务采用两步向导（基本信息 → 会话模型），第 2 步基于工作流已发布版本的 `publishedSessions` 预填默认模型，允许逐会话改选或显式清空，并固化至 `agent_sessions.model`（行存在时以会话值为准，不再回退工作流默认）。运行时经 `splitProviderModel` 成对拆出 `provider` 与 `model`：L1 通过 `startActivation.agentOptions: { provider, model }` 生效，L2 通过 `node.ready`（`modelProvider`/`modelId`）与 `piline_task_get`（`sessions` 清单）交由 L1 成对传给 `subagent({ provider, model })`。
 - **提问成组与一次性提交（v26 / v0.4.0）**：`piline_ask_user` 不再弹宿主提问控件也不再阻塞——它把整组题登记入库并立即返回 `listText`，Agent 把清单原样作为回复正文输出后结束回合（不等待、不向 L1/L0 转述）；用户在该 Agent 的会话里直接回复，Agent 用 `piline_ask_answer` 一次入账整组答案并回一行 `receipt`。插件页「待决策」卡片（A2 轻询问 / B2 重决策）只写来源，点开后逐题作答，**每题都有答案才能一次确认**，引擎把整组答案作为一条 `ask.answered` 派发给提问的 Agent 让它继续。聊天侧闸门控件与 `piline_gate` ActionCard（B1）已删除。
 - **编辑器分工**：Node Edit 不再有模型块；Workflow Edit 的会话区是**只读表格**（头像 + Agent Name + Agent ID + 默认模型），改名 / 删除 / 配模型都在「管理会话」弹框里完成。
 
@@ -617,8 +626,8 @@ DSH Web 宿主通过 `window.__ModuleLoader__.load({ id, factory(require) { ... 
 |---|---|---|
 | **门禁 1：类型检查** | `npx tsc --noEmit` | 校验全部 `src/**/*.ts` 与 `src/**/*.tsx` 的 TypeScript 类型与 JSON 导入完整性。 |
 | **门禁 2：全量构建** | `node scripts/build.mjs` | 清空并重建 `lib/`：逐文件编译 `src/shared/**`、`src/host/**`、`src/entry.ts`（→ `lib/index.js`），并以 `single-host-react` 打包 `src/client/index.tsx`（→ `lib/client.js`）。 |
-| **门禁 3：自动化测试套件** | `node --test tests/*/*.test.mjs` | 执行全仓 72 个测试套件（涵盖协议 R1–R8、双库迁移、并发隔离、N+1 守卫、Client Bundle 沙箱执行、i18n 字典对齐、排版守卫与端到端流程）。 |
-| **门禁 4：数据库五维门禁** | `node db/verify.mjs` | 验证双路径 Schema 等价、双库触发器对称性反向探针、零重复索引、6 条热查询 EQP 索引命中、单步迁移回滚与 Rework 多轮 Outbox 因果幂等。 |
+| **门禁 3：自动化测试套件** | `node --test tests/*/*.test.mjs` | 执行全仓 106 个 `*.test.mjs` 测试文件、676 个用例（涵盖协议 R1–R8、双库迁移、并发隔离、N+1 守卫、Client Bundle 沙箱执行、i18n 字典对齐、排版守卫与端到端流程）。 |
+| **门禁 4：数据库五维门禁** | `node db/verify.mjs` | 验证双路径 Schema 等价、双库触发器对称性反向探针、零重复索引、7 条热查询 EQP 索引命中、单步迁移回滚与 Rework 多轮 Outbox 因果幂等。 |
 
 > **运行时说明**：
 > - 本项目依赖 Node.js 内置的 `node:sqlite`（Node 22.5+）。若本机默认 `node` 版本过低，可通过 `package.json` 提供的 `npm run test` / `npm run verify`（借由 `ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE"` 使用 DSH 内置运行时）执行同等门禁。
