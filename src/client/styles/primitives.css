@@ -67,7 +67,7 @@
 .pl-st.todo{color:var(--pl-todo-color,var(--dsw-alias-state-idle-primary))} .pl-st.todo .ring{stroke-dasharray:2.6 3.4;opacity:.95;animation:plspin 7s linear infinite;transform-origin:12px 12px}
 .pl-st.run .arc{stroke-dasharray:18 40;animation:plspin 1.15s linear infinite;transform-origin:12px 12px} .pl-st.run .dot{animation:plpulse 1.15s ease-in-out infinite;transform-box:fill-box;transform-origin:center}
 .pl-st.done .check{fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:16;animation:plcheck 640ms ease-out 1 both}
-.pl-st.block rect{fill:currentColor;animation:plbreathe 2.2s ease-in-out infinite} .pl-st.term rect{fill:currentColor;opacity:1} .pl-st.term .ring{opacity:.95}
+.pl-st.block rect{fill:currentColor;animation:plbreathe 2.2s ease-in-out infinite} .pl-st.term rect{fill:currentColor;opacity:1} .pl-st.term .ring{opacity:.95} .pl-st.ready{color:var(--dsw-alias-brand-primary)} .pl-st.await{color:var(--dsw-alias-state-warn-primary)} .pl-st.pause{color:var(--dsw-alias-label-secondary)}
 .pl-pstatus{display:inline-flex;align-items:center;gap:5px;color:var(--dsw-alias-label-secondary);font-size:var(--pl-font-xs)}
 .pl-chev-btn{border:0;background:none;color:var(--dsw-alias-label-secondary);font-size:var(--pl-font-md);width:24px;height:24px;display:grid;place-items:center;padding:0;border-radius:5px;cursor:pointer;flex:none}
 .pl-chev-btn:hover,.pl-tt-exp:hover{color:var(--dsw-alias-brand-primary);background:var(--dsw-alias-bg-layer-1)} .pl-fold-ico{display:block;transition:transform var(--pl-dur-1)} .pl-fold-ico.open{transform:rotate(90deg)}
@@ -285,3 +285,7 @@
 /* v0.4 M9：Skill 配置弹框搜索——命中片段高亮（主题色底），无结果空态由列表自身渲染。
    v0.4.4 返工：删除残留的 .pl-skill-search{margin-bottom:10px}——它把搜索框往下顶 10px 叠进按钮行（真机缺陷）。 */
 .pl-fk-hl{background:color-mix(in srgb,var(--pl-scope-own) 30%,transparent);color:var(--dsw-alias-label-primary);border-radius:3px;padding:0 2px;font-weight:700}
+/* v0.4.0 M1：Node 显示状态按词表着色（ready / awaiting / unexecuted / paused）。 */
+.pl-tt-status.ready,.pl-pstatus.ready,.pl-tt-cur.ready,.pl-subrow .stt.ready,.pl-zen-node .st.ready,.pl-sbadge.ready{color:var(--dsw-alias-brand-primary)}
+.pl-tt-status.awaiting,.pl-pstatus.awaiting,.pl-tt-cur.awaiting,.pl-subrow .stt.awaiting,.pl-zen-node .st.awaiting,.pl-sbadge.awaiting{color:var(--dsw-alias-state-warn-primary)}
+.pl-tt-status.unexecuted,.pl-pstatus.unexecuted,.pl-tt-cur.unexecuted,.pl-subrow .stt.unexecuted,.pl-zen-node .st.unexecuted,.pl-sbadge.unexecuted,.pl-tt-status.paused,.pl-pstatus.paused,.pl-tt-cur.paused,.pl-subrow .stt.paused,.pl-zen-node .st.paused,.pl-sbadge.paused{color:var(--dsw-alias-label-secondary)}

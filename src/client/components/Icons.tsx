@@ -1,8 +1,10 @@
 import React from 'react';
 import { tr } from '../i18n';
 import { STATUS_LABEL } from '../lib/format';
+import { NODE_STATUS_LABEL as WORD_NODE_STATUS_LABEL, statusTone } from '../../shared/status';
+const NODE_STATUS_LABEL: Record<string, string> = WORD_NODE_STATUS_LABEL;
 
-const statusText = (s: any): string => (s && STATUS_LABEL[s]) ? tr(STATUS_LABEL[s]) : (s || '');
+const statusText = (s: any): string => { const k = (s && NODE_STATUS_LABEL[s]) || (s && STATUS_LABEL[s]); return k ? tr(k) : (s || ''); };
 type SvgProps = { size?: number; viewBox?: string; className?: string; style?: React.CSSProperties; strokeWidth?: number; fill?: string; stroke?: string; children?: React.ReactNode };
 
 const Svg = ({ size = 14, viewBox = '0 0 14 14', className, style, strokeWidth = 1.6, fill = 'none', stroke = 'currentColor', children }: SvgProps) => (
@@ -43,18 +45,25 @@ export function Icon({ size = 16, className }: { size?: number; className?: stri
 
 const RING = <circle className="ring" cx={12} cy={12} r={8.4} />;
 const STATUS_SHAPES: Record<string, React.ReactNode> = {
-  running: <><circle className="track" cx={12} cy={12} r={8.4} /><circle className="arc" cx={12} cy={12} r={8.4} /><circle className="dot" cx={12} cy={12} r={2.6} /></>,
-  blocked: <>{RING}<rect className="bar" x={9.1} y={7.8} width={2.3} height={8.4} rx={1.15} /><rect className="bar" x={12.6} y={7.8} width={2.3} height={8.4} rx={1.15} /></>,
+  run: <><circle className="track" cx="12" cy="12" r="8.4" /><circle className="arc" cx="12" cy="12" r="8.4" /><circle className="dot" cx="12" cy="12" r="2.6" /></>,
+  block: <>{RING}<rect className="bar" x={9.1} y={7.8} width={2.3} height={8.4} rx={1.15} /><rect className="bar" x={12.6} y={7.8} width={2.3} height={8.4} rx={1.15} /></>,
   done: <>{RING}<path className="check" d="M7.6 12.4l3.1 3.2 6.1-7.1" /></>,
-  terminated: <>{RING}<rect className="bar" x={8} y={10.9} width={8} height={2.2} rx={1.1} /></>,
+  term: <>{RING}<rect className="bar" x={8} y={10.9} width={8} height={2.2} rx={1.1} /></>,
+  ready: <>{RING}<circle className="dot" cx="12" cy="12" r="2.6" /></>,
+  await: <>{RING}<path d="M12 7.4V12l3.1 1.8" /></>,
+  pause: <>{RING}<rect className="bar" x={9.1} y={7.8} width={2.1} height={8.4} rx={1.05} /><rect className="bar" x={12.8} y={7.8} width={2.1} height={8.4} rx={1.05} /></>,
+};
+const ICON_TONE: Record<string, string> = {
+  todo: 'todo', running: 'run', blocked: 'block', done: 'done', terminated: 'term',
+  not_started: 'todo', ready: 'ready', awaiting: 'await', completed: 'done', unexecuted: 'term', paused: 'pause',
 };
 
-/** 24 栅格五态状态图标（动效走 CSS keyframes，颜色走语义令牌）。 */
+/** 24 栅格状态图标（动效走 CSS keyframes，颜色走语义令牌）；v0.4.0 M1 起同时认识 Node 显示状态。 */
 export function StatusIcon({ status, size = 16 }: { status?: any; size?: number }) {
-  const label = statusText(status), cls = status === 'done' ? 'done' : status === 'running' ? 'run' : status === 'blocked' ? 'block' : status === 'terminated' ? 'term' : 'todo';
+  const key = String(status ?? ''), label = statusText(key), cls = ICON_TONE[key] || ICON_TONE[statusTone(key)] || 'todo';
   return (
     <span className={'pl-st ' + cls} title={label} aria-label={label}>
-      <svg viewBox="0 0 24 24" width={size} height={size} style={{ width: `${size}px`, height: `${size}px` }} aria-hidden="true" focusable="false">{STATUS_SHAPES[status as string] || RING}</svg>
+      <svg viewBox="0 0 24 24" width={size} height={size} style={{ width: `${size}px`, height: `${size}px` }} aria-hidden="true" focusable="false">{STATUS_SHAPES[cls] || RING}</svg>
     </span>
   );
 }

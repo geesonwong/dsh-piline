@@ -64,7 +64,8 @@ test('priority badge tokens are defined in the token block and used through var(
 test('status cell renders icon plus text; status icon has CSS motion (reduce exception per §6.13)', () => {
   /* v0.2 模块化：状态单元抽成 StatusCell（图标 + 文字），任务行与环节行共用同一组件。 */
   const tv = readClientFile('features/tasks/TasksView.tsx');
-  assert.match(tv, /const StatusCell = \(\{ row, size \}: any\) => <span className=\{'pl-tt-status ' \+ row\.status\}><StatusIcon status=\{row\.status\} size=\{size\} \/><span className="txt">\{statusText\(row\.status\)\}<\/span><\/span>;/,
+  /* v0.4.0 M1：StatusCell 改读 displayStatus（回退 status），标签按词表 nodeStatusText / statusText。 */
+  assert.match(tv, /const StatusCell = \(\{ row, size \}: any\) => \{\n  const st = row\.displayStatus \|\| row\.status;\n  return <span className=\{'pl-tt-status ' \+ statusTone\(st\)\}><StatusIcon status=\{st\} size=\{size\} \/><span className="txt">\{row\.displayStatus \? nodeStatusText\(st\) : statusText\(st\)\}<\/span><\/span>;\n\};/,
     'status cell must render icon + statusText');
   assert.match(tv, /if \(id === 'status'\) return <StatusCell row=\{t\} /, 'task status cell must render icon + statusText');
   assert.match(tv, /if \(id === 'status'\) return <StatusCell row=\{n\} /, 'node status cell must render icon + statusText');

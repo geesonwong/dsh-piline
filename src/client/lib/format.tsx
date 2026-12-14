@@ -4,7 +4,7 @@ import { pluralText } from '../../shared/ui-format';
 import { tr } from '../i18n';
 import { Avatar } from '../components/Avatar';
 import { StatusIcon } from '../components/Icons';
-import { LEGACY_STATUS_LABEL, TASK_STATUS_LABEL } from '../../shared/status';
+import { LEGACY_STATUS_LABEL, TASK_STATUS_LABEL, NODE_STATUS_LABEL } from '../../shared/status';
 
 const h = React.createElement;
 /** 旧 UI 状态名（todo/running/blocked/done/terminated/paused）的标签，引用共享词表。 */
@@ -12,6 +12,9 @@ export const STATUS_LABEL: Record<string, string> = LEGACY_STATUS_LABEL;
 
 export const statusText = (s: any): string => (s && STATUS_LABEL[s]) ? tr(STATUS_LABEL[s]) : (s || '');
 export const taskStatusText = (s: any): string => (s && (TASK_STATUS_LABEL as Record<string, string>)[s]) ? tr((TASK_STATUS_LABEL as Record<string, string>)[s]) : tr('ws.taskDirsStatusUnknown');
+/** v0.4.0 M1：环节显示状态（displayStatus 回退旧 status）+ 按词表取标签。 */
+export const nodeDisplayStatus = (n: any): string => (n && (n.displayStatus || n.status)) || '';
+export const nodeStatusText = (s: any): string => { const k = s && ((NODE_STATUS_LABEL as Record<string, string>)[s] || STATUS_LABEL[s]); return k ? tr(k) : (s || ''); };
 export const statusBadge = (s: any) => h('span', { className: 'pl-sbadge ' + (s || '') }, statusText(s));
 export const statusCell = (s: any) => h('span', { className: 'pl-pstatus ' + (s || '') }, h(StatusIcon, { status: s, size: 16 }), statusText(s));
 

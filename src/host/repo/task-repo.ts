@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { parseStoredOptions } from '../../shared/ask-batch.js';
 import { mustGet } from '../core/errors.js';
 import { insertRow } from '../core/db.js';
+import { deriveNodeDisplayStatus } from '../../shared/status.js';
 
 export const statusOf = (s: string) => (({ not_started: 'todo', running: 'running', blocked: 'blocked', completed: 'done', terminated: 'terminated' } as any)[s] || s);
 
@@ -21,10 +22,12 @@ const NODE_SELECT = `SELECT n.id,n.task_id taskId,n.display_id displayId,n.templ
 const NODE_ORDER = "ORDER BY CASE n.node_role WHEN 'start' THEN 0 WHEN 'end' THEN 3 ELSE 1 END, n.display_id";
 const CONSULT_SELECT = `SELECT c.id,c.task_id taskId,c.question,c.status,c.created_at createdAt,c.reply_text replyText,c.replied_at repliedAt,COALESCE(NULLIF(fa.display_name,''),fa.name,'Agent') fromName,fn.name fromNodeName,tn.name targetNodeName,c.reply_text reply FROM agent_consults c LEFT JOIN nodes fn ON fn.id=c.from_node_id LEFT JOIN nodes tn ON tn.id=c.target_node_id LEFT JOIN agent_instances fi ON fi.id=c.from_agent_instance_id LEFT JOIN agents fa ON fa.id=COALESCE(c.from_agent_id, fi.agent_id)`;
 
-function hydrateNode(n: any, sessByNode: Map<string, string>, instSess: Map<string, string>) {
+function hydrateNode(n: any, sessByNode: Map<string, string>, instSess: Map<string, string>, task: any = null) {
   const st = statusOf(n.status), { taskId: _tid, ...rest } = n;
   const assigneeSessionId = n.assigneeKind === 'human' ? null : (sessByNode.get(n.id) || (st === 'running' && n.assigneeAgentInstanceId ? (instSess.get(n.assigneeAgentInstanceId) || null) : null));
-  return { ...rest, status: st, statusLabel: st, assigneeSessionId };
+  /* v0.4.0 M1：displayStatus 是派生显示态（含待确认 / 未执行 / 已暂停覆盖），原 status 字段保持给既有消费者。 */
+  const displayStatus = deriveNodeDisplayStatus(n, task || { status: 'running' });
+  return { ...rest, status: st, statusLabel: st, displayStatus, assigneeSessionId };
 }
 
 function groupCapped<T>(rows: any[], cap: number, mapFn?: (r: any) => T): Map<string, T[]> {
@@ -59,7 +62,8 @@ export function loadWorkspaceSnapshot(db: any) {
     if (ai.session_id) instSess.set(ai.id, ai.session_id);
     if (ai.task_id && ai.status === 'active' && ai.session_id) runningCount.set(ai.task_id, (runningCount.get(ai.task_id) || 0) + 1);
   }
-  const nodesByTask = groupCapped(nodeRows, 0, n => hydrateNode(n, latestSessByNode, instSess));
+  /* 节点显示态依赖所属任务状态（已关闭→未执行，暂停→已暂停覆盖），所以按任务延迟到组装时再 hydrate。 */
+  const rawNodesByTask = groupCapped(nodeRows, 0, n => n);
   const edgesByTask = groupCapped(edgeRows, 0), consultsByTask = groupCapped(consultRows, 5), noticesByTask = groupCapped(noticeRows, 8), eventsByTask = groupCapped(eventRows, 5);
   const decisions = new Set(['node.complete', 'task.rework', 'task.terminate']);
   const decisionsByTask = groupCapped(eventRows.filter((e: any) => e.actorKind === 'human' && decisions.has(e.type)), 8, e => ({ type: e.type, note: e.note, createdAt: e.createdAt }));
@@ -67,10 +71,11 @@ export function loadWorkspaceSnapshot(db: any) {
   return {
     tasks: tasks.map((t: any) => {
       const gid = String(t.graphId), st = statusOf(t.status);
+      const nodes = (rawNodesByTask.get(t.id) || []).map((n: any) => hydrateNode(n, latestSessByNode, instSess, t));
       return {
         ...t, graphId: gid.startsWith('clone:graph:') ? `shared:graph:${gid.slice('clone:graph:'.length)}` : t.graphId,
         note: parseTaskNote(t.note), status: st, statusLabel: st, displayId: padDisplayId(t.displayId),
-        nodes: nodesByTask.get(t.id) || [], edges: edgesByTask.get(t.id) || [], runningAgents: runningCount.get(t.id) || 0,
+        nodes, edges: edgesByTask.get(t.id) || [], runningAgents: runningCount.get(t.id) || 0,
         consults: consultsByTask.get(t.id) || [], notices: noticesByTask.get(t.id) || [],
         events: (eventsByTask.get(t.id) || []).slice().reverse(), decisions: (decisionsByTask.get(t.id) || []).slice().reverse(),
       };
@@ -99,7 +104,7 @@ export function loadScopedTaskState(db: any, taskId: string, serverTime: string)
   for (const s of db.prepare('SELECT node_id,session_id FROM agent_sessions WHERE task_id=? AND node_id IS NOT NULL ORDER BY bound_at DESC').all(id)) if (!sessByNode.has(s.node_id)) sessByNode.set(s.node_id, s.session_id);
   const instances = db.prepare("SELECT ai.id,ai.kind,ai.runtime_name runtimeName,ai.display_name displayName,ai.status,ai.session_id sessionId,ai.agent_id agentId,COALESCE(ai.model,'') model,COALESCE(NULLIF(a.display_name,''),a.name) agentName FROM agent_instances ai JOIN agents a ON a.id=ai.agent_id WHERE ai.task_id=? ORDER BY ai.spawned_at DESC").all(id);
   const instSess = new Map<string, string>(instances.filter((i: any) => i.sessionId).map((i: any) => [i.id, i.sessionId]));
-  const nodes = db.prepare(`${NODE_SELECT} WHERE n.task_id=? ${NODE_ORDER}`).all(id).map((n: any) => hydrateNode(n, sessByNode, instSess));
+  const nodes = db.prepare(`${NODE_SELECT} WHERE n.task_id=? ${NODE_ORDER}`).all(id).map((n: any) => hydrateNode(n, sessByNode, instSess, t));
   const edges = db.prepare('SELECT id,from_node_id fromId,to_node_id toId,kind,label,current_iterations currentIterations,max_iterations maxIterations FROM node_edges WHERE task_id=? ORDER BY created_at').all(id);
   const events = db.prepare("SELECT id,type,note,actor_kind actorKind,actor_session actorSession,created_at createdAt FROM task_events WHERE task_id=? AND type<>'task.l1-start-prompt' ORDER BY created_at DESC, rowid DESC LIMIT 10").all(id).reverse();
   const notices = db.prepare("SELECT id,node_id nodeId,title summary,body,level,created_at createdAt FROM task_notices WHERE task_id=? AND kind IN ('notify','escalate') ORDER BY created_at DESC LIMIT 8").all(id);

@@ -96,7 +96,7 @@ export class PilineService {
   private syncThen(w: WorkspaceContext, kind: string, sync: () => void) { Sc.syncConfigSafe(w.store, kind, sync); return this.stateForContext(w); }
   private wsSync(wctx: WorkspaceContext | undefined, kind: string, fn: (w: WorkspaceContext) => (() => void) | false) { const w = this.ctxOf(wctx), sync = fn(w); return sync ? this.syncThen(w, kind, sync) : this.stateForContext(w); }
   private withActor<T>(sid: any, roles: string[], taskId: string | null, fn: (w: WorkspaceContext, actor: any) => T, notify = false): T {
-    const w = this.resolveContext(sid), out = fn(w, Sess.requireTaskActorInDb(w.db, sid, roles, taskId, () => this.noteChange()));
+    const w = this.resolveContext(sid), out = fn(w, Sess.requireTaskActorInDb(w.db, sid, roles, taskId));
     if (notify) this.noteChange();
     return out;
   }
@@ -213,7 +213,6 @@ export class PilineService {
   pilineCommand(name: string, agent: any, rawInput: any, signal: any = null) { return runPilineCommand(this, this.resolveContext(agent?.id ?? this.currentSessionId), this.stopConfirmAt, name, agent, rawInput, signal); }
   event(tx: any, opts: any = {}) { return insertTaskEvent(tx, opts); }
   classifyRunEnd(stopReason: any) { return Sess.classifyRunEnd(stopReason); }
-  resumeIfL1Exited(taskId: string, wctx?: WorkspaceContext) { const ok = Sess.resumeIfL1ExitedInDb(this.ctxOf(wctx).db, taskId); if (ok) this.noteChange(); return ok; }
   onSubagentStart(info: any) { Sess.onSubagentStartDomain(this.storeManager, this.sessionState, info, () => this.noteChange()); }
   onSubagentEnd(info: any) { Sess.onSubagentEndDomain(this.storeManager, this.sessionState, info, () => this.noteChange()); }
   onAgentStatus(payload: any) { Sess.onAgentStatusDomain(this.sessionState, this._statusTimer, payload, () => this.noteChange(), () => this.closed); }

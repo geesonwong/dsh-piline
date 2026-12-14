@@ -199,10 +199,8 @@ test('terminate closes instances, clears status_reason and ready flags', async (
     const run = await svc.runTask({ graphId: graph.id, title: '终止收口', description: '终止收口正文' }, { id: 'main-1' });
     /* 2026-12-08：开始节点由任务负责人执行，先完成 S 再进入业务节点。 */
     passStartNode(svc, run.l1SessionId, run.taskId);
-    // A pre-existing l1-exited block, then resume + make the next node ready.
+    /* v0.4.0 M1：删除「负责人退出」旧逻辑（D17）——任务一直 running，下一节点由开始节点完成推进就绪。 */
     const t = svc.db.prepare('SELECT id FROM tasks WHERE id=?').get(run.taskId);
-    svc.db.prepare("UPDATE tasks SET status='blocked', status_reason='l1-exited' WHERE id=?").run(t.id);
-    svc.resumeIfL1Exited(t.id);
     const n1 = svc.db.prepare("SELECT * FROM nodes WHERE task_id=? AND template_node_key='n1'").get(t.id);
     svc.claimNode(run.l1SessionId, { nodeId: n1.id });
     svc.completeNode(run.l1SessionId, { nodeId: n1.id, evidence: 'done' });

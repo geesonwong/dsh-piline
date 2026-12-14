@@ -233,7 +233,7 @@ test('reject cannot borrow another node rework edge: C to B without a drawn C-B 
   } finally { close(svc, root); }
 });
 
-test('reject past max_iterations: run failed, task blocked, L0 notified once', async () => {
+test('reject past max_iterations: run failed, node blocked, task state untouched (D14), L0 notified once', async () => {
   const { root, ctx } = make(); const svc = newTestService(ctx, {});
   svc.attachRuntime(withTopLevelSessions(fakeRuntime()));
   try {
@@ -256,10 +256,12 @@ test('reject past max_iterations: run failed, task blocked, L0 notified once', a
     assert.equal(failed.status, 'failed');
     assert.equal(JSON.parse(failed.result_json).verdict, 'reject');
     const task = svc.db.prepare('SELECT * FROM tasks WHERE id=?').get(run.taskId);
-    assert.equal(task.status, 'blocked');
-    assert.equal(task.status_reason, 'rework-limit');
+    assert.equal(task.status, 'running', '打回超限不再改任务状态（D14）');
+    assert.equal(task.status_reason, null, '不再写 status_reason 锁定任务');
     const n2After = svc.db.prepare('SELECT * FROM nodes WHERE id=?').get(n2.id);
     assert.equal(n2After.blocked_reason, 'failed', 'node blocked_reason uses the allowed vocabulary');
+    const rejectEvent = svc.db.prepare("SELECT payload_json FROM task_events WHERE task_id=? AND node_id=? AND type='node.reject' ORDER BY created_at DESC, rowid DESC LIMIT 1").get(run.taskId, n2.id);
+    assert.equal(JSON.parse(rejectEvent.payload_json).limitExceeded, true, 'M3 可识别的打回超限事件');
     /* E2E-2: the L0-facing notice is an escalate message, not a dead dispatch. */
     const notice = svc.db.prepare("SELECT * FROM task_notices WHERE task_id=? AND kind='escalate' ORDER BY created_at DESC LIMIT 1").get(run.taskId);
     assert.ok(notice, 'escalate notice written');

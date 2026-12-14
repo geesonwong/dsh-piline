@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useLayoutEffect, useRef } from 'react';
 import { tr } from '../../i18n';
-import { statusText, statusBadge, priorityBadge, relativeTime, timeTitle, owner, pressable, taskNormalNodes, taskHumanBlocked, taskAnyBlocked, taskCurrentNode, taskSegments, taskRank, taskCountText, groupAggregate, taskMatches } from '../../lib/format';
+import { statusText, statusBadge, priorityBadge, relativeTime, timeTitle, owner, pressable, taskNormalNodes, taskHumanBlocked, taskAnyBlocked, taskCurrentNode, taskSegments, taskRank, taskCountText, groupAggregate, taskMatches, nodeDisplayStatus, nodeStatusText } from '../../lib/format';
 import { loadWtPrefs, saveWtPrefs } from '../../store/prefs';
 import { appendToComposer } from '../../bridge/composer';
 import { openAgentSession } from '../../bridge/resource';
@@ -12,7 +12,7 @@ import { TaskCanvas } from '../../components/FlowCanvasCore';
 import { copyToast } from '../shells/PanelShell';
 import { DecisionInbox } from '../gate/DecisionInbox';
 import { TASK_COLUMN_IDS } from '../../../shared/contracts';
-import { TASK_FILTERS } from '../../../shared/status';
+import { TASK_FILTERS, statusTone } from '../../../shared/status';
 import { priorityColorKey, bulkExpandState, collapseToTasksState } from '../../../shared/task-view';
 import { taskBreakpoint, metaJoin } from '../../../shared/ui-format';
 
@@ -22,7 +22,10 @@ const nodeNo = (n: any, i: number) => (n.nodeRole === 'start' ? 'S' : n.nodeRole
 const nodeOwnerOf = (agents: Map<string, any>, n: any) => (n.assigneeAgentId ? agents.get(n.assigneeAgentId) : null) || (n.assigneeName ? { name: n.assigneeName, displayName: n.assigneeName } : null);
 const nameOf = (a: any) => a.displayName || a.name, DASH = <span className="pl-muted">—</span>;
 const TimeCell = ({ at }: any) => <span className="pl-time" title={timeTitle(at)}>{relativeTime(at) || '—'}</span>;
-const StatusCell = ({ row, size }: any) => <span className={'pl-tt-status ' + row.status}><StatusIcon status={row.status} size={size} /><span className="txt">{statusText(row.status)}</span></span>;
+const StatusCell = ({ row, size }: any) => {
+  const st = row.displayStatus || row.status;
+  return <span className={'pl-tt-status ' + statusTone(st)}><StatusIcon status={st} size={size} /><span className="txt">{row.displayStatus ? nodeStatusText(st) : statusText(st)}</span></span>;
+};
 const EmptyBox = ({ title, hint, children }: any) => <div className="pl-empty"><strong>{title}</strong>{hint}{children}</div>;
 
 function buildGroups(visible: any[]) {
@@ -101,7 +104,7 @@ export function TasksView(props: any) {
     if (id === 'title') return <button className="pl-tt-title" onClick={() => openTask(t)} title={t.title}>{t.title}</button>;
     if (id === 'priority') { const k = priorityColorKey(t.priority), pri = priorityBadge(t.priority); return k && pri ? <span className={'pl-pri ' + k}>{pri}</span> : DASH; }
     if (id === 'module') return (t.module && <span className="pl-module" title={t.module}>{t.module}</span>) || DASH;
-    if (id === 'stage') return (cur && <span className={'pl-tt-cur ' + cur.status} title={cur.name}>{cur.name}</span>) || DASH;
+    if (id === 'stage') return (cur && <span className={'pl-tt-cur ' + statusTone(nodeDisplayStatus(cur))} title={cur.name}>{cur.name}</span>) || DASH;
     if (id === 'owner') return (lead && owner(lead, null, 22)) || DASH;
     if (id === 'progress') return <TaskProgress task={t} />;
     if (id === 'updated') return <TimeCell at={t.updatedAt} />;
@@ -143,7 +146,7 @@ export function TasksView(props: any) {
     {zen ? (<><div className="pl-zen-note">{tr('tasks.zenHint')}</div>
       {zenRows.length ? zenRows.map(({ t, nodes }: any) => (<div className="pl-zen-task" key={t.id}>
         <button className="pl-zen-task-head" onClick={() => openTask(t)} title={t.title}><span className="pl-id">{t.displayId}</span><span className="t">{t.title}</span><span className="wf">{t.graphName || ''}</span></button>
-        {nodes.map((n: any) => { const a = agents.get(n.assigneeAgentId); return <div className="pl-zen-node" key={n.id}><StatusIcon status={n.status} size={14} /><span className="nm" title={n.name}>{n.name}</span><span className={'st ' + n.status}>{statusText(n.status)}</span>{a ? owner(a, null) : <span className="pl-muted">{tr('canvas.unassigned')}</span>}<TimeCell at={n.updatedAt} /></div>; })}</div>
+        {nodes.map((n: any) => { const a = agents.get(n.assigneeAgentId), st = nodeDisplayStatus(n); return <div className="pl-zen-node" key={n.id}><StatusIcon status={st} size={14} /><span className="nm" title={n.name}>{n.name}</span><span className={'st ' + statusTone(st)}>{nodeStatusText(st)}</span>{a ? owner(a, null) : <span className="pl-muted">{tr('canvas.unassigned')}</span>}<TimeCell at={n.updatedAt} /></div>; })}</div>
       )) : (<EmptyBox title={tr('tasks.zenEmpty')} hint={tr('tasks.zenHint')}><div className="pl-empty-actions"><button className="pl-button" onClick={() => { setZen(false); setFilter('all'); }}>{tr('tasks.zenShowAll')}</button><button className="pl-button" onClick={() => setZen(false)}>{tr('tasks.zenExit')}</button></div></EmptyBox>)}</>
     ) : !tasks.length ? <EmptyBox title={tr('empty.tasksAll')} hint={tr('empty.tasksAllHint')}>{emptyAction('tasks.newTask', true, createTask)}</EmptyBox>
     : !visible.length ? <EmptyBox title={tr('tasks.emptyFilter')} hint={tr('tasks.emptyFilterHint')}>{emptyAction('tasks.clearFilter', false, () => { setFilter('all'); setQuery(''); })}</EmptyBox>
@@ -153,7 +156,7 @@ export function TasksView(props: any) {
         {wfOpen(grp) ? grp.tasks.map(t => {
           const cur = taskCurrentNode(t), lead = leadOf(t), open = openNodes.has(t.id), hasNodes = (t.nodes || []).length > 0;
           return <React.Fragment key={t.id}><tr className="pl-task-row" ref={setRowRef(t.id)} onClick={onRowActivate(t, hasNodes)}><td className="pl-ttc-exp">{expBtn(t, open, hasNodes)}</td>{columns.map(id => cell(id, taskCell(id, t, cur, lead)))}</tr>
-            {open && hasNodes ? (t.nodes || []).map((n: any, i: number) => <tr key={n.id || i} className={'pl-tsub-row' + (n.status === 'running' || n.status === 'blocked' ? ' on' : '') + (n.status === 'done' || n.status === 'terminated' ? ' dim' : '')}><td className="pl-ttc-exp" />{columns.map(id => cell(id, nodeTableCell(id, n, i)))}</tr>) : null}</React.Fragment>;
+            {open && hasNodes ? (t.nodes || []).map((n: any, i: number) => { const st = nodeDisplayStatus(n); return <tr key={n.id || i} className={'pl-tsub-row' + (st === 'running' || st === 'blocked' || st === 'awaiting' ? ' on' : '') + (st === 'completed' || st === 'unexecuted' ? ' dim' : '')}><td className="pl-ttc-exp" />{columns.map(id => cell(id, nodeTableCell(id, n, i)))}</tr>; }) : null}</React.Fragment>;
         }) : null}</React.Fragment>))}</tbody></table></div>
     ) : groups.map(grp => (<div className="pl-task-group" key={grp.gid}><div {...groupHeadProps(grp, 'pl-group-head')}>{groupHeadInner(grp)}</div>
       {wfOpen(grp) ? grp.tasks.map(t => {
@@ -162,8 +165,8 @@ export function TasksView(props: any) {
           <button className="pl-tc-title" onClick={() => openTask(t)} title={t.title}>{t.title}</button><div className="pl-tc-top">{statusBadge(t.status)}<TimeCell at={t.updatedAt} /></div>
           <div className="pl-tc-meta" title={metaJoin([cur ? cur.name : '', lead ? nameOf(lead) : ''])}>{idBtn(t)}{cur ? <><span className="sep">·</span><span className="cur" title={cur.name}>{cur.name}</span></> : null}{lead ? <><span className="sep">·</span>{owner(lead, null, 18)}</> : null}</div><span className="pl-tc-prog">{`${st.done}/${st.total}`}</span>
           {open && hasNodes ? <div className="pl-tc-subs">{nodes.map((n: any, i: number) => {
-            const who = nodeOwnerOf(agents, n), label = who ? nameOf(who) : '';
-            return <div key={n.id || i} className={'pl-subrow compact' + (n.status === 'done' || n.status === 'terminated' ? ' dim' : '')}>
+            const who = nodeOwnerOf(agents, n), label = who ? nameOf(who) : '', st = nodeDisplayStatus(n);
+            return <div key={n.id || i} className={'pl-subrow compact' + (st === 'completed' || st === 'unexecuted' ? ' dim' : '')}>
               <span className="no">{nodeNo(n, i)}</span><span className="nm" title={n.name}>{n.name}</span><span className="kind">{isMarker(n) ? null : <NodeKindIcon kind={n.kind} size={12} iconOnly />}</span>
               {who ? <span className="who" title={label}><Avatar agent={who} size={18} /><span className="nm2">{label}</span></span> : <span className="who" />}
-              <span className={'stt ' + n.status}><StatusIcon status={n.status} size={12} /></span><TimeCell at={n.updatedAt} /></div>; })}</div> : null}</div>; }) : null}</div>))}</div>); }
+              <span className={'stt ' + statusTone(st)}><StatusIcon status={st} size={12} /></span><TimeCell at={n.updatedAt} /></div>; })}</div> : null}</div>; }) : null}</div>))}</div>); }

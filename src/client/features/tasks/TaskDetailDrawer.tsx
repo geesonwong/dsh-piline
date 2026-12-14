@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { tr, eventCodeLabel } from '../../i18n';
-import { statusText, statusCell, priorityBadge, friendlyTimeCell, owner, agentById, taskHumanBlocked, taskSegments } from '../../lib/format';
+import { statusText, statusCell, priorityBadge, friendlyTimeCell, owner, agentById, taskHumanBlocked, taskSegments, nodeDisplayStatus, nodeStatusText } from '../../lib/format';
 import { useStoreTick } from '../../store/piline-store';
 import { PL_DRAWER_W, loadDrawerWidth, saveDrawerWidth, loadDrawerTab, saveDrawerTab } from '../../store/prefs';
 import { decisionBus } from '../../store/decision-bus';
@@ -105,7 +105,7 @@ export function TaskDetailDrawer({ task, agents, act, busy, close, onClose, onEd
   const focusNode = runningNode || humanBlocked[0] || normal.find((n: any) => n.status === 'blocked') || readyNode || normal[normal.length - 1] || null;
   const summaryText = finished
     ? tr(task.status === 'done' ? 'tasks.detail.summaryDone' : 'tasks.detail.summaryTerminated', { done: st.done, total: st.total })
-    : focusNode ? tr('tasks.detail.summaryNode', { status: statusText(focusNode.status), name: `${focusNode.displayId || ''} ${focusNode.name || ''}`.trim() }) : tr('tasks.detail.noEvents');
+    : focusNode ? tr('tasks.detail.summaryNode', { status: nodeStatusText(nodeDisplayStatus(focusNode)), name: `${focusNode.displayId || ''} ${focusNode.name || ''}`.trim() }) : tr('tasks.detail.noEvents');
   const dynItems = dynamics.slice(0, dynLimit), desc = String(task.description || '');
   const descLong = desc.length > 320 || desc.split('\n').length > 8, currentLabel = focusNode ? String(focusNode.name || '') : '', emptyVal = <span className="pl-muted">{tr('tasks.emptyValue')}</span>;
   const attrs: Array<[string, React.ReactNode]> = [
@@ -156,7 +156,7 @@ export function TaskDetailDrawer({ task, agents, act, busy, close, onClose, onEd
             <div style={{ display: 'flex', gap: 8 }}><button className="pl-button primary" onClick={saveNote}>{tr('common.save')}</button><button className="pl-button" onClick={() => setNoteEdit(null)}>{tr('common.cancel')}</button></div></div> : null}
           <div className="pl-gsec dyn">{tr('tasks.detail.dynamicLabel')}</div>
           <div className="pl-dyn">{dynItems.length ? dynItems.map((row, i) => <div className="pl-dyn-row" key={row.id || i} title={row.text}><span className="pl-tl-dot" aria-hidden="true" />{row.code ? <code className="pl-dyn-code">{row.code}</code> : <span className="pl-dyn-ev">{row.text}</span>}{friendlyTimeCell(row.at)}</div>)
-            : <div className="pl-dyn-row"><StatusIcon status={focusNode ? focusNode.status : 'todo'} size={13} /><span className="pl-dyn-ev">{summaryText}</span><span className="pl-derived">{tr('tasks.detail.eventDerived')}</span></div>}</div>
+            : <div className="pl-dyn-row"><StatusIcon status={focusNode ? nodeDisplayStatus(focusNode) : 'todo'} size={13} /><span className="pl-dyn-ev">{summaryText}</span><span className="pl-derived">{tr('tasks.detail.eventDerived')}</span></div>}</div>
           {dynamics.length > dynLimit ? <button className="pl-desc-toggle" onClick={() => setDynLimit(v => v + DYN_PAGE)}>{tr('tasks.detail.dynMore')}</button> : null}</div>
         <div className="pl-pane pl-pane-fill" role="tabpanel" id="pl-pane-c" aria-labelledby="pl-tab-c" hidden={tab !== 'c'}><WorkspaceFiles task={task} setToast={setToast} sessionId={sessionId} ctx={ctx} workspacePath={workspacePath} /></div>
         <div className="pl-pane pl-pane-fill" role="tabpanel" id="pl-pane-d" aria-labelledby="pl-tab-d" hidden={tab !== 'd'}>{nodes.length ? <div className="pl-drawer-flow"><FitToBox mode="width"><TaskFlowCanvas nodes={nodes} edges={task.edges || []} agents={agentsById} instance layoutOverride={flowLayout} /></FitToBox><div className="pl-canvas-foot"><CanvasLegend /><span>{tr('canvas.instanceHint')}</span></div></div> : smallMuted(tr('tasks.detail.noNodes'))}</div>

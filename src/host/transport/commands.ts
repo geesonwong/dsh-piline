@@ -34,7 +34,6 @@ export async function runPilineCommand(svc: any, wctx: WorkspaceContext, stopCon
     const lines = svc.stateForContext(wctx).tasks.flatMap((t: any) => {
       const human = (t.nodes || []).filter((n: any) => n.status === 'blocked' && n.blockedReason === 'human');
       if (t.status === 'running') return [`${t.displayId} 运行中 ${t.title}（${(t.nodes || []).filter((n: any) => n.status === 'running').length} 个环节进行中${human.length ? `，${human.length} 个待人工确认` : ''}）`];
-      if (t.status === 'blocked') return [`${t.displayId} 阻塞 ${t.title}${human.length ? `（待人工确认：${human.map((n: any) => n.name).join('、')}）` : `（原因：${t.statusReason || 'unknown'}）`}`];
       return [];
     });
     return { kind: 'success', text: lines.length ? lines.join('\n') : '当前没有运行中或待人工决策的任务。' };

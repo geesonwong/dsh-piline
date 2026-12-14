@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { tr } from '../i18n';
-import { priorityBadge, statusText, relativeTime, timeTitle, pressable, agentById } from '../lib/format';
+import { priorityBadge, statusText, relativeTime, timeTitle, pressable, agentById, nodeDisplayStatus } from '../lib/format';
 import { wfSizeOf, wfLayout, wfHasPos, wfRows, wfReworkBulge } from '../../shared/wf-coords';
 import { fitCenter } from '../../shared/canvas-fit';
 import { StatusIcon, NodeKindIcon } from './Icons';
@@ -45,16 +45,17 @@ export function TaskFlowCanvas({ nodes, edges, agents, instance, editable, selec
   const cards = (nodes || []).map((n, i) => {
     const key = n.id || n.key, p = pos.get(key) || { x: 40 + i * 150, y: 80, role: n.nodeRole || 'normal' }, sel = selectedKey === key ? ' sel' : '';
     const press = pressable((e: any) => { e.stopPropagation(); onSelect?.(key); }) as any;
+    const st = instance ? nodeDisplayStatus(n) : n.status;
     if (n.nodeRole === 'start' || n.nodeRole === 'end' || n.kind === 'marker') {
-      return (<div key={key} className={'pl-gnode marker ' + (n.nodeRole === 'start' ? 'start' : 'end') + (instance && n.status === 'done' ? ' is-done' : '') + sel} style={{ left: p.x, top: p.y }} {...press}>
+      return (<div key={key} className={'pl-gnode marker ' + (n.nodeRole === 'start' ? 'start' : 'end') + (instance && (st === 'done' || st === 'completed') ? ' is-done' : '') + sel} style={{ left: p.x, top: p.y }} {...press}>
         <div className="marker-icon">{n.nodeRole === 'start' ? '▶' : '■'}</div>
         <div className="marker-label">{n.name || tr(n.nodeRole === 'start' ? 'canvas.startLabel' : 'canvas.endLabel')}</div>
-        {instance ? <span className="gstatus"><StatusIcon status={n.status} size={13} /></span> : null}</div>);
+        {instance ? <span className="gstatus"><StatusIcon status={st} size={13} /></span> : null}</div>);
     }
-    const statusCls = instance ? (n.status === 'done' ? 'is-done' : n.status === 'running' ? 'is-run' : n.status === 'blocked' ? 'is-block' : '') : '';
+    const statusCls = instance ? ((st === 'done' || st === 'completed') ? 'is-done' : st === 'running' ? 'is-run' : (st === 'blocked' || st === 'awaiting') ? 'is-block' : '') : '';
     const agent = agentMap.get(n.assigneeAgentId || n.agentId);
     return (<div key={key} className={'pl-gnode ' + statusCls + sel} style={{ left: p.x, top: p.y }} {...press}>
-      {instance ? <span className="gstatus"><StatusIcon status={n.status} size={16} /></span> : null}
+      {instance ? <span className="gstatus"><StatusIcon status={st} size={16} /></span> : null}
       <div className="gname">{n.displayId ? `${n.displayId} ` : ''}{n.name}{n.nodeRole === 'normal' ? <NodeKindIcon kind={n.kind} size={10} /> : null}</div>
       <div className="gagent">{agent ? [<Avatar agent={agent} key="a" />, <span key="n">{agent.displayName || agent.name}</span>]
         : <span>{instance ? tr('canvas.unassigned') : tr(n.assigneeKind === 'l1_owner' ? 'canvas.l1Owner' : 'canvas.noAgent')}</span>}</div>
@@ -103,8 +104,8 @@ export function FitToBox({ children, mode = 'contain' }: { children?: React.Reac
 
 function NodeBars({ nodes }: { nodes: any[] }) {
   const normal = (nodes || []).filter(n => n.nodeRole === 'normal');
-  const color = (n: any) => n.status === 'done' ? 'var(--dsw-alias-state-success-primary)' : n.status === 'running' ? 'var(--dsw-alias-brand-primary)'
-    : n.status === 'blocked' ? 'var(--dsw-alias-state-warn-primary)' : 'var(--dsw-alias-border-l1)';
+  const color = (n: any) => { const st = n.displayStatus || n.status; return st === 'done' || st === 'completed' ? 'var(--dsw-alias-state-success-primary)' : st === 'running' ? 'var(--dsw-alias-brand-primary)'
+    : st === 'blocked' || st === 'awaiting' ? 'var(--dsw-alias-state-warn-primary)' : 'var(--dsw-alias-border-l1)'; };
   return (<span className="pl-prog" style={{ display: 'inline-flex', gap: 3, alignItems: 'center', marginLeft: 2, flex: 'none' }}>
     {normal.map(n => <i key={n.id} style={{ display: 'block', width: 9, height: 4, borderRadius: 3, background: color(n) }} />)}
     <span style={{ color: 'var(--dsw-alias-label-secondary)', fontFamily: 'ui-monospace,Menlo,monospace', fontSize: 'var(--pl-font-micro)', marginLeft: 3 }}>{`${normal.filter(n => n.status === 'done').length}/${normal.length}`}</span>

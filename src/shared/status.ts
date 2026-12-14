@@ -124,3 +124,42 @@ export const NODE_TRANSITIONS: Record<NodeDisplayStatus, ReadonlySet<NodeDisplay
 };
 
 export const isClosedTaskStatus = (s: unknown): boolean => s === 'completed' || s === 'terminated';
+
+/** 旧暂停写成 blocked + status_reason='paused'（M1 仍这样写），M2 起改为 status='paused'。 */
+export function isTaskPaused(task: any): boolean {
+  const status = task?.status;
+  if (status === 'paused') return true;
+  return status === 'blocked' && (task?.statusReason === 'paused' || task?.status_reason === 'paused');
+}
+
+/** Node 显示状态推导（M1）：库状态 + is_ready + blocked_reason + 所属任务状态 → displayStatus。
+ *  - 任务已关闭且环节未完成 → unexecuted；
+ *  - blocked + human → awaiting；
+ *  - 任务暂停时 未开始 / 待领取 / 受阻 → paused 覆盖（进行中 / 待确认 / 已完成不覆盖，D11）。 */
+export function deriveNodeDisplayStatus(node: any, task: any): NodeStatus {
+  const taskStatus = String(task?.status ?? '');
+  if ((taskStatus === 'completed' || taskStatus === 'terminated') && node?.status !== 'completed') return 'unexecuted';
+  let base: NodeDisplayStatus;
+  if (node?.status === 'completed') base = 'completed';
+  else if (node?.status === 'running') base = 'running';
+  else if (node?.status === 'blocked') base = ((node?.blockedReason ?? node?.blocked_reason) === 'human') ? 'awaiting' : 'blocked';
+  else base = (node?.isReady ?? node?.is_ready) ? 'ready' : 'not_started';
+  if (isTaskPaused(task) && (base === 'not_started' || base === 'ready' || base === 'blocked')) return 'paused';
+  return base;
+}
+
+/** 客户端样式/图标色调用：显示状态 → 既有语义色类名（按词表）。 */
+export const STATUS_TONE: Record<string, string> = {
+  not_started: 'todo',
+  ready: 'ready',
+  running: 'running',
+  awaiting: 'awaiting',
+  blocked: 'blocked',
+  completed: 'done',
+  unexecuted: 'unexecuted',
+  paused: 'paused',
+  todo: 'todo',
+  done: 'done',
+  terminated: 'terminated',
+};
+export const statusTone = (s: unknown): string => STATUS_TONE[String(s ?? '')] || String(s ?? '');

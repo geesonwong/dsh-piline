@@ -81,7 +81,7 @@ test('ws v2: taskdirs list and localized task status mapping remain intact', () 
   assert.match(source, /\.pl-taskdirs-status\{[^}]*white-space:nowrap/);
   assert.match(source, /\.pl-taskdirs-row \.pl-taskdirs-path\{flex-basis:100%;width:100%/);
   /* v0.4.0 M0：任务状态标签改为引用共享词表 src/shared/status.ts。 */
-  assert.match(source, /import \{ LEGACY_STATUS_LABEL, TASK_STATUS_LABEL \} from '\.\.\/\.\.\/shared\/status';/);
+  assert.match(source, /import \{[^}]*TASK_STATUS_LABEL[^}]*\} from '\.\.\/\.\.\/shared\/status';/);
   assert.match(source, /taskStatusText = \(s: any\): string => \(s && \(TASK_STATUS_LABEL as Record<string, string>\)\[s\]\)/);
   assert.match(ws, /taskStatusText\(item\.status\)/);
 });

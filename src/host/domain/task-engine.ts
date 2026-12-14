@@ -10,6 +10,7 @@ import { type WorkspaceContext } from '../core/store-manager.js';
 import { enqueueDispatch, recordRevision } from '../dispatch.js';
 import { DEFAULT_TASK_COLUMNS as SHARED_DEF_COLS, TASK_COLUMN_IDS as SHARED_COL_IDS, TASK_REQUIRED_COLUMNS as SHARED_REQ_COLS } from '../../shared/contracts.js';
 import { isProviderModel, mergeSkills, nodeSkills, splitProviderModel } from '../../shared/wf-validate.js';
+import { deriveNodeDisplayStatus, isTaskPaused } from '../../shared/status.js';
 import { getTaskById, insertArtifact, listReworkTargets, loadScopedTaskState, padDisplayId, parseTaskNote, statusOf } from '../repo/task-repo.js';
 import { insertTaskEvent, insertTaskNotice, l1SessionOf, sessionIdOfInstance, upsertSessionBinding } from '../repo/collab-repo.js';
 import { archiveTopLevelSession, canOpenTopLevelL1, cancelTopLevelSession, isTopLevelL1, openL1TopLevelSession } from './l1-session.js';
@@ -194,7 +195,10 @@ export function reconcileTasks(db: any): number {
   let changed = 0;
   const now = Date.now();
   withImmediateTx(db, tx => {
-    for (const task of tx.prepare("SELECT id FROM tasks WHERE status IN ('running','not_started')").all()) {
+    for (const task of tx.prepare("SELECT id,status,status_reason FROM tasks WHERE status IN ('running','not_started','paused','blocked')").all()) {
+      /* v0.4.0 M1：暂停中的任务不推进下游（开新活冻结；恢复时由 resume catch-up 统一补派）。 */
+      if (isTaskPaused(task)) continue;
+      if (!['running', 'not_started'].includes(task.status)) continue;
       for (const n of tx.prepare('SELECT * FROM nodes WHERE task_id=?').all(task.id)) {
         const checkNormal = n.node_role === 'normal' && n.status === 'not_started' && !n.is_ready, checkEnd = n.node_role === 'end' && n.status !== 'completed' && !n.is_ready;
         if ((!checkNormal && !checkEnd) || !flowDepsAllDone(tx, task.id, n.id)) continue;
@@ -277,6 +281,8 @@ export function effectiveNodeRuntime(tx: any, globalDb: any, taskId: string, nod
   };
 }
 export function dispatchForTargets(tx: any, globalDb: any, task: any, targets: any[], { completedNode = null, evidence = '', startNodeId = null, skipRevision = false }: any = {}) {
+  /* v0.4.0 M1：暂停冻结：暂停中的任务不派新活（收尾照常由各自路径先落库）。 */
+  if (isTaskPaused(task)) return;
   const l1Session = l1SessionOf(tx, task.id);
   for (const passed of targets) {
     const target = tx.prepare('SELECT * FROM nodes WHERE id=?').get(passed.id) || passed;
@@ -520,21 +526,24 @@ export function startTaskDomain(wctx: WorkspaceContext, taskId: string) {
 export function completeTaskDomain(wctx: WorkspaceContext, p: any, runtime: any = null) {
   const t = getTaskById(wctx.db, p.taskId), n = getTaskNode(wctx.db, p.taskId, p.nodeId, 'Task or node not found.'), now = Date.now();
   withImmediateTx(wctx.db, tx => {
+    const paused = isTaskPaused(tx.prepare('SELECT status,status_reason FROM tasks WHERE id=?').get(t.id));
     setNodeState(tx, n.id, 'completed', 0, null, now, true);
     recordRevision(tx, { taskId: t.id, nodeId: n.id, eventType: 'node.complete', from: n.status, to: 'completed', payload: { nodeId: n.id, displayId: n.display_id || '', name: n.name, evidence: String(p.evidence || '').slice(0, 500) }, actorSession: p.actorSession ?? null, actorKind: p.actorKind ?? null });
     const advanced: any[] = [];
-    for (const target of tx.prepare("SELECT n.* FROM node_edges e JOIN nodes n ON n.id=e.to_node_id WHERE e.task_id=? AND e.from_node_id=? AND e.kind='flow'").all(t.id, n.id)) {
+    /* v0.4.0 M1 暂停冻结：收尾动作照常（环节完成、事件、结束节点可收口任务），但不置下游 is_ready、不派活。 */
+    if (!paused) for (const target of tx.prepare("SELECT n.* FROM node_edges e JOIN nodes n ON n.id=e.to_node_id WHERE e.task_id=? AND e.from_node_id=? AND e.kind='flow'").all(t.id, n.id)) {
       if (!flowDepsAllDone(tx, t.id, target.id)) continue;
       advanced.push(target);
       tx.prepare(target.kind === 'human' ? "UPDATE nodes SET status='blocked', is_ready=0, blocked_reason='human', updated_at=? WHERE id=? AND status='not_started'" : "UPDATE nodes SET is_ready=1, updated_at=? WHERE id=? AND status='not_started'").run(now, target.id);
     }
     const fresh = tx.prepare('SELECT * FROM tasks WHERE id=?').get(t.id);
     if (n.node_role === 'end') {
+      /* D9：暂停中正好是结束环节跑完 → 任务直接 completed（终态，不再有下游可推进）。 */
       tx.prepare("UPDATE tasks SET status='completed', outcome=?, completed_end_node_id=?, closed_at=?, updated_at=? WHERE id=?").run(n.outcome || 'success', n.id, now, now, t.id);
       tx.prepare("UPDATE agent_instances SET status='closed', closed_at=? WHERE task_id=? AND status='active'").run(now, t.id);
       insertTaskEvent(tx, { taskId: t.id, nodeId: n.id, type: 'task.complete', note: '收尾节点由任务负责人完成' });
     } else tx.prepare('UPDATE tasks SET updated_at=? WHERE id=?').run(now, t.id);
-    dispatchForTargets(tx, wctx.globalDb, fresh, n.node_role === 'end' ? [] : advanced, { completedNode: n, evidence: p.evidence || '', skipRevision: true });
+    if (!paused) dispatchForTargets(tx, wctx.globalDb, fresh, n.node_role === 'end' ? [] : advanced, { completedNode: n, evidence: p.evidence || '', skipRevision: true });
   });
   /* v0.4.0 D3-A：任务完成后自动归档顶层 L1 会话，保持侧边栏干净；会话本身保留可找回。 */
   if (n.node_role === 'end' && runtime) {
@@ -549,6 +558,8 @@ export function resolveBlockedDomain(wctx: WorkspaceContext, runtime: any, p: an
   assertCond(['resume', 'reassign', 'skip', 'terminate'].includes(action), 'resolve/action', '未知的解除动作。', 400);
   const t = getTaskById(wctx.db, String(p.taskId)), now = Date.now();
   assertCond(t && !['completed', 'terminated'].includes(t.status), 'task/closed', 'Task is already closed.', 409);
+  /* v0.4.0 M1 暂停冻结（D8）：暂停期间裁决照常记录（事件 + 改派），但不派活；恢复时追赶补派。 */
+  const paused = isTaskPaused(t);
   if (action === 'terminate') return terminateTaskDomain(wctx, runtime, { taskId: t.id, actorSession: p.actorSession || null, actorKind: 'human', note: String(p.note || '从受阻卡终止') });
   const n = getTaskNode(wctx.db, t.id, String(p.nodeId), 'Node not found.');
   assertCond(n.status === 'blocked' && n.blocked_reason !== 'human', 'resolve/not-blocked', '这个环节不在受阻状态，无需解除。', 409);
@@ -580,21 +591,21 @@ export function resolveBlockedDomain(wctx: WorkspaceContext, runtime: any, p: an
       closeRun(tx, tx.prepare("SELECT id FROM node_runs WHERE node_id=? AND status='running' ORDER BY iteration DESC LIMIT 1").get(n.id)?.id, 'failed', { verdict: 'reassigned', by: 'human' }, now);
       tx.prepare('DELETE FROM node_leases WHERE node_id=?').run(n.id);
       tx.prepare('UPDATE nodes SET assignee_agent_id=?, assignee_agent_instance_id=?, updated_at=? WHERE id=?').run(agent.id, inst.id, now, n.id);
-      setNodeState(tx, n.id, 'not_started', 1, null, now);
+      setNodeState(tx, n.id, 'not_started', paused ? 0 : 1, null, now);
       const sess = inst.session_id && tx.prepare("SELECT 1 FROM agent_sessions WHERE session_id=? AND status NOT IN ('closed','failed')").get(inst.session_id) ? inst.session_id : null;
-      if (sess) { tx.prepare("UPDATE agent_instances SET status='active', closed_at=NULL WHERE id=?").run(inst.id); enqueueDispatch(tx, { taskId: t.id, nodeId: n.id, targetSessionId: sess, targetRole: 'L2', type: 'node.ready', causeId: nodeDispatchCause(tx, t.id, n.id), payload: { ...nodeReadyPayload(tx, wctx.globalDb, t, n, effectiveNodeRuntime(tx, wctx.globalDb, t.id, n), 'self'), reassigned: true } }); }
+      if (sess) { tx.prepare("UPDATE agent_instances SET status='active', closed_at=NULL WHERE id=?").run(inst.id); if (!paused) enqueueDispatch(tx, { taskId: t.id, nodeId: n.id, targetSessionId: sess, targetRole: 'L2', type: 'node.ready', causeId: nodeDispatchCause(tx, t.id, n.id), payload: { ...nodeReadyPayload(tx, wctx.globalDb, t, n, effectiveNodeRuntime(tx, wctx.globalDb, t.id, n), 'self'), reassigned: true } }); }
       else tx.prepare("UPDATE agent_instances SET session_id=NULL, status='active', closed_at=NULL WHERE id=?").run(inst.id);
-      recordRevision(tx, { taskId: t.id, nodeId: n.id, eventType: 'node.reassign', from: 'blocked', to: 'ready', note: `人工把「${n.name}」改派给 ${agent.display_name || agent.name}${note ? `：${note}` : ''}`, payload: { agentId: agent.id, instanceId: inst.id }, actorKind: 'human' });
+      recordRevision(tx, { taskId: t.id, nodeId: n.id, eventType: 'node.reassign', from: 'blocked', to: 'ready', note: `人工把「${n.name}」改派给 ${agent.display_name || agent.name}${note ? `：${note}` : ''}`, payload: { agentId: agent.id, instanceId: inst.id, deferred: paused }, actorKind: 'human' });
     });
   } else {
     /* 已就绪继续 = 外部条件已满足，原执行者接着做。环节退回就绪；会话还在就直接派回给它，否则由巡检重新派生。 */
     withImmediateTx(wctx.db, tx => {
       tx.prepare('DELETE FROM node_leases WHERE node_id=?').run(n.id);
-      setNodeState(tx, n.id, 'not_started', 1, null, now);
+      setNodeState(tx, n.id, 'not_started', paused ? 0 : 1, null, now);
       tx.prepare("UPDATE agent_instances SET status='active', closed_at=NULL WHERE id=? AND session_id IS NOT NULL").run(n.assignee_agent_instance_id);
       const sess = sessionIdOfInstance(tx, n.assignee_agent_instance_id);
-      if (sess) enqueueDispatch(tx, { taskId: t.id, nodeId: n.id, targetSessionId: sess, targetRole: n.assignee_agent_instance_id === t.l1_agent_instance_id ? 'L1' : 'L2', type: 'node.ready', causeId: nodeDispatchCause(tx, t.id, n.id), payload: { ...nodeReadyPayload(tx, wctx.globalDb, t, n, effectiveNodeRuntime(tx, wctx.globalDb, t.id, n), 'self'), resumed: true } });
-      recordRevision(tx, { taskId: t.id, nodeId: n.id, eventType: 'node.resolve', from: 'blocked', to: 'ready', note: `人工解除「${n.name}」的受阻，继续执行${note ? `：${note}` : ''}`, actorKind: 'human' });
+      if (sess && !paused) enqueueDispatch(tx, { taskId: t.id, nodeId: n.id, targetSessionId: sess, targetRole: n.assignee_agent_instance_id === t.l1_agent_instance_id ? 'L1' : 'L2', type: 'node.ready', causeId: nodeDispatchCause(tx, t.id, n.id), payload: { ...nodeReadyPayload(tx, wctx.globalDb, t, n, effectiveNodeRuntime(tx, wctx.globalDb, t.id, n), 'self'), resumed: true } });
+      recordRevision(tx, { taskId: t.id, nodeId: n.id, eventType: 'node.resolve', from: 'blocked', to: 'ready', note: `人工解除「${n.name}」的受阻，继续执行${note ? `：${note}` : ''}`, payload: { deferred: paused }, actorKind: 'human' });
     });
   }
   reconcileTasks(wctx.db);
@@ -641,7 +652,37 @@ export const archiveTaskDomain = (wctx: WorkspaceContext, taskId: string) => mut
   tx.prepare("UPDATE dispatches SET state='dead', last_error='task archived', updated_at=? WHERE task_id=? AND state='pending'").run(now, t.id);
 });
 export const pauseTaskDomain = (wctx: WorkspaceContext, taskId: string) => mutateTaskState(wctx, taskId, 'task.pause', '暂停', (tx, t, now) => tx.prepare("UPDATE tasks SET status='blocked', status_reason='paused', updated_at=? WHERE id=? AND status IN ('not_started','running')").run(now, t.id));
-export const resumeTaskDomain = (wctx: WorkspaceContext, taskId: string) => mutateTaskState(wctx, taskId, 'task.resume', '恢复', (tx, t, now) => tx.prepare("UPDATE tasks SET status='running', status_reason=NULL, updated_at=? WHERE id=? AND status='blocked' AND status_reason='paused'").run(now, t.id));
+/** v0.4.0 M1 恢复追赶：暂停期间只记录下来的裁决（resolve / reassign / 打回）没有派活；恢复后把
+ *  前置已齐的未开始环节置就绪（人工环节进待确认），并对就绪 / 已就绪的未开始环节补派。Dedupe 幂等。 */
+function catchUpAfterResume(tx: any, globalDb: any, task: any, now: number): number {
+  let changed = 0; const targets: any[] = [];
+  for (const row of tx.prepare('SELECT * FROM nodes WHERE task_id=?').all(task.id)) {
+    if (row.status !== 'not_started') continue;
+    if (!row.is_ready) {
+      if (!flowDepsAllDone(tx, task.id, row.id)) continue;
+      if (row.kind === 'human') {
+        const done = tx.prepare("UPDATE nodes SET status='blocked', is_ready=0, blocked_reason='human', updated_at=? WHERE id=? AND status='not_started'").run(now, row.id);
+        if (done.changes) { changed++; targets.push(tx.prepare('SELECT * FROM nodes WHERE id=?').get(row.id)); }
+        continue;
+      }
+      const done = tx.prepare("UPDATE nodes SET is_ready=1, updated_at=? WHERE id=? AND status='not_started'").run(now, row.id);
+      if (done.changes) changed++;
+    }
+    const fresh = tx.prepare('SELECT * FROM nodes WHERE id=?').get(row.id);
+    if (fresh?.status === 'not_started' && fresh.is_ready) targets.push(fresh);
+  }
+  if (targets.length) dispatchForTargets(tx, globalDb, task, targets, { skipRevision: true });
+  return changed;
+}
+export function resumeTaskDomain(wctx: WorkspaceContext, taskId: string) {
+  const t = getTaskById(wctx.db, taskId);
+  withImmediateTx(wctx.db, tx => {
+    const now = Date.now(), paused = isTaskPaused(t);
+    if (paused) tx.prepare("UPDATE tasks SET status='running', status_reason=NULL, updated_at=? WHERE id=?").run(now, t.id);
+    recordRevision(tx, { taskId: t.id, eventType: 'task.resume', note: '恢复', payload: {} });
+    if (paused) catchUpAfterResume(tx, wctx.globalDb, tx.prepare('SELECT * FROM tasks WHERE id=?').get(t.id), now);
+  });
+}
 
 export function applyReworkDomain(wctx: WorkspaceContext, { taskId, targetNodeId, fromNodeId = null, reason = '', by = '', actorSession = null, actorKind = null, failedRunId = null }: any) {
   const n = getTaskNode(wctx.db, taskId, targetNodeId, 'Target node not found.');
@@ -649,15 +690,17 @@ export function applyReworkDomain(wctx: WorkspaceContext, { taskId, targetNodeId
   assertCond(edge.current_iterations < edge.max_iterations, 'rework/limit', 'Rework iteration limit reached.', 409);
   const now = Date.now();
   withImmediateTx(wctx.db, tx => {
+    /* v0.4.0 M1 暂停冻结：打回裁决照常记事件/迭代，但不置就绪、不派活；恢复时由追赶补派。 */
+    const paused = isTaskPaused(tx.prepare('SELECT status,status_reason FROM tasks WHERE id=?').get(taskId));
     if (failedRunId) { closeRun(tx, failedRunId, 'failed', { verdict: 'reject', reason: String(reason).slice(0, 2000), by: String(by || '') }, now); if (fromNodeId) setNodeState(tx, fromNodeId, 'not_started', 0, null, now, true); }
-    setNodeState(tx, n.id, 'not_started', 1, null, now);
+    setNodeState(tx, n.id, 'not_started', paused ? 0 : 1, null, now);
     tx.prepare("UPDATE tasks SET status='running', outcome=NULL, closed_at=NULL, updated_at=? WHERE id=? AND status='completed'").run(now, taskId);
     tx.prepare("UPDATE agent_instances SET status='active', closed_at=NULL WHERE task_id=? AND status='closed'").run(taskId);
     tx.prepare('UPDATE node_edges SET current_iterations=current_iterations+1 WHERE id=?').run(edge.id);
     recordRevision(tx, { taskId, nodeId: n.id, eventType: 'task.rework', from: 'completed', to: 'ready', note: `返工到 ${n.name}${reason ? `：${String(reason).slice(0, 200)}` : ''}`, payload: { nodeId: n.id, name: n.name, reason: String(reason).slice(0, 300) }, actorSession, actorKind });
     const causeId = nodeDispatchCause(tx, taskId, n.id), sess = sessionIdOfInstance(tx, n.assignee_agent_instance_id);
     /* v0.4.0 消息机制：返工不再通知 L1；被打回环节的执行者会从工人路径收到自己的 node.ready。 */
-    if (sess) enqueueDispatch(tx, { taskId, nodeId: n.id, targetSessionId: sess, targetRole: n.assignee_agent_instance_id === tx.prepare('SELECT l1_agent_instance_id FROM tasks WHERE id=?').get(taskId)?.l1_agent_instance_id ? 'L1' : 'L2', type: 'node.ready', causeId, payload: { nodeName: n.name, requires: 'self', rework: reworkInfoOf(tx, taskId, n) || true } });
+    if (sess && !paused) enqueueDispatch(tx, { taskId, nodeId: n.id, targetSessionId: sess, targetRole: n.assignee_agent_instance_id === tx.prepare('SELECT l1_agent_instance_id FROM tasks WHERE id=?').get(taskId)?.l1_agent_instance_id ? 'L1' : 'L2', type: 'node.ready', causeId, payload: { nodeName: n.name, requires: 'self', rework: reworkInfoOf(tx, taskId, n) || true } });
   });
   reconcileTasks(wctx.db);
 }
@@ -681,6 +724,8 @@ export function applyHumanGateDomain(wctx: WorkspaceContext, runtime: any, p: an
 export function claimNodeDomain(wctx: WorkspaceContext, actor: any, p: any) {
   assertCond(actor.agentId, 'actor/no-agent', '本会话绑定没有 Agent 身份，不能领取节点；请由 L1 通过 piline_agent_bind 绑定 Agent（传 agentId 或 nodeId 自动推导）后再领取。', 403);
   const { t, n } = requireOpenTaskNode(wctx.db, actor, p.nodeId);
+  /* v0.4.0 M1（D7）：暂停期间已就绪未领取的环节挡住——开新活的转移冻结。 */
+  assertCond(!isTaskPaused(t), 'task/paused', '任务已暂停，恢复后再领取。', 409);
   assertCond(n.node_role === 'normal' || actor.role === 'L1', 'node/not-claimable', '开始/结束节点只能由任务负责人（L1）领取。', 409);
   if (actor.role === 'L1' && n.assignee_agent_id && n.template_node_key) assertCond(!(wctx.db.prepare('SELECT assignee_kind FROM node_assignments WHERE graph_version_id=? AND node_key=?').get(t.graph_version_id, n.template_node_key)?.assignee_kind === 'agent' && n.assignee_agent_id !== t.l1_agent_id), 'node/for-l2', '[node/for-l2] 该 Node 指派给了具体 Agent（L2）；请派生 L2 并由其领取（piline_agent_bind 后由 L2 调用 piline_node_claim）。', 409);
   assertCond(n.kind !== 'human', 'node/human-gate', 'Human nodes are confirmed by the user, not claimed by agents.', 403);
@@ -705,7 +750,7 @@ export function claimNodeDomain(wctx: WorkspaceContext, actor: any, p: any) {
     recordRevision(tx, { taskId: t.id, nodeId: n.id, eventType: 'node.claim', to: 'running', note: `${actor.role} 领取租约（第 ${iteration} 次尝试）`, payload: { nodeId: n.id, displayId: n.display_id, by: actor.role, iteration }, actorSession: actor.sessionId, actorKind: 'agent' });
   });
   const node = wctx.db.prepare('SELECT * FROM nodes WHERE id=?').get(n.id);
-  return { node: { ...node, statusLabel: statusOf(node.status) }, lease: { expiresAt: now + leaseMs }, by: actor.role };
+  return { node: { ...node, statusLabel: statusOf(node.status), displayStatus: deriveNodeDisplayStatus(node, t) }, lease: { expiresAt: now + leaseMs }, by: actor.role };
 }
 
 export function completeNodeDomain(wctx: WorkspaceContext, actor: any, p: any, runtime: any = null) {
@@ -728,8 +773,8 @@ export function completeNodeDomain(wctx: WorkspaceContext, actor: any, p: any, r
       withImmediateTx(wctx.db, tx => {
         closeRun(tx, run?.id, 'failed', { verdict: 'reject', reason: reason.slice(0, 2000), by }, now);
         setNodeState(tx, n.id, 'blocked', 0, 'failed', now);
-        tx.prepare("UPDATE tasks SET status='blocked', status_reason='rework-limit', updated_at=? WHERE id=?").run(now, t.id);
-        recordRevision(tx, { taskId: t.id, nodeId: n.id, eventType: 'node.reject', from: n.status, to: 'blocked', note: `打回超限（${edge.max_iterations} 次）：Task blocked`, payload: { displayId: n.display_id, reason: reason.slice(0, 300), limit: edge.max_iterations }, actorSession: actor.sessionId, actorKind: 'agent' });
+        /* v0.4.0 M1（D14）：打回超限只让环节受阻，不再改任务状态；payload.limitExceeded 供 M3 派生「打回超限」关注标记。 */
+        recordRevision(tx, { taskId: t.id, nodeId: n.id, eventType: 'node.reject', from: n.status, to: 'blocked', note: `打回超限（${edge.max_iterations} 次）：环节受阻`, payload: { displayId: n.display_id, reason: reason.slice(0, 300), limit: edge.max_iterations, limitExceeded: true }, actorSession: actor.sessionId, actorKind: 'agent' });
         escalateNotice(tx, t.id, n.id, `打回超限（${edge.max_iterations} 次）：${n.name} 已阻塞，拒绝原因：${reason.slice(0, 200)}`);
       });
       return withState({ rejected: true, blocked: true, reason });
@@ -795,7 +840,7 @@ export function getTaskForAgentDomain(wctx: WorkspaceContext, actor: any, p: any
     nodes: nodes.map((n: any) => {
       const rt = effectiveNodeRuntime(wctx.db, wctx.globalDb, t.id, n);
       return {
-        id: n.id, displayId: n.display_id, name: n.name, kind: n.kind, status: n.status, isReady: !!n.is_ready, blockedReason: n.blocked_reason, assigneeName: n.assigneeName,
+        id: n.id, displayId: n.display_id, name: n.name, kind: n.kind, status: n.status, displayStatus: deriveNodeDisplayStatus(n, t), isReady: !!n.is_ready, blockedReason: n.blocked_reason, assigneeName: n.assigneeName,
         sessionKey: rt.sessionKey ?? null, model: rt.model ?? null, modelProvider: rt.modelProvider ?? null, modelId: rt.modelId ?? null,
       };
     }),

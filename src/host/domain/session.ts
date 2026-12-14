@@ -1,13 +1,12 @@
 // Session binding, subagent hooks, BoundedMap caches, and Agent Tree builder.
 import { randomUUID } from 'node:crypto';
-import { isTopLevelL1 } from './l1-session.js';
 import { assertCond, mustGet } from '../core/errors.js';
 import { insertRow, withImmediateTx } from '../core/db.js';
 import { BoundedMap } from '../core/change-bus.js';
 import { type StoreManager, type WorkspaceContext } from '../core/store-manager.js';
 import { enqueueDispatch, recordRevision } from '../dispatch.js';
 import { getTaskById } from '../repo/task-repo.js';
-import { insertTaskNotice, insertToolAudit, upsertSessionBinding } from '../repo/collab-repo.js';
+import { insertToolAudit, upsertSessionBinding } from '../repo/collab-repo.js';
 import { agentBasePrompt, projectPromptOfDb } from './skills-config.js';
 import { blockNodeForHuman, ensureTaskDir, l2HandoffLines, layeredPrompt, nodeDispatchCause } from './task-engine.js';
 
@@ -41,19 +40,8 @@ export function auditWriteDomain(state: SessionRuntimeState, db: any, role: stri
   if (callId) state.auditSeen.set(callId, true);
   try { insertToolAudit(db, { sessionId: sessionId || '', role: role || '', tool, args, ok, error }); } catch {}
 }
-export function resumeIfL1ExitedInDb(db: any, taskId: any): boolean {
-  if (!taskId) return false;
-  const t = db.prepare('SELECT status,status_reason FROM tasks WHERE id=?').get(String(taskId));
-  if (!t || t.status !== 'blocked' || t.status_reason !== 'l1-exited') return false;
-  withImmediateTx(db, tx => {
-    tx.prepare("UPDATE tasks SET status='running', status_reason=NULL, updated_at=? WHERE id=?").run(Date.now(), taskId);
-    recordRevision(tx, { taskId, eventType: 'task.resumed', to: 'running', note: 'L1 恢复活动，Task 自动恢复推进', payload: { reason: 'l1-active-again' } });
-  });
-  return true;
-}
-export function requireTaskActorInDb(db: any, sessionId: any, roles: string[], taskId: string | null = null, onResumed?: () => void) {
+export function requireTaskActorInDb(db: any, sessionId: any, roles: string[], taskId: string | null = null) {
   const actor = roleOfDb(db, sessionId);
-  if (actor.taskId) try { if (resumeIfL1ExitedInDb(db, actor.taskId) && onResumed) onResumed(); } catch {}
   assertCond(actor.status !== 'closed' && actor.status !== 'failed', 'actor/inactive', 'This session binding is closed or failed.', 403);
   assertCond(roles.includes(actor.role), 'actor/role', `This tool requires role ${roles.join(' or ')}.`, 403);
   if (actor.role !== 'L0') {
@@ -126,7 +114,6 @@ export function onSubagentStartDomain(storeManager: StoreManager, state: Session
     const row = store.db.prepare('SELECT * FROM agent_sessions WHERE session_id=?').get(parent);
     if (!row) continue;
     insertRow(store.db, 'agent_sessions', { id: randomUUID(), workspace_id: store.workspaceId, task_id: row.task_id ?? null, role: row.role === 'L0' ? 'L1' : 'L2', session_id: childId, parent_session_id: parent, status: 'active' }, true);
-    if (row.task_id) try { resumeIfL1ExitedInDb(store.db, row.task_id); } catch {}
     return void onChange();
   }
 }
@@ -140,14 +127,8 @@ export function onSubagentEndDomain(storeManager: StoreManager, state: SessionRu
     if (!row) continue;
     withImmediateTx(store.db, tx => {
       tx.prepare('UPDATE agent_sessions SET status=?, updated_at=? WHERE id=?').run(status, Date.now(), row.id);
-      if (row.role === 'L1' && row.task_id && kind === 'exit' && !isTopLevelL1(store.db, childId)) {
-        const t = tx.prepare('SELECT * FROM tasks WHERE id=?').get(row.task_id);
-        if (t && !['completed', 'terminated'].includes(t.status)) {
-          tx.prepare("UPDATE tasks SET status='blocked', status_reason='l1-exited', updated_at=? WHERE id=?").run(Date.now(), t.id);
-          recordRevision(tx, { taskId: t.id, eventType: 'agent.exited', note: `L1 退出（${info.stopReason || 'unknown'}），Task blocked`, payload: { role: 'L1', stopReason: info.stopReason || '' } });
-          insertTaskNotice(tx, { taskId: t.id, actorSessionId: 'engine', kind: 'escalate', level: 'warn', title: `L1 已退出（${info.stopReason || 'unknown'}），Task 已阻塞，需要人工介入` });
-        }
-      }
+      /* v0.4.0 M1（D17）：删除「负责人退出」旧逻辑——L1 是顶层会话，结束不再把 Task 置 blocked(l1-exited)。
+         L1/L2 的会话状态由 agent_sessions 记录（M4 并入 agent_sessions.status）。 */
       /* v0.4.0 消息机制：L2 结束不再叫醒 L1（没有 agent.exited）。
          D2：L2 正常回合停下、但它名下还有没做完的环节 → 给同一个 L2 会话发「继续本环节」，不另派。
          异常终止由引擎的恢复巡检处理（l2-spawn.ts）。 */

@@ -80,7 +80,7 @@ test('icon.svg and the Icon component share the C glyph including the node dot',
   assert.ok(icon.includes(path), 'icon.svg must use the C glyph');
   assert.ok(icon.includes('cx="22.4" cy="24.4" r="2.6"'), 'icon.svg node dot missing');
   assert.ok(icon.includes('#0d8574'), 'icon.svg base plate colour missing');
-  const comp = sliceBetween(readClientFile('components/Icons.tsx'), 'export function Icon({', '/** 24 栅格五态状态图标');
+  const comp = sliceBetween(readClientFile('components/Icons.tsx'), 'export function Icon({', 'export function FoldIcon');
   assert.ok(comp.includes(path), 'Icon component must use the same glyph');
   assert.ok(comp.includes('cx={22.4} cy={24.4} r={2.6}'), 'Icon component node dot missing');
   assert.ok(!src.includes('M9 24V8'), 'old P+I glyph must be gone');
