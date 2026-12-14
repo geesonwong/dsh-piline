@@ -1,0 +1,62 @@
+# PiLine 任务（Task）状态机 · 定稿 2026-12-15
+# 依据决策：D1 D2 D3 D10 D14 D15 D16 D17，以及「只有进行中才能暂停」。
+# 箭头文字：触发动作 · 触发者。虚线框的「回到 …」表示回到主流程上的某个状态，不是新状态。
+vars: {
+  d2-config: {
+    layout-engine: elk
+    pad: 20
+  }
+}
+
+direction: down
+
+classes: {
+  main: {
+    style.border-radius: 20
+    width: 220
+  }
+  active: {
+    style.border-radius: 20
+    width: 220
+    style.shadow: true
+  }
+  final: {
+    style.border-radius: 20
+    width: 220
+    style.shadow: true
+  }
+  back: {
+    style.border-radius: 20
+    width: 220
+  }
+}
+
+todo: 未开始 {class: main}
+running: 进行中 {class: active}
+paused: "暂停中（主动）\n收尾中 → 已暂停" {class: main}
+done: "已完成\n结果：成功\n取消／中止" {class: final}
+terminated: "已终止\n进行中／暂停中\n均可终止" {class: final}
+archived: "已归档\n只是标记\n不改状态" {
+  style.border-radius: 20
+  width: 220
+  style.stroke-dash: 3
+}
+r_resume: "回到 进行中\n你恢复" {
+  class: back
+  style.stroke-dash: 3
+}
+r_rework: "回到 进行中\n被打回\n你／Agent" {
+  class: back
+  style.stroke-dash: 3
+}
+
+todo -> running: "启动 · 你"
+running -> paused: "你暂停\n仅进行中可暂停"
+paused -> r_resume: 恢复
+running -> done: "结束环节完成 · Agent"
+paused -> done: "收尾中正好结束 · Agent"
+done -> r_rework: 打回
+running -> terminated: "你终止"
+paused -> terminated: "你终止"
+done -> archived: "你归档"
+terminated -> archived: "你归档"
