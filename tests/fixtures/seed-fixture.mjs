@@ -125,14 +125,14 @@ export function newTestService(ctx, config = {}, opts = {}) {
    - prompt（首条派工单）把带原文的派工单交给用例的 startActivation，返回的 childId 作为真正的会话 id；
    - create 返回占位 id，占位 id 在 prompt 时被回填成 childId（生产代码在 prompt 之后才读会话 id）。
    用法：svc.attachRuntime(withTopLevelSessions(fakeRuntime()))。 */
-/* 全局派出序号与已用 id：同一进程里所有假运行时共用，保证跨运行时的会话 id 不重复（agent_instances.session_id 唯一）。 */
+/* 全局派出序号与已用 id：同一进程里所有假运行时共用，保证跨运行时的会话 id 不重复（agent_sessions.session_id 唯一）。 */
 let globalL1Seq = 0;
 const usedChildIds = new Set();
 
 export function withTopLevelSessions(fake, opts = {}) {
   const calls = { create: [], rename: [], selectModel: [], prompt: [], cancel: [], archive: [], resolveAgent: [] };
   let n = 0;
-  /* 同一测试里换一份假运行时再建任务时，用例的假 startActivation 计数会从 1 重来，childId 就会撞车（agent_instances.session_id 唯一）。
+  /* 同一测试里换一份假运行时再建任务时，用例的假 startActivation 计数会从 1 重来，childId 就会撞车（agent_sessions.session_id 唯一）。
      这里给每次派出加一个全局序号后缀，保证跨运行时会话 id 不重复，同时仍以 child- 开头满足既有断言。 */
   const live = new Map(), realId = new Map();
   let consumedModels = 0; /* 本运行时已配给某次 L1 派出的 selectModel 个数 */

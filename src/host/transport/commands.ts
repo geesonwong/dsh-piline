@@ -52,7 +52,7 @@ export async function runPilineCommand(svc: any, wctx: WorkspaceContext, stopCon
     }
     if (name === 'piline-pause') { svc.pauseTask({ taskId: t.id }, wctx); return { kind: 'success', text: `${t.display_id} 已暂停。` }; }
     if (name === 'piline-resume') { svc.resumeTask({ taskId: t.id }, wctx); return { kind: 'success', text: `${t.display_id} 已恢复推进。` }; }
-    const count = wctx.db.prepare("SELECT count(*) n FROM agent_instances WHERE task_id=? AND status='active' AND session_id IS NOT NULL").get(t.id)?.n || 0, prev = stopConfirmAt.get(t.id), now = Date.now();
+    const count = wctx.db.prepare("SELECT count(*) n FROM agent_sessions WHERE task_id=? AND status IN ('running','idle') AND session_id IS NOT NULL").get(t.id)?.n || 0, prev = stopConfirmAt.get(t.id), now = Date.now();
     if (prev && now - prev <= 60000) {
       stopConfirmAt.delete(t.id); svc.terminateTask({ taskId: t.id, actorSession: agent?.id ?? wctx.sessionId, actorKind: 'human' }, wctx);
       return { kind: 'success', text: `${t.display_id} 「${t.title}」已终止（含通知收尾与实例收口）。` };

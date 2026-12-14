@@ -62,7 +62,8 @@ export interface TaskNodeView {
   id: string; displayId: string; templateKey?: string; name: string; nodeRole: NodeRole; kind: NodeKind;
   status: NodeUiStatus; statusLabel?: string; displayStatus?: string; isReady: number | boolean; blockedReason?: string | null;
   prompt?: string; outcome?: string | null; assigneeKind?: string | null; assigneeAgentId?: string | null;
-  assigneeName?: string | null; assigneeSessionId?: string | null; skills?: string[];
+  assigneeName?: string | null; /* M4：assigneeSessionId = agent_sessions(id) 会话行 id；assigneeRuntimeSessionId = DSH 会话 id 字符串 */
+  assigneeSessionId?: string | null; assigneeRuntimeSessionId?: string | null; skills?: string[];
 }
 export interface TaskEdgeView {
   id: string; fromId: string; toId: string; kind: EdgeKind; label?: string;

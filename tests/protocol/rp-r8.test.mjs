@@ -147,7 +147,7 @@ test('bind reuse: second bind of the same agent reuses the live instance session
     svc.onSubagentStart({ id: l2a, parentSessionId: l1, provider: 'spawn' });
     const bind1 = await svc.bindL2(l1, { childSessionId: l2a, agentId: 'test_dev', nodeId: n2.id });
     assert.notEqual(bind1.reused, true, 'first bind claims the instance session');
-    const inst = () => svc.db.prepare('SELECT * FROM agent_instances WHERE task_id=? AND agent_id=?').get(run.taskId, devId);
+    const inst = () => svc.db.prepare('SELECT * FROM agent_sessions WHERE task_id=? AND agent_id=?').get(run.taskId, devId);
     assert.equal(inst().session_id, l2a);
     svc.claimNode(l2a, { nodeId: n2.id });
     svc.completeNode(l2a, { nodeId: n2.id, evidence: 'work/a.diff' });
@@ -158,7 +158,7 @@ test('bind reuse: second bind of the same agent reuses the live instance session
     const bind2 = await svc.bindL2(l1, { childSessionId: l2b, agentId: 'test_dev', nodeId: n3.id });
     assert.equal(bind2.reused, true, 'live instance session is reused, not replaced');
     assert.equal(bind2.reusedSessionId, l2a, 'the L1 is told which session to hand the node to');
-    assert.equal(svc.db.prepare('SELECT count(*) n FROM agent_instances WHERE task_id=? AND agent_id=?').get(run.taskId, devId).n, 1, 'still exactly one instance for the agent');
+    assert.equal(svc.db.prepare('SELECT count(*) n FROM agent_sessions WHERE task_id=? AND agent_id=?').get(run.taskId, devId).n, 1, 'still exactly one instance for the agent');
     assert.equal(inst().session_id, l2a, 'instance session untouched');
     const target = svc.db.prepare("SELECT target_session_id FROM dispatches WHERE task_id=? AND node_id=? AND type='node.ready'").get(run.taskId, n3.id);
     assert.equal(target.target_session_id, l2a, 'node.ready for n3 routes to the instance session');
@@ -205,9 +205,9 @@ test('bind reuse: closed instance session lets a new child take over', async () 
     svc.onSubagentStart({ id: l2c, parentSessionId: l1, provider: 'spawn' });
     const bind = await svc.bindL2(l1, { childSessionId: l2c, agentId: 'test_dev', nodeId: n3.id });
     assert.notEqual(bind.reused, true, 'closed session does not count as reusable');
-    const inst = svc.db.prepare('SELECT * FROM agent_instances WHERE task_id=? AND agent_id=?').get(run.taskId, devId);
+    const inst = svc.db.prepare('SELECT * FROM agent_sessions WHERE task_id=? AND agent_id=?').get(run.taskId, devId);
     assert.equal(inst.session_id, l2c, 'instance session updated to the new child');
-    assert.equal(svc.db.prepare('SELECT count(*) n FROM agent_instances WHERE task_id=? AND agent_id=?').get(run.taskId, devId).n, 1);
+    assert.equal(svc.db.prepare('SELECT count(*) n FROM agent_sessions WHERE task_id=? AND agent_id=?').get(run.taskId, devId).n, 1);
   } finally { close(svc, root); }
 });
 

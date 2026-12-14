@@ -41,7 +41,7 @@ async function setup(svc, name = 'G') {
   const work = svc.db.prepare("SELECT * FROM nodes WHERE task_id=? AND template_node_key='work'").get(run.taskId);
   /* 本工作流有两个 L2 实例（work 的 dev、work2 的 arch）；arch 那个此刻还没派生、session_id 为 NULL。
      必须按**环节的指派实例**精确取 dev 那个的会话——不加条件会随机拿到空的那个，l2 为空、后面全部对不上。 */
-  const l2 = svc.db.prepare('SELECT session_id FROM agent_instances WHERE id=?').get(work.assignee_agent_instance_id).session_id;
+  const l2 = svc.db.prepare('SELECT session_id FROM agent_sessions WHERE id=?').get(work.assignee_session_id).session_id;
   assert.ok(l2, 'precondition: the work node\'s executor has a live session');
   /* 引擎的派生已登记会话与角色，但没有 Agent 身份（真机由 piline_agent_bind / 钩子补上）；
      领取要求调用方既有角色又有 Agent，所以这里按环节的执行者补上绑定——绑到上面精确取到的那个 l2。 */
@@ -49,7 +49,7 @@ async function setup(svc, name = 'G') {
   svc.claimNode(l2, { nodeId: work.id });
   return { run, l2, work };
 }
-const node = (svc, id) => svc.db.prepare('SELECT status, blocked_reason, assignee_agent_id, assignee_agent_instance_id, is_ready FROM nodes WHERE id=?').get(id);
+const node = (svc, id) => svc.db.prepare('SELECT status, blocked_reason, assignee_agent_id, assignee_session_id, is_ready FROM nodes WHERE id=?').get(id);
 const resolve = (svc, p) => svc.action({ sessionId: SESSION, type: 'node.resolveBlocked', payload: p });
 const eventsOf = (svc, tid) => svc.db.prepare('SELECT type, note FROM task_events WHERE task_id=? ORDER BY created_at').all(tid);
 
@@ -77,16 +77,16 @@ test('② 重新指派：换成另一个 Agent 重做，引擎用新 Agent 重�
   try {
     const { run, l2, work } = await setup(svc, '改派流');
     svc.blockNode(l2, { nodeId: work.id, reason: 'failed', note: '能力不足' });
-    const other = svc.db.prepare("SELECT id FROM agent_instances WHERE task_id=? AND agent_id=? AND kind='L2'").get(run.taskId, TEST_ARCH);
+    const other = svc.db.prepare("SELECT id FROM agent_sessions WHERE task_id=? AND agent_id=? AND role='L2'").get(run.taskId, TEST_ARCH);
     assert.ok(other, 'precondition: the target Agent has a session instance in this task');
     resolve(svc, { action: 'reassign', taskId: run.taskId, nodeId: work.id, agentId: TEST_ARCH, note: '换负责人做' });
     const n = node(svc, work.id);
     assert.equal(n.assignee_agent_id, TEST_ARCH, 'node now points at the new Agent');
-    assert.equal(n.assignee_agent_instance_id, other.id, 'bound to that Agent\'s existing session instance (instances are per session)');
+    assert.equal(n.assignee_session_id, other.id, 'bound to that Agent\'s existing session instance (instances are per session)');
     assert.equal(n.status, 'not_started'); assert.equal(n.is_ready, 1);
     const spawned = await sweepSpawnL2(svc);
     assert.equal(spawned, 1, 'the engine spawned the new Agent for that instance');
-    const live = svc.db.prepare("SELECT agent_id, session_id FROM agent_instances WHERE id=?").get(other.id);
+    const live = svc.db.prepare("SELECT agent_id, session_id FROM agent_sessions WHERE id=?").get(other.id);
     assert.equal(live.agent_id, TEST_ARCH); assert.ok(live.session_id, 'and it now has a live session');
     assert.ok(eventsOf(svc, run.taskId).some(e => e.type === 'node.reassign'), 'recorded');
   } finally { svc.close(); rmSync(root, { recursive: true, force: true }); }
@@ -131,7 +131,7 @@ test('④b 解除动作的边界：未受阻的不能解、未知动作、改派
     assert.throws(() => resolve(svc, { action: 'teleport', taskId: r2.taskId, nodeId: w2.id }), /未知的解除动作/);
     assert.throws(() => resolve(svc, { action: 'reassign', taskId: r2.taskId, nodeId: w2.id, agentId: 'no-such-agent' }), /不存在或已被删除/);
     /* 改派给「这个环节当前的责任人」才是真正的同义重复——按节点上的实际指派实例取，不要假设它一定是 test_dev。 */
-    const ownerAgent = svc.db.prepare('SELECT agent_id FROM agent_instances WHERE id=?').get(w2.assignee_agent_instance_id).agent_id;
+    const ownerAgent = svc.db.prepare('SELECT agent_id FROM agent_sessions WHERE id=?').get(w2.assignee_session_id).agent_id;
     assert.throws(() => resolve(svc, { action: 'reassign', taskId: r2.taskId, nodeId: w2.id, agentId: ownerAgent }), /已经由该 Agent 负责/, 'reassigning to the current owner is rejected');
   } finally { svc.close(); rmSync(root, { recursive: true, force: true }); }
 });

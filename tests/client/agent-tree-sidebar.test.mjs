@@ -39,7 +39,11 @@ test('filter bar: one row, status+task left, two chevron icons right', () => {
 });
 
 test('empty workspace: agentless roots are not listed, empty copy names the case', () => {
-  assert.match(src, /const roots = nested\.filter\(n => \(n\.children \|\| \[\]\)\.length > 0\);/, 'roots without agents stay out of the tree');
+  /* v0.4 M4：树根 = 各任务的 L1 负责人会话，即使暂时没有 L2 子会话也必须显示。 */
+  assert.match(src, /const roots = nested;/, 'roots are the task L1 sessions themselves');
+  assert.match(src, /const TREE_FILTER_STATES = TREE_STATES;/, 'status filter includes planned');
+  assert.match(src, /const instBySession = new Map<string, any>\(\(instances \|\| \[\]\)\.map\(\(i: any\) => \[String\(i\.id\), i\]\)\);/, 'instances align by session row id');
+  assert.match(src, /t\.sessionRowId \|\| t\.sessionIdRef \|\| '—'/, 'popover shows the session row id');
   assert.match(src, /'agents\.tree\.noAgents'/, 'empty-tree copy uses its own key');
   assert.ok(Object.prototype.hasOwnProperty.call(dict.zh, 'agents.tree.noAgents'), 'zh copy for noAgents');
   assert.ok(Object.prototype.hasOwnProperty.call(dict.en, 'agents.tree.noAgents'), 'en copy for noAgents');

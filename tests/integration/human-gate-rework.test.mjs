@@ -110,8 +110,8 @@ test('任务收口时关闭该任务的 Agent 实例；任务被重新打开时�
     const s0 = svc.state();
     const graph = s0.graphs.find(g => g.id === 'local-test-flow');
     const run = await svc.runTask({ graphId: graph.id, title: '实例收口', description: 'x' }, { id: 'main-1' });
-    const statusOf = () => svc.db.prepare('SELECT status FROM agent_instances WHERE task_id=? ORDER BY kind, seq').all(run.taskId).map(r => r.status);
-    assert.ok(statusOf().length >= 1 && statusOf().every(x => x === 'active'), 'instances are active while the task runs');
+    const statusOf = () => svc.db.prepare('SELECT status FROM agent_sessions WHERE task_id=? ORDER BY role, seq').all(run.taskId).map(r => r.status);
+    assert.ok(statusOf().length >= 1 && statusOf().every(x => !['closed', 'failed'].includes(x)), 'instances stay open while the task runs (v0.4 M4: planned/running/idle)');
     const task = svc.db.prepare('SELECT id FROM tasks WHERE id=?').get(run.taskId);
     /* 走到 End 并由 L1 完成：任务收口。 */
     const st = () => svc.db.prepare('SELECT status FROM tasks WHERE id=?').get(run.taskId).status;
@@ -121,7 +121,7 @@ test('任务收口时关闭该任务的 Agent 实例；任务被重新打开时�
       if (n.kind === 'human') svc.action({ type: 'task.gate', payload: { taskId: run.taskId, nodeId: n.id, verdict: 'approve' } });
     }
     assert.equal(st(), 'running', 'task still waits for L1 to finish the End node');
-    assert.ok(statusOf().every(x => x === 'active'), 'instances stay open until the task really closes');
+    assert.ok(statusOf().every(x => !['closed', 'failed'].includes(x)), 'instances stay open until the task really closes');
     const end = nodesOf().find(n => n.node_role === 'end');
     svc.action({ type: 'task.complete', payload: { taskId: run.taskId, nodeId: end.id } });
     assert.equal(st(), 'completed');

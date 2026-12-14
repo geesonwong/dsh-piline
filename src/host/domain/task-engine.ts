@@ -236,7 +236,7 @@ export function sessionModelOf(tx: any, versionId: any, sessionKey: any): string
 /** 读取任务实例的模型（行存在时直接以 row.model 为准，空串返回 null 不回退工作流默认；行不存在时回退 sessionModelOf）。 */
 export function instanceModelOf(tx: any, instanceId: any, versionId: any, sessionKey: any): string | null {
   if (instanceId) {
-    const row = tx.prepare('SELECT model FROM agent_instances WHERE id=?').get(String(instanceId));
+    const row = tx.prepare('SELECT model FROM agent_sessions WHERE id=?').get(String(instanceId));
     if (row) {
       const m = String(row.model || '').trim();
       return m || null;
@@ -253,19 +253,19 @@ export function effectiveNodeRuntime(tx: any, globalDb: any, taskId: string, nod
   const agentId = isMarker || assignment?.assignee_kind === 'l1_owner'
     ? (task?.l1_agent_id || null)
     : (assignment?.agent_id || nodeRow?.assignee_agent_id || nodeRow?.assigneeAgentId || null);
-  const instIdRaw = nodeRow?.assignee_agent_instance_id ?? nodeRow?.assigneeAgentInstanceId ?? null;
+  const instIdRaw = nodeRow?.assignee_session_id ?? nodeRow?.assigneeSessionId ?? null;
   const instSessKey = instIdRaw
-    ? (tx.prepare('SELECT session_key FROM agent_instances WHERE id=?').get(instIdRaw)?.session_key || null)
+    ? (tx.prepare('SELECT session_key FROM agent_sessions WHERE id=?').get(instIdRaw)?.session_key || null)
     : null;
   const sessionKey = isMarker || assignment?.assignee_kind === 'l1_owner'
     ? 'l1'
     : (assignment?.session_key || instSessKey || (assignment?.assignee_kind === 'agent' && assignment?.agent_id === task?.l1_agent_id ? 'l1' : null));
   const agent = agentRuntimeRow(tx, globalDb, agentId), nSkills = nodeSkills(graphNode || {});
-  /* v0.4.3 v25：模型取自本任务会话实例 agent_instances.model（允许按任务覆盖或显式清空）；仅查不到实例行时回退 graph_sessions.model。 */
+  /* v0.4.3 v25：模型取自本任务会话实例 agent_sessions.model（允许按任务覆盖或显式清空）；仅查不到实例行时回退 graph_sessions.model。 */
   const isL1Node = isMarker || assignment?.assignee_kind === 'l1_owner' || sessionKey === 'l1';
   const instanceId = isL1Node
-    ? (task?.l1_agent_instance_id || null)
-    : (instIdRaw || (task && sessionKey ? (tx.prepare('SELECT id FROM agent_instances WHERE task_id=? AND session_key=?').get(task.id, sessionKey)?.id || null) : null));
+    ? (task?.l1_session_id || null)
+    : (instIdRaw || (task && sessionKey ? (tx.prepare('SELECT id FROM agent_sessions WHERE task_id=? AND session_key=?').get(task.id, sessionKey)?.id || null) : null));
   const rawModel = instanceModelOf(tx, instanceId, vid, sessionKey);
   const spec = splitProviderModel(rawModel);
   const model = spec ? `${spec.provider}/${spec.model}` : null;
@@ -294,7 +294,7 @@ export function dispatchForTargets(tx: any, globalDb: any, task: any, targets: a
     const payload = nodeReadyPayload(tx, globalDb, task, target, rt, isHuman ? 'human' : (isMarker ? 'L1' : 'L2'));
     /* v0.4 M2：无实例的非人机器节点＝指派 Agent 已删除（session_key NULL 或会话无实例）——
        不可启动：标 blocked 并给 L1 明确通知，而不是兜底让 L1 代跑。 */
-    if (!isHuman && !isMarker && target.kind !== 'human' && !target.assignee_agent_instance_id) {
+    if (!isHuman && !isMarker && target.kind !== 'human' && !target.assignee_session_id) {
       /* blocked_reason 枚举受 nodes CHECK 约束（human/external/failed），复用 external；
          具体文案进 L1 通知。 */
       setNodeState(tx, target.id, 'blocked', 0, 'external', Date.now());
@@ -302,10 +302,10 @@ export function dispatchForTargets(tx: any, globalDb: any, task: any, targets: a
       escalateNotice(tx, task.id, target.id, `环节「${target.name}」受阻：指派的 Agent 已被删除，请在工作流里重新指派后再推进。`);
       continue;
     }
-    if (isHuman || isMarker || !target.assignee_agent_instance_id) { dispatchToL1(tx, task.id, target.id, target.node_role === 'end' ? 'task.nearing-end' : 'node.ready', payload, causeId); continue; }
-    const assigneeSess = sessionIdOfInstance(tx, target.assignee_agent_instance_id);
+    if (isHuman || isMarker || !target.assignee_session_id) { dispatchToL1(tx, task.id, target.id, target.node_role === 'end' ? 'task.nearing-end' : 'node.ready', payload, causeId); continue; }
+    const assigneeSess = sessionIdOfInstance(tx, target.assignee_session_id);
     if (assigneeSess) {
-      enqueueDispatch(tx, { taskId: task.id, nodeId: target.id, targetSessionId: assigneeSess, targetRole: target.assignee_agent_instance_id === task.l1_agent_instance_id ? 'L1' : 'L2', type: 'node.ready', payload: { ...payload, requires: 'self' }, causeId });
+      enqueueDispatch(tx, { taskId: task.id, nodeId: target.id, targetSessionId: assigneeSess, targetRole: target.assignee_session_id === task.l1_session_id ? 'L1' : 'L2', type: 'node.ready', payload: { ...payload, requires: 'self' }, causeId });
       /* v0.4.0 消息机制：不再给 L1 发「下一节点已就绪」的进度通知。 */
     } else {
       /* v0.4.0 消息机制：执行者没有在线会话时不再叫醒 L1 去派生；由引擎代为派生（见 l2-spawn.ts 的巡检）。
@@ -403,7 +403,8 @@ export function createTaskRowDomain(wctx: WorkspaceContext, p: any) {
     const seq = tx.prepare('SELECT next_task_seq FROM workspace_meta WHERE id=1').get().next_task_seq;
     tx.prepare('UPDATE workspace_meta SET next_task_seq=?, updated_at=? WHERE id=1').run(seq + 1, Date.now());
     const displayId = `T${String(seq).padStart(3, '0')}`, rootSession = `piline:${taskId}`, l1Agent = tx.prepare('SELECT * FROM agents WHERE id=?').get(l1AgentId);
-    const addInst = (extra: Record<string, any>) => { const id = randomUUID(); insertRow(tx, 'agent_instances', { id, workspace_id: wctx.workspaceId, root_session_id: rootSession, task_id: taskId, status: 'active', ...extra }); return id; };
+    /* v0.4.0 M4：会话表合并后，任务创建直接落 agent_sessions 行（planned）；L1 会话打开时再回填 session_id 与 parent_session_id。 */
+    const addInst = (extra: Record<string, any>) => { const id = randomUUID(); insertRow(tx, 'agent_sessions', { id, workspace_id: wctx.workspaceId, task_id: taskId, session_key: null, role: 'L2', parent_session_id: null, agent_id: null, session_id: null, status: 'planned', last_active_at: null, model: '', display_name: '', runtime_name: '', seq: 0, is_task_owner: 0, spawned_at: Date.now(), closed_at: null, ...extra }); return id; };
     insertRow(tx, 'tasks', { id: taskId, workspace_id: wctx.workspaceId, display_id: displayId, root_session_id: 'piline', graph_id: graph.id, graph_version_id: version.id, title, description, l1_agent_id: l1AgentId, priority, cycle, module });
     /* v0.4 M2 / v25：按会话实例化——每个会话实例固化本次任务的模型（优先 sessionModels 覆盖，含显式 '' 清空；否则继承工作流会话默认）。 */
     const sessRows = effectiveSessionsFor(tx, version.id);
@@ -413,8 +414,8 @@ export function createTaskRowDomain(wctx: WorkspaceContext, p: any) {
         ? sessionModels[sessionKey]
         : String(defaultModel || '').trim();
     const l1Handle = instanceHandleOf(displayId, instanceRoleToken(l1Agent));
-    const l1InstId = addInst({ agent_id: l1AgentId, kind: 'L1', is_task_owner: 1, depth: 1, seq: 0, runtime_name: l1Handle, display_name: l1DisplayName(displayId, title), path: 'root', session_key: 'l1', model: pickModel('l1', l1Sess?.model || '') });
-    tx.prepare('UPDATE tasks SET l1_agent_instance_id=? WHERE id=?').run(l1InstId, taskId);
+    const l1InstId = addInst({ agent_id: l1AgentId, role: 'L1', is_task_owner: 1, seq: 0, runtime_name: l1Handle, display_name: l1DisplayName(displayId, title), session_key: 'l1', model: pickModel('l1', l1Sess?.model || '') });
+    tx.prepare('UPDATE tasks SET l1_session_id=? WHERE id=?').run(l1InstId, taskId);
     /* v0.4 M2：按会话实例化——会话是实体，Agent 是会话的属性。
        每个会话定义一个实例：l1_owner 复用 L1；human 不建实例（真人无 instance）；
        agent 会话各建一个 L2。session_key 为 NULL 的指派（指向已软删 Agent 的老数据）
@@ -433,7 +434,7 @@ export function createTaskRowDomain(wctx: WorkspaceContext, p: any) {
       let handle = base;
       for (let i = 2; usedHandles.has(handle); i++) handle = `${base}_${i}`;
       usedHandles.add(handle);
-      const id = addInst({ agent_id: aid, parent_agent_instance_id: l1InstId, kind: 'L2', is_task_owner: 0, depth: 2, seq: l2Seq++, runtime_name: handle, display_name: a.display_name || a.name, path: `root/${handle}`, session_key: s.key, model: pickModel(s.key, s.model || '') });
+      const id = addInst({ agent_id: aid, role: 'L2', is_task_owner: 0, seq: l2Seq++, runtime_name: handle, display_name: a.display_name || a.name, session_key: s.key, model: pickModel(s.key, s.model || '') });
       instBySession.set(s.key, id);
     }
     const assign = new Map<string, any>(tx.prepare('SELECT * FROM node_assignments WHERE graph_version_id=?').all(version.id).map((a: any) => [a.node_key, a])), ids = new Map<string, string>();
@@ -451,7 +452,7 @@ export function createTaskRowDomain(wctx: WorkspaceContext, p: any) {
       const inst = skEff ? (instBySession.get(skEff) ?? null) : (n.node_role === 'normal' && a.assignee_kind === 'l1_owner' ? l1InstId : null);
       insertRow(tx, 'nodes', {
         id, task_id: taskId, display_id: n.node_role === 'start' ? 'S' : n.node_role === 'end' ? 'E' : String(++normal), template_node_key: n.key, name: n.name, kind: n.kind,
-        node_role: n.node_role, status: 'not_started', is_ready: 0, assignee_agent_id: aid, assignee_agent_instance_id: inst,
+        node_role: n.node_role, status: 'not_started', is_ready: 0, assignee_agent_id: aid, assignee_session_id: inst,
         prompt: n.prompt, skills_json: n.skills_json || '[]', layout_x: n.layout_x, layout_y: n.layout_y,
       });
     }
@@ -485,14 +486,14 @@ export async function runTaskDomain(hostCtx: any, wctx: WorkspaceContext, runtim
   if (p.taskId) { task = getTaskById(wctx.db, p.taskId); await assertTaskSkillsAvailableDomain(hostCtx, wctx, task.id); }
   else { const v = validateCreateTaskInput(wctx, p); await assertSkillsAvailable(hostCtx, wctx.workspace.path, pendingSkillsForVersion(wctx.db, wctx.globalDb, v.version)); task = createTaskRowDomain(wctx, p); }
   const l0Sid = callerAgent?.id || wctx.sessionId || null;
-  if (l0Sid) withImmediateTx(wctx.db, tx => upsertSessionBinding(tx, wctx.workspaceId, { taskId: task.id, role: 'L0', sessionId: l0Sid }));
+  void l0Sid; /* v0.4.0 M4（Q1）：主对话 L0 不进 agent_sessions 表、不进树；未命中会话行默认按 L0 处理。 */
   startTaskDomain(wctx, task.id);
   task = getTaskById(wctx.db, task.id);
   const result: any = { taskId: task.id, displayId: padDisplayId(task.display_id), tempDir: task.temp_dir, l1SessionId: null, provider: null, l1Pending: false };
   const pending = (reason: string) => ({ ...result, l1Pending: true, reason });
   if (!callerAgent) return pending('没有可用的 live 调用者，Task 已创建并启动，L1 待绑定');
   if (!canOpenTopLevelL1(runtime)) return pending('宿主未提供顶层会话接口（sessionController），L1 未启动');
-  const l1Inst = task.l1_agent_instance_id ? wctx.db.prepare('SELECT * FROM agent_instances WHERE id=?').get(task.l1_agent_instance_id) : null;
+  const l1Inst = task.l1_session_id ? wctx.db.prepare('SELECT * FROM agent_sessions WHERE id=?').get(task.l1_session_id) : null;
   const l1Agent = wctx.db.prepare('SELECT * FROM agents WHERE id=?').get(task.l1_agent_id);
   const l1SessKey = l1Inst?.session_key || 'l1';
   const rawL1 = l1Inst ? String(l1Inst.model || '').trim() : (sessionModelOf(wctx.db, task.graph_version_id, l1SessKey) || '');
@@ -507,8 +508,10 @@ export async function runTaskDomain(hostCtx: any, wctx: WorkspaceContext, runtim
   } catch (e: any) { return pending(`L1 顶层会话启动失败：${String(e?.message || e).slice(0, 300)}`); }
   result.l1SessionId = opened.sessionId; result.provider = 'session'; result.l1Form = 'session'; result.modelApplied = opened.modelApplied;
   withImmediateTx(wctx.db, tx => {
-    upsertSessionBinding(tx, wctx.workspaceId, { taskId: task.id, role: 'L1', sessionId: result.l1SessionId, parentSessionId: null, agentId: task.l1_agent_id, agentInstanceId: task.l1_agent_instance_id });
-    tx.prepare("UPDATE agent_instances SET session_id=?, status='active' WHERE id=? AND session_id IS NULL").run(result.l1SessionId, task.l1_agent_instance_id);
+    const now = Date.now();
+    tx.prepare("UPDATE agent_sessions SET session_id=?, status='idle', last_active_at=?, closed_at=NULL WHERE id=? AND session_id IS NULL").run(result.l1SessionId, now, task.l1_session_id);
+    /* L1 顶层会话有了 DSH session id 之后，把本任务 L2 行的 parent_session_id 指过去（树靠它分层）。 */
+    tx.prepare("UPDATE agent_sessions SET parent_session_id=? WHERE task_id=? AND role='L2' AND parent_session_id IS NULL").run(result.l1SessionId, task.id);
     dispatchForTargets(tx, wctx.globalDb, task, tx.prepare("SELECT * FROM nodes WHERE task_id=? AND is_ready=1 AND status='not_started'").all(task.id), { completedNode: null });
   });
   return result;
@@ -540,14 +543,14 @@ export function completeTaskDomain(wctx: WorkspaceContext, p: any, runtime: any 
     if (n.node_role === 'end') {
       /* D9：暂停中正好是结束环节跑完 → 任务直接 completed（终态，不再有下游可推进）。 */
       tx.prepare("UPDATE tasks SET status='completed', outcome=?, completed_end_node_id=?, closed_at=?, updated_at=? WHERE id=?").run(n.outcome || 'success', n.id, now, now, t.id);
-      tx.prepare("UPDATE agent_instances SET status='closed', closed_at=? WHERE task_id=? AND status='active'").run(now, t.id);
+      tx.prepare("UPDATE agent_sessions SET status='closed', closed_at=? WHERE task_id=? AND status IN ('planned','running','idle')").run(now, t.id);
       insertTaskEvent(tx, { taskId: t.id, nodeId: n.id, type: 'task.complete', note: '收尾节点由任务负责人完成' });
     } else tx.prepare('UPDATE tasks SET updated_at=? WHERE id=?').run(now, t.id);
     if (!paused) dispatchForTargets(tx, wctx.globalDb, fresh, n.node_role === 'end' ? [] : advanced, { completedNode: n, evidence: p.evidence || '', skipRevision: true });
   });
   /* v0.4.0 D3-A：任务完成后自动归档顶层 L1 会话，保持侧边栏干净；会话本身保留可找回。 */
   if (n.node_role === 'end' && runtime) {
-    const l1 = wctx.db.prepare('SELECT ai.session_id FROM agent_instances ai JOIN tasks t ON t.l1_agent_instance_id=ai.id WHERE t.id=?').get(t.id)?.session_id;
+    const l1 = wctx.db.prepare('SELECT ai.session_id FROM agent_sessions ai JOIN tasks t ON t.l1_session_id=ai.id WHERE t.id=?').get(t.id)?.session_id;
     if (l1 && isTopLevelL1(wctx.db, l1)) void archiveTopLevelSession(runtime, String(l1)).catch(() => {});
   }
 }
@@ -582,19 +585,19 @@ export function resolveBlockedDomain(wctx: WorkspaceContext, runtime: any, p: an
     assertCond(agent, 'resolve/agent', '要指派的 Agent 不存在或已被删除。', 404);
     /* 「改派给当前责任人」先判，且按 Agent 比：环节可能由 L1 自己负责（它没有 L2 实例），
        放到后面才判会变成误导性的「没有会话」。 */
-    const ownerAgentId = n.assignee_agent_instance_id ? wctx.db.prepare('SELECT agent_id FROM agent_instances WHERE id=?').get(n.assignee_agent_instance_id)?.agent_id : n.assignee_agent_id;
+    const ownerAgentId = n.assignee_session_id ? wctx.db.prepare('SELECT agent_id FROM agent_sessions WHERE id=?').get(n.assignee_session_id)?.agent_id : n.assignee_agent_id;
     assertCond(ownerAgentId !== agent.id, 'resolve/same', '这个环节已经由该 Agent 负责，换一个，或选「已就绪继续」。', 409);
-    const inst = wctx.db.prepare("SELECT * FROM agent_instances WHERE task_id=? AND agent_id=? AND kind='L2' ORDER BY spawned_at, seq LIMIT 1").get(t.id, agent.id)
-      || wctx.db.prepare("SELECT * FROM agent_instances WHERE task_id=? AND agent_id=? AND kind='L2' LIMIT 1").get(t.id, agent.id);
+    const inst = wctx.db.prepare("SELECT * FROM agent_sessions WHERE task_id=? AND agent_id=? AND role='L2' ORDER BY spawned_at, seq LIMIT 1").get(t.id, agent.id)
+      || wctx.db.prepare("SELECT * FROM agent_sessions WHERE task_id=? AND agent_id=? AND role='L2' LIMIT 1").get(t.id, agent.id);
     assertCond(inst, 'resolve/no-session', `「${agent.display_name || agent.name}」在这个任务里没有会话，无法直接改派。请改派给工作流里已有的 Agent，或在工作流里给它加一个会话。`, 409);
     withImmediateTx(wctx.db, tx => {
       closeRun(tx, tx.prepare("SELECT id FROM node_runs WHERE node_id=? AND status='running' ORDER BY iteration DESC LIMIT 1").get(n.id)?.id, 'failed', { verdict: 'reassigned', by: 'human' }, now);
       tx.prepare('DELETE FROM node_leases WHERE node_id=?').run(n.id);
-      tx.prepare('UPDATE nodes SET assignee_agent_id=?, assignee_agent_instance_id=?, updated_at=? WHERE id=?').run(agent.id, inst.id, now, n.id);
+      tx.prepare('UPDATE nodes SET assignee_agent_id=?, assignee_session_id=?, updated_at=? WHERE id=?').run(agent.id, inst.id, now, n.id);
       setNodeState(tx, n.id, 'not_started', paused ? 0 : 1, null, now);
-      const sess = inst.session_id && tx.prepare("SELECT 1 FROM agent_sessions WHERE session_id=? AND status NOT IN ('closed','failed')").get(inst.session_id) ? inst.session_id : null;
-      if (sess) { tx.prepare("UPDATE agent_instances SET status='active', closed_at=NULL WHERE id=?").run(inst.id); if (!paused) enqueueDispatch(tx, { taskId: t.id, nodeId: n.id, targetSessionId: sess, targetRole: 'L2', type: 'node.ready', causeId: nodeDispatchCause(tx, t.id, n.id), payload: { ...nodeReadyPayload(tx, wctx.globalDb, t, n, effectiveNodeRuntime(tx, wctx.globalDb, t.id, n), 'self'), reassigned: true } }); }
-      else tx.prepare("UPDATE agent_instances SET session_id=NULL, status='active', closed_at=NULL WHERE id=?").run(inst.id);
+      const sess = inst.session_id && !['closed', 'failed', 'planned'].includes(String(inst.status)) ? inst.session_id : null;
+      if (sess) { tx.prepare("UPDATE agent_sessions SET status='idle', closed_at=NULL WHERE id=?").run(inst.id); if (!paused) enqueueDispatch(tx, { taskId: t.id, nodeId: n.id, targetSessionId: sess, targetRole: 'L2', type: 'node.ready', causeId: nodeDispatchCause(tx, t.id, n.id), payload: { ...nodeReadyPayload(tx, wctx.globalDb, t, n, effectiveNodeRuntime(tx, wctx.globalDb, t.id, n), 'self'), reassigned: true } }); }
+      else tx.prepare("UPDATE agent_sessions SET session_id=NULL, status='planned', closed_at=NULL WHERE id=?").run(inst.id);
       recordRevision(tx, { taskId: t.id, nodeId: n.id, eventType: 'node.reassign', from: 'blocked', to: 'ready', note: `人工把「${n.name}」改派给 ${agent.display_name || agent.name}${note ? `：${note}` : ''}`, payload: { agentId: agent.id, instanceId: inst.id, deferred: paused }, actorKind: 'human' });
     });
   } else {
@@ -602,9 +605,9 @@ export function resolveBlockedDomain(wctx: WorkspaceContext, runtime: any, p: an
     withImmediateTx(wctx.db, tx => {
       tx.prepare('DELETE FROM node_leases WHERE node_id=?').run(n.id);
       setNodeState(tx, n.id, 'not_started', paused ? 0 : 1, null, now);
-      tx.prepare("UPDATE agent_instances SET status='active', closed_at=NULL WHERE id=? AND session_id IS NOT NULL").run(n.assignee_agent_instance_id);
-      const sess = sessionIdOfInstance(tx, n.assignee_agent_instance_id);
-      if (sess && !paused) enqueueDispatch(tx, { taskId: t.id, nodeId: n.id, targetSessionId: sess, targetRole: n.assignee_agent_instance_id === t.l1_agent_instance_id ? 'L1' : 'L2', type: 'node.ready', causeId: nodeDispatchCause(tx, t.id, n.id), payload: { ...nodeReadyPayload(tx, wctx.globalDb, t, n, effectiveNodeRuntime(tx, wctx.globalDb, t.id, n), 'self'), resumed: true } });
+      tx.prepare("UPDATE agent_sessions SET status='idle', closed_at=NULL WHERE id=? AND session_id IS NOT NULL").run(n.assignee_session_id);
+      const sess = sessionIdOfInstance(tx, n.assignee_session_id);
+      if (sess && !paused) enqueueDispatch(tx, { taskId: t.id, nodeId: n.id, targetSessionId: sess, targetRole: n.assignee_session_id === t.l1_session_id ? 'L1' : 'L2', type: 'node.ready', causeId: nodeDispatchCause(tx, t.id, n.id), payload: { ...nodeReadyPayload(tx, wctx.globalDb, t, n, effectiveNodeRuntime(tx, wctx.globalDb, t.id, n), 'self'), resumed: true } });
       recordRevision(tx, { taskId: t.id, nodeId: n.id, eventType: 'node.resolve', from: 'blocked', to: 'ready', note: `人工解除「${n.name}」的受阻，继续执行${note ? `：${note}` : ''}`, payload: { deferred: paused }, actorKind: 'human' });
     });
   }
@@ -620,12 +623,12 @@ export function terminateTaskDomain(wctx: WorkspaceContext, runtime: any, p: any
     tx.prepare("UPDATE nodes SET is_ready=0 WHERE task_id=? AND status NOT IN ('completed')").run(t.id);
     tx.prepare("UPDATE nodes SET status='not_started', blocked_reason=NULL WHERE task_id=? AND status IN ('running','blocked')").run(t.id);
     tx.prepare('DELETE FROM node_leases WHERE node_id IN (SELECT id FROM nodes WHERE task_id=?)').run(t.id);
-    const live = tx.prepare("SELECT id,kind,session_id FROM agent_instances WHERE task_id=? AND status='active' AND session_id IS NOT NULL").all(t.id);
+    const live = tx.prepare("SELECT id,role,session_id FROM agent_sessions WHERE task_id=? AND status IN ('running','idle') AND session_id IS NOT NULL").all(t.id);
     sessionsToStop = live.map((i: any) => String(i.session_id)).filter(Boolean);
-    tx.prepare("UPDATE agent_instances SET status='closed' WHERE task_id=? AND status='active'").run(t.id);
+    tx.prepare("UPDATE agent_sessions SET status='closed', closed_at=COALESCE(closed_at, ?) WHERE task_id=? AND status IN ('planned','running','idle')").run(Date.now(), t.id);
     tx.prepare("UPDATE dispatches SET state='dead', last_error='task terminated', updated_at=? WHERE task_id=? AND state='pending'").run(now, t.id);
     recordRevision(tx, { taskId: t.id, eventType: 'task.terminate', note: '手动终止', payload: {}, actorSession, actorKind });
-    if (!['completed', 'terminated'].includes(t.status)) for (const inst of live) enqueueDispatch(tx, { taskId: t.id, targetSessionId: inst.session_id, targetRole: inst.kind === 'L1' ? 'L1' : 'L2', type: 'task.terminated', payload: { taskTitle: t.title, terminatedBy: actorKind === 'human' ? 'user' : (actorKind || 'engine') }, actorSession });
+    if (!['completed', 'terminated'].includes(t.status)) for (const inst of live) enqueueDispatch(tx, { taskId: t.id, targetSessionId: inst.session_id, targetRole: inst.role === 'L1' ? 'L1' : 'L2', type: 'task.terminated', payload: { taskTitle: t.title, terminatedBy: actorKind === 'human' ? 'user' : (actorKind || 'engine') }, actorSession });
   });
   const interrupt = runtime?.subagents?.interrupt;
   /* v0.4.0：顶层 L1 是普通会话，取消它的当前一轮用宿主会话取消；L2 仍是子代理，沿用 interrupt。
@@ -710,12 +713,12 @@ export function applyReworkDomain(wctx: WorkspaceContext, { taskId, targetNodeId
     if (failedRunId) { closeRun(tx, failedRunId, 'failed', { verdict: 'reject', reason: String(reason).slice(0, 2000), by: String(by || '') }, now); if (fromNodeId) setNodeState(tx, fromNodeId, 'not_started', 0, null, now, true); }
     setNodeState(tx, n.id, 'not_started', paused ? 0 : 1, null, now);
     tx.prepare("UPDATE tasks SET status='running', outcome=NULL, closed_at=NULL, updated_at=? WHERE id=? AND status='completed'").run(now, taskId);
-    tx.prepare("UPDATE agent_instances SET status='active', closed_at=NULL WHERE task_id=? AND status='closed'").run(taskId);
+    tx.prepare("UPDATE agent_sessions SET status=CASE WHEN session_id IS NULL THEN 'planned' ELSE 'idle' END, closed_at=NULL WHERE task_id=? AND status='closed'").run(taskId);
     tx.prepare('UPDATE node_edges SET current_iterations=current_iterations+1 WHERE id=?').run(edge.id);
     recordRevision(tx, { taskId, nodeId: n.id, eventType: 'task.rework', from: 'completed', to: 'ready', note: `返工到 ${n.name}${reason ? `：${String(reason).slice(0, 200)}` : ''}`, payload: { nodeId: n.id, name: n.name, reason: String(reason).slice(0, 300) }, actorSession, actorKind });
-    const causeId = nodeDispatchCause(tx, taskId, n.id), sess = sessionIdOfInstance(tx, n.assignee_agent_instance_id);
+    const causeId = nodeDispatchCause(tx, taskId, n.id), sess = sessionIdOfInstance(tx, n.assignee_session_id);
     /* v0.4.0 消息机制：返工不再通知 L1；被打回环节的执行者会从工人路径收到自己的 node.ready。 */
-    if (sess && !paused) enqueueDispatch(tx, { taskId, nodeId: n.id, targetSessionId: sess, targetRole: n.assignee_agent_instance_id === tx.prepare('SELECT l1_agent_instance_id FROM tasks WHERE id=?').get(taskId)?.l1_agent_instance_id ? 'L1' : 'L2', type: 'node.ready', causeId, payload: { nodeName: n.name, requires: 'self', rework: reworkInfoOf(tx, taskId, n) || true } });
+    if (sess && !paused) enqueueDispatch(tx, { taskId, nodeId: n.id, targetSessionId: sess, targetRole: n.assignee_session_id === tx.prepare('SELECT l1_session_id FROM tasks WHERE id=?').get(taskId)?.l1_session_id ? 'L1' : 'L2', type: 'node.ready', causeId, payload: { nodeName: n.name, requires: 'self', rework: reworkInfoOf(tx, taskId, n) || true } });
   });
   reconcileTasks(wctx.db);
 }
@@ -754,12 +757,12 @@ export function claimNodeDomain(wctx: WorkspaceContext, actor: any, p: any) {
     if (lease) tx.prepare('DELETE FROM node_leases WHERE id=?').run(lease.id);
     insertRow(tx, 'node_leases', { id: randomUUID(), task_id: t.id, node_id: n.id, session_id: actor.sessionId, acquired_at: now, expires_at: now + leaseMs });
     tx.prepare("UPDATE nodes SET status='running', is_ready=0, updated_at=? WHERE id=?").run(now, n.id);
-    tx.prepare("UPDATE agent_sessions SET node_id=?, status='active', updated_at=? WHERE session_id=?").run(n.id, now, actor.sessionId);
+    if (actor.agentInstanceId) tx.prepare("UPDATE agent_sessions SET status='running', last_active_at=? WHERE id=?").run(now, actor.agentInstanceId);
     const lastRun = tx.prepare('SELECT * FROM node_runs WHERE node_id=? ORDER BY iteration DESC LIMIT 1').get(n.id), iteration = (lastRun?.iteration || 0) + 1;
     if (lastRun?.status === 'running') tx.prepare("UPDATE node_runs SET status='aborted', ended_at=? WHERE id=?").run(now, lastRun.id);
     const rt = effectiveNodeRuntime(tx, wctx.globalDb, t.id, n), claimAgent = actor.agentId ? tx.prepare('SELECT * FROM agents WHERE id=?').get(actor.agentId) : null;
     insertRow(tx, 'node_runs', {
-      id: randomUUID(), node_id: n.id, agent_instance_id: actor.agentInstanceId || null, iteration, status: 'running', started_at: now, skills_snapshot: JSON.stringify(rt.skills),
+      id: randomUUID(), node_id: n.id, session_id: actor.agentInstanceId || null, iteration, status: 'running', started_at: now, skills_snapshot: JSON.stringify(rt.skills),
       prompt_snapshot: layeredPrompt({ projectPrompt: projectPromptOfDb(tx), agentPrompt: agentBasePrompt(claimAgent), task: t, dir, role: actor.role, agentName: rt.agentName || 'Agent', extraLines: l2HandoffLines(n) }),
     });
     recordRevision(tx, { taskId: t.id, nodeId: n.id, eventType: 'node.claim', to: 'running', note: `${actor.role} 领取租约（第 ${iteration} 次尝试）`, payload: { nodeId: n.id, displayId: n.display_id, by: actor.role, iteration }, actorSession: actor.sessionId, actorKind: 'agent' });
@@ -828,12 +831,12 @@ export function getTaskForAgentDomain(wctx: WorkspaceContext, actor: any, p: any
   const t = getTaskById(wctx.db, actor.taskId), nodeId = p?.nodeId ? String(p.nodeId).trim() : '';
   const nodes = wctx.db.prepare(`SELECT n.*, ag.name assigneeName FROM nodes n LEFT JOIN agents ag ON ag.id=n.assignee_agent_id WHERE n.task_id=? ${nodeId ? 'AND n.id=?' : ''} ORDER BY n.display_id`).all(...(nodeId ? [t.id, nodeId] : [t.id]));
   const sessRows = wctx.db.prepare(
-    `SELECT ai.session_key sessionKey, gs.name sessionName, ai.kind, ai.agent_id agentId, COALESCE(NULLIF(a.display_name,''), a.name) agentName, ai.runtime_name runtimeName, ai.model
-     FROM agent_instances ai
+    `SELECT ai.session_key sessionKey, gs.name sessionName, ai.role kind, ai.agent_id agentId, COALESCE(NULLIF(a.display_name,''), a.name) agentName, ai.runtime_name runtimeName, ai.model
+     FROM agent_sessions ai
      LEFT JOIN graph_sessions gs ON ai.session_key IS NOT NULL AND gs.graph_version_id=? AND gs.key=ai.session_key
      LEFT JOIN agents a ON a.id=ai.agent_id
      WHERE ai.task_id=?
-     ORDER BY (ai.kind='L1') DESC, ai.seq, ai.spawned_at`,
+     ORDER BY (ai.role='L1') DESC, ai.seq, ai.spawned_at`,
   ).all(t.graph_version_id, t.id);
   const sessions = sessRows.map((r: any) => {
     const spec = splitProviderModel(r.model);

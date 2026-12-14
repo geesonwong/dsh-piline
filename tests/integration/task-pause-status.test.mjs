@@ -143,7 +143,7 @@ test('迁移 027：v26 库的 blocked+paused 行转成 status=paused/status_reas
     db.close();
 
     const up = ensureDatabase(dbPath, { kind: 'workspace', schemaPath: wsSchemaPath, workspaceId: 'ws', workspacePath: root });
-    assert.equal(up.schemaVersion, 27);
+    assert.equal(up.schemaVersion, 28);
     const rows = Object.fromEntries(up.db.prepare('SELECT id,status,status_reason FROM tasks').all().map(r => [r.id, r]));
     assert.equal(rows['t-paused'].status, 'paused', '旧暂停行转正');
     assert.equal(rows['t-paused'].status_reason, null, '旧 status_reason=paused 清空');
@@ -156,7 +156,7 @@ test('迁移 027：v26 库的 blocked+paused 行转成 status=paused/status_reas
     up.db.close();
     /* 重入幂等 */
     const again = ensureDatabase(dbPath, { kind: 'workspace', schemaPath: wsSchemaPath, workspaceId: 'ws', workspacePath: root });
-    assert.equal(again.schemaVersion, 27);
+    assert.equal(again.schemaVersion, 28);
     assert.equal(again.db.prepare('SELECT status FROM tasks WHERE id=?').get('t-paused').status, 'paused');
     again.db.close();
   } finally { rmSync(root, { recursive: true, force: true }); }

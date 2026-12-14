@@ -53,14 +53,14 @@ test('M2 核心：同 Agent 两会话 → 两实例两节点组；同会话两�
     svc.action({ type: 'graph.save', payload: { versionId: g.versionId, name: g.name, defaultL1AgentId: TEST_LEAD, nodes: NODES_TWO_SESSIONS, edges: EDGES_TWO_SESSIONS, sessions: SESSIONS_TWO } });
     svc.action({ type: 'graph.publish', payload: { versionId: g.versionId } });
     const run = await svc.runTask({ graphId: g.id, title: '双会话任务', description: '两会话独立实例' }, { id: 'main-1' });
-    const insts = svc.db.prepare("SELECT * FROM agent_instances WHERE task_id=? AND kind='L2' ORDER BY spawned_at").all(run.taskId);
+    const insts = svc.db.prepare("SELECT * FROM agent_sessions WHERE task_id=? AND role='L2' ORDER BY spawned_at").all(run.taskId);
     assert.equal(insts.length, 2, 'two L2 instances for two agent sessions');
     assert.deepEqual(insts.map(i => i.session_key).sort(), ['dev_a', 'dev_b'], 'instances carry distinct session keys');
     assert.ok(new Set(insts.map(i => i.runtime_name)).size === 2, 'runtime_name unique across same-agent sessions');
     const nodeOf = key => svc.db.prepare('SELECT * FROM nodes WHERE task_id=? AND template_node_key=?').get(run.taskId, key);
     const n1 = nodeOf('n1'), n2 = nodeOf('n2'), n3 = nodeOf('n3');
-    assert.equal(n1.assignee_agent_instance_id, n3.assignee_agent_instance_id, 'same session -> shared instance');
-    assert.notEqual(n1.assignee_agent_instance_id, n2.assignee_agent_instance_id, 'different sessions -> different instances');
+    assert.equal(n1.assignee_session_id, n3.assignee_session_id, 'same session -> shared instance');
+    assert.notEqual(n1.assignee_session_id, n2.assignee_session_id, 'different sessions -> different instances');
     assert.equal(n1.assignee_agent_id, TEST_DEV, 'assignee agent id unchanged');
     /* 反向探针：按 agent 去重的旧实例化会把本场景压成 1 个实例——证明上面的断言有判别力。 */
     const naive = new Set([TEST_DEV]).size;
@@ -72,7 +72,7 @@ test('M2 核心：同 Agent 两会话 → 两实例两节点组；同会话两�
     const bindA = await svc.bindL2(run.l1SessionId, { childSessionId: 'child-a', nodeId: n1.id, agentId: TEST_DEV });
     const bindB = await svc.bindL2(run.l1SessionId, { childSessionId: 'child-b', nodeId: n2.id, agentId: TEST_DEV });
     assert.ok(!bindA.reused && !bindB.reused, 'each session binds its own fresh DSH session');
-    const byKey = svc.db.prepare("SELECT session_key, session_id FROM agent_instances WHERE task_id=? AND kind='L2'").all(run.taskId);
+    const byKey = svc.db.prepare("SELECT session_key, session_id FROM agent_sessions WHERE task_id=? AND role='L2'").all(run.taskId);
     assert.equal(byKey.find(i => i.session_key === 'dev_a').session_id, 'child-a', 'session A bound to child-a');
     assert.equal(byKey.find(i => i.session_key === 'dev_b').session_id, 'child-b', 'session B bound to child-b');
     /* 实例视图带 sessionKey/sessionName。 */
@@ -93,11 +93,11 @@ test('M2 老工作流不变：同 Agent 合并会话 → 仍 1 个 L2 实例', a
     svc.action({ type: 'graph.save', payload: { versionId: g.versionId, name: g.name, defaultL1AgentId: TEST_LEAD, nodes: mergedNodes, edges: EDGES_TWO_SESSIONS } });
     svc.action({ type: 'graph.publish', payload: { versionId: g.versionId } });
     const run = await svc.runTask({ graphId: g.id, title: '合并任务', description: '老工作流行为' }, { id: 'main-1' });
-    const insts = svc.db.prepare("SELECT * FROM agent_instances WHERE task_id=? AND kind='L2'").all(run.taskId);
+    const insts = svc.db.prepare("SELECT * FROM agent_sessions WHERE task_id=? AND role='L2'").all(run.taskId);
     assert.equal(insts.length, 1, 'legacy merged session -> one L2 instance');
     const nodeOf = key => svc.db.prepare('SELECT * FROM nodes WHERE task_id=? AND template_node_key=?').get(run.taskId, key);
-    assert.equal(nodeOf('n1').assignee_agent_instance_id, nodeOf('n2').assignee_agent_instance_id, 'all same-agent nodes share the instance');
-    assert.equal(nodeOf('n1').assignee_agent_instance_id, nodeOf('n3').assignee_agent_instance_id, 'all same-agent nodes share the instance (n3)');
+    assert.equal(nodeOf('n1').assignee_session_id, nodeOf('n2').assignee_session_id, 'all same-agent nodes share the instance');
+    assert.equal(nodeOf('n1').assignee_session_id, nodeOf('n3').assignee_session_id, 'all same-agent nodes share the instance (n3)');
   } finally { close(svc, root); }
 });
 
@@ -121,11 +121,11 @@ test('M2 l1_owner / human 会话：l1 节点用 L1 实例，human 节点无实�
     svc.action({ type: 'graph.publish', payload: { versionId: g.versionId } });
     const task = svc.action({ type: 'task.create', payload: { graphId: g.id, title: '守卫任务', description: 'l1/human 会话' } }).tasks[0];
     const nodeOf = key => svc.db.prepare('SELECT * FROM nodes WHERE task_id=? AND template_node_key=?').get(task.id, key);
-    const l1Inst = svc.db.prepare("SELECT id, session_key FROM agent_instances WHERE task_id=? AND kind='L1'").get(task.id);
+    const l1Inst = svc.db.prepare("SELECT id, session_key FROM agent_sessions WHERE task_id=? AND role='L1'").get(task.id);
     assert.equal(l1Inst.session_key, 'l1', 'L1 instance carries session_key l1');
-    assert.equal(nodeOf('n1').assignee_agent_instance_id, l1Inst.id, 'l1_owner node -> L1 instance');
+    assert.equal(nodeOf('n1').assignee_session_id, l1Inst.id, 'l1_owner node -> L1 instance');
     assert.equal(nodeOf('n1').assignee_agent_id, TEST_LEAD, 'l1_owner node agent id = L1 agent');
-    assert.equal(nodeOf('h1').assignee_agent_instance_id, null, 'human node -> no instance');
+    assert.equal(nodeOf('h1').assignee_session_id, null, 'human node -> no instance');
     assert.equal(nodeOf('h1').assignee_agent_id, humanId, 'human node agent id = real human');
   } finally { close(svc, root); }
 });
@@ -156,7 +156,7 @@ test('M2 容错：指向已删 Agent 的节点任务能建、不可启动、受�
     const run = await svc.runTask({ graphId: g.id, title: '残指派任务', description: '容错' }, { id: 'main-1' });
     assert.ok(run, 'task still created');
     const n1 = svc.db.prepare("SELECT * FROM nodes WHERE task_id=? AND template_node_key='n1'").get(run.taskId);
-    assert.equal(n1.assignee_agent_instance_id, null, 'no instance for deleted-agent assignment');
+    assert.equal(n1.assignee_session_id, null, 'no instance for deleted-agent assignment');
     /* 推进到该节点（Start 完成后 n1 就绪）→ 派发引擎必须拒绝启动它。 */
     passStartNode(svc, run.l1SessionId, run.taskId);
     const n1b = svc.db.prepare("SELECT status, blocked_reason FROM nodes WHERE id=?").get(n1.id);
@@ -195,13 +195,13 @@ test('M2 返工：L1 Agent 的第二个独立会话 → 独立 L2 实例，不�
     } });
     svc.action({ type: 'graph.publish', payload: { versionId: g.versionId } });
     const task = svc.action({ type: 'task.create', payload: { graphId: g.id, title: 'L1 双会话任务', description: 'L1 Agent 多会话' } }).tasks[0];
-    const insts = svc.db.prepare("SELECT * FROM agent_instances WHERE task_id=? AND kind='L2' ORDER BY session_key").all(task.id);
+    const insts = svc.db.prepare("SELECT * FROM agent_sessions WHERE task_id=? AND role='L2' ORDER BY session_key").all(task.id);
     assert.equal(insts.length, 2, 'two L2 instances for the L1 agent');
     assert.deepEqual(insts.map(i => i.session_key), ['lead_a', 'lead_b'], 'distinct session keys');
-    const l1Inst = svc.db.prepare("SELECT id FROM agent_instances WHERE task_id=? AND kind='L1'").get(task.id);
+    const l1Inst = svc.db.prepare("SELECT id FROM agent_sessions WHERE task_id=? AND role='L1'").get(task.id);
     assert.ok(insts.every(i => i.id !== l1Inst.id && i.agent_id === TEST_LEAD), 'both independent of the L1 instance, same agent');
     const nodeOf = key => svc.db.prepare('SELECT * FROM nodes WHERE task_id=? AND template_node_key=?').get(task.id, key);
-    assert.notEqual(nodeOf('n1').assignee_agent_instance_id, nodeOf('n2').assignee_agent_instance_id, 'two sessions -> two distinct instances');
+    assert.notEqual(nodeOf('n1').assignee_session_id, nodeOf('n2').assignee_session_id, 'two sessions -> two distinct instances');
 
     /* 场景 B（回归）：老工作流显式指派 L1 Agent（无 sessionKey）→ 自动归 l1 会话 → 仍走 L1 实例。 */
     const g2 = svc.action({ type: 'graph.create', payload: { name: 'L1 显式指派流' } }).graphs.find(x => x.name === 'L1 显式指派流');
@@ -219,7 +219,7 @@ test('M2 返工：L1 Agent 的第二个独立会话 → 独立 L2 实例，不�
     assert.deepEqual(v1.sessions.map(s => s.key).sort(), ['l1'], 'no extra agent session for the L1 agent');
     const task2 = svc.action({ type: 'task.create', payload: { graphId: g2.id, title: 'L1 显式指派任务', description: '回归' } }).tasks[0];
     const n1 = svc.db.prepare("SELECT * FROM nodes WHERE task_id=? AND template_node_key='n1'").get(task2.id);
-    assert.equal(n1.assignee_agent_instance_id, svc.db.prepare('SELECT l1_agent_instance_id FROM tasks WHERE id=?').get(task2.id).l1_agent_instance_id, 'legacy explicit L1-agent node still runs on the L1 instance');
-    assert.equal(svc.db.prepare("SELECT count(*) n FROM agent_instances WHERE task_id=? AND kind='L2'").get(task2.id).n, 0, 'no extra L2 instance');
+    assert.equal(n1.assignee_session_id, svc.db.prepare('SELECT l1_session_id FROM tasks WHERE id=?').get(task2.id).l1_session_id, 'legacy explicit L1-agent node still runs on the L1 instance');
+    assert.equal(svc.db.prepare("SELECT count(*) n FROM agent_sessions WHERE task_id=? AND role='L2'").get(task2.id).n, 0, 'no extra L2 instance');
   } finally { close(svc, root); }
 });

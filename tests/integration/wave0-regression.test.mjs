@@ -441,10 +441,10 @@ test('P1-6: decisions includes human task.rework, completeTask clears leases, ma
     const graph = s0.graphs[0];
 
     /* 3. invalid JSON is blocked by human_asks CHECK; non-array JSON degrades cleanly in state() */
-    assert.throws(() => env.svc.db.prepare(`INSERT INTO human_asks (id,root_session_id,task_id,node_id,actor_session_id,question,options_json,multi,status)
+    assert.throws(() => env.svc.db.prepare(`INSERT INTO human_asks (id,root_session_id,task_id,node_id,actor_runtime_session_id,question,options_json,multi,status)
       VALUES ('bad-ask-invalid',?, ?, ?, ?, '坏 JSON', '{broken json', 0, 'pending')`)
       .run(SESSION, t.id, n1.id, SESSION), /CHECK constraint failed/, 'human_asks CHECK rejects malformed JSON');
-    env.svc.db.prepare(`INSERT INTO human_asks (id,root_session_id,task_id,node_id,actor_session_id,question,options_json,multi,status)
+    env.svc.db.prepare(`INSERT INTO human_asks (id,root_session_id,task_id,node_id,actor_runtime_session_id,question,options_json,multi,status)
       VALUES ('bad-ask',?, ?, ?, ?, '非数组选项', '{"oops":1}', 0, 'pending')`)
       .run(SESSION, t.id, n1.id, SESSION);
     const safeState = env.svc.state(SESSION);

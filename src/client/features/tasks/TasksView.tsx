@@ -124,7 +124,7 @@ export function TasksView(props: any) {
     if (id === 'title') return <span className="pl-tsub-name" title={n.name}>{n.name}{isMarker(n) ? null : <NodeKindIcon kind={n.kind} size={10} />}</span>;
     if (id === 'owner') {
       const who = nodeOwnerOf(agents, n); if (!who) return DASH;
-      const sid = n.assigneeSessionId || '', label = nameOf(who);
+      const sid = n.assigneeRuntimeSessionId || '', label = nameOf(who);
       return <button className="pl-tsub-agent" type="button" disabled={!sid} title={tr(sid ? 'tasks.detail.openSession' : 'tasks.nodeNoSession')} aria-label={sid ? tr('tasks.openNodeSession', { name: label }) : tr('tasks.nodeNoSession')} onClick={e => { e.stopPropagation(); openAgentSession(ctx, sid); }}><Avatar agent={who} size={22} /><span className="nm2">{label}</span></button>;
     }
     if (id === 'status') return <StatusCell row={n} size={13} />;

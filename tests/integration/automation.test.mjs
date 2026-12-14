@@ -52,7 +52,7 @@ function fakeRuntime({ failSends = false } = {}) {
 }
 
 function bind(svc, { taskId, role, sessionId, parentSessionId = null, agentId = null, nodeId = null }) {
-  const instance = agentId ? svc.db.prepare('SELECT id FROM agent_instances WHERE task_id=? AND agent_id=?').get(taskId, agentId) : null;
+  const instance = agentId ? svc.db.prepare('SELECT id FROM agent_sessions WHERE task_id=? AND agent_id=?').get(taskId, agentId) : null;
   svc.bindTaskSession({ taskId, role, sessionId, parentSessionId, agentId, agentInstanceId: instance?.id || null, nodeId });
 }
 
@@ -233,7 +233,7 @@ test('piline_run spawns and binds a continuable L1; missing provider degrades ho
     const binding = svc.db.prepare('SELECT * FROM agent_sessions WHERE session_id=?').get(result.l1SessionId);
     assert.equal(binding.role, 'L1');
     assert.equal(binding.task_id, result.taskId);
-    assert.equal(svc.db.prepare("SELECT role FROM agent_sessions WHERE session_id='main-1'").get()?.role, 'L0', 'caller bound as L0');
+    assert.equal(svc.db.prepare("SELECT role FROM agent_sessions WHERE session_id='main-1'").get(), undefined, 'v0.4 M4: L0 主对话不进会话表');
     const spec = fake.subagents.spec;
     assert.ok(spec.prompt[0].text.includes(result.tempDir), 'L1 prompt injects the temp dir');
     assert.ok(/\.piline\/tasks\/\d{6}-T\d{3,}(\/|$)/.test(result.tempDir), 'temp dir is <YYMMDD>-T<3-digit id>');
@@ -248,7 +248,7 @@ test('piline_run spawns and binds a continuable L1; missing provider degrades ho
     /* v0.4.0：L1 是与主对话平级的顶层会话，不再是 main-1 的子代理——没有 parent。 */
     assert.equal(spec.parent, undefined, 'top-level L1 is not derived as a child of the calling session');
     assert.equal(svc.db.prepare('SELECT parent_session_id FROM agent_sessions WHERE session_id=?').get(result.l1SessionId).parent_session_id, null);
-    const inst = svc.db.prepare('SELECT session_id FROM agent_instances WHERE id=(SELECT l1_agent_instance_id FROM tasks WHERE id=?)').get(result.taskId);
+    const inst = svc.db.prepare('SELECT session_id FROM agent_sessions WHERE id=(SELECT l1_session_id FROM tasks WHERE id=?)').get(result.taskId);
     assert.equal(inst.session_id, result.l1SessionId);
     const ready = svc.db.prepare("SELECT type FROM dispatches WHERE task_id=? AND target_session_id=? AND state='pending'").all(result.taskId, result.l1SessionId);
     assert.ok(ready.some(r => r.type === 'node.ready'), 'initial node.ready queued for the L1');
@@ -289,8 +289,7 @@ test('agent tree exposes L0/L1/L2 with contract fields and reflects exits', asyn
         assert.ok(Object.hasOwn(node, key), `tree node carries ${key}`);
       }
     }
-    const l0 = tree.flat.find(n => n.sessionId === 'main-1');
-    assert.ok(l0 && l0.role === 'L0');
+    assert.equal(tree.flat.some(n => n.sessionId === 'main-1'), false, 'v0.4 M4: L0 不进 Agent 树');
     const l1 = tree.flat.find(n => n.sessionId === run.l1SessionId);
     assert.equal(l1.role, 'L1');
     assert.equal(l1.taskId, run.taskId);

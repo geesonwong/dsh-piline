@@ -7,15 +7,15 @@ import { Avatar } from '../../components/Avatar';
 import { TREE_STATES, TREE_STATE_LABEL as WORD_TREE_STATE_LABEL } from '../../../shared/status';
 
 const TREE_STATE_LABEL: Record<string, string> = WORD_TREE_STATE_LABEL;
-const TREE_FILTER_STATES = TREE_STATES.filter(s => s !== 'planned');
+const TREE_FILTER_STATES = TREE_STATES;
 const treeStateOf = (t: any) => TREE_STATES.includes(t.state) ? t.state : (t.status === 'running' ? 'running' : 'idle');
 const shortTaskLabel = (label: string, id: string) => { const m = String(label || '').match(/^\S+/); return m && /^[A-Za-z]+-?\d+$/.test(m[0]) ? m[0] : (String(label || id || '').trim().slice(0, 10) || tr('agents.tree.f.task')); };
 const flatOf = (list: any[], acc: any[] = []) => { for (const n of list) { acc.push(n); flatOf(n.children || [], acc); } return acc; };
 const prune = (node: any, pred: (n: any) => boolean): any => { const kids = (node.children || []).map((c: any) => prune(c, pred)).filter(Boolean); return pred(node) || kids.length ? { ...node, children: kids } : null; };
 
 export function AgentTree({ treeData, agents, instances, onOpen, hideTitle }: any) {
-  /* v0.4 M5：实例 → 会话名映射（M2 已把 sessionKey/sessionName 带进实例视图），行内显示会话名 + L1/L2 徽标。 */
-  const instBySession = new Map<string, any>((instances || []).filter((i: any) => i.sessionId).map((i: any) => [String(i.sessionId), i]));
+  /* v0.4 M4：树直接读 agent_sessions 行——instances 以 sessionRowId（行 id）对齐取会话名。 */
+  const instBySession = new Map<string, any>((instances || []).map((i: any) => [String(i.id), i]));
   const ui0 = useRef<any>(null); if (ui0.current === null) ui0.current = loadTreeUi();
   const [statusF, setStatusF] = useState(String(ui0.current.status || 'all')), [taskF, setTaskF] = useState(String(ui0.current.task || 'all'));
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set(Array.isArray(ui0.current.collapsed) ? ui0.current.collapsed : [])), [pop, setPop] = useState<string | null>(null);
@@ -24,8 +24,9 @@ export function AgentTree({ treeData, agents, instances, onOpen, hideTitle }: an
   useEffect(() => () => clearTimeout(popTimer.current), []);
 
   const nested = Array.isArray(treeData) ? treeData : [];
-  const roots = nested.filter(n => (n.children || []).length > 0);
-  const shown = flatOf(roots), counts: Record<string, number> = { all: shown.length, running: 0, idle: 0, done: 0 }, tasks = new Map<string, string>();
+  /* v0.4 M4：根就是各任务的 L1 负责人会话（可能暂无 L2 子会话），不再过滤空子树的根。 */
+  const roots = nested;
+  const shown = flatOf(roots), counts: Record<string, number> = { all: shown.length, running: 0, idle: 0, done: 0, planned: 0 }, tasks = new Map<string, string>();
   for (const n of shown) { const s = treeStateOf(n); if (s in counts) counts[s]++; if (n.taskId && !tasks.has(n.taskId)) tasks.set(n.taskId, `${n.taskDisplayId || ''} ${n.taskTitle || ''}`.trim()); }
   let items = roots;
   if (statusF !== 'all') items = items.map(n => prune(n, x => treeStateOf(x) === statusF)).filter(Boolean);
@@ -36,21 +37,21 @@ export function AgentTree({ treeData, agents, instances, onOpen, hideTitle }: an
   const expandAll = () => setCollapsed(new Set()), collapseAll = () => setCollapsed(new Set(shown.filter(n => (n.children || []).length > 0).map(n => String(n.key || n.sessionId))));
   const renderRow = (t: any) => {
     const short = String(t.sessionId || '').replace(/^session-/, '').slice(0, 8), isRoot = !t.depth, kids = t.children || [], open = !collapsed.has(t.key);
-    const name = t.label || t.name || (isRoot ? `${tr('agents.tree.mainSession')} ${short}` : short), when = t.lastActive ? relativeTime(new Date(Number(t.lastActive)).toISOString()) : '';
+    const name = t.label || t.name || short || t.key, when = t.lastActive ? relativeTime(new Date(Number(t.lastActive)).toISOString()) : '';
     return (<div className="pl-tree-row" key={t.key} role="button" tabIndex={0} style={{ paddingLeft: (isRoot ? 2 : 2 + t.depth * 16) + 'px' }} aria-label={tr('agents.openChat', { name })}
       onClick={() => onOpen && t.sessionId && onOpen(t.sessionId)} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpen && t.sessionId && onOpen(t.sessionId); } }}
       onPointerEnter={() => { clearTimeout(popTimer.current); popTimer.current = setTimeout(() => setPop(t.key), 400); }} onPointerLeave={() => { clearTimeout(popTimer.current); setPop(null); }}>
       {kids.length ? <button className="pl-tree-fold" aria-expanded={open} aria-label={tr(open ? 'agents.tree.collapse' : 'agents.tree.expand')} onClick={e => { e.stopPropagation(); toggle(t.key); }} onKeyDown={e => e.stopPropagation()}><FoldIcon open={open} size={13} /></button> : <span className="pl-tree-fold ph" />}
-      {isRoot ? <span className="pl-tree-pi" title="PiLine">P</span> : <Avatar agent={{ name, avatarSeed: t.avatarSeed || t.name || t.sessionId, avatarColor: t.avatarColor }} size={16} />}
+      <Avatar agent={{ name, avatarSeed: t.avatarSeed || t.name || t.sessionId || t.key, avatarColor: t.avatarColor }} size={16} />
       <span className="n">{name}</span>
-      {(() => { const sess = t.sessionId ? instBySession.get(String(t.sessionId)) : null; return sess?.sessionName ? <span className="pl-tree-sessn" title={sess.sessionName}>{sess.sessionName}</span> : null; })()}
+      {(() => { const sess = t.sessionRowId ? instBySession.get(String(t.sessionRowId)) : null; return sess?.sessionName ? <span className="pl-tree-sessn" title={sess.sessionName}>{sess.sessionName}</span> : null; })()}
       {t.tier && (t.tier === 'L1' || t.tier === 'L2') ? <span className={'pl-badge ' + (t.tier === 'L1' ? 'L1' : 'agent')}>{t.tier}</span> : null}
       <span className="s">{tr(TREE_STATE_LABEL[treeStateOf(t)])}</span>
       {pop === t.key ? <span className="pl-tree-pop" role="tooltip">
         <span className="k">{tr('agents.tree.popRole')}</span><span className="v">{t.agentRole || '—'}</span>
-        <span className="k">{tr('agents.tree.popInstance')}</span><span className="v">{t.instanceId || '—'}</span>
-        {t.depth === 1 ? <><span className="k">{tr('agents.tree.popTask')}</span><span className="v">{t.taskTitle || '—'}</span></> : null}
-        {t.depth >= 2 ? <><span className="k">{tr('agents.tree.popNode')}</span><span className="v">{t.nodeName || '—'}</span></> : null}
+        <span className="k">{tr('agents.tree.popInstance')}</span><span className="v">{t.sessionRowId || t.sessionIdRef || '—'}</span>
+        {t.depth === 0 ? <><span className="k">{tr('agents.tree.popTask')}</span><span className="v">{t.taskTitle || '—'}</span></> : null}
+        {t.depth >= 1 ? <><span className="k">{tr('agents.tree.popNode')}</span><span className="v">{t.nodeName || '—'}</span></> : null}
         <span className="k">{tr('agents.tree.popLastActive')}</span><span className="v">{when || tr('agents.tree.noActivity')}</span></span> : null}</div>);
   };
   const renderTree = (node: any): React.ReactNode[] => [renderRow(node), ...(collapsed.has(node.key) ? [] : (node.children || [])).flatMap(renderTree)];

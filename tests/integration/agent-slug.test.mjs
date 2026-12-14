@@ -15,6 +15,9 @@ import { newTestService } from '../fixtures/seed-fixture.mjs';
 
 const here = new URL('../..', import.meta.url).pathname;
 const WS_019 = readFileSync(`${here}db/workspace/019_agent_slug.sql`, 'utf8');
+/* v0.4 M4：019 历史迁移仍引用 agent_instances；fresh v28 库已无该表，直接复跑 019 时补空 shim。 */
+const LEGACY_INSTANCE_SHIM = 'CREATE TABLE IF NOT EXISTS agent_instances (id TEXT PRIMARY KEY, workspace_id TEXT, agent_id TEXT, kind TEXT, is_task_owner INTEGER, task_id TEXT)';
+const run019 = db => { db.exec(LEGACY_INSTANCE_SHIM); db.exec(WS_019); };
 const GLOBAL_019 = readFileSync(`${here}db/global/019_agent_slug.sql`, 'utf8');
 
 function make() {
@@ -45,9 +48,12 @@ test('019 workspace migration: 清洗规则与撞名后缀，幂等可重跑', (
     svc.db.prepare("UPDATE agents SET name='张三' WHERE id=?").run(human.id);
     svc.db.prepare("INSERT INTO agents (id,workspace_id,kind,name,display_name,deleted_at) VALUES ('id-dead',?, 'agent','坏名字!!','软删',1)").run(wsId);
 
-    svc.db.exec(WS_019);
+    /* v0.4 M4：019 是 v19 时代的数据清洗迁移，历史 SQL 仍引用 agent_instances；
+       fresh v28 库已无该表——本用例直接复跑 019 时补一张临时 shim（数据为空，只满足引用）。 */
+    svc.db.exec('CREATE TABLE IF NOT EXISTS agent_instances (id TEXT PRIMARY KEY, workspace_id TEXT, agent_id TEXT, kind TEXT, is_task_owner INTEGER, task_id TEXT)');
+    run019(svc.db);
     // 幂等：再跑一次结果不变
-    svc.db.exec(WS_019);
+    run019(svc.db);
 
     assert.equal(nameOf(svc, a1), 'lead_legal', 'legal slug kept');
     assert.equal(nameOf(svc, a2), 'dev_larry_2', 'hyphen folded; later duplicate gets _2');
@@ -190,8 +196,8 @@ test('019 M1.5 多真人收敛：引用多者优先保留，另一个软删改�
     const na = db.prepare("INSERT INTO node_assignments (id,graph_version_id,node_key,node_kind,assignee_kind,agent_id) VALUES (?,?,?,'human','human',?)");
     na.run('na-1', v, 'n1', hBusy); na.run('na-2', v, 'n2', hBusy); na.run('na-3', v, 'n3', hOld);
 
-    db.exec(WS_019);
-    db.exec(WS_019); // 幂等
+    run019(db);
+    run019(db); // 幂等
 
     assert.equal(db.prepare('SELECT name FROM agents WHERE id=?').get(hBusy).name, 'human', 'busier human kept as human');
     assert.equal(db.prepare('SELECT deleted_at FROM agents WHERE id=?').get(hBusy).deleted_at, null, 'keeper stays live');
@@ -216,7 +222,7 @@ test('019 M1.5 平局取 created_at 最早；单真人场景行为不变', () =>
     const hEarly = '9c8d7e6f-3333-3333-3333-333333333333', hLate = '1a2b3c4d-4444-4444-4444-444444444444';
     ins.run(hEarly, wsId, 'human', 'early_boss', '早', Date.now() - 10000);
     ins.run(hLate, wsId, 'human', 'late_boss', '晚', Date.now() - 5000);
-    db.exec(WS_019);
+    run019(db);
     assert.equal(db.prepare('SELECT name FROM agents WHERE id=?').get(hEarly).name, 'human', 'earliest wins on ties');
     const late = db.prepare('SELECT name, deleted_at FROM agents WHERE id=?').get(hLate);
     assert.match(late.name, /^human_archived_[0-9a-f]{6}$/);
@@ -275,8 +281,8 @@ test('019 M3.5 历史脏引用：human 指派指向已软删真人 → 重定向
     const na = db.prepare("INSERT INTO node_assignments (id,graph_version_id,node_key,node_kind,assignee_kind,agent_id) VALUES (?,?,?,'human','human',?)");
     na.run('na-d1', 'gv-d', 'n1', deadHuman); na.run('na-d2', 'gv-d', 'n2', deadHuman);
 
-    db.exec(WS_019);
-    db.exec(WS_019); // 幂等
+    run019(db);
+    run019(db); // 幂等
 
     const keeper = db.prepare("SELECT id FROM agents WHERE kind='human' AND deleted_at IS NULL").get().id;
     assert.equal(db.prepare("SELECT count(*) n FROM node_assignments WHERE assignee_kind='human' AND agent_id=?").get(keeper).n, 2,

@@ -30,7 +30,7 @@ export function recordRevision(tx: any, { taskId, eventType, payload = {}, nodeI
   tx.prepare('UPDATE tasks SET revision=?, updated_at=? WHERE id=?').run(revision, now, taskId);
   insertRow(tx, 'task_events', {
     id: randomId(), task_id: String(taskId), seq: revision, node_id: nodeId ?? null, run_id: runId ?? null, subject_kind: String(subject || (nodeId ? 'node' : 'task')),
-    type: String(eventType), from_status: from ?? null, to_status: to ?? null, actor_agent_id: actorAgentId ?? null, actor_agent_instance_id: actorAgentInstanceId ?? null,
+    type: String(eventType), from_status: from ?? null, to_status: to ?? null, actor_agent_id: actorAgentId ?? null, actor_session_id: actorAgentInstanceId ?? null,
     actor_session: actorSession ? String(actorSession) : null, actor_kind: normalizeActorKind(actorKind), note: String(note ?? ''), payload_json: JSON.stringify(payload ?? {}), created_at: now,
   });
   return revision;
@@ -47,7 +47,9 @@ export async function sweepOnce(service: any) {
     const db = store.db, due = db.prepare("SELECT * FROM dispatches WHERE state='pending' AND next_at<=? ORDER BY next_at, created_at LIMIT 10").all(Date.now());
     for (const row of due) {
       db.prepare("UPDATE dispatches SET attempts=attempts+1, updated_at=? WHERE id=? AND state='pending'").run(Date.now(), row.id);
-      const attempts = row.attempts + 1, l0 = db.prepare("SELECT session_id FROM agent_sessions WHERE task_id=? AND role='L0' ORDER BY bound_at LIMIT 1").get(row.task_id);
+      const attempts = row.attempts + 1;
+      /* v0.4.0 M4（Q1）：主对话 L0 不再进 agent_sessions，发送方兜底改取工作区主会话 id（store.workspace.sessionIds）。 */
+      const mainSessionId = (store.workspace?.sessionIds || [])[0] || null;
       try {
         /* v0.4.0：派工单正文改为人读在上、机读在下（formatDispatchText 纯函数），两条投递通道共用。
            tasks 行（revision/display_id/title）一次查出，不再为取标题多查一轮。 */
@@ -62,10 +64,10 @@ export async function sweepOnce(service: any) {
           const delivered = (await followupTopLevelSession(runtime, row.target_session_id, text)) === 'followup';
           if (!delivered && !(await promptTopLevelSession(runtime, row.target_session_id, text, AbortSignal.timeout(SEND_TIMEOUT_MS)))) throw new Error('宿主未提供会话消息接口，无法投递给顶层 L1');
         } else {
-          const l1 = db.prepare("SELECT ai.session_id FROM agent_instances ai JOIN tasks t ON t.l1_agent_instance_id=ai.id WHERE t.id=?").get(row.task_id)?.session_id || null;
+          const l1 = db.prepare("SELECT s.session_id FROM agent_sessions s JOIN tasks t ON t.l1_session_id=s.id WHERE t.id=?").get(row.task_id)?.session_id || null;
           let sender = l1 && String(l1) !== String(row.target_session_id) ? await liveAgentOfSession(runtime, l1) : undefined;
-          if (!sender) sender = l0 ? runtime.agents?.get?.(l0.session_id) : undefined;
-          if (!sender) throw new Error(`no live sender for tree of session ${row.target_session_id} (L1 ${l1 || '?'} / L0 ${l0?.session_id || '?'})`);
+          if (!sender) sender = mainSessionId ? runtime.agents?.get?.(mainSessionId) : undefined;
+          if (!sender) throw new Error(`no live sender for tree of session ${row.target_session_id} (L1 ${l1 || '?'} / L0 ${mainSessionId || '?'})`);
           if (!subagents?.sendMessage) throw new Error('subagent sendMessage unavailable');
           await subagents.sendMessage(sender, row.target_session_id, [{ type: 'text', text }], { signal: AbortSignal.timeout(SEND_TIMEOUT_MS) });
         }

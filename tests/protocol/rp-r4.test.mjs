@@ -206,8 +206,8 @@ test('terminate closes instances, clears status_reason and ready flags', async (
     svc.completeNode(run.l1SessionId, { nodeId: n1.id, evidence: 'done' });
     const n2 = svc.db.prepare("SELECT * FROM nodes WHERE task_id=? AND template_node_key='n2'").get(t.id);
     svc.bindTaskSession({ taskId: t.id, role: 'L2', sessionId: 'l2-live', parentSessionId: run.l1SessionId, nodeId: n2.id });
-    const l2i = svc.db.prepare("SELECT * FROM agent_instances WHERE task_id=? AND kind='L2'").get(t.id);
-    svc.db.prepare("UPDATE agent_instances SET session_id='l2-live' WHERE id=?").run(l2i.id);
+    const l2i = svc.db.prepare("SELECT * FROM agent_sessions WHERE task_id=? AND role='L2' AND session_id='l2-live'").get(t.id);
+    svc.db.prepare("UPDATE agent_sessions SET session_id='l2-live' WHERE id=?").run(l2i.id);
     assert.equal(svc.runningAgentCount(t.id), 2);
 
     svc.terminateTask({ taskId: t.id, actorSession: 'main-1', actorKind: 'human' });
@@ -215,10 +215,10 @@ test('terminate closes instances, clears status_reason and ready flags', async (
     const task = svc.db.prepare('SELECT status,status_reason FROM tasks WHERE id=?').get(t.id);
     assert.equal(task.status, 'terminated');
     assert.equal(task.status_reason, null, 'residual status_reason cleared');
-    const live = svc.db.prepare("SELECT count(*) n FROM agent_instances WHERE task_id=? AND status='active'").get(t.id).n;
+    const live = svc.db.prepare("SELECT count(*) n FROM agent_sessions WHERE task_id=? AND status IN ('running','idle')").get(t.id).n;
     assert.equal(live, 0, 'instances closed');
     assert.equal(svc.runningAgentCount(t.id), 0, 'running count honest after termination');
-    const kept = svc.db.prepare("SELECT count(*) n FROM agent_instances WHERE task_id=? AND session_id IS NOT NULL").get(t.id).n;
+    const kept = svc.db.prepare("SELECT count(*) n FROM agent_sessions WHERE task_id=? AND session_id IS NOT NULL").get(t.id).n;
     assert.ok(kept >= 2, 'session ids kept for the record');
     const readyNodes = svc.db.prepare("SELECT count(*) n FROM nodes WHERE task_id=? AND is_ready=1").get(t.id).n;
     assert.equal(readyNodes, 0, 'no node stays ready (E2E-7)');

@@ -9,15 +9,20 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdtempSync, mkdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { PilineService } from '../../lib/host/service.js';
-import { newTestService, withTopLevelSessions } from '../fixtures/seed-fixture.mjs';
+import { newTestService, withTopLevelSessions, seedLocalTestWorkflow } from '../fixtures/seed-fixture.mjs';
 import { registerAutomation } from '../../lib/host/tools.js';
 
 function wire(extraSubagents = {}) {
   const tools = [];
+  const root = mkdtempSync(join(tmpdir(), 'piline-rp-r6-'));
+  const wsPath = join(root, 'ws'); mkdirSync(wsPath, { recursive: true });
   const ctx = {
-    profileContext: { dir: '/tmp/n2' },
-    workspaceRegistry: { list: () => [{ id: 'ws-1', path: '/tmp/n2/ws', sessionIds: ['main-1', 'root-session-xyz'] }] },
+    profileContext: { dir: join(root, 'profile') },
+    workspaceRegistry: { list: () => [{ id: 'ws-1', path: wsPath, sessionIds: ['main-1', 'root-session-xyz'] }] },
     skills: { register: () => () => {} },
     commands: { register: () => () => {} },
     tools: { register: (def, opts) => { tools.push({ ...def, when: opts?.when, write: opts?.write }); return () => {}; } },
@@ -59,8 +64,10 @@ test('问题 1：根会话（未绑定调用者）可执行 L0 工具、被拒 L
   const exec = { agent: { id: 'root-session-xyz' } };
   const out = await byName['piline_workflow_list'].execute({}, exec);
   assert.ok(out, 'L0 tool executes for the unbound root');
-  // 绑定为 L2 的会话执行 L0 工具 → 403 actor/role
-  svc.bindTaskSession({ role: 'L2', sessionId: 'l2-x', parentSessionId: 'root-session-xyz' });
+  // 绑定为 L2 的会话执行 L0 工具 → 403 actor/role（v0.4 M4：会话行必须属于任务，先建一个任务）
+  svc.state(); seedLocalTestWorkflow(svc.db);
+  const roleTask = svc.createTaskRow({ graphId: 'local-test-flow', title: '根会话角色', description: '根会话角色测试' });
+  svc.bindTaskSession({ taskId: roleTask.id, role: 'L2', sessionId: 'l2-x', parentSessionId: 'root-session-xyz' });
   await assert.rejects(
     () => byName['piline_workflow_list'].execute({}, { agent: { id: 'l2-x' } }),
     e => e.code === 'actor/role',

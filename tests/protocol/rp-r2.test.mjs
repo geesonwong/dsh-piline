@@ -94,7 +94,7 @@ test('ask_user persists a pending ask row with the right fields and targets the 
     assert.ok(m.timeout_at > Date.now() + 23 * 60 * 60 * 1000, 'timeout_at ≈ now + 24h');
     assert.equal(m.task_id, run.taskId);
     assert.equal(m.node_id, n1.id);
-    assert.ok(m.actor_agent_instance_id, 'from is the asking agent instance');
+    assert.ok(m.actor_session_id, 'from is the asking agent instance');
   } finally { close(svc, root); }
 });
 
@@ -232,7 +232,7 @@ test('the asking agent records its own chat reply: receipt returned, no message 
     // Another session of the same task may not record answers on the asker's behalf.
     const other = svc.askUser(l1, { title: '第二组？' });
     assert.equal(other.batchLabel, `${run.displayId}-2`, 'a new question after the batch closed opens the next batch');
-    const l2i = svc.db.prepare("SELECT * FROM agent_instances WHERE task_id=? AND kind='L2'").get(run.taskId);
+    const l2i = svc.db.prepare("SELECT * FROM agent_sessions WHERE task_id=? AND role='L2'").get(run.taskId);
     svc.bindTaskSession({ taskId: run.taskId, role: 'L2', sessionId: 'dev-x', parentSessionId: l1, agentId: l2i.agent_id, agentInstanceId: l2i.id });
     assert.throws(() => svc.answerBatchFromChat('dev-x', { batchId: other.batchId, answers: [{ n: 1, text: 'x' }] }), /发出这组提问/, 'only the asking agent may record');
     assert.equal(askRow(svc, other.messageId).status, 'pending');
@@ -251,8 +251,8 @@ test('legacy single-question input and legacy stored rows keep working (title/de
     assert.match(legacy.listText, /无选项|A\. A/, 'legacy rows still render a list');
 
     // A pre-v26 row (string options, empty batch_id) is hydrated as its own batch with normalized options.
-    svc.db.prepare("INSERT INTO human_asks (id,root_session_id,task_id,node_id,actor_agent_instance_id,question,options_json,multi,status,created_at) VALUES ('legacy-1','piline',?,?,?,?,'[\"X\",\"Y\"]',0,'pending',?)")
-      .run(run.taskId, null, m.actor_agent_instance_id, '旧题？', Date.now());
+    svc.db.prepare("INSERT INTO human_asks (id,root_session_id,task_id,node_id,actor_session_id,question,options_json,multi,status,created_at) VALUES ('legacy-1','piline',?,?,?,?,'[\"X\",\"Y\"]',0,'pending',?)")
+      .run(run.taskId, null, m.actor_session_id, '旧题？', Date.now());
     const row = svc.state().asks.find(a => a.id === 'legacy-1');
     assert.ok(row, 'legacy row stays in the inbox');
     assert.equal(row.batchId, 'legacy-1', 'a pre-v26 row is its own batch, keyed by its id');
@@ -284,13 +284,13 @@ test('runningAgentCount counts live instances with sessions only', async () => {
   try {
     const { run, l1 } = await start(svc, '运行计数');
     assert.equal(svc.runningAgentCount(run.taskId), 1, 'the bound L1 instance');
-    const l2Instance = svc.db.prepare("SELECT * FROM agent_instances WHERE task_id=? AND kind='L2'").get(run.taskId);
+    const l2Instance = svc.db.prepare("SELECT * FROM agent_sessions WHERE task_id=? AND role='L2'").get(run.taskId);
     assert.ok(l2Instance, 'pre-created L2 instance exists');
     assert.equal(svc.runningAgentCount(run.taskId), 1, 'L2 without a session does not count');
     svc.bindTaskSession({ taskId: run.taskId, role: 'L2', sessionId: 'l2-live', parentSessionId: l1, agentId: l2Instance.agent_id, agentInstanceId: l2Instance.id });
-    svc.db.prepare("UPDATE agent_instances SET session_id='l2-live', status='active' WHERE id=?").run(l2Instance.id);
+    svc.db.prepare("UPDATE agent_sessions SET session_id='l2-live', status='running' WHERE id=?").run(l2Instance.id);
     assert.equal(svc.runningAgentCount(run.taskId), 2, 'live L2 counts once bound');
-    svc.db.prepare("UPDATE agent_sessions SET status='closed' WHERE session_id='l2-live'");
-    assert.equal(svc.runningAgentCount(run.taskId), 2, 'count reads instance liveness (session binding), not chat status');
+    svc.db.prepare("UPDATE agent_sessions SET status='closed' WHERE session_id='l2-live'").run();
+    assert.equal(svc.runningAgentCount(run.taskId), 1, 'v0.4 M4：state 列合并后 closed 会话不再计入 runningAgents');
   } finally { close(svc, root); }
 });

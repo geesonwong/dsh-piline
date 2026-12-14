@@ -59,8 +59,8 @@ test('1. v24 → v25 迁移：回填 agent_instances.model、故障回滚、重�
   const root = mkdtempSync(join(tmpdir(), 'piline-v25-mig-'));
   try {
     assert.equal(GLOBAL_SCHEMA_VERSION, 24);
-    assert.equal(WORKSPACE_SCHEMA_VERSION, 27);
-    assert.equal(SCHEMA_VERSION, 27);
+    assert.equal(WORKSPACE_SCHEMA_VERSION, 28);
+    assert.equal(SCHEMA_VERSION, 28);
 
     const dbPath = join(root, 'ws.db');
     const db = buildLegacyWorkspaceV24(dbPath);
@@ -102,10 +102,10 @@ test('1. v24 → v25 迁移：回填 agent_instances.model、故障回滚、重�
     // 恢复并正常升到 v25
     writeFileSync(p25, orig25);
     const up = ensureDatabase(dbPath, { kind: 'workspace', schemaPath: wsSchemaPath, migrationsDir: faultDir, workspaceId: 'ws', workspacePath: root });
-    assert.equal(up.schemaVersion, 27);
-    const col = up.db.prepare("PRAGMA table_info('agent_instances')").all().find(c => c.name === 'model');
-    assert.ok(col && col.notnull === 1 && col.dflt_value === "''", 'agent_instances.model NOT NULL DEFAULT empty string');
-    const rows = Object.fromEntries(up.db.prepare('SELECT id, model FROM agent_instances').all().map(r => [r.id, r.model]));
+    assert.equal(up.schemaVersion, 28);
+    const col = up.db.prepare("PRAGMA table_info('agent_sessions')").all().find(c => c.name === 'model');
+    assert.ok(col && col.notnull === 1 && col.dflt_value === "''", 'v28 agent_sessions.model NOT NULL DEFAULT empty string');
+    const rows = Object.fromEntries(up.db.prepare('SELECT id, model FROM agent_sessions').all().map(r => [r.id, r.model]));
     assert.deepEqual(rows, {
       'ai-l1': 'zai/glm-5.4',
       'ai-dev': 'bailian/qwen-max',
@@ -119,8 +119,8 @@ test('1. v24 → v25 迁移：回填 agent_instances.model、故障回滚、重�
 
     // 重入幂等：再跑 ensureDatabase 零变化
     const again = ensureDatabase(dbPath, { kind: 'workspace', schemaPath: wsSchemaPath, migrationsDir: faultDir, workspaceId: 'ws', workspacePath: root });
-    assert.equal(again.schemaVersion, 27);
-    const rowsAgain = Object.fromEntries(again.db.prepare('SELECT id, model FROM agent_instances').all().map(r => [r.id, r.model]));
+    assert.equal(again.schemaVersion, 28);
+    const rowsAgain = Object.fromEntries(again.db.prepare('SELECT id, model FROM agent_sessions').all().map(r => [r.id, r.model]));
     assert.deepEqual(rowsAgain, rows, 're-entry is idempotent');
     again.db.close();
   } finally { rmSync(root, { recursive: true, force: true }); }
@@ -321,8 +321,8 @@ test('3. createTask / runTask 传入 sessionModels：覆盖、显式清空不回
 
     assert.deepEqual(activations[0].agentOptions, { provider: 'anthropic', model: 'claude-sonnet' }, 'L1 startActivation receives split { provider, model } from overridden l1');
 
-    const instMapA = Object.fromEntries(svc.db.prepare('SELECT session_key, model FROM agent_instances WHERE task_id=?').all(runA.taskId).map(r => [r.session_key, r.model]));
-    assert.deepEqual(instMapA, { l1: 'anthropic/claude-sonnet', s_dev: '', s_qa: 'openai/gpt-5' }, 'agent_instances persisted task-level sessionModels');
+    const instMapA = Object.fromEntries(svc.db.prepare('SELECT session_key, model FROM agent_sessions WHERE task_id=?').all(runA.taskId).map(r => [r.session_key, r.model]));
+    assert.deepEqual(instMapA, { l1: 'anthropic/claude-sonnet', s_dev: '', s_qa: 'openai/gpt-5' }, 'agent_sessions persisted task-level sessionModels');
 
     // state() 与 scopedState() 投影均暴露 instances[].model
     const wsInsts = svc.state('main-1').instances.filter(i => i.taskId === runA.taskId);
@@ -363,7 +363,7 @@ test('3. createTask / runTask 传入 sessionModels：覆盖、显式清空不回
     assert.equal(await sweepSpawnL2(svc), 2, 'the engine spawned both L2 executors');
     const spawnOf = key => {
       const instKey = key === 'n_dev' ? 's_dev' : 's_qa';
-      const instId = svc.db.prepare('SELECT id FROM agent_instances WHERE task_id=? AND session_key=?').get(runA.taskId, instKey).id;
+      const instId = svc.db.prepare('SELECT id FROM agent_sessions WHERE task_id=? AND session_key=?').get(runA.taskId, instKey).id;
       return activations.find(a => String(a.name).includes(instKey)) || null;
     };
     const spawnedSpecs = activations.slice(1); // [0] is the L1

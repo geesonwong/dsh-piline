@@ -158,7 +158,7 @@ test('R4-C1: bindL2 resolves a spawn-tool NAME handle through subagents.resolveN
     const n2 = svc.db.prepare("SELECT * FROM nodes WHERE task_id=? AND template_node_key='n2'").get(run.taskId);
     // the handle is NOT a known session id: resolution must kick in
     const bind = await svc.bindL2(run.l1SessionId, { childSessionId: 'aud-x/dev-x', nodeId: n2.id, agentId: 'test_dev' }, { id: run.l1SessionId });
-    const inst = svc.db.prepare("SELECT session_id FROM agent_instances WHERE task_id=? AND agent_id='test_dev'").get(run.taskId);
+    const inst = svc.db.prepare("SELECT session_id FROM agent_sessions WHERE task_id=? AND agent_id='test_dev'").get(run.taskId);
     assert.equal(inst.session_id, 'dev-live', 'resolved session bound to the instance');
     assert.equal(svc.roleOf('dev-live').agentInstanceId !== null, true);
     void bind;

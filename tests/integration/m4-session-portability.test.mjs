@@ -59,7 +59,7 @@ test('M4 模板复制带会话：同 Agent 两个会话复制后仍是两个，�
     assert.equal(na.find(x => x.node_key === 'n2').session_key !== na.find(x => x.node_key === 'n1').session_key, true, 'two sessions of same agent remain two');
     /* 建任务后仍按会话拆成两个实例（M2 行为在复制产物上成立）。 */
     const task = svc.action({ sessionId: 'main-1', type: 'task.create', payload: { graphId: r.result.graphId, title: '复制产物任务', description: '两会话' } }).tasks[0];
-    assert.equal(svc.db.prepare("SELECT count(*) n FROM agent_instances WHERE task_id=? AND kind='L2'").get(task.id).n, 2, 'copied workflow instantiates two L2 instances');
+    assert.equal(svc.db.prepare("SELECT count(*) n FROM agent_sessions WHERE task_id=? AND role='L2'").get(task.id).n, 2, 'copied workflow instantiates two L2 instances');
   } finally { close(svc, root); }
 });
 

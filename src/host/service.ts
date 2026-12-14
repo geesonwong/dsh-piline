@@ -49,7 +49,6 @@ export class PilineService {
   get changeListeners() { return this.changeBus.changeListeners; }
   get closeListeners() { return this.changeBus.closeListeners; }
   get auditSeen() { return this.sessionState.auditSeen; }
-  get dshActivity() { return this.sessionState.dshActivity; }
   get dshChildren() { return this.sessionState.dshChildren; }
 
   attachRuntime(runtime: any) { this.runtime = runtime || null; return this; }
@@ -162,7 +161,7 @@ export class PilineService {
   requireTaskActor(sid: any, roles: string[], taskId: string | null = null) { return this.withActor(sid, roles, taskId, (_w, a) => a); }
   bindTaskSession(p: any, wctx?: WorkspaceContext) { const w = this.ctxOf(wctx); return withImmediateTx(w.db, tx => upsertSessionBinding(tx, w.workspaceId, p)); }
   effectiveNodeRuntime(tx: any, taskId: string, nodeRow: any) { return Task.effectiveNodeRuntime(tx, this.storeManager.globalDb, taskId, nodeRow); }
-  runningAgentCount(taskId: string, wctx?: WorkspaceContext) { return this.ctxOf(wctx).db.prepare("SELECT count(*) n FROM agent_instances WHERE task_id=? AND status='active' AND session_id IS NOT NULL").get(String(taskId))?.n || 0; }
+  runningAgentCount(taskId: string, wctx?: WorkspaceContext) { return this.ctxOf(wctx).db.prepare("SELECT count(*) n FROM agent_sessions WHERE task_id=? AND status IN ('running','idle') AND session_id IS NOT NULL").get(String(taskId))?.n || 0; }
   resolveTaskRef(ref: any, wctx?: WorkspaceContext) { return resolveTaskRef(this.ctxOf(wctx).db, ref); }
   taskById(taskId: string) { return getTaskById(this.ctxOf().db, taskId); }
   taskPendingSkills(taskId: string, wctx?: WorkspaceContext) { const w = this.ctxOf(wctx); return Task.pendingSkillsForTask(w.db, w.globalDb, taskId); }
@@ -215,7 +214,7 @@ export class PilineService {
   classifyRunEnd(stopReason: any) { return Sess.classifyRunEnd(stopReason); }
   onSubagentStart(info: any) { Sess.onSubagentStartDomain(this.storeManager, this.sessionState, info, () => this.noteChange()); }
   onSubagentEnd(info: any) { Sess.onSubagentEndDomain(this.storeManager, this.sessionState, info, () => this.noteChange()); }
-  onAgentStatus(payload: any) { Sess.onAgentStatusDomain(this.sessionState, this._statusTimer, payload, () => this.noteChange(), () => this.closed); }
+  onAgentStatus(payload: any) { Sess.onAgentStatusDomain(this.sessionState, this._statusTimer, payload, () => this.noteChange(), () => this.closed, this.storeManager); }
   auditWrite(sid: any, tool: string, args: any, ok: boolean, error = '', callId: any = null) {
     let role = '', db: any = null;
     try { const w = this.resolveContext(sid || undefined); db = w.db; role = Sess.roleOfDb(w.db, sid || w.sessionId)?.role || ''; } catch {}

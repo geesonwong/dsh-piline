@@ -73,9 +73,9 @@ async function start(svc, title, graph) {
   assert.equal(run.l1Pending, false);
   const nodes = svc.db.prepare('SELECT * FROM nodes WHERE task_id=?').all(run.taskId);
     /* E2E-5: the developer L2 (bound to a live session) claims/completes n2. */
-    const l2i = svc.db.prepare("SELECT * FROM agent_instances WHERE task_id=? AND kind='L2'").get(run.taskId);
+    const l2i = svc.db.prepare("SELECT * FROM agent_sessions WHERE task_id=? AND role='L2'").get(run.taskId);
     svc.bindTaskSession({ taskId: run.taskId, role: 'L2', sessionId: 'dev1', parentSessionId: run.l1SessionId, agentId: l2i.agent_id, agentInstanceId: l2i.id, nodeId: nodes.find(nd => nd.template_node_key === 'n2').id });
-    svc.db.prepare("UPDATE agent_instances SET session_id='dev1' WHERE id=?").run(l2i.id);
+    svc.db.prepare("UPDATE agent_sessions SET session_id='dev1' WHERE id=?").run(l2i.id);
     return {
       run, l1: run.l1SessionId, l2i,
       n1: nodes.find(nd => nd.template_node_key === 'n1'),
@@ -109,9 +109,10 @@ test('legal consult: pending row, routed session, consult.incoming queued, zero 
     const m = consultRow(svc, result.messageId);
     assert.equal(m.status, 'pending');
     assert.equal(m.target_node_id, a.n2.id);
-    const routed = svc.db.prepare('SELECT session_id FROM agent_instances WHERE id=?').get(
-      svc.db.prepare("SELECT agent_instance_id FROM node_runs WHERE node_id=? AND status='completed' ORDER BY iteration DESC LIMIT 1").get(a.n2.id).agent_instance_id);
-    assert.equal(m.target_session_id, routed.session_id);
+    const routed = svc.db.prepare('SELECT id,session_id FROM agent_sessions WHERE id=?').get(
+      svc.db.prepare("SELECT session_id FROM node_runs WHERE node_id=? AND status='completed' ORDER BY iteration DESC LIMIT 1").get(a.n2.id).session_id);
+    assert.equal(m.target_session_id, routed.id, 'v0.4 M4：target_session_id 指向会话行');
+    assert.equal(m.target_runtime_session_id, routed.session_id, 'DSH 会话 id 存 target_runtime_session_id');
     assert.ok(m.question.includes('实现里登录失败有没有锁定'));
     const incoming = svc.db.prepare("SELECT * FROM dispatches WHERE task_id=? AND type='consult.incoming' AND state='pending'").all(a.run.taskId);
     assert.equal(incoming.length, 1);
@@ -172,8 +173,8 @@ test('closed routed instance: unroutable is returned to the asker, L1 is not wok
     a.completeN2();
     // Close the instance that actually ran the target node (completeN2 ran as
     // the L1, so the completed run belongs to the L1 instance).
-    const runnerId = svc.db.prepare("SELECT agent_instance_id FROM node_runs WHERE node_id=? AND status='completed' ORDER BY iteration DESC LIMIT 1").get(a.n2.id).agent_instance_id;
-    svc.db.prepare("UPDATE agent_instances SET status='closed' WHERE id=?").run(runnerId);
+    const runnerId = svc.db.prepare("SELECT session_id FROM node_runs WHERE node_id=? AND status='completed' ORDER BY iteration DESC LIMIT 1").get(a.n2.id).session_id;
+    svc.db.prepare("UPDATE agent_sessions SET status='closed' WHERE id=?").run(runnerId);
     const result = svc.consult(a.l1, { targetNodeKey: 'n2', question: '实例没了怎么问' });
     assert.equal(result.status, 'unroutable');
     const m = consultRow(svc, result.messageId);

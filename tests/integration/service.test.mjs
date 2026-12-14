@@ -181,7 +181,6 @@ test('agent running/idle flips are coalesced into one push per 1s window', async
     /* A burst of real flips inside one window (fast L2 start/stop). */
     for (let i = 0; i < 5; i += 1) svc.onAgentStatus({ agent: { id: 'a2' }, status: i % 2 ? 'idle' : 'running' });
     assert.equal(svc.currentRevision(), start, 'no push before the window closes');
-    assert.equal(svc.dshActivity.get('a2').running, true, 'live activity map still tracks the newest status');
     await new Promise(resolve => setTimeout(resolve, 1300));
     assert.equal(changes.length, 1, 'a burst costs exactly one revision bump');
     assert.equal(svc.currentRevision(), start + 1);

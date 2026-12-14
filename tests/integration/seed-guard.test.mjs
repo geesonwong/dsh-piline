@@ -163,7 +163,7 @@ test('建任务：工作流默认负责人已失效时回落到下一个可用 A
     svc.db.prepare('UPDATE agents SET deleted_at=1 WHERE id=?').run(TEST_LEAD);
     const t = svc.action({ type: 'task.create', payload: { graphId: g.id, title: '回落', description: '默认负责人失效后的任务' } }).tasks[0];
     assert.equal(t.l1AgentId, TEST_DEV, 'task falls back to the next available agent');
-    assert.equal(svc.db.prepare('SELECT agent_id FROM agent_instances WHERE task_id=? AND kind=?').get(t.id, 'L1').agent_id, TEST_DEV, 'L1 实例指向同一个回落 Agent');
+    assert.equal(svc.db.prepare('SELECT agent_id FROM agent_sessions WHERE task_id=? AND role=?').get(t.id, 'L1').agent_id, TEST_DEV, 'L1 实例指向同一个回落 Agent');
 
     /* test_dev 也删了：再建任务必须报错，任务号与任务行都不动。 */
     svc.db.prepare('UPDATE agents SET deleted_at=1 WHERE id=?').run(TEST_DEV);
@@ -175,7 +175,7 @@ test('建任务：工作流默认负责人已失效时回落到下一个可用 A
       'task.create reports a clear Chinese error');
     assert.equal(svc.db.prepare('SELECT count(*) n FROM tasks').get().n, before, '任务没有半截落库');
     assert.equal(svc.db.prepare('SELECT next_task_seq FROM workspace_meta WHERE id=1').get().next_task_seq, seq, '事务回滚，任务号没有被消耗');
-    assert.equal(svc.db.prepare('SELECT count(*) n FROM agent_instances WHERE task_id NOT IN (SELECT id FROM tasks)').get().n, 0, '没有孤儿实例');
+    assert.equal(svc.db.prepare('SELECT count(*) n FROM agent_sessions WHERE task_id NOT IN (SELECT id FROM tasks)').get().n, 0, '没有孤儿实例');
   } finally { close(svc, root); }
 });
 

@@ -146,7 +146,7 @@ test('reject: current run failed with the verdict, target node ready with its re
     assert.equal(payload.rework?.reworkReason, '缺登录失败锁定策略', 'the re-executing agent sees why it was sent back');
     assert.equal(payload.rework?.reworkIteration, 1);
     assert.equal(payload.nodeName, '方案定义');
-    assert.equal(ready.target_session_id, svc.db.prepare('SELECT session_id FROM agent_instances WHERE id=?').get(n1.assignee_agent_instance_id)?.session_id, 'the rework dispatch goes to whoever owns the target node (the worker path), never to a relay');
+    assert.equal(ready.target_session_id, svc.db.prepare('SELECT session_id FROM agent_sessions WHERE id=?').get(n1.assignee_session_id)?.session_id, 'the rework dispatch goes to whoever owns the target node (the worker path), never to a relay');
     const n2Row = svc.db.prepare('SELECT * FROM nodes WHERE id=?').get(n2.id);
     assert.equal(n2Row.status, 'not_started', 'rejecting node waits for the target to finish again');
   } finally { close(svc, root); }
@@ -279,9 +279,9 @@ test('terminate: one task.terminated per live instance; re-terminate adds none',
     const graph = publishReworkGraph(svc);
     const { run, l1 } = await startTaskOn(svc, graph, '终止通知');
     // Bring a second live instance (the pre-created developer L2) online.
-    const l2Instance = svc.db.prepare("SELECT * FROM agent_instances WHERE task_id=? AND kind='L2'").get(run.taskId);
+    const l2Instance = svc.db.prepare("SELECT * FROM agent_sessions WHERE task_id=? AND role='L2'").get(run.taskId);
     svc.bindTaskSession({ taskId: run.taskId, role: 'L2', sessionId: 'l2-live', parentSessionId: l1, agentId: l2Instance.agent_id, agentInstanceId: l2Instance.id });
-    svc.db.prepare("UPDATE agent_instances SET session_id='l2-live', status='active' WHERE id=?").run(l2Instance.id);
+    svc.db.prepare("UPDATE agent_sessions SET session_id='l2-live', status='running' WHERE id=?").run(l2Instance.id);
 
     svc.terminateTask({ taskId: run.taskId, actorSession: 'main-1', actorKind: 'human' });
     let notices = svc.db.prepare("SELECT * FROM dispatches WHERE task_id=? AND type='task.terminated'").all(run.taskId);

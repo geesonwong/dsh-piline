@@ -137,8 +137,8 @@ test('piline-stop: first call only confirms with running-agent count; second wit
   const statusOf = taskId => svc.db.prepare('SELECT status FROM tasks WHERE id=?').get(taskId).status;
   try {
     // wireTaskSession wires the L1 session onto its instance so the count is 1.
-    const l1i = svc.db.prepare("SELECT * FROM agent_instances WHERE task_id=? AND kind='L1'").get(run.taskId);
-    svc.db.prepare("UPDATE agent_instances SET session_id=? WHERE id=?").run(run.l1SessionId, l1i.id);
+    const l1i = svc.db.prepare("SELECT * FROM agent_sessions WHERE task_id=? AND role='L1'").get(run.taskId);
+    svc.db.prepare("UPDATE agent_sessions SET session_id=? WHERE id=?").run(run.l1SessionId, l1i.id);
       assert.equal(svc.runningAgentCount(run.taskId), 1, 'the L1 is live');
 
     const first = await call('piline-stop', displayId);

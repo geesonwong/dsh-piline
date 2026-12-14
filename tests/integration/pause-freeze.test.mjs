@@ -38,7 +38,7 @@ async function setup(svc, name = 'G') {
   passStartNode(svc, run.l1SessionId, run.taskId); await sweepSpawnL2(svc);
   const work = svc.db.prepare("SELECT * FROM nodes WHERE task_id=? AND template_node_key='work'").get(run.taskId);
   const tail = svc.db.prepare("SELECT * FROM nodes WHERE task_id=? AND template_node_key='tail'").get(run.taskId);
-  const l2 = svc.db.prepare('SELECT session_id FROM agent_instances WHERE id=?').get(work.assignee_agent_instance_id).session_id;
+  const l2 = svc.db.prepare('SELECT session_id FROM agent_sessions WHERE id=?').get(work.assignee_session_id).session_id;
   assert.ok(l2, 'precondition: work executor has a live session');
   svc.bindTaskSession({ taskId: run.taskId, role: 'L2', sessionId: l2, parentSessionId: run.l1SessionId, nodeId: work.id, agentId: work.assignee_agent_id });
   svc.claimNode(l2, { nodeId: work.id });
@@ -71,7 +71,7 @@ test('暂停时 complete 不推进下游；恢复后追赶把前置已齐环节�
     assert.equal(taskRow(svc, run.taskId).status, 'running', '恢复后 running');
     assert.equal(row(svc, tail.id).is_ready, 1, '恢复时追赶：前置已齐 → 置就绪');
     await sweepSpawnL2(svc); /* 新就绪环节的执行者尚无在线会话，由派生巡检补派（恢复到可推进）。 */
-    const spawned = svc.db.prepare('SELECT session_id FROM agent_instances WHERE id=?').get(row(svc, tail.id).assignee_agent_instance_id).session_id;
+    const spawned = svc.db.prepare('SELECT session_id FROM agent_sessions WHERE id=?').get(row(svc, tail.id).assignee_session_id).session_id;
     assert.ok(spawned, '恢复后追赶派活：新 L2 会话已派生');
     assert.equal(dispatchCount(svc, run.taskId, tail.id), before + 1, '恢复后补派 node.ready');
     const d = svc.db.prepare("SELECT target_session_id FROM dispatches WHERE task_id=? AND node_id=? AND type='node.ready' ORDER BY rowid DESC LIMIT 1").get(run.taskId, tail.id);

@@ -114,7 +114,7 @@ test('负责人不可用：sweepSpawnL2 发现 L1 会话不可用 → 写 owner.
     /* 让 work 成为可派候选：开始节点完成、work 就绪；L1 实例 session_id 为 NULL（负责人会话不可用）。 */
     svc.db.prepare("UPDATE nodes SET status='completed', is_ready=0 WHERE task_id=? AND template_node_key='start'").run(taskId);
     svc.db.prepare("UPDATE nodes SET is_ready=1 WHERE task_id=? AND template_node_key='work'").run(taskId);
-    assert.equal(svc.db.prepare("SELECT session_id FROM agent_instances WHERE id=(SELECT l1_agent_instance_id FROM tasks WHERE id=?)").get(taskId).session_id, null);
+    assert.equal(svc.db.prepare("SELECT session_id FROM agent_sessions WHERE id=(SELECT l1_session_id FROM tasks WHERE id=?)").get(taskId).session_id, null);
     await sweepSpawnL2(svc);
     const ev = svc.db.prepare("SELECT * FROM task_events WHERE task_id=? AND type='owner.unavailable'").all(taskId);
     assert.equal(ev.length, 1, '写入一条 owner.unavailable 事件');

@@ -312,10 +312,10 @@ test('v17 -> v18 migration heals pre-existing orphan FK rows cleanly with zero r
       migrationsDir: join(here, 'db/workspace'),
     });
     try {
-      assert.equal(opened.schemaVersion, 27);
+      assert.equal(opened.schemaVersion, 28);
       assert.deepEqual(opened.db.prepare('PRAGMA foreign_key_check').all(), [], 'zero FK violations after upgrade');
       assert.equal(opened.db.prepare("SELECT count(*) n FROM tasks WHERE id='t-live'").get().n, 1, 'live task preserved');
-      assert.equal(opened.db.prepare("SELECT assignee_agent_instance_id FROM nodes WHERE id='n-live'").get().assignee_agent_instance_id, null, 'dangling instance ref nulled');
+      assert.equal(opened.db.prepare("SELECT assignee_session_id FROM nodes WHERE id='n-live'").get().assignee_session_id, null, 'dangling instance ref nulled');
       assert.equal(opened.db.prepare("SELECT count(*) n FROM nodes WHERE id='n-orphan'").get().n, 0, 'orphan node removed');
       assert.equal(opened.db.prepare("SELECT count(*) n FROM node_edges WHERE id='e-orphan'").get().n, 0, 'orphan edge removed');
     } finally {

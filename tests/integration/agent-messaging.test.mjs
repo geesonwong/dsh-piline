@@ -68,7 +68,7 @@ test('① L1 只收到自己环节的派工：引擎不再向 L1 发任何调度
     const l1 = run.l1SessionId;
     passStartNode(svc, l1, run.taskId);
     assert.equal(await sweepSpawnL2(svc), 1, 'the engine spawned the L2 for the work node');
-    const l2 = svc.db.prepare("SELECT session_id FROM agent_instances WHERE task_id=? AND kind='L2'").get(run.taskId).session_id;
+    const l2 = svc.db.prepare("SELECT session_id FROM agent_sessions WHERE task_id=? AND role='L2'").get(run.taskId).session_id;
     /* L2 结束（无论正常还是异常）、环节受阻、人机环节交付——都不应产生发给 L1 的新消息。 */
     svc.onSubagentEnd({ id: l2, parentSessionId: l1, stopReason: 'completed' });
     svc.onSubagentEnd({ id: l2, parentSessionId: l1, stopReason: 'error' });
@@ -108,10 +108,10 @@ test('② 引擎代为派生 L2：挂在 L1 名下、直接派活、幂等，且
     assert.equal(String(spawn.parent?.id), l1, 'attached under the L1 session tree');
     assert.ok(spawn.prompt[0].text.includes('实现'), 'the L2 brief names its node');
     assert.equal(toL1(svc, run.taskId, l1).length, l1MsgsBefore, 'the L1 received nothing new');
-    const inst = svc.db.prepare("SELECT session_id FROM agent_instances WHERE task_id=? AND kind='L2'").get(run.taskId);
-    const bind = svc.db.prepare('SELECT parent_session_id, agent_id, agent_instance_id FROM agent_sessions WHERE session_id=?').get(inst.session_id);
+    const inst = svc.db.prepare("SELECT session_id FROM agent_sessions WHERE task_id=? AND role='L2'").get(run.taskId);
+    const bind = svc.db.prepare('SELECT parent_session_id, agent_id, session_id FROM agent_sessions WHERE session_id=?').get(inst.session_id);
     assert.equal(bind.parent_session_id, l1, 'L2 still belongs to the L1');
-    assert.ok(bind.agent_instance_id, 'bound to its instance');
+    assert.ok(bind.session_id, 'bound to its instance');
     const ready = svc.db.prepare("SELECT payload_json FROM dispatches WHERE task_id=? AND target_session_id=? AND type='node.ready'").all(run.taskId, inst.session_id);
     assert.equal(ready.length, 1, 'node.ready goes straight to the L2');
     const payload = JSON.parse(ready[0].payload_json);
@@ -138,7 +138,7 @@ test('③ D2：L2 正常停下但环节没做完 → 同一个 L2 继续；两�
     const l1 = run.l1SessionId;
     passStartNode(svc, l1, run.taskId);
     await sweepSpawnL2(svc);
-    const l2 = svc.db.prepare("SELECT session_id FROM agent_instances WHERE task_id=? AND kind='L2'").get(run.taskId).session_id;
+    const l2 = svc.db.prepare("SELECT session_id FROM agent_sessions WHERE task_id=? AND role='L2'").get(run.taskId).session_id;
     const work = svc.db.prepare("SELECT id, status FROM nodes WHERE task_id=? AND template_node_key='work'").get(run.taskId);
     svc.claimNode(l2, { nodeId: work.id });
 
@@ -148,7 +148,7 @@ test('③ D2：L2 正常停下但环节没做完 → 同一个 L2 继续；两�
     assert.equal(r1.target_session_id, l2, 'the SAME L2 is told to continue');
     assert.equal(JSON.parse(r1.payload_json).resume, true);
     assert.match(JSON.parse(r1.payload_json).note, /还没有.*交付/);
-    assert.equal(svc.db.prepare("SELECT count(*) n FROM agent_instances WHERE task_id=? AND kind='L2'").get(run.taskId).n, 1, 'still exactly one L2 instance');
+    assert.equal(svc.db.prepare("SELECT count(*) n FROM agent_sessions WHERE task_id=? AND role='L2'").get(run.taskId).n, 1, 'still exactly one L2 instance');
 
     /* 第 2 次：仍停下 → 再给一次机会。 */
     svc.onSubagentEnd({ id: l2, parentSessionId: l1, stopReason: 'completed' });
@@ -174,7 +174,7 @@ test('④ 已完成的环节：L2 结束不会触发续做，也不会把已完�
     const run = await svc.runTask({ graphId: g.id, title: '完成不误伤', description: '验证边界' }, { id: 'main-1' });
     passStartNode(svc, run.l1SessionId, run.taskId);
     await sweepSpawnL2(svc);
-    const l2 = svc.db.prepare("SELECT session_id FROM agent_instances WHERE task_id=? AND kind='L2'").get(run.taskId).session_id;
+    const l2 = svc.db.prepare("SELECT session_id FROM agent_sessions WHERE task_id=? AND role='L2'").get(run.taskId).session_id;
     const work = svc.db.prepare("SELECT id FROM nodes WHERE task_id=? AND template_node_key='work'").get(run.taskId);
     svc.claimNode(l2, { nodeId: work.id });
     svc.completeNode(l2, { nodeId: work.id, evidence: 'done' });
@@ -194,7 +194,7 @@ async function crashSetup(svc) {
   const run = await svc.runTask({ graphId: g.id, title: '崩溃恢复', description: '验证 L2 异常退出后引擎恢复' }, { id: 'main-1' });
   passStartNode(svc, run.l1SessionId, run.taskId);
   await sweepSpawnL2(svc);
-  const first = svc.db.prepare("SELECT session_id FROM agent_instances WHERE task_id=? AND kind='L2'").get(run.taskId).session_id;
+  const first = svc.db.prepare("SELECT session_id FROM agent_sessions WHERE task_id=? AND role='L2'").get(run.taskId).session_id;
   const work = svc.db.prepare("SELECT id FROM nodes WHERE task_id=? AND template_node_key='work'").get(run.taskId);
   svc.claimNode(first, { nodeId: work.id });
   return { run, work, first };
@@ -210,17 +210,17 @@ test('⑤ D2 异常分支：L2 崩溃 → 引擎用同一个 Agent 重新派生�
     await tick(svc);
     const node = svc.db.prepare('SELECT status, is_ready FROM nodes WHERE id=?').get(work.id);
     assert.ok(node.status === 'not_started' || node.status === 'running', `node is no longer stuck (status=${node.status})`);
-    const second = svc.db.prepare("SELECT session_id FROM agent_instances WHERE task_id=? AND kind='L2'").get(run.taskId).session_id;
+    const second = svc.db.prepare("SELECT session_id FROM agent_sessions WHERE task_id=? AND role='L2'").get(run.taskId).session_id;
     assert.ok(second && second !== first, 'a replacement session exists');
     /* 同一个 Agent 被复用：实例没换（同一行），Agent 身份没换，只是会话换了。 */
-    assert.equal(svc.db.prepare("SELECT count(*) n FROM agent_instances WHERE task_id=? AND kind='L2'").get(run.taskId).n, 1, 'still exactly one L2 instance — the same one');
-    assert.equal(svc.db.prepare("SELECT agent_id FROM agent_instances WHERE task_id=? AND kind='L2'").get(run.taskId).agent_id, TEST_DEV, 'the same Agent');
+    assert.equal(svc.db.prepare("SELECT count(*) n FROM agent_sessions WHERE task_id=? AND role='L2'").get(run.taskId).n, 1, 'still exactly one L2 instance — the same one');
+    assert.equal(svc.db.prepare("SELECT agent_id FROM agent_sessions WHERE task_id=? AND role='L2'").get(run.taskId).agent_id, TEST_DEV, 'the same Agent');
     assert.equal(svc.db.prepare('SELECT agent_id FROM agent_sessions WHERE session_id=?').get(second).agent_id, TEST_DEV);
     assert.equal(svc.db.prepare("SELECT count(*) n FROM dispatches WHERE task_id=? AND target_session_id=? AND type='node.ready'").get(run.taskId, second).n, 1, 'the replacement is handed the node directly');
     assert.equal(svc.db.prepare("SELECT count(*) n FROM task_events WHERE task_id=? AND type='node.respawn'").get(run.taskId).n, 1, 'recorded as a respawn');
     /* 旧的 run 被标记为失败，不留悬空的 running */
     assert.equal(svc.db.prepare("SELECT count(*) n FROM node_runs WHERE node_id=? AND status='running'").get(work.id).n, 0, 'no dangling running attempt');
-    assert.equal(svc.db.prepare('SELECT status FROM agent_sessions WHERE session_id=?').get(first).status, 'failed', 'the crashed session stays marked failed');
+    assert.equal(svc.db.prepare('SELECT id FROM agent_sessions WHERE session_id=?').get(first), undefined, 'v0.4 M4：同一行换 session_id，旧崩溃会话 id 不再单独留行');
     assert.deepEqual([...new Set(toL1(svc, run.taskId, run.l1SessionId).map(r => r.type))], ['node.ready'], 'and the L1 was never woken');
   } finally { close(svc, root); }
 });
@@ -230,7 +230,7 @@ test('⑥ D2 异常分支上限：反复崩溃最多重新派生 2 次，之后�
   const fake = fakeRuntime(); svc.attachRuntime(withTopLevelSessions(fake));
   try {
     const { run, work } = await crashSetup(svc);
-    const sess = () => svc.db.prepare("SELECT session_id FROM agent_instances WHERE task_id=? AND kind='L2'").get(run.taskId)?.session_id;
+    const sess = () => svc.db.prepare("SELECT session_id FROM agent_sessions WHERE task_id=? AND role='L2'").get(run.taskId)?.session_id;
     for (let round = 1; round <= 2; round++) {
       const cur = sess(); svc.claimNode(cur, { nodeId: work.id });
       svc.onSubagentEnd({ id: cur, parentSessionId: run.l1SessionId, stopReason: 'error' });

@@ -154,7 +154,7 @@ test('synthetic workflow: run→L1 N1→engine spawns L2→L2 N2→End, no L1 re
     assert.ok(l2Prompt.includes('编码实现'), 'l2Prompt names the L2 node');
     assert.ok(l2Prompt.includes('piline_node_claim') && l2Prompt.includes('piline_node_complete'), 'l2Prompt tells L2 how to work');
     assert.ok(l2Prompt.includes('最小闭环'), 'l2Prompt carries the task description');
-    const l2 = svc.db.prepare("SELECT session_id FROM agent_instances WHERE task_id=? AND kind='L2'").get(run.taskId).session_id;
+    const l2 = svc.db.prepare("SELECT session_id FROM agent_sessions WHERE task_id=? AND role='L2'").get(run.taskId).session_id;
     assert.ok(l2, 'the L2 instance is bound');
     assert.equal(svc.db.prepare('SELECT parent_session_id FROM agent_sessions WHERE session_id=?').get(l2).parent_session_id, l1, 'L2 still belongs to the L1');
     assert.equal(svc.db.prepare("SELECT count(*) n FROM dispatches WHERE task_id=? AND type='node.ready' AND target_session_id=?").get(run.taskId, l2).n, 1, 'node.ready enqueued directly for the L2');

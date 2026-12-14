@@ -26,11 +26,13 @@ export function projectContextSectionText(service: any, assemblyContext: any): s
     if (!hit) return '';
     const parts: string[] = [], pp = projectPromptOfDb(hit.db), sid = String(session.id ?? '');
     if (pp.trim()) parts.push(`${PROMPT_LAYER_PROJECT_TITLE}\n${pp}`);
-    const binding = sid ? hit.db.prepare('SELECT node_id,agent_id FROM agent_sessions WHERE session_id=?').get(sid) : null;
+    const binding = sid ? hit.db.prepare('SELECT id,task_id,agent_id FROM agent_sessions WHERE session_id=?').get(sid) : null;
     if (binding) {
       const ap = binding.agent_id ? agentBasePrompt(hit.db.prepare('SELECT * FROM agents WHERE id=?').get(binding.agent_id)) : '';
       if (ap) parts.push(`${PROMPT_LAYER_AGENT_TITLE}\n${ap}`);
-      const np = binding.node_id ? String(hit.db.prepare('SELECT prompt FROM nodes WHERE id=?').get(binding.node_id)?.prompt || '') : '';
+      /* v0.4.0 M4：agent_sessions 不再记 node_id；按「节点所属会话」反查当前环节提示词。 */
+      const nodeRow = binding.task_id ? hit.db.prepare("SELECT prompt FROM nodes WHERE task_id=? AND assignee_session_id=? AND node_role='normal' AND (status IN ('running','blocked') OR EXISTS (SELECT 1 FROM task_events e WHERE e.task_id=nodes.task_id AND e.node_id=nodes.id AND e.type='node.bind' AND json_extract(e.payload_json,'$.sessionId')=?)) ORDER BY CASE status WHEN 'running' THEN 0 WHEN 'blocked' THEN 1 ELSE 2 END, updated_at DESC LIMIT 1").get(binding.task_id, binding.id, sid) : null;
+      const np = nodeRow ? String(nodeRow.prompt || '') : '';
       if (np.trim()) parts.push(`${PROMPT_LAYER_NODE_TITLE}\n${np}`);
     }
     return parts.join('\n\n');

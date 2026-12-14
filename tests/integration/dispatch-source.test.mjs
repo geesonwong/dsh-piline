@@ -56,7 +56,7 @@ function fakeRuntime() {
 }
 
 function bind(svc, { taskId, role, sessionId, parentSessionId = null, agentId = null, nodeId = null }) {
-  const instance = agentId ? svc.db.prepare('SELECT id FROM agent_instances WHERE task_id=? AND agent_id=?').get(taskId, agentId) : null;
+  const instance = agentId ? svc.db.prepare('SELECT id FROM agent_sessions WHERE task_id=? AND agent_id=?').get(taskId, agentId) : null;
   svc.bindTaskSession({ taskId, role, sessionId, parentSessionId, agentId, agentInstanceId: instance?.id || null, nodeId });
 }
 

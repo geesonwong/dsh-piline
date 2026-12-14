@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { DatabaseSync } from 'node:sqlite';
 import { PilineService, agentBasePrompt, normalizeProjectPrompt, PROJECT_PROMPT_MAX_CHARS } from '../../lib/host/service.js';
-import { newTestService } from '../fixtures/seed-fixture.mjs';
+import { newTestService, seedLocalTestWorkflow } from '../fixtures/seed-fixture.mjs';
 import { ensureDatabase, SCHEMA_VERSION } from '../../lib/host/lifecycle.js';
 import { createLegacyWorkspaceDb } from '../fixtures/legacy-db.mjs';
 import { registerAutomation } from '../../lib/host/tools.js';
@@ -31,7 +31,7 @@ test('fresh database includes workspace_settings (v14) and SCHEMA_VERSION is 25'
   try {
     const up = ensureDatabase(join(ws, '.piline', 'piline.db'), { kind: 'workspace', schemaPath: workspaceSchemaPath, workspaceId: 'ws-1', workspacePath: ws });
     assert.equal(up.schemaVersion, SCHEMA_VERSION);
-    assert.equal(SCHEMA_VERSION, 27, 'schema bumped to 26 (v25 任务级会话模型)');
+    assert.equal(SCHEMA_VERSION, 28, 'schema bumped to 26 (v25 任务级会话模型)');
     const db = up.db;
     const cols = db.prepare("SELECT name,type,\"notnull\",pk FROM pragma_table_info('workspace_settings') ORDER BY name").all();
     assert.deepEqual(cols.map(c => c.name), ['key', 'updated_at', 'value']);
@@ -140,7 +140,10 @@ test('piline_workspace_prompt_get/update are L0-only; L1/L2 are rejected by the 
 
     /* L1 会话：插一行 agent_sessions（role=L1），再走工具包装器的角色闸。 */
     svc.ensure('main-1');
-    svc.db.prepare("INSERT INTO agent_sessions (id,workspace_id,role,session_id,status) VALUES ('as-l1',?, 'L1','l1-s','active')").run(svc.workspaceId);
+    /* v0.4 M4：会话行必须挂在任务上（CHECK）；用一个真实任务行承载 L1 会话，再改 session_id。 */
+    seedLocalTestWorkflow(svc.db);
+    const roleTask = svc.createTaskRow({ graphId: 'local-test-flow', title: '角色闸门', description: '角色闸门测试' });
+    svc.db.prepare("UPDATE agent_sessions SET session_id='l1-s' WHERE id=?").run(roleTask.l1_session_id);
 
     const getTool = captured.get('piline_workspace_prompt_get');
     const updTool = captured.get('piline_workspace_prompt_update');

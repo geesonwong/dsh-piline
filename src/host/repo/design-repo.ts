@@ -253,7 +253,7 @@ export function replaceAgentSkills(tx: any, scope: Scope, agentId: string, keys:
 export function countAgentReferences(db: any, scope: Scope, agentId: string): number {
   const queries = scope === 'global'
     ? ['SELECT count(*) FROM global_graph_versions WHERE default_l1_agent_id=?', 'SELECT count(*) FROM global_node_assignments WHERE agent_id=?']
-    : ['SELECT count(*) FROM graph_versions WHERE default_l1_agent_id=?', 'SELECT count(*) FROM tasks WHERE l1_agent_id=?', 'SELECT count(*) FROM node_assignments WHERE agent_id=?', 'SELECT count(*) FROM nodes WHERE assignee_agent_id=?', 'SELECT count(*) FROM agent_instances WHERE agent_id=?'];
+    : ['SELECT count(*) FROM graph_versions WHERE default_l1_agent_id=?', 'SELECT count(*) FROM tasks WHERE l1_agent_id=?', 'SELECT count(*) FROM node_assignments WHERE agent_id=?', 'SELECT count(*) FROM nodes WHERE assignee_agent_id=?', 'SELECT count(*) FROM agent_sessions WHERE agent_id=?'];
   return db.prepare(`SELECT (${queries.join(')+(')}) n`).get(...queries.map(() => agentId)).n;
 }
 export function writeVersionContents(tx: any, scope: Scope, versionId: string, { nodes, assignments, edges, sessions }: { nodes: any[]; assignments: any[]; edges: any[]; sessions?: any[] }) {
