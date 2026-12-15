@@ -44,6 +44,7 @@ export function ColumnOrderList({ columns, onApply, variant = 'inline' }: { colu
   return <div className="pl-ws-colwrap"><div className="pl-ws-collist" role="list" aria-label={tr('ws.columnsTitle')}>{items}</div>{err}</div>;
 }
 
+export function InlineColumnList({ columns, onApply }: { columns: string[]; onApply: Apply }) { return <ColumnOrderList columns={columns} onApply={onApply} variant="inline" />; }
 
 export function ColumnPicker({ columns, onApply, onClose }: { columns: string[]; onApply: Apply; onClose: () => void }) {
   const boxRef = useRef<HTMLDivElement | null>(null), [offset, setOffset] = useState<number | null>(null); useLayoutEffect(() => {
