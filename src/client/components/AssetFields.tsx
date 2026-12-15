@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { tr } from '../i18n';
+import { useOutsideClose } from '../store/piline-store';
 import { catalogModelOptions, formatModelOption, modelDisplayLabel } from '../lib/format';
 
 const MAX_MODELS = 12;
@@ -17,10 +18,7 @@ export function AgentCombo({ value, onChange, options, placeholder, onPick, aria
     const list = Array.isArray(options) ? options : [];
     return (q ? list.filter(o => String(o.keywords || `${o.label} ${o.sub || ''}`).toLowerCase().includes(q)) : list).slice(0, 80);
   }, [q, options]);
-  useEffect(() => {
-    const onDoc = (e: MouseEvent) => { if (boxRef.current && !boxRef.current.contains(e.target as Node)) setOpen(false); };
-    document.addEventListener('mousedown', onDoc); return () => document.removeEventListener('mousedown', onDoc);
-  }, []);
+  useOutsideClose(boxRef, () => setOpen(false));
   const pick = (o: ComboOption | null) => { if (o) { onPick(o); setOpen(false); setActive(0); } };
   const current = filtered[Math.min(active, Math.max(0, filtered.length - 1))], free = String(value || '').trim();
   let prevGroup: string | null = null;

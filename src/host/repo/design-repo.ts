@@ -6,6 +6,8 @@ import { insertRow } from '../core/db.js';
 import { syncGlobalSkillPackages } from '../core/migrator.js';
 import { compactOwnedSkills, ownedSkillNames, parseOwnedSkills } from '../../shared/owned-skills.js';
 import { nodeExportView, nodeListJson, nodeView } from '../../shared/wf-validate.js';
+import { sessionKeyOf } from '../../shared/contracts.js';
+export { sessionKeyBase, sessionKeyOf } from '../../shared/contracts.js';
 
 export type Scope = 'global' | 'workspace';
 export interface ScopeTables { scope: Scope; agents: string; agentSkills: string; graphs: string; versions: string; nodes: string; edges: string; assignments: string; sessions: string; hasWorkspaceId: boolean; }
@@ -184,9 +186,6 @@ export function loadGraphDefinition(db: SqlDb, scope: Scope, version: SqlRow, re
 /* 会话稳定 key（与 db/{workspace,global}/021_graph_sessions.sql 的 SQL 规则逐字对应，改动必须两边同步）：
    先剥 clone:agent: 前缀，小写后去掉所有非 [a-z0-9] 字符（现实 id 只含 [0-9a-f_-:]，
    与 SQL 的 replace(':','')/replace('-','')/replace('_','') 等价），取前 8 位，空则 'x'。 */
-export const sessionKeyBase = (agentId: SqlRow) => String(agentId || '').replace(/^clone:agent:/i, '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 8) || 'x';
-export const sessionKeyOf = (agentId: SqlRow) => 's_' + sessionKeyBase(agentId);
-
 export function listGraphSessions(db: SqlDb, scope: Scope, versionId?: string): SqlRow[] {
   const t = SCOPE_TABLES[scope];
   const rows = db.prepare(`SELECT gs.id,gs.graph_version_id versionId,gs.key,gs.name,gs.kind,gs.agent_id agentId,gs.model,ag.display_name agentName,gs.created_at FROM ${t.sessions} gs LEFT JOIN ${t.agents} ag ON ag.id=gs.agent_id ${versionId ? 'WHERE gs.graph_version_id=?' : ''} ORDER BY (gs.kind='l1_owner') DESC, gs.created_at, gs.key`).all(...(versionId ? [versionId] : []));

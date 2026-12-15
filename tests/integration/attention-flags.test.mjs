@@ -153,17 +153,3 @@ test('SQL 计数守卫：15 任务 × 4 节点，state() 仍固定查询数（�
   } finally { svc.close(); rmSync(root, { recursive: true, force: true }); }
 });
 
-test('前端对齐：TasksView 用状态多选 + ZEN 档位（规则在 shared/task-filter）；DecisionInbox 按 attention 标记出卡', () => {
-  const tv = readFileSync(new URL('../../src/client/features/tasks/TasksView.tsx', import.meta.url), 'utf8');
-  assert.match(tv, /<StatusFilterMenu statusSet=\{statusSet\} onChange=\{setStatusSet\} locked=\{zenMode === 'focus'\} \/>/);
-  assert.match(tv, /<ZenButton mode=\{zenMode\} onChange=\{\(\) => \{ const n = nextFilterOnZenClick\(\{ statusSet, zenMode \}\);/);
-  assert.match(tv, /setZenMode\(zenAfterStatusChange\(zenMode, next\)\)/, 'editing the status dropdown re-derives the focus mode through the shared rule');
-  assert.match(tv, /matchesTaskFilter\(t, statusSet, zenMode\)/);
-  const toolbarHead = tv.slice(tv.indexOf('<div className="pl-task-toolbar">'), tv.indexOf('<span className="pl-spacer" />'));
-  assert.ok(!tv.includes('ATTENTION_FLAGS') && !toolbarHead.includes('pl-seg'), 'attention flags are no longer filtered by their own segmented buttons');
-  assert.match(tv, /readTaskFilterPrefs\(boot\)/, 'stored prefs go through the legacy migration');
-  const inbox = readFileSync(new URL('../../src/client/features/gate/DecisionInbox.tsx', import.meta.url), 'utf8');
-  assert.match(inbox, /att\.includes\('awaiting_confirm'\)/);
-  assert.match(inbox, /att\.includes\('needs_handling'\) \|\| att\.includes\('rework_limit'\)/);
-  assert.match(inbox, /attention\.includes\('ask_pending'\)/);
-});

@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { tr } from '../../i18n';
+import { useOutsideClose } from '../../store/piline-store';
 import { catalogModelOptions, formatModelOption } from '../../lib/format';
 import { Avatar } from '../../components/Avatar';
 import { Modal } from '../../components/Modal';
@@ -90,11 +91,7 @@ export function SessionModelPicker({ value, options, disabled, onChange, ariaLab
   const boxRef = useRef<HTMLDivElement | null>(null);
   const currentVal = String(value || '').trim();
 
-  useEffect(() => {
-    const onDoc = (e: MouseEvent) => { if (boxRef.current && !boxRef.current.contains(e.target as Node)) { setOpen(false); setQuery(''); } };
-    document.addEventListener('mousedown', onDoc);
-    return () => document.removeEventListener('mousedown', onDoc);
-  }, []);
+  useOutsideClose(boxRef, () => { setOpen(false); setQuery(''); });
   const MENU_H = 220, MENU_GAP = 8;
   const place = () => {
     const box = boxRef.current; if (!box) return;

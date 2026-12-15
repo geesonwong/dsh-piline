@@ -428,7 +428,7 @@ export async function runTaskDomain(hostCtx: any, wctx: WorkspaceContext, runtim
   const pending = (reason: string) => ({ ...result, l1Pending: true, reason });
   if (!callerAgent) return pending('没有可用的 live 调用者，Task 已创建并启动，L1 待绑定');
   if (!canOpenTopLevelL1(runtime)) return pending('宿主未提供顶层会话接口（sessionController），L1 未启动');
-  const l1Inst = task.l1_session_id ? TE.instanceRowOf(wctx.db, task.l1_session_id) : null;
+  const l1Inst = task.l1_session_id ? TE.sessionRowById(wctx.db, task.l1_session_id) : null;
   const l1Agent = TE.agentRowFull(wctx.db, task.l1_agent_id);
   const l1SessKey = l1Inst?.session_key || 'l1';
   const rawL1 = l1Inst ? String(l1Inst.model || '').trim() : (sessionModelOf(wctx.db, task.graph_version_id, l1SessKey) || '');
@@ -457,7 +457,7 @@ export function startTaskDomain(wctx: WorkspaceContext, taskId: string) {
   withImmediateTx(wctx.db, tx => {
     if (t.status === 'not_started') TE.startTaskRow(tx, now, t.id);
     const start = TE.startNodeRowOf(tx, t.id);
-    if (start && start.status !== 'completed') TE.readyStartNode(tx, now, start.id);
+    if (start && start.status !== 'completed') TE.readyNotStartedTarget(tx, now, start.id);
     dispatchForTargets(tx, wctx.globalDb, { ...t, status: 'running' }, start ? [TE.nodeRowByIdAny(tx, start.id)] : [], { completedNode: null, startNodeId: start?.id });
   });
 }
@@ -474,7 +474,7 @@ export function completeTaskDomain(wctx: WorkspaceContext, p: any, runtime: any 
       advanced.push(target);
       (target.kind === 'human' ? TE.blockHumanTarget(tx, now, target.id) : TE.readyNotStartedTarget(tx, now, target.id));
     }
-    const fresh = TE.freshTaskRow(tx, t.id);
+    const fresh = TE.taskRowAny(tx, t.id);
     if (n.node_role === 'end') {
       /* D9：暂停中正好是结束环节跑完 → 任务直接 completed（终态，不再有下游可推进）。 */
       TE.completeTaskRow(tx, n.outcome || 'success', n.id, now, t.id);
@@ -624,7 +624,7 @@ export function resumeTaskDomain(wctx: WorkspaceContext, taskId: string) {
     const now = Date.now(), done = TE.resumeTaskRow(tx, now, t.id);
     assertCond(done.changes === 1, 'task/not-paused', '只有已暂停的任务可以恢复。', 409);
     recordRevision(tx, { taskId: t.id, eventType: 'task.resume', note: '恢复', payload: {} });
-    catchUpAfterResume(tx, wctx.globalDb, TE.freshTaskRow(tx, t.id), now);
+    catchUpAfterResume(tx, wctx.globalDb, TE.taskRowAny(tx, t.id), now);
   });
 }
 

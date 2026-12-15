@@ -1,6 +1,6 @@
 # dsh-piline 架构正典（Architecture）
 
-> 适用：T014「V0.4 大重构」后的代码线（2026-12-15）。**工作区 SQLite schema v31 / 全局 v24**。
+> 适用：T015「整体代码量压缩重构」后的代码线（2026-12-16）。**工作区 SQLite schema v31 / 全局 v24**。
 > 这是唯一一份架构正本；`AGENTS.md` 只放开发入口与硬约束，不重复本文明细。
 > 读法：**先看 §1 的硬边界 → 在 §2 找到你要改的模块 → 用 §4/§5 的「改什么去哪里」落手 → 按 §6 的门禁交付。**
 
@@ -27,14 +27,15 @@
 - `tests/client/failure-visibility.test.mjs`、`tests/client/refresh-granularity.test.mjs` — 空 catch 0、客户端错误进诊断、SSE 按 scope 刷新。
 - `tests/integration/wave2-architecture.test.mjs` — state() 批量水合 ≤25 次 prepare 等既有守卫继续有效。
 
-### 1.2 六条不再回头的约定
+### 1.2 不再回头的约定
 
 1. **SQL 只住 repo（加 core 三件底座豁免）**：业务查询一律 `src/host/repo/*-repo.ts`；`repo/sql-types.ts` 定义 `SqlDb`（连接/事务入参）与 `SqlRow`（动态行别名，语义=any，集中在这一处）。domain 需要新查询 → 在 repo 加函数。
 2. **依赖单向、无环**：`core → repo → domain → transport ← service/plugin`；`dispatch.ts` 只做巡检，原语（`enqueueDispatch`/`recordRevision`/`normalizeActorKind`）在 `repo/dispatch-repo.ts`；任务列/提示层原语在 `domain/task-layout.ts`，不再从 `task-engine.ts` 借。
 3. **不可变 `WorkspaceContext`**：跨 `await` 的库访问必须用 `wctx.db`（或传入 `tx`），禁 `this.db`/模块级可变状态；多工作区并发不串库。
 4. **事务 + Outbox 因果幂等**：写操作在 `withImmediateTx(db, tx => …)` 内完成状态变更、`task_events`（seq=revision）与 `dispatches`（`dedupe_key` 含 `cause_id`）入队；失败重试/死信/ask 过期由 `dispatch.ts` 的 1.5s 巡检驱动。
 5. **双库同构**：全局模板库（`global.db` v24，13 表）与工作区库（`piline.db` v31，24 表）设计表同构，`repo/design-repo.ts` 用 `SCOPE_TABLES['global'|'workspace']` 一套逻辑；全局资产只读模板，实例化才落工作区并写 `origin_template_*`。
-6. **双端唯一契约**：视图/枚举在 `src/shared/contracts.ts` + `status.ts`；action 入参规格在 `src/shared/action-contracts.ts`（`ACTION_PAYLOAD_SCHEMAS`，host 入口和类型都用它）；任何类型/常量不在 host/client 各写一份。
+6. **双端唯一契约**：视图/枚举在 `src/shared/contracts.ts` + `status.ts`；action 入参规格在 `src/shared/action-contracts.ts`（`ACTION_PAYLOAD_SCHEMAS`，host 入口和类型都用它）；任何类型/常量不在 host/client 各写一份。会话 key 生成只有 `shared/contracts.ts` 的 `sessionKeyOf`/`sessionKeyBase` 一份（`client/lib/format.tsx` 的 `graphSessionKeyOf` 是转调，`host/repo/design-repo.ts` 是再导出）。
+7. **前端公共交互单点（T015）**：点外关闭只用 `client/store/piline-store.tsx` 的 `useOutsideClose`；元素尺寸观察（ResizeObserver + window resize 回退）只用 `useResize`；外部 store 订阅只用 `useStoreSync`。新代码不得再手写 `addEventListener('pointerdown'…)`/`typeof ResizeObserver`/`listeners.add(fn)+force` 那一套。
 
 ## 2. 代码地图（在哪找代码）
 
@@ -105,7 +106,7 @@
 
 | 文件 | 职责 |
 |---|---|
-| `contracts.ts` | 核心视图/枚举类型（Task/Node/Graph/Agent/Session 等）、`READONLY_WORKSPACE_ACTIONS`(13)/`READONLY_GLOBAL_ACTIONS`(2)、`isReadonlyAction` |
+| `contracts.ts` | 核心视图/枚举类型（Task/Node/Graph/Agent/Session 等）、`READONLY_WORKSPACE_ACTIONS`(13)/`READONLY_GLOBAL_ACTIONS`(2)、`isReadonlyAction`；会话 key 唯一真源 `sessionKeyOf`/`sessionKeyBase`（T015） |
 | `action-contracts.ts` | 62 条 action 的 payload 规格表 + `validateActionPayload`、`ActionPayload`/`ActionBody` 类型 |
 | `status.ts` | 任务/节点/会话状态词表、显示状态派生 `deriveNodeDisplayStatus`、`LEGACY_TASK_VIEW_STATUS`（旧 UI 名唯一映射）、标签 |
 | `wf-validate.ts` | 工作流 DAG 校验 `validateGraphDefinition`、配置告警、节点技能/模型解析 |
@@ -124,7 +125,7 @@
 | 目录 | 文件与职责 |
 |---|---|
 | `index.tsx` | 65 行入口：注册 DSH slots、自动打开侧栏、挂载 Workspace/Global 面板 |
-| `store/` | `store-core.ts`（scope 缓存 `cache`/`cacheFor`、`selectRefreshTargets`、change 帧、`BoundedMap` 再导出）；`piline-store.tsx`（`usePiline`/`usePilineState`/`load`/`refreshLoadedScopes`）；`sse.tsx`（EventSource + watchdog + rev）；`api.tsx`（`call`/`queryAction`/`postAction` 读写分离）；`client-errors.ts`（错误环形缓冲 → 随写 action body.clientErrors 上报）；`prefs.tsx`（本地偏好）；`theme.tsx`；`decision-bus.tsx` |
+| `store/` | `store-core.ts`（scope 缓存 `cache`/`cacheFor`、`selectRefreshTargets`、change 帧、`BoundedMap` 再导出）；`piline-store.tsx`（`usePiline`/`usePilineState`/`load`/`refreshLoadedScopes`；三个单点 hook：点外关闭 `useOutsideClose`、尺寸观察 `useResize`、外部 store 订阅 `useStoreSync`）；`sse.tsx`（EventSource + watchdog + rev）；`api.tsx`（`call`/`queryAction`/`postAction` 读写分离）；`client-errors.ts`（错误环形缓冲 → 随写 action body.clientErrors 上报）；`prefs.tsx`（本地偏好）；`theme.tsx`；`decision-bus.tsx` |
 | `bridge/` | `autoOpen.ts`（自动打开侧栏状态）、`composer.tsx`（输入框/启动任务）、`overlay.tsx`（overlay slot 适配）、`resource.tsx`（`openAgentSession` 跳会话） |
 | `components/` | `FormKit`（编辑面字段：Field/TextInput/TextArea/Select/SearchPick/Chips/RowList/Section…）、`FormPrimitives`（Field 已并入 FormKit；保留 FilterBar/EmptyState/SectionHead/LiveBadge/ThemeButton/Toast）、`Modal`（含 ConfirmButton/PromptDialog）、`FlowCanvasCore`、`PromptEditor`、`SkillConfigDialog`、`AssetFields`、`ColumnOrderEditor`、`Avatar`、`Icons`、`icon-base`、`TaskCells`、`SlotGuard` |
 | `features/tasks/` | `TaskWorkspace`（左树右主区/拖动分隔）、`TasksView`、`PipelineView`、`pipelineLayout`、`TaskDetailDrawer`、`NewTaskDialog`、`StatusFilterMenu`、`WorkspaceFiles`、`ZenButton` |
@@ -133,7 +134,7 @@
 | `features/gate/` | `DecisionPanel`（待决策统一弹框）、`DecisionInbox`（提醒卡/卡片派生） |
 | `features/skills/` / `features/settings/` | `SkillsPage`（四来源统计/筛选/预览）；`WorkspaceSettingsPage`（任务列/项目设置等） |
 | `features/shells/` | `PanelShell`（外壳/页签/toast）、`WorkspacePanel`（5 tab + 任务抽屉）、`GlobalPanel`（全局模板/Agent） |
-| `lib/` | `format.tsx`（显示格式化/状态徽章/任务排序等）、`task-format.ts`（任务展示纯函数） |
+| `lib/` | `format.tsx`（显示格式化/状态徽章/任务排序等；`graphSessionKeyOf` 薄转调 `shared` 的 `sessionKeyOf`）、`task-format.ts`（任务展示纯函数） |
 | `i18n/index.tsx` | `tr()`/`useLang`；字典正本 `docs/i18n-dictionary-v1.json`（构建期内联，**zh/en 成对**） |
 | `styles/` | 6 份：`tokens.css`（--pl-*/--dsw-* 令牌）、`primitives.css`、`tasks.css`、`workflow.css`、`agents-skills.css`、`settings-gate.css`；新增样式先找令牌/合并进现有薄层，不新增第 7 份 |
 
@@ -201,7 +202,7 @@
 | 加/改数据库表/列/迁移 | ① `db/{workspace,global}/schema.sql` 终态 ② 新 `db/workspace/03N_*.sql`（或 global 0NN）③ `core/migrator.ts` 版本常量 ④ `db/verify.mjs` 表/列/索引/触发器计数与探针 ⑤ 夹具/回填 | `node db/verify.mjs`、迁移三步断言（单头/可回滚/可重跑）、`db.test` |
 | 改任务状态/流转 | `src/shared/status.ts` 词表 + `domain/task-engine.ts` 状态机 + `repo/task-engine-repo.ts` 的 SQL | `node-display-status`、`attention-flags`、`pause-freeze`、`human-gate-rework` |
 | 加/改任务或工作流字段 | `shared/contracts.ts` 类型 → `domain/*` 校验/写入 → `repo/*` 查询/水合 → 前端所在 feature | `task-table`、`graph-partial-update`、`wave2-architecture`（state 查询数守卫） |
-| 加页面/弹窗/交互 | `src/client/features/<域>/<组件>.tsx`；公共组件进 `src/client/components/`；样式进对应域 CSS 或 `primitives.css`（只用 `--pl-*` 令牌，禁新增 CSS 文件）；文案进 `docs/i18n-dictionary-v1.json`（zh/en 成对，`tr('key')`） | `tests/client/*`（36 套）、typo/token/i18n 守卫、R4 ego 走查 |
+| 加页面/弹窗/交互 | `src/client/features/<域>/<组件>.tsx`；公共组件进 `src/client/components/`；样式进对应域 CSS 或 `primitives.css`（只用 `--pl-*` 令牌，禁新增 CSS 文件）；文案进 `docs/i18n-dictionary-v1.json`（zh/en 成对，`tr('key')`） | `tests/client/*`（18 套）、typo/token/i18n 守卫、R4 ego 走查 |
 | 改 SSE/写后刷新 | `store-core.ts`（selectRefreshTargets/refreshLoadedScopesCore）→ `piline-store.tsx` 的 `refreshLoadedScopes`/loader 接线 → `sse.tsx` 的 onmessage | `tests/client/refresh-granularity.test.mjs`、`wave0-regression` P0-4a/4b |
 | 改提示词/协议 Skill | 内建 Skill 原文 `src/host/skills.ts`；注入 `prompt-section.ts`；分层常量 `domain/task-layout.ts` | `prompt-layering.test`、`rp-*` 协议套件 |
 | 加/改 Skill 管理 | `domain/skills-config.ts` + `repo/skills-repo.ts` + `shared/owned-skills.ts`；前端 `features/skills/SkillsPage.tsx`、`components/SkillConfigDialog.tsx` | `skill-read`、`skill-scope`、`skills-stats`、`owned-skills` |
@@ -228,6 +229,7 @@ node --test --experimental-test-coverage tests/*/*.test.mjs   # 覆盖率（当�
 ```
 
 - **改源码必须重建 `lib/` 并一起提交**（`lib/` 入仓；R11）。改守卫必须做反向探针：注入违规→红→还原→绿。禁止放宽断言/白名单/skip。
-- **本轮（T014）收口实测**：`src` 130 文件（124 TS/TSX + 6 CSS），SLOC 12,174；全量测试全绿（`node --test tests/*/*.test.mjs`；条数随测试文件增删，以命令输出为准）；verify 82 行 PASS；`tsc --noUnusedLocals --noUnusedParameters` 0 error；`: any` 1,515、`as any` 27（棘轮 ≤1891/≤28）；`.prepare(` 仅在 repo+core。
-- **已知边界/债务**（本轮人已接受，后续专项）：30% 减重目标未达（起点 11,882 → 12,174，目标 ≤8,317，缺口 3,857，Geeson T014-6 接受现状收口）；`SqlRow=any` 动态行别名仍属 any；`client/store` 的 SSE/刷新路径只做 scope 级粒度，任务级投影 `loadScopedTaskState` 仍只在 host 侧用；SQL 收口后 `: any` 仍 1,515。
+- **本轮（T015）收口实测**：`src` 130 文件（124 TS/TSX + 6 CSS），SLOC 12,118（基线 12,217，−99，−0.8%）；全量测试 704 pass / 0 fail / 0 skipped（`node --test tests/*/*.test.mjs`；S1 守卫校准退役 186 条源码形状断言并删除 19 个纯形状测试文件，行为/契约守卫保留）；覆盖率 lines 95.31 / branches 82.46 / functions 93.15；verify ALL PASS；`: any` 1,514、`as any` 27（棘轮 ≤1891/≤28）；`.prepare(` 仅在 repo+core；函数节点 3,368（基线 3,398）。
+- **T015 实际交付**：测试守卫校准（47 文件/294 条源码形状断言逐条归类：97 留/11 改写/186 退役）；公共 hook 单点化（`useOutsideClose`/`useResize`/`useStoreSync`）；会话 key 规则下沉 `shared/contracts.ts`；删零引用导出 `InlineColumnList`；A4 三个重复查询包装合并（−3）；CSS 合并 60 条重复规则 + 删 10 个确死类（−82）。
+- **已知边界/债务**（T014/T015 人已接受，后续专项）：T015 减重目标未达（12,217 → 12,118，−0.8%；原 ≤8,540 与修订 ≤11,700 均未达，Geeson T015-6 裁决按实数收口）；可行性审计估余下结构性可减仅约 280–690 行；`SqlRow=any` 动态行别名仍属 any；`client/store` 的 SSE/刷新路径只做 scope 级粒度，任务级投影 `loadScopedTaskState` 仍只在 host 侧用；`: any` 仍 1,514；跨文件 CSS 同 body 30 组未并（级联顺序风险）。
 - **延伸阅读**：`docs/DETAIL.md`（归属 Skill 等细节）、`docs/automation-protocol.md`（action/tool/协议）、`docs/runtime-protocol-v1.md`（RP v1）、`docs/i18n-dictionary-v1.json`（双语正本）；`docs/design/*.md` 是历史设计稿（实现以代码+本文件为准）。

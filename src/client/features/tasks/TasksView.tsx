@@ -8,6 +8,7 @@ import { StatusIcon, FoldIcon, NodeKindIcon, ChevronsIcon } from '../../componen
 import { Avatar, TaskProgress } from '../../components/Avatar';
 import { EscapeCatch } from '../../components/Modal';
 import { TASK_COLUMN_LABELS, ColumnPicker } from '../../components/ColumnOrderEditor';
+import { useResize } from '../../store/piline-store';
 import { TimeCell, StatusCell, PriorityCell } from '../../components/TaskCells';
 import { StatusFilterMenu } from './StatusFilterMenu';
 import { ZenButton } from './ZenButton';
@@ -65,12 +66,7 @@ export function TasksView(props: any) {
   useEffect(() => { setPendingCols(null); }, [serverColumns.join(',')]);
   const applyColumns = async (next: string[]) => { setPendingCols(next); const r = await act('task.columns.set', { columns: next }, false); if (!r.ok) setPendingCols(null); return r.ok; };
   useEffect(() => { saveWtPrefs(wsId, { statusSet, zenMode, query, view, pipelineGraph: pipeGraph, opened: [...openedWfs], closed: [...closedWfs], tasks: [...openNodes] }); }, [wsId, statusSet, zenMode, query, view, pipeGraph, openedWfs, closedWfs, openNodes]);  useEffect(() => () => { if (copyTimerRef.current) clearTimeout(copyTimerRef.current); }, []);
-  useLayoutEffect(() => {
-    const el = mainRef.current; if (!el) return;
-    const apply = () => setMainW(el.clientWidth || 0); apply();
-    if (typeof ResizeObserver === 'undefined') { window.addEventListener('resize', apply); return () => window.removeEventListener('resize', apply); }
-    const ro = new ResizeObserver(apply); ro.observe(el); return () => ro.disconnect();
-  }, [canvasTask]);
+  useResize(mainRef, () => setMainW(mainRef.current?.clientWidth || 0), [canvasTask]);
 
   const bp = taskBreakpoint(mainW);
   if (canvasTask) return <div ref={mainRef} className={'pl-tv ' + bp}><TaskCanvas task={canvasTask} agents={agents} onClose={() => setCanvasTaskId(null)} backLabel={tr('nav.backTasks')} /></div>;

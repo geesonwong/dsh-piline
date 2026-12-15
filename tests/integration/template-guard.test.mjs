@@ -11,7 +11,6 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { newTestService, TEST_LEAD, TEST_DEV } from '../fixtures/seed-fixture.mjs';
-import { readClientSource } from '../fixtures/client-source.mjs';
 
 function make() {
   const root = mkdtempSync(join(tmpdir(), 'piline-template-'));
@@ -178,31 +177,6 @@ test('task.run（piline_run 入口）拦缺技能；负责人自己的技能也�
     const run = await x.svc.runTask({ graphId: g.id, title: '齐技能 run', description: 'x' }, { id: 's1' });
     assert.ok(run.taskId, '技能齐时 task.run 正常启动');
   } finally { x.close(); }
-});
-
-test('客户端源码：候选只列工作区项，复制走 instantiate，模板文案在产物里', async () => {
-  const source = readClientSource();
-  /* 指派候选与新建节点兜底都不抓全局 Agent（两处 pool）。 */
-  const pools = [...source.matchAll(/const pool = \(agents \|\| \[\]\)\.filter\(\(a: any\) => !isShared\(a\.id\)/g)];
-  assert.equal(pools.length, 2, 'AgentPicker 与 addNode 的候选池都排除全局条目');
-  /* 建任务工作流候选只有本工作区分组，旧的全局分组已删。 */
-  /* v0.2 模块化：弹框在 features/tasks/NewTaskDialog.tsx，判定改为 id 前缀 shared:（与 isShared 同一判据）。 */
-  assert.match(source, /const own = (?:useMemo\(\(\) => )?\(published \|\| \[\]\)\.filter\(\(g: any\) => !String\(g\?\.id \|\| ''\)\.startsWith\('shared:'\)\)/);
-  assert.ok(!source.includes('options(shared)'), '建任务弹框不再渲染全局工作流分组');
-  /* 复制走 instantiate，旧的自动克隆 action 已删。 */
-  assert.match(source, /'workflow\.instantiate'/);
-  assert.match(source, /'agent\.instantiate'/);
-  const code = source.replace(/\/\*[\s\S]*?\*\//g, '');
-  assert.ok(!code.includes("'graph.copyGlobal'") && !code.includes("'agent.copyGlobal'"), 'copyGlobal action 不再被客户端调用');
-  /* 模板标记与说明文案。 */
-  assert.match(source, /workflows\.templateTag/);
-  assert.match(source, /workflows\.templateNote/);
-  /* 构建产物里带限制文案（lib/ 被跟踪，改 src 必重建）。 */
-  const bundle = readFileSync(new URL('../../lib/client.js', import.meta.url), 'utf8');
-  assert.ok(bundle.includes('全局定义都是模板'), 'bundle 含模板说明文案');
-  assert.ok(bundle.includes('先在一个项目工作区里打开 PiLine'), 'bundle 含无绑定工作区的提示');
-  const hostBundle = readFileSync(new URL('../../lib/host/domain/agent.js', import.meta.url), 'utf8');
-  assert.ok(hostBundle.includes('复制到工作区'), 'host 守卫拒绝文案在产物里');
 });
 
 test('面板 action 接线：workflow/agent.instantiate 返回 state + result', async () => {

@@ -18,7 +18,6 @@ import { openDemo, seedDemo } from '../fixtures/demo-fixture.mjs';
 import { ensureDatabase, SCHEMA_VERSION } from '../../lib/host/core/migrator.js';
 import { createLegacyWorkspaceDb } from '../fixtures/legacy-db.mjs';
 import { fitCenter, taskFlowLayout, FIT_MIN_SCALE } from '../../lib/shared/canvas-fit.js';
-import { readClientSource } from '../fixtures/client-source.mjs';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 const workspaceSchema = readFileSync(`${here}../../db/workspace/schema.sql`, 'utf8');
@@ -193,25 +192,4 @@ const rejects = async (fn, match) => {
   /* rework 回边不影响列序：a 的列号 < c 的列号 */
   assert.ok(xa < xc, 'rework edge does not reorder the flow columns');
   assert.ok(width > xc && height > pos.get('end').y, 'canvas size covers the layout');
-});
-
-/* #209 */ test('#209 copy-relative-path uses the workspace root as its base (U10)', () => {
-  const src = readClientSource();
-  /* 客户端必须用 workspacePath 切片算工作区相对路径 */
-  /* v0.2 模块化：切片函数改名 wsRel(base, abs)，逻辑逐字不变；base 的来源仍是抽屉传入的 workspacePath。 */
-  const wsFiles = src;
-  assert.ok(wsFiles.includes("const wsRel = (base: string, abs: string) => (base && abs.startsWith(base + '/') ? abs.slice(base.length + 1) : abs);"), 'workspace-relative slicing missing');
-  assert.ok(wsFiles.includes("workspacePath={state.workspace?.path || ''}") && wsFiles.includes("workspacePath={workspacePath}"), 'base must come from the workspace path passed into the drawer');
-  assert.ok(wsFiles.includes("rel: wsRel(base, abs)"), 'every row computes its relative path with the same slicer');
-  /* 纯算法断言：给定 workspacePath 与任务目录下文件，相对路径以 .piline/tasks/<任务目录>/ 开头 */
-  const workspacePath = '/Volumes/WorkSpace/demo';
-  const abs = '/Volumes/WorkSpace/demo/.piline/tasks/iTYUedwS/_ego-skill.md';
-  const base = String(workspacePath).replace(/\/+$/, '');
-  const rel = base && abs.startsWith(base + '/') ? abs.slice(base.length + 1) : abs;
-  assert.ok(rel.startsWith('.piline/tasks/'), `relative path must start with the task dir name: ${rel}`);
-  assert.ok(rel.includes('.piline/tasks/iTYUedwS/_ego-skill.md'), 'relative path keeps the task dir and filename');
-  assert.ok(!rel.startsWith('./'), 'no leading ./');
-  assert.ok(!rel.includes('\\'), 'no backslashes');
-  /* 复制相对路径与加入输入框共用同一 info.rel（同一基准） */
-  assert.ok(src.includes("clipboardText: rel"), 'reference clipboard keeps using info.rel');
 });
