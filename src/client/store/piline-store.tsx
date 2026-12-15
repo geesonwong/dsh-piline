@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useLayoutEffect, useRef } from 'react';
 import { call } from './api';
 import { SCOPES, announceChange, cacheFor, notify, normalizeState, subscribeStore, adoptRevision, sseState, getSseState, setChannelMessageHandler, refreshLoadedScopesCore, setScopeLoader } from './store-core';
 import type { ChangeFrame } from './store-core';
@@ -50,3 +50,13 @@ export const useTick = (ms: number): void => {
   const [, set] = useState(0);
   useEffect(() => { const t = setInterval(() => set((x: number) => x + 1), ms); return () => clearInterval(t); }, [ms]);
 };
+
+/** ST-09：外部 store（listeners Set）订阅的唯一骨架。 */
+export function useStoreSync(store: { listeners: Set<() => void> }): void {
+  const [, force] = useState(0);
+  useEffect(() => {
+    const fn = () => force((x: number) => x + 1);
+    store.listeners.add(fn);
+    return () => { store.listeners.delete(fn); };
+  }, [store]);
+}

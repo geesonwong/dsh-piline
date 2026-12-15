@@ -1,7 +1,8 @@
-import React, { useState, useEffect } from 'react';
+import React from 'react';
 import I18N_DICT from '../../../docs/i18n-dictionary-v1.json';
 import { PL_LANG_KEY, PL_LANGS, loadLang, saveLang } from '../store/prefs';
 import { LangIcon } from '../components/icon-base';
+import { useStoreSync } from '../store/piline-store';
 
 export { I18N_DICT, PL_LANG_KEY, PL_LANGS };
 type Dict = { zh: Record<string, string>; en: Record<string, string> };
@@ -90,8 +91,7 @@ export function setLang(next: string): string {
   return v;
 }
 export function useLang(): string {
-  const [, force] = useState(0);
-  useEffect(() => { const fn = () => force((x: number) => x + 1); langStore.listeners.add(fn); return () => { langStore.listeners.delete(fn); }; }, []);
+  useStoreSync(langStore);
   return langStore.lang;
 }
 

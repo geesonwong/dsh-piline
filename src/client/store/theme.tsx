@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { PL_THEME_MODES, loadThemeMode, saveThemeMode } from './prefs';
 import { useLang, langAttr } from '../i18n';
+import { useStoreSync } from './piline-store';
 
 export { PL_THEME_MODES };
 const h = React.createElement;
@@ -24,8 +25,7 @@ export function setPluginTheme(mode: string): string {
 export const cyclePluginTheme = (): string => setPluginTheme(PL_THEME_MODES[(PL_THEME_MODES.indexOf(themeStore.mode) + 1) % PL_THEME_MODES.length]);
 
 export function usePluginTheme() {
-  const [, force] = useState(0);
-  useEffect(() => { const fn = () => force((x: number) => x + 1); themeStore.listeners.add(fn); return () => { themeStore.listeners.delete(fn); }; }, []);
+  useStoreSync(themeStore);
   return themeStore;
 }
 
