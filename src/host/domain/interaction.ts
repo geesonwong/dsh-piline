@@ -123,7 +123,8 @@ export function answerBatchFromChatDomain(db: any, actor: any, p: any, onChange:
   const input: BatchAnswerInput[] = (Array.isArray(p?.answers) ? p.answers : []).map((a: any) => {
     const row = stored.find((r: any) => r.seq === Number(a?.n || a?.seq)), options = parseStoredOptions(row?.options_json || '[]');
     const q = { title: '', detail: '', multi: false, options };
-    let selected = parseOptionTokens(q, Array.isArray(a?.options) ? a.options.join(' ') : a?.options);
+    /* 数组逐项解析：标签本身可能含空格，join(' ') 后再拆分会把多个完整标签粘碎。 */
+    let selected = (Array.isArray(a?.options) ? a.options : [a?.options]).flatMap((t: any) => parseOptionTokens(q, t));
     if (!row?.multi) selected = selected.slice(0, 1);
     return { seq: row?.seq, selected, text: String(a?.text ?? a?.value ?? '').trim() };
   });

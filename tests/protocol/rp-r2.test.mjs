@@ -278,6 +278,41 @@ test('batch labels stay stable when two batches share the same millisecond (inse
   } finally { close(svc, root); }
 });
 
+test('an option label containing spaces or separators is accepted verbatim from the panel (T014-3 regression)', async () => {
+  const { root, ctx } = make(); const svc = newTestService(ctx, {});
+  svc.attachRuntime(withTopLevelSessions(fakeRuntime()));
+  try {
+    const { l1 } = await start(svc, '含空格选项标签');
+    const ask = svc.askUser(l1, { title: '怎么走？', options: [
+      { label: 'A. 收口本轮：30% 记为未达、另立专项；授权做 S7 文档 + R4 验收（推荐）', description: '记为未达' },
+      { label: 'B. 继续攻 30%：授权再开大批次高风险结构改写', description: '高风险' },
+      { label: 'C. 放宽行为等价', description: '' },
+    ] });
+    const chosen = 'B. 继续攻 30%：授权再开大批次高风险结构改写';
+    // 面板提交的是选项的完整标签（不是字母）；标签里的空格与分隔符不能把它拆碎成空答案。
+    const r = svc.answerBatch(ask.batchId, [{ messageId: ask.messageId, selected: [chosen], text: '' }], 'ui-session-7');
+    assert.equal(r.answered, 1);
+    assert.equal(askRow(svc, ask.messageId).status, 'answered');
+    assert.equal(askRow(svc, ask.messageId).answer, chosen, 'the full label (with spaces) is stored, not dropped as an empty answer');
+  } finally { close(svc, root); }
+});
+
+test('chat answers accept an array of full labels that contain spaces (multi-select)', async () => {
+  const { root, ctx } = make(); const svc = newTestService(ctx, {});
+  svc.attachRuntime(withTopLevelSessions(fakeRuntime()));
+  try {
+    const { l1 } = await start(svc, '含空格多选标签');
+    const ask = svc.askUser(l1, { questions: [{ title: '范围？', multi: true, options: [
+      { label: '继续攻 30%：授权再开大批次高风险结构改写' },
+      { label: '放宽行为 等价' },
+      { label: '收口本轮' },
+    ] }] });
+    const r = svc.answerBatchFromChat(l1, { batchLabel: ask.batchLabel, answers: [{ n: 1, options: ['继续攻 30%：授权再开大批次高风险结构改写', '放宽行为 等价'] }] });
+    assert.equal(r.answered, 1);
+    assert.equal(askRow(svc, ask.messageId).answer, '继续攻 30%：授权再开大批次高风险结构改写；放宽行为 等价');
+  } finally { close(svc, root); }
+});
+
 test('runningAgentCount counts live instances with sessions only', async () => {
   const { root, ctx } = make(); const svc = newTestService(ctx, {});
   svc.attachRuntime(withTopLevelSessions(fakeRuntime()));

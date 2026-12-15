@@ -46,8 +46,14 @@ export function labelOfToken(q: AskQuestion, token: any): string {
 }
 /** 回复里的选项串 → 选项文字数组：字母（多选连写 AC）、选项文字、单字选项连写（如「大小」）皆可，分隔符可有可无。 */
 export function parseOptionTokens(q: AskQuestion, raw: any): string[] {
+  const whole = String(raw ?? '').trim();
+  if (!whole) return [];
+  /* 整串先按完整标签匹配：标签本身可能含空格、顿号、逗号（如「B. 继续攻 30%：授权…」），
+     先按分隔符拆会把标签拆碎，选中的答案被判成空（T014-3）。 */
+  const exact = labelOfToken(q, whole);
+  if (exact) return [exact];
   const out: string[] = [], labels = q.options.map((o: AskOption) => o.label).sort((a, b) => b.length - a.length);
-  for (const part of String(raw ?? '').trim().split(/[、,，\s]+/).filter(Boolean)) {
+  for (const part of whole.split(/[、,，\s]+/).filter(Boolean)) {
     const direct = labelOfToken(q, part);
     if (direct) { out.push(direct); continue; }
     if (/^[A-Ha-h]+$/.test(part) && [...part.toUpperCase()].every((c) => 'ABCDEFGH'.indexOf(c) < q.options.length)) { out.push(...[...part.toUpperCase()].map((c) => q.options['ABCDEFGH'.indexOf(c)].label)); continue; }
