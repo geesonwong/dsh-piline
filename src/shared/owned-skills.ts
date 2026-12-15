@@ -32,8 +32,7 @@ export const skillDescriptionOf = (files: any): string =>
   (isObj(files) ? String(parseSkillFrontmatter(files['SKILL.md'])?.description || '').trim() : '');
 
 export function parseOwnedSkills(raw: any): OwnedSkill[] {
-  const parsed = parseJson(raw);
-  if (!parsed.ok || !Array.isArray(parsed.value)) return [];
+  const parsed = parseJson(raw); if (!parsed.ok || !Array.isArray(parsed.value)) return [];
   return parsed.value.filter(isObj).map((item: any) => {
     const files: Record<string, string> = {};
     if (isObj(item.files)) for (const [k, v] of Object.entries(item.files)) if (typeof v === 'string') files[k] = v;
@@ -47,14 +46,12 @@ const collectNames = (raw: any, pred?: (s: OwnedSkill) => boolean): string[] => 
   for (const s of parseOwnedSkills(raw)) { const name = String(s.name || '').trim(); if (name && (!pred || pred(s))) seen.add(name); }
   return [...seen];
 };
-export const ownedSkillNames = (raw: any): string[] => collectNames(raw);
-export const ownedSkillsNameJson = (raw: any): string => JSON.stringify(collectNames(raw).map(name => ({ name })));
+export const ownedSkillNames = (raw: any): string[] => collectNames(raw); export const ownedSkillsNameJson = (raw: any): string => JSON.stringify(collectNames(raw).map(name => ({ name })));
 export const ownedSkillNamesNeedingCatalog = (raw: any): string[] => collectNames(raw, s => !hasFiles(s));
 export const embeddedOwnedSkillNames = (raw: any): string[] => collectNames(raw, hasFiles);
 
 export function skillFilePathError(path: string): string | null {
-  const v = String(path ?? '');
-  const err = !v ? '文件路径不能为空。' : v.includes('..') ? `文件路径「${v}」含 “..”，禁止路径穿越。`
+  const v = String(path ?? ''), err = !v ? '文件路径不能为空。' : v.includes('..') ? `文件路径「${v}」含 “..”，禁止路径穿越。`
     : v.startsWith('/') ? `文件路径「${v}」不能以 / 开头，必须是相对路径。` : v.includes('\\') ? `文件路径「${v}」不能含反斜杠，路径分隔符统一用 /。`
     : v.includes('\0') ? `文件路径「${v}」不能含空字节。` : v.endsWith('/') ? `文件路径「${v}」是目录，不是文件。`
     : v.split('/').some(seg => seg === '' || seg === '.') ? `文件路径「${v}」不合法：不能有空段或 “.”。` : null;
@@ -64,11 +61,9 @@ export function skillFilePathError(path: string): string | null {
 function validateSkillList(input: any, opts: { reservedNames?: Iterable<string>; label?: string; allowRefs?: boolean } = {}) {
   const label = opts.label ? `${opts.label}：` : '', reserved = new Set(opts.reservedNames || []), errors: string[] = [], skills: OwnedSkill[] = [];
   if (input == null) return { ok: true, errors, skills };
-  const parsed = parseJson(input);
-  if (!parsed.ok) return { ok: false, errors: [`${label}ownedSkills 不是合法 JSON。`], skills };
+  const parsed = parseJson(input); if (!parsed.ok) return { ok: false, errors: [`${label}ownedSkills 不是合法 JSON。`], skills };
   if (!Array.isArray(parsed.value)) return { ok: false, errors: [`${label}ownedSkills 必须是数组。`], skills };
-  const seen = new Set<string>();
-  const fail = (msg: string) => { errors.push(msg); return false; };
+  const seen = new Set<string>(), fail = (msg: string) => { errors.push(msg); return false; };
   const checkName = (where: string, rawName: string, kind: string) => {
     if (!rawName) return fail(`${where} ${kind}缺少 name。`);
     if (!SKILL_NAME_RE.test(rawName)) return fail(`${where} ${kind}「${rawName}」不合法：只允许小写字母、数字与单个连字符（${SKILL_NAME_RE}）。`);
@@ -104,8 +99,7 @@ function validateSkillList(input: any, opts: { reservedNames?: Iterable<string>;
 }
 export const validateOwnedSkills = (input: any, options: { reservedNames?: Iterable<string>; label?: string } = {}) => validateSkillList(input, { ...options, allowRefs: false });
 export const validateOwnedSkillRefs = (input: any, options: { label?: string; reservedNames?: Iterable<string> } = {}) => validateSkillList(input, { ...options, allowRefs: true });
-export const compactOwnedSkills = (skills: OwnedSkill[]): Array<{ name: string; files?: Record<string, string> }> =>
-  (Array.isArray(skills) ? skills : []).map(s => (hasFiles(s) ? { name: s.name, files: s.files } : { name: s.name }));
+export const compactOwnedSkills = (skills: OwnedSkill[]): Array<{ name: string; files?: Record<string, string> }> => (Array.isArray(skills) ? skills : []).map(s => (hasFiles(s) ? { name: s.name, files: s.files } : { name: s.name }));
 
 export function ownedSkillsConflictErrors(owners: Array<{ label: string; skills: OwnedSkill[] }>): string[] {
   const errors: string[] = [], first = new Map<string, { label: string; sig: string }>();

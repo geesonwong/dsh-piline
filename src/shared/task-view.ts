@@ -7,6 +7,4 @@ export function bulkExpandState(tasks: any, groupIds: any) {
   const ids = Array.isArray(tasks) ? tasks.filter(t => (t?.nodes || []).length).map(t => t.id) : [];
   return { openNodes: ids, openedGroups: (groupIds || []).slice(), closedGroups: [] };
 }
-export function collapseToTasksState(groupIds: any) {
-  return { openNodes: [], openedGroups: (groupIds || []).slice(), closedGroups: [] };
-}
+export const collapseToTasksState = (groupIds: any) => ({ openNodes: [], openedGroups: (groupIds || []).slice(), closedGroups: [] });

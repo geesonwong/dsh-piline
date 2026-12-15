@@ -27,37 +27,30 @@ const optOf = (o: any, i: number, stored: boolean): AskOption => typeof o === 's
 export function normalizeAskQuestions(p: any): AskQuestion[] {
   const list = Array.isArray(p?.questions) && p.questions.length ? p.questions : [p];
   return list.map((qq: any) => ({
-    title: clip(qq?.title ?? qq?.question, 500),
-    detail: clip(qq?.detail ?? qq?.description ?? qq?.note, 2000),
-    multi: qq?.multi === true || qq?.multi === 1,
+    title: clip(qq?.title ?? qq?.question, 500), detail: clip(qq?.detail ?? qq?.description ?? qq?.note, 2000), multi: qq?.multi === true || qq?.multi === 1,
     options: (Array.isArray(qq?.options) ? qq.options : []).map((o: any, i: number) => optOf(o, i, false)).filter((o: AskOption) => o.label).slice(0, ASK_MAX_OPTIONS),
   }));
 }
 
 /** 读取落库的 options_json：v26 起为对象数组，历史行为字符串数组。 */
 export function parseStoredOptions(json: any): AskOption[] {
-  let raw: any = json;
-  if (typeof raw === 'string') { try { raw = JSON.parse(raw || '[]'); } catch { return []; } }
-  if (!Array.isArray(raw)) return [];
-  return raw.map((o: any, i: number) => optOf(o, i, true)).filter((o: AskOption) => o.label);
+  let raw: any = json; if (typeof raw === 'string') { try { raw = JSON.parse(raw || '[]'); } catch { return []; } }
+  return Array.isArray(raw) ? raw.map((o: any, i: number) => optOf(o, i, true)).filter((o: AskOption) => o.label) : [];
 }
 
 /** 组内序号（从 1 起） → 选项字母。 */
 export const letterOf = (_q: AskQuestion, index: number) => ASK_LETTERS[index] || String(index + 1);
 /** 选项字母或选项文字 → 选项文字；找不到返回空串。 */
 export function labelOfToken(q: AskQuestion, token: any): string {
-  const t = String(token ?? '').trim();
-  if (!t) return '';
+  const t = String(token ?? '').trim(); if (!t) return '';
   const up = t.toUpperCase();
   return up.length === 1 && ASK_LETTERS.includes(up) ? (q.options[ASK_LETTERS.indexOf(up)]?.label || '') : (q.options.find((o: AskOption) => o.label === t)?.label || '');
 }
 /** 回复里的选项串 → 选项文字数组：字母（多选连写 AC）、选项文字、单字选项连写皆可，分隔符可有可无。 */
 export function parseOptionTokens(q: AskQuestion, raw: any): string[] {
-  const whole = String(raw ?? '').trim();
-  if (!whole) return [];
+  const whole = String(raw ?? '').trim(); if (!whole) return [];
   /* 整串先按完整标签匹配：标签本身可能含空格、顿号、逗号，先按分隔符拆会把标签拆碎。 */
-  const exact = labelOfToken(q, whole);
-  if (exact) return [exact];
+  const exact = labelOfToken(q, whole); if (exact) return [exact];
   /* 聊天里仍照原样回「B. 到此 为止」（标签内部还有空格）时，去掉一个 A–H 编号前缀再按完整标签认一次。 */
   const cut = SELF_NUMBER_RE.exec(whole);
   if (cut) {
@@ -97,9 +90,7 @@ export function formatAskList(batchLabel: string, qs: Array<AskQuestion & { seq?
   qs.forEach((q, i) => {
     lines.push(`**第${cnOrdinal(q.seq || i + 1)}、${q.title}**`);
     if (q.detail) lines.push(q.detail);
-    if (q.options.length) q.options.forEach((o, j) => {
-      lines.push(`- ${letterOf(q, j)}. ${stripOptionLetter(o.label, j)}${o.description ? ` —— ${o.description}` : ''}${o.recommended ? '（建议）' : ''}`);
-    });
+    if (q.options.length) q.options.forEach((o, j) => lines.push(`- ${letterOf(q, j)}. ${stripOptionLetter(o.label, j)}${o.description ? ` —— ${o.description}` : ''}${o.recommended ? '（建议）' : ''}`));
     else lines.push('（无选项，请直接文字回答）');
     lines.push('');
   });
