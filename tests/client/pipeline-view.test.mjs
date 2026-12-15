@@ -3,7 +3,7 @@
    ② 源码：TasksView 把「已按工具栏筛选过的 visible」原样交给 PipelineView（不另做一套筛选），视图模式与所选工作流进工作区偏好，切换控件在展开按钮左侧；
        空环节列折叠成窄槽（点列头展开 / 再点折叠，手动展开的列记在组件内 state）；
    ③ 字典：pipeline.* 键 zh/en 成对、英文值无中文、不自造状态词、用户可见文案不再出现「流水线」；
-   ④ 样式：进 tasks.css（不新增第 7 份全局 CSS），列最小宽度在 180–220px，看板贴底（列内不再 60vh），样式块无硬编码色值 / 字号。
+   ④ 样式：进 tasks.css（不新增第 7 份全局 CSS），列最小宽度在 150–170px（160 档），空列不渲染占位块，看板贴底（列内不再 60vh），样式块无硬编码色值 / 字号。
    纯逻辑（列顺序 / 可选环节 / 落列 / 排序）的行为守卫在 tests/unit/pipeline-layout.test.mjs。 */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -63,7 +63,9 @@ test('pipeline source: 空环节列折叠成窄槽，列头点击展开 / 折叠
   assert.match(pv, /<button type="button" className="pl-pipe-col-head" aria-expanded=\{!folded\}[^\n]*onClick=\{\(\) => toggleEmpty\(key\)\}>\{headInner\}<\/button>/, 'the empty column head is the expand / collapse switch');
   assert.match(pv, /: <div className="pl-pipe-col-head">\{headInner\}<\/div>;/, 'columns with cards keep a plain, non-clickable head');
   assert.match(pv, /<span className="pl-pipe-count">\{folded \? list\.length : pluralText\(/, 'a folded slot shows the bare count');
-  assert.match(pv, /<div className="pl-pipe-body">\{list\.length \?/, 'an unfolded empty column still renders the body with the placeholder');
+  assert.match(pv, /<div className="pl-pipe-body">\{list\.length \?[\s\S]*?\) : null\}<\/div>\n    <\/div>\);/, 'the column body renders cards or nothing: an empty column (folded or expanded) has no placeholder / empty container');
+  assert.match(pv, /title=\{folded \? `\$\{name\} · \$\{tr\('pipeline\.emptyColumn'\)\}` : `\$\{name\} · \$\{tr\('pipeline\.emptyColumn'\)\}`\}/, 'the empty column head tooltip says “name · No tasks” in both states');
+  assert.match(pv, /<span className="pl-pipe-col-name" title=\{nameTitle\}>/, 'the (possibly truncated) node name keeps its full-name title');
   assert.ok(!/openedEmpty/.test(tv) && !/saveWtPrefs[^;]*openedEmpty/.test(pv), 'fold state is never persisted');
   /* 状态只在 PipelineView 内；工作流切换 / 筛选变化不会重挂组件（TasksView 只渲染一个 PipelineView，不按 key 重建）。 */
   assert.ok(!/<PipelineView[^>]*key=/.test(tv), 'PipelineView is not re-keyed, so manual opens survive workflow / filter changes');
@@ -98,7 +100,7 @@ test('pipeline dictionary: pipeline.* 键 zh/en 成对、非空、英文值无�
   assert.equal(Object.keys(dict.en).length, dict.meta.totals.en);
 });
 
-test('pipeline style: 进 tasks.css，不新增全局样式表；列宽 180–220px；看板贴底、列内不再限高；空列窄槽；样式块无硬编码色值 / 字号', () => {
+test('pipeline style: 进 tasks.css，不新增全局样式表；列宽 150–170px、窄槽 38px；空列无占位块；看板贴底、列内不再限高；空列窄槽；样式块无硬编码色值 / 字号', () => {
   const cssFiles = readdirSync(new URL('../../src/client/styles/', import.meta.url)).filter(f => f.endsWith('.css'));
   assert.equal(cssFiles.length, 6, 'no 7th global stylesheet');
   const blockStart = tasksCss.indexOf('/* 任务页看板视图');
@@ -106,7 +108,8 @@ test('pipeline style: 进 tasks.css，不新增全局样式表；列宽 180–22
   const block = tasksCss.slice(blockStart);
   assert.ok(block.includes('.pl-pipe-board{') && block.includes('.pl-pipe-col{') && block.includes('.pl-pipe-col.optional{') && block.includes('.pl-pipe-col.active{'), 'board / column / optional / active rules must exist');
   const minW = Number((block.match(/\.pl-pipe-col\{[^}]*?min-width:(\d+)px/) || [])[1]);
-  assert.ok(minW >= 180 && minW <= 220, `column min-width must stay within 180–220px, got ${minW}`);
+  assert.ok(minW >= 150 && minW <= 170, `column min-width must stay within 150–170px, got ${minW}`);
+  assert.match(block, /\.pl-pipe-col\{flex:1 0 160px;min-width:160px;max-width:288px;/, 'basis / min / max are the 160 / 160 / 288 tier (was 200 / 200 / 360)');
   assert.match(block, /\.pl-pipe-col\.optional\{border-style:dashed\}/, 'optional columns must be dashed');
   /* 看板贴底：外层滚动容器仍是 .pl-task-main，但看板模式下 .pl-tv 自己不滚（不出第二条滚动条）；board 吃满剩余高度，列跟随 board，列内 body 溢出时自己纵向滚。 */
   assert.match(block, /\.pl-task-main \.pl-tv-pipe\{overflow:hidden\} \.pl-task-main \.pl-tv-pipe > \.pl-pipe\{flex:1 1 auto;min-height:0\}/, 'board fills the remaining height and the tv stops scrolling in board mode');
@@ -114,9 +117,14 @@ test('pipeline style: 进 tasks.css，不新增全局样式表；列宽 180–22
   assert.match(block, /\.pl-pipe-col\{[^}]*max-height:100%;[^}]*min-height:0;[^}]*\}/, 'columns follow the board height');
   assert.match(block, /\.pl-pipe-body\{[^}]*flex:1 1 auto;min-height:0;overflow-y:auto/, 'column body scrolls vertically on its own');
   assert.ok(!/max-height:\d+vh|max-height:60vh|min-height:96px/.test(block), 'no viewport-based height cap is left in the board');
-  assert.match(block, /\.pl-pipe-col\.folded\{flex:0 0 48px;min-width:48px;max-width:48px\}/, 'a folded empty column is a 48px slot (44–56px)');
-  assert.match(block, /\.pl-pipe-col\.folded \.pl-pipe-col-name,\.pl-pipe-col\.folded \.pl-pipe-count\{flex:none;writing-mode:vertical-rl/, 'the slot shows the full node name vertically plus the count');
-  assert.match(block, /\.pl-pipe-col\.folded \.pl-pipe-col-head\{flex:1 1 auto;[^}]*\}/, 'the slot fills the column height');
+  assert.match(block, /\.pl-pipe-col\.folded\{flex:0 0 38px;min-width:38px;max-width:38px\}/, 'a folded empty column is a 38px slot (4/5 of the old 48px)');
+  assert.match(block, /\.pl-pipe-col\.folded \.pl-pipe-col-head\{position:relative;flex:1 1 auto;min-height:0;[^}]*\}/, 'the slot head fills the column height and anchors the count');
+  assert.match(block, /\.pl-pipe-col\.folded \.pl-pipe-col-name\{flex:1 1 auto;min-height:0;writing-mode:vertical-rl;white-space:nowrap;overflow:hidden;text-overflow:ellipsis\}/, 'a long node name truncates with an ellipsis instead of stretching the slot');
+  assert.match(block, /\.pl-pipe-col\.folded \.pl-pipe-count\{position:absolute;left:50%;bottom:var\(--pl-space-2\);transform:translateX\(-50%\);[^}]*writing-mode:vertical-rl/, 'the count is pinned to the slot bottom at a fixed position');
+  assert.match(block, /\.pl-pipe-col\.folded \.pl-pipe-body\{display:none\}/, 'a folded slot renders no body');
+  assert.ok(!/\.pl-pipe-ph/.test(block) && !/\.pl-pipe-ph/.test(readClientCss()), 'the white placeholder block style is gone');
+  assert.ok(!/pl-pipe-ph/.test(pv) && !/className="pl-pipe-ph"/.test(bundle), 'no placeholder block is rendered for an empty column (folded or expanded)');
+  assert.match(block, /\.pl-pipe-col\.folded \.pl-pipe-col-head\{[^}]*flex:1 1 auto;[^}]*\}/, 'the slot fills the column height');
   assert.match(tv, /className=\{'pl-tv ' \+ bp \+ \(view === 'pipeline' \? ' pl-tv-pipe' : ''\)\}/, 'the board-mode class is only added in board mode');
   assert.match(tasksCss, /\.pl-task-main \.pl-tv\{[^}]*flex:1;min-height:0\} \.pl-task-main \.pl-tv > \*\{flex:0 0 auto\}/, 'list mode keeps its own layout (children never shrink)');
   assert.ok(!/\.pl-task-main \.pl-tv\{[^}]*overflow:hidden/.test(tasksCss), 'list mode does not get the board overflow rule');

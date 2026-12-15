@@ -37,9 +37,9 @@ export function PipelineView(props: any) {
   const column = (key: string, name: string, optional: boolean, isOther: boolean, rework = false) => {
     const list = byCol.get(key) || [], on = active.has(key), empty = !list.length, folded = empty && !openedEmpty.has(key), nameTitle = isOther ? tr('pipeline.otherTitle') : name;
     const headInner = <><span className="pl-pipe-col-name" title={nameTitle}>{name}</span>{optional ? <span className="pl-pipe-opt">{tr('pipeline.optional')}</span> : null}{rework ? <span className="pl-pipe-opt">{tr('pipeline.rework')}</span> : null}<span className="pl-pipe-count">{folded ? list.length : pluralText(list.length, tr('tasks.groupCountOne'), tr('tasks.groupCount'))}</span></>;
-    /* 空列的列头是开关：折叠窄槽点一下展开（露出「暂无任务」占位），展开后再点折叠回去；有任务的列头不可点。 */
+    /* 空列的列头是开关：折叠窄槽点一下展开（列头 + 空的透明列体，不渲染占位块），展开后再点折叠回去；有任务的列头不可点。 */
     const head = empty
-      ? <button type="button" className="pl-pipe-col-head" aria-expanded={!folded} title={folded ? `${name} · ${tr('pipeline.emptyColumn')}` : nameTitle} onClick={() => toggleEmpty(key)}>{headInner}</button>
+      ? <button type="button" className="pl-pipe-col-head" aria-expanded={!folded} title={folded ? `${name} · ${tr('pipeline.emptyColumn')}` : `${name} · ${tr('pipeline.emptyColumn')}`} onClick={() => toggleEmpty(key)}>{headInner}</button>
       : <div className="pl-pipe-col-head">{headInner}</div>;
     return (<div key={key} className={'pl-pipe-col' + (optional ? ' optional' : '') + (on ? ' active' : '') + (folded ? ' folded' : '')} data-col={key}>
       {head}
@@ -52,7 +52,7 @@ export function PipelineView(props: any) {
           <div className="pl-pipe-row"><button type="button" className="pl-id pl-id-copy pl-pipe-id" title={tr('tasks.copyIdTitle')} aria-label={tr('tasks.copyIdAria', { id: t.displayId })} onClick={e => { e.stopPropagation(); if (copyId) copyId(t); }}>{t.displayId}</button>
             {lead ? <span className="pl-pipe-owner"><Avatar agent={lead} size={16} /></span> : null}</div>
         </div>);
-      }) : <div className="pl-pipe-ph">{tr('pipeline.emptyColumn')}</div>}</div>
+      }) : null}</div>
     </div>);
   };
   return (<div className="pl-pipe">
