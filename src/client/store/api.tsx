@@ -3,7 +3,7 @@ import { cacheFor, normalizeState, adoptRevision, notify, announceChange } from 
 import { reportClientError } from './client-errors';
 import type { ActionPayload } from '../../shared/action-contracts.js';
 
-export type ActionResult<T = any> = { ok: true; data: T } | { ok: false; error: string; code?: string };
+type ActionResult<T = any> = { ok: true; data: T } | { ok: false; error: string; code?: string };
 
 export async function call(path: string, options: ActionPayload = {}): Promise<any> {
   const response = await fetch(path, {

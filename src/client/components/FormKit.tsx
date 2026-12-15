@@ -4,7 +4,6 @@
    Field        字段外壳（label 上方次要色 + 控件 + hint/error 行）
    TextInput    单行文本（名称）
    TextArea     多行文本（rows 默认 3；描述）
-   PromptTextArea 提示词（包装现有 PromptField，保留其高级编辑能力）
    RadioRow     2–4 项平铺单选（分段样式，role=radiogroup/radio + aria-checked）
    Select       唯一下拉实现（箭头右内 28px、宽度 100%、高 30）
    SearchPick   点击打开选择器的取值控件（当前值 + 更换 / 空态）
@@ -15,7 +14,6 @@
    ButtonRow    按钮区（统一右对齐） */
 import React from 'react';
 import { tr } from '../i18n';
-import { PromptField } from './PromptEditor';
 
 export function Field({ label, hint, error, _htmlFor, children }: any) {
   return (
@@ -37,9 +35,6 @@ export function TextArea({ value, onChange, placeholder, rows = 3, disabled, ari
     aria-label={ariaLabel || placeholder} onChange={(e: any) => onChange?.(e.target.value)} />;
 }
 
-export function PromptTextArea({ value, onChange, ariaLabel, height = 160 }: any) {
-  return <PromptField value={value ?? ''} onChange={onChange} height={height} ariaLabel={ariaLabel} />;
-}
 
 export function RadioRow({ value, options, onChange, ariaLabel }: any) {
   return (

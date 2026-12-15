@@ -120,7 +120,7 @@ export const graphSessionKeyOf = (agentId: any): string => 's_' + (String(agentI
 export const strListOf = (v: any): string[] => Array.isArray(v) ? [...new Set(v.map((x: any) => String(x ?? '').trim()).filter(Boolean))] : [];
 export const srcTagOf = (a: any, scope: string): string => (scope === 'global' || isShared(a && a.id)) ? tr('workflows.srcGlobal') : tr('workflows.srcOwn');
 
-export const normalizeModelName = (raw: any): string => { const s = String(raw || ''), i = s.lastIndexOf('|'); return (i >= 0 ? s.slice(i + 1).trim() : s.trim()) || String(raw || ''); };
+const normalizeModelName = (raw: any): string => { const s = String(raw || ''), i = s.lastIndexOf('|'); return (i >= 0 ? s.slice(i + 1).trim() : s.trim()) || String(raw || ''); };
 export const catalogModelOptions = (catalog: any) => (catalog?.providers || []).flatMap((p: any) => (p.models || []).map((m: any) => ({
   value: `${p.id}/${m.id}`, label: normalizeModelName(m.name || m.id), sub: `${p.id}/${m.id}`, group: p.name || p.id, keywords: `${p.id} ${p.name || ''} ${m.id} ${m.name || ''}`,
 })));

@@ -12,7 +12,7 @@ const ts = (v: any) => Number(v) || 0;
 const BLOCKED_REASON_KEYS: Record<string, string> = { external: 'inbox.blockedExternal', human: 'inbox.blockedHuman' };
 
 /** 受阻环节：status=blocked 且不是在等人裁决（blockedReason!=='human'）——执行者做不下去了，需要人介入。 */
-export const taskNodesStuck = (t: any) => (t?.nodes || []).filter((n: any) => n.status === 'blocked' && n.blockedReason !== 'human');
+const taskNodesStuck = (t: any) => (t?.nodes || []).filter((n: any) => n.status === 'blocked' && n.blockedReason !== 'human');
 
 /** **唯一的卡片组装函数**：三类卡片都从这里产出同一形状的数据，渲染组件与角标计数共用。
  *  排序：受阻（流程已停）→ 重决策（等人裁决）→ 轻询问。同类内按时间新到旧。 */
