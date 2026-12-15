@@ -5,9 +5,9 @@ import { usePluginTheme, cyclePluginTheme, PL_THEME_MODES } from '../store/theme
 import { ageText } from '../lib/format';
 import { ThemeIcon } from './Icons';
 
-export const Field = ({ id, label, children, className, style }: { id?: string; label?: React.ReactNode; children?: React.ReactNode; className?: string; style?: React.CSSProperties }) => (
-  <div className={'pl-field' + (className ? ' ' + className : '')} style={style}><label htmlFor={id}>{label}</label>{children}</div>
-);
+/* ST-25（T014 S6）：Field 唯一实现在 FormKit（旧调用形状由同一函数兼容出 pl-field DOM）。 */
+import { Field } from './FormKit';
+export { Field };
 export const Toast = ({ text, kind }: { text: React.ReactNode; kind?: string }) => <div className={'pl-toast' + (kind === 'error' ? ' error' : '')} role={kind === 'error' ? 'alert' : 'status'}>{text}</div>;
 
 export function LiveBadge({ updatedAt, onRefresh }: { updatedAt?: string | null; onRefresh?: () => void }) {

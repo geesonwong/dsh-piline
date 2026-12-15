@@ -5,7 +5,7 @@ type ComposerResult = { ok: true } | { ok: false; reason: 'no-session' | 'refuse
 const NO_SESSION: ComposerResult = { ok: false, reason: 'no-session' };
 const REFUSED: ComposerResult = { ok: false, reason: 'refused' };
 const svc = (ctx: any, name: string) => { try { return ctx && typeof ctx.get === 'function' ? ctx.get(name) : null; } catch { return null; } };
-const focus = (input: any) => { try { input.focus(); } catch {} };
+const focus = (input: any) => { try { input.focus(); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ } };
 
 function detectAppendOffset(snapshot: any): number {
   const draft = String(snapshot?.draft || ''), occ: any[] = Array.isArray(snapshot?.occurrences) ? snapshot.occurrences : [];
@@ -51,7 +51,7 @@ export function appendToComposer(ctx: any, sessionId: any, text: string): Compos
         actx.emit('slash/input-insert-text', { text: appended, span: { draftRev: snapshot.draftRev, start: at, end: at } });
         if (input.state.getSnapshot().draftRev !== snapshot.draftRev) { focus(input); return { ok: true }; }
       }
-    } catch {}
+    } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ }
   }
   try {
     input.setDraft(draft + appended);
@@ -66,7 +66,7 @@ export function insertPathReference(ctx: any, sessionId: any, info: any): Compos
   if (!resolved) return NO_SESSION;
   const rel = String(info.rel || '');
   const ref = { source: 'piline', ref: String(info.abs || rel), label: String(info.label || rel.split('/').pop() || rel), appearance: info.kind === 'dir' ? 'folder' : 'file', clipboardText: rel };
-  try { if (typeof resolved.input.addReferences === 'function' && resolved.input.addReferences([ref])) { focus(resolved.input); return { ok: true }; } } catch {}
+  try { if (typeof resolved.input.addReferences === 'function' && resolved.input.addReferences([ref])) { focus(resolved.input); return { ok: true }; } } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ }
   return appendToComposer(ctx, sessionId, rel);
 }
 

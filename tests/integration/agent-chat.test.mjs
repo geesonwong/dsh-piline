@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { newTestService, TEST_DEV, TEST_LEAD, withTopLevelSessions, ALL_TEST_AGENTS } from '../fixtures/seed-fixture.mjs';
 import { openDemo } from '../fixtures/demo-fixture.mjs';
-import { ensureDatabase, SCHEMA_VERSION, WORKSPACE_SCHEMA_VERSION } from '../../lib/host/lifecycle.js';
+import { ensureDatabase, SCHEMA_VERSION, WORKSPACE_SCHEMA_VERSION } from '../../lib/host/core/migrator.js';
 import { isReadonlyAction, READONLY_WORKSPACE_ACTIONS } from '../../lib/shared/contracts.js';
 import { projectContextSectionText, PROJECT_CONTEXT_SECTION_NAME } from '../../lib/host/prompt-section.js';
 import { SOLO_NOTE, SOLO_NOTE_TITLE } from '../../lib/host/domain/agent-chat.js';
@@ -263,10 +263,10 @@ const cols = (db, t) => db.prepare(`PRAGMA table_info('${t}')`).all().map(c => c
 
 test('迁移 029：v28 → v29 老库升级保留 L1/L2 行、可重跑幂等、FK 0 残留', () => {
   const { root } = make(), p = join(root, 'ws-v28.db'); buildV28(p).close();
-  assert.equal(WORKSPACE_SCHEMA_VERSION, 30); assert.equal(SCHEMA_VERSION, 30);
+  assert.equal(WORKSPACE_SCHEMA_VERSION, 31); assert.equal(SCHEMA_VERSION, 31);
   const up = ensureDatabase(p, { kind: 'workspace', schemaPath: join(wsDir, 'schema.sql'), workspaceId: 'mig-ws', workspacePath: '/tmp/piline-mig' });
   try {
-    assert.equal(up.schemaVersion, 30); assert.deepEqual(up.upgradedVersions, [29, 30]);
+    assert.equal(up.schemaVersion, 31); assert.deepEqual(up.upgradedVersions, [29, 30, 31]);
     const l1 = up.db.prepare("SELECT * FROM agent_sessions WHERE id='l1'").get(), l2 = up.db.prepare("SELECT * FROM agent_sessions WHERE id='l2'").get();
     assert.equal(l1.role, 'L1'); assert.equal(l1.task_id, 't1'); assert.equal(l1.model, 'zai/glm-5.4'); assert.equal(l1.global_agent_id, null);
     assert.equal(l2.role, 'L2'); assert.equal(l2.parent_session_id, 's-l1'); assert.equal(l2.status, 'running');
@@ -278,7 +278,7 @@ test('迁移 029：v28 → v29 老库升级保留 L1/L2 行、可重跑幂等、
   } finally { up.db.close(); }
   /* 重跑幂等：版本不变、不再升级 */
   const again = ensureDatabase(p, { kind: 'workspace', schemaPath: join(wsDir, 'schema.sql'), workspaceId: 'mig-ws', workspacePath: '/tmp/piline-mig' });
-  try { assert.equal(again.schemaVersion, 30); assert.deepEqual(again.upgradedVersions || [], []); assert.equal(again.db.prepare("SELECT count(*) n FROM agent_sessions").get().n, 2); }
+  try { assert.equal(again.schemaVersion, 31); assert.deepEqual(again.upgradedVersions || [], []); assert.equal(again.db.prepare("SELECT count(*) n FROM agent_sessions").get().n, 2); }
   finally { again.db.close(); }
   rmSync(root, { recursive: true, force: true });
 });
@@ -301,7 +301,7 @@ test('迁移 029：回滚一步——029 中途失败则整步回滚停在 v28�
   writeFileSync(file, original);
   const resumed = ensureDatabase(p, opts);
   try {
-    assert.equal(resumed.schemaVersion, 30); assert.ok(cols(resumed.db, 'agent_sessions').includes('global_agent_id'));
+    assert.equal(resumed.schemaVersion, 31); assert.ok(cols(resumed.db, 'agent_sessions').includes('global_agent_id'));
     assert.equal(resumed.db.prepare("SELECT count(*) n FROM agent_sessions").get().n, 2);
   } finally { resumed.db.close(); }
   rmSync(root, { recursive: true, force: true });

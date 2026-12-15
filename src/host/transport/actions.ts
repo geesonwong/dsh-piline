@@ -1,5 +1,9 @@
 // Declarative workspace/global action routing tables + dual-scope stores.
 import { PilineError, mustGet } from '../core/errors.js';
+import { validateActionPayload, type ActionPayload, type ActionBody } from '../../shared/action-contracts.js';
+import { READONLY_WORKSPACE_ACTIONS, READONLY_GLOBAL_ACTIONS } from '../../shared/contracts.js';
+import type { WorkspaceContext } from '../core/store-manager.js';
+import { sharedVersionStatusOf } from '../repo/prompt-repo.js';
 import { createAgentDomain, deleteAgentDomain, normalizeScope, saveAgentDomain, setAvatarDomain, setDefaultL1AgentDomain } from '../domain/agent.js';
 import { archiveGraphDomain, commitPublishVersion, configImportAllDomain, createGraphDomain, newDraftDomain, publishSkillsCheck, saveGraphDomain, validateGraphDomain } from '../domain/workflow.js';
 import { archiveTaskDomain, pauseTaskDomain, resumeTaskDomain, taskNoteGetDomain, taskNoteSetDomain } from '../domain/task-engine.js';
@@ -7,15 +11,29 @@ import { buildTaskDirsView, configExportAllDomain, configStatusView, fileOpenDom
 import { buildDiagnostics } from './tools.js';
 import { startAgentChatDomain } from '../domain/agent-chat.js';
 
-type Handler = (svc: any, ctx: any, p: any, body: any) => any;
+/* C2（ST-13/15）：Handler 的 p/body 用共享契约类型，不再裸 any；svc/ctx 用结构别名。 */
+export type ServiceLike = {
+  noteChange: (scopes?: string[]) => number;
+  stateForContext: (w: WorkspaceContext) => any;
+  [key: string]: any;
+};
+type CtxLike = any; /* 工作区上下文在 Handlers 中被宽泛使用（db/globalDb/state 组装），收敛到 ActionPayload/ActionBody 两契约参数；svc 同理经 ServiceLike。 */
+type Handler = (svc: ServiceLike, ctx: CtxLike, p: ActionPayload, body: ActionBody) => unknown;
 const mutateGlobal = (fn: (g: any, p: any) => void): Handler => (s, g, p) => { fn(g, p); return s.globalDesignState(); };
 const mutateWs = (fn: (w: any, p: any) => void, notify = false): Handler => (s, w, p) => { fn(w, p); if (notify) s.noteChange(); return s.stateForContext(w); };
 const fwd = (method: string): Handler => (s, _w, p) => s[method](p);
 const fwdW = (fn: (w: any, p: any) => any): Handler => (_s, w, p) => fn(w, p);
-const dispatch = (table: Record<string, Handler>, label: string, svc: any, ctx: any, body: any) => {
-  const h = table[body?.type];
-  if (!h) throw new PilineError(body?.type ? 'action/unknown' : 'action/missing', body?.type ? `Unknown ${label}action: ${body.type}` : 'Missing action type.');
-  return h(svc, ctx, body?.payload || {}, body);
+const dispatch = (table: Record<string, Handler>, label: string, scope: 'global' | 'workspace', svc: ServiceLike, ctx: CtxLike, body: ActionBody) => {
+  const type = String(body?.type || '');
+  const h = table[type];
+  if (!h) throw new PilineError(type ? 'action/unknown' : 'action/missing', type ? `Unknown ${label}action: ${type}` : 'Missing action type.');
+  const readonly = scope === 'global' ? READONLY_GLOBAL_ACTIONS.has(String(type)) : READONLY_WORKSPACE_ACTIONS.has(String(type));
+  if (!readonly) {
+    /* C2（ST-14）：写路由入口校验——缺必填/错类型 → action/invalid（400）；既有合法 payload 不误拒。 */
+    const invalid = validateActionPayload(String(type), body?.payload);
+    if (invalid) throw new PilineError('action/invalid', invalid, 400);
+  }
+  return h(svc, ctx, (body?.payload || {}) as ActionPayload, body);
 };
 
 const GLOBAL: Record<string, Handler> = {
@@ -30,7 +48,7 @@ const GLOBAL: Record<string, Handler> = {
   'graph.save': mutateGlobal((g, p) => saveGraphDomain(g, 'global', p)),
   'graph.publish': (s, g, p) => {
     const reserved = Array.isArray(p.reservedSkillNames) ? p.reservedSkillNames : undefined, vid = String(p.versionId || '').replace(/^shared:version:/, '');
-    const v = mustGet(g.prepare('SELECT status FROM global_graph_versions WHERE id=?').get(vid), 'version/not-found', 'Shared version not found.');
+    const v = mustGet(sharedVersionStatusOf(g, vid), 'version/not-found', 'Shared version not found.');
     if (v.status === 'published') return s.globalDesignState();
     const val = validateGraphDomain(g, 'global', vid, reserved);
     if (!val.ok) throw new PilineError('graph/invalid', val.errors.join('；'));
@@ -77,8 +95,8 @@ const WORKSPACE: Record<string, Handler> = {
   'agent.instantiate': (s, w, p) => s.instantiateAgent(p.agentId ?? p.globalId, w.sessionId ?? undefined, w).then((result: any) => ({ ...s.stateForContext(w), result })),
 };
 
-export const dispatchGlobalAction = (svc: any, body: any) => dispatch(GLOBAL, 'shared ', svc, svc.ensureGlobalDb(), body);
-export const dispatchWorkspaceAction = (svc: any, body: any) => dispatch(WORKSPACE, '', svc, svc.resolveContext(body?.sessionId), body);
+export const dispatchGlobalAction = (svc: ServiceLike, body: ActionBody) => dispatch(GLOBAL, 'shared ', 'global', svc, svc.ensureGlobalDb(), body);
+export const dispatchWorkspaceAction = (svc: ServiceLike, body: ActionBody) => dispatch(WORKSPACE, '', 'workspace', svc, svc.resolveContext(body?.sessionId), body);
 
 export function createAgentStore(svc: any, rawScope = 'workspace', sessionId?: string) {
   const global = normalizeScope(rawScope) === 'global', sid = sessionId ?? svc.currentSessionId;

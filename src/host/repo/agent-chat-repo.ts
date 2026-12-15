@@ -1,5 +1,6 @@
 // Agent 直接对话（v0.4.0）的数据访问：solo 会话行、Agent 解析、按 Agent 记住的模型。
 // 全仓 SQL 只许出现在 repo/；业务规则在 domain/agent-chat.ts。
+import { SqlDb, SqlRow } from './sql-types.js';
 import { type WorkspaceContext } from '../core/store-manager.js';
 
 export const SHARED_AGENT_PREFIX = 'shared:agent:';
@@ -7,12 +8,12 @@ export const CHAT_MODEL_KEY_PREFIX = 'agent_chat_model.';
 export const CHAT_EFFORT_KEY_PREFIX = 'agent_chat_effort.';
 export const SOLO_CHATS_LIMIT = 100;
 
-export interface ChatAgentRef { scope: 'workspace' | 'global'; id: string; ref: string; row: any }
+export interface ChatAgentRef { scope: 'workspace' | 'global'; id: string; ref: string; row: SqlRow }
 
 /** 把页面传入的 Agent 标识归一成 { scope, id, ref }：
  *  scope='global' 或 id 带 `shared:agent:` 前缀 → 全局库 Agent；否则 → 工作区库 Agent。
  *  ref 是落库与「按 Agent 记住模型」用的稳定键：工作区 Agent 用其 id，共享 Agent 用 `shared:agent:<id>`。 */
-export function chatAgentRefOf(rawId: any, rawScope?: any): { scope: 'workspace' | 'global'; id: string; ref: string } {
+export function chatAgentRefOf(rawId: SqlRow, rawScope?: SqlRow): { scope: 'workspace' | 'global'; id: string; ref: string } {
   const id = String(rawId ?? '').trim(), global = String(rawScope ?? '').trim() === 'global' || id.startsWith(SHARED_AGENT_PREFIX);
   const bare = id.startsWith(SHARED_AGENT_PREFIX) ? id.slice(SHARED_AGENT_PREFIX.length) : id;
   return { scope: global ? 'global' : 'workspace', id: bare, ref: global ? `${SHARED_AGENT_PREFIX}${bare}` : bare };
@@ -38,7 +39,7 @@ export const chatModelsOf = (wctx: WorkspaceContext): Record<string, string> => 
   for (const r of wctx.db.prepare("SELECT key, value FROM workspace_settings WHERE key LIKE ?").all(`${CHAT_MODEL_KEY_PREFIX}%`)) out[String(r.key).slice(CHAT_MODEL_KEY_PREFIX.length)] = String(r.value ?? '');
   return out;
 };
-export const rememberChatModel = (tx: any, ref: string, model: string) =>
+export const rememberChatModel = (tx: SqlDb, ref: string, model: string) =>
   model ? tx.prepare('INSERT OR REPLACE INTO workspace_settings (key,value,updated_at) VALUES (?,?,?)').run(chatModelKey(ref), model, Date.now())
         : tx.prepare('DELETE FROM workspace_settings WHERE key=?').run(chatModelKey(ref));
 
@@ -54,20 +55,20 @@ export const chatEffortsOf = (wctx: WorkspaceContext): Record<string, string> =>
   for (const r of wctx.db.prepare("SELECT key, value FROM workspace_settings WHERE key LIKE ?").all(`${CHAT_EFFORT_KEY_PREFIX}%`)) out[String(r.key).slice(CHAT_EFFORT_KEY_PREFIX.length)] = String(r.value ?? '');
   return out;
 };
-export const rememberChatEffort = (tx: any, ref: string, effort: string) =>
+export const rememberChatEffort = (tx: SqlDb, ref: string, effort: string) =>
   effort ? tx.prepare('INSERT OR REPLACE INTO workspace_settings (key,value,updated_at) VALUES (?,?,?)').run(chatEffortKey(ref), effort, Date.now())
          : tx.prepare('DELETE FROM workspace_settings WHERE key=?').run(chatEffortKey(ref));
 
 /** 某个 Agent 已挂的 Skill 键（按名字排序）。共享 Agent 读全局库的 global_agent_skills，不复制到工作区。 */
 export function chatAgentSkills(wctx: WorkspaceContext, agent: { scope: 'workspace' | 'global'; id: string }): string[] {
   const table = agent.scope === 'global' ? 'global_agent_skills' : 'agent_skills', db = agent.scope === 'global' ? wctx.globalDb : wctx.db;
-  return db.prepare(`SELECT skill_key FROM ${table} WHERE agent_id=? ORDER BY skill_key`).all(agent.id).map((r: any) => String(r.skill_key));
+  return db.prepare(`SELECT skill_key FROM ${table} WHERE agent_id=? ORDER BY skill_key`).all(agent.id).map((r: SqlRow) => String(r.skill_key));
 }
 
 /** 同一 Agent 名下第几条直接对话（从 1 起），用于 session_key / runtime_name。 */
-export const nextSoloSeq = (db: any, agentId: any, globalAgentId: any): number => Number(db.prepare("SELECT count(*) n FROM agent_sessions WHERE role='solo' AND ((? IS NOT NULL AND agent_id=?) OR (? IS NOT NULL AND global_agent_id=?))").get(agentId, agentId, globalAgentId, globalAgentId)?.n || 0) + 1;
+export const nextSoloSeq = (db: SqlDb, agentId: SqlRow, globalAgentId: SqlRow): number => Number(db.prepare("SELECT count(*) n FROM agent_sessions WHERE role='solo' AND ((? IS NOT NULL AND agent_id=?) OR (? IS NOT NULL AND global_agent_id=?))").get(agentId, agentId, globalAgentId, globalAgentId)?.n || 0) + 1;
 
-export function insertSoloSession(tx: any, row: Record<string, any>) {
+export function insertSoloSession(tx: SqlDb, row: Record<string, any>) {
   const keys = Object.keys(row);
   return tx.prepare(`INSERT INTO agent_sessions (${keys.join(',')}) VALUES (${keys.map(() => '?').join(',')})`).run(...keys.map(k => row[k]));
 }
@@ -83,14 +84,14 @@ export function listSoloChats(wctx: WorkspaceContext, limit = SOLO_CHATS_LIMIT) 
     FROM agent_sessions s LEFT JOIN agents a ON a.id = s.agent_id
     WHERE s.role = 'solo'
     ORDER BY COALESCE(s.last_active_at, s.spawned_at) DESC, s.spawned_at DESC LIMIT ?`).all(limit);
-  const globalIds = [...new Set(rows.filter((r: any) => r.globalAgentId).map((r: any) => String(r.globalAgentId)))];
+  const globalIds = [...new Set(rows.filter((r: SqlRow) => r.globalAgentId).map((r: SqlRow) => String(r.globalAgentId)))];
   const globalById = new Map<string, any>();
   if (globalIds.length) {
     for (const g of wctx.globalDb.prepare(`SELECT id, name, display_name, avatar_seed, avatar_color, deleted_at FROM global_agents WHERE id IN (${globalIds.map(() => '?').join(',')})`).all(...globalIds)) {
       globalById.set(String(g.id), { agentName: g.display_name || g.name, avatarSeed: g.avatar_seed, avatarColor: g.avatar_color, agentDeleted: g.deleted_at != null });
     }
   }
-  return rows.map((r: any) => ({
+  return rows.map((r: SqlRow) => ({
     id: r.id, sessionId: r.sessionId, sessionKey: r.sessionKey, status: r.status, model: r.model, displayName: r.displayName, runtimeName: r.runtimeName,
     lastActiveAt: r.lastActiveAt, spawnedAt: r.spawnedAt, closedAt: r.closedAt, archivedAt: r.archivedAt ?? null,
     agentId: r.globalAgentId ? `${SHARED_AGENT_PREFIX}${r.globalAgentId}` : r.agentId,

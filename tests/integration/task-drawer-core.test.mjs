@@ -15,7 +15,7 @@ import { fileURLToPath } from 'node:url';
 import { PilineService } from '../../lib/host/service.js';
 import { newTestService } from '../fixtures/seed-fixture.mjs';
 import { openDemo, seedDemo } from '../fixtures/demo-fixture.mjs';
-import { ensureDatabase, SCHEMA_VERSION } from '../../lib/host/lifecycle.js';
+import { ensureDatabase, SCHEMA_VERSION } from '../../lib/host/core/migrator.js';
 import { createLegacyWorkspaceDb } from '../fixtures/legacy-db.mjs';
 import { fitCenter, taskFlowLayout, FIT_MIN_SCALE } from '../../lib/shared/canvas-fit.js';
 import { readClientSource } from '../fixtures/client-source.mjs';

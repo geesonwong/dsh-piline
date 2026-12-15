@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PilineService } from '../../lib/host/service.js';
 import { newTestService, seedTestAgents } from '../fixtures/seed-fixture.mjs';
-import { ensureDatabase } from '../../lib/host/lifecycle.js';
+import { ensureDatabase } from '../../lib/host/core/migrator.js';
 import { createLegacyWorkspaceDb } from '../fixtures/legacy-db.mjs';
 
 const here = new URL('../..', import.meta.url).pathname;

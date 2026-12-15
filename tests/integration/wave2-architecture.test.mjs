@@ -11,7 +11,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PilineService } from '../../lib/host/service.js';
-import { discoverWorkspaceSkills, findWorkspaceSkillDir, readWorkspaceSkill, removeWorkspaceSkill } from '../../lib/host/owned-skills.js';
+import { discoverWorkspaceSkills, findWorkspaceSkillDir, readWorkspaceSkill, removeWorkspaceSkill } from '../../lib/host/domain/skills-config.js';
 import { newTestService, TEST_LEAD, TEST_DEV, withTopLevelSessions } from '../fixtures/seed-fixture.mjs';
 
 const ROOT = new URL('../..', import.meta.url).pathname;

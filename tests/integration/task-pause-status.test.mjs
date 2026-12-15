@@ -7,7 +7,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ensureDatabase } from '../../lib/host/lifecycle.js';
+import { ensureDatabase } from '../../lib/host/core/migrator.js';
 import { newTestService, TEST_DEV, TEST_LEAD } from '../fixtures/seed-fixture.mjs';
 
 const here = new URL('../..', import.meta.url).pathname;
@@ -143,7 +143,7 @@ test('迁移 027：v26 库的 blocked+paused 行转成 status=paused/status_reas
     db.close();
 
     const up = ensureDatabase(dbPath, { kind: 'workspace', schemaPath: wsSchemaPath, workspaceId: 'ws', workspacePath: root });
-    assert.equal(up.schemaVersion, 30);
+    assert.equal(up.schemaVersion, 31);
     const rows = Object.fromEntries(up.db.prepare('SELECT id,status,status_reason FROM tasks').all().map(r => [r.id, r]));
     assert.equal(rows['t-paused'].status, 'paused', '旧暂停行转正');
     assert.equal(rows['t-paused'].status_reason, null, '旧 status_reason=paused 清空');
@@ -156,7 +156,7 @@ test('迁移 027：v26 库的 blocked+paused 行转成 status=paused/status_reas
     up.db.close();
     /* 重入幂等 */
     const again = ensureDatabase(dbPath, { kind: 'workspace', schemaPath: wsSchemaPath, workspaceId: 'ws', workspacePath: root });
-    assert.equal(again.schemaVersion, 30);
+    assert.equal(again.schemaVersion, 31);
     assert.equal(again.db.prepare('SELECT status FROM tasks WHERE id=?').get('t-paused').status, 'paused');
     again.db.close();
   } finally { rmSync(root, { recursive: true, force: true }); }

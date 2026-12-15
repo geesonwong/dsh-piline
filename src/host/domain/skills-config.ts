@@ -11,9 +11,11 @@ import { type WorkspaceContext } from '../core/store-manager.js';
 import { PILINE_SKILLS } from '../skills.js';
 import { BINARY_EXTENSIONS, OwnedSkill, RESERVED_SKILL_SOURCES, SKILL_NAME_RE, looksBinary, ownedSkillNames, parseOwnedSkills, parseSkillFrontmatter, skillDescriptionOf, skillFilePathError, validateOwnedSkillRefs, validateOwnedSkills } from '../../shared/owned-skills.js';
 import { sanitizeNodeList } from '../../shared/wf-validate.js';
-import { SCOPE_TABLES, Scope, readVersionExportData } from '../repo/design-repo.js';
+import { Scope, readVersionExportData } from '../repo/design-repo.js';
+import { agentRowAny, agentSkillKeysSorted, liveAgentsOrdered, deleteAgentSkillRow, graphRowOf, graphVersionsOf, liveAgentOwnedJson, liveAgentRowOf, nodeSkillRowsOf, publishedNodePromptOf, recentTaskDirs, scopeOwnerRows, setAgentOwnedJson, setGraphNodeSkills, taskTempDirRow, workspaceGraphsOrdered } from '../repo/skills-repo.js';
 import { deleteSetting, getSetting, insertTaskEvent, setSetting } from '../repo/collab-repo.js';
-import { DEFAULT_TASK_COLUMNS, PROMPT_LAYER_NODE_TITLE, assertInsideTaskDir, normalizeTaskColumns, padDisplayId, promptLayers, taskDirRoot } from './task-engine.js';
+import { DEFAULT_TASK_COLUMNS, PROMPT_LAYER_NODE_TITLE, assertInsideTaskDir, normalizeTaskColumns, promptLayers, taskDirRoot } from './task-layout.js';
+import { padDisplayId } from '../repo/task-repo.js';
 
 export * from '../../shared/owned-skills.js';
 export const PROJECT_PROMPT_KEY = 'project_prompt', PROJECT_PROMPT_MAX_CHARS = 131072, DEFAULT_L1_AGENT_KEY = 'default_l1_agent';
@@ -42,7 +44,7 @@ export function writeJsonAtomic(file: string, data: any, hooks: any = {}) {
   mkdirSync(dirname(file), { recursive: true });
   const temp = `${file}.tmp-${randomUUID()}`;
   (hooks.writeFileSync || writeFileSync)(temp, JSON.stringify(data, null, 2) + '\n', 'utf8');
-  try { (hooks.renameSync || renameSync)(temp, file); } catch (e) { try { unlinkSync(temp); } catch {} throw e; }
+  try { (hooks.renameSync || renameSync)(temp, file); } catch (e) { try { unlinkSync(temp); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ } throw e; }
 }
 export const removeJsonFile = (file: string) => { try { unlinkSync(file); return true; } catch { return false; } };
 export const listConfigFiles = (dir: string) => { try { return readdirSync(dir).filter((f: string) => f.endsWith('.json') && !f.includes('.tmp-')).sort(); } catch { return []; } };
@@ -91,12 +93,7 @@ export const discoverSystemSkillNames = (dirs: Iterable<string> = defaultSystemS
 export const fallbackReservedSkillNames = (env: any = process.env, home = homedir()) => [...new Set([...discoverSystemSkillNames(defaultSystemSkillDirs(env, home)), ...protocolSkillNames()])].sort();
 export function findProjectRoot(start: string): { root: string; found: boolean } {
   const fallback = resolve(String(start || '.'));
-  for (let dir = fallback; ;) {
-    if (existsSync(join(dir, '.git'))) return { root: dir, found: true };
-    const parent = dirname(dir);
-    if (parent === dir) return { root: fallback, found: false };
-    dir = parent;
-  }
+  for (let dir = fallback; ;) { if (existsSync(join(dir, '.git'))) return { root: dir, found: true }; const parent = dirname(dir); if (parent === dir) return { root: fallback, found: false }; dir = parent; }
 }
 export const workspaceSkillDir = (root: string) => join(root, '.agents', 'skills');
 export const workspaceSkillDirs = (root: string) => [workspaceSkillDir(root), join(root, '.dsh', 'skills')];
@@ -113,10 +110,8 @@ function readDirFiles(dir: string, rejectBinary: boolean) {
       if (e.isDirectory()) { walk(childAbs, rel); continue; }
       if (!e.isFile()) continue;
       let raw: any; try { raw = readFileSync(childAbs); } catch { continue; }
-      if (raw.includes(0) || (!rejectBinary && BINARY_EXTENSIONS.has(String(e.name.split('.').pop() || '').toLowerCase()))) {
-        if (rejectBinary) throw new Error(`owned skill: binary file not editable: ${rel}`);
-        binaries.push(rel);
-      } else files[rel] = raw.toString('utf8');
+      if (raw.includes(0) || (!rejectBinary && BINARY_EXTENSIONS.has(String(e.name.split('.').pop() || '').toLowerCase()))) { if (rejectBinary) throw new Error(`owned skill: binary file not editable: ${rel}`); binaries.push(rel); }
+      else files[rel] = raw.toString('utf8');
     }
   };
   walk(dir, '');
@@ -149,7 +144,7 @@ export function writeSkillDirAtomic(base: string, skill: OwnedSkill, hooks: any 
     }
     const moved = existsSync(target);
     if (moved) rename(target, backup);
-    try { rename(temp, target); } catch (e) { if (moved) try { rename(backup, target); } catch {} throw e; }
+    try { rename(temp, target); } catch (e) { if (moved) try { rename(backup, target); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ } throw e; }
     if (moved) rmSync(backup, { recursive: true, force: true });
     return target;
   } catch (e) { rmSync(temp, { recursive: true, force: true }); throw e; }
@@ -193,13 +188,13 @@ export function readWorkspaceSkillForUi(wctx: WorkspaceContext, p: any = {}) {
 // ===== Host catalog & 4-source skill stats / read / CRUD =====
 export async function listHostSkills(ctx: any, sessionId?: string, cwd?: string): Promise<any[]> {
   let svc: any = null, scope: any, lease: any = null;
-  try { const s = ctx?.get?.('skills') || ctx?.skills; if (s?.list) svc = s; } catch {}
+  try { const s = ctx?.get?.('skills') || ctx?.skills; if (s?.list) svc = s; } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ }
   assertCond(svc, 'skills/catalog-unavailable', '无法取得宿主 Skill 清单（宿主 Skill 服务缺失），不能继续。请重启宿主或检查插件状态后重试。', 503);
   const agents = ctx?.get?.('agents') || ctx?.agents;
-  if (sessionId && agents?.get) try { const live = agents.get(sessionId); if (live !== undefined) scope = live; } catch {}
-  if (scope === undefined) { const presets = ctx?.get?.('agentPresets') || ctx?.agentPresets; if (presets?.acquireScope) try { lease = await presets.acquireScope(); scope = lease?.key; } catch {} }
+  if (sessionId && agents?.get) try { const live = agents.get(sessionId); if (live !== undefined) scope = live; } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ }
+  if (scope === undefined) { const presets = ctx?.get?.('agentPresets') || ctx?.agentPresets; if (presets?.acquireScope) try { lease = await presets.acquireScope(); scope = lease?.key; } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ } }
   try { return await svc.list({ cwd, scope }); }
-  finally { const sym = (Symbol as any).asyncDispose; if (lease && sym && typeof lease[sym] === 'function') try { await lease[sym](); } catch {} }
+  finally { const sym = (Symbol as any).asyncDispose; if (lease && sym && typeof lease[sym] === 'function') try { await lease[sym](); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ } }
 }
 export async function requireSkillCatalog(ctx: any, purpose: string, args: any = {}): Promise<Set<string>> {
   try { return new Set(((await listHostSkills(ctx, args?.sessionId, args?.cwd)) || []).map(e => String(e?.name || '')).filter(Boolean)); }
@@ -220,14 +215,7 @@ export function validateOwnedSkillListSync(input: any, label: string, refsOnly: 
 }
 export const validateOwnedSkillListAsync = async (ctx: any, input: any, label: string, refsOnly: boolean, cwd?: string) => validateOwnedSkillListSync(input, label, refsOnly, await hostReservedSkillNames(ctx, cwd));
 
-function queryScopeOwners(db: any, scope: Scope, wsId: string | null) {
-  const t = SCOPE_TABLES[scope], params = t.hasWorkspaceId ? [wsId] : [];
-  const agents = db.prepare(`SELECT id,name,display_name,owned_skills_json FROM ${t.agents} WHERE ${t.hasWorkspaceId ? 'workspace_id=? AND ' : ''}deleted_at IS NULL ORDER BY name`).all(...params);
-  const nodes = db.prepare(`SELECT g.name graphName,n.key nodeKey,n.name nodeName,n.skills_json,n.owned_skills_json FROM ${t.nodes} n JOIN ${t.versions} v ON v.id=n.graph_version_id JOIN ${t.graphs} g ON g.id=v.graph_id WHERE ${t.hasWorkspaceId ? 'g.workspace_id=? AND ' : ''}g.archived_at IS NULL ORDER BY g.name, n.sort_order, n.id`).all(...params);
-  const skillsByAgent = new Map<string, string[]>();
-  for (const r of db.prepare(`SELECT agent_id,skill_key FROM ${t.agentSkills}`).all()) { const arr = skillsByAgent.get(r.agent_id) || []; arr.push(String(r.skill_key)); skillsByAgent.set(r.agent_id, arr); }
-  return { agents, nodes, skillsByAgent };
-}
+const queryScopeOwners = (db: any, scope: Scope, wsId: string | null) => scopeOwnerRows(db, scope, wsId);
 const agentOwner = (scope: Scope, a: any) => ({ scope, kind: 'agent', name: a.name, displayName: a.display_name || '' });
 const nodeOwner = (scope: Scope, n: any) => ({ scope, kind: 'node', graphName: n.graphName, nodeName: n.nodeName || '', nodeKey: n.nodeKey });
 
@@ -315,12 +303,12 @@ export function deleteWorkspaceSkillDomain(wctx: WorkspaceContext, p: any = {}, 
     assertCond(ownerEntry && !entries.some(e => e !== ownerEntry), 'skills/in-use', `Skill「${name}」仍被引用，不能删除：${[...new Set(entries.map(e => e.label))].join('；')}。`, 409);
     const drop = (json: any) => { try { const arr = JSON.parse(json || '[]'); return JSON.stringify(Array.isArray(arr) ? arr.filter((i: any) => String(typeof i === 'string' ? i : i?.name || '') !== name) : []); } catch { return json; } };
     if (ownerEntry.kind === 'agent') {
-      const a = wctx.db.prepare('SELECT id,owned_skills_json FROM agents WHERE id=? AND deleted_at IS NULL').get(ownerEntry.agentId);
-      if (a) { wctx.db.prepare('UPDATE agents SET owned_skills_json=? WHERE id=?').run(drop(a.owned_skills_json), a.id); wctx.db.prepare('DELETE FROM agent_skills WHERE agent_id=? AND skill_key=?').run(a.id, name); syncCb.syncAgent(a.id); }
+      const a = liveAgentOwnedJson(wctx.db, ownerEntry.agentId);
+      if (a) { setAgentOwnedJson(wctx.db, a.id, drop(a.owned_skills_json)); deleteAgentSkillRow(wctx.db, a.id, name); syncCb.syncAgent(a.id); }
     } else {
       const gids = new Set<string>();
-      for (const r of wctx.db.prepare('SELECT n.id,n.skills_json,n.owned_skills_json,v.graph_id FROM graph_nodes n JOIN graph_versions v ON v.id=n.graph_version_id JOIN graphs g ON g.id=v.graph_id WHERE g.workspace_id=? AND g.archived_at IS NULL AND g.name=? AND n.key=?').all(wctx.workspaceId, ownerEntry.graphName, ownerEntry.nodeKey)) {
-        wctx.db.prepare('UPDATE graph_nodes SET skills_json=?, owned_skills_json=? WHERE id=?').run(drop(r.skills_json), drop(r.owned_skills_json), r.id);
+      for (const r of nodeSkillRowsOf(wctx.db, wctx.workspaceId, ownerEntry.graphName, ownerEntry.nodeKey)) {
+        setGraphNodeSkills(wctx.db, r.id, drop(r.skills_json), drop(r.owned_skills_json));
         gids.add(r.graph_id);
       }
       for (const gid of gids) syncCb.syncGraph(gid);
@@ -336,7 +324,7 @@ export function readTaskColumns(wctx: WorkspaceContext, settingsMap?: Map<string
   let raw = settingsMap ? (settingsMap.get('task_columns') || '') : getSetting(wctx.db, 'workspace_settings', 'task_columns');
   if (!raw && wctx.globalDb) {
     const legacyKey = `task.columns.${wctx.workspaceId}`, legacy = getSetting(wctx.globalDb, 'global_settings', legacyKey);
-    if (legacy) { raw = legacy; try { setSetting(wctx.db, 'workspace_settings', 'task_columns', legacy); deleteSetting(wctx.globalDb, 'global_settings', legacyKey); } catch {} }
+    if (legacy) { raw = legacy; try { setSetting(wctx.db, 'workspace_settings', 'task_columns', legacy); deleteSetting(wctx.globalDb, 'global_settings', legacyKey); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ } }
   }
   try { return raw ? normalizeTaskColumns(JSON.parse(raw)) : DEFAULT_TASK_COLUMNS.slice(); } catch { return DEFAULT_TASK_COLUMNS.slice(); }
 }
@@ -344,7 +332,7 @@ export function writeTaskColumns(wctx: WorkspaceContext, p: any = {}): string[] 
   let columns: string[];
   try { columns = normalizeTaskColumns(p && p.columns !== undefined ? p.columns : p); } catch (e: any) { throw new PilineError('task.columns/invalid', e?.message || 'invalid task columns', 400); }
   setSetting(wctx.db, 'workspace_settings', 'task_columns', JSON.stringify(columns));
-  if (wctx.globalDb) try { deleteSetting(wctx.globalDb, 'global_settings', `task.columns.${wctx.workspaceId}`); } catch {}
+  if (wctx.globalDb) try { deleteSetting(wctx.globalDb, 'global_settings', `task.columns.${wctx.workspaceId}`); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ }
   return columns;
 }
 export function setProjectPromptDomain(wctx: WorkspaceContext, p: any = {}): string {
@@ -358,28 +346,20 @@ export function setProjectPromptDomain(wctx: WorkspaceContext, p: any = {}): str
 export function previewProjectPromptDomain(wctx: WorkspaceContext, p: any = {}) {
   const agentId = String(p.agentId ?? '').trim(), nodeId = String(p.nodeId ?? '').trim();
   assertCond(agentId, 'workspace.prompt/invalid', '缺少 agentId。');
-  const agentRow = mustGet(wctx.db.prepare("SELECT * FROM agents WHERE id=? AND deleted_at IS NULL AND kind='agent'").get(agentId), 'workspace.prompt/invalid', `Agent 不存在或不可选：${agentId}`, 400);
-  const nodePrompt = nodeId ? String(mustGet(wctx.db.prepare("SELECT n.prompt FROM graph_nodes n JOIN graph_versions gv ON gv.id=n.graph_version_id JOIN graphs g ON g.id=gv.graph_id WHERE n.id=? AND gv.status='published' AND g.workspace_id=? AND g.archived_at IS NULL").get(nodeId, wctx.workspaceId), 'workspace.prompt/invalid', `节点不存在或不属于本工作区已发布工作流：${nodeId}`, 400).prompt || '') : '';
+  const agentRow = mustGet(liveAgentRowOf(wctx.db, agentId), 'workspace.prompt/invalid', `Agent 不存在或不可选：${agentId}`, 400);
+  const nodePrompt = nodeId ? String(mustGet(publishedNodePromptOf(wctx.db, nodeId, wctx.workspaceId), 'workspace.prompt/invalid', `节点不存在或不属于本工作区已发布工作流：${nodeId}`, 400).prompt || '') : '';
   return { text: promptLayers({ projectPrompt: projectPromptOfDb(wctx.db), agentPrompt: agentBasePrompt(agentRow), mission: nodePrompt, missionTitle: PROMPT_LAYER_NODE_TITLE }) };
 }
 export function buildWorkspaceInfoView(wctx: WorkspaceContext, preloaded: { tasks: any[]; graphs: any[]; agents: any[] }) {
-  let schemaVersion: any = null; try { schemaVersion = readSchemaVersion(wctx.db); } catch {}
-  return {
-    workspacePath: wctx.workspace?.path || '', dbPath: wctx.workspace?.path ? resolveWorkspaceDbPath(wctx.workspace.path) : '', schemaVersion,
-    taskCount: preloaded.tasks.filter(t => !t.archivedAt).length, graphCount: preloaded.graphs.length,
-    agentCount: preloaded.agents.filter(a => a.kind === 'agent').length, humanCount: preloaded.agents.filter(a => a.kind === 'human').length,
-  };
+  let schemaVersion: any = null; try { schemaVersion = readSchemaVersion(wctx.db); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ }
+  return { workspacePath: wctx.workspace?.path || '', dbPath: wctx.workspace?.path ? resolveWorkspaceDbPath(wctx.workspace.path) : '', schemaVersion,
+    taskCount: preloaded.tasks.filter(t => !t.archivedAt).length, graphCount: preloaded.graphs.length, agentCount: preloaded.agents.filter(a => a.kind === 'agent').length, humanCount: preloaded.agents.filter(a => a.kind === 'human').length };
 }
 export function buildTaskDirsView(wctx: WorkspaceContext) {
   let root = '', tasks: any[] = [];
-  try { root = wctx.workspace?.path ? taskDirRoot(wctx.workspace.path) : ''; } catch {}
-  try {
-    tasks = wctx.db.prepare('SELECT id,display_id,title,status,temp_dir FROM tasks WHERE archived_at IS NULL ORDER BY created_at DESC LIMIT 10').all().map((r: any) => {
-      const dir = String(r.temp_dir || '');
-      let exists = false; try { exists = dir !== '' && existsSync(dir); } catch {}
-      return { taskId: r.id, displayId: padDisplayId(r.display_id), title: r.title, status: r.status, dir, exists };
-    });
-  } catch {}
+  try { root = wctx.workspace?.path ? taskDirRoot(wctx.workspace.path) : ''; } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ }
+  try { tasks = recentTaskDirs(wctx.db).map((r: any) => { const dir = String(r.temp_dir || ''); let exists = false; try { exists = dir !== '' && existsSync(dir); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ } return { taskId: r.id, displayId: padDisplayId(r.display_id), title: r.title, status: r.status, dir, exists }; }); }
+  catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ }
   return { root, tasks };
 }
 function resolveSafeTaskPath(dir: string, raw: string, allowAbs: boolean, errCode: string) {
@@ -396,7 +376,7 @@ export function taskDirListingDomain(wctx: WorkspaceContext, p: any = {}) {
   const SKIP = new Set(['.git', 'node_modules', '.DS_Store']), taskId = String(p.taskId || '').trim(), rel = String(p.path ?? '').trim();
   const depth = Math.max(1, Math.min(5, Number.isFinite(Number(p.depth)) ? Math.floor(Number(p.depth)) : 3));
   const empty = (reason: string) => ({ taskId, root: '', rel, entries: [], truncated: false, total: 0, reason });
-  const row = taskId ? wctx.db.prepare('SELECT id,temp_dir FROM tasks WHERE id=?').get(taskId) : null, dir = String(row?.temp_dir || '').trim();
+  const row = taskId ? taskTempDirRow(wctx.db, taskId) : null, dir = String(row?.temp_dir || '').trim();
   if (!row) return empty('任务不存在。');
   if (!dir || !existsSync(dir)) return empty('任务尚未分配工作空间目录，或目录不存在。');
   let realBase: string, realTarget: string;
@@ -412,7 +392,7 @@ export function taskDirListingDomain(wctx: WorkspaceContext, p: any = {}) {
       try {
         const absPath = join(abs, it.name), st = statSync(absPath), real = realpathSync(absPath);
         if (real === realBase || real.startsWith(realBase + '/')) list.push({ name: it.name, kind: st.isDirectory() ? 'dir' : 'file', size: st.size, mtime: new Date(st.mtimeMs).toISOString(), absPath });
-      } catch {}
+      } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ }
     }
     list.sort((a, b) => (a.kind !== b.kind ? (a.kind === 'dir' ? -1 : 1) : (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)));
     const out: any[] = [];
@@ -423,7 +403,7 @@ export function taskDirListingDomain(wctx: WorkspaceContext, p: any = {}) {
 }
 export function fileOpenDomain(wctx: WorkspaceContext, p: any = {}) {
   const taskId = String(p.taskId || '').trim(), raw = String(p.path ?? '').trim(), mode = String(p.mode || 'probe');
-  const row = mustGet(taskId ? wctx.db.prepare('SELECT id,temp_dir FROM tasks WHERE id=?').get(taskId) : null, 'file.open/not-found', '任务不存在。');
+  const row = mustGet(taskId ? taskTempDirRow(wctx.db, taskId) : null, 'file.open/not-found', '任务不存在。');
   const dir = String(row.temp_dir || '').trim();
   assertCond(dir && existsSync(dir), 'file.open/dir', '任务尚未分配工作空间目录，或目录不存在。');
   assertCond(raw, 'file.open/path', '缺少要打开的路径。');
@@ -439,9 +419,9 @@ export function fileOpenDomain(wctx: WorkspaceContext, p: any = {}) {
 export async function loadCatalog(hostCtx: any, sessionId: string | undefined, workspacePath: string) {
   const llm = hostCtx.get?.('llm') || hostCtx.llm, providers: any[] = [];
   if (llm?.listProviders) {
-    let list: any[] = []; try { list = llm.listProviders() || []; } catch {}
+    let list: any[] = []; try { list = llm.listProviders() || []; } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ }
     for (const p of list) {
-      let models: any[] = []; try { models = await llm.listModels(p.id); } catch {}
+      let models: any[] = []; try { models = await llm.listModels(p.id); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ }
       /* v29 直接对话的思考强度下拉：efforts 只在适配器声明时才有（宿主 LlmModelInfo 不带，须逐模型 resolveModelInfo）。
          取不到 / 没声明 → 不下这个字段，前端据此隐藏强度下拉；绝不自己编「低/中/高」。 */
       const entries = await Promise.all((models || []).map(async (m: any) => {
@@ -456,8 +436,8 @@ export async function loadCatalog(hostCtx: any, sessionId: string | undefined, w
     }
   }
   let skills: any[] = [], ownedSkills: any[] = [];
-  try { skills = ((await listHostSkills(hostCtx, sessionId, workspacePath || undefined)) || []).map((s: any) => ({ name: s.name, description: s.description || '', source: s.source || '', whenToUse: s.whenToUse || '' })); } catch {}
-  if (workspacePath) try { ownedSkills = discoverWorkspaceSkills(findProjectRoot(workspacePath).root); } catch {}
+  try { skills = ((await listHostSkills(hostCtx, sessionId, workspacePath || undefined)) || []).map((s: any) => ({ name: s.name, description: s.description || '', source: s.source || '', whenToUse: s.whenToUse || '' })); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ }
+  if (workspacePath) try { ownedSkills = discoverWorkspaceSkills(findProjectRoot(workspacePath).root); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ }
   return { providers, skills, ownedSkills };
 }
 
@@ -472,24 +452,24 @@ const agentFileData = (db: any, a: any) => ({
   format: AGENT_FILE_FORMAT, formatVersion: 1, exportedAt: new Date().toISOString(),
   agent: {
     name: a.name, displayName: a.display_name, role: a.role || '', kind: a.kind, avatarColor: a.avatar_color, avatarSeed: a.avatar_seed, basePrompt: a.base_prompt || '',
-    skills: db.prepare('SELECT skill_key FROM agent_skills WHERE agent_id=? ORDER BY skill_key').all(a.id).map((x: any) => x.skill_key), ownedSkills: ownedSkillNames(a.owned_skills_json),
+    skills: agentSkillKeysSorted(db, a.id), ownedSkills: ownedSkillNames(a.owned_skills_json),
   },
 });
 /* v0.4 M4：镜像带会话（key/name/kind/agentName），供人工查看、排障与往返导入。 */
 const snapBody = (s: any) => ({ defaultL1Agent: s.defaultL1Agent, nodes: s.nodes, edges: s.edges, assignments: s.assignments, agents: s.agents, sessions: s.sessions || [] });
 export function syncAgentFile(wctx: WorkspaceContext, agentId: string, prevName: string | null = null) {
-  const a = wctx.db.prepare('SELECT * FROM agents WHERE id=?').get(agentId);
+  const a = agentRowAny(wctx.db, agentId);
   if (!a || a.deleted_at) return;
   const dirs = ensureConfigDirs(wctx.workspace.path), stem = safeFileStem(a.name);
   let file = join(dirs.agents, `${stem}.json`);
-  try { if (readConfigFile(dirs.agents, `${stem}.json`)?.agent?.name !== a.name) file = join(dirs.agents, `${stem}-${shortHash(a.name)}.json`); } catch {}
+  try { if (readConfigFile(dirs.agents, `${stem}.json`)?.agent?.name !== a.name) file = join(dirs.agents, `${stem}-${shortHash(a.name)}.json`); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ }
   writeJsonAtomic(file, agentFileData(wctx.db, a));
   if (prevName && safeFileStem(prevName) !== stem) removeJsonFile(join(dirs.agents, `${safeFileStem(prevName)}.json`));
 }
 export function syncGraphFile(wctx: WorkspaceContext, graphId: string) {
-  const g = wctx.db.prepare('SELECT * FROM graphs WHERE id=?').get(graphId);
+  const g = graphRowOf(wctx.db, graphId);
   if (!g) return;
-  const versions = wctx.db.prepare('SELECT * FROM graph_versions WHERE graph_id=? ORDER BY version').all(g.id);
+  const versions = graphVersionsOf(wctx.db, g.id);
   if (!versions.length) return;
   const base = [...versions].reverse().find((v: any) => v.status === 'published') || versions.at(-1), last = versions.at(-1);
   const baseSnap = readVersionExportData(wctx.db, 'workspace', base), draftSnap = last.status === 'draft' && last.id !== base.id ? readVersionExportData(wctx.db, 'workspace', last) : null;
@@ -500,12 +480,12 @@ export function syncGraphFile(wctx: WorkspaceContext, graphId: string) {
   });
 }
 export function configExportAllDomain(wctx: WorkspaceContext) {
-  const dirs = ensureConfigDirs(wctx.workspace.path), agents = wctx.db.prepare("SELECT * FROM agents WHERE deleted_at IS NULL AND id NOT LIKE 'clone:%' ORDER BY name").all();
-  const graphs = wctx.db.prepare("SELECT * FROM graphs WHERE workspace_id=? AND archived_at IS NULL AND id NOT LIKE 'clone:%' ORDER BY key").all(wctx.workspaceId);
+  const dirs = ensureConfigDirs(wctx.workspace.path), agents = liveAgentsOrdered(wctx.db);
+  const graphs = workspaceGraphsOrdered(wctx.db, wctx.workspaceId);
   for (const a of agents) writeJsonAtomic(join(dirs.agents, `${safeFileStem(a.name)}.json`), agentFileData(wctx.db, a));
   for (const g of graphs) syncGraphFile(wctx, g.id);
   const prune = (dir: string, stems: Set<string>, ownerOf: (d: any) => any, owners: Set<any>) => {
-    for (const f of listConfigFiles(dir)) if (!stems.has(f.replace(/\.json$/, ''))) try { const d = readConfigFile(dir, f); if (ownerOf(d) && !owners.has(ownerOf(d))) removeJsonFile(join(dir, f)); } catch {}
+    for (const f of listConfigFiles(dir)) if (!stems.has(f.replace(/\.json$/, ''))) try { const d = readConfigFile(dir, f); if (ownerOf(d) && !owners.has(ownerOf(d))) removeJsonFile(join(dir, f)); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ }
   };
   prune(dirs.agents, new Set(agents.map((a: any) => safeFileStem(a.name))), d => d?.agent?.name, new Set(agents.map((a: any) => a.name)));
   prune(dirs.workflows, new Set(graphs.map((g: any) => safeFileStem(g.key))), d => d?.graph?.key, new Set(graphs.map((g: any) => g.key)));

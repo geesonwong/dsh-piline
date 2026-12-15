@@ -56,11 +56,9 @@ CREATE TABLE agent_skills (
   id           TEXT PRIMARY KEY NOT NULL,
   agent_id     TEXT NOT NULL,
   skill_key    TEXT NOT NULL CHECK (length(trim(skill_key)) > 0),
-  source_root  TEXT NOT NULL DEFAULT '',
   path         TEXT NOT NULL DEFAULT '',
   required     INTEGER NOT NULL DEFAULT 0 CHECK (required IN (0,1)),
   status       TEXT NOT NULL DEFAULT 'unchecked' CHECK (status IN ('valid','missing','unchecked')),
-  validated_at INTEGER,
   created_at   INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER) * 1000),
   updated_at   INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER) * 1000),
   UNIQUE (agent_id, skill_key),
@@ -209,7 +207,6 @@ CREATE TABLE tasks (
   workspace_id          TEXT NOT NULL,
   display_id            TEXT NOT NULL,
   root_session_id       TEXT NOT NULL,
-  source_session_id     TEXT NOT NULL DEFAULT '',
   graph_id              TEXT NOT NULL,
   graph_version_id      TEXT NOT NULL,
   title                 TEXT NOT NULL CHECK (length(trim(title)) > 0),
@@ -328,12 +325,10 @@ CREATE TABLE task_artifacts (
   kind                         TEXT NOT NULL,
   title                        TEXT NOT NULL DEFAULT '',
   value                        TEXT NOT NULL,
-  created_by_agent_id          TEXT,
   created_by_session_id        TEXT,
   created_at                   INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER) * 1000),
   FOREIGN KEY (task_id) REFERENCES tasks(id) ON DELETE CASCADE,
   FOREIGN KEY (node_id) REFERENCES nodes(id) ON DELETE SET NULL,
-  FOREIGN KEY (created_by_agent_id) REFERENCES agents(id) ON DELETE SET NULL,
   FOREIGN KEY (created_by_session_id) REFERENCES agent_sessions(id) ON DELETE SET NULL
 ) STRICT;
 

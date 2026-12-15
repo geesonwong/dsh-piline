@@ -8,7 +8,7 @@
      seedSharedTestWorkflow(globalDb)：拿裸库时单独调用。
    所有写入都是幂等的（INSERT OR IGNORE），同一个临时 profile 开多个 service 不重复。 */
 import { PilineService } from '../../lib/host/service.js';
-import { withImmediateTx } from '../../lib/host/db.js';
+import { withImmediateTx } from '../../lib/host/core/db.js';
 
 /* 旧种子名 → 中性测试名。只给迁移用例做对照，夹具本身不写旧名字。 */
 export const TEST_LEAD = 'test_lead';

@@ -13,13 +13,13 @@ import { DatabaseSync } from 'node:sqlite';
 import { PilineService } from '../../lib/host/service.js';
 import { newTestService, seedLocalTestWorkflow, withTopLevelSessions } from '../fixtures/seed-fixture.mjs';
 import { openDemo, seedDemo } from '../fixtures/demo-fixture.mjs';
-import { ensureDatabase, SCHEMA_VERSION, GLOBAL_SCHEMA_VERSION } from '../../lib/host/lifecycle.js';
+import { ensureDatabase, SCHEMA_VERSION, GLOBAL_SCHEMA_VERSION } from '../../lib/host/core/migrator.js';
 import { createLegacyGlobalDb } from '../fixtures/legacy-db.mjs';
 import { registerAutomation } from '../../lib/host/tools.js';
 import {
   DEFAULT_TASK_COLUMNS, TASK_COLUMN_IDS, TASK_REQUIRED_COLUMNS,
   normalizeTaskColumns, pickTaskPatch,
-} from '../../lib/host/tasks.js';
+} from '../../lib/host/domain/task-engine.js';
 
 const here = new URL('../..', import.meta.url).pathname;
 const workspaceSchema = join(here, 'db/workspace/schema.sql');
@@ -61,7 +61,7 @@ test('migration 011/012 upgrades to the current schema with the module default',
     const upgraded = ensureDatabase(dbPath, { kind: 'workspace', schemaPath: workspaceSchema, workspaceId: 'ws-1', workspacePath: ws });
     const db = upgraded.db;
     assert.equal(db.prepare('SELECT schema_version FROM workspace_meta WHERE id=1').get().schema_version, SCHEMA_VERSION);
-    assert.equal(SCHEMA_VERSION, 30, 'schema version bumped to v30 (session archive)');
+    assert.equal(SCHEMA_VERSION, 31, 'schema version bumped to v31 (drop unused columns)');
     const col = db.prepare("SELECT * FROM pragma_table_info('tasks') WHERE name='module'").get();
     assert.ok(col, 'tasks.module exists after migration');
     assert.equal(col.type, 'TEXT');

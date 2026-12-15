@@ -5,24 +5,23 @@
    ④ 列内排序：需要关注 > 进行中 > 其它 > 最近更新。
    经 scripts/build.mjs 单独产出到 lib/client/features/tasks/pipelineLayout.js，供 tests/unit 引用。 */
 
-export interface PipelineNodeInput { key?: any; name?: any; nodeRole?: any; x?: any; y?: any; templateKey?: any; id?: any }
-export interface PipelineEdgeInput { fromKey?: any; toKey?: any; fromId?: any; toId?: any; kind?: any }
-export interface PipelineColumn { key: string; name: string; optional: boolean; rework: boolean; index: number }
-export type PipelineRank = { attention: boolean; active: boolean; updatedAt: number; order: number }
+interface PipelineNodeInput { key?: any; name?: any; nodeRole?: any; x?: any; y?: any; templateKey?: any; id?: any }
+interface PipelineEdgeInput { fromKey?: any; toKey?: any; fromId?: any; toId?: any; kind?: any }
+interface PipelineColumn { key: string; name: string; optional: boolean; rework: boolean; index: number }
+type PipelineRank = { attention: boolean; active: boolean; updatedAt: number; order: number }
 
 export const PIPELINE_OTHER = '__other__';
-export const UNGROUPED = 'ungrouped';
+const UNGROUPED = 'ungrouped';
 const str = (v: any): string => String(v ?? '');
 const num = (v: any): number => { const n = Number(v); return Number.isFinite(n) ? n : 0; };
 const ts = (v: any): number => { const n = Date.parse(str(v)); return Number.isFinite(n) ? n : 0; };
 const isOpen = (t: any): boolean => { const s = str(t?.status); return s !== 'done' && s !== 'completed' && s !== 'terminated'; };
 
 /** 任务节点对齐列用的模板键：任务节点带 templateKey（= 工作流版本节点 key），回退到 key / id。 */
-export const nodeKeyOf = (n: any): string => str(n?.templateKey || n?.key || n?.id);
-const isMarker = (n: any): boolean => n?.nodeRole === 'start' || n?.nodeRole === 'end';
+const nodeKeyOf = (n: any): string => str(n?.templateKey || n?.key || n?.id);
 
 /** 列顺序的兜底比较：编辑器 x 坐标 → y 坐标 → 原始序号。稳定、不丢节点。 */
-export function fallbackNodes(nodes: PipelineNodeInput[]): PipelineNodeInput[] {
+function fallbackNodes(nodes: PipelineNodeInput[]): PipelineNodeInput[] {
   return nodes.map((n, i) => ({ n, i })).sort((a, b) => (num(a.n.x) - num(b.n.x)) || (num(a.n.y) - num(b.n.y)) || (a.i - b.i)).map(x => x.n);
 }
 
@@ -204,7 +203,7 @@ export function taskColumnKey(task: any, columns: PipelineColumn[]): string {
   return hasDone ? last : first;
 }
 
-export interface PipelinePlaced { columnKey: string; rank: PipelineRank }
+interface PipelinePlaced { columnKey: string; rank: PipelineRank }
 /** 批量落列：返回 Map<taskId, { columnKey（对不上时为 PIPELINE_OTHER）, rank }>。 */
 export function placeTasks(tasks: any[], columns: PipelineColumn[]): Map<string, PipelinePlaced> {
   const out = new Map<string, PipelinePlaced>();
@@ -222,7 +221,7 @@ export function compareByRank(a: PipelineRank, b: PipelineRank): number {
   return Number(b.attention) - Number(a.attention) || Number(b.active) - Number(a.active) || b.updatedAt - a.updatedAt || a.order - b.order;
 }
 
-export interface PipelineWorkflowOption { id: string; name: string; taskCount: number; openCount: number; latest: number }
+interface PipelineWorkflowOption { id: string; name: string; taskCount: number; openCount: number; latest: number }
 /** 流水线可选的工作流：只列有任务的（未关联工作流的不算），按未结束任务数 → 任务数 → 最近更新排序。 */
 export function pipelineWorkflows(tasks: any[], graphs: any[]): PipelineWorkflowOption[] {
   const nameOf = new Map<string, string>((Array.isArray(graphs) ? graphs : []).map((g: any) => [str(g?.id), str(g?.name)]));

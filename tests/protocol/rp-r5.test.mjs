@@ -216,7 +216,7 @@ test('R4-C4: derived prompts carry the artifact-registration and end-of-turn con
     assert.ok(bind.l2Prompt.includes('piline_artifact_put'), 'L2 prompt requires artifact registration');
     const l1Prompt = svc.db.prepare("SELECT prompt_snapshot FROM node_runs ORDER BY created_at DESC LIMIT 1").get()?.prompt_snapshot || '';
     void l1Prompt;
-    const { l1ProtocolLines } = await import('../../lib/host/tasks.js');
+    const { l1ProtocolLines } = await import('../../lib/host/domain/task-engine.js');
     const lines = l1ProtocolLines().join('\n');
     assert.ok(lines.includes('正常结束回合'), 'L1 protocol states end-of-turn is fine');
     assert.ok(lines.includes('唤醒'), 'L1 protocol states the engine wakes it');

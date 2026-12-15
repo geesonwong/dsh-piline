@@ -4,7 +4,7 @@ import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
 const META_TABLES = new Set(['global_meta', 'workspace_meta']);
-const rmQuiet = (p: string) => { try { if (existsSync(p)) unlinkSync(p); } catch {} };
+const rmQuiet = (p: string) => { try { if (existsSync(p)) unlinkSync(p); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ } };
 
 export function openDatabase(dbPath: string, { readOnly = false }: { readOnly?: boolean } = {}) {
   if (typeof dbPath !== 'string' || !dbPath.trim()) throw new Error('dbPath is required');
@@ -19,7 +19,7 @@ export function withImmediateTx<T>(db: any, fn: (tx: any) => T): T {
   if (typeof fn !== 'function') throw new Error('transaction body is required');
   db.exec('BEGIN IMMEDIATE');
   try { const result = fn(db); db.exec('COMMIT'); return result; }
-  catch (error) { try { db.exec('ROLLBACK'); } catch {} throw error; }
+  catch (error) { try { db.exec('ROLLBACK'); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ } throw error; }
 }
 export function readSchemaVersion(db: any, table = 'workspace_meta'): number | null {
   if (!META_TABLES.has(table)) throw new Error(`unsupported meta table: ${table}`);
@@ -47,7 +47,7 @@ function tryVacuumCopy(legacyPath: string, tmpPath: string): boolean {
       const check = new DatabaseSync(tmpPath, { readOnly: true });
       try { if (check.prepare('PRAGMA quick_check').get()?.quick_check === 'ok') return true; } finally { check.close(); }
       rmQuiet(tmpPath);
-    } catch { try { src?.close(); } catch {} rmQuiet(tmpPath); }
+    } catch { try { src?.close(); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ } rmQuiet(tmpPath); }
   }
   return false;
 }
@@ -61,3 +61,5 @@ export function safeVacuumAdopt(legacyPath: string, targetPath: string): { ok: b
     return { ok: true, verified: suffixes.every(s => existsSync(targetPath + s) && readFileSync(legacyPath + s).equals(readFileSync(targetPath + s))), method: 'copy' };
   } catch { rmQuiet(tmpPath); return { ok: false, verified: false, method: 'none' }; }
 }
+
+/* v0.4.0 S5（T014）：host/db.ts 垫片删除；openGlobalDatabase/openWorkspaceDatabase 移至 core/paths.ts。 */

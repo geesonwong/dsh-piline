@@ -1,7 +1,7 @@
 # AGENTS.md · dsh-piline 开发指南
 
 > **读者**：接手本仓的 Agent。**目标**：3 分钟内知道这是什么、改哪里、怎么验、踩什么会炸。
-> **本文件只写入口与硬约束**；分层架构全景、双库（工作区 v26 / 全局 v24）数据模型、48 个工具清单与完整「改什么去哪里」速查表见 **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)**，不在此复述。
+> **本文件只写入口与硬约束**；分层架构全景、双库（工作区 v31 / 全局 v24）数据模型、48 个工具清单与完整「改什么去哪里」速查表见 **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)**，不在此复述。
 > **书写规范**：祈使句 ＋ 判据 ＋ 表格。不写解释、举例、沿革、辩解。
 
 ---
@@ -13,7 +13,7 @@
 | 是什么 | **PiLine 的 DSH 插件**（DeepSeek Harness 插件）。任务编排、工作流、Agent、Skill 与人工闸门，全部跑在本机 SQLite。 |
 | 不是什么 | 不是 PiLine 产品主仓（`/Volumes/WorkSpace/CodeProjects/piline`，Python/Vue/PostgreSQL）。**本仓无 Alembic、无 PG、无 Vue**。 |
 | 与主仓关系 | 主仓的研发宪法（角色、任务流水线、验收门禁）管**主仓**；本仓只承接其中的提交纪律与门禁思想，不复述角色体系。 |
-| 语言 | TypeScript（Host ESM ＋ Client 单文件 Bundle）、SQLite（工作区 v26 / 全局 v24）、React（宿主提供的 React，不自带）。 |
+| 语言 | TypeScript（Host ESM ＋ Client 单文件 Bundle）、SQLite（工作区 v31 / 全局 v24）、React（宿主提供的 React，不自带）。 |
 | 运行时 | Node.js ≥ 22.5（依赖内置 `node:sqlite`）；DSH `>=0.2.2-rc.5`（已在 0.3.0-alpha.1 上运行）。 |
 | 数据位置 | 全局库 `<DSH profile>/.piline/db/global.db`；工作区库 `<工作区>/.piline/db/piline.db`。 |
 
@@ -23,7 +23,7 @@
 
 | 事实 | 说明 |
 |---|---|
-| 类型系统 | 全仓 `tsconfig.json` **`strict: true`**，103 个源文件 0 error。禁 `any` 兜底、禁 `@ts-ignore`（确需时须在提交说明写明理由）。 |
+| 类型系统 | 全仓 `tsconfig.json` **`strict: true`**，124 个 TS/TSX 源文件 0 error（另有 6 份 CSS）。禁 `any` 兜底、禁 `@ts-ignore`（确需时须在提交说明写明理由）。 |
 | 构建 | `node scripts/build.mjs`：清空重建 `lib/`。逐文件编译 `src/shared/**`、`src/host/**`、`src/entry.ts` → `lib/index.js`；用 `single-host-react` 插件打包 `src/client/index.tsx` → `lib/client.js`。 |
 | 前端形态 | **Classic JSX**（非 automatic runtime）。全包只允许 **1 次 `require('react')`**，由构建插件保证；新增组件一律 `import React from 'react'` 走同一入口。 |
 | CSS | 6 份独立 CSS（`tokens / primitives / tasks / workflow / agents-skills / settings-gate`），由构建脚本以 text loader 内联。禁新增第 7 份全局样式表。 |
@@ -39,31 +39,31 @@
 | 路径 | 职责 | 硬约束 |
 |---|---|---|
 | `src/shared/` | 双端契约：`contracts.ts`（类型/常量/只读 action 白名单）、`wf-validate.ts`（工作流校验）、`owned-skills.ts` | 双端唯一真身，**禁在 Host 或 Client 各写一份** |
-| `src/host/core/` | 底座：`store-manager`（不可变 `WorkspaceContext`）、`db`、`migrator`、`change-bus`、`lock`、`paths`、`errors` | 只被上层依赖，**禁反向 import domain/transport** |
-| `src/host/repo/` | 数据访问：`task-repo`、`design-repo`、`collab-repo`。**全仓 SQL 只许出现在这里** | 入参一律 `WorkspaceContext`，禁全局可变状态 |
+| `src/host/core/` | 底座：`store-manager`（不可变 `WorkspaceContext`）、`db`、`migrator`、`change-bus`、`lock`、`paths`、`errors` | 只被上层依赖；**禁 import repo/domain/transport**；允许 `.prepare(`（底座豁免） |
+| `src/host/repo/` | 数据访问（14 个模块，`*-repo.ts` + `sql-types.ts`）。**SQL 只许出现在 repo/ 与 core/（db/migrator/store-manager 三件底座）** | 入参一律 `WorkspaceContext`，禁全局可变状态 |
 | `src/host/domain/` | 业务规则：`task-engine`、`workflow`、`agent`、`session`、`interaction`、`state`、`skills-config` | 不写 SQL，只调 repo |
 | `src/host/transport/` | 接入层：`tools.ts`（48 个原生工具）、`actions.ts`（HTTP action 路由）、`routes.ts`、`commands.ts`（斜杠命令） | **禁写 `.prepare(`**；只做参数解析与委托 |
-| `src/host/service.ts` | 组合根 ＋ 薄门面（228 行）。宿主只认它 | 只做装配与委托，禁写业务逻辑 |
-| `src/host/*.ts`（根） | 兼容 re-export 薄壳（多为 1–7 行） | 不要往里加新逻辑 |
+| `src/host/service.ts` | 组合根 ＋ 薄门面（251 行）。宿主只认它 | 只做装配与委托，禁写业务逻辑 |
+| `src/host/*.ts`（根） | 组合根 plugin/service、调度 dispatch、提示注入 prompt-section、协议 skills + 2 个 1 行 re-export（routes/tools） | 新业务逻辑不要加到根；新模块直接进分层目录 |
 | `src/client/` | `index.tsx`（65 行入口）＋ `features/`（tasks/workflows/agents/skills/settings/gate/shells）＋ `components/`（公共组件）＋ `store/`（api、状态缓存、SSE）＋ `bridge/`（宿主桥）＋ `styles/` | 一域一目录；跨域复用上提 `components/` |
-| `db/global/`、`db/workspace/` | `schema.sql`（终态）＋ 编号增量迁移（`019_*`…`026_*`；会话表见 `021_graph_sessions.sql`，会话默认模型见 `024_session_model.sql`，任务实例模型见 `025_instance_model.sql`，提问成组见 `026_ask_batches.sql`） | 新增迁移必须同步三处，见 §5-R6 |
+| `db/global/`、`db/workspace/` | `schema.sql`（终态）＋ 编号增量迁移（`019_*`…`031_*`；最新 `031_drop_unused_columns.sql`（工作区 v31）；会话表见 `021_graph_sessions.sql`，会话默认模型见 `024_session_model.sql`，实例模型见 `025_instance_model.sql`，提问成组见 `026_ask_batches.sql`） | 新增迁移必须同步三处，见 §5-R6 |
 | `db/verify.mjs` | 五维数据库不变量门禁 | 改 schema 必须同步其表/索引/触发器计数与 EQP 探针 |
 | `scripts/` | `build.mjs`、`gen-file-icons.mjs`、`export-presets.mjs` | — |
-| `tests/` | 72 个套件，按 `unit/`（纯函数）、`protocol/`（RP 验收）、`integration/`（真实 SQLite）、`client/`（前端与产物守卫）分类 ＋ `fixtures/` 夹具 | 跑的是 `lib/` 产物，**必须在 build 之后**；约定见 `tests/README.md` |
+| `tests/` | 全量测试文件（`tests/*/*.test.mjs`）按 `unit/`（纯函数）、`protocol/`（RP 验收）、`integration/`（真实 SQLite）、`client/`（前端与产物守卫）分类 ＋ `fixtures/` 夹具 | 跑的是 `lib/` 产物，**必须在 build 之后**；约定见 `tests/README.md` |
 | `docs/` | 5 份正本：`ARCHITECTURE.md`、`DETAIL.md`、`automation-protocol.md`、`runtime-protocol-v1.md`、`i18n-dictionary-v1.json`；`docs/design/` 存**待实施或实施中的设计方案**（一题一文，顶部写状态与日期，落地后把结论并入正本并把该文标为已落地） | 根目录禁新增过程性/历史性文档；设计稿只进 `docs/design/` |
 
 ---
 
 ## §3 修改路径速查（高频 8 条）
 
-完整 10 条全表（含每条必跑验证命令）见 [docs/ARCHITECTURE.md §6](docs/ARCHITECTURE.md)。
+完整速查表（含每条必跑验证命令）见 [docs/ARCHITECTURE.md §5](docs/ARCHITECTURE.md)。
 
 | 需求 | 改哪里（按顺序） |
 |---|---|
-| 新增任务字段 | ① `db/workspace/schema.sql` ＋ 新迁移 `db/workspace/019_*.sql` ＋ `core/migrator.ts` 版本常量 ② `shared/contracts.ts` 的 `TaskView` ＋ `repo/task-repo.ts` 水合 ③ `domain/task-engine.ts` 的 `TASK_EDITABLE_FIELDS` / `pickTaskPatch` |
+| 新增任务字段 | ① `db/workspace/schema.sql` ＋ 新迁移 `db/workspace/03N_*.sql` ＋ `core/migrator.ts` 版本常量 ② `shared/contracts.ts` 的 `TaskView` ＋ `repo/task-repo.ts` 水合 ③ `domain/task-engine.ts` 的 `TASK_EDITABLE_FIELDS` / `pickTaskPatch` |
 | 新增原生 Tool | ① `domain/*.ts` 实现方法（收 `WorkspaceContext`）② `service.ts` 加薄委托 ③ `transport/tools.ts` 声明（禁写 SQL） |
 | 新增 HTTP 路由 / Action | ① `transport/actions.ts` 登记（`WORKSPACE` 或 `GLOBAL`）② **只读**的必须在 `shared/contracts.ts` 的 `READONLY_*_ACTIONS` 登记 ③ 前端用 `queryAction` / `postAction` |
-| 新增数据库迁移 | ① `db/{global,workspace}/schema.sql` 更新终态 ② 新增 `019_<name>.sql` ③ `core/migrator.ts` 版本常量 ＋ `db/verify.mjs` 计数与探针 |
+| 新增数据库迁移 | ① `db/{global,workspace}/schema.sql` 更新终态 ② 新增 `03N_<name>.sql` ③ `core/migrator.ts` 版本常量 ＋ `db/verify.mjs` 计数与探针 |
 | 新增前端页面 / 弹窗 | ① `features/<域>/` 建组件 ② `features/shells/WorkspacePanel.tsx` 或 `GlobalPanel.tsx` 挂载 ③ 样式进对应 CSS、文案进 i18n 字典 |
 | 改主题 / 字号 / 间距 | 只改 `styles/tokens.css`（`--pl-*` 令牌）；业务域微调进对应 CSS。受 `tests/client/typography.test.mjs` 守卫 |
 | 改双语文案 | 只改 `docs/i18n-dictionary-v1.json`（`zh`/`en` 成对），前端 `tr('key', vars)` 引用 |
@@ -81,8 +81,8 @@
 export PATH="/opt/homebrew/bin:$PATH"
 npx tsc --noEmit               # 门禁 1：strict 类型检查
 node scripts/build.mjs         # 门禁 2：重建 lib/（Host ESM + Client Bundle）
-node --test tests/*/*.test.mjs # 门禁 3：72 个套件（跑的是 lib/ 产物）
-node db/verify.mjs             # 门禁 4：双库（工作区 v26 / 全局 v24）五维不变量
+node --test tests/*/*.test.mjs # 门禁 3：全量测试（跑的是 lib/ 产物）
+node db/verify.mjs             # 门禁 4：双库（工作区 v31 / 全局 v24）五维不变量
 ```
 
 - **顺序不可颠倒**：门禁 3、4 读 `lib/` 产物，未 build 的测试结果无效。
@@ -99,8 +99,8 @@ node db/verify.mjs             # 门禁 4：双库（工作区 v26 / 全局 v24�
 | R1 | 宿主 `ctx` 是**严格 Proxy**：取 `root` 一律 `safeGet('root')`，禁裸读 `ctx.root` | 裸读抛错，6 条斜杠命令在严格上下文下全部注册失败 |
 | R2 | **只读 action 必须登记** `READONLY_*_ACTIONS`，且响应走只读通道 | 查询被当写操作推 `rev`，每次刷新触发 SSE 全量重载风暴 |
 | R3 | 跨 `await` 的库访问只认 `WorkspaceContext`，禁 `this.ws`、禁模块级可变状态 | 多工作区并发时 A 工作区的请求读写 B 工作区的库（串库） |
-| R4 | `transport/` 禁写 SQL（`.prepare(`），SQL 只在 `repo/` | 绕过 `WorkspaceContext`，重新引入串库与 N+1 |
-| R5 | 契约类型只在 `src/shared/contracts.ts` 定义，Host/Client 同源导入 | 双端各写一份，字段漂移且类型检查不报 |
+| R4 | SQL 只在 `repo/` ＋ `core/` 三件底座（db.ts/migrator.ts/store-manager.ts）；domain/transport/service/dispatch/prompt-section 禁 `.prepare(` | 绕过 `WorkspaceContext`，重新引入串库与 N+1 |
+| R5 | 契约与枚举在 `src/shared/contracts.ts`、`status.ts`，action 入参规格在 `src/shared/action-contracts.ts`，Host/Client 同源导入 | 双端各写一份，字段漂移且类型检查不报 |
 | R6 | 新增迁移**三同步**：`schema.sql` 终态 ＋ `migrator.ts` 版本常量 ＋ `db/verify.mjs` 计数/探针；每步原子、失败整步回滚 | 迁移链断裂、verify 计数漂移、老库升级卡死 |
 | R7 | 浮层必须经 `overlays` 且**只有真实内容**；空 Fragment 禁挂载 | 空 div 撑满 100vw×100vh 的透明遮罩，整个 DSH 页面无法点击 |
 | R8 | `require('react')` 全包只许 1 次；组件写 Classic JSX | 重复引入导致宿主 React 实例分裂，hooks 报错 |
@@ -110,7 +110,7 @@ node db/verify.mjs             # 门禁 4：双库（工作区 v26 / 全局 v24�
 | R12 | 状态批量查询走 `repo` 的批量水合，禁在循环里逐条查 | `state()` 退化为约 1000 次 SQL 的 N+1 |
 | R13 | Agent 的 `name` 就是 **Slug ID**（`^[a-z0-9_]{1,48}$`），创建后不可变；真人恒为 `human` | 改名会让模板判重、配置镜像与历史归因全部错位；Host 侧 `save` 已忽略 name，禁在 UI 另开改名入口 |
 | R14 | 节点绑定的是**会话**（`node_assignments.session_key`），不是 Agent；会话 key 版本内唯一、不可随意改；`l1` 会话固定存在、不可删；保存必须带 `sessions`，否则 Host 会按指派自动重生成并覆盖自定义会话 | 会话错位会让同 Agent 多会话并行、运行时实例化与历史归因全部失真 |
-| R15 | **模型属于会话**：工作流默认模型在 `graph_sessions.model`，任务实例化覆盖模型在 `agent_instances.model`（均单值 `provider/model`，空 = 沿用宿主默认；运行时须成对拆分 `provider` 与 `model`）；Agent 与节点上**没有**模型字段（v24 起已删列） | 把模型挂回 Agent/节点会让同 Agent 多会话无法各配模型，且与运行时取模型的会话口径冲突 |
+| R15 | **模型属于会话**：工作流默认模型在 `graph_sessions.model`，任务实例化覆盖模型在 `agent_sessions.model`（均单值 `provider/model`，空 = 沿用宿主默认；运行时须成对拆分 `provider` 与 `model`）；Agent 与节点上**没有**模型字段（v24 起已删列） | 把模型挂回 Agent/节点会让同 Agent 多会话无法各配模型，且与运行时取模型的会话口径冲突 |
 
 ---
 
@@ -118,11 +118,11 @@ node db/verify.mjs             # 门禁 4：双库（工作区 v26 / 全局 v24�
 
 | 内容 | 位置 |
 |---|---|
-| 分层架构全景、双库（工作区 v26 / 全局 v24）数据模型、Host 四层与 Client 组件体系、**完整修改速查表** | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) |
+| 分层架构全景、双库（工作区 v31 / 全局 v24）数据模型、Host 四层与 Client 组件体系、**完整修改速查表** | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) |
 | 归属 Skill、模板复制与四来源统计 | [docs/DETAIL.md](docs/DETAIL.md) |
 | 自动化控制面与派发协议 | [docs/automation-protocol.md](docs/automation-protocol.md) |
 | 运行时协作协议 RP v1 | [docs/runtime-protocol-v1.md](docs/runtime-protocol-v1.md) |
-| 设计方案（按题） | `docs/design/*.md`（现有：[Pi Agent 消息机制](docs/design/pi-agent-messaging.md)） |
+| 设计方案（按题） | `docs/design/*.md`（现有：pi-agent-messaging.md、state-machine-rework.md、agent-direct-chat.md） |
 | 双语文案正本 | [docs/i18n-dictionary-v1.json](docs/i18n-dictionary-v1.json) |
 | 面向用户的功能说明与安装用法 | [README.md](README.md) |
 

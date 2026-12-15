@@ -5,6 +5,7 @@ import { tr } from '../i18n';
 import { Avatar } from '../components/Avatar';
 import { StatusIcon } from '../components/Icons';
 import { LEGACY_STATUS_LABEL, TASK_STATUS_LABEL, NODE_STATUS_LABEL, TASK_OUTCOME_LABEL, PAUSE_PHASE_LABEL, taskStatusOf, statusTone } from '../../shared/status';
+import { MACARON_COLORS as TF_MACARON, avatarBg as tfAvatarBg, macaronFor as tfMacaronFor, randomSeed as tfRandomSeed, taskNormalNodes as tfTaskNormalNodes, taskSegments as tfTaskSegments } from './task-format';
 
 const h = React.createElement;
 /** LEGACY：Host 视图里旧 UI 状态名（todo/running/blocked/done/terminated/paused）的标签，只作显示兜底；判断状态一律用枚举值。 */
@@ -50,11 +51,10 @@ export const friendlyTimeCell = (value: any) => h('span', { className: 'pl-time'
 export const clockOf = (ms: any): string => { const d = new Date(Number(ms)); return isNaN(d.getTime()) ? '' : d.toTimeString().slice(0, 5); };
 export const ageText = (updatedAt: any, now = Date.now()): string => { if (!updatedAt) return ''; const ts = toMs(updatedAt); return Number.isFinite(ts) ? friendlyLabel(friendlyTime(ts, now)) : ''; };
 
-export const MACARON_COLORS = ['#FCA5A5', '#FDBA74', '#FDE68A', '#BEF264', '#86EFAC', '#5EEAD4', '#7DD3FC', '#93C5FD', '#A5B4FC', '#C4B5FD', '#F0ABFC', '#F9A8D4'];
-const ALPHA = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
-export function macaronFor(seed: any): string { let x = 0; for (const ch of String(seed || '?')) x = (x * 31 + ch.charCodeAt(0)) >>> 0; return MACARON_COLORS[x % MACARON_COLORS.length]; }
-export const avatarBg = (agent: any): string => { const c = String(agent?.avatarColor || '').toUpperCase(); return MACARON_COLORS.includes(c) ? c : macaronFor(agent?.avatarSeed || agent?.name || '?'); };
-export const randomSeed = (): string => Array.from({ length: 8 }, () => ALPHA[Math.floor(Math.random() * ALPHA.length)]).join('');
+export const MACARON_COLORS = TF_MACARON;
+export const macaronFor = tfMacaronFor;
+export const avatarBg = tfAvatarBg;
+export const randomSeed = tfRandomSeed;
 
 export function owner(agent: any, tier: any = null, avatarSize = 18) {
   return h('span', { className: 'pl-flex', style: { display: 'inline-flex', alignItems: 'center', gap: 5, maxWidth: '100%', overflow: 'hidden' } },
@@ -80,18 +80,14 @@ export const formatBytes = (size: any): string => {
   return n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`;
 };
 
-export const taskNormalNodes = (t: any) => (t?.nodes || []).filter((n: any) => n.nodeRole === 'normal');
+export const taskNormalNodes = tfTaskNormalNodes;
 export const taskHumanBlocked = (t: any) => (t?.nodes || []).filter((n: any) => n.status === 'blocked' && n.blockedReason === 'human');
 export const taskAnyBlocked = (t: any) => (t?.nodes || []).some((n: any) => n.status === 'blocked');
 export const taskCurrentNode = (t: any) => {
   const ns = taskNormalNodes(t);
   return ns.find((n: any) => n.status === 'running') || ns.find((n: any) => n.status === 'blocked') || ns.find((n: any) => n.status !== 'done' && n.status !== 'terminated' && n.isReady) || null;
 };
-export function taskSegments(t: any) {
-  const ns = taskNormalNodes(t), count = (st: string) => ns.filter((n: any) => n.status === st).length;
-  const done = count('done'), running = count('running'), blocked = count('blocked');
-  return { total: ns.length, done, running, blocked, todo: Math.max(0, ns.length - done - running - blocked) };
-}
+export const taskSegments = tfTaskSegments;
 export const taskRank = (t: any): number => { const st = taskStatusOf(t); return taskHumanBlocked(t).length ? 0 : taskAnyBlocked(t) ? 1 : st === 'running' ? 2 : st === 'not_started' ? 3 : 4; };
 export const taskCountText = (n: number): string => pluralText(n, tr('tasks.groupCountOne'), tr('tasks.groupCount'));
 export function groupAggregate(groupTasks: any[]): string {
@@ -105,7 +101,7 @@ export const taskMatches = (t: any, q: string): boolean => !q || [t.title, t.dis
 
 export function wfGuardText(raw: any): string {
   if (!raw) return '';
-  try { const v = JSON.parse(raw); if (v && typeof v === 'object') return String(v.condition || v.reason || v.when || v.text || ''); } catch {}
+  try { const v = JSON.parse(raw); if (v && typeof v === 'object') return String(v.condition || v.reason || v.when || v.text || ''); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ }
   return String(raw);
 }
 export const wfGuardJson = (text: any): string => String(text || '').trim() ? JSON.stringify({ condition: String(text).trim() }) : '';
@@ -121,11 +117,10 @@ export const AGENT_SLUG_RE = /^[a-z0-9_]{1,48}$/;
 /* v0.4 M3：会话稳定 key 的客户端派生（与 host design-repo.ts sessionKeyOf 同规则，改动必须两边同步）：
    剥 clone:agent: 前缀 → 小写去非 [a-z0-9] → 取前 8 位（空则 x）→ 's_' 前缀。 */
 export const graphSessionKeyOf = (agentId: any): string => 's_' + (String(agentId || '').replace(/^clone:agent:/i, '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 8) || 'x');
-export const modelsOf = (a: any): string[] => [...new Set([...(Array.isArray(a?.models) ? a.models : []), ...(a?.model ? [a.model] : [])].map((x: any) => String(x ?? '').trim()).filter(Boolean))];
 export const strListOf = (v: any): string[] => Array.isArray(v) ? [...new Set(v.map((x: any) => String(x ?? '').trim()).filter(Boolean))] : [];
 export const srcTagOf = (a: any, scope: string): string => (scope === 'global' || isShared(a && a.id)) ? tr('workflows.srcGlobal') : tr('workflows.srcOwn');
 
-export const normalizeModelName = (raw: any): string => { const s = String(raw || ''), i = s.lastIndexOf('|'); return (i >= 0 ? s.slice(i + 1).trim() : s.trim()) || String(raw || ''); };
+const normalizeModelName = (raw: any): string => { const s = String(raw || ''), i = s.lastIndexOf('|'); return (i >= 0 ? s.slice(i + 1).trim() : s.trim()) || String(raw || ''); };
 export const catalogModelOptions = (catalog: any) => (catalog?.providers || []).flatMap((p: any) => (p.models || []).map((m: any) => ({
   value: `${p.id}/${m.id}`, label: normalizeModelName(m.name || m.id), sub: `${p.id}/${m.id}`, group: p.name || p.id, keywords: `${p.id} ${p.name || ''} ${m.id} ${m.name || ''}`,
 })));

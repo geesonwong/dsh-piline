@@ -3,10 +3,9 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import {
-  openDatabase, withImmediateTx, readSchemaVersion, backupDatabase,
-  openWorkspaceDatabase,
-} from '../../lib/host/db.js';
+import { withImmediateTx, readSchemaVersion, backupDatabase } from '../../lib/host/core/db.js';
+import { openDatabase } from '../../lib/host/core/db.js';
+import { openWorkspaceDatabase } from '../../lib/host/core/paths.js';
 
 function tmp() { return mkdtempSync(join(tmpdir(), 'piline-db-')); }
 

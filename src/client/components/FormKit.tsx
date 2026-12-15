@@ -4,7 +4,6 @@
    Field        字段外壳（label 上方次要色 + 控件 + hint/error 行）
    TextInput    单行文本（名称）
    TextArea     多行文本（rows 默认 3；描述）
-   PromptTextArea 提示词（包装现有 PromptField，保留其高级编辑能力）
    RadioRow     2–4 项平铺单选（分段样式，role=radiogroup/radio + aria-checked）
    Select       唯一下拉实现（箭头右内 28px、宽度 100%、高 30）
    SearchPick   点击打开选择器的取值控件（当前值 + 更换 / 空态）
@@ -15,12 +14,18 @@
    ButtonRow    按钮区（统一右对齐） */
 import React from 'react';
 import { tr } from '../i18n';
-import { PromptField } from './PromptEditor';
 
-export function Field({ label, hint, error, htmlFor, children }: any) {
+/* ST-25（T014 S6）：Field 唯一实现（FormKit/FormPrimitives 合一）——
+   旧 FormPrimitives 调用形状（id/label/children/className/style → pl-field + label[for]）与
+   FormKit 形状（label/hint/error/_htmlFor → pl-fk-field）由同一函数按 props 出两种 DOM，样式类不变。 */
+export function Field({ id, label, hint, error, className, style, children }: any) {
+  const classic = className !== undefined || style !== undefined || (id !== undefined && hint === undefined && error === undefined);
+  if (classic) return (
+    <div className={'pl-field' + (className ? ' ' + className : '')} style={style}><label htmlFor={id}>{label}</label>{children}</div>
+  );
   return (
     <div className="pl-fk-field">
-      <label className="pl-fk-label" htmlFor={htmlFor}>{label}</label>
+      <label className="pl-fk-label" _htmlFor={id}>{label}</label>
       {children}
       {hint && !error ? <div className="pl-fk-hint">{hint}</div> : null}
       {error ? <div className="pl-fk-error">{error}</div> : null}
@@ -37,9 +42,6 @@ export function TextArea({ value, onChange, placeholder, rows = 3, disabled, ari
     aria-label={ariaLabel || placeholder} onChange={(e: any) => onChange?.(e.target.value)} />;
 }
 
-export function PromptTextArea({ value, onChange, ariaLabel, height = 160 }: any) {
-  return <PromptField value={value ?? ''} onChange={onChange} height={height} ariaLabel={ariaLabel} />;
-}
 
 export function RadioRow({ value, options, onChange, ariaLabel }: any) {
   return (
@@ -138,7 +140,7 @@ export function ButtonRow({ children }: any) {
 /* ===== v0.4 M8 字段三槽位：label → value → control，永不倒置 =====
    块内间距 6px；块间间距 20px（由 .pl-fk-section margin 承担，块与块之间不加任何分隔线）。
    label 必填；value / control 至少其一；空态是 value 的一种形态（统一空态样式）。 */
-export function FieldBlock({ label, required, htmlFor, value, control, hint, error }: any) {
+export function FieldBlock({ label, required, value, control, hint, error }: any) {
   if (label === undefined || label === null) throw new Error('FieldBlock requires a label');
   if (value === undefined && control === undefined) throw new Error('FieldBlock requires value or control');
   return (
@@ -171,28 +173,6 @@ export function ValueEntity({ avatar, name, slug, badge, subline }: any) {
         {badge || null}
       </div>
       {subline ? <div className="pl-fk-hint">{subline}</div> : null}
-    </div>);
-}
-
-/* 值区原子三：多值芯片，支持分组（groups: [{label?, items}]，组间换行）；
-   chip 可带前缀徽标（def）与删除按钮（onRemove）。 */
-export function ValueChips({ groups, emptyText }: any) {
-  const list = (groups || []).filter((g: any) => (g?.items || []).length || g?.label);
-  if (!list.length) return <span className="pl-fk-hint">{emptyText || tr('common.unset')}</span>;
-  return (
-    <div className="pl-fk-valuechips">
-      {list.map((g: any, gi: number) => (
-        <div className="pl-fk-chipgroup" key={g.label || gi}>
-          {g.label ? <div className="pl-fk-chipgroup-label">{g.label}</div> : null}
-          <div className="pl-fk-chips">
-            {(g.items || []).map((it: any) => (
-              <span key={it.key} className={'pl-fk-chip' + (it.owned ? ' owned' : '')} title={it.title || ''}>
-                {it.def ? <span className="def">{it.def}</span> : null}
-                <span className="txt">{it.label}</span>
-                {it.onRemove ? <button type="button" aria-label={it.removeLabel || tr('common.delete')} onClick={it.onRemove}>×</button> : null}
-              </span>))}
-          </div>
-        </div>))}
     </div>);
 }
 

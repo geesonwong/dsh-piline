@@ -2,13 +2,6 @@
 // session and derived subagents can load them from the skill catalogue, and
 // mirrored (as one-line pointers) into the derived prompts.
 
-export interface SkillDef {
-  name: string;
-  description: string;
-  whenToUse: string;
-  content: string;
-}
-
 export const PILINE_SKILLS = [
   {
     name: 'piline',

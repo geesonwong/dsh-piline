@@ -1,4 +1,3 @@
-export const PRIORITY_COLOR_KEYS = ['p0', 'p1', 'p2', 'p3', 'p4'];
 export function priorityColorKey(value: any) {
   if (value == null || value === '' || value === ' ') return null;
   const n = Number(value);

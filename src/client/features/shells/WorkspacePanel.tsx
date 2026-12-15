@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { tr, useLang } from '../../i18n';
-import { agentById, priorityBadge, priorityLabel, taskHumanBlocked } from '../../lib/format';
+import { agentById, priorityBadge, priorityLabel } from '../../lib/format';
 import { usePiline, useStoreTick } from '../../store/piline-store';
 import { runTaskFromPanel } from '../../bridge/composer';
 import { PromptDialog } from '../../components/Modal';

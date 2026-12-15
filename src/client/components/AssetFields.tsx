@@ -5,7 +5,6 @@ import { catalogModelOptions, formatModelOption, modelDisplayLabel } from '../li
 const MAX_MODELS = 12;
 const modelValueLabel = (v: any): string => formatModelOption(String(v || ''));
 const modelTitleOf = (v: any, catalogOrOptions?: any): string => modelDisplayLabel(String(v || ''), catalogOrOptions);
-export const modelDisplayName = modelTitleOf;
 
 type ComboOption = { value: string; label: string; group?: string; sub?: string; keywords?: string; free?: boolean };
 

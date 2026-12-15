@@ -7,7 +7,7 @@ import {
   resolveProfileDir, resolveGlobalDataDir, resolveGlobalDbPath,
   resolveWorkspaceDataDir, resolveWorkspaceDbPath,
   ensureWorkspaceDataDir, ensureGlobalDataDir, resolvePaths,
-} from '../../lib/host/paths.js';
+} from '../../lib/host/core/paths.js';
 
 test('ctx.profileContext.dir wins over env', () => {
   const dir = resolveProfileDir({ profileContext: { dir: '/tmp/profile-a' } }, { DSH_PROFILE_DIR: '/tmp/env-profile', DSH_HOME: '/tmp/home' }, '/tmp/user');

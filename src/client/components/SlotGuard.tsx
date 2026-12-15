@@ -9,8 +9,8 @@ export class SlotGuard extends React.Component<SlotGuardProps, { error: any }> {
   static getDerivedStateFromError(error: any) { return { error }; }
   componentDidCatch(error: any, info: any) {
     const key = 'plCrash_' + (this.props.label || 'slot');
-    try { (window as any)[key] = String(error?.stack || error).replace(/https?:\/\/[^\s)]+/g, 'URL').slice(0, 1600); } catch {}
-    try { (window as any)[key + '_tree'] = String(info?.componentStack || '').slice(0, 1600); } catch {}
+    try { (window as any)[key] = String(error?.stack || error).replace(/https?:\/\/[^\s)]+/g, 'URL').slice(0, 1600); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ }
+    try { (window as any)[key + '_tree'] = String(info?.componentStack || '').slice(0, 1600); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ }
   }
   render() {
     if (!this.state.error) return this.props.children as React.ReactElement;

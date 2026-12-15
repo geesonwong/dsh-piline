@@ -17,7 +17,7 @@ export class StoreManager {
     if (isNew) this.locks.set(lockKey, acquireLock(dataDir, { owner }));
     try { return fn(); }
     catch (error) {
-      if (isNew) { const lock = this.locks.get(lockKey); if (lock) { try { lock.release(); } catch {} this.locks.delete(lockKey); } }
+      if (isNew) { const lock = this.locks.get(lockKey); if (lock) { try { lock.release(); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ } this.locks.delete(lockKey); } }
       throw error;
     }
   }
@@ -64,12 +64,12 @@ export class StoreManager {
   close(): void {
     if (this.closed) return;
     this.closed = true;
-    for (const store of this.stores.values()) { try { store.db.close(); } catch {} }
+    for (const store of this.stores.values()) { try { store.db.close(); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ } }
     this.stores.clear();
-    try { this.globalDb?.close(); } catch {}
+    try { this.globalDb?.close(); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ }
     this.globalDb = null; this.globalReady = false;
     const locks = [...this.locks.values()].reverse();
     this.locks.clear();
-    for (const lock of locks) { try { lock.release(); } catch {} }
+    for (const lock of locks) { try { lock.release(); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ } }
   }
 }

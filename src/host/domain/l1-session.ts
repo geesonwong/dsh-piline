@@ -5,12 +5,13 @@
 import { randomUUID } from 'node:crypto';
 import { type WorkspaceContext } from '../core/store-manager.js';
 import { createDispatchMessage } from './dispatch-message.js';
+import { isTopLevelL1Session } from '../repo/prompt-repo.js';
 
 const sessionApi = (runtime: any) => runtime?.sessionController || null;
 /** 宿主是否具备「顶层会话」能力：能建会话且能给它发消息。 */
 export const canOpenTopLevelL1 = (runtime: any) => { const sc = sessionApi(runtime); return !!(sc && typeof sc.create === 'function' && typeof sc.prompt === 'function'); };
 /** 该会话是否为顶层 L1（绑定角色 L1 且无父会话）。 */
-export const isTopLevelL1 = (db: any, sessionId: any) => !!db.prepare("SELECT 1 FROM agent_sessions WHERE session_id=? AND role='L1' AND parent_session_id IS NULL").get(String(sessionId ?? ''));
+export const isTopLevelL1 = (db: any, sessionId: any) => isTopLevelL1Session(db, sessionId);
 
 export interface OpenL1Options { title: string; prompt: string; model?: { provider: string; model: string } | null; signal?: any }
 
@@ -25,8 +26,8 @@ export async function openL1TopLevelSession(wctx: WorkspaceContext, runtime: any
   const sessionId = String(created?.sessionId || '');
   if (!sessionId) throw new Error('宿主未返回新会话 id');
   let modelApplied = false;
-  if (p.model?.provider && p.model?.model) { try { await sc.selectModel?.({ sessionId, provider: p.model.provider, model: p.model.model }); modelApplied = true; } catch {} }
-  try { if (sc.rename) await sc.rename({ sessionId, title: p.title }); } catch {}
+  if (p.model?.provider && p.model?.model) { try { await sc.selectModel?.({ sessionId, provider: p.model.provider, model: p.model.model }); modelApplied = true; } catch (e: any) { console.warn('[piline] l1-session best-effort step failed:', e?.message || e); } }
+  try { if (sc.rename) await sc.rename({ sessionId, title: p.title }); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ }
   /* prompt 请求对象对宿主可见：宿主若回填规范会话 id（例如复用了一个已有的空白会话），以下面的回填值为准。 */
   const request: any = { requestId: randomUUID(), sessionId, mode: 'queue', content: [{ type: 'text', text: p.prompt }] };
   await sc.prompt(request, p.signal);
@@ -51,14 +52,14 @@ export async function followupTopLevelSession(runtime: any, sessionId: string, t
   try { agent.followup(createDispatchMessage(text)); return 'followup'; } catch { return 'unavailable'; }
 }
 /** 取消顶层会话当前这一轮（终止任务用）。 */
-export const cancelTopLevelSession = async (runtime: any, sessionId: string) => { try { const sc = sessionApi(runtime); if (typeof sc?.cancel === 'function') await sc.cancel({ sessionId }); } catch {} };
+export const cancelTopLevelSession = async (runtime: any, sessionId: string) => { try { const sc = sessionApi(runtime); if (typeof sc?.cancel === 'function') await sc.cancel({ sessionId }); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ } };
 /** 把顶层会话从侧边栏归档（任务完成/终止后收口；会话本身保留，可由人找回）。 */
-export const archiveTopLevelSession = async (runtime: any, sessionId: string) => { try { const wc = runtime?.workspaceController; if (typeof wc?.archiveSession === 'function') await wc.archiveSession({ sessionId }); } catch {} };
+export const archiveTopLevelSession = async (runtime: any, sessionId: string) => { try { const wc = runtime?.workspaceController; if (typeof wc?.archiveSession === 'function') await wc.archiveSession({ sessionId }); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ } };
 /** 取某任务顶层 L1 会话的在线 Agent；不在线时先唤醒（给它的下级 L2 转发消息需要它作为发送方）。 */
 export async function liveAgentOfSession(runtime: any, sessionId: string | null | undefined): Promise<any | undefined> {
   if (!sessionId) return undefined;
   const direct = runtime?.agents?.get?.(sessionId);
   if (direct) return direct;
-  try { const r = await sessionApi(runtime)?.resolveAgent?.(sessionId); if (r?.agent) return r.agent; } catch {}
+  try { const r = await sessionApi(runtime)?.resolveAgent?.(sessionId); if (r?.agent) return r.agent; } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ }
   return undefined;
 }

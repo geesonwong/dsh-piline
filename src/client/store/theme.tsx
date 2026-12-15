@@ -7,8 +7,8 @@ const h = React.createElement;
 const systemPrefersDark = () => { try { return typeof matchMedia === 'function' && matchMedia('(prefers-color-scheme: dark)').matches; } catch { return false; } };
 const resolveThemeMode = (mode: string): 'light' | 'dark' => (mode === 'light' || mode === 'dark') ? mode : (systemPrefersDark() ? 'dark' : 'light');
 const paintAndNotify = () => {
-  try { for (const el of Array.from(document.querySelectorAll('[data-pl-theme]'))) el.setAttribute('data-pl-theme', themeStore.resolved); } catch {}
-  for (const fn of Array.from(themeStore.listeners)) { try { fn(); } catch {} }
+  try { for (const el of Array.from(document.querySelectorAll('[data-pl-theme]'))) el.setAttribute('data-pl-theme', themeStore.resolved); } catch (e: any) { console.warn('[piline] theme best-effort step failed:', e?.message || e); }
+  for (const fn of Array.from(themeStore.listeners)) { try { fn(); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ } }
 };
 
 const themeStore: { mode: string; resolved: 'light' | 'dark'; listeners: Set<() => void> } = { mode: loadThemeMode(), resolved: 'light', listeners: new Set() };
@@ -38,8 +38,8 @@ export function syncHostTheme(): () => void {
   };
   let mql: MediaQueryList | null = null;
   try { if (typeof matchMedia === 'function') { mql = matchMedia('(prefers-color-scheme: dark)'); mql?.addEventListener?.('change', onSystemTheme); } } catch { mql = null; }
-  try { (window as any).__pilineTheme = themeStore; } catch {}
-  return () => { try { mql?.removeEventListener?.('change', onSystemTheme); } catch {} };
+  try { (window as any).__pilineTheme = themeStore; } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ }
+  return () => { try { mql?.removeEventListener?.('change', onSystemTheme); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ } };
 }
 
 export function PlRoot({ className, domRef, children }: { className?: string; domRef?: any; children?: any }) {

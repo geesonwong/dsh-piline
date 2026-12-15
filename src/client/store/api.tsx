@@ -1,9 +1,11 @@
 import { isReadonlyAction } from '../../shared/contracts';
-import { cacheFor, normalizeState, adoptRevision, notify, announceChange } from './piline-store';
+import { cacheFor, normalizeState, adoptRevision, notify, announceChange } from './store-core';
+import { reportClientError } from './client-errors';
+import type { ActionPayload } from '../../shared/action-contracts.js';
 
-export type ActionResult<T = any> = { ok: true; data: T } | { ok: false; error: string; code?: string };
+type ActionResult<T = any> = { ok: true; data: T } | { ok: false; error: string; code?: string };
 
-export async function call(path: string, options: any = {}): Promise<any> {
+export async function call(path: string, options: ActionPayload = {}): Promise<any> {
   const response = await fetch(path, {
     credentials: 'same-origin',
     headers: { accept: 'application/json', ...(options?.body ? { 'content-type': 'application/json' } : {}) },
@@ -17,14 +19,14 @@ export async function call(path: string, options: any = {}): Promise<any> {
 
 const actionPath = (scope: string) => scope === 'workspace' ? '/api/piline/action' : '/api/piline/global/action';
 const post = (scope: string, type: string, payload: any, sessionId?: string) => call(actionPath(scope), { method: 'POST', body: JSON.stringify({ type, payload, sessionId }) });
-const failed = (e: any): ActionResult => ({ ok: false, error: e?.message || String(e), code: e?.code });
+const failed = (e: any): ActionResult => { reportClientError(e, 'action'); return { ok: false, error: e?.message || String(e), code: e?.code }; };
 
 /** 只读动作通道：从不触碰 state 缓存、revision 或 BroadcastChannel。 */
-export async function queryAction(scope: string, type: string, payload?: any, sessionId?: string): Promise<ActionResult> {
+export async function queryAction(scope: string, type: string, payload?: ActionPayload, sessionId?: string): Promise<ActionResult> {
   try { return { ok: true, data: (await post(scope, type, payload, sessionId)).data }; } catch (e: any) { return failed(e); }
 }
 
-export async function postAction(scope: string, type: string, payload?: any, sessionId?: string): Promise<ActionResult> {
+export async function postAction(scope: string, type: string, payload?: ActionPayload, sessionId?: string): Promise<ActionResult> {
   const target = scope === 'global' ? 'globalDesign' : scope;
   const readonly = isReadonlyAction(scope === 'global' ? 'global' : 'workspace', type, payload);
   try {
@@ -32,7 +34,7 @@ export async function postAction(scope: string, type: string, payload?: any, ses
     if (readonly) return { ok: true, data: res.data };
     const sid = target === 'workspace' ? sessionId : undefined, c = cacheFor(target, sid);
     c.state = normalizeState(c.state, res.data, target);
-    c.error = null; adoptRevision(res.rev); notify(target, sid); announceChange();
+    c.error = null; adoptRevision(res.rev); if (typeof res.rev === 'number') c.rev = res.rev; notify(target, sid); announceChange(typeof res.rev === 'number' ? { rev: res.rev, scopes: [target] } : undefined);
     return { ok: true, data: res.data };
   } catch (e: any) { return failed(e); }
 }
@@ -49,10 +51,10 @@ export async function skillAction(scopeOrType: string, typeOrPayload?: any, payl
 }
 
 const CATALOG_TTL_MS = 30_000, EMPTY_CATALOG = { providers: [] as any[], skills: [] as any[] };
-const catalogCache = new Map<string, { data: { providers: any[]; skills: any[] }; at: number }>();
-const catalogInflight = new Map<string, Promise<{ providers: any[]; skills: any[] }>>();
+const catalogCache = new Map<string, { data: { providers: ActionPayload[]; skills: ActionPayload[] }; at: number }>();
+const catalogInflight = new Map<string, Promise<{ providers: ActionPayload[]; skills: ActionPayload[] }>>();
 
-export async function fetchCatalog(sessionId?: string, opts: { force?: boolean } = {}): Promise<{ providers: any[]; skills: any[] }> {
+export async function fetchCatalog(sessionId?: string, opts: { force?: boolean } = {}): Promise<{ providers: ActionPayload[]; skills: ActionPayload[] }> {
   const key = String(sessionId || ''), now = Date.now();
   if (!opts.force) {
     const hit = catalogCache.get(key); if (hit && now - hit.at < CATALOG_TTL_MS) return hit.data;

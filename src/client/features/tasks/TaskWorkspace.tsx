@@ -23,7 +23,7 @@ export function TaskWorkspace(props: any) {
     const apply = () => {
       setBarWide((el.clientWidth || 0) >= 720);
       const rr = (root || el).getBoundingClientRect();
-      let padB = 0; try { padB = parseFloat(getComputedStyle(root || el).paddingBottom || '0') || 0; } catch {}
+      let padB = 0; try { padB = parseFloat(getComputedStyle(root || el).paddingBottom || '0') || 0; } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ }
       setAvail(Math.max(320, Math.round(rr.bottom - padB - el.getBoundingClientRect().top)));
     };
     apply();
@@ -36,7 +36,7 @@ export function TaskWorkspace(props: any) {
 
   const startTreeResize = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button != null && e.button !== 0) return;
-    e.preventDefault(); try { e.currentTarget.focus(); } catch {} cleanupRef.current?.();
+    e.preventDefault(); try { e.currentTarget.focus(); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ } cleanupRef.current?.();
     const startX = e.clientX, startW = treeW, onMove = (ev: PointerEvent) => setTreeW(clampTreeW(startW + (startX - ev.clientX)));
     const listen = (on: boolean) => { for (const ev of ['pointermove', 'pointerup', 'pointercancel'] as const) (on ? document.addEventListener : document.removeEventListener).call(document, ev, (ev === 'pointermove' ? onMove : finish) as EventListener); };
     const finish = () => { cleanupRef.current = null; listen(false); document.body.style.userSelect = ''; document.body.style.cursor = ''; setTreeResizing(false); };

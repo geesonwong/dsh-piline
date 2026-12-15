@@ -11,7 +11,7 @@ import { execFileSync } from 'node:child_process';
 import { DatabaseSync } from 'node:sqlite';
 import { PilineService, agentBasePrompt, normalizeProjectPrompt, PROJECT_PROMPT_MAX_CHARS } from '../../lib/host/service.js';
 import { newTestService, seedLocalTestWorkflow } from '../fixtures/seed-fixture.mjs';
-import { ensureDatabase, SCHEMA_VERSION } from '../../lib/host/lifecycle.js';
+import { ensureDatabase, SCHEMA_VERSION } from '../../lib/host/core/migrator.js';
 import { createLegacyWorkspaceDb } from '../fixtures/legacy-db.mjs';
 import { registerAutomation } from '../../lib/host/tools.js';
 
@@ -31,7 +31,7 @@ test('fresh database includes workspace_settings (v14) and SCHEMA_VERSION is 25'
   try {
     const up = ensureDatabase(join(ws, '.piline', 'piline.db'), { kind: 'workspace', schemaPath: workspaceSchemaPath, workspaceId: 'ws-1', workspacePath: ws });
     assert.equal(up.schemaVersion, SCHEMA_VERSION);
-    assert.equal(SCHEMA_VERSION, 30, 'schema bumped to v30 (session archive)');
+    assert.equal(SCHEMA_VERSION, 31, 'schema bumped to v31 (drop unused columns)');
     const db = up.db;
     const cols = db.prepare("SELECT name,type,\"notnull\",pk FROM pragma_table_info('workspace_settings') ORDER BY name").all();
     assert.deepEqual(cols.map(c => c.name), ['key', 'updated_at', 'value']);
@@ -193,7 +193,7 @@ test('verify.mjs passes on the real schema and fails when workspace_settings is 
    真机缺陷：event() 曾把缺省 taskId（undefined）直接绑定进 node:sqlite，
    宿主驱动拒绝绑定（"Provided value cannot be bound to SQLite parameter 2"），
    workspace.prompt.save 整笔失败。以下两条走真实 node:sqlite + ensureDatabase 建库。 */
-import { withImmediateTx } from '../../lib/host/db.js';
+import { withImmediateTx } from '../../lib/host/core/db.js';
 
 test('REGRESSION: workspace.prompt.save persists on a real node:sqlite db (ensureDatabase-built) and records a workspace-subject event', () => {
   const { root, ws } = make();

@@ -5,7 +5,7 @@
 // ④ 客户端源码不得出现相对路径 require()（浏览器加载器解析不了，面板会空白）。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { TASK_COLUMN_IDS, TASK_REQUIRED_COLUMNS } from '../../lib/host/tasks.js';
+import { TASK_COLUMN_IDS, TASK_REQUIRED_COLUMNS } from '../../lib/host/domain/task-engine.js';
 import {
   TASK_COLUMN_IDS as SHARED_TASK_COLUMN_IDS,
   TASK_REQUIRED_COLUMNS as SHARED_TASK_REQUIRED_COLUMNS,

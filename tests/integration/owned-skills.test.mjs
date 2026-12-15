@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { PilineService } from '../../lib/host/service.js';
-import { ensureDatabase, SCHEMA_VERSION, GLOBAL_SCHEMA_VERSION } from '../../lib/host/lifecycle.js';
+import { ensureDatabase, SCHEMA_VERSION, GLOBAL_SCHEMA_VERSION } from '../../lib/host/core/migrator.js';
 import { createLegacyWorkspaceDb, createLegacyGlobalDb } from '../fixtures/legacy-db.mjs';
 import { registerAutomation } from '../../lib/host/tools.js';
 import { newTestService, TEST_LEAD } from '../fixtures/seed-fixture.mjs';
@@ -21,7 +21,7 @@ import {
   discoverSystemSkillNames, findProjectRoot, ownedSkillsConflictErrors, parseSkillFrontmatter,
   parseOwnedSkills, validateOwnedSkills, writeOwnedSkills, writeWorkspaceSkill,
   readWorkspaceSkill, discoverWorkspaceSkills,
-} from '../../lib/host/owned-skills.js';
+} from '../../lib/host/domain/skills-config.js';
 import { skillRefsExceptOwners } from '../../lib/shared/owned-skills.js';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
@@ -144,7 +144,7 @@ test('migration v17->v18: 两库都新增 owned_skills_json，默认 []，数据
     wsDb.close();
     const upWs = ensureDatabase(wsPath, { kind: 'workspace', schemaPath: workspaceSchemaPath, workspaceId: 'ws-1', workspacePath: join(root, 'ws') });
     assert.equal(upWs.schemaVersion, SCHEMA_VERSION);
-    assert.equal(SCHEMA_VERSION, 30, 'schema bumped to v30 (session archive)');
+    assert.equal(SCHEMA_VERSION, 31, 'schema bumped to v31 (drop unused columns)');
     for (const table of ['agents', 'graph_nodes']) {
       const col = upWs.db.prepare(`SELECT dflt_value d FROM pragma_table_info('${table}') WHERE name='owned_skills_json'`).get();
       assert.ok(col, `${table}.owned_skills_json exists after migration`);
