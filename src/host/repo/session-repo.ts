@@ -20,6 +20,16 @@ export const latestL2InstanceOfAgent = (db: SqlDb, taskId: SqlRow, agentId: stri
 export const reassignNodeInstance = (tx: SqlDb, newInstanceId: string, now: number, taskId: SqlRow, oldInstanceId: string) =>
   tx.prepare('UPDATE nodes SET assignee_session_id=?, updated_at=? WHERE task_id=? AND assignee_session_id=?').run(newInstanceId, now, taskId, oldInstanceId);
 export const deleteSessionRow = (tx: SqlDb, rowId: string) => tx.prepare('DELETE FROM agent_sessions WHERE id=?').run(rowId);
+/* T015 R3 事件 1：真实宿主在 startActivation 返回前就触发 subagent/start，onSubagentStart 已为 childId
+   补了一行未绑定的「发现行」（session_key=NULL、agent_id=NULL）。这里把它的节点引用迁回预建实例并删掉该行，
+   之后把 childId 写到实例行的 session_id 上才不会撞 UNIQUE(session_id)。引擎派生与手动 bind 共用此收口。 */
+export const absorbDiscoveryRow = (tx: SqlDb, childId: string, instanceId: string, taskId: SqlRow, now: number) => {
+  const row = tx.prepare('SELECT id FROM agent_sessions WHERE session_id=? AND id<>?').get(childId, instanceId);
+  if (!row) return null;
+  tx.prepare('UPDATE nodes SET assignee_session_id=?, updated_at=? WHERE task_id=? AND assignee_session_id=?').run(instanceId, now, taskId, row.id);
+  tx.prepare('DELETE FROM agent_sessions WHERE id=?').run(row.id);
+  return String(row.id);
+};
 export const bindChildToInstance = (tx: SqlDb, childId: string, parentSessionId: SqlRow, agentId: SqlRow, now: number, instanceId: string) =>
   tx.prepare("UPDATE agent_sessions SET session_id=?, status='running', parent_session_id=COALESCE(parent_session_id, ?), agent_id=COALESCE(?, agent_id), last_active_at=?, closed_at=NULL WHERE id=?").run(childId, parentSessionId, agentId, now, instanceId);
 export const sessionRowByIdRow = (tx: SqlDb, rowId: string) => tx.prepare('SELECT * FROM agent_sessions WHERE id=?').get(rowId);

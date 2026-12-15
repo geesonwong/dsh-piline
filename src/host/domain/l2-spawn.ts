@@ -7,7 +7,8 @@ import { enqueueDispatch, recordRevision } from '../repo/dispatch-repo.js';
 import { agentBasePrompt, projectPromptOfDb } from './skills-config.js';
 import { dshSpawnNameOf } from './agent.js';
 import { blockNodeForHuman, effectiveNodeRuntime, l2HandoffLines, layeredPrompt, nodeDispatchCause, nodeReadyPayload, resolveContinuableProvider } from './task-engine.js';
-import { agentRowById, bindChildSession, clearNodeLease, failRunningNodeRun, l1SessionIdBySessionId, l2SpawnCandidateRows, nodeRowOf, ownerUnavailableForNodeExists, readyNodesOfInstance, respawnAfterPauseExists, respawnTryCount, resetNodeToReady, sessionModelOf, stuckL2Rows, taskRowOf, unbindDeadSession } from '../repo/l2-spawn-repo.js';
+import { agentRowById, bindChildSession, clearNodeLease, failRunningNodeRun, l1SessionIdBySessionId, l2SpawnCandidateRows, nodeRowOf, ownerUnavailableForNodeExists, readyNodesOfInstance, respawnAfterPauseExists, respawnTryCount, resetNodeToReady, sessionModelOf, spawnFailedBefore, stuckL2Rows, taskRowOf, unbindDeadSession } from '../repo/l2-spawn-repo.js';
+import { absorbDiscoveryRow } from '../repo/session-repo.js';
 import { liveAgentOfSession } from './l1-session.js';
 import { isTaskPaused } from '../../shared/status.js';
 
@@ -15,6 +16,12 @@ import { isTaskPaused } from '../../shared/status.js';
 const SPAWN_BUDGET_PER_SWEEP = 3;
 /* 同一环节的派生在途标记（进程内）：startActivation 期间节点仍是 not_started，下一轮巡检不能重复派生。 */
 const inFlight = new Set<string>();
+/* 派生失败后的短退避与事件去重（T015 R3 事件 1：宿主/网关短暂故障时，旧逻辑每 1.5s 重试一次并写一条
+   node.spawn-failed，3 分钟刷了 115 条）。同一节点同一错误只记一次事件，按次退避到上限；
+   成功绑定后清空，下次真故障可重新记录。 */
+const SPAWN_FAIL_BACKOFF_BASE_MS = 3_000;
+const SPAWN_FAIL_BACKOFF_MAX_MS = 60_000;
+const spawnFailures = new Map<string, { count: number; nextAt: number; message: string }>();
 
 export function l2SpawnCandidates(db: any): any[] {
   /* 就绪、未开始、指派给了某个 L2 实例、且该实例没有在线会话的业务环节。 */
@@ -68,6 +75,8 @@ export async function sweepSpawnL2(service: any): Promise<number> {
     for (const c of l2SpawnCandidates(db)) {
       if (spawned >= SPAWN_BUDGET_PER_SWEEP) return spawned;
       if (inFlight.has(c.node_id)) continue;
+      const failed = spawnFailures.get(c.node_id);
+      if (failed && Date.now() < failed.nextAt) continue;
       const task = taskRowOf(db, c.task_id);
       const pausedTask = isTaskPaused(task);
       /* L1 不在线时先唤醒它——L2 要挂在它的会话树下（L2 仍属 L1 名下）。 */
@@ -90,11 +99,11 @@ export async function sweepSpawnL2(service: any): Promise<number> {
       try {
         const spec = splitModel(db, c);
         const promptText = layeredPrompt({ projectPrompt: projectPromptOfDb(db), agentPrompt: agentBasePrompt(agent), task, dir: task.temp_dir, role: 'L2', agentName: agent?.display_name || agent?.name || 'L2', extraLines: l2HandoffLines(node) });
-        /* 宿主对同一位创建者永久占用子代理名字（catalog committed）：首次派生叫 t014-dev，崩溃重派再用同名会被
-           DUPLICATE_AGENT_NAME 拒绝，节点卡在「待领取」且每轮巡检刷一条 node.spawn-failed。重派轮次改用带尝试号的新名字。 */
-        const tries = respawnTryCount(db, c.task_id, c.node_id);
+        /* 宿主对同一位创建者永久占用子代理名字（catalog committed）：同名重试会被 DUPLICATE_AGENT_NAME 拒绝。
+           崩溃重派与派生失败重试一律改用新名字；首派失败后事件可能已去重，所以再看内存失败态。 */
+        const retriedBefore = Boolean(spawnFailures.get(c.node_id)) || spawnFailedBefore(db, c.task_id, c.node_id) || respawnTryCount(db, c.task_id, c.node_id) > 0;
         const baseName = dshSpawnNameOf(c.runtime_name || `${c.session_key}-l2`) || `piline-${String(c.node_id).replace(/[^a-z0-9]/g, '').slice(0, 8)}`;
-        const spawnName = tries > 0 ? `${baseName.slice(0, 26)}-r${tries + 1}` : baseName;
+        const spawnName = retriedBefore ? `${baseName.slice(0, 22)}-${Date.now().toString(36).slice(-6)}` : baseName;
         const activation = await sub.startActivation({
           provider, label: c.display_name || node.name, name: spawnName,
           prompt: [{ type: 'text', text: promptText }], parent, signal: AbortSignal.timeout(30000), delivery: 'parent', cwd: wctx.workspace?.path,
@@ -102,6 +111,8 @@ export async function sweepSpawnL2(service: any): Promise<number> {
         });
         const childId = String(activation.childId);
         withImmediateTx(db, tx => {
+          /* 宿主钩子可能已为 childId 建了发现行：先吸收，再绑到预建实例行（与 bindL2Domain 的 dropBoundRow 同义）。 */
+          absorbDiscoveryRow(tx, childId, c.instance_id, task.id, Date.now());
           bindChildSession(tx, childId, l1Session, agent.id, c.instance_id);
           /* 同一实例名下其它已就绪环节一并交给它（与 bindL2 的补派逻辑一致）。
              暂停冻结期间只派这一次崩溃续做的环节，不动同实例名下其它就绪环节。 */
@@ -109,10 +120,13 @@ export async function sweepSpawnL2(service: any): Promise<number> {
           const ready = pausedTask ? readyAll.filter((n: any) => n.id === node.id) : readyAll;
           for (const n of ready) enqueueDispatch(tx, { taskId: task.id, nodeId: n.id, targetSessionId: childId, targetRole: 'L2', type: 'node.ready', causeId: nodeDispatchCause(tx, task.id, n.id), payload: { ...nodeReadyPayload(tx, wctx.globalDb, task, n, effectiveNodeRuntime(tx, wctx.globalDb, task.id, n), 'self'), ...(n.id === node.id ? { spawnedBy: 'engine' } : {}) } });
         });
+        spawnFailures.delete(c.node_id);
         spawned += 1;
       } catch (e: any) {
-        /* 派生失败不重试到死：记一条事件，节点保持就绪，下一轮巡检再试；连续失败由人工从卡片看到。 */
-        try { withImmediateTx(db, tx => recordRevision(tx, { taskId: task.id, nodeId: c.node_id, eventType: 'node.spawn-failed', note: `引擎派生 L2 失败：${String(e?.message || e).slice(0, 200)}`, actorKind: 'engine' })); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ }
+        /* 派生失败不重试到死：同一错误只记一次事件，节点保持就绪，按退避重试；事件变化或成功后的下次失败会再记。 */
+        const message = String(e?.message || e).slice(0, 200), prev = spawnFailures.get(c.node_id), count = (prev?.count || 0) + 1;
+        spawnFailures.set(c.node_id, { count, nextAt: Date.now() + Math.min(SPAWN_FAIL_BACKOFF_MAX_MS, SPAWN_FAIL_BACKOFF_BASE_MS * 2 ** (count - 1)), message });
+        if (!prev || prev.message !== message) try { withImmediateTx(db, tx => recordRevision(tx, { taskId: task.id, nodeId: c.node_id, eventType: 'node.spawn-failed', note: `引擎派生 L2 失败：${message}`, actorKind: 'engine' })); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ }
       } finally { inFlight.delete(c.node_id); }
     }
   }

@@ -9,7 +9,7 @@ import { getTaskById } from '../repo/task-repo.js';
 import { getAgentSessionById, setAgentSessionArchivedAt } from '../repo/agent-chat-repo.js';
 import { insertTaskEvent, insertToolAudit, upsertSessionBinding } from '../repo/collab-repo.js';
 import { taskStatusRowOf } from '../repo/task-engine-repo.js';
-import { activateInstance, activeNodeOfInstance, sessionRowIdOf, allSessionIndexRows, agentListRows, bindCandidateNodes, bindChildToInstance, bindNodeToInstance, childBelongsToParent, closeOrActivateSession, deleteSessionRow, eventCountOf, instanceBySessionKey, latestL2InstanceOfAgent, liveAgentById, liveAgentByIdOrName, l1RootSessionIds, nodeAssigneeKindOf, nodeBindEventExists, nodeSessionKeyOf, reassignNodeInstance, runningNodesOfInstance, sessionRefRow, sessionRowByIdRow, sessionRowBySessionId, setSessionStatus, taskIndexRows, taskSessionRows , nodeOfTaskById, activateSessionRow } from '../repo/session-repo.js';
+import { absorbDiscoveryRow, activateInstance, activeNodeOfInstance, sessionRowIdOf, allSessionIndexRows, agentListRows, bindCandidateNodes, bindChildToInstance, bindNodeToInstance, childBelongsToParent, closeOrActivateSession, eventCountOf, instanceBySessionKey, latestL2InstanceOfAgent, liveAgentById, liveAgentByIdOrName, l1RootSessionIds, nodeAssigneeKindOf, nodeBindEventExists, nodeSessionKeyOf, runningNodesOfInstance, sessionRefRow, sessionRowByIdRow, sessionRowBySessionId, setSessionStatus, taskIndexRows, taskSessionRows , nodeOfTaskById, activateSessionRow } from '../repo/session-repo.js';
 import { agentBasePrompt, projectPromptOfDb } from './skills-config.js';
 import { blockNodeForHuman, ensureTaskDir, l2HandoffLines, layeredPrompt, nodeDispatchCause } from './task-engine.js';
 
@@ -114,10 +114,7 @@ export async function bindL2Domain(wctx: WorkspaceContext, actor: any, p: any, c
   let refilled: any[] = [];
   withImmediateTx(wctx.db, tx => {
     const now = Date.now();
-    if (dropBoundRow) {
-      reassignNodeInstance(tx, instance.id, now, t.id, dropBoundRow.id);
-      deleteSessionRow(tx, dropBoundRow.id);
-    }
+    if (dropBoundRow) absorbDiscoveryRow(tx, childId, instance.id, t.id, now);
     if (!reusedSessionId) {
       if (instance) {
         bindChildToInstance(tx, childId, actor.sessionId, agentRow.id, now, instance.id);

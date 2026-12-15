@@ -20,6 +20,8 @@ export const stuckL2Rows = (db: SqlDb) => db.prepare(`
         AND ai.status IN ('failed','closed')`).all();
 export const respawnTryCount = (db: SqlDb, taskId: string, nodeId: string) =>
   Number(db.prepare("SELECT count(*) c FROM task_events WHERE task_id=? AND node_id=? AND type='node.respawn'").get(taskId, nodeId)?.c || 0);
+export const spawnFailedBefore = (db: SqlDb, taskId: string, nodeId: string) =>
+  Boolean(db.prepare("SELECT 1 FROM task_events WHERE task_id=? AND node_id=? AND type='node.spawn-failed' LIMIT 1").get(taskId, nodeId));
 export const nodeRowOf = (db: SqlDb, nodeId: string) => db.prepare('SELECT * FROM nodes WHERE id=?').get(nodeId);
 export const taskRowOf = (db: SqlDb, taskId: string) => db.prepare('SELECT * FROM tasks WHERE id=?').get(taskId);
 export const sessionModelOf = (db: SqlDb, sessionId: string) => db.prepare('SELECT model FROM agent_sessions WHERE id=?').get(sessionId)?.model ?? null;
