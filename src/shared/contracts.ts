@@ -26,3 +26,8 @@ export function isReadonlyAction(scope: Scope, type: string | undefined | null, 
 }
 
 /** v29：一条 Agent 直接对话会话。agentRef＝工作区 Agent id 或 `shared:agent:<id>`（与 Agent 页卡片 id 同键）。 */
+
+/* 会话稳定 key 唯一真身（Host / Client 同源；与迁移 021 的 SQL 规则等价）：
+   剥 clone:agent: 前缀 → 小写去非 [a-z0-9] → 取前 8 位（空则 x）→ 's_' 前缀。 */
+export const sessionKeyBase = (agentId: unknown): string => String(agentId || '').replace(/^clone:agent:/i, '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 8) || 'x';
+export const sessionKeyOf = (agentId: unknown): string => 's_' + sessionKeyBase(agentId);
