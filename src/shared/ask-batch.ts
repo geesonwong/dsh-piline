@@ -11,6 +11,15 @@ export interface AskQuestion { title: string; detail: string; multi: boolean; op
 
 const clip = (v: any, n: number) => String(v ?? '').trim().slice(0, n);
 
+/* Agent 有时把选项序号也写进标题（「A. 收口」「B、xxx」），插件又按位置统一生成 A–H 字母，
+   原文照排会变成「- A. A. 收口」。只剥掉与本项应得字母一致的前缀；裸字母（「A 股」）和异位前缀是正文，不动。 */
+const SELF_NUMBER_RE = /^([A-Ha-h])\s*[.．、)）:：]\s*/;
+export function stripOptionLetter(label: string, index: number): string {
+  const m = SELF_NUMBER_RE.exec(label);
+  if (!m || m[1].toUpperCase() !== ASK_LETTERS[index]) return label;
+  return label.slice(m[0].length).trim() || label;
+}
+
 /** 把工具入参（单题旧形态或 questions 数组）归一为题目数组；标题与选项文字为空的项由调用方判错。 */
 export function normalizeAskQuestions(p: any): AskQuestion[] {
   const list = Array.isArray(p?.questions) && p.questions.length ? p.questions : [p];
@@ -18,9 +27,9 @@ export function normalizeAskQuestions(p: any): AskQuestion[] {
     title: clip(qq?.title ?? qq?.question, 500),
     detail: clip(qq?.detail ?? qq?.description ?? qq?.note, 2000),
     multi: qq?.multi === true || qq?.multi === 1,
-    options: (Array.isArray(qq?.options) ? qq.options : []).map((o: any) => (typeof o === 'string'
-      ? { label: clip(o, 200), description: '', recommended: false }
-      : { label: clip(o?.label ?? o?.title, 200), description: clip(o?.description, 500), recommended: o?.recommended === true }))
+    options: (Array.isArray(qq?.options) ? qq.options : []).map((o: any, i: number) => (typeof o === 'string'
+      ? { label: stripOptionLetter(clip(o, 200), i), description: '', recommended: false }
+      : { label: stripOptionLetter(clip(o?.label ?? o?.title, 200), i), description: clip(o?.description, 500), recommended: o?.recommended === true }))
       .filter((o: AskOption) => o.label).slice(0, ASK_MAX_OPTIONS),
   }));
 }
@@ -30,8 +39,8 @@ export function parseStoredOptions(json: any): AskOption[] {
   let raw: any = json;
   if (typeof raw === 'string') { try { raw = JSON.parse(raw || '[]'); } catch { return []; } }
   if (!Array.isArray(raw)) return [];
-  return raw.map((o: any) => (typeof o === 'string' ? { label: String(o), description: '', recommended: false }
-    : { label: String(o?.label ?? ''), description: String(o?.description ?? ''), recommended: o?.recommended === true })).filter((o: AskOption) => o.label);
+  return raw.map((o: any, i: number) => (typeof o === 'string' ? { label: stripOptionLetter(String(o).trim(), i), description: '', recommended: false }
+    : { label: stripOptionLetter(String(o?.label ?? '').trim(), i), description: String(o?.description ?? ''), recommended: o?.recommended === true })).filter((o: AskOption) => o.label);
 }
 
 /** 组内序号（从 1 起） → 选项字母。 */
@@ -86,7 +95,10 @@ export function formatAskList(batchLabel: string, qs: Array<AskQuestion & { seq?
     const n = q.seq || i + 1;
     lines.push(`**第${cnOrdinal(n)}、${q.title}**`);
     if (q.detail) lines.push(q.detail);
-    if (q.options.length) q.options.forEach((o, j) => lines.push(`- ${letterOf(q, j)}. ${o.label}${o.description ? ` —— ${o.description}` : ''}${o.recommended ? '（建议）' : ''}`));
+    if (q.options.length) q.options.forEach((o, j) => {
+      const label = stripOptionLetter(o.label, j);
+      lines.push(`- ${letterOf(q, j)}. ${label}${o.description ? ` —— ${o.description}` : ''}${o.recommended ? '（建议）' : ''}`);
+    });
     else lines.push('（无选项，请直接文字回答）');
     lines.push('');
   });

@@ -284,16 +284,63 @@ test('an option label containing spaces or separators is accepted verbatim from 
   try {
     const { l1 } = await start(svc, '含空格选项标签');
     const ask = svc.askUser(l1, { title: '怎么走？', options: [
-      { label: 'A. 收口本轮：30% 记为未达、另立专项；授权做 S7 文档 + R4 验收（推荐）', description: '记为未达' },
-      { label: 'B. 继续攻 30%：授权再开大批次高风险结构改写', description: '高风险' },
-      { label: 'C. 放宽行为等价', description: '' },
+      { label: '收口本轮：30% 记为未达、另立专项；授权做 S7 文档 + R4 验收（推荐）', description: '记为未达' },
+      { label: '继续攻 30%：授权再开大批次高风险结构改写', description: '高风险' },
+      { label: '放宽行为等价', description: '' },
     ] });
-    const chosen = 'B. 继续攻 30%：授权再开大批次高风险结构改写';
+    const chosen = '继续攻 30%：授权再开大批次高风险结构改写';
     // 面板提交的是选项的完整标签（不是字母）；标签里的空格与分隔符不能把它拆碎成空答案。
     const r = svc.answerBatch(ask.batchId, [{ messageId: ask.messageId, selected: [chosen], text: '' }], 'ui-session-7');
     assert.equal(r.answered, 1);
     assert.equal(askRow(svc, ask.messageId).status, 'answered');
     assert.equal(askRow(svc, ask.messageId).answer, chosen, 'the full label (with spaces) is stored, not dropped as an empty answer');
+  } finally { close(svc, root); }
+});
+
+test('self-numbered option labels lose their duplicate A./B. prefix exactly once (T014-6 regression)', async () => {
+  const { root, ctx } = make(); const svc = newTestService(ctx, {});
+  svc.attachRuntime(withTopLevelSessions(fakeRuntime()));
+  try {
+    const { l1 } = await start(svc, '选项自带字母去重');
+    const ask = svc.askUser(l1, { questions: [
+      { title: '怎么走？', options: [
+        { label: 'A. 接受现状收口（推荐）', description: 'S6 记未达' },
+        { label: 'B. 授权删功能面换 30%', description: '另列候选清单' },
+        { label: 'C. 继续啃客户端重写', description: '' },
+        { label: 'D. 停止 T014', description: '' },
+      ] },
+      { title: '保留原文？', options: ['A 股行情说明', 'A、B 两种都试'] },
+    ] });
+    assert.deepEqual(JSON.parse(askRow(svc, ask.messageIds[0]).options_json).map(o => o.label), ['接受现状收口（推荐）', '授权删功能面换 30%', '继续啃客户端重写', '停止 T014'], 'the ordinal prefix is removed from stored labels, the rest stays');
+    assert.ok(ask.listText.includes('- A. 接受现状收口（推荐） —— S6 记未达'), ask.listText);
+    assert.ok(ask.listText.includes('- B. 授权删功能面换 30% —— 另列候选清单'), ask.listText);
+    assert.ok(!ask.listText.includes('A. A.') && !ask.listText.includes('B. B.') && !ask.listText.includes('C. C.') && !ask.listText.includes('D. D.'), 'the reply-body list never doubles the letter');
+    assert.ok(ask.listText.includes('- A. A 股行情说明'), 'a bare letter without a numbering delimiter is ordinary text');
+    assert.ok(ask.listText.includes('- B. A、B 两种都试'), 'a prefix that is not this option\'s own ordinal is kept');
+    const r = svc.answerBatchFromChat(l1, { batchLabel: ask.batchLabel, answers: [{ n: 1, options: 'B' }, { n: 2, options: 'B' }] });
+    assert.equal(r.receipt, `已记录 ${ask.batchLabel}：1-B、2-B`, 'letters still resolve to the canonical option by position');
+    assert.equal(askRow(svc, ask.messageIds[0]).answer, '授权删功能面换 30%');
+    /* 面板入账同样能解析清理后的完整标签（含空格）。 */
+    const next = svc.askUser(l1, { title: '再确认？', options: [{ label: 'A. 继续推进', description: '' }, { label: 'B. 到此为止', description: '' }] });
+    const r2 = svc.answerBatch(next.batchId, [{ messageId: next.messageId, selected: ['继续推进'], text: '' }], 'ui-session-7');
+    assert.equal(r2.answered, 1);
+    assert.equal(askRow(svc, next.messageId).answer, '继续推进');
+  } finally { close(svc, root); }
+});
+
+test('legacy stored labels with their own A./B. prefix are displayed and answered once', async () => {
+  const { root, ctx } = make(); const svc = newTestService(ctx, {});
+  svc.attachRuntime(withTopLevelSessions(fakeRuntime()));
+  try {
+    const { l1 } = await start(svc, '旧行去重');
+    const ask = svc.askUser(l1, { title: '旧题？', options: ['甲端', '乙端'] });
+    const m = askRow(svc, ask.messageId);
+    svc.db.prepare('UPDATE human_asks SET options_json=? WHERE id=?').run(JSON.stringify([{ label: 'A. 甲端', description: '旧写法', recommended: false }, { label: 'B. 乙端', description: '', recommended: false }]), m.id);
+    const row = svc.state().asks.find(a => a.id === m.id);
+    assert.deepEqual(row.options.map(o => o.label), ['甲端', '乙端'], 'rows stored before the fix hydrate without the stale letter prefix');
+    const r = svc.answerBatch(m.batch_id, [{ messageId: m.id, selected: ['乙端'], text: '' }], 'ui-session-7');
+    assert.equal(r.answered, 1);
+    assert.equal(askRow(svc, m.id).answer, '乙端');
   } finally { close(svc, root); }
 });
 
