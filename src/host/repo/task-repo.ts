@@ -50,7 +50,7 @@ export function loadWorkspaceSnapshot(db: any) {
   const nodeRows = db.prepare(`${NODE_SELECT} ${NODE_ORDER}`).all();
   const edgeRows = db.prepare('SELECT id,task_id taskId,from_node_id fromId,to_node_id toId,kind,label,current_iterations currentIterations,max_iterations maxIterations FROM node_edges ORDER BY created_at').all();
   /* v0.4.0 M4：实例 = 合并后的 agent_sessions 行（role L1/L2，全部属于某任务）。 */
-  const instanceRows = db.prepare("SELECT ai.*, COALESCE(NULLIF(a.display_name,''),a.name) agentName, t.display_id taskDisplay, t.status taskStatus, gs.name sessionName FROM agent_sessions ai LEFT JOIN agents a ON a.id=ai.agent_id LEFT JOIN tasks t ON t.id=ai.task_id LEFT JOIN graph_sessions gs ON ai.session_key IS NOT NULL AND gs.graph_version_id=t.graph_version_id AND gs.key=ai.session_key ORDER BY ai.spawned_at DESC").all();
+  const instanceRows = db.prepare("SELECT ai.*, COALESCE(NULLIF(a.display_name,''),a.name) agentName, t.display_id taskDisplay, t.status taskStatus, gs.name sessionName FROM agent_sessions ai LEFT JOIN agents a ON a.id=ai.agent_id LEFT JOIN tasks t ON t.id=ai.task_id LEFT JOIN graph_sessions gs ON ai.session_key IS NOT NULL AND gs.graph_version_id=t.graph_version_id AND gs.key=ai.session_key WHERE ai.task_id IS NOT NULL ORDER BY ai.spawned_at DESC").all();
   const leaseRows = db.prepare('SELECT * FROM node_leases').all();
   const consultRows = db.prepare(`${CONSULT_SELECT} ORDER BY c.created_at DESC`).all();
   const noticeRows = db.prepare("SELECT id,task_id taskId,node_id nodeId,title summary,body,level,created_at createdAt FROM task_notices WHERE kind IN ('notify','escalate') ORDER BY created_at DESC").all();

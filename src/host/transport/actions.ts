@@ -5,6 +5,7 @@ import { archiveGraphDomain, commitPublishVersion, configImportAllDomain, create
 import { archiveTaskDomain, pauseTaskDomain, resumeTaskDomain, taskNoteGetDomain, taskNoteSetDomain } from '../domain/task-engine.js';
 import { buildTaskDirsView, configExportAllDomain, configStatusView, fileOpenDomain, previewProjectPromptDomain, setProjectPromptDomain, skillReadGlobal, skillReadWorkspace, skillsStats, taskDirListingDomain, writeTaskColumns } from '../domain/skills-config.js';
 import { buildDiagnostics } from './tools.js';
+import { startAgentChatDomain } from '../domain/agent-chat.js';
 
 type Handler = (svc: any, ctx: any, p: any, body: any) => any;
 const mutateGlobal = (fn: (g: any, p: any) => void): Handler => (s, g, p) => { fn(g, p); return s.globalDesignState(); };
@@ -65,6 +66,9 @@ const WORKSPACE: Record<string, Handler> = {
   'graph.create': fwd('createGraph'), 'graph.save': fwd('saveGraph'), 'graph.newDraft': fwd('newDraft'), 'graph.archive': fwd('archiveGraph'),
   'graph.publish': (s, w, p) => { const c = publishSkillsCheck(s.ctx, w.db, 'workspace', p.versionId, w.workspace.path); return c ? c.then(() => s.publishGraph(p, null, w)) : s.publishGraph(p, null, w); },
   'workflow.instantiate': (s, w, p) => s.instantiateWorkflow(p.graphId ?? p.globalId, w.sessionId ?? undefined, w).then((result: any) => ({ ...s.stateForContext(w), result })),
+  /* v29 Agent 直接对话：开一个不挂任务的顶层会话（写操作）。返回完整工作区状态 ＋ chat 结果。 */
+  'agent.chats': (s, w) => s.agentChats(w),
+  'agent.chat.start': (s, w, p) => startAgentChatDomain(w, s.runtime, { agentId: p?.agentId, scope: p?.scope, model: p?.model, message: p?.message }).then((chat: any) => ({ ...s.stateForContext(w), chat })),
   'agent.instantiate': (s, w, p) => s.instantiateAgent(p.agentId ?? p.globalId, w.sessionId ?? undefined, w).then((result: any) => ({ ...s.stateForContext(w), result })),
 };
 

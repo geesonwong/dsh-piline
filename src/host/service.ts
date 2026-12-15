@@ -13,6 +13,7 @@ import * as Agent from './domain/agent.js';
 import * as Wf from './domain/workflow.js';
 import * as Task from './domain/task-engine.js';
 import * as Sess from './domain/session.js';
+import * as Chat from './domain/agent-chat.js';
 import * as Inter from './domain/interaction.js';
 import * as Sc from './domain/skills-config.js';
 import { createAgentStore, createGraphStore, dispatchGlobalAction, dispatchWorkspaceAction } from './transport/actions.js';
@@ -158,6 +159,9 @@ export class PilineService {
 
   // Task / Session / Interaction / Command
   roleOf(sid?: string | null) { return Sess.roleOfDb(this.resolveContext(sid).db, sid); }
+  /* v29 Agent 直接对话：薄委托，规则在 domain/agent-chat.ts。 */
+  agentChats(wctx?: WorkspaceContext) { return Chat.agentChatsView(this.ctxOf(wctx)); }
+  async startAgentChat(p: any, wctx?: WorkspaceContext) { const r = await Chat.startAgentChatDomain(this.ctxOf(wctx), this.runtime, p || {}); this.noteChange(); return r; }
   requireTaskActor(sid: any, roles: string[], taskId: string | null = null) { return this.withActor(sid, roles, taskId, (_w, a) => a); }
   bindTaskSession(p: any, wctx?: WorkspaceContext) { const w = this.ctxOf(wctx); return withImmediateTx(w.db, tx => upsertSessionBinding(tx, w.workspaceId, p)); }
   effectiveNodeRuntime(tx: any, taskId: string, nodeRow: any) { return Task.effectiveNodeRuntime(tx, this.storeManager.globalDb, taskId, nodeRow); }

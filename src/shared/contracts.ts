@@ -2,7 +2,8 @@
 
 type Dict = Record<string, any>;
 export type Scope = 'workspace' | 'global';
-export type ActorRole = 'L0' | 'L1' | 'L2';
+/** v29：solo＝Agent 直接对话会话（顶层、不挂任务）。任务类工具的执行守卫拒绝 solo。 */
+export type ActorRole = 'L0' | 'L1' | 'L2' | 'solo';
 export type NodeRole = 'start' | 'normal' | 'end';
 export type NodeKind = 'marker' | 'agent' | 'human' | 'collab';
 export type EdgeKind = 'flow' | 'rework';
@@ -19,7 +20,7 @@ export const DEFAULT_TASK_COLUMNS: TaskColumnId[] = [...TASK_COLUMN_IDS];
 
 export const READONLY_WORKSPACE_ACTIONS: ReadonlySet<string> = new Set([
   'skills.stats', 'skill.read', 'skill.get', 'skill.list', 'task.dir', 'task.note.get',
-  'task.columns.get', 'workspace.prompt.preview', 'config.status', 'piline.diagnostics', 'workspace.taskDirs.get',
+  'task.columns.get', 'workspace.prompt.preview', 'config.status', 'piline.diagnostics', 'workspace.taskDirs.get', 'agent.chats',
 ]);
 export const READONLY_GLOBAL_ACTIONS: ReadonlySet<string> = new Set(['skills.stats', 'skill.read']);
 
@@ -93,10 +94,17 @@ export interface AgentInstanceView {
   agentName?: string | null; taskDisplay?: string | null; sessionKey?: string | null; sessionName?: string | null;
   model?: string;
 }
+/** v29：一条 Agent 直接对话会话。agentRef＝工作区 Agent id 或 `shared:agent:<id>`（与 Agent 页卡片 id 同键）。 */
+export interface AgentChatView {
+  id: string; sessionId: string | null; sessionKey: string | null; status: string; model: string; displayName: string;
+  lastActiveAt: number | null; spawnedAt: number | null; closedAt: number | null;
+  agentId: string; agentRef: string; scope: Scope; agentName: string; avatarSeed: string | null; avatarColor: string | null; agentGone: boolean;
+}
 export interface WorkspaceState {
   workspace: { id: string; name: string; path: string };
   agents: AgentView[]; graphs: GraphView[]; tasks: TaskView[];
   asks: Dict[]; instances: AgentInstanceView[]; agentTree: Dict;
+  agentChats?: AgentChatView[]; agentChatModels?: Record<string, string>;
   taskColumns: TaskColumnId[]; taskColumnCatalog: Array<{ id: TaskColumnId; required: boolean }>;
   workspaceSettings: Dict; workspaceInfo: Dict; configFiles: Dict; serverTime: string | null;
 }
