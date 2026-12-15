@@ -38,8 +38,7 @@
 .pl-tabs{display:flex;gap:2px;margin:0 10px} .pl-tabs button{border:0;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:var(--pl-font-md);padding:6px 11px;border-radius:var(--pl-radius-2);cursor:pointer}
 .pl-tabs button:hover,.pl-ws-menu button:hover,.pl-colpop-grip:hover{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary)}
 .pl-tabs button.on{background:color-mix(in srgb,var(--dsw-alias-brand-primary) 10%,transparent);color:var(--dsw-alias-brand-primary);font-weight:650}
-.pl-root.compact{padding:14px var(--pl-space-3) 28px} .pl-root.compact .pl-head{gap:6px;margin-bottom:10px} .pl-root.compact .pl-brand h1{display:none}
-.pl-root.compact .pl-brand p,.pl-theme-btn .t,.pl-lang-btn .seg,.pl-lang-btn .sep,.pl-root.narrow .pl-agent-card .copy,.pl-root.narrow .pl-ws-menu::-webkit-scrollbar{display:none}
+.pl-root.compact{padding:14px var(--pl-space-3) 28px} .pl-root.compact .pl-head{gap:6px;margin-bottom:10px}.pl-root.compact .pl-brand h1,.pl-root.compact .pl-brand p,.pl-theme-btn .t,.pl-lang-btn .seg,.pl-lang-btn .sep,.pl-root.narrow .pl-agent-card .copy,.pl-root.narrow .pl-ws-menu::-webkit-scrollbar{display:none}
 .pl-root.compact .pl-button.primary{padding:0 var(--pl-space-2)} @media(max-width:800px){.pl-root{padding:var(--pl-space-4) 14px 36px}}
 @keyframes plspin{to{transform:rotate(360deg)}} @keyframes plbreathe{0%,100%{opacity:.45}50%{opacity:1}}
 @keyframes plpulse{0%,100%{opacity:.35;transform:scale(.78)}50%{opacity:1;transform:scale(1.18)}} @keyframes plcheck{from{stroke-dashoffset:16}to{stroke-dashoffset:0}}
