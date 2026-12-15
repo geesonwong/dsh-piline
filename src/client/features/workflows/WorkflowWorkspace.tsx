@@ -1,9 +1,16 @@
-import React, { useState, useEffect, useRef, useMemo } from 'react'; import { tr } from '../../i18n';
-import { agentById, isShared, instantiateSummary, pressable, wfMetaLine } from '../../lib/format'; import { call } from '../../store/api';
-import { adoptState, latestStateOf, latestWorkspaceSessionId } from '../../store/piline-store'; import { NodeKindIcon } from '../../components/Icons';
-import { Avatar } from '../../components/Avatar'; import { ConfirmButton, Modal } from '../../components/Modal';
-import { EmptyState, FilterBar, SectionHead } from '../../components/FormPrimitives'; import { toastError } from '../shells/PanelShell';
-import { l1OwnerOf, resolveNodeAgent } from '../../../shared/l1-owner'; import { wfValidate } from './useWorkflowDraft'; import { WorkflowEditor } from './WorkflowEditor';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
+import { tr } from '../../i18n';
+import { agentById, isShared, instantiateSummary, pressable, wfMetaLine } from '../../lib/format';
+import { call } from '../../store/api';
+import { adoptState, latestStateOf, latestWorkspaceSessionId } from '../../store/piline-store';
+import { NodeKindIcon } from '../../components/Icons';
+import { Avatar } from '../../components/Avatar';
+import { ConfirmButton, Modal } from '../../components/Modal';
+import { EmptyState, FilterBar, SectionHead } from '../../components/FormPrimitives';
+import { toastError } from '../shells/PanelShell';
+import { l1OwnerOf, resolveNodeAgent } from '../../../shared/l1-owner';
+import { wfValidate } from './useWorkflowDraft';
+import { WorkflowEditor } from './WorkflowEditor';
 
 export function WorkflowWorkspace({ scope, graphs, agents, sessionId, act, busy, setToast, setDialog, selectedId, onSelect, copyToWorkspace, ctx, surface }: any) {
   const isGlobal = scope === 'global', scopeKey = isGlobal ? 'globalDesign' : 'workspace';
@@ -11,7 +18,8 @@ export function WorkflowWorkspace({ scope, graphs, agents, sessionId, act, busy,
   const [query, setQuery] = useState(''), [filter, setFilter] = useState('all'), [activeId, setActiveId] = useState<string | null>(selectedId || null);
   const [editorGraph, setEditorGraph] = useState<any>(null), [importing, setImporting] = useState(false), [tplOpen, setTplOpen] = useState(false), [tplPicked, setTplPicked] = useState<string | null>(null), [tplStep, setTplStep] = useState<'pick' | 'confirm'>('pick');
 
-  useEffect(() => { if (selectedId && selectedId !== activeId) setActiveId(selectedId); }, [selectedId]); useEffect(() => {
+  useEffect(() => { if (selectedId && selectedId !== activeId) setActiveId(selectedId); }, [selectedId]);
+  useEffect(() => {
     const col = libColRef.current; if (!col || !activeId) return;
     (Array.from(col.querySelectorAll('[data-gid]')).find((n: any) => n.getAttribute('data-gid') === activeId) as HTMLElement | undefined)?.scrollIntoView?.({ block: 'nearest' });
   }, [activeId]);
@@ -26,45 +34,72 @@ export function WorkflowWorkspace({ scope, graphs, agents, sessionId, act, busy,
   const templates = useMemo(() => (graphs || []).filter((g: any) => isShared(g.id)), [graphs]);
   /* v0.3.0 M2：模板引入清单——节点 agentId + 版本默认 L1（shared:agent:<id>）映射全局 Agent 的
      slug（name），排除真人，再与工作区本地 slug 比对求缺失；选中模板变化即实时重算。
-     ⚠️ hooks 必须位于任何提前 return 之前（P0 事故：useMemo 在 `if (editorGraph) return` 之后 导致编辑器打开时 React #300 hooks 数量变化；受 tests/client/hooks-order.test.mjs 守卫）。 */
-  const tplIntro = useMemo(() => { const g = templates.find((x: any) => x.id === tplPicked); if (!g) return null;
+     ⚠️ hooks 必须位于任何提前 return 之前（P0 事故：useMemo 在 `if (editorGraph) return` 之后
+     导致编辑器打开时 React #300 hooks 数量变化；受 tests/client/hooks-order.test.mjs 守卫）。 */
+  const tplIntro = useMemo(() => {
+    const g = templates.find((x: any) => x.id === tplPicked);
+    if (!g) return null;
     const sharedMap = new Map<string, any>((agents || []).filter((a: any) => isShared(a.id)).map((a: any) => [a.id as string, a]));
     const localSlugs = new Set((agents || []).filter((a: any) => !isShared(a.id)).map((a: any) => String(a.name || '')));
     const ids = new Set<string>([g.defaultL1AgentId, ...(g.nodes || []).map((n: any) => n.agentId)].filter(Boolean));
-    const missing: any[] = [], reused: string[] = [], seen = new Set<string>(); for (const id of ids) { const a = sharedMap.get(id);
-      if (!a || a.kind === 'human' || seen.has(String(a.name || ''))) continue; seen.add(String(a.name || ''));
-      if (!localSlugs.has(String(a.name || ''))) missing.push(a); else reused.push(a.displayName || a.name); } return { g, missing, reused };
-  }, [tplPicked, templates, agents]); const pool = isGlobal ? filtered : own;
+    const missing: any[] = [], reused: string[] = [], seen = new Set<string>();
+    for (const id of ids) {
+      const a = sharedMap.get(id);
+      if (!a || a.kind === 'human' || seen.has(String(a.name || ''))) continue;
+      seen.add(String(a.name || ''));
+      if (!localSlugs.has(String(a.name || ''))) missing.push(a); else reused.push(a.displayName || a.name);
+    }
+    return { g, missing, reused };
+  }, [tplPicked, templates, agents]);
+  const pool = isGlobal ? filtered : own;
   const active = pool.find((g: any) => g.id === activeId) || null, filtering = Boolean(q) || filter !== 'all', importClick = () => inputRef.current?.click();
 
-  const removeGraph = async (g: any) => { if (!g || isGlobal || isShared(g.id)) return;
+  const removeGraph = async (g: any) => {
+    if (!g || isGlobal || isShared(g.id)) return;
     if ((Number(g.taskCount) || 0) > 0) return setToast({ text: tr('workflows.archiveBlocked', { n: g.taskCount }), kind: 'error' });
     /* v0.4 M5：归档失败不再静默——Host 链路已验证可用（见报告），任何失败都给用户可见反馈。 */
     const ar: any = await act('graph.archive', { graphId: g.id, confirm: true }, false);
     if (!ar.ok) { toastError(setToast, ar.error || ar.message || tr('toast.updated'), ar.code); return; }
-    if (activeId === g.id) setActiveId(null); setToast({ text: tr('toast.workflowArchived') }); }; const editGraph = async (g: any) => { if (!g) return;
-    if (!isGlobal && isShared(g.id)) return setToast({ text: tr('workflows.globalReadonlyAction'), kind: 'error' }); let target = g;
-    if (g.versionStatus === 'published') { if (!(await act('graph.newDraft', { graphId: g.id }, false)).ok) return;
+    if (activeId === g.id) setActiveId(null); setToast({ text: tr('toast.workflowArchived') });
+  };
+  const editGraph = async (g: any) => {
+    if (!g) return;
+    if (!isGlobal && isShared(g.id)) return setToast({ text: tr('workflows.globalReadonlyAction'), kind: 'error' });
+    let target = g;
+    if (g.versionStatus === 'published') {
+      if (!(await act('graph.newDraft', { graphId: g.id }, false)).ok) return;
       const fresh = freshGraphs().find((x: any) => x.id === g.id); if (fresh) { target = fresh; setToast({ text: tr('toast.draftCreated', { n: fresh.version }) }); }
     }
-    setEditorGraph(target); }; const copyGraph = async (g: any) => { const id = g.sourceId || String(g.id).replace(/^shared:graph:/, '');
+    setEditorGraph(target);
+  };
+  const copyGraph = async (g: any) => {
+    const id = g.sourceId || String(g.id).replace(/^shared:graph:/, '');
     if (isGlobal) { if (copyToWorkspace) await copyToWorkspace('workflow.instantiate', { graphId: id }); return; }
     const before = snapIds(), r = await act('workflow.instantiate', { graphId: id }, false);
-    if (r.ok) { pickFresh(before); setToast({ text: instantiateSummary(r.data?.result, tr) }); } };
-  const createWorkflow = () => setDialog({ heading: tr(isGlobal ? 'workflows.newShared' : 'workflows.new'), confirmText: tr('common.create'),
+    if (r.ok) { pickFresh(before); setToast({ text: instantiateSummary(r.data?.result, tr) }); }
+  };
+  const createWorkflow = () => setDialog({
+    heading: tr(isGlobal ? 'workflows.newShared' : 'workflows.new'), confirmText: tr('common.create'),
     fields: [{ key: 'name', label: tr('workflows.nameField'), type: 'text', required: true, placeholder: tr('workflows.namePlaceholder') }, { key: 'description', label: tr('workflows.descField'), type: 'textarea' }],
-    onSubmit: async (v: any) => { const before = snapIds(), r = await act('graph.create', { name: v.name, description: v.description }, false); if (!r.ok) return r;
+    onSubmit: async (v: any) => {
+      const before = snapIds(), r = await act('graph.create', { name: v.name, description: v.description }, false); if (!r.ok) return r;
       if (pickFresh(before)) setToast({ text: tr('toast.workflowCreated') }); setDialog(null); return { ok: true };
-    }, }); const importFile = async (file: File | undefined) => { if (!file) return; setImporting(true); const before = snapIds(); try {
+    },
+  });
+  const importFile = async (file: File | undefined) => {
+    if (!file) return; setImporting(true); const before = snapIds();
+    try {
       const env = await call(isGlobal ? '/api/piline/global/import' : '/api/piline/import', { method: 'POST', body: JSON.stringify({ workflow: JSON.parse(await file.text()), sessionId }) });
       await adoptState(scopeKey, env, sessionId); pickFresh(before); setToast({ text: tr(isGlobal ? 'toast.workflowImportedShared' : 'toast.workflowImported') });
     } catch (e: any) { toastError(setToast, e?.message || String(e), e?.code); } finally { setImporting(false); if (inputRef.current) inputRef.current.value = ''; }
   };
-  const exportGraph = async (g: any) => { try {
+  const exportGraph = async (g: any) => {
+    try {
       const res = await call(isGlobal ? `/api/piline/global/export?graphId=${encodeURIComponent(g.id)}` : `/api/piline/export?graphId=${encodeURIComponent(g.id)}&sessionId=${encodeURIComponent(sessionId || '')}`);
       const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(res.data, null, 2)], { type: 'application/json' }));
       a.download = `${String(g.key || g.name || 'workflow')}.piline.json`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-    } catch (e: any) { toastError(setToast, e?.message || String(e), e?.code); } };
+    } catch (e: any) { toastError(setToast, e?.message || String(e), e?.code); }
+  };
   if (editorGraph) return <div className="pl-wfws"><WorkflowEditor scope={scope} graph={editorGraph} agents={agents || []} act={act} setToast={setToast} ctx={ctx} sessionId={sessionId} surface={surface} onClose={() => setEditorGraph(null)} onPublished={(id: string) => { setEditorGraph(null); selectGraph(id); setToast({ text: tr('toast.published') }); }} /></div>;
 
   /* 工作区三入口固定顺序：空白创建 → 模板创建 → 导入（2026-12-12 Geeson）。 */
@@ -75,10 +110,18 @@ export function WorkflowWorkspace({ scope, graphs, agents, sessionId, act, busy,
     : isGlobal ? <EmptyState className="pl-agent-empty" title={tr('empty.workflows')} hint={<span>{tr('empty.workflowsSwHint')}</span>} actions={createBtns} />
     : <EmptyState className="pl-agent-empty" title={tr('empty.workflowsOwn')} hint={<span>{tr('empty.workflowsWwHint')}</span>} actions={createBtns} />;
   const groups = isGlobal ? [{ key: 'global', title: tr('workflows.templateGroup'), list: filtered }] : [{ key: 'own', title: tr('workflows.groupOwn'), list: own }];
-  const confirmTemplate = async () => { const g = tplIntro?.g; if (!g) return; setTplOpen(false); await useTemplate(g); };
-  const useTemplate = async (g: any) => { const id = g.sourceId || String(g.id).replace(/^shared:graph:/, ''), before = snapIds();
-    const r = await act('workflow.instantiate', { graphId: id }, false); if (!r.ok) return toastError(setToast, r.error, r.code);
-    pickFresh(before); setToast({ text: instantiateSummary(r.data?.result, tr) }); setTplOpen(false); };
+  const confirmTemplate = async () => {
+    const g = tplIntro?.g;
+    if (!g) return;
+    setTplOpen(false);
+    await useTemplate(g);
+  };
+  const useTemplate = async (g: any) => {
+    const id = g.sourceId || String(g.id).replace(/^shared:graph:/, ''), before = snapIds();
+    const r = await act('workflow.instantiate', { graphId: id }, false);
+    if (!r.ok) return toastError(setToast, r.error, r.code);
+    pickFresh(before); setToast({ text: instantiateSummary(r.data?.result, tr) }); setTplOpen(false);
+  };
 
   const renderPreview = () => {
     if (!active) return <EmptyState className="pl-wf-empty pl-wf-preview-empty" title={tr('empty.preview')} hint={<span>{tr('empty.previewHint')}</span>} />;
@@ -105,11 +148,14 @@ export function WorkflowWorkspace({ scope, graphs, agents, sessionId, act, busy,
 
   return (<div className="pl-wfws">
     <FilterBar className="pl-wfws-bar" search={query} onSearchChange={setQuery} searchType="text" searchClassName="pl-wf-search" searchPlaceholder={tr('workflows.searchPlaceholder')} searchAriaLabel={tr('workflows.searchPlaceholder')} segmentAriaLabel={tr('workflows.filterAria')} activeSegment={filter} onSegmentChange={setFilter} segments={[{ key: 'all', label: tr('common.all') }, { key: 'changed', label: tr('workflows.filterChanged') }]}>
-      {createBtns} <input ref={inputRef} type="file" accept="application/json" style={{ display: 'none' }} onChange={e => importFile(e.target.files?.[0])} /></FilterBar>
-    <div className="pl-wfws-body"><div className="pl-wf-libcol" ref={libColRef}> {isGlobal ? <div className="pl-wf-notice">{tr('workflows.templateNote')}</div> : null}
+      {createBtns}
+      <input ref={inputRef} type="file" accept="application/json" style={{ display: 'none' }} onChange={e => importFile(e.target.files?.[0])} /></FilterBar>
+    <div className="pl-wfws-body"><div className="pl-wf-libcol" ref={libColRef}>
+      {isGlobal ? <div className="pl-wf-notice">{tr('workflows.templateNote')}</div> : null}
       {filtering && !pool.length ? <EmptyState className="pl-wf-empty" title={tr('empty.workflowSearch')} hint={<span>{tr('empty.workflowSearchHint')}</span>} actions={<button className="pl-button" onClick={() => { setQuery(''); setFilter('all'); }}>{tr('workflows.clearSearch')}</button>} />
         : groups.map(gr => (<section className="pl-agent-section" key={gr.key}><SectionHead title={gr.title} count={gr.list.length} />
-          {gr.list.length ? <div className="pl-wf-grid">{gr.list.map((g: any) => { const globalCard = isGlobal || isShared(g.id);
+          {gr.list.length ? <div className="pl-wf-grid">{gr.list.map((g: any) => {
+            const globalCard = isGlobal || isShared(g.id);
             return (<div key={g.id} className={'pl-wf-card' + (globalCard ? ' shared' : '') + (activeId === g.id ? ' on' : '')} data-gid={g.id} {...pressable(() => selectGraph(g.id), { 'aria-pressed': activeId === g.id, 'aria-label': g.name, onDoubleClick: () => { editGraph(g); } })}>
               <div className="row"><span className="name" title={g.name}>{g.name}</span>
                 {g.publishedVersion != null ? <span className="pl-wf-ver pl-wf-card-ver">{`v${g.publishedVersion}`}</span> : <span className="pl-badge pl-wf-unpub">{tr('workflows.badgeUnpublished')}</span>}
@@ -118,33 +164,53 @@ export function WorkflowWorkspace({ scope, graphs, agents, sessionId, act, busy,
               {g.description ? <div className="desc">{g.description}</div> : null}<div className="meta">{wfMetaLine(g, scope)}</div></div>); })}</div> : groupEmpty()}</section>))}</div>
       <div className="pl-wf-maincol"><SectionHead title={tr('workflows.previewTitle')} /><div className="pl-wf-maincol-scroll">{renderPreview()}</div></div>
       {tplOpen && !isGlobal ? <Modal onClose={() => setTplOpen(false)} label={tr('workflows.templatePickerTitle')} scope={true} wide={true}>
-        <div className="pl-modal-col"><h2>{tr('workflows.templatePickerTitle')}</h2> <div className="pl-modal-body"> {tplStep === 'pick' ? <>
-            <p className="pl-ws-desc" style={{ marginTop: 0 }}>{tr('workflows.templatePickerDesc')}</p> {templates.length ? <div className="pl-wf-grid">
-              {templates.map((g: any) => ( <div key={g.id} className={'pl-wf-card' + (tplPicked === g.id ? ' on' : '')} data-tpl={g.id}
+        <div className="pl-modal-col"><h2>{tr('workflows.templatePickerTitle')}</h2>
+          <div className="pl-modal-body">
+          {tplStep === 'pick' ? <>
+            <p className="pl-ws-desc" style={{ marginTop: 0 }}>{tr('workflows.templatePickerDesc')}</p>
+            {templates.length ? <div className="pl-wf-grid">
+              {templates.map((g: any) => (
+                <div key={g.id} className={'pl-wf-card' + (tplPicked === g.id ? ' on' : '')} data-tpl={g.id}
                   {...pressable(() => setTplPicked(g.id), { 'aria-pressed': tplPicked === g.id, 'aria-label': g.name })}>
                   <div className="row"><span className="name" title={g.name}>{g.name}</span>
                     {(g.publishedVersion ?? g.version) != null ? <span className="pl-wf-ver pl-wf-card-ver">{`v${g.publishedVersion ?? g.version}`}</span> : null}
                     <span className="pl-badge shared">{tr('workflows.templateTag')}</span></div>
-                  {g.description ? <div className="desc">{g.description}</div> : null} <div className="meta">{wfMetaLine(g, scope)}</div>
+                  {g.description ? <div className="desc">{g.description}</div> : null}
+                  <div className="meta">{wfMetaLine(g, scope)}</div>
                   <div className="pl-wf-meta" style={{ marginTop: 4 }}><span className="pill">{tr('workflows.nodeCount', { n: (g.nodes || []).length })}</span>
                     <span className="pill">{tr('workflows.reworkCount', { n: (g.edges || []).filter((e: any) => e.kind === 'rework').length })}</span></div>
-                </div>))} </div> : <div className="pl-wf-empty"><strong>{tr('workflows.templateEmpty')}</strong></div>} </> : tplIntro ? <>
-            <div className="pl-ws-subhead" style={{ marginBottom: 0 }}><h3 style={{ margin: 0 }}>{tr('workflows.templateIntroTitle')}</h3></div> <div className="pl-card">
+                </div>))}
+            </div> : <div className="pl-wf-empty"><strong>{tr('workflows.templateEmpty')}</strong></div>}
+          </>
+          : tplIntro ? <>
+            <div className="pl-ws-subhead" style={{ marginBottom: 0 }}><h3 style={{ margin: 0 }}>{tr('workflows.templateIntroTitle')}</h3></div>
+            <div className="pl-card">
               <div className="pl-ws-subhead" style={{ marginBottom: 4 }}><h4 style={{ margin: 0 }}>{tr('workflows.templateIntroSectionWorkflow')}</h4><span className="pl-badge shared">1</span></div>
               <div className="pl-wf-card" data-tpl-intro="workflow"><div className="row"><span className="name" title={tplIntro.g.name}>{tplIntro.g.name}</span>
                 {(tplIntro.g.publishedVersion ?? tplIntro.g.version) != null ? <span className="pl-wf-ver pl-wf-card-ver">{`v${tplIntro.g.publishedVersion ?? tplIntro.g.version}`}</span> : null}
                 <span className="pl-badge shared">{tr('workflows.templateTag')}</span></div>
                 {tplIntro.g.description ? <div className="desc">{tplIntro.g.description}</div> : null}<div className="meta">{wfMetaLine(tplIntro.g, scope)}</div></div>
-            </div> <div className="pl-card"> <div className="pl-ws-subhead" style={{ marginBottom: 4 }}><h4 style={{ margin: 0 }}>{tr('workflows.templateIntroSectionAgents')}</h4>
+            </div>
+            <div className="pl-card">
+              <div className="pl-ws-subhead" style={{ marginBottom: 4 }}><h4 style={{ margin: 0 }}>{tr('workflows.templateIntroSectionAgents')}</h4>
                 {tplIntro.missing.length ? <span className="pl-badge shared">{tplIntro.missing.length}</span> : null}</div>
-              {tplIntro.missing.length ? <div className="pl-wf-agentsel-list" role="list"> {tplIntro.missing.map((a: any) => (
+              {tplIntro.missing.length ? <div className="pl-wf-agentsel-list" role="list">
+                {tplIntro.missing.map((a: any) => (
                   <div key={a.id} className="pl-wf-agentsel-row" data-tpl-intro="agent"><Avatar agent={a} size={32} /><span className="who"><span className="n">{a.displayName || a.name || '?'}</span><span className="r">{a.name}</span></span>
                     <span className="tag">{tr('workflows.templateWillCreate')}</span></div>))}
               </div> : <div className="pl-agent-note">{tr('workflows.templateIntroNoAgents')}</div>}
               {tplIntro.reused.length ? <div className="pl-agent-note" style={{ marginTop: 6 }}>{tr('workflows.templateReused', { names: tplIntro.reused.join('、') })}</div> : null}
-            </div> </> : null} </div> <div className="pl-modal-actions"> {tplStep === 'pick' ? <>
+            </div>
+          </>
+          : null}
+          </div>
+          <div className="pl-modal-actions">
+            {tplStep === 'pick' ? <>
               <button className="pl-button" disabled={busy} onClick={() => setTplOpen(false)}>{tr('common.cancel')}</button>
               <button className="pl-button primary" disabled={busy || !tplPicked} onClick={() => setTplStep('confirm')}>{tr('workflows.templateUse')}</button></>
-            : <> <button className="pl-button" disabled={busy} onClick={() => setTplStep('pick')}>{tr('workflows.templateBack')}</button>
+            : <>
+              <button className="pl-button" disabled={busy} onClick={() => setTplStep('pick')}>{tr('workflows.templateBack')}</button>
               <button className="pl-button primary" disabled={busy} onClick={confirmTemplate}>{tr('workflows.templateConfirm')}</button></>}
-          </div></div></Modal> : null} </div></div>); }
+          </div></div></Modal> : null}
+</div></div>);
+}
