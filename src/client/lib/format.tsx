@@ -1,10 +1,6 @@
 import React from 'react';
-import { friendlyTime, absoluteTime } from '../../shared/time-format';
-import { pluralText } from '../../shared/ui-format';
-import { tr } from '../i18n';
-import { sessionKeyOf } from '../../shared/contracts';
-import { Avatar } from '../components/Avatar';
-import { StatusIcon } from '../components/Icons';
+import { friendlyTime, absoluteTime } from '../../shared/time-format'; import { pluralText } from '../../shared/ui-format'; import { tr } from '../i18n';
+import { sessionKeyOf } from '../../shared/contracts'; import { Avatar } from '../components/Avatar'; import { StatusIcon } from '../components/Icons';
 import { LEGACY_STATUS_LABEL, TASK_STATUS_LABEL, NODE_STATUS_LABEL, TASK_OUTCOME_LABEL, PAUSE_PHASE_LABEL, taskStatusOf, statusTone } from '../../shared/status';
 import { MACARON_COLORS as TF_MACARON, avatarBg as tfAvatarBg, macaronFor as tfMacaronFor, randomSeed as tfRandomSeed, taskNormalNodes as tfTaskNormalNodes, taskSegments as tfTaskSegments } from './task-format';
 
@@ -22,26 +18,22 @@ export const taskStatusText = (s: any): string => (s && (TASK_STATUS_LABEL as Re
 export const nodeDisplayStatus = (n: any): string => (n && (n.displayStatus || n.status)) || '';
 export const nodeStatusText = (s: any): string => { const k = s && ((NODE_STATUS_LABEL as Record<string, string>)[s] || STATUS_LABEL[s]); return k ? tr(k) : (s || ''); };
 /** v0.4.0 M2：状态旁的附加文字——暂停阶段（D10 收尾中）或已完成时的 outcome（成功/取消/中止）。 */
-export const taskStatusExtra = (t: any): string => {
-  if (!t) return '';
+export const taskStatusExtra = (t: any): string => { if (!t) return '';
   if (t.status === 'paused' && t.pausePhase === 'draining') return tr(PAUSE_PHASE_LABEL.draining);
-  if (taskStatusOf(t) === 'completed' && t.outcome) { const k = TASK_OUTCOME_LABEL[String(t.outcome)]; return k ? tr(k) : ''; }
-  return '';
+  if (taskStatusOf(t) === 'completed' && t.outcome) { const k = TASK_OUTCOME_LABEL[String(t.outcome)]; return k ? tr(k) : ''; } return '';
 };
 
 export const statusBadge = (s: any) => h('span', { className: 'pl-sbadge ' + statusTone(s) }, statusText(s));
 export const statusCell = (s: any) => h('span', { className: 'pl-pstatus ' + (s || '') }, h(StatusIcon, { status: s, size: 16 }), statusText(s));
 
-const PRIORITY_LABEL = ['pri.p0', 'pri.p1', 'pri.p2', 'pri.p3', 'pri.p4'];
-const isPriority = (p: any) => p === 0 || p === 1 || p === 2 || p === 3 || p === 4;
+const PRIORITY_LABEL = ['pri.p0', 'pri.p1', 'pri.p2', 'pri.p3', 'pri.p4']; const isPriority = (p: any) => p === 0 || p === 1 || p === 2 || p === 3 || p === 4;
 export const priorityLabel = (p: any): string => isPriority(p) ? tr(PRIORITY_LABEL[p]) : '';
 export const priorityBadge = (p: any): string | null => isPriority(p) ? `P${p}` : null;
 
 const toMs = (v: any): number => (typeof v === 'number' ? v : v instanceof Date ? v.getTime() : v ? Date.parse(v) : NaN);
 const TIME_KEYS: Record<string, string> = { just_now: 'time.just_now', minutes: 'time.minutes_ago', hours: 'time.hours_ago', yesterday: 'time.yesterday_at', days: 'time.days_ago', absolute: 'time.absolute' };
 const PLURAL_KEYS: Record<string, [string, string]> = { minutes: ['time.minutes_ago_one', 'time.minutes_ago'], hours: ['time.hours_ago_one', 'time.hours_ago'], days: ['time.days_ago_one', 'time.days_ago'] };
-const friendlyLabel = (f: any): string => PLURAL_KEYS[f.kind]
-  ? pluralText(f.amount, tr(PLURAL_KEYS[f.kind][0]), tr(PLURAL_KEYS[f.kind][1]))
+const friendlyLabel = (f: any): string => PLURAL_KEYS[f.kind] ? pluralText(f.amount, tr(PLURAL_KEYS[f.kind][0]), tr(PLURAL_KEYS[f.kind][1]))
   : f.kind === 'yesterday' ? tr(TIME_KEYS.yesterday, { clock: f.clock }) : tr(TIME_KEYS[f.kind] || TIME_KEYS.absolute, { t: f.absolute });
 
 export const timeLabel = (iso: any): string => { if (!iso) return ''; const ms = toMs(iso); return Number.isFinite(ms) ? friendlyLabel(friendlyTime(ms)) : ''; };
@@ -64,10 +56,8 @@ export function owner(agent: any, tier: any = null, avatarSize = 18) {
     tier ? h('span', { className: 'pl-badge ' + String(tier).toLowerCase(), style: { flex: 'none' } }, tier) : null);
 }
 
-export function agentById(agents: any) {
-  const m = new Map((Array.isArray(agents) ? agents : []).map(a => [a.id, a]));
-  for (const a of m.values()) if (String(a.id).startsWith('shared:agent:') && a.sourceId) m.set(`clone:agent:${a.sourceId}`, a);
-  return m;
+export function agentById(agents: any) { const m = new Map((Array.isArray(agents) ? agents : []).map(a => [a.id, a]));
+  for (const a of m.values()) if (String(a.id).startsWith('shared:agent:') && a.sourceId) m.set(`clone:agent:${a.sourceId}`, a); return m;
 }
 
 export const isShared = (id: any): boolean => String(id || '').startsWith('shared:');
@@ -76,15 +66,13 @@ export const instantiateSummary = (result: any, trFn: (k: string, v?: any) => st
 export const pressable = (onClick: any, extra: Record<string, any> = {}) => ({
   role: 'button', tabIndex: 0, onClick, onKeyDown: (e: any) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onClick(e); } }, ...extra,
 });
-export const formatBytes = (size: any): string => {
-  const n = Number(size) || 0;
+export const formatBytes = (size: any): string => { const n = Number(size) || 0;
   return n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`;
 };
 
 export const taskNormalNodes = tfTaskNormalNodes;
 export const taskHumanBlocked = (t: any) => (t?.nodes || []).filter((n: any) => n.status === 'blocked' && n.blockedReason === 'human');
-export const taskAnyBlocked = (t: any) => (t?.nodes || []).some((n: any) => n.status === 'blocked');
-export const taskCurrentNode = (t: any) => {
+export const taskAnyBlocked = (t: any) => (t?.nodes || []).some((n: any) => n.status === 'blocked'); export const taskCurrentNode = (t: any) => {
   const ns = taskNormalNodes(t);
   return ns.find((n: any) => n.status === 'running') || ns.find((n: any) => n.status === 'blocked') || ns.find((n: any) => n.status !== 'done' && n.status !== 'terminated' && n.isReady) || null;
 };
@@ -92,22 +80,19 @@ export const taskSegments = tfTaskSegments;
 export const taskRank = (t: any): number => { const st = taskStatusOf(t); return taskHumanBlocked(t).length ? 0 : taskAnyBlocked(t) ? 1 : st === 'running' ? 2 : st === 'not_started' ? 3 : 4; };
 export const taskCountText = (n: number): string => pluralText(n, tr('tasks.groupCountOne'), tr('tasks.groupCount'));
 export function groupAggregate(groupTasks: any[]): string {
-  const count = (pred: (t: any) => boolean, key: string) => { const n = groupTasks.filter(pred).length; return n ? tr(key, { n }) : ''; };
-  return [
+  const count = (pred: (t: any) => boolean, key: string) => { const n = groupTasks.filter(pred).length; return n ? tr(key, { n }) : ''; }; return [
     count(t => taskHumanBlocked(t).length > 0, 'tasks.aggPending'), count(t => !taskHumanBlocked(t).length && taskAnyBlocked(t), 'tasks.aggBlocked'),
     count(t => !taskAnyBlocked(t) && taskStatusOf(t) === 'running', 'tasks.aggRunning'), count(t => !taskAnyBlocked(t) && taskStatusOf(t) === 'not_started', 'tasks.aggTodo'),
   ].filter(Boolean).slice(0, 2).join(' · ');
 }
 export const taskMatches = (t: any, q: string): boolean => !q || [t.title, t.displayId, t.graphName].some(v => String(v || '').toLowerCase().includes(q));
 
-export function wfGuardText(raw: any): string {
-  if (!raw) return '';
+export function wfGuardText(raw: any): string { if (!raw) return '';
   try { const v = JSON.parse(raw); if (v && typeof v === 'object') return String(v.condition || v.reason || v.when || v.text || ''); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ }
   return String(raw);
 }
 export const wfGuardJson = (text: any): string => String(text || '').trim() ? JSON.stringify({ condition: String(text).trim() }) : '';
-export function wfMetaLine(graph: any, scope: string) {
-  const n = scope === 'global' || graph.taskCount == null ? NaN : Number(graph.taskCount);
+export function wfMetaLine(graph: any, scope: string) { const n = scope === 'global' || graph.taskCount == null ? NaN : Number(graph.taskCount);
   return [Number.isFinite(n) ? pluralText(n, tr('plural.taskOne'), tr('plural.task')) : null, tr('common.updatedAge', { age: relativeTime(graph.updatedAt) || '—' })].filter(Boolean).join(' · ');
 }
 export const usageOf = (agentId: string, graphs: any[]) => (graphs || []).flatMap((g: any) => (g.nodes || []).filter((n: any) => n.agentId === agentId).map((n: any) => ({ graph: g.name, node: n.name })));
@@ -125,14 +110,11 @@ export const catalogModelOptions = (catalog: any) => (catalog?.providers || []).
   value: `${p.id}/${m.id}`, label: normalizeModelName(m.name || m.id), sub: `${p.id}/${m.id}`, group: p.name || p.id, keywords: `${p.id} ${p.name || ''} ${m.id} ${m.name || ''}`,
 })));
 export const formatModelOption = (v: any): string => String(v || '').replace(':', '/');
-export function modelDisplayLabel(v: any, catalogOrOptions?: any): string {
-  const s = String(v || '');
+export function modelDisplayLabel(v: any, catalogOrOptions?: any): string { const s = String(v || '');
   if (Array.isArray(catalogOrOptions)) { const o = catalogOrOptions.find((x: any) => x.value === s); if (o) return o.label; }
   const slash = s.indexOf('/'), colon = s.indexOf(':'), i = slash > 0 ? slash : colon;
-  const provider = i > 0 ? s.slice(0, i) : '', id = i > 0 ? s.slice(i + 1) : s;
-  for (const p of (catalogOrOptions?.providers || [])) {
-    if (provider && p.id !== provider) continue;
-    const m = (p.models || []).find((x: any) => x.id === id);
+  const provider = i > 0 ? s.slice(0, i) : '', id = i > 0 ? s.slice(i + 1) : s; for (const p of (catalogOrOptions?.providers || [])) {
+    if (provider && p.id !== provider) continue; const m = (p.models || []).find((x: any) => x.id === id);
     if (m) { const label = normalizeModelName(m.name || m.id); return label.replace(/^[^\p{L}\p{N}]+/u, '') || label; }
   }
   return id;

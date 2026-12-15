@@ -7,31 +7,24 @@ export type ScopeCacheEntry = { key: string; scope: string; sessionId?: string; 
 export type ChangeFrame = { rev: number; scopes?: string[] };
 
 /* BoundedMap 唯一真身在 src/shared/bounded-map.ts（T014 S6 · ST-25 合一）。 */
-export { BoundedMap } from '../../shared/bounded-map';
-import { BoundedMap } from '../../shared/bounded-map';
+export { BoundedMap } from '../../shared/bounded-map'; import { BoundedMap } from '../../shared/bounded-map';
 
-export const WS_TREE_CACHE = new BoundedMap<string, any>(50);
-export const cache = new Map<string, ScopeCacheEntry>();
+export const WS_TREE_CACHE = new BoundedMap<string, any>(50); export const cache = new Map<string, ScopeCacheEntry>();
 const listeners: Record<string, Set<() => void>> = Object.fromEntries(SCOPES.map(s => [s, new Set<() => void>()]));
 const STATE_ARRAY_KEYS = ['tasks', 'agents', 'graphs', 'instances', 'workflows', 'taskColumns', 'skills', 'members'];
-let channel: BroadcastChannel | null = null;
-let channelMessageHandler: ((payload: any) => void) | null = null;
+let channel: BroadcastChannel | null = null; let channelMessageHandler: ((payload: any) => void) | null = null;
 
 /* 通道消息的响应（刷新已加载 scope）由上层注册，核心层不反向依赖。 */
-export const setChannelMessageHandler = (fn: ((payload: any) => void) | null): void => { channelMessageHandler = fn; };
-export const ensureChannel = () => {
+export const setChannelMessageHandler = (fn: ((payload: any) => void) | null): void => { channelMessageHandler = fn; }; export const ensureChannel = () => {
   if (channel || typeof BroadcastChannel === 'undefined') return;
   try { channel = new BroadcastChannel('piline:changed'); channel.onmessage = (ev: MessageEvent) => channelMessageHandler?.(ev?.data ?? null); } catch { channel = null; }
 };
 
-export const newest = (pred: (c: ScopeCacheEntry) => boolean) => {
-  let best: ScopeCacheEntry | null = null;
-  for (const c of cache.values()) if (pred(c) && (!best || (c.updatedAt || '') > (best.updatedAt || ''))) best = c;
-  return best;
+export const newest = (pred: (c: ScopeCacheEntry) => boolean) => { let best: ScopeCacheEntry | null = null;
+  for (const c of cache.values()) if (pred(c) && (!best || (c.updatedAt || '') > (best.updatedAt || ''))) best = c; return best;
 };
 
-export function cacheFor(scope: string, sessionId?: string): ScopeCacheEntry {
-  const key = `${scope}::${scope === 'workspace' ? (sessionId || '') : ''}`;
+export function cacheFor(scope: string, sessionId?: string): ScopeCacheEntry { const key = `${scope}::${scope === 'workspace' ? (sessionId || '') : ''}`;
   let c = cache.get(key);
   if (!c) { c = { key, scope, sessionId: scope === 'workspace' ? sessionId : undefined, state: null, error: null, loading: false, failed: false, reqToken: 0, updatedAt: null, rev: null }; cache.set(key, c); }
   return c;
@@ -42,29 +35,22 @@ export const latestStateOf = (scope: string): any => newest(c => c.scope === sco
 export const cachedWorkspaceStates = (): any[] => [...cache.values()].filter(c => c.scope === 'workspace' && c.state).map(c => c.state);
 export const subscribeStore = (scope: string, fn: () => void): () => void => { (listeners[scope] ||= new Set()).add(fn); ensureChannel(); return () => { listeners[scope].delete(fn); }; };
 
-export function notify(scope: string, sessionId?: string): void {
-  cacheFor(scope, sessionId).updatedAt = new Date().toISOString();
-  const bucket = listeners[scope];
-  if (bucket) for (const fn of Array.from(bucket)) { try { fn(); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ } }
+export function notify(scope: string, sessionId?: string): void { cacheFor(scope, sessionId).updatedAt = new Date().toISOString();
+  const bucket = listeners[scope]; if (bucket) for (const fn of Array.from(bucket)) { try { fn(); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ } }
 }
 export const announceChange = (meta?: ChangeFrame): void => { ensureChannel(); try { channel?.postMessage({ t: Date.now(), ...(meta || {}) }); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ } };
 
 /* C1（ST-08/09）：按变更帧挑要刷新的 scope——帧带 scopes 只刷受影响项；同 rev 去重（每 scope 记 rev）。无帧 = 全量（兼容回退）。 */
-type ScopeLoader = (scope: string, sessionId?: string, opts?: { silent?: boolean }) => Promise<void>;
-let scopeLoader: ScopeLoader | null = null;
+type ScopeLoader = (scope: string, sessionId?: string, opts?: { silent?: boolean }) => Promise<void>; let scopeLoader: ScopeLoader | null = null;
 export const setScopeLoader = (fn: ScopeLoader | null): void => { scopeLoader = fn; };
-export function refreshLoadedScopesCore(frame?: ChangeFrame | null): void {
-  if (!scopeLoader) return;
-  for (const c of selectRefreshTargets([...cache.values()], frame || null)) {
-    if (typeof frame?.rev === 'number') c.rev = frame.rev;
+export function refreshLoadedScopesCore(frame?: ChangeFrame | null): void { if (!scopeLoader) return;
+  for (const c of selectRefreshTargets([...cache.values()], frame || null)) { if (typeof frame?.rev === 'number') c.rev = frame.rev;
     void scopeLoader(c.scope, c.sessionId, { silent: true });
   }
 }
-export function selectRefreshTargets(entries: ScopeCacheEntry[], frame?: ChangeFrame | null): ScopeCacheEntry[] {
-  let out = entries.filter(c => c.state);
+export function selectRefreshTargets(entries: ScopeCacheEntry[], frame?: ChangeFrame | null): ScopeCacheEntry[] { let out = entries.filter(c => c.state);
   if (frame?.scopes?.length) out = out.filter(c => frame.scopes!.includes(c.scope));
-  if (typeof frame?.rev === 'number') out = out.filter(c => (c.rev ?? 0) < frame.rev!);
-  return out;
+  if (typeof frame?.rev === 'number') out = out.filter(c => (c.rev ?? 0) < frame.rev!); return out;
 }
 
 export function normalizeState(prev: any, incoming: any, scope: any) {

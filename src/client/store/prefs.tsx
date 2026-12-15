@@ -1,8 +1,6 @@
 // localStorage 偏好：安全读写 + 各域键名与取值归一。
 export const PL_LANG_KEY = 'piline.lang';
-export const PL_LANGS = ['zh', 'en'];
-const PL_THEME_KEY = 'piline.theme';
-export const PL_THEME_MODES = ['auto', 'light', 'dark'];
+export const PL_LANGS = ['zh', 'en']; const PL_THEME_KEY = 'piline.theme'; export const PL_THEME_MODES = ['auto', 'light', 'dark'];
 const PL_TREE_UI_KEY = 'piline.agentTree.ui.v1';
 const PL_WT_PREFS_PREFIX = 'piline.wt.';
 const PL_DRAWER_W_KEY = 'piline.drawerWidth';
@@ -31,8 +29,7 @@ export const loadDrawerTab = (): string => pick(readRaw(PL_DRAWER_TAB_KEY), DRAW
 export const saveDrawerWidth = (width: number): void => writeRaw(PL_DRAWER_W_KEY, String(Math.min(PL_DRAWER_W.max, Math.max(PL_DRAWER_W.min, Math.round(Number(width) || PL_DRAWER_W.def)))));
 export const saveDrawerTab = (tab: string): void => { if ((DRAWER_TABS as readonly string[]).includes(tab)) writeRaw(PL_DRAWER_TAB_KEY, tab); };
 
-const WS_SORTS = ['name', 'size', 'time'] as const;
-export const loadWsSort = (): 'name' | 'size' | 'time' => pick(readRaw(PL_WS_SORT_KEY), WS_SORTS, 'name');
+const WS_SORTS = ['name', 'size', 'time'] as const; export const loadWsSort = (): 'name' | 'size' | 'time' => pick(readRaw(PL_WS_SORT_KEY), WS_SORTS, 'name');
 export const saveWsSort = (v: string): void => writeRaw(PL_WS_SORT_KEY, pick(v, WS_SORTS, 'name'));
 const wtKey = (k: string) => { const s = String(k || 'default'); return s.startsWith(PL_WT_PREFS_PREFIX) ? s : PL_WT_PREFS_PREFIX + s; };
 export const loadWtPrefs = (k: string): Record<string, any> => loadJson<Record<string, any>>(wtKey(k), {});

@@ -1,22 +1,14 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { tr, errText } from '../i18n';
-import { scopeRectOf } from '../bridge/overlay';
+import React, { useState, useEffect, useRef } from 'react'; import { tr, errText } from '../i18n'; import { scopeRectOf } from '../bridge/overlay';
 import { useResize } from '../store/piline-store';
 
 export const FOCUSABLE = 'input,textarea,select,button,[href],[tabindex]:not([tabindex="-1"])';
 type Rect = { left: number; top: number; width: number; height: number };
 
-export function useDialogFocus(panelRef: any, onClose: () => void, active = true) {
-  useEffect(() => {
-    if (!active) return;
+export function useDialogFocus(panelRef: any, onClose: () => void, active = true) { useEffect(() => { if (!active) return;
     const panel: any = panelRef.current, prev: any = document.activeElement, focusIn = (el: any) => { try { el?.focus(); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ } };
-    focusIn(panel?.querySelector(FOCUSABLE));
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') { e.preventDefault(); onClose(); return; }
-      if (e.key !== 'Tab' || !panel) return;
-      const items: any[] = Array.from(panel.querySelectorAll(FOCUSABLE)).filter((x: any) => !x.disabled);
-      if (!items.length) return;
-      const first = items[0], last = items[items.length - 1];
+    focusIn(panel?.querySelector(FOCUSABLE)); const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); onClose(); return; }
+      if (e.key !== 'Tab' || !panel) return; const items: any[] = Array.from(panel.querySelectorAll(FOCUSABLE)).filter((x: any) => !x.disabled);
+      if (!items.length) return; const first = items[0], last = items[items.length - 1];
       if (e.shiftKey && document.activeElement === first) { e.preventDefault(); focusIn(last); }
       else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); focusIn(first); }
     };
@@ -31,8 +23,7 @@ export function EscapeCatch({ onEscape }: { onEscape: () => void }) {
 
 export function useScopeRect(ref: React.RefObject<any>, scopeOf: (el: any) => Rect, hostSelector: string, enabled = true) {
   const [rect, setRect] = useState<Rect | null>(null);
-  useResize(ref, () => setRect(scopeOf(ref.current)), [enabled], el => enabled ? [el, el.closest?.(hostSelector)] : []);
-  return rect;
+  useResize(ref, () => setRect(scopeOf(ref.current)), [enabled], el => enabled ? [el, el.closest?.(hostSelector)] : []); return rect;
 }
 
 export const scopedStyle = (rect: Rect | null): React.CSSProperties => ({
@@ -41,8 +32,7 @@ export const scopedStyle = (rect: Rect | null): React.CSSProperties => ({
 
 export function Modal({ onClose, children, label, scope, wide }: { onClose: () => void; children?: React.ReactNode; label?: string; scope?: boolean; wide?: boolean }) {
   const panelRef = useRef<HTMLDivElement | null>(null), modalRef = useRef<HTMLDivElement | null>(null);
-  const rect = useScopeRect(modalRef, scopeRectOf, '.pl-root', !!scope);
-  useDialogFocus(panelRef, onClose);
+  const rect = useScopeRect(modalRef, scopeRectOf, '.pl-root', !!scope); useDialogFocus(panelRef, onClose);
   useEffect(() => { if (scope && rect && panelRef.current) try { (panelRef.current.querySelector<HTMLElement>(FOCUSABLE) || panelRef.current).focus(); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ } }, [scope, rect]);
   return (
     <div ref={modalRef} className={'pl-modal' + (scope ? ' pl-modal-scope' : '')} style={scope ? scopedStyle(rect) : undefined} onClick={onClose} role="presentation">
@@ -50,22 +40,16 @@ export function Modal({ onClose, children, label, scope, wide }: { onClose: () =
     </div>);
 }
 
-export function ConfirmButton({
-  label, confirmLabel, onConfirm, disabled, title, armedTitle, className = 'pl-button', armedClassName = ' danger',
+export function ConfirmButton({ label, confirmLabel, onConfirm, disabled, title, armedTitle, className = 'pl-button', armedClassName = ' danger',
   resetMs, timeoutMs, role, ariaLabel, stopPropagation, type = 'button', ...rest
-}: {
-  label: string; confirmLabel: string; onConfirm: () => void; disabled?: boolean; title?: string; armedTitle?: string;
+}: { label: string; confirmLabel: string; onConfirm: () => void; disabled?: boolean; title?: string; armedTitle?: string;
   className?: string; armedClassName?: string; resetMs?: number; timeoutMs?: number; role?: string; ariaLabel?: string;
   stopPropagation?: boolean; type?: 'button' | 'submit'; style?: React.CSSProperties; 'aria-haspopup'?: string; 'aria-expanded'?: boolean;
-}) {
-  const [armed, setArmed] = useState(false), ms = resetMs ?? timeoutMs ?? 3000;
+}) { const [armed, setArmed] = useState(false), ms = resetMs ?? timeoutMs ?? 3000;
   useEffect(() => { if (!armed) return; const t = setTimeout(() => setArmed(false), ms); return () => clearTimeout(t); }, [armed, ms]);
-  useEffect(() => { if (disabled) setArmed(false); }, [disabled]);
-  const tip = armed ? (armedTitle || title) : title;
-  return (
+  useEffect(() => { if (disabled) setArmed(false); }, [disabled]); const tip = armed ? (armedTitle || title) : title; return (
     <button type={type} role={role as any} className={className + (armed ? armedClassName : '')} disabled={disabled} title={tip} aria-label={ariaLabel || tip} onClick={e => {
-      if (stopPropagation) e.stopPropagation(); if (disabled) return;
-      if (!armed) { setArmed(true); return; } setArmed(false); onConfirm();
+      if (stopPropagation) e.stopPropagation(); if (disabled) return; if (!armed) { setArmed(true); return; } setArmed(false); onConfirm();
     }} {...rest}>{armed ? confirmLabel : label}</button>);
 }
 
@@ -75,26 +59,18 @@ export function PromptDialog({ heading, fields, confirmText, busy, onClose, onSu
   heading: string; fields: PromptFieldSpec[]; confirmText?: string; busy?: boolean; onClose: () => void; onSubmit: (values: Record<string, any>) => any;
 }) {
   const [values, setValues] = useState<Record<string, any>>(() => Object.fromEntries(fields.map(f => [f.key, f.value ?? (f.type === 'select' ? (f.options?.[0]?.value ?? '') : '')])));
-  const [error, setError] = useState<string | null>(null);
-  const submit = async () => {
+  const [error, setError] = useState<string | null>(null); const submit = async () => {
     for (const f of fields) if (f.required && !String(values[f.key] ?? '').trim()) { setError(tr('validation.requiredField', { field: f.label })); return; }
     const res = await onSubmit(values); if (res && res.ok === false) setError(errText(res.error, res.code));
   };
-  return (
-    <Modal onClose={onClose} label={heading}>
-      <h2>{heading}</h2>
-      {fields.map((f, i) => {
+  return ( <Modal onClose={onClose} label={heading}> <h2>{heading}</h2> {fields.map((f, i) => {
         const id = `pl-f-${f.key}-${i}`, props = { id, value: values[f.key], onChange: (e: any) => setValues(prev => ({ ...prev, [f.key]: e.target.value })) };
-        return (
-          <div className="pl-field" key={f.key}><label htmlFor={id}>{f.label}</label>
+        return ( <div className="pl-field" key={f.key}><label htmlFor={id}>{f.label}</label>
             {f.type === 'select' ? <select {...props} className="pl-select">{(f.options || []).map(o => <option key={o.value} value={o.value}>{o.label}</option>)}</select>
               : f.type === 'textarea' ? <textarea {...props} className="pl-textarea" placeholder={f.placeholder || ''} />
-              : <input {...props} className="pl-input" placeholder={f.placeholder || ''} />}
-          </div>);
+              : <input {...props} className="pl-input" placeholder={f.placeholder || ''} />} </div>);
       })}
-      {error ? <div className="pl-error" style={{ marginBottom: 10 }}>{error}</div> : null}
-      <div className="pl-edit-actions"><span className="pl-spacer" />
+      {error ? <div className="pl-error" style={{ marginBottom: 10 }}>{error}</div> : null} <div className="pl-edit-actions"><span className="pl-spacer" />
         <button type="button" className="pl-button" onClick={onClose}>{tr('common.cancel')}</button>
-        <button type="button" className="pl-button primary" disabled={busy} onClick={submit}>{confirmText || tr('common.confirm')}</button></div>
-    </Modal>);
+        <button type="button" className="pl-button primary" disabled={busy} onClick={submit}>{confirmText || tr('common.confirm')}</button></div> </Modal>);
 }
