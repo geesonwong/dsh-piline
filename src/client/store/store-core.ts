@@ -6,19 +6,9 @@ export type ScopeCacheEntry = { key: string; scope: string; sessionId?: string; 
 /* 变更帧：rev 必为数字；scopes 缺省 = 全量（旧宿主兼容回退）。 */
 export type ChangeFrame = { rev: number; scopes?: string[] };
 
-export class BoundedMap<K, V> extends Map<K, V> {
-  readonly max: number;
-  constructor(max: number) { super(); this.max = max; }
-  override get(key: K): V | undefined {
-    if (!super.has(key)) return undefined;
-    const val = super.get(key)!; super.delete(key); super.set(key, val); return val;
-  }
-  override set(key: K, value: V): this {
-    if (super.has(key)) super.delete(key);
-    else if (this.size >= this.max) { const oldest = this.keys().next().value; if (oldest !== undefined) super.delete(oldest); }
-    return super.set(key, value);
-  }
-}
+/* BoundedMap 唯一真身在 src/shared/bounded-map.ts（T014 S6 · ST-25 合一）。 */
+export { BoundedMap } from '../../shared/bounded-map';
+import { BoundedMap } from '../../shared/bounded-map';
 
 export const WS_TREE_CACHE = new BoundedMap<string, any>(50);
 export const cache = new Map<string, ScopeCacheEntry>();

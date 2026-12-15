@@ -15,10 +15,17 @@
 import React from 'react';
 import { tr } from '../i18n';
 
-export function Field({ label, hint, error, _htmlFor, children }: any) {
+/* ST-25（T014 S6）：Field 唯一实现（FormKit/FormPrimitives 合一）——
+   旧 FormPrimitives 调用形状（id/label/children/className/style → pl-field + label[for]）与
+   FormKit 形状（label/hint/error/_htmlFor → pl-fk-field）由同一函数按 props 出两种 DOM，样式类不变。 */
+export function Field({ id, label, hint, error, className, style, children }: any) {
+  const classic = className !== undefined || style !== undefined || (id !== undefined && hint === undefined && error === undefined);
+  if (classic) return (
+    <div className={'pl-field' + (className ? ' ' + className : '')} style={style}><label htmlFor={id}>{label}</label>{children}</div>
+  );
   return (
     <div className="pl-fk-field">
-      <label className="pl-fk-label" _htmlFor={_htmlFor}>{label}</label>
+      <label className="pl-fk-label" _htmlFor={id}>{label}</label>
       {children}
       {hint && !error ? <div className="pl-fk-hint">{hint}</div> : null}
       {error ? <div className="pl-fk-error">{error}</div> : null}

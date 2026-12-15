@@ -3,7 +3,23 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-const core = await import('../../src/client/store/store-core.ts');
+// node strip-types 不解析 .js 说明符：以仅路径改写（.js→.ts）的方式加载 store-core 真身，不改任何代码。
+import { readFileSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, dirname } from 'node:path';
+import { pathToFileURL, fileURLToPath } from 'node:url';
+
+const loadStoreCore = async () => {
+  const srcDir = dirname(fileURLToPath(new URL('../../src/client/store/store-core.ts', import.meta.url)));
+  const src = readFileSync(join(srcDir, 'store-core.ts'), 'utf8')
+    .replaceAll("'../../shared/bounded-map.js'", JSON.stringify(join(srcDir, '../../shared/bounded-map.ts'))).replaceAll("'../../shared/bounded-map'", JSON.stringify(join(srcDir, '../../shared/bounded-map.ts')));
+  const dir = mkdtempSync(join(tmpdir(), 'piline-store-core-'));
+  const file = join(dir, 'store-core.ts');
+  writeFileSync(file, src);
+  return import(pathToFileURL(file).href);
+};
+const core = await loadStoreCore();
+
 const { cache, cacheFor, selectRefreshTargets, refreshLoadedScopesCore, announceChange, setChannelMessageHandler, setScopeLoader } = core;
 
 const seedCaches = () => {

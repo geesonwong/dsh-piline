@@ -21,28 +21,5 @@ export class ChangeBus {
   }
 }
 
-export class BoundedMap<K = any, V = any> {
-  private map = new Map<K, { value: V; at: number }>();
-  private maxEntries: number; private ttlMs: number;
-  constructor(maxEntries = 1000, ttlMs = 0) { this.maxEntries = Math.max(1, Math.floor(maxEntries)); this.ttlMs = Math.max(0, Math.floor(ttlMs)); }
-  private expired(e: { value: V; at: number }, now: number) { return this.ttlMs > 0 && now - e.at > this.ttlMs; }
-  private evict(now: number) {
-    if (this.ttlMs > 0) for (const [k, e] of this.map) if (this.expired(e, now)) this.map.delete(k);
-    while (this.map.size > this.maxEntries) { const oldest = this.map.keys().next(); if (oldest.done) break; this.map.delete(oldest.value); }
-  }
-  get size() { if (this.ttlMs > 0) this.evict(Date.now()); return this.map.size; }
-  get(key: K): V | undefined {
-    const e = this.map.get(key);
-    if (!e) return undefined;
-    if (this.expired(e, Date.now())) { this.map.delete(key); return undefined; }
-    return e.value;
-  }
-  has(key: K) { return this.get(key) !== undefined; }
-  set(key: K, value: V): this { const now = Date.now(); this.map.delete(key); this.map.set(key, { value, at: now }); this.evict(now); return this; }
-  delete(key: K) { return this.map.delete(key); }
-  clear() { this.map.clear(); }
-  *entries(): IterableIterator<[K, V]> { const now = Date.now(); for (const [k, e] of this.map) if (!this.expired(e, now)) yield [k, e.value]; }
-  *keys(): IterableIterator<K> { for (const [k] of this.entries()) yield k; }
-  *values(): IterableIterator<V> { for (const [, v] of this.entries()) yield v; }
-  [Symbol.iterator]() { return this.entries(); }
-}
+/* BoundedMap（TTL+LRU 有界 Map）唯一真身在 src/shared/bounded-map.ts（T014 S6 · ST-25 合一）。 */
+export { BoundedMap } from '../../shared/bounded-map.js';

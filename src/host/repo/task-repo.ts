@@ -1,4 +1,5 @@
 // Task / Node / Edge / Run / Lease / Artifact repository with O(1) batch hydration.
+import { LEGACY_TASK_VIEW_STATUS } from '../../shared/status.js';
 import { SqlDb, SqlRow } from './sql-types.js';
 import { randomUUID } from 'node:crypto';
 import { parseStoredOptions } from '../../shared/ask-batch.js';
@@ -6,7 +7,8 @@ import { mustGet } from '../core/errors.js';
 import { insertRow } from '../core/db.js';
 import { deriveNodeDisplayStatus } from '../../shared/status.js';
 
-export const statusOf = (s: string) => (({ not_started: 'todo', running: 'running', paused: 'paused', blocked: 'blocked', completed: 'done', terminated: 'terminated' } as any)[s] || s);
+/* ST-25：复用 shared/status 的 LEGACY_TASK_VIEW_STATUS，不再抄一份旧 UI 状态映射。 */
+export const statusOf = (s: string) => (LEGACY_TASK_VIEW_STATUS as Record<string, string>)[s] || s;
 
 export function padDisplayId(d: SqlRow): string {
   const s = String(d || '').trim(), m = /^T(\d+)$/i.exec(s);
