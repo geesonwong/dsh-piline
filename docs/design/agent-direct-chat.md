@@ -229,6 +229,23 @@ Host（5 组 9 处）：`model.select` 不下发强度、强度不落库、省�
 | 纯逻辑单测 | ⑧ `visibleTreeRoots` 恒按 `showArchived=true`（默认隐藏断言红）；⑨ `countTreeStates` 忽略 archived（计数口径红）；⑩ solo 根不映射 `archivedAt`（solo 根断言红）。 |
 | Client 守卫 | ⑪ 归档按钮去 `stopPropagation`；⑫ `.pl-tree-arch` 改默认 `display:grid`；⑬ 写错 action 名；⑭ `saveTreeUi` 漏 `showArchived`；⑮ 「显示已归档」`onToggle` 空接；⑯ 最近对话去掉 `isArchived` 过滤；⑰ 归档样式硬编码 `#ff0000`；⑱ 已归档小标无条件渲染；⑲ i18n totals 少 1；⑳ `AgentTree` 漏传 `showArchived` 给 `visibleTreeRoots`（既有 `agent-tree-sidebar` guard）；㉑ 最近对话过滤被删（既有 `agent-chat-ui` guard）。 |
 
+### 6.5 真机验收（2026-12-15，ego-browser，`http://127.0.0.1:54400`，视口 1710×968）
+
+热重载：`plugin_manager set_plugin(target=include:piline, enabled=false)` 与 `enabled=true` 均返回 `application: "applied"`、`warnings: []`；宿主 pid **49094** 未变。现网库开工时只读查得 v29（13 任务、46 条会话 = 13 L1 + 25 L2 + 8 solo）；build 后迁移自动执行（显式热重载前即为 v30，`schema_migrations` 含 029 / 030），生成热备 `piline-2026-12-15T08-37-33-083Z.db`；重载后行数仍 46（13/25/8），`archived_at IS NOT NULL` 为 0。
+
+| 步骤 | DOM / DB 读数 | 截图 |
+|---|---|---|
+| 初始（默认视图） | 24 行、筛选 `筛选 · 全部 (24)`、`showArchived:false`；所有行 `.pl-tree-arch` computed `display:none`（不占位） | `/tmp/arch-01-before.png` |
+| 悬停 solo 行 | `.pl-tree-arch` 变 `display:grid`、label/title=`归档`；点归档后行消失：行数 24→23、`全部 (23)`、solo 行 8→7；文档标题仍 `Neo — DeepSeek Harness`（未触发打开会话）；DB：solo 行 `056f147a…` `archived_at=1797324092980`、`status` 仍 `idle` | `/tmp/arch-02-solo-hover.png`、`/tmp/arch-03-solo-archived.png` |
+| 打开筛选面板 | 选项 `全部 (23) / 运行中 (0) / 已完成 (0)`；复选项 `显示已完成任务的会话=false`、`显示已归档=false` | `/tmp/arch-04-filter-menu.png` |
+| 勾「显示已归档」 | 面板保持打开，`aria-checked=true`，树偏好写为 `showArchived:true`；树恢复 24 行、`全部 (24)`；归档 solo 行 `Luna … 对话 已归档 空闲` 带 `is-archived`、`已归档` 小标、按钮 label=`取消归档`；悬停该行按钮 `display:grid`、行 `opacity .9` | `/tmp/arch-05-show-archived.png`、`/tmp/arch-06-archived-hover.png` |
+| 点「取消归档」 | 行恢复为 `pl-tree-row`（无 `is-archived` / 小标），按钮回 `归档`，行数 24、`全部 (24)`；DB `056f147a…` `archived_at=NULL`、`status=idle` | `/tmp/arch-07-solo-restored.png` |
+| L2 子行归档 / 取消归档 | 悬停 `Larry L2 developer 计划中` → `归档` 可见；归档后 24→23 行、`全部 (23)`，父根 `003-v0.4.0-1 …` 仍在；勾「显示已归档」→ 24 行、`Larry L2 developer 已归档 计划中`、`is-archived` + `已归档` + `取消归档`；取消归档 → 无 `is-archived` / 小标、按钮回 `归档`、24 行；DB 归档行归 0 | `/tmp/arch-08-l2-hover.png`、`/tmp/arch-09-l2-archived.png`、`/tmp/arch-10-l2-shown-archived.png`、`/tmp/arch-11-l2-restored.png` |
+| L1 根归档（整棵子树） | 归档根 `003-v0.4.0-1 …` → 行数 24→21（根 + 2 个 L2 子行一起消失）、`全部 (21)`；DB L1 行 `925e5459…` `archived_at=1797324208274`、`status=idle`（子行未标归档）；勾「显示已归档」→ 24 行，根 `is-archived` + `已归档` + `取消归档`，其下 2 个子行回来且 `is-archived=false`；悬停取消归档 → 根恢复普通行、24 行、子行原样；DB 归档行归 0 | `/tmp/arch-13-l1-archived.png`、`/tmp/arch-14-l1-shown-archived.png`、`/tmp/arch-15-l1-archived-hover.png`、`/tmp/arch-16-l1-restored.png` |
+| 收尾默认视图 | 取消勾选「显示已归档」→ 树偏好 `showArchived:false`；刷新页面后 24 行、`archivedRows=0`、`全部 (24)`，树与测试前一致（13 L1 / 25 L2 / 8 solo，归档 0） | `/tmp/arch-12-final-default.png`、`/tmp/arch-17-final.png` |
+
+> 以上读数为 DOM computed style / 文本 / 数据库只读查询取证；施工模型无读图能力，像素级目视复核可由具备读图能力的审计者按截图复核。
+
 ### 6.5 未做 / 拿不准
 
 - 归档不限制会话状态（运行中也可归档）：归档只改显示标记，不影响会话运行与任务调度；Host 不因归档修改任何运行态。
