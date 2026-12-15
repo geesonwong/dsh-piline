@@ -14,6 +14,7 @@ import {
   chatEffortOptions, chatModelGroups, chatRefPayload, chatStartPayload, chatsOfAgent, chatStatusOf, effectiveChatEffort, isGlobalChatAgent,
   promptPreview, rememberedChatEffort, rememberedChatModel,
 } from './agentChatLogic';
+import { isArchived } from './treeFilter';
 
 /** 卡片 / 详情页上的唯一入口：「对话」按钮。真人不渲染；没有可用的项目工作区会话（全局面板未绑定工作区）时禁用并提示。 */
 export function AgentChatButton({ agent, busy, disabled, cannot, onOpen }: any) {
@@ -106,7 +107,8 @@ export function AgentChatDrawer({ agent, scope, sessionId, models, efforts, cata
 /** 「最近对话」：某 Agent 的直接对话，最新在前；状态词取会话枚举；点击进入该会话。 */
 export function AgentRecentChats({ agent, scope, chats, ctx, limit = 3, title }: any) {
   if (!agent || agent.kind === 'human') return null;
-  const list = chatsOfAgent(chats, agent, scope).slice(0, limit);
+  /* v30：已归档的直接对话默认不进「最近对话」（取消归档后在 Agent 树的「显示已归档」视图里操作）。 */
+  const list = chatsOfAgent(chats, agent, scope).filter((c: any) => !isArchived(c)).slice(0, limit);
   const body = list.length ? (<div className="pl-agent-chats" role="list" aria-label={tr('agents.chat.recent')}>
     {list.map((c: any) => { const status = chatStatusOf(c, SESSION_STATUSES); return (
       <div role="listitem" key={c.id} className="pl-agent-chat-row">

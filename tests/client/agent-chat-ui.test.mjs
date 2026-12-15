@@ -144,7 +144,7 @@ test('chat UI ③: 抽屉经 OverlaySlot 挂载且只有打开时才挂（无空
 });
 
 test('chat UI ④: 「最近对话」按 Agent 过滤、状态词取枚举、点击进入会话、不自己造任务树', () => {
-  assert.match(chat, /chatsOfAgent\(chats, agent, scope\)\.slice\(0, limit\)/);
+  assert.match(chat, /chatsOfAgent\(chats, agent, scope\)\.filter\(\(c: any\) => !isArchived\(c\)\)\.slice\(0, limit\)/, 'v30: archived direct chats are hidden from Recent chats');
   assert.match(chat, /chatStatusOf\(c, SESSION_STATUSES\)/);
   assert.match(chat, /tr\(SESSION_STATUS_LABEL\[status/, 'status word comes from the session enum wordbook');
   assert.match(chat, /openAgentSession\(ctx, c\.sessionId\)/, 'click opens that session');

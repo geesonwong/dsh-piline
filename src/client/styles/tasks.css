@@ -131,6 +131,15 @@
 /* v29 直接对话根行：不拼进名字，另给相对时间与「对话」小标（同一 Agent 多次对话靠这两项区分）。 */
 .pl-tree-row .pl-tree-chatwhen{flex:none;max-width:96px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--pl-font-micro);color:var(--dsw-alias-label-secondary)}
 .pl-tree-row .pl-tree-chatmark{flex:none;font-size:var(--pl-font-micro)}
+/* v30 会话归档：行尾归档 / 取消归档图标按钮默认不占位，仅行悬停或键盘焦点时显示；已归档行弱化并带「已归档」小标。 */
+.pl-tree-row .pl-tree-arch{display:none;flex:none;place-items:center;width:20px;height:20px;padding:0;border:0;border-radius:4px;background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer}
+.pl-tree-row:hover .pl-tree-arch,.pl-tree-row:focus-within .pl-tree-arch,.pl-tree-row .pl-tree-arch:focus-visible{display:grid}
+.pl-tree-row .pl-tree-arch:hover{color:var(--dsw-alias-brand-primary);background:var(--dsw-alias-bg-layer-2)}
+.pl-tree-row .pl-tree-arch:disabled{opacity:.5;cursor:default}
+.pl-tree-row.is-archived{opacity:.62}
+.pl-tree-row.is-archived:hover,.pl-tree-row.is-archived:focus-within{opacity:.9}
+.pl-tree-row .pl-tree-archmark{flex:none;font-size:var(--pl-font-micro);opacity:.85}
+.pl-tree-error{margin:-2px 0 var(--pl-space-2);font-size:var(--pl-font-xs)}
 .pl-tree-pop{position:absolute;left:20px;top:calc(100% + 2px);z-index:6;display:grid;grid-template-columns:auto minmax(0,1fr);gap:2px 8px;padding:5px 8px;border:1px solid var(--dsw-alias-border-l1);border-radius:var(--pl-radius-2);background:var(--dsw-alias-bg-layer-1);box-shadow:var(--pl-shadow-2);font-size:var(--pl-font-xs);line-height:var(--pl-line-height);pointer-events:none;max-width:calc(100% - 24px)}
 .pl-tree-empty{padding:var(--pl-space-4) var(--pl-space-2);text-align:center;color:var(--dsw-alias-label-secondary);font-size:var(--pl-font-sm);line-height:var(--pl-line-height)} .pl-tree-empty strong{display:block;color:var(--dsw-alias-label-primary);font-size:var(--pl-font-md);margin-bottom:var(--pl-space-1)}
 .pl-drawer{position:fixed;inset:auto;background:color-mix(in srgb,var(--dsw-alias-label-primary) 28%,transparent);display:flex;justify-content:flex-end;z-index:60}

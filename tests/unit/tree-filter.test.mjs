@@ -94,3 +94,105 @@ test('chat roots: closed / failed count as Completed — collapsed unless "show 
   assert.deepEqual(roots.map(r => r.state), ['closed', 'failed', 'idle', 'running'], 'the input array is not mutated');
   assert.deepEqual(visibleChatRoots([], { showClosed: true }), []);
 });
+
+/* ===== v30 会话归档（archivedAt 显示标记）：显隐规则、L1 子树与 L2 子行、showClosed 叠加、计数 ===== */
+import { normalizeTreeShowArchived, isArchived, pruneArchivedRows, hasArchivedRows } from '../../lib/client/features/agents/treeFilter.js';
+
+const arch = (node, at = 1700000000000) => ({ ...node, archivedAt: at });
+const openTask = byId(T('a', 'running'), T('b', 'running'), T('c', 'running'));
+
+test('v30 normalize/isArchived: showArchived only literal true; archivedAt null/undefined = not archived', () => {
+  assert.equal(normalizeTreeShowArchived(true), true);
+  for (const v of [undefined, null, false, 'true', '1', 1, {}, []]) assert.equal(normalizeTreeShowArchived(v), false, `${JSON.stringify(v)} → unchecked`);
+  assert.equal(isArchived({ archivedAt: 1700000000000 }), true);
+  assert.equal(isArchived({ archivedAt: 0 }), true, '0 is still a non-null timestamp marker (never produced by the host)');
+  assert.equal(isArchived({ archivedAt: null }), false);
+  assert.equal(isArchived({ archivedAt: undefined }), false);
+  assert.equal(isArchived({}), false);
+});
+
+test('v30 tree roots: archived L1 root hides its whole subtree by default; showArchived restores it; archived L2 child hides only itself', () => {
+  const tree = [
+    arch({ key: 'l1a', taskId: 'a', children: [arch({ key: 'l2a1', children: [] }, 2), arch({ key: 'l2a2', children: [] }, 3)] }, 1),
+    { key: 'l1b', taskId: 'b', archivedAt: null, children: [
+      arch({ key: 'l2b1', children: [{ key: 'l3b1', archivedAt: null, children: [] }] }, 4),
+      { key: 'l2b2', archivedAt: null, children: [] },
+    ] },
+    { key: 'l1c', taskId: 'c', archivedAt: null, children: [{ key: 'l2c1', archivedAt: null, children: [] }] },
+  ];
+  const keys = list => list.map(n => [n.key, ...(n.children || []).map(c => c.key)]);
+  /* 默认未勾「显示已归档」：L1a 整棵消失；L1b 只隐藏归档的 L2b1（其子树随父行不显示），L2b2 保留；L1c 原样。 */
+  assert.deepEqual(keys(visibleTreeRoots(tree, { showClosed: false, showArchived: false, taskById: openTask })), [['l1b', 'l2b2'], ['l1c', 'l2c1']]);
+  /* 勾选后：L1a 整棵恢复（归档子行也恢复）；L1b 的 L2b1 及其下级恢复。 */
+  assert.deepEqual(keys(visibleTreeRoots(tree, { showClosed: false, showArchived: true, taskById: openTask })), [
+    ['l1a', 'l2a1', 'l2a2'], ['l1b', 'l2b1', 'l2b2'], ['l1c', 'l2c1'],
+  ]);
+  assert.deepEqual(tree[0].children.map(c => c.key), ['l2a1', 'l2a2'], 'input tree is not mutated');
+  assert.deepEqual(tree[1].children.map(c => c.key), ['l2b1', 'l2b2'], 'input children array is not mutated');
+  /* 未勾时返回的节点不改动原树引用：L1b 是带过滤后 children 的副本，L1c 原样可复用。 */
+  const filtered = visibleTreeRoots(tree, { showClosed: false, showArchived: false, taskById: openTask });
+  assert.notEqual(filtered[0], tree[1]); assert.deepEqual(filtered[1], tree[2]);
+});
+
+test('v30 tree roots: showArchived and showClosed stack — an archived row still obeys the closed-task rule; an archived closed task needs both boxes', () => {
+  const tasks = byId(T('a', 'running'), T('d', 'done'));
+  const roots = [
+    arch({ key: 'rArchivedOpen', taskId: 'a', children: [] }, 11),
+    arch({ key: 'rClosedArchived', taskId: 'd', children: [] }, 12),
+    { key: 'rClosedOpen', taskId: 'd', children: [] }, { key: 'rOpen', taskId: 'a', children: [] },
+  ];
+  const got = (showClosed, showArchived) => visibleTreeRoots(roots, { showClosed, showArchived, taskById: tasks }).map(r => r.key);
+  assert.deepEqual(got(false, false), ['rOpen']);
+  assert.deepEqual(got(true, false), ['rClosedOpen', 'rOpen'], 'showClosed alone never brings back an archived row');
+  assert.deepEqual(got(false, true), ['rArchivedOpen', 'rOpen'], 'showArchived alone never brings back a closed-task row');
+  assert.deepEqual(got(true, true), ['rArchivedOpen', 'rClosedArchived', 'rClosedOpen', 'rOpen']);
+  /* 缺省 showArchived 等价 false（旧调用点不传也不泄露归档行） */
+  assert.deepEqual(visibleTreeRoots(roots, { showClosed: true, taskById: tasks }).map(r => r.key), ['rClosedOpen', 'rOpen']);
+});
+
+test('v30 solo chat roots: archivedAt / sessionRowId / role expose for the archive action; visibleChatRoots stacks showArchived with showClosed', () => {
+  const roots = chatTreeRoots([
+    chat('a', { status: 'idle', archivedAt: 1700000000001 }), chat('b', { status: 'closed', archivedAt: 1700000000002 }),
+    chat('c', { status: 'running', archivedAt: null }), chat('d', { status: 'closed' }),
+  ], SESSION_STATUSES);
+  assert.deepEqual(roots.map(r => [r.key, r.sessionRowId, r.role, r.archivedAt]), [
+    ['chat-a', 'a', 'solo', 1700000000001], ['chat-b', 'b', 'solo', 1700000000002], ['chat-c', 'c', 'solo', null], ['chat-d', 'd', 'solo', null],
+  ]);
+  const got = (showClosed, showArchived) => visibleChatRoots(roots, { showClosed, showArchived }).map(r => r.key);
+  assert.deepEqual(got(false, false), ['chat-c'], 'archived solo roots and closed chats are hidden by default');
+  assert.deepEqual(got(true, false), ['chat-c', 'chat-d'], 'showClosed alone never brings back archived chats');
+  assert.deepEqual(got(false, true), ['chat-a', 'chat-c'], 'showArchived brings back archived chats but closed ones still obey showClosed');
+  assert.deepEqual(got(true, true), ['chat-a', 'chat-b', 'chat-c', 'chat-d'], 'both boxes on restores everything');
+  assert.deepEqual(visibleChatRoots(roots, { showClosed: true }).map(r => r.key), ['chat-c', 'chat-d'], 'showArchived defaults to false');
+});
+
+test('v30 counts: archived rows are excluded unless showArchived; All count across filtered rows matches', () => {
+  const rows = [{ state: 'running', archivedAt: null }, { state: 'idle', archivedAt: 5 }, { state: 'closed', archivedAt: 6 }, { state: 'failed', archivedAt: null }, { state: 'planned', archivedAt: null }];
+  assert.deepEqual(countTreeStates(rows), { planned: 1, running: 1, idle: 0, closed: 0, failed: 1 }, 'default excludes archived rows');
+  assert.deepEqual(countTreeStates(rows, { showArchived: false }), { planned: 1, running: 1, idle: 0, closed: 0, failed: 1 });
+  assert.deepEqual(countTreeStates(rows, { showArchived: true }), { planned: 1, running: 1, idle: 1, closed: 1, failed: 1 }, 'checked shows and counts archived rows');
+  /* 和 AgentTree 同口径：先按 showArchived 过滤树，再对过滤后的行计数。 */
+  const roots = [{ key: 'r1', state: 'idle', taskId: 'a', children: [{ key: 'c1', state: 'running', archivedAt: 9, children: [] }] }, { key: 'r2', state: 'idle', taskId: 'a', children: [] }];
+  const visible = flat(visibleTreeRoots(roots, { showClosed: true, showArchived: false, taskById: byId(T('a', 'running')) }));
+  assert.equal(visible.length, 2, 'archived child hidden → All = 2');
+  assert.equal(countTreeStates(visible, { showArchived: false }).running, 0);
+  const shownAgain = flat(visibleTreeRoots(roots, { showClosed: true, showArchived: true, taskById: byId(T('a', 'running')) }));
+  assert.equal(shownAgain.length, 3, 'checked → archived child returns, All = 3');
+  assert.equal(countTreeStates(shownAgain, { showArchived: true }).running, 1);
+});
+
+function flat(list, acc = []) { for (const n of list) { acc.push(n); flat(n.children || [], acc); } return acc; }
+
+test('v30 pruneArchivedRows / hasArchivedRows: pure helper returns copies, never mutates; detects nested archived rows', () => {
+  const tree = [{ key: 'a', archivedAt: null, children: [{ key: 'a1', archivedAt: 1, children: [] }, { key: 'a2', archivedAt: null, children: [] }] }];
+  assert.deepEqual(pruneArchivedRows(tree, false).map(n => [n.key, ...n.children.map(c => c.key)]), [['a', 'a2']]);
+  assert.equal(tree[0].children.length, 2, 'original tree unchanged');
+  const all = pruneArchivedRows(tree, true);
+  assert.equal(all.length, 1); assert.notEqual(all, tree, 'returns a fresh array even when showArchived');
+  assert.equal(all[0].children.length, 2);
+  assert.equal(hasArchivedRows(tree), true);
+  assert.equal(hasArchivedRows([{ key: 'x', children: [{ key: 'y', archivedAt: 2, children: [] }] }]), true);
+  assert.equal(hasArchivedRows([{ key: 'x', archivedAt: null, children: [{ key: 'y', archivedAt: null, children: [] }] }]), false);
+  assert.equal(hasArchivedRows([]), false);
+  assert.deepEqual(pruneArchivedRows(undefined, false), []);
+});

@@ -10,8 +10,8 @@
     "excluded": "品牌名 PiLine、DSH、Start/End/flow/rework 等协议词保留原文不设键；动态数据（Agent 名、任务标题、工作流名、模型名、Skill 名、工作区名、Cycle 名）不翻译",
     "combos": "组合行由键以 “ · ” 拼接，不单设键：工作流元信息「{n} 节点 · {n} 返工边 · {n} 个任务 · 更新 {age}」= workflows.nodeCount + workflows.reworkCount + workflows.taskCount + common.updatedAge；出边行「{target} · {kind}」= workflows.inspector.outEdgeItem；共享后缀 = common.sharedSuffix",
     "totals": {
-      "zh": 1022,
-      "en": 1022
+      "zh": 1028,
+      "en": 1028
     }
   },
   "zh": {
@@ -781,6 +781,12 @@
     "agents.tree.f.all": "全部",
     "agents.tree.f.btn": "筛选",
     "agents.tree.f.showClosed": "显示已完成任务的会话",
+    "agents.tree.f.showArchived": "显示已归档",
+    "agents.tree.archive": "归档",
+    "agents.tree.unarchive": "取消归档",
+    "agents.tree.archivedBadge": "已归档",
+    "agents.tree.archivedEmpty": "当前只显示未归档会话",
+    "agents.tree.archivedEmptyHint": "在筛选中勾选「显示已归档」即可查看已归档会话。",
     "agents.tree.sort.label": "Agent 排序",
     "agents.tree.sort.btn": "排序",
     "agents.tree.sort.recent": "按最近活跃",
@@ -1805,6 +1811,12 @@
     "agents.tree.f.all": "All",
     "agents.tree.f.btn": "Filter",
     "agents.tree.f.showClosed": "Show sessions of completed tasks",
+    "agents.tree.f.showArchived": "Show archived",
+    "agents.tree.archive": "Archive",
+    "agents.tree.unarchive": "Unarchive",
+    "agents.tree.archivedBadge": "Archived",
+    "agents.tree.archivedEmpty": "Only unarchived sessions are shown",
+    "agents.tree.archivedEmptyHint": "Check “Show archived” in the filter to see archived sessions.",
     "agents.tree.sort.label": "Agent sort",
     "agents.tree.sort.btn": "Sort",
     "agents.tree.sort.recent": "By recent",

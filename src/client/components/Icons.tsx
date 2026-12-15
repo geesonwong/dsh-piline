@@ -29,6 +29,8 @@ const PATH_ICONS: Record<string, { viewBox: string; paths: string[]; strokeWidth
   funnel: { viewBox: '0 0 14 14', paths: ['M1.6 2.4h10.8L8.5 7.3v4.5L5.5 9.6V7.3z'], strokeWidth: 1.3 },
   sort: { viewBox: '0 0 14 14', paths: ['M2.2 3.6h9.6M2.2 7h6.4M2.2 10.4h3.2'], strokeWidth: 1.3 },
   kindCollab: { viewBox: '0 0 16 16', paths: ['M5 3.2a2 2 0 1 1 0 4 2 2 0 0 1 0-4zM1.8 13c.5-2.3 1.8-3.5 3.2-3.5.8 0 1.6.3 2.2.8M9.5 4h4.5v4.5H9.5zM11.75 5.5v1.5M11 6.25h1.5'], strokeWidth: 1.4 },
+  archive: { viewBox: '0 0 14 14', paths: ['M1.8 3h10.4v2.6H1.8zM3 5.6h8v5.6H3zM5.6 7.8h2.8'], strokeWidth: 1.25 },
+  unarchive: { viewBox: '0 0 14 14', paths: ['M1.8 3h10.4v2.6H1.8zM3 5.6h8v5.6H3zM7 10.9V7.9M5.4 9.5 7 7.9l1.6 1.6'], strokeWidth: 1.25 },
 };
 
 function PathIcon({ name, size = 14, className, style }: { name: string; size?: number; className?: string; style?: React.CSSProperties }) {
@@ -98,4 +100,6 @@ export const ChevronsIcon = ({ up, size = 14 }: { up?: boolean; size?: number })
 export const WsChevron = ({ open }: { open?: boolean }) => <PathIcon name="chevron" className={'pl-ws-chev-ico' + (open ? ' open' : '')} />;
 export const FunnelIcon = ({ size = 13 }: { size?: number }) => <PathIcon name="funnel" size={size} />;
 export const SortIcon = ({ size = 13 }: { size?: number }) => <PathIcon name="sort" size={size} />;
+export const ArchiveIcon = ({ size = 13 }: { size?: number }) => <PathIcon name="archive" size={size} />;
+export const UnarchiveIcon = ({ size = 13 }: { size?: number }) => <PathIcon name="unarchive" size={size} />;
 export const BackIcon = ({ size = 14 }: { size?: number }) => <PathIcon name="back" size={size} />;
