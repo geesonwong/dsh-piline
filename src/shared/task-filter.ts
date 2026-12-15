@@ -22,8 +22,9 @@ export function normalizeStatusSet(v: unknown): TaskStatus[] {
 }
 export const isAllStatuses = (set: readonly TaskStatus[]): boolean => set.length === TASK_STATUSES.length;
 
-/** 至少保留一个勾选：取消最后一个时不生效（原样返回），界面层据此把该项置灰。 */
+/** 勾选切换：已勾 → 取消（至少保留一个，取消最后一个时原样返回，界面层据此把该项置灰）；未勾 → 加上。结果按枚举顺序。 */
 export function toggleStatus(set: readonly TaskStatus[], s: TaskStatus): TaskStatus[] {
+  if (!set.includes(s)) return TASK_STATUSES.filter(x => x === s || set.includes(x));
   const kept = set.filter(x => x !== s);
   return kept.length ? TASK_STATUSES.filter(x => kept.includes(x)) : [...set];
 }

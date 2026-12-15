@@ -25,6 +25,9 @@ test('status multi-select: the last checked status cannot be unchecked', () => {
   assert.deepEqual(f.toggleStatus(['running', 'paused'], 'running'), ['paused']);
   assert.deepEqual(f.toggleStatus(ALL, 'completed'), ['not_started', 'running', 'paused', 'terminated'], 'order follows the enum');
   assert.deepEqual(f.toggleStatus(ALL, 'terminated'), ['not_started', 'running', 'paused', 'completed']);
+  assert.deepEqual(f.toggleStatus(['running', 'paused'], 'terminated'), ['running', 'paused', 'terminated'], 'checking an unchecked box adds it in enum order');
+  assert.deepEqual(f.toggleStatus(f.toggleStatus(ALL, 'terminated'), 'terminated'), ALL, 'uncheck then re-check is a round trip');
+  assert.deepEqual(f.toggleStatus(['paused'], 'not_started'), ['not_started', 'paused'], 'adding keeps the enum order, not the click order');
 });
 
 test('ZEN todo and focus override the status multi-select', () => {
