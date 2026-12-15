@@ -91,12 +91,15 @@ function deferred() {
   return { promise, resolve };
 }
 
-test('auto open: isPilineSession 仅认 agentTree.flat 中同会话 ID 的 L1/L2 节点', () => {
+test('auto open: isPilineSession 仅认 agentTree.flat 中同会话 ID 的 L1/L2/solo 节点', () => {
   assert.equal(isPilineSession(STATE, S_L1), true, 'L1 命中');
   assert.equal(isPilineSession(STATE, S_L2), true, 'L2 命中');
   assert.equal(isPilineSession(STATE, 'sess-l0'), false, 'L0 不是派生执行者会话');
   assert.equal(isPilineSession(STATE, 'main-session'), false, '主对话不在 flat 里');
   assert.equal(isPilineSession(STATE, 'sess-human'), false, 'human 角色不算 PiLine 派生会话');
+  /* v29：Agent 直接对话（solo，顶层会话）同样自动打开 PiLine 侧栏。 */
+  assert.equal(isPilineSession({ agentTree: { flat: [{ sessionId: 'sess-solo', role: 'solo' }] } }, 'sess-solo'), true, 'solo 命中');
+  assert.equal(isPilineSession({ agentTree: { flat: [{ sessionId: 'sess-l0', role: 'L0' }, { sessionId: 'x', role: 'solo' }] } }, 'sess-l0'), false, 'solo 不会让别的角色沾光');
   assert.equal(isPilineSession(STATE, null), false, 'null sessionId');
   assert.equal(isPilineSession(STATE, undefined), false, 'undefined sessionId');
   assert.equal(isPilineSession(STATE, ''), false, '空 sessionId');

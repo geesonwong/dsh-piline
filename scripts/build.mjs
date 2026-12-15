@@ -109,6 +109,18 @@ await build({
   logLevel: 'info',
 });
 
+/* Agent 直接对话的纯逻辑（agentRef 归一 / 入参 / 状态词 / 模型分组），单独产出供 tests/client 引用。 */
+await build({
+  entryPoints: ['src/client/features/agents/agentChatLogic.ts'],
+  outfile: 'lib/client/features/agents/agentChatLogic.js',
+  format: 'esm',
+  target: 'es2022',
+  charset: 'utf8',
+  bundle: false,
+  sourcemap: false,
+  logLevel: 'info',
+});
+
 const singleReactPlugin = {
   name: 'single-host-react',
   setup(b) {

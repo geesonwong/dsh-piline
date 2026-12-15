@@ -25,6 +25,8 @@ export function GlobalPanel({ ctx }: any) {
     toastError(setToast, r.error, r.code); return r;
   };
   const refreshAll = () => { reload(); load('globalDesign'); }, boundSid = latestWorkspaceSessionId(), g = state?.global || {}, meta = g.meta || {};
+  /* v29：共享 Agent 的直接对话落在某个项目工作区；「最近对话」与模型记忆读该工作区状态（未绑定工作区时为空）。 */
+  const wsState: any = usePiline('workspace', boundSid).state;
   const graphs = design.state?.graphs || [], agents = design.state?.agents || [];
 
   const copyModal = copyResult ? (() => {
@@ -47,7 +49,7 @@ export function GlobalPanel({ ctx }: any) {
     extraToolsAfter={(error || sseState.phase !== 'open') ? <button className="pl-button ghost" onClick={refreshAll}>{tr('common.refresh')}</button> : null}
     toast={toast} setToast={setToast} overlays={(dialog || copyModal) ? <>{dialog ? <PromptDialog {...dialog} busy={busy} onClose={() => setDialog(null)} /> : null}{copyModal}</> : null}>
     {tab === 'workflows' ? <div className="pl-page pl-page-workflows">{design.state ? <WorkflowWorkspace scope="global" graphs={graphs} agents={agents} act={act} busy={busy} setToast={setToast} setDialog={setDialog} selectedId={selectedGraph} onSelect={setSelectedGraph} copyToWorkspace={copyToWorkspace} ctx={ctx} surface="main" /> : <Skel label={tr('common.loadingWorkflow')} />}</div>
-      : tab === 'agents' ? <div className="pl-page pl-page-agents"><AgentPage scope="global" agents={agents} graphs={graphs} act={act} busy={busy} sessionId={boundSid} copyAgent={(a: any) => copyToWorkspace('agent.instantiate', { agentId: a.sourceId || a.id })} /></div>
+      : tab === 'agents' ? <div className="pl-page pl-page-agents"><AgentPage scope="global" agents={agents} graphs={graphs} act={act} busy={busy} sessionId={boundSid} chats={wsState?.agentChats || []} models={wsState?.agentChatModels || {}} ctx={ctx} chatSessionId={boundSid} copyAgent={(a: any) => copyToWorkspace('agent.instantiate', { agentId: a.sourceId || a.id })} /></div>
       : tab === 'skills' ? <div className="pl-page pl-page-skills"><SkillsPage scope="global" /></div>
       : (<div className="pl-page pl-page-settings"><div className="pl-global-grid">
         <div className="pl-card pl-global-card"><h3>{tr('settings.instanceSection')}</h3>

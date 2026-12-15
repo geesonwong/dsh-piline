@@ -1,6 +1,6 @@
-/* 派生会话自动打开 PiLine 侧栏的纯逻辑（无 React / DOM 依赖，可由构建单独产出供单测导入）。
+/* PiLine 会话（任务派生的 L1/L2，以及 v29 Agent 直接对话 solo）自动打开 PiLine 侧栏的纯逻辑（无 React / DOM 依赖，可由构建单独产出供单测导入）。
    宿主 DSH 的 sidebarRight 与官方 dsh-timeline 同源：mounted 快照 → 延迟等布局就绪 →
-   取状态确认是 PiLine 的 L1/L2 会话 → openTabIn。
+   取状态确认是 PiLine 的会话（L1/L2/solo）→ openTabIn。
    宿主的 openTabIn 在该会话的右侧面板尚未 adopt 时静默空转（不抛错），所以打开动作是有限重试：
    每个 tick 先看 PiLine 页是否已打开，没打开再调一次；用尽 maxRetries 次仍没打开就静默放弃。 */
 
@@ -57,7 +57,7 @@ export function isPilineSession(state: AutoOpenState, sessionId?: string | null)
   if (!state || typeof sessionId !== 'string' || !sessionId) return false;
   const flat = state.agentTree?.flat;
   if (!Array.isArray(flat)) return false;
-  return flat.some(node => !!node && node.sessionId === sessionId && (node.role === 'L1' || node.role === 'L2'));
+  return flat.some(node => !!node && node.sessionId === sessionId && (node.role === 'L1' || node.role === 'L2' || node.role === 'solo'));
 }
 
 export function shouldAutoOpen(input: ShouldAutoOpenInput): boolean {

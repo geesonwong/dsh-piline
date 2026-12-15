@@ -87,3 +87,18 @@
 .pl-sk-preview,.pl-sk-preview-body{gap:10px;flex:1 1 auto;min-height:0} .pl-sk-preview-body{overflow:auto;display:flex;flex-direction:column}
 .pl-sk-desc{margin:0;font-size:var(--pl-font-sm);color:var(--dsw-alias-label-primary);line-height:1.55;word-break:break-word} .pl-sk-sec-label{font-size:var(--pl-font-micro);font-weight:650;color:var(--dsw-alias-label-secondary);letter-spacing:.04em}
 .pl-sk-refs,.pl-sk-from-list,.pl-sk-files{margin:0;padding-left:18px;color:var(--dsw-alias-label-secondary);font-size:var(--pl-font-sm);line-height:1.5} .pl-sk-files{max-height:160px;overflow:auto}
+
+/* v29 Agent 直接对话：卡片 / 详情页的「对话」按钮 + 模型下拉，与「最近对话」行。只用令牌。 */
+.pl-agent-card > .pl-agent-chat,.pl-agent-card > .pl-agent-chat-block{grid-column:1 / -1;min-width:0}
+.pl-agent-card > .pl-agent-chat{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:6px}
+.pl-agent-chat{display:flex;align-items:center;flex-wrap:wrap;gap:6px;min-width:0}
+.pl-agent-chat .pl-agent-chat-model{width:auto;min-width:76px;max-width:160px;height:24px;font-size:var(--pl-font-xs)}
+.pl-agent-chat .pl-agent-chat-start{height:24px;padding:0 10px;white-space:nowrap}
+.pl-agent-chat-error{flex-basis:100%}
+.pl-agent-chat-block{min-width:0}
+.pl-agent-card > .pl-agent-chat-block:empty{display:none}
+.pl-agent-chat-block h4{margin:10px 0 2px;font-size:var(--pl-font-sm);font-weight:650;color:var(--dsw-alias-label-secondary)}
+.pl-agent-chat-row{min-width:0}
+.pl-agent-chat-link{width:100%;background:none;border-top:none;border-left:none;border-right:none;color:inherit;text-align:left;cursor:pointer}
+.pl-agent-chat-link:hover .u{color:var(--dsw-alias-brand-primary)}
+.pl-agent-chat-link .when,.pl-agent-chat-link .model{color:var(--dsw-alias-label-secondary);font-size:var(--pl-font-xs);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
