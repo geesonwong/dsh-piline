@@ -55,7 +55,7 @@ export function TasksView(props: any) {
   const [statusSet, setStatusSet] = useState<TaskStatus[]>(() => readTaskFilterPrefs(boot).statusSet);
   const [zenMode, setZenMode] = useState<ZenMode>(() => readTaskFilterPrefs(boot).zenMode), [query, setQuery] = useState<string>(() => (typeof boot.query === 'string' ? boot.query : ''));
   const [colOpen, setColOpen] = useState(false), [pendingCols, setPendingCols] = useState<string[] | null>(null);
-  /* 流水线视图：视图模式与所选工作流按工作区持久化（view 缺省 list）。 */
+  /* 看板视图（代码内沿用 pipeline 命名）：视图模式与所选工作流按工作区持久化（view 缺省 list）。 */
   const [view, setView] = useState<string>(() => (boot.view === 'pipeline' ? 'pipeline' : 'list')), [pipeGraph, setPipeGraph] = useState<string>(() => (typeof boot.pipelineGraph === 'string' ? boot.pipelineGraph : ''));
   const [openedWfs, setOpenedWfs] = useState<Set<string>>(() => bootSet(boot.opened)), [closedWfs, setClosedWfs] = useState<Set<string>>(() => bootSet(boot.closed));
   const [openNodes, setOpenNodes] = useState<Set<string>>(() => bootSet(boot.tasks)), [mainW, setMainW] = useState(0);
@@ -136,19 +136,21 @@ export function TasksView(props: any) {
   const groupHeadInner = (grp: any) => { const agg = groupAggregate(grp.tasks); return <><span className="pl-chev-btn" aria-hidden="true"><FoldIcon open={wfOpen(grp)} size={13} /></span><span className="pl-wf-name">{grp.name}</span><span className="pl-count">{taskCountText(grp.tasks.length)}</span>{agg ? <span className="pl-agg">{agg}</span> : null}</>; };
 
   const emptyAction = (label: string, primary: boolean, onClick: () => void) => <div style={{ marginTop: 10 }}><button className={'pl-button' + (primary ? ' primary' : '')} onClick={onClick}>{tr(label)}</button></div>;
+  /* 列表 / 看板切换：放在 spacer 之后、全部展开按钮左侧（筛选区不再有分段控件）。 */
+  const viewSeg = <div className="pl-seg" role="group" aria-label={tr('pipeline.viewLabel')}><button className={view === 'list' ? 'on' : ''} aria-pressed={view === 'list'} onClick={() => setView('list')}>{tr('pipeline.viewList')}</button><button className={view === 'pipeline' ? 'on' : ''} aria-pressed={view === 'pipeline'} onClick={() => setView('pipeline')}>{tr('pipeline.viewPipeline')}</button></div>;
   const cell = (id: string, node: React.ReactNode) => <td key={id} className={'pl-ttc-' + id}>{node}</td>;
 
-  return (<div ref={mainRef} className={'pl-tv ' + bp}>
+  return (<div ref={mainRef} className={'pl-tv ' + bp + (view === 'pipeline' ? ' pl-tv-pipe' : '')}>
     <DecisionInbox state={state} act={act} busy={busy} openTask={openTask} />
     <div className="pl-task-toolbar">
       <StatusFilterMenu statusSet={statusSet} onChange={setStatusSet} />
       <ZenButton mode={zenMode} onChange={setZenMode} />
       <span className="pl-spacer" />
+      {viewSeg}
       <button className="pl-button pl-icon-btn" title={tr('common.expandAll')} aria-label={tr('common.expandAll')} onClick={() => applyBulk(bulkExpandState(groups.flatMap(g => g.tasks), groups.map(g => g.gid)))}><ChevronsIcon up={false} /></button>
       <button className="pl-button pl-icon-btn" title={tr('tasks.collapseToTasks')} aria-label={tr('tasks.collapseToTasks')} onClick={() => applyBulk(collapseToTasksState(groups.map(g => g.gid)))}><ChevronsIcon up={true} /></button>
       {tableWide ? <div className="pl-addwrap"><button className="pl-button pl-coltoggle" aria-haspopup="dialog" aria-expanded={colOpen} title={tr('tasks.colButton')} disabled={busy} onClick={() => setColOpen(v => !v)}>{tr('tasks.colButton')}</button>{colOpen ? <ColumnPicker columns={columns} onApply={applyColumns} onClose={() => setColOpen(false)} /> : null}</div> : null}
-      <button className="pl-button primary" disabled={busy} onClick={createTask}>{tr('tasks.newTask')}</button>
-      <div className="pl-seg" role="group" aria-label={tr('pipeline.viewLabel')}><button className={view === 'list' ? 'on' : ''} aria-pressed={view === 'list'} onClick={() => setView('list')}>{tr('pipeline.viewList')}</button><button className={view === 'pipeline' ? 'on' : ''} aria-pressed={view === 'pipeline'} onClick={() => setView('pipeline')}>{tr('pipeline.viewPipeline')}</button></div></div>
+      <button className="pl-button primary" disabled={busy} onClick={createTask}>{tr('tasks.newTask')}</button></div>
     {colOpen ? <EscapeCatch onEscape={() => setColOpen(false)} /> : null}
     <div className="pl-task-searchrow"><input className="pl-input pl-task-search" type="search" value={query} placeholder={tr('tasks.searchPlaceholder')} aria-label={tr('tasks.searchPlaceholder')} onChange={e => setQuery(e.target.value)} /></div>
     {!tasks.length ? <EmptyBox title={tr('empty.tasksAll')} hint={tr('empty.tasksAllHint')}>{emptyAction('tasks.newTask', true, createTask)}</EmptyBox>

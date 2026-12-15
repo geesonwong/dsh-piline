@@ -205,12 +205,22 @@
 
 /* v0.4.0 M3：任务页关注标记筛选组（可多选叠加）。 */
 
-/* 任务页流水线视图：一个工作流一张图，环节按先后从左到右成列，任务按当前环节落列。整行横向滚动，列内纵向滚动。 */
+/* 任务页看板视图（代码内沿用 pipeline 命名）：一个工作流一张图，环节按先后从左到右成列，任务按当前环节落列。整行横向滚动，列内纵向滚动，看板高度贴到底。 */
 .pl-pipe{display:flex;flex-direction:column;gap:var(--pl-space-2);min-width:0;max-width:100%}
 .pl-pipe-bar{display:flex;align-items:center;gap:var(--pl-space-2);flex-wrap:wrap;min-width:0;color:var(--dsw-alias-label-secondary);font-size:var(--pl-font-xs)}
 .pl-pipe-bar .pl-pipe-hint{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.pl-pipe-board{display:flex;align-items:flex-start;gap:var(--pl-space-2);min-width:0;max-width:100%;overflow-x:auto;padding-bottom:var(--pl-space-1)}
-.pl-pipe-col{flex:1 0 200px;min-width:200px;max-width:360px;display:flex;flex-direction:column;min-height:96px;border:1px solid var(--dsw-alias-border-l1);border-radius:var(--pl-radius-3);background:var(--dsw-alias-bg-layer-1);overflow:hidden}
+.pl-pipe-board{display:flex;align-items:stretch;flex:1 1 auto;gap:var(--pl-space-2);min-width:0;min-height:0;max-width:100%;overflow-x:auto;padding-bottom:var(--pl-space-1)}
+/* 看板贴底：只在看板模式给 .pl-tv 加 pl-tv-pipe，.pl-pipe 吃掉工具栏 / 搜索行以下的全部剩余高度；外层 .pl-task-main 不再出滚动条，横向滚动在 board、纵向滚动在各列 .pl-pipe-body。 */
+.pl-task-main .pl-tv-pipe{overflow:hidden} .pl-task-main .pl-tv-pipe > .pl-pipe{flex:1 1 auto;min-height:0}
+.pl-pipe-col{flex:1 0 200px;min-width:200px;max-width:360px;max-height:100%;display:flex;flex-direction:column;min-height:0;border:1px solid var(--dsw-alias-border-l1);border-radius:var(--pl-radius-3);background:var(--dsw-alias-bg-layer-1);overflow:hidden}
+/* 空环节列的窄槽：只放竖排环节名与数量，高度与其它列齐平；列头是展开 / 折叠开关 */
+.pl-pipe-col.folded{flex:0 0 48px;min-width:48px;max-width:48px}
+button.pl-pipe-col-head{appearance:none;font-family:inherit;text-align:left;cursor:pointer;border:0;border-bottom:1px solid var(--dsw-alias-border-l1);width:100%}
+button.pl-pipe-col-head:hover{background:color-mix(in srgb,var(--dsw-alias-brand-primary) 6%,var(--dsw-alias-bg-layer-2))}
+.pl-pipe-col.folded .pl-pipe-col-head{flex:1 1 auto;flex-direction:column;justify-content:flex-start;gap:var(--pl-space-2);border-bottom:0;padding:var(--pl-space-2) 0;cursor:pointer}
+.pl-pipe-col.folded .pl-pipe-col-name,.pl-pipe-col.folded .pl-pipe-count{flex:none;writing-mode:vertical-rl;overflow:visible}
+.pl-pipe-col.folded .pl-pipe-opt{writing-mode:vertical-rl}
+.pl-pipe-col{flex:1 0 200px;min-width:200px;max-width:360px;border:1px solid var(--dsw-alias-border-l1);border-radius:var(--pl-radius-3);background:var(--dsw-alias-bg-layer-1);overflow:hidden}
 .pl-pipe-col.optional{border-style:dashed}
 .pl-pipe-col.active{background:color-mix(in srgb,var(--dsw-alias-brand-primary) 5%,var(--dsw-alias-bg-layer-1));border-color:color-mix(in srgb,var(--dsw-alias-brand-primary) 35%,var(--dsw-alias-border-l1))}
 .pl-pipe-col-head{display:flex;align-items:center;gap:6px;flex:none;padding:7px var(--pl-space-2);border-bottom:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary);font-size:var(--pl-font-sm);font-weight:650;min-width:0}
@@ -218,7 +228,7 @@
 .pl-pipe-col-name{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pl-pipe-opt{flex:none;padding:0 5px;border:1px dashed var(--dsw-alias-border-l2);border-radius:var(--pl-radius-1);color:var(--dsw-alias-label-secondary);font-size:var(--pl-font-micro);font-weight:600;line-height:16px}
 .pl-pipe-count{flex:none;color:var(--dsw-alias-label-secondary);font-size:var(--pl-font-xs);font-weight:400;font-variant-numeric:tabular-nums}
-.pl-pipe-body{display:flex;flex-direction:column;gap:6px;min-height:40px;max-height:60vh;overflow-y:auto;padding:var(--pl-space-2)}
+.pl-pipe-body{display:flex;flex-direction:column;gap:6px;flex:1 1 auto;min-height:0;overflow-y:auto;padding:var(--pl-space-2)}
 .pl-pipe-ph{padding:10px var(--pl-space-2);border:1px dashed var(--dsw-alias-border-l1);border-radius:var(--pl-radius-2);color:var(--dsw-alias-label-secondary);font-size:var(--pl-font-xs);text-align:center}
 .pl-pipe-card{display:flex;flex-direction:column;gap:4px;min-width:0;padding:7px var(--pl-space-2);border:1px solid var(--dsw-alias-border-l1);border-left:3px solid var(--dsw-alias-border-l2);border-radius:var(--pl-radius-2);background:var(--dsw-alias-bg-layer-1);cursor:pointer}
 .pl-pipe-card:hover,.pl-pipe-card:focus-visible{background:color-mix(in srgb,var(--dsw-alias-brand-primary) 5%,var(--dsw-alias-bg-layer-1));border-color:color-mix(in srgb,var(--dsw-alias-brand-primary) 35%,var(--dsw-alias-border-l1))}
