@@ -223,8 +223,6 @@
 .pl-fk-valuetext-primary{font-size:var(--pl-font-sm);color:var(--dsw-alias-label-primary);line-height:1.45}
 .pl-fk-valuetext-sec{font-size:var(--pl-font-micro);color:var(--dsw-alias-label-secondary);line-height:1.4}
 .pl-fk-valueentity{min-width:0}
-.pl-fk-valuechips{display:flex;flex-direction:column;gap:6px}
-.pl-fk-chipgroup-label{font-size:var(--pl-font-micro);color:var(--dsw-alias-label-secondary)}
 .pl-fk-radio-opt .pl-kind-ico,.pl-fk-radio-opt svg{vertical-align:-3px;margin-right:5px}
 /* 提示词多行框加大：min-height 200px、垂直可拖。 */
 .pl-fk-prompt textarea{min-height:200px;resize:vertical}
@@ -234,7 +232,6 @@
 .pl-fk-caret{flex:0 0 auto;opacity:.7}
 /* ===== v0.4 M9 走查修正 ===== */
 /* 任务负责人：值左对齐自适应、按钮普通样式（无 caret/箭头），值与按钮都不拉满整行 */
-.pl-owner-value{align-self:flex-start;width:auto;max-width:100%;min-width:0}
 .pl-owner-value .pl-fk-valueentity,.pl-owner-value .pl-fk-valuetext{align-self:flex-start;width:auto}
 .pl-owner-change{align-self:flex-start;height:28px}
 /* 概览 pills 与上方字段衔接 12px */
