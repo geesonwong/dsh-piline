@@ -53,7 +53,7 @@ type BatchAnswerInput = { messageId?: string; seq?: number; selected?: string[];
 /** 整组一次入账：组内每道未答题都必须有答案；面板作答时只压一条消息派发给发问 Agent。 */
 export function answerBatchDomain(db: any, batchId: any, input: BatchAnswerInput[] = [], opts: { session?: any; via: 'panel' | 'actor' } , onChange: () => void) {
   const bid = String(batchId || '').trim();
-  const rows = mustGet(bid && askBatchRows(db, bid), 'ask/not-found', 'Ask batch not found.');
+  const rows: any[] = mustGet(bid ? askBatchRows(db, bid) : [], 'ask/not-found', 'Ask batch not found.');
   const byId = new Map<string, BatchAnswerInput>(), bySeq = new Map<number, BatchAnswerInput>();
   for (const a of input) { if (a?.messageId) byId.set(String(a.messageId), a); if (a?.seq) bySeq.set(Number(a.seq), a); }
   const plan: Array<{ row: any; answer: string; selected: string[]; text: string }> = rows.filter((r: any) => r.status !== 'answered').map((r: any) => {
