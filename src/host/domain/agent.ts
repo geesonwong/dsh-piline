@@ -8,6 +8,7 @@ import { compactOwnedSkills, ownedSkillNames } from '../../shared/owned-skills.j
 import { SCOPE_TABLES, Scope, countAgentReferences, listDesignAgents, replaceAgentSkills } from '../repo/design-repo.js';
 import { deleteSetting, getSetting, insertTaskEvent, setSetting } from '../repo/collab-repo.js';
 import { DEFAULT_L1_AGENT_KEY, validateOwnedSkillListSync } from './skills-config.js';
+import { agentRowInScope, agentSkillKeysOf, firstAvailableAgentId, liveWorkspaceAgentExists, liveWorkspaceAgentKindOf, setAgentAvatar, softDeleteAgent, updateAgentRow } from '../repo/agent-repo.js';
 
 const ROLE_CN_TOKEN: Record<string, string> = { '产品策划': 'pm', '开发': 'dev', '验收': 'aud', '架构': 'arch', '设计': 'design', '调研': 'research' };
 /* v0.3.0 M1：Agent Slug ID 契约——[a-z0-9_]{1,48}，创建后不可变；真人 slug 恒为 human。 */
@@ -16,7 +17,7 @@ const SLUG_RE = AGENT_SLUG_RE;
 const asciiToken = (v: any) => String(v || '').toLowerCase().replace(/[^a-z0-9-]/g, '').replace(/-+/g, '-').replace(/^-+|-+$/g, '');
 const ownedJsonFor = (scope: Scope, owned: any[]) => JSON.stringify(scope === 'workspace' ? compactOwnedSkills(owned) : owned);
 const findAgent = (db: any, scope: Scope, id: any, onlyLive = false) => mustGet(
-  db.prepare(`SELECT * FROM ${SCOPE_TABLES[scope].agents} WHERE id=?${onlyLive ? ' AND deleted_at IS NULL' : ''}`).get(scope === 'global' ? globalBareId(id, 'shared:agent:') : String(id || '')),
+  agentRowInScope(db, scope, id, onlyLive),
   'agent/not-found', scope === 'global' ? 'Shared agent not found.' : 'Agent not found.',
 );
 const assertEditableAgent = (scope: Scope, id: any) =>
@@ -49,13 +50,12 @@ export function assertWorkspaceAgentId(raw: any): string { const id = String(raw
 export function globalBareId(raw: any, ...prefixes: string[]): string { const s = String(raw ?? '').trim(); for (const p of prefixes) if (s.startsWith(p)) return s.slice(p.length); return s; }
 
 export function firstAvailableAgent(db: any, scope: Scope = 'workspace'): string {
-  const sql = scope === 'global' ? "SELECT id FROM global_agents WHERE deleted_at IS NULL AND kind='agent' ORDER BY created_at, rowid" : "SELECT id FROM agents WHERE deleted_at IS NULL AND kind='agent' AND id NOT LIKE 'clone:%' ORDER BY created_at, rowid";
   const msg = scope === 'global' ? '没有可用的共享 Agent：请先新建一个共享 Agent，再新建工作流。' : '没有可用的 Agent：请先在 Agent 页新建一个 Agent，或从全局面板把模板复制到工作区，再新建工作流或任务。';
-  return mustGet(db.prepare(sql).get(), 'agent/none-available', msg, 400).id;
+  return mustGet(firstAvailableAgentId(db, scope), 'agent/none-available', msg, 400);
 }
 export function assertDefaultL1Agent(db: any, id: any): string {
   assertWorkspaceAgentId(id);
-  mustGet(db.prepare("SELECT kind FROM agents WHERE id=? AND deleted_at IS NULL AND kind='agent'").get(String(id)), 'workspace.defaultL1Agent/invalid', `默认任务负责人必须是本工作区未删除的机器 Agent：${id}`, 400);
+  mustGet(liveWorkspaceAgentKindOf(db, id), 'workspace.defaultL1Agent/invalid', `默认任务负责人必须是本工作区未删除的机器 Agent：${id}`, 400);
   return String(id);
 }
 export function setDefaultL1AgentDomain(wctx: WorkspaceContext, p: any = {}) {
@@ -69,7 +69,7 @@ export function setDefaultL1AgentDomain(wctx: WorkspaceContext, p: any = {}) {
 export function resolveCreateGraphDefaultL1(tx: any, p: any = {}): string {
   if (p.defaultL1AgentId !== undefined && String(p.defaultL1AgentId ?? '').trim() !== '') return assertDefaultL1Agent(tx, assertWorkspaceAgentId(p.defaultL1AgentId));
   const stored = getSetting(tx, 'workspace_settings', DEFAULT_L1_AGENT_KEY).trim();
-  return stored && tx.prepare("SELECT 1 FROM agents WHERE id=? AND deleted_at IS NULL AND kind='agent'").get(stored) ? stored : firstAvailableAgent(tx, 'workspace');
+  return stored && liveWorkspaceAgentExists(tx, stored) ? stored : firstAvailableAgent(tx, 'workspace');
 }
 /* v0.3.0 v20：全局库不允许出现真人——共享 Agent 投影一律过滤 kind='human'。 */
 export const sharedAgentsProjection = (globalDb: any) => listDesignAgents(globalDb, 'global').filter(a => a.kind !== 'human').map(a => ({ ...a, id: `shared:agent:${a.id}`, sourceId: a.id }));
@@ -109,10 +109,9 @@ export function saveAgentDomain(db: any, scope: Scope, p: any = {}) {
   const name = String(a.name);
   const owned = p.ownedSkills !== undefined ? validateOwnedSkillListSync(p.ownedSkills, `Agent ${name}`, scope === 'workspace') : null, ownedJson = owned ? ownedJsonFor(scope, owned) : null;
   withImmediateTx(db, tx => {
-    tx.prepare(`UPDATE ${t.agents} SET name=?,display_name=?,role=?,avatar_color=?,avatar_seed=?,base_prompt=?,owned_skills_json=COALESCE(?,owned_skills_json),updated_at=? WHERE id=?`)
-      .run(name, p.displayName || name, p.role ?? a.role, p.avatarColor || a.avatar_color, p.avatarSeed || a.avatar_seed, p.basePrompt ?? a.base_prompt, ownedJson, Date.now(), a.id);
+    updateAgentRow(tx, t.agents, { name, displayName: p.displayName || name, role: p.role ?? a.role, avatarColor: p.avatarColor || a.avatar_color, avatarSeed: p.avatarSeed || a.avatar_seed, basePrompt: p.basePrompt ?? a.base_prompt, ownedJson, now: Date.now(), id: a.id });
     if (Array.isArray(p.skills) || (scope === 'workspace' && owned)) {
-      const base = Array.isArray(p.skills) ? p.skills : tx.prepare(`SELECT skill_key FROM ${t.agentSkills} WHERE agent_id=?`).all(a.id).map((r: any) => r.skill_key);
+      const base = Array.isArray(p.skills) ? p.skills : agentSkillKeysOf(tx, t.agentSkills, a.id);
       replaceAgentSkills(tx, scope, a.id, [...base, ...(scope === 'workspace' ? ownedSkillNames(ownedJson ?? a.owned_skills_json) : [])]);
     }
     if (scope === 'global') syncGlobalSkillPackages(tx);
@@ -122,7 +121,7 @@ export function saveAgentDomain(db: any, scope: Scope, p: any = {}) {
 export function setAvatarDomain(db: any, scope: Scope, p: any = {}) {
   const a = findAgent(db, scope, p.agentId), seed = String(p.seed || '').trim();
   assertCond(seed, 'agent/seed', 'Seed is required.');
-  db.prepare(`UPDATE ${SCOPE_TABLES[scope].agents} SET avatar_seed=?, updated_at=? WHERE id=?`).run(seed, Date.now(), a.id);
+  setAgentAvatar(db, SCOPE_TABLES[scope].agents, seed, a.id);
   return { id: a.id };
 }
 export function deleteAgentDomain(db: any, scope: Scope, p: any = {}) {
@@ -132,6 +131,6 @@ export function deleteAgentDomain(db: any, scope: Scope, p: any = {}) {
   if (!p.confirm) return { confirmationNeeded: true, message: scope === 'global' ? `将软删共享 Agent ${a.name}；请向用户确认后带 confirm:true 重试。` : `将软删 Agent ${a.name}；请确认后带 confirm:true 重试。` };
   const refs = countAgentReferences(db, scope, a.id);
   assertCond(!refs, 'agent/in-use', scope === 'global' ? `被 ${refs} 处引用（共享图版本默认 L1/节点指派），禁止删除。` : `被 ${refs} 处引用（版本默认 L1/Task/节点指派/任务实例），禁止删除。`, 409);
-  db.prepare(`UPDATE ${SCOPE_TABLES[scope].agents} SET deleted_at=? WHERE id=?`).run(Date.now(), a.id);
+  softDeleteAgent(db, SCOPE_TABLES[scope].agents, a.id);
   return { deleted: a.id, name: a.name };
 }
