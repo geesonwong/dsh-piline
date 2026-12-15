@@ -60,3 +60,19 @@ export function useStoreSync(store: { listeners: Set<() => void> }): void {
     return () => { store.listeners.delete(fn); };
   }, [store]);
 }
+
+/** ST-08：元素尺寸观察的唯一实现（ResizeObserver + window resize 回退）。调用点只传 ref 与测量回调。 */
+export function useResize(ref: any, apply: () => void, deps: any[], targets?: (el: any) => any[]): void {
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const list = (targets ? targets(el) : [el]).filter(Boolean);
+    if (!list.length) return;
+    apply();
+    window.addEventListener('resize', apply);
+    if (typeof ResizeObserver === 'undefined') return () => window.removeEventListener('resize', apply);
+    const ro = new ResizeObserver(apply);
+    for (const node of list) ro.observe(node);
+    return () => { ro.disconnect(); window.removeEventListener('resize', apply); };
+  }, deps);
+}
