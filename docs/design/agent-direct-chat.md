@@ -1,6 +1,6 @@
 # Agent 直接对话（不走任务）
 
-> 状态：**已落地**（2026-12-15；第 0 步可行性验证结论为 (a) 能，迁移 029 / Host / Client 已提交）。
+> 状态：**已落地**（2026-12-15；第 0 步可行性验证结论为 (a) 能，迁移 029 / Host / Client 已提交；§6 会话归档 / 迁移 030 同日落地）。
 > 范围：dsh-piline v0.4.0。口径来源：Geeson 拍板「Agent 直接对话」需求。
 > 落地后结论并入 `docs/ARCHITECTURE.md`，本文标为已落地。
 
@@ -182,3 +182,55 @@ Host（5 组 9 处）：`model.select` 不下发强度、强度不落库、省�
 - **已关闭 / 失败的直接对话仍无事件源**：`closed` / `failed` 的展示与「显示已完成」收起逻辑已实现并有单测，但宿主顶层会话只发 `running` / `idle`，现网目前不会产生这两个状态（与首轮同一结论）。
 - **思考强度只在选定具体模型时可选**：「模型＝默认」时不下发强度（默认模型的 effort 由宿主决定，接口里指定不了），因此下拉在该状态下隐藏而不是显示一个假的「默认」。若将来要在「宿主默认」上也能显式指定强度，需要宿主提供「默认模型 + effort」的原子选择接口。
 - **抽屉宽度固定 `min(420px,100vw)`**，未做拖拽调宽（任务详情抽屉有，本抽屉按需求只要求「右侧弹出」）。
+
+
+## 6. 会话归档（v30，2026-12-15）
+
+> 口径来源：Geeson 拍板（Q1 A：行悬停归档图标；Q2 A：筛选勾「显示已归档」；Q3 B：solo / L1 / L2 都可归档）。
+> **归档是显示标记，不是状态**：不改 `status` 枚举（`planned / running / idle / closed / failed`），不新增状态词。
+
+### 6.1 口径与实现
+
+| 层 | 实现 |
+|---|---|
+| 数据 | 迁移 `db/workspace/030_session_archive.sql`：`ALTER TABLE agent_sessions ADD COLUMN archived_at INTEGER CHECK (archived_at IS NULL OR archived_at > 0)`（NULL = 未归档；正整数毫秒时间戳 = 已归档）。`schema.sql` 终态、`migrator.ts` `WORKSPACE_SCHEMA_VERSION = 30`、`db/verify.mjs` 计数 / 列探针 / v29→v30 升级断言 / CHECK 反向探针同步。 |
+| Host 写 | 新写动作 `agent.session.archive` / `agent.session.unarchive`，入参 `{ id }` = `agent_sessions.id` 行 id；缺失 id → 400 `session/required`，不存在 → 404 `session/not-found`；`service.ts` 薄委托，域函数 `setSessionArchivedDomain`（`domain/session.ts`）不写 SQL，SQL 在 `repo/agent-chat-repo.ts`。只写 `archived_at = Date.now()` / `NULL`，**不限制角色与状态，不改 status**。两个 action 都是写操作（不登记只读集合，路由按写操作推 `rev`）。 |
+| Host 读 | `state.agentTree` 每个节点（`buildAgentTreeFromContext` 序列化，L1 / L2 及嵌套子节点）带 `archivedAt: number \| null`；`state.agentChats` 每条记录与只读动作 `agent.chats` 的返回也带 `archivedAt`（`repo/agent-chat-repo.ts` 的 `listSoloChats` 水合 `s.archived_at`）。`contracts.AgentChatView` 增 `archivedAt`。 |
+| 过滤（纯逻辑） | `src/client/features/agents/treeFilter.ts`：`isArchived(node)`（`archivedAt != null`）、`normalizeTreeShowArchived`（只有字面 true 算勾选，旧偏好无字段 → false）、`pruneArchivedRows` / `hasArchivedRows`。`visibleTreeRoots` / `visibleChatRoots` / `countTreeStates` 吃 `showArchived`：已归档且未勾 → 不显示；其余仍按原 `showClosed` 规则；L1 根归档隐藏整棵子树（不渲染父行），L2 子归档只剪掉该子行（父 / 兄弟不受影响），勾选后整棵恢复、各归档行再按自身标记与 `showClosed` 决定；solo 根行（`chatTreeRoots`）映射 `archivedAt` / `sessionRowId` / `role='solo'`。排序在过滤之后（`sortTreeRoots` 仍只排根）。 |
+| Client 树 | `AgentTree.tsx`：每行（仅 `role ∈ L1/L2/solo` 且有 `sessionRowId`，真人没有会话行）行尾 `pl-tree-arch` 图标按钮，正常态 `ArchiveIcon` / 已归档态 `UnarchiveIcon`，`aria-label` / `title` 走 `agents.tree.archive` / `agents.tree.unarchive`；`e.stopPropagation()`，原生 `<button type="button">` 支持键盘 Enter；点击 `postAction('workspace', isArchived(t) ? 'agent.session.unarchive' : 'agent.session.archive', { id: sessionRowId }, sessionId)`，成功后 `postAction` 合并返回的完整 state，树自动刷新；失败 `errText` 行内 `role=alert` + toast。已归档行加 `is-archived`（降透明度）与 `agents.tree.archivedBadge` 小标。筛选 `TreeMenu` 的 `checkItems` 区域在「显示已完成任务的会话」旁增加「显示已归档」，绑定 `showArchived` 状态并随树偏好持久化（`saveTreeUi({ ..., showClosed, showArchived })`）；空态在只有归档行被收起时给 `agents.tree.archivedEmpty` / `archivedEmptyHint`。 |
+| 最近对话 | `AgentChat.tsx` 的 `AgentRecentChats` 用 `isArchived` 过滤已归档 solo 会话（默认不显示；取消归档在 Agent 树的「显示已归档」视图操作）。 |
+| 样式 / 文案 | `tasks.css`（既有 6 份样式表，不新增文件）`.pl-tree-row .pl-tree-arch{display:none}`，仅 `:hover` / `:focus-within` / 自身 `:focus-visible` 显示；只用现有 `--dsw-alias-*` / `--pl-*` 令牌。i18n 6 键成对：`agents.tree.archive` / `unarchive` / `archivedBadge` / `f.showArchived` / `archivedEmpty` / `archivedEmptyHint`，`meta.totals` 1022→1028。 |
+
+### 6.2 测试与取证
+
+- 新增 `tests/integration/session-archive.test.mjs`：v29→v30 老库升级（列 / 行 / status 保留、幂等、FK）/ 回滚一步（注入 030 失败停在 v29、无 column、续跑）；`archive` / `unarchive` 对 solo / L1 / L2 均落 / 清 `archived_at` 且不改 status、非法 / 缺失 id 报错、`agentTree` / `agentChats` / `agent.chats` 读侧带出正确 `archivedAt`。
+- `tests/unit/tree-filter.test.mjs` 增 6 组：`normalizeTreeShowArchived` / `isArchived`、L1 根子树与 L2 子行、`showClosed` 叠加、solo 根与最近对话、计数口径、`pruneArchivedRows` / `hasArchivedRows`。
+- 新增 `tests/client/session-archive-ui.test.mjs` 5 组：按钮接线与角色白名单 / stopPropagation / postAction / 失败提示、悬停 CSS 与令牌、`显示已归档` 勾选与偏好持久化、i18n 成对与 totals、最近对话过滤；并同步既有 `agent-tree-sidebar` / `agent-chat-ui` guard 锚点。
+- `db/verify.mjs`：v30 列探针、`v29→v30` 升级断言、`archived_at` 零 / 负数 / 文本拒绝探针、全表合法值不变量 + `ignore_check_constraints` 反向探针。
+
+### 6.3 提交与门禁（v30）
+
+| 提交 | 层 | 内容 |
+|---|---|---|
+| `2504f4c` | 数据 | 迁移 030 + `schema.sql` v30 + `migrator.ts` 常量 + `db/verify.mjs` 探针 |
+| `0ae611f` | Host | `agent.session.archive` / `unarchive`、`archivedAt` 读侧（树 / 最近对话 / `agent.chats`）、集成测试、既有测试 schema 断言升 30 |
+| `8946ae0` | Client | `treeFilter.ts` 归档纯逻辑、`AgentTree.tsx` 行尾归档 / 取消归档 + 筛选勾选、`AgentChat.tsx` 最近对话过滤、图标 / 样式 / i18n、单测与 Client 守卫 |
+| (文档) | 文档 | 本节 + `ARCHITECTURE.md` v30 段 / Agent 树口径 |
+
+门禁读数：`npx tsc --noEmit` 0 error；`node scripts/build.mjs` 通过；`node --test tests/*/*.test.mjs` **804/804**；`node db/verify.mjs` **ALL PASS**（工作区 v30）。
+反向探针：21 处（DB verify 2、迁移/集成 5、纯逻辑单测 3、Client 守卫 9、既有 guard 锚点 2，见 6.4）全部注入后抓红、还原后复绿。
+
+### 6.4 反向探针清单
+
+| 层 | 注入违规 → 抓红 → 还原复绿 |
+|---|---|
+| DB verify | ① `schema.sql` 删 `archived_at` 列（verify 列探针红）；② CHECK 放宽为 `>= 0`（`archived_at=0` 未拒绝 → reject 探针红）。 |
+| 迁移 / 集成 | ③ `WORKSPACE_SCHEMA_VERSION` 退回 29（版本断言红）；④ unarchive 仍写时间戳（清空断言红）；⑤ archive 顺手改 `status`（不改状态断言红）；⑥ `buildAgentTreeFromContext` 节点 `archivedAt` 恒 null（树读侧红）；⑦ `listSoloChats` 的 `archivedAt` 恒 null（chats 读侧红）。 |
+| 纯逻辑单测 | ⑧ `visibleTreeRoots` 恒按 `showArchived=true`（默认隐藏断言红）；⑨ `countTreeStates` 忽略 archived（计数口径红）；⑩ solo 根不映射 `archivedAt`（solo 根断言红）。 |
+| Client 守卫 | ⑪ 归档按钮去 `stopPropagation`；⑫ `.pl-tree-arch` 改默认 `display:grid`；⑬ 写错 action 名；⑭ `saveTreeUi` 漏 `showArchived`；⑮ 「显示已归档」`onToggle` 空接；⑯ 最近对话去掉 `isArchived` 过滤；⑰ 归档样式硬编码 `#ff0000`；⑱ 已归档小标无条件渲染；⑲ i18n totals 少 1；⑳ `AgentTree` 漏传 `showArchived` 给 `visibleTreeRoots`（既有 `agent-tree-sidebar` guard）；㉑ 最近对话过滤被删（既有 `agent-chat-ui` guard）。 |
+
+### 6.5 未做 / 拿不准
+
+- 归档不限制会话状态（运行中也可归档）：归档只改显示标记，不影响会话运行与任务调度；Host 不因归档修改任何运行态。
+- 「最近对话」没有单独的「显示已归档」开关：按口径「默认不显示」，树筛选勾选只作用于 Agent 树；已归档对话的取消归档入口在树里。
+- `agentTree` 仍不包含 solo 行（沿用 v29 口径，solo 行由 `state.agentChats` 补齐），因此 `agentTree.flat` 的 `archivedAt` 覆盖 L1 / L2 / 嵌套 L2；solo 的 `archivedAt` 在 `agentChats` 上。

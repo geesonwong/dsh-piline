@@ -1,6 +1,6 @@
 # dsh-piline 架构正典（Architecture）
 
-> 适用版本：`dsh-piline` v0.3.0（SQLite Schema 工作区 v29 / 全局 v24 · D1=A 双库架构）  
+> 适用版本：`dsh-piline` v0.3.0（SQLite Schema 工作区 v30 / 全局 v24 · D1=A 双库架构）  
 > 目标读者：维护或二次开发 `dsh-piline` 的工程师与 AI Agent——拿到本文即可快速定位任意模块、理解关键不变量并按门禁安全改码。
 
 ---
@@ -260,6 +260,8 @@ PiLine 采用 **Global DB + Workspace DB 物理隔离** 的双 SQLite（`STRICT`
 > **v29（v0.4.0）**：`db/workspace/029_agent_solo_sessions.sql` 为 `agent_sessions` 增加直接对话角色 `solo`：`task_id` 改可空（仅 solo 行可空），新增可空列 `global_agent_id`（共享 Agent 不复制到工作区时用它，与 `agent_id` 恰一非空），行级 CHECK 要求 solo 行 `task_id` / `parent_session_id` 必空、`is_task_owner=0`；新增两条部分索引 `ix_agent_sessions_solo` / `ix_agent_sessions_solo_global`。方案与验证见 `docs/design/agent-direct-chat.md`。工作区 schema 版本升 29。
 >
 > **v29 二轮（v0.4.0，2026-12-15）**：直接对话补齐思考强度与入口。无新迁移——按 Agent 记住的选择继续存 `workspace_settings`（`agent_chat_model.<agentRef>` / `agent_chat_effort.<agentRef>`）；模型目录 `/api/piline/catalog` 的每个模型新增可选的 `reasoning: { efforts: [{id,name}], defaultEffort? }`（取自宿主 `llm.resolveModelInfo`，没声明就不给字段）；新增只读动作 `agent.chat.preview`（对话抽屉的提示词与 Skills 预览，提示词与 `piline/project-context` 段共用 `soloPromptText()`）；任务页 Agent 树按 `state.agentChats` 补出与任务根并列的直接对话根行（不进 `agentTree` 数据）。详见 `docs/design/agent-direct-chat.md` §5。
+>
+> **v30（v0.4.0，2026-12-15）**：`db/workspace/030_session_archive.sql` 为 `agent_sessions` 增加可空 `archived_at INTEGER`（NULL = 未归档；正整数毫秒时间戳 = 已归档；CHECK 拒绝非法值）——**会话归档只是显示标记，不是状态**，不改 `status` 枚举、solo / L1 / L2 均可不限状态归档。新增写动作 `agent.session.archive` / `agent.session.unarchive`（入参 `{ id }` = `agent_sessions.id` 行 id；不改 status）；`state.agentTree` 每个节点（L1 / L2 / 嵌套子节点）与 `state.agentChats`、只读 `agent.chats` 都带出 `archivedAt`。Agent 树默认隐藏已归档行（L1 根归档隐藏整棵子树、L2 子归档只隐自身），筛选勾选「显示已归档」（树偏好 `showArchived`，默认 false）后恢复并可逐行取消归档；「最近对话」默认过滤已归档；筛选计数按当前生效范围。详见 `docs/design/agent-direct-chat.md` §6。工作区 schema 版本升 30。
 
 ### 3.1 双库数据域结构图
 
@@ -344,7 +346,7 @@ workspace_db: Workspace DB · <workspace>/.piline/db/piline.db (24 表 · 37 索
 | 共享模板设计（8） | `global_agents`、`global_agent_skills`、`global_graphs`、`global_graph_versions`、`global_graph_nodes`、`global_graph_edges`、`global_node_assignments`、`global_graph_sessions` | 跨工作区复用的模板资产。`ux_global_agents_name`（`WHERE deleted_at IS NULL`）保障活跃名唯一；`ux_global_gv_draft` 限制每图至多 1 份草稿；22 个触发器强制默认 L1 必须为机器 Agent、边不可出 End/入 Start、返工边必带 guard 与 `max_iterations >= 1`、指派类型匹配，以及**已发布版本全表（含全部列与增删改）不可变**。 |
 | 规范化 Skill 包（2） | `skill_packages`、`skill_package_files` | v18 新增，由 `syncGlobalSkillPackages(tx)` 在迁移与模板写入时从 `owned_skills_json` 自动抽取并按 SHA-256 `content_hash` 幂等同步，避免重复大文本扫描。 |
 
-#### Workspace DB（`db/workspace/schema.sql`：24 表、37 个命名索引、28 个触发器）
+#### Workspace DB（`db/workspace/schema.sql`：24 表、39 个命名索引、28 个触发器）
 
 | 数据域 | 表清单 | 职责与核心约束 |
 |---|---|---|
@@ -352,7 +354,7 @@ workspace_db: Workspace DB · <workspace>/.piline/db/piline.db (24 表 · 37 索
 | 工作区设计（8） | `agents`、`agent_skills`、`graphs`、`graph_versions`、`graph_nodes`、`graph_edges`、`node_assignments`（含 `session_key`）、`graph_sessions` | 本工作区可执行的 Agent 与工作流定义。结构与 Global 8 表对称；v18 新增模板血缘列与 `draft_revision`，v21 新增 `graph_sessions`；28 个触发器除与全局对称的设计守卫外，还校验 `tasks.l1_agent_id` 必为机器 Agent、`tasks.graph_version_id` 必为已发布且归属同图、`nodes.assignee_agent_id` 类型匹配与 `node_edges` 同任务端点合法性。 |
 | 任务运行时（5） | `tasks`、`nodes`、`node_edges`、`node_runs`、`task_artifacts` | 任务、运行时节点图、每次环节尝试与产物。创建任务时按工作流会话预生成 `agent_sessions` 行（L1 一行 + 每个 agent 会话一行；human 不建），节点通过 `assignee_session_id` 指向执行会话；`ux_run_active` 保证每节点至多 1 条 `running` 的 `node_runs`；`node_edges.current_iterations <= max_iterations` 兜底返工上限。 |
 | 正交交互与统一事件（4） | `human_asks`、`agent_consults`、`task_notices`、`task_events` | v18 将旧 28 列宽表 `agent_messages` 拆分为 3 张语义正交表，合并旧 `events` + `task_revisions` 为统一 `task_events`（并删除无用表 `reminders`）。 |
-| 自动化控制面（4） | `agent_sessions`、`node_leases`、`dispatches`、`agent_tool_audit` | **会话单一真身**：一行 = 任务里的一个会话（`role ∈ L1|L2`、`status ∈ planned|running|idle|closed|failed`、`parent_session_id` 成树、`UNIQUE(task_id, session_key)`；L0 主对话不进表）。节点排他租约（`UNIQUE(node_id)`）、Outbox 派发队列（`UNIQUE(dedupe_key)`）、全量 `piline_*` 工具审计日志。 |
+| 自动化控制面（4） | `agent_sessions`、`node_leases`、`dispatches`、`agent_tool_audit` | **会话单一真身**：一行 = 一个会话（`role ∈ L1|L2|solo`、`status ∈ planned|running|idle|closed|failed`、`parent_session_id` 成树；任务行 `UNIQUE(task_id, session_key)`；L0 主对话不进表）；v30 增 `archived_at`（NULL / 正整数毫秒时间戳）作会话归档显示标记，不改 `status`（solo / L1 / L2 均可归档）。节点排他租约（`UNIQUE(node_id)`）、Outbox 派发队列（`UNIQUE(dedupe_key)`）、全量 `piline_*` 工具审计日志。 |
 
 ### 3.3 迁移引擎与 Pre-flight 老库修复（`src/host/core/migrator.ts`）
 
@@ -392,7 +394,7 @@ workspace_db: Workspace DB · <workspace>/.piline/db/piline.db (24 表 · 37 索
 - **任务页筛选栏（2026-12-15 Geeson 拍板）**：「状态」下拉多选 5 个任务状态（顶部「全选」；至少保留一个，取消最后一个不生效；全选时按钮只显示「状态」）＋「聚焦」三态按钮 `off | todo | focus`（代码内沿用 zen 命名）。两个控件联动：待办 ≡ 下拉恰好等于 {未开始, 进行中, 暂停中}，手改下拉成别的组合自动回「关」；待推进 = 只留带任一关注标记的任务，此时下拉保持原勾选但锁定，回「关」后恢复。控件 `StatusFilterMenu.tsx` / `ZenButton.tsx`，规则真身 `src/shared/task-filter.ts`；偏好只写 `statusSet` / `zenMode`，旧 `filter` / `attention` / `zen` 只在读入时迁移并经 `reconcileTaskFilter` 自洽归一。任务页另有「列表 / 看板」切换（`PipelineView.tsx`，代码内沿用 pipeline 命名）：空环节列折叠成 48px 窄槽，看板高度贴到底、列内各自滚动。
 - **状态用词对齐枚举**：界面状态词必须属于枚举且一词一键。任务词 `task.status.*`（未开始 / 进行中 / 暂停中 / 已完成 / 已终止），环节词 `canvas.nodeStatus.*`，会话词 `agents.tree.st.*`（计划中 / 运行中 / 空闲 / 已完成 / 失败）。Host 任务视图的 `status` 仍输出旧名 `todo` / `done`：LEGACY 边界只在 `src/shared/status.ts`（`taskStatusOf()`），客户端其余地方一律用枚举值。
 - **任务页看板卡片（2026-12-15 Geeson 定稿）**：字段固定，不读「显示」列设置（列设置只管列表视图）——第一行 编号（可复制）+ 标题（单行截断）；第二行 版本 / 优先级 / 模块（没值不占位，整行单行省略）；第三行 状态（`StatusCell`，含暂停分段等附加说明）+ 关注标记数 + 右对齐更新时间。不显示当前环节 / 进度条 / 负责人；负责人挪到环节列头（取法与列表 `leadOf` 同口径：`l1AgentId`，退回第一个有负责人的业务环节，逻辑在 `pipelineLayout.ts` 的 `leadIdOf` / `columnLeadIds`；同 L1 显示头像 + 名字，不同显示最多 3 个头像堆叠并在 `title` 列全部，空列与折叠窄槽不显示）。看板只接收列表筛选后的同一批任务。
-- **Agent 树（v0.4 M4）**：直接读 `agent_sessions WHERE task_id IS NOT NULL`，以 `parent_session_id` 建树、根为任务的 L1（`parent_session_id IS NULL`）；默认只显示**未收口任务**（未开始 / 进行中 / 暂停中）的会话：任务状态取 `state.tasks`（经 `taskStatusOf`），不在任务表里的任务（已归档）的会话一律不显示，树数据自带的 `taskClosed` 只作退回；筛选下拉三项「全部 / 运行中 / 已完成」（已完成 = 会话 `closed` 含 `failed`，行文字仍显示「失败」），加勾选项「显示已完成任务的会话」（树偏好 `showClosed`，默认 false）；计数按当前生效范围算。规则真身 `features/agents/treeFilter.ts`。另提供根节点排序（按标题 / 按最近活跃，默认最近活跃，记入树偏好 `sort`，逻辑在 `features/agents/treeSort.ts`）；树状态 `planned` / `running` / `idle` / `done`（`closed` / `failed` 或所属任务已关闭 → `done`，任务关闭优先）。不再有内存 `dshActivity`、`nodesByInst`、`leaseBySession`；`listDescendants` 仅作校对补行（快照有而表里无 `session_id` 的会话补一行 L2，查不到的保持，D19-A）。
+- **Agent 树（v0.4 M4）**：直接读 `agent_sessions WHERE task_id IS NOT NULL`，以 `parent_session_id` 建树、根为任务的 L1（`parent_session_id IS NULL`）；默认只显示**未收口任务**（未开始 / 进行中 / 暂停中）的会话：任务状态取 `state.tasks`（经 `taskStatusOf`），不在任务表里的任务（已归档）的会话一律不显示，树数据自带的 `taskClosed` 只作退回；筛选下拉三项「全部 / 运行中 / 已完成」（已完成 = 会话 `closed` 含 `failed`，行文字仍显示「失败」），加勾选项「显示已完成任务的会话」（树偏好 `showClosed`，默认 false）；计数按当前生效范围算。**v30 会话归档**：每个树节点带 `archivedAt`（来自 `agent_sessions.archived_at`，solo 根行由 `state.agentChats` 补齐也带 `archivedAt` / `sessionRowId`）；未勾筛选「显示已归档」（树偏好 `showArchived`，默认 false）时归档行不显示：L1 根归档隐藏整棵子树、L2 子归档只隐自身，勾选后整棵恢复并按自身归档标记与 `showClosed` 决定；行尾悬停归档 / 取消归档按钮调 `agent.session.archive` / `agent.session.unarchive`，已归档行弱化并带「已归档」小标；「最近对话」默认过滤已归档；计数（`全部 (n)` 等）按当前生效范围。规则真身 `features/agents/treeFilter.ts`。另提供根节点排序（按标题 / 按最近活跃，默认最近活跃，记入树偏好 `sort`，逻辑在 `features/agents/treeSort.ts`）；树状态取自会话枚举 `planned` / `running` / `idle` / `closed` / `failed`（任务已关闭时统一 `closed`，会话 `failed` 保留；筛选「已完成」= `closed` + `failed`）。不再有内存 `dshActivity`、`nodesByInst`、`leaseBySession`；`listDescendants` 仅作校对补行（快照有而表里无 `session_id` 的会话补一行 L2，查不到的保持，D19-A）。
 
 ### 3.5 `db/verify.mjs` 五维自动化门禁
 
