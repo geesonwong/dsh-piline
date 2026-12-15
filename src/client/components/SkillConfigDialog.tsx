@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useRef, useEffect } from 'react';
+import { useOutsideClose } from '../store/piline-store';
 import { tr } from '../i18n';
 import { Modal } from './Modal';
 import { parseOwnedSkills, validateOwnedSkills, mergeSkillSelection, skillFromUpload, skillDescriptionOf, skillFilePathError, RESERVED_SKILL_SOURCES } from '../../shared/owned-skills';
@@ -63,22 +64,9 @@ export function SkillConfigDialog({ scope, skills, ownedSkills, catalog, getWork
   /* v0.4.4：点击条目正文平滑展开完整简介，移开焦点或点别处自然收缩（精确匹配当前展开条目）。 */
   const [expanded, setExpanded] = useState<string | null>(null);
   const pickRef = useRef<HTMLDivElement | null>(null);
-  useEffect(() => {
-    if (!expanded) return;
-    const collapseIfOutside = (target: EventTarget | null) => {
-      const node = target instanceof Node ? target : null;
-      const activeEl = pickRef.current?.querySelector(`[data-skill-exp="${CSS.escape(expanded)}"]`);
-      if (!activeEl || !node || !activeEl.contains(node)) setExpanded(null);
-    };
-    const onDown = (e: MouseEvent) => collapseIfOutside(e.target);
-    const onFocus = (e: FocusEvent) => collapseIfOutside(e.target);
-    document.addEventListener('mousedown', onDown);
-    document.addEventListener('focusin', onFocus);
-    return () => {
-      document.removeEventListener('mousedown', onDown);
-      document.removeEventListener('focusin', onFocus);
-    };
-  }, [expanded]);
+  const activeSkillEl = () => pickRef.current?.querySelector(`[data-skill-exp="${CSS.escape(expanded || '')}"]`);
+  useOutsideClose(pickRef, () => setExpanded(null), { active: !!expanded, ignore: t => Boolean(activeSkillEl()?.contains(t instanceof Node ? t : null)) });
+  useOutsideClose(pickRef, () => setExpanded(null), { active: !!expanded, event: 'focusin', ignore: t => Boolean(activeSkillEl()?.contains(t instanceof Node ? t : null)) });
 
   /* v0.4 M9：配置弹框搜索——按 name/description 不区分大小写筛选，命中片段高亮，Esc 清空。 */
   const q = skillQuery.trim().toLowerCase();

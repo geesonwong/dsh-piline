@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { tr, eventCodeLabel } from '../../i18n';
 import { statusCell, priorityBadge, friendlyTimeCell, owner, agentById, taskHumanBlocked, taskSegments, nodeDisplayStatus, nodeStatusText, taskStatusExtra } from '../../lib/format';
-import { useStoreTick } from '../../store/piline-store';
+import { useStoreTick, useOutsideClose } from '../../store/piline-store';
 import { PL_DRAWER_W, loadDrawerWidth, saveDrawerWidth, loadDrawerTab, saveDrawerTab } from '../../store/prefs';
 import { decisionBus } from '../../store/decision-bus';
 import { openAgentSession } from '../../bridge/resource';
@@ -50,11 +50,7 @@ export function TaskDetailDrawer({ task, agents, act, busy, close, onClose, onEd
   useEffect(() => () => { dragCleanupRef.current?.(); }, []);
   useEffect(() => { if (rect && panelRef.current) try { ((panelRef.current.querySelector(FOCUSABLE) as HTMLElement | null) || panelRef.current).focus(); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ } }, [rect]);
   useEffect(() => { if (liveTick === seenTick.current) return; seenTick.current = liveTick; setFresh(true); const t = setTimeout(() => setFresh(false), 2000); return () => clearTimeout(t); }, [liveTick]);
-  useEffect(() => {
-    if (!menuOpen) return;
-    const onDoc = (ev: MouseEvent) => { if (!(ev.target as HTMLElement | null)?.closest?.('.pl-drawer-more,.pl-drawer-menu')) setMenuOpen(false); };
-    document.addEventListener('mousedown', onDoc); return () => document.removeEventListener('mousedown', onDoc);
-  }, [menuOpen]);
+  useOutsideClose(null, () => setMenuOpen(false), { active: menuOpen, ignore: t => Boolean(t?.closest?.('.pl-drawer-more,.pl-drawer-menu')) });
   const terminate = async () => { setMenuOpen(false); const r = await act('task.terminate', { taskId: task.id }); if (r.ok) { closeStable(); return; } if (/Unknown action/i.test(r.error || '')) setTermUnsupported(true); };
   const nodes = task.nodes || [];
   const flowLayout = useMemo(() => {

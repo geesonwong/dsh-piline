@@ -76,3 +76,20 @@ export function useResize(ref: any, apply: () => void, deps: any[], targets?: (e
     return () => { ro.disconnect(); window.removeEventListener('resize', apply); };
   }, deps);
 }
+
+/** ST-07：点外关闭的唯一实现（pointerdown/mousedown/focusin 由调用方按原语义指定）。 */
+export function useOutsideClose(ref: any, onOutside: (e: any) => void, opts: { active?: boolean; event?: string; capture?: boolean; ignore?: (t: any) => boolean } = {}): void {
+  const { active = true, event = 'mousedown', capture = false, ignore } = opts;
+  const handler = useRef(onOutside);
+  handler.current = onOutside;
+  useEffect(() => {
+    if (!active) return;
+    const on = (e: any) => {
+      const t = e.target;
+      if (ignore ? ignore(t) : ref?.current?.contains(t)) return;
+      handler.current(e);
+    };
+    document.addEventListener(event, on, capture);
+    return () => document.removeEventListener(event, on, capture);
+  }, [active, event, capture]);
+}
