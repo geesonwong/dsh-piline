@@ -6,6 +6,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { tr, errText } from '../../i18n';
 import { catalogModelOptions, modelDisplayLabel, relativeTime } from '../../lib/format';
 import { postAction, queryAction } from '../../store/api';
+import { useAsyncAction } from '../../store/panel-context';
 import { openAgentSession } from '../../bridge/resource';
 import { scopeRectOf } from '../../bridge/overlay';
 import { useDialogFocus, useScopeRect, scopedStyle } from '../../components/Modal';
@@ -15,11 +16,11 @@ import {
   promptPreview, rememberedChatEffort, rememberedChatModel,
 } from './agentChatLogic';
 import { isArchived } from './treeFilter';
+import type { UiRow } from '../../lib/types';
 
 /** 卡片 / 详情页上的唯一入口：「对话」按钮。真人不渲染；没有可用的项目工作区会话（全局面板未绑定工作区）时禁用并提示。 */
-export function AgentChatButton({ agent, busy, disabled, cannot, onOpen }: any) {
-  if (!agent || agent.kind === 'human') return null;
-  const off = Boolean(busy) || Boolean(disabled) || Boolean(cannot);
+export function AgentChatButton({ agent, busy, disabled, cannot, onOpen }: UiRow) {
+  if (!agent || agent.kind === 'human') return null; const off = Boolean(busy) || Boolean(disabled) || Boolean(cannot);
   return (<div className="pl-agent-chat" role="group" aria-label={tr('agents.chat.group', { name: agent.displayName || agent.name })} onClick={e => e.stopPropagation()}>
     <button type="button" className="pl-button primary pl-agent-chat-start" disabled={off} title={tr(cannot ? 'workflows.templateNeedWorkspace' : 'agents.chat.hint')}
       aria-haspopup="dialog" onClick={e => { e.stopPropagation(); if (!off) onOpen?.(agent); }}>{tr('agents.chat.start')}</button>
@@ -28,22 +29,21 @@ export function AgentChatButton({ agent, busy, disabled, cannot, onOpen }: any) 
 
 /** 右侧对话抽屉：只读预览该 Agent 实际生效的系统提示词与已挂 Skill，选定模型 / 思考强度后开启对话。
  *  浮层由 AgentPage 经 OverlaySlot 挂载（R7：只有抽屉真的打开时才挂，没有空遮罩）。 */
-export function AgentChatDrawer({ agent, scope, sessionId, models, efforts, catalog, ctx, busy, cannot, onClose }: any) {
+
+export function AgentChatDrawer({ agent, scope, sessionId, models, efforts, catalog, ctx, busy, cannot, onClose }: UiRow) {
   const boxRef = useRef<HTMLDivElement | null>(null), panelRef = useRef<HTMLDivElement | null>(null);
   const [picked, setPicked] = useState<string | null>(null), [pickedEffort, setPickedEffort] = useState<string | null>(null);
-  const [pending, setPending] = useState(false), [error, setError] = useState<string | null>(null), [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(false), { busy: pending, error, setError, run } = useAsyncAction();
   const [preview, setPreview] = useState<{ text: string; skills: string[] } | null>(null), [previewFailed, setPreviewFailed] = useState(false);
   const rect = useScopeRect(boxRef, scopeRectOf, '.pl-root');
   useDialogFocus(panelRef, onClose, Boolean(agent) && agent.kind !== 'human');
 
   const ref = useMemo(() => chatRefPayload(agent, scope), [agent?.id, scope]);
   useEffect(() => {
-    let alive = true;
-    setPreview(null); setPreviewFailed(false);
+    let alive = true; setPreview(null); setPreviewFailed(false);
     queryAction('workspace', 'agent.chat.preview', { agentId: ref.agentId, scope: ref.scope }, sessionId)
-      .then((r: any) => { if (!alive) return; if (r.ok && r.data) setPreview({ text: String(r.data.text ?? ''), skills: Array.isArray(r.data.skills) ? r.data.skills.map(String) : [] }); else setPreviewFailed(true); })
-      .catch(() => { if (alive) setPreviewFailed(true); });
-    return () => { alive = false; };
+      .then((r: UiRow) => { if (!alive) return; if (r.ok && r.data) setPreview({ text: String(r.data.text ?? ''), skills: Array.isArray(r.data.skills) ? r.data.skills.map(String) : [] }); else setPreviewFailed(true); })
+      .catch(() => { if (alive) setPreviewFailed(true); }); return () => { alive = false; };
   }, [ref.agentId, ref.scope, sessionId]);
 
   if (!agent || agent.kind === 'human') return null;
@@ -53,14 +53,12 @@ export function AgentChatDrawer({ agent, scope, sessionId, models, efforts, cata
 
   const start = async () => {
     if (disabled) return;
-    setPending(true); setError(null);
-    const r: any = await postAction('workspace', 'agent.chat.start', chatStartPayload(agent, scope, model, effort), sessionId);
-    setPending(false);
+    const r: any = await run(() => postAction('workspace', 'agent.chat.start', chatStartPayload(agent, scope, model, effort), sessionId));
+    if (!r) return;
     if (!r.ok) { setError(errText(r.error, r.code)); return; }
     const sid = r.data?.chat?.sessionId;
     if (!sid || !openAgentSession(ctx, sid)) { setError(tr('agents.chat.openFailed', { name })); return; }
-    onClose?.();
-  };
+    onClose?.(); };
 
   const skillList = preview?.skills || [];
   return (<div ref={boxRef} className="pl-drawer pl-agent-chat-drawer" style={scopedStyle(rect)} onClick={onClose} role="presentation">
@@ -105,12 +103,12 @@ export function AgentChatDrawer({ agent, scope, sessionId, models, efforts, cata
 }
 
 /** 「最近对话」：某 Agent 的直接对话，最新在前；状态词取会话枚举；点击进入该会话。 */
-export function AgentRecentChats({ agent, scope, chats, ctx, limit = 3, title }: any) {
+export function AgentRecentChats({ agent, scope, chats, ctx, limit = 3, title }: UiRow) {
   if (!agent || agent.kind === 'human') return null;
   /* v30：已归档的直接对话默认不进「最近对话」（取消归档后在 Agent 树的「显示已归档」视图里操作）。 */
-  const list = chatsOfAgent(chats, agent, scope).filter((c: any) => !isArchived(c)).slice(0, limit);
+  const list = chatsOfAgent(chats, agent, scope).filter((c: UiRow) => !isArchived(c)).slice(0, limit);
   const body = list.length ? (<div className="pl-agent-chats" role="list" aria-label={tr('agents.chat.recent')}>
-    {list.map((c: any) => { const status = chatStatusOf(c, SESSION_STATUSES); return (
+    {list.map((c: UiRow) => { const status = chatStatusOf(c, SESSION_STATUSES); return (
       <div role="listitem" key={c.id} className="pl-agent-chat-row">
         <button type="button" className="pl-agent-usage-row pl-agent-chat-link" title={tr('agents.chat.openSession')} aria-label={tr('agents.chat.openSession')}
           onClick={e => { e.stopPropagation(); if (c.sessionId) openAgentSession(ctx, c.sessionId); }}>

@@ -18,19 +18,14 @@ export function ColumnOrderList({ columns, onApply, variant = 'inline' }: { colu
   useEffect(() => { setOrder(columns.map(asColumn)); }, [columns.join(',')]);
   const commit = async (next: TaskColumnId[]) => { setOrder(next); setError(!(await onApply(next))); };
   const toggle = (id: TaskColumnId) => {
-    const has = order.includes(id);
-    if (has && TASK_REQUIRED_COLUMNS.includes(id)) return;
-    commit(has ? order.filter(x => x !== id) : [...order, id]);
-  };
+    const has = order.includes(id); if (has && TASK_REQUIRED_COLUMNS.includes(id)) return;
+    commit(has ? order.filter(x => x !== id) : [...order, id]); };
   const moved = (from: number, to: number) => {
     if (from === to || from < 0 || to < 0 || from >= order.length || to >= order.length) return null;
-    const next = order.slice(); next.splice(to, 0, ...next.splice(from, 1)); return next;
-  };
+    const next = order.slice(); next.splice(to, 0, ...next.splice(from, 1)); return next; };
   const drop = (id: TaskColumnId) => {
-    if (dragId === null) return;
-    const next = moved(order.indexOf(dragId), order.indexOf(id));
-    setDragId(null); setOverId(null); if (next) commit(next);
-  };
+    if (dragId === null) return; const next = moved(order.indexOf(dragId), order.indexOf(id));
+    setDragId(null); setOverId(null); if (next) commit(next); };
   const inline = variant === 'inline', prefix = inline ? 'pl-ws-col-' : 'pl-col-';
   const rows = [...order, ...TASK_COLUMN_IDS.filter(id => !order.includes(id))];
   const items = rows.map(id => {
@@ -49,21 +44,17 @@ export function ColumnOrderList({ columns, onApply, variant = 'inline' }: { colu
         <button type="button" className="pl-colpop-grip" aria-label={tr('tasks.colGripAria', { name: label })} title={tr('tasks.colDragHint')} tabIndex={shown ? 0 : -1}
           onKeyDown={e => { if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); const next = moved(order.indexOf(id), order.indexOf(id) + (e.key === 'ArrowUp' ? -1 : 1)); if (next) commit(next); } }}>⠿</button>
       </div>
-    );
-  });
-  const err = error ? <div className="pl-colpop-err">{tr('tasks.colSaveFailed')}</div> : null;
-  if (!inline) return <>{items}{err}</>;
+    ); });
+  const err = error ? <div className="pl-colpop-err">{tr('tasks.colSaveFailed')}</div> : null; if (!inline) return <>{items}{err}</>;
   return <div className="pl-ws-colwrap"><div className="pl-ws-collist" role="list" aria-label={tr('ws.columnsTitle')}>{items}</div>{err}</div>;
 }
 
 export function ColumnPicker({ columns, onApply, onClose }: { columns: string[]; onApply: Apply; onClose: () => void }) {
   const boxRef = useRef<HTMLDivElement | null>(null), [offset, setOffset] = useState<number | null>(null);
   useLayoutEffect(() => {
-    const box = boxRef.current, wrap = box?.parentElement, root = box?.closest('.pl-root');
-    if (!box || !wrap || !root) return;
+    const box = boxRef.current, wrap = box?.parentElement, root = box?.closest('.pl-root'); if (!box || !wrap || !root) return;
     const w = box.getBoundingClientRect().width || 252, wrapR = wrap.getBoundingClientRect(), rootR = root.getBoundingClientRect();
-    setOffset(Math.max(8, Math.min(wrapR.right - w - rootR.left, rootR.width - w - 8)) - (wrapR.left - rootR.left));
-  }, []);
+    setOffset(Math.max(8, Math.min(wrapR.right - w - rootR.left, rootR.width - w - 8)) - (wrapR.left - rootR.left)); }, []);
   useOutsideClose(boxRef, onClose, { event: 'pointerdown', capture: true, ignore: t => Boolean(boxRef.current?.contains(t as Node) || (t as Element | null)?.closest?.('.pl-coltoggle')) });
   return (
     <div className="pl-colpop" ref={boxRef} role="dialog" aria-label={tr('tasks.colDialogTitle')} style={offset === null ? { visibility: 'hidden', right: 0 } : { left: `${offset}px` }}>

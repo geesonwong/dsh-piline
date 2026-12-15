@@ -7,37 +7,30 @@ const dshFileUri = (absPath: string): string =>
 
 export const openWorkspaceResource = (ctx: any, absPath: string): boolean => {
   try {
-    const sidebar = svc(ctx, 'sidebarRight');
-    if (!absPath || typeof sidebar?.openResource !== 'function') return false;
-    sidebar.openResource(dshFileUri(absPath));
-    return true;
+    const sidebar = svc(ctx, 'sidebarRight'); if (!absPath || typeof sidebar?.openResource !== 'function') return false;
+    sidebar.openResource(dshFileUri(absPath)); return true;
   } catch { return false; }
 };
 
 export const openAgentSession = (ctx: any, sessionId?: string | null): boolean => {
   try {
-    const uiWs = svc(ctx, 'uiWorkspace');
-    if (!sessionId || typeof uiWs?.openSession !== 'function') return false;
+    const uiWs = svc(ctx, 'uiWorkspace'); if (!sessionId || typeof uiWs?.openSession !== 'function') return false;
     uiWs.openSession(sessionId);
     try {
-      const sidebar = svc(ctx, 'sidebarRight');
-      if (typeof sidebar?.openTabIn === 'function') sidebar.openTabIn(sessionId, TAB_KIND);
+      const sidebar = svc(ctx, 'sidebarRight'); if (typeof sidebar?.openTabIn === 'function') sidebar.openTabIn(sessionId, TAB_KIND);
     } catch { /* 侧栏切换失败不影响会话跳转 */ }
     return true;
   } catch { return false; }
 };
 
 export async function copyToClipboard(text: string): Promise<boolean> {
-  const value = String(text ?? '');
-  if (!value) return false;
+  const value = String(text ?? ''); if (!value) return false;
   try { if (navigator.clipboard?.writeText) { await navigator.clipboard.writeText(value); return true; } } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ }
   try {
     const ta = document.createElement('textarea');
     ta.value = value; ta.setAttribute('readonly', ''); ta.style.cssText = 'position:fixed;left:-9999px;opacity:0';
-    document.body.appendChild(ta); ta.select();
-    const copied = document.execCommand('copy');
-    document.body.removeChild(ta);
-    return Boolean(copied);
+    document.body.appendChild(ta); ta.select(); const copied = document.execCommand('copy');
+    document.body.removeChild(ta); return Boolean(copied);
   } catch { return false; }
 }
 
@@ -53,17 +46,13 @@ function detectAppendOffset(snapshot: any): number {
   const draft = String(snapshot?.draft || ''), occ: any[] = Array.isArray(snapshot?.occurrences) ? snapshot.occurrences : [];
   const token = snapshot?.phase === 'claimed' && snapshot.claim && draft.indexOf(String(snapshot.claim.token)) === 0 ? String(snapshot.claim.token) : '';
   const fold = (text: string, list: any[], offset: number) => {
-    const target = Math.max(0, Math.min(offset, text.length));
-    let shrink = 0;
+    const target = Math.max(0, Math.min(offset, text.length)); let shrink = 0;
     for (const item of list) {
       if (target >= item.offset + item.length) { shrink += item.length - 1; continue; }
-      if (target > item.offset) return item.offset - shrink + 1;
-      break;
+      if (target > item.offset) return item.offset - shrink + 1; break;
     }
-    return target - shrink;
-  };
-  if (!token) return fold(draft, occ, draft.length);
-  const rest = draft.slice(token.length);
+    return target - shrink; };
+  if (!token) return fold(draft, occ, draft.length); const rest = draft.slice(token.length);
   return 1 + fold(rest, occ.filter((i: any) => i.offset >= token.length).map((i: any) => ({ offset: i.offset - token.length, length: i.length })), rest.length);
 }
 
@@ -81,8 +70,7 @@ function resolveComposer(ctx: any, sessionId: any): { actx: any; input: any; sna
 }
 
 export function appendToComposer(ctx: any, sessionId: any, text: string): ComposerResult {
-  const resolved = resolveComposer(ctx, sessionId);
-  if (!resolved) return NO_SESSION;
+  const resolved = resolveComposer(ctx, sessionId); if (!resolved) return NO_SESSION;
   const { actx, input, snapshot } = resolved, draft = String(snapshot.draft || '');
   const appended = (draft.trim() === '' || /\s$/.test(draft) ? '' : ' ') + text;
   const hasChips = (Array.isArray(snapshot.occurrences) && snapshot.occurrences.length > 0) || snapshot.phase === 'claimed';
@@ -96,16 +84,13 @@ export function appendToComposer(ctx: any, sessionId: any, text: string): Compos
     } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ }
   }
   try {
-    input.setDraft(draft + appended);
-    if (String(input.state.getSnapshot().draft || '') !== draft + appended) return REFUSED;
-    focus(input);
-    return { ok: true };
+    input.setDraft(draft + appended); if (String(input.state.getSnapshot().draft || '') !== draft + appended) return REFUSED;
+    focus(input); return { ok: true };
   } catch { return REFUSED; }
 }
 
 export function insertPathReference(ctx: any, sessionId: any, info: any): ComposerResult {
-  const resolved = resolveComposer(ctx, sessionId);
-  if (!resolved) return NO_SESSION;
+  const resolved = resolveComposer(ctx, sessionId); if (!resolved) return NO_SESSION;
   const rel = String(info.rel || '');
   const ref = { source: 'piline', ref: String(info.abs || rel), label: String(info.label || rel.split('/').pop() || rel), appearance: info.kind === 'dir' ? 'folder' : 'file', clipboardText: rel };
   try { if (typeof resolved.input.addReferences === 'function' && resolved.input.addReferences([ref])) { focus(resolved.input); return { ok: true }; } } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ }
@@ -121,7 +106,7 @@ export async function runTask(act: any, taskId: string, setToast: any = null, ct
   }
   const r = await act('task.run', { taskId }, null);
   if (!r.ok && /Unknown action/i.test(r.error || '')) return act('task.start', { taskId }, tr('toast.taskStartedFallback'));
-  if (r.ok && setToast) setToast({ text: tr('toast.taskStarted') });
-  return r;
+  if (r.ok && setToast) setToast({ text: tr('toast.taskStarted') }); return r;
 }
+
 export const runTaskFromPanel = runTask;

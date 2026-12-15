@@ -1,40 +1,37 @@
 /* PiLine 会话自动打开右侧栏的纯逻辑：mounted 快照 → 延迟 → 确认是 PiLine 会话 → openTabIn（有限重试）。 */
 export const TAB_ID = 'piline.workspace';
+
 export const TAB_KIND = 'pilineWorkspace';
 
 export type AutoOpenState = {
   agentTree?: { flat?: Array<{ sessionId?: string | null; role?: string | null }> | null } | null;
-  agentChats?: Array<{ sessionId?: string | null }> | null;
-} | null | undefined;
+  agentChats?: Array<{ sessionId?: string | null }> | null; } | null | undefined;
 
 export type AutoOpenSidebarRight = {
   mounted: { getSnapshot(): string | null | undefined; subscribe(listener: () => void): () => void };
-  isExpanded(): boolean; active(): { kind?: string | null } | null | undefined; openTabIn(sessionId: string, tabKind: string): void;
-};
+  isExpanded(): boolean; active(): { kind?: string | null } | null | undefined; openTabIn(sessionId: string, tabKind: string): void; };
+
 export type ShouldAutoOpenInput = { mounted?: string | null; isExpanded?: boolean | null; activeKind?: string | null; wide?: boolean; tabKind?: string };
+
 export type CreateAutoOpenSidebarOptions = {
   sidebarRight: AutoOpenSidebarRight; loadState: (sessionId: string) => Promise<AutoOpenState> | AutoOpenState;
   tabKind?: string; wideQuery: () => boolean; delayMs?: number; retryMs?: number; maxRetries?: number;
   setTimeoutFn?: (fn: () => void, ms: number) => ReturnType<typeof setTimeout>;
-  clearTimeoutFn?: (id: ReturnType<typeof setTimeout>) => void;
-};
+  clearTimeoutFn?: (id: ReturnType<typeof setTimeout>) => void; };
 
 export function isPilineSession(state: AutoOpenState, sessionId?: string | null): boolean {
-  if (!state || typeof sessionId !== 'string' || !sessionId) return false;
-  const flat = state.agentTree?.flat;
+  if (!state || typeof sessionId !== 'string' || !sessionId) return false; const flat = state.agentTree?.flat;
   if (Array.isArray(flat) && flat.some(n => !!n && n.sessionId === sessionId && ['L1', 'L2', 'solo'].includes(String(n.role)))) return true;
   return Array.isArray(state.agentChats) && state.agentChats.some(c => !!c && c.sessionId === sessionId);
 }
 
 export function shouldAutoOpen(input: ShouldAutoOpenInput): boolean {
-  const { mounted, isExpanded, activeKind, wide } = input;
-  if (!mounted || !wide) return false;
+  const { mounted, isExpanded, activeKind, wide } = input; if (!mounted || !wide) return false;
   return !isExpanded || activeKind !== (input.tabKind || TAB_KIND);
 }
 
 export function createAutoOpenSidebar(opts: CreateAutoOpenSidebarOptions): { observe(): void; dispose(): void } {
-  const { sidebarRight, loadState, wideQuery } = opts;
-  const tabKind = opts.tabKind || TAB_KIND;
+  const { sidebarRight, loadState, wideQuery } = opts; const tabKind = opts.tabKind || TAB_KIND;
   const delayMs = typeof opts.delayMs === 'number' ? opts.delayMs : 150;
   const retryMs = typeof opts.retryMs === 'number' ? opts.retryMs : 100;
   const maxRetries = Math.max(1, typeof opts.maxRetries === 'number' ? Math.floor(opts.maxRetries) : 20);
@@ -57,44 +54,31 @@ export function createAutoOpenSidebar(opts: CreateAutoOpenSidebarOptions): { obs
     attempts += 1;
     try { sidebarRight.openTabIn(sessionId, tabKind); } catch { cancelRetry(); return; }
     if (attempts >= maxRetries) { cancelRetry(); return; }
-    retryTimer = setTimeoutFn(() => { retryTimer = null; attemptOpen(sessionId); }, retryMs);
-  };
+    retryTimer = setTimeoutFn(() => { retryTimer = null; attemptOpen(sessionId); }, retryMs); };
   const openIfPiline = async (sessionId: string): Promise<void> => {
     try {
-      if (disposed || !wideQuery()) return;
-      const state = await loadState(sessionId);
-      if (disposed || currentSession() !== sessionId) return;
-      if (!isPilineSession(state, sessionId) || opened.has(sessionId)) return;
+      if (disposed || !wideQuery()) return; const state = await loadState(sessionId);
+      if (disposed || currentSession() !== sessionId) return; if (!isPilineSession(state, sessionId) || opened.has(sessionId)) return;
       if (!shouldAutoOpen({ mounted: sessionId, isExpanded: sidebarRight.isExpanded(), activeKind: sidebarRight.active()?.kind, wide: true, tabKind })) {
-        if (isOpen()) opened.add(sessionId);
-        return;
+        if (isOpen()) opened.add(sessionId); return;
       }
-      if (retrySession === sessionId) return;
-      retrySession = sessionId; attempts = 0; attemptOpen(sessionId);
+      if (retrySession === sessionId) return; retrySession = sessionId; attempts = 0; attemptOpen(sessionId);
     } catch { /* ignore: 非 PiLine 工作区、布局未就绪或状态请求失败都静默放弃 */ }
   };
   const evaluate = (): void => {
-    if (disposed) return;
-    const sessionId = currentSession();
-    if (sessionId === lastMounted) return;
-    lastMounted = sessionId; cancelPending();
-    if (!sessionId || opened.has(sessionId)) return;
-    pending = sessionId;
+    if (disposed) return; const sessionId = currentSession();
+    if (sessionId === lastMounted) return; lastMounted = sessionId; cancelPending();
+    if (!sessionId || opened.has(sessionId)) return; pending = sessionId;
     timer = setTimeoutFn(() => {
-      timer = null;
-      if (disposed || pending !== sessionId) return;
-      pending = null; void openIfPiline(sessionId);
-    }, delayMs);
+      timer = null; if (disposed || pending !== sessionId) return;
+      pending = null; void openIfPiline(sessionId); }, delayMs);
   };
   const observe = (): void => {
-    if (observed || disposed) return;
-    observed = true; unsubscribe = sidebarRight.mounted.subscribe(evaluate); evaluate();
+    if (observed || disposed) return; observed = true; unsubscribe = sidebarRight.mounted.subscribe(evaluate); evaluate();
   };
   const dispose = (): void => {
-    if (disposed) return;
-    disposed = true; observed = false;
+    if (disposed) return; disposed = true; observed = false;
     if (unsubscribe) { try { unsubscribe(); } catch { /* ignore: 宿主退订失败不影响清理 */ } unsubscribe = null; }
-    cancelPending();
-  };
+    cancelPending(); };
   return { observe, dispose };
 }

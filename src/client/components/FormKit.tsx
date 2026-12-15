@@ -31,8 +31,7 @@ export function RadioRow({ value, options, onChange, ariaLabel }: any) {
   return (
     <div className="pl-fk-radio" role="radiogroup" aria-label={ariaLabel}
       onKeyDown={(e: any) => {
-        if (!['ArrowLeft', 'ArrowRight'].includes(e.key)) return;
-        e.preventDefault();
+        if (!['ArrowLeft', 'ArrowRight'].includes(e.key)) return; e.preventDefault();
         const vs = options.map((o: any) => o.value), i = vs.indexOf(value);
         const next = vs[(i + (e.key === 'ArrowLeft' ? vs.length - 1 : 1)) % vs.length];
         onChange?.(next); e.currentTarget.querySelector(`[data-value="${next}"]`)?.focus();
@@ -200,19 +199,16 @@ export function SearchableCombo({
 }) {
   const [open, setOpen] = useState(false), [query, setQuery] = useState(''), [active, setActive] = useState(0);
   const [dropUp, setDropUp] = useState(false), [maxMenuH, setMaxMenuH] = useState(220);
-  const boxRef = useRef<HTMLDivElement | null>(null);
-  const currentVal = String(value || '').trim(), q = query.trim().toLowerCase();
+  const boxRef = useRef<HTMLDivElement | null>(null); const currentVal = String(value || '').trim(), q = query.trim().toLowerCase();
   const filtered = useMemo(() => {
     const list = Array.isArray(options) ? options : [];
     const matched = q ? list.filter(o => String(o.keywords || `${o.label} ${o.sub || ''} ${o.value}`).toLowerCase().includes(q)) : list;
     const inheritOpt = inheritLabel ? { value: '', label: inheritLabel, sub: '', group: '' } : null;
     const showInherit = inheritOpt && (!q || inheritLabel!.toLowerCase().includes(q) || 'default'.includes(q) || 'inherit'.includes(q));
-    return (showInherit ? [inheritOpt!, ...matched] : matched).slice(0, 80);
-  }, [q, options, inheritLabel]);
+    return (showInherit ? [inheritOpt!, ...matched] : matched).slice(0, 80); }, [q, options, inheritLabel]);
   useOutsideClose(boxRef, () => { setOpen(false); setQuery(''); });
   const place = () => {
-    const box = boxRef.current; if (!box) return;
-    const r = box.getBoundingClientRect();
+    const box = boxRef.current; if (!box) return; const r = box.getBoundingClientRect();
     let clipTop = 0, clipBottom = window.innerHeight, el: HTMLElement | null = box.parentElement;
     while (el) {
       const cy = getComputedStyle(el).overflowY;
@@ -222,8 +218,7 @@ export function SearchableCombo({
       el = el.parentElement;
     }
     const below = clipBottom - r.bottom - 8, above = r.top - clipTop - 8, up = below < 220 && above > below;
-    setDropUp(up); setMaxMenuH(Math.max(96, Math.min(220, up ? above : below)));
-  };
+    setDropUp(up); setMaxMenuH(Math.max(96, Math.min(220, up ? above : below))); };
   const commit = (raw: string) => { onSelect(formatValue(String(raw || '').trim())); setOpen(false); setQuery(''); setActive(0); };
   const openMenu = () => { place(); setOpen(true); setQuery(''); setActive(0); };
   if (disabled) return <span className="pl-muted">—</span>;

@@ -6,11 +6,12 @@ import { Modal } from '../../components/Modal';
 import { Field } from '../../components/FormKit';
 import { SessionGridRow, displayAgentForSession, sessionLabelOf, sessionOrderOf } from '../workflows/SessionManageModal';
 import { isProviderModel } from '../../../shared/wf-validate';
+import type { UiRow } from '../../lib/types';
 
 type FormState = { graphId: string; title: string; priority: string; module: string; cycle: string; description: string };
 const FIELD_LABELS = { title: 'tasks.titleRequired', graph: 'tasks.workflowField', desc: 'tasks.descLabel' };
 
-function buildDefaultSessionModels(g: any): Record<string, string> {
+function buildDefaultSessionModels(g: UiRow): Record<string, string> {
   const out: Record<string, string> = {};
   for (const s of g?.publishedSessions ?? g?.sessions ?? []) {
     if (s?.key && s.kind !== 'human') out[String(s.key)] = String(s.model || '').trim();
@@ -18,23 +19,21 @@ function buildDefaultSessionModels(g: any): Record<string, string> {
   return out;
 }
 
-export function NewTaskDialog({ published, agents, sessionId, busy, onClose, onCreate, onGoWorkflows }: any) {
-  const own = useMemo(() => (published || []).filter((g: any) => !String(g?.id || '').startsWith('shared:')), [published]);
+export function NewTaskDialog({ published, agents, sessionId, busy, onClose, onCreate, onGoWorkflows }: UiRow) {
+  const own = useMemo(() => (published || []).filter((g: UiRow) => !String(g?.id || '').startsWith('shared:')), [published]);
   const [step, setStep] = useState<1 | 2>(1);
   const [form, setForm] = useState<FormState>(() => ({ graphId: own[0]?.id || '', title: '', priority: '2', module: '', cycle: '', description: '' }));
   const [error, setError] = useState<string | null>(null);
-  const [catalog, setCatalog] = useState<{ providers: any[]; skills: any[] }>({ providers: [], skills: [] });
+  const [catalog, setCatalog] = useState<{ providers: UiRow[]; skills: UiRow[] }>({ providers: [], skills: [] });
   const [sessionModels, setSessionModels] = useState<Record<string, string>>(() => buildDefaultSessionModels(own[0]));
   const loadedGraphIdRef = useRef<string>(own[0]?.id || '');
 
   useEffect(() => {
-    let alive = true;
-    fetchCatalog(sessionId).then(d => { if (alive && d) setCatalog(d); }).catch(() => {});
-    return () => { alive = false; };
-  }, [sessionId]);
+    let alive = true; fetchCatalog(sessionId).then(d => { if (alive && d) setCatalog(d); }).catch(() => {});
+    return () => { alive = false; }; }, [sessionId]);
   useEffect(() => { if (!form.graphId && own[0]?.id) setForm(f => ({ ...f, graphId: own[0].id })); }, [own, form.graphId]);
 
-  const selectedGraph = useMemo(() => own.find((g: any) => g.id === form.graphId) || null, [own, form.graphId]);
+  const selectedGraph = useMemo(() => own.find((g: UiRow) => g.id === form.graphId) || null, [own, form.graphId]);
   const pubView = useMemo(() => {
     if (!selectedGraph) return null;
     return {
@@ -42,13 +41,10 @@ export function NewTaskDialog({ published, agents, sessionId, busy, onClose, onC
       defaultL1AgentId: selectedGraph.publishedDefaultL1AgentId ?? selectedGraph.defaultL1AgentId,
       defaultL1Name: selectedGraph.publishedDefaultL1Name ?? selectedGraph.defaultL1Name,
       sessions: selectedGraph.publishedSessions ?? selectedGraph.sessions ?? [],
-    };
-  }, [selectedGraph]);
+    }; }, [selectedGraph]);
   useEffect(() => {
-    const gid = form.graphId || '';
-    if (gid === loadedGraphIdRef.current) return;
-    loadedGraphIdRef.current = gid;
-    setSessionModels(buildDefaultSessionModels(selectedGraph));
+    const gid = form.graphId || ''; if (gid === loadedGraphIdRef.current) return;
+    loadedGraphIdRef.current = gid; setSessionModels(buildDefaultSessionModels(selectedGraph));
   }, [form.graphId, selectedGraph]);
 
   const agentList = agents || [];
@@ -59,38 +55,32 @@ export function NewTaskDialog({ published, agents, sessionId, busy, onClose, onC
   const goNext = () => {
     const m = missingLabel();
     if (m) { setError(tr('validation.requiredField', { field: tr(m) })); return; }
-    setError(null); setStep(2);
-  };
+    setError(null); setStep(2); };
   const goPrev = () => { setError(null); setStep(1); };
   const submit = async () => {
     const m = missingLabel();
     if (m) { setError(tr('validation.requiredField', { field: tr(m) })); setStep(1); return; }
     const cleaned: Record<string, string> = {};
     for (const s of orderedSessions) {
-      if (!s?.key || s.kind === 'human') continue;
-      const model = String(sessionModels[s.key] ?? '').trim();
+      if (!s?.key || s.kind === 'human') continue; const model = String(sessionModels[s.key] ?? '').trim();
       if (model && !isProviderModel(model)) { setError(tr('tasks.wizard.invalidModel')); return; }
       cleaned[String(s.key)] = model;
     }
     setError(null);
     const r = await onCreate({ ...form, title: form.title.trim(), module: form.module.trim(), cycle: form.cycle.trim(), sessionModels: cleaned });
-    if (r && r.ok === false) setError(errText(r.error, r.code));
-  };
+    if (r && r.ok === false) setError(errText(r.error, r.code)); };
   const graphTitle = selectedGraph ? (selectedGraph.publishedVersion != null ? `${selectedGraph.name} v${selectedGraph.publishedVersion}` : selectedGraph.name) : '';
   const actions = (lbl: string, onPrimary: () => void, disabled?: boolean, left?: React.ReactNode) => (
     <div className="pl-newtask-actions">
       {left || null}{left ? <span className="pl-spacer" /> : null}
       <button type="button" className="pl-button" onClick={onClose}>{tr('common.cancel')}</button>
       <button type="button" className="pl-button primary" disabled={disabled} onClick={onPrimary}>{tr(lbl)}</button>
-    </div>);
-  const errorBox = (style: React.CSSProperties) => error ? <div className="pl-error" style={style}>{error}</div> : null;
+    </div>); const errorBox = (style: React.CSSProperties) => error ? <div className="pl-error" style={style}>{error}</div> : null;
   const onPriorityKey = (e: React.KeyboardEvent) => {
-    if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) return;
-    e.preventDefault();
+    if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) return; e.preventDefault();
     const cur = Number(form.priority), next = (cur + (e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? 4 : 1)) % 5;
     setForm(f => ({ ...f, priority: String(next) }));
-    (e.currentTarget.querySelector(`[data-pri="${next}"]`) as HTMLElement | null)?.focus();
-  };
+    (e.currentTarget.querySelector(`[data-pri="${next}"]`) as HTMLElement | null)?.focus(); };
   const steps: Array<[1 | 2, string]> = [[1, 'tasks.wizard.stepBasic'], [2, 'tasks.wizard.stepModels']];
 
   return (
@@ -112,7 +102,7 @@ export function NewTaskDialog({ published, agents, sessionId, busy, onClose, onC
         ) : step === 1 ? (
           <>
             <Field id="pl-newtask-title" label={tr('tasks.titleRequired')}><input id="pl-newtask-title" className="pl-input" value={form.title} placeholder={tr('tasks.titlePlaceholder')} aria-required="true" onChange={set('title')} /></Field>
-            <Field id="pl-newtask-graph" label={tr('tasks.workflowField')}><select id="pl-newtask-graph" className="pl-select" value={form.graphId} onChange={set('graphId')}><optgroup label={tr('workflows.srcOwn')}>{own.map((g: any) => <option key={g.id} value={g.id}>{g.publishedVersion != null ? `${g.name} v${g.publishedVersion}` : g.name}</option>)}</optgroup></select></Field>
+            <Field id="pl-newtask-graph" label={tr('tasks.workflowField')}><select id="pl-newtask-graph" className="pl-select" value={form.graphId} onChange={set('graphId')}><optgroup label={tr('workflows.srcOwn')}>{own.map((g: UiRow) => <option key={g.id} value={g.id}>{g.publishedVersion != null ? `${g.name} v${g.publishedVersion}` : g.name}</option>)}</optgroup></select></Field>
             <Field id="pl-newtask-priority" label={tr('tasks.priorityField')}>
               <div className="pl-pri-pick" role="radiogroup" aria-label={tr('tasks.priorityField')} onKeyDown={onPriorityKey}>
                 {[0, 1, 2, 3, 4].map(pr => (
@@ -133,7 +123,7 @@ export function NewTaskDialog({ published, agents, sessionId, busy, onClose, onC
                   <div className="pl-newtask-models-head" role="presentation">
                     <span>{tr('workflows.sessionColSession')}</span><span>{tr('workflows.sessionColAgent')}</span><span>{tr('workflows.sessionColModel')}</span>
                   </div>
-                  {orderedSessions.map((s: any) => (
+                  {orderedSessions.map((s: UiRow) => (
                     <SessionGridRow key={s.key} variant="wizard" session={s} agent={displayAgentForSession(s, pubView, agentList)}
                       fixed={s.kind === 'l1_owner' || s.key === 'l1'} human={s.kind === 'human'} label={sessionLabelOf(s)}
                       model={sessionModels[s.key] ?? ''} options={modelOptions}

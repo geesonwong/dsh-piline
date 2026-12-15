@@ -4,18 +4,18 @@ import { catalogModelOptions, formatModelOption } from '../../lib/format';
 import { Avatar } from '../../components/Avatar';
 import { Modal } from '../../components/Modal';
 import { SearchableCombo } from '../../components/FormKit';
+import type { ComboOption } from '../../components/FormKit';
 import { l1OwnerOf, resolveSessionAgent } from '../../lib/text-utils';
 import { isProviderModel } from '../../../shared/wf-validate';
+import type { UiRow } from '../../lib/types';
 
-type AgentLike = Record<string, any>;
-type SessionLike = Record<string, any>;
+type AgentLike = Record<string, any>; type SessionLike = Record<string, any>;
 
 export const sessionLabelOf = (s: SessionLike) => String(s?.name || s?.key || '');
 
 /** 统一解析每个会话行要展示的 Agent 对象（头像 + Agent Name + Agent ID）。 */
-export function displayAgentForSession(s: SessionLike, draft: any, agents: AgentLike[]) {
-  const resolved = resolveSessionAgent(s, draft, agents);
-  if (resolved) return resolved;
+export function displayAgentForSession(s: SessionLike, draft: UiRow, agents: AgentLike[]) {
+  const resolved = resolveSessionAgent(s, draft, agents); if (resolved) return resolved;
   if (s?.kind === 'l1_owner' || s?.key === 'l1') {
     const l1 = l1OwnerOf(draft, agents), id = String(draft?.defaultL1AgentId || 'l1');
     return { id, name: id, displayName: l1.name || id, kind: 'agent', avatarSeed: id, avatarColor: '#475569' };
@@ -28,7 +28,7 @@ export function displayAgentForSession(s: SessionLike, draft: any, agents: Agent
   return { id: fallbackId, name: fallbackId, displayName: String(s?.agentName || fallbackId), kind: 'agent', avatarSeed: fallbackId || 'agent', avatarColor: '#475569' };
 }
 
-export function sessionOrderOf(draft: any, agents: AgentLike[]) {
+export function sessionOrderOf(draft: UiRow, agents: AgentLike[]) {
   const rank = (x: SessionLike) => x.kind === 'l1_owner' ? 0 : x.kind === 'human' ? 1 : 2;
   return (a: SessionLike, b: SessionLike) => {
     if (rank(a) !== rank(b)) return rank(a) - rank(b);
@@ -37,12 +37,11 @@ export function sessionOrderOf(draft: any, agents: AgentLike[]) {
       const an = String(aa?.displayName || aa?.name || ''), bn = String(ba?.displayName || ba?.name || '');
       if (an !== bn) return an.localeCompare(bn);
     }
-    return String(a.key).localeCompare(String(b.key));
-  };
+    return String(a.key).localeCompare(String(b.key)); };
 }
 
 /** 统一会话行 Agent 展示：头像 + Agent Name + Agent ID。 */
-export function SessionAgentInline({ agent, size = 16, badge }: { agent: AgentLike; size?: number; badge?: any }) {
+export function SessionAgentInline({ agent, size = 16, badge }: { agent: AgentLike; size?: number; badge?: UiRow }) {
   const dn = agent ? (agent.displayName || agent.name || '') : '', slug = agent?.name || '';
   return (
     <div className="pl-session-agent" title={slug ? `${dn} (${slug})` : dn}>
@@ -55,8 +54,7 @@ export function SessionAgentInline({ agent, size = 16, badge }: { agent: AgentLi
 
 /** 会话改名输入框：左对齐、透明底、仅 hover/focus 显示边框。 */
 export function SessionName({ name, editable, onCommit }: { name: string; editable?: boolean; onCommit: (next: string) => void }) {
-  const [editing, setEditing] = useState(false), [val, setVal] = useState(name);
-  useEffect(() => { setVal(name); }, [name]);
+  const [editing, setEditing] = useState(false), [val, setVal] = useState(name); useEffect(() => { setVal(name); }, [name]);
   if (!editable) return <span className="pl-session-name fixed">{name}</span>;
   if (!editing) return <button type="button" className="pl-session-name" title={name} onClick={() => { setVal(name); setEditing(true); }}>{name}</button>;
   return (
@@ -86,7 +84,7 @@ export function SessionModelPicker({ value, options, disabled, onChange, ariaLab
 /** 会话表行（管理会话弹框与新建任务向导共用）。 */
 export function SessionGridRow({ variant, session, agent, fixed, human, label, model, options, onModelChange, onRename, onRemove, used }: {
   variant: 'manage' | 'wizard'; session: SessionLike; agent: AgentLike; fixed: boolean; human: boolean; label: string;
-  model: string; options: any[]; onModelChange: (m: string) => void; onRename?: (name: string) => void; onRemove?: () => void; used?: number;
+  model: string; options: ComboOption[]; onModelChange: (m: string) => void; onRename?: (name: string) => void; onRemove?: () => void; used?: number;
 }) {
   const manage = variant === 'manage', p = manage ? 'pl-session-modal' : 'pl-newtask-models';
   const attrs = manage ? { 'data-session-manage': session.key } : { 'data-wizard-session': session.key };
@@ -111,14 +109,13 @@ export function SessionGridRow({ variant, session, agent, fixed, human, label, m
 
 /** 「管理会话」弹框：改会话名 + 删除会话（被引用/L1 保护）+ 配置单选默认模型。 */
 export function SessionManageModal({ draft, agents, catalog, renameSession, removeSession, setSessionModel, onClose }: {
-  draft: any; agents: AgentLike[]; catalog: any;
+  draft: UiRow; agents: AgentLike[]; catalog: UiRow;
   renameSession: (key: string, name: string) => void; removeSession: (key: string) => void;
   setSessionModel: (key: string, model: string) => void; onClose: () => void;
 }) {
-  const list = agents || [], sessions = draft?.sessions || [];
-  const order = useMemo(() => sessionOrderOf(draft, list), [draft, list]);
+  const list = agents || [], sessions = draft?.sessions || []; const order = useMemo(() => sessionOrderOf(draft, list), [draft, list]);
   const modelOptions = useMemo(() => catalogModelOptions(catalog), [catalog]);
-  const usageOf = (key: string) => (draft?.nodes || []).filter((n: any) => n.sessionKey === key).length;
+  const usageOf = (key: string) => (draft?.nodes || []).filter((n: UiRow) => n.sessionKey === key).length;
   const cols = ['workflows.sessionColSession', 'workflows.sessionColAgent', 'workflows.sessionColModel', 'workflows.sessionColActions'];
   return (
     <Modal onClose={onClose} label={tr('workflows.manageSessionsTitle')} scope wide>

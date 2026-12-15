@@ -16,13 +16,11 @@ export function useDialogFocus(panelRef: any, onClose: () => void, active = true
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') { e.preventDefault(); onClose(); return; }
       if (e.key !== 'Tab' || !panel) return;
-      const items: any[] = Array.from(panel.querySelectorAll(FOCUSABLE)).filter((x: any) => !x.disabled);
-      if (!items.length) return;
+      const items: any[] = Array.from(panel.querySelectorAll(FOCUSABLE)).filter((x: any) => !x.disabled); if (!items.length) return;
       const first = items[0], last = items[items.length - 1];
       if (e.shiftKey && document.activeElement === first) { e.preventDefault(); focusIn(last); }
       else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); focusIn(first); }
-    };
-    window.addEventListener('keydown', onKey); return () => { window.removeEventListener('keydown', onKey); focusIn(prev); };
+    }; window.addEventListener('keydown', onKey); return () => { window.removeEventListener('keydown', onKey); focusIn(prev); };
   }, [onClose, active]);
 }
 
@@ -33,8 +31,7 @@ export function EscapeCatch({ onEscape }: { onEscape: () => void }) {
 
 export function useScopeRect(ref: React.RefObject<any>, scopeOf: (el: any) => Rect, hostSelector: string, enabled = true) {
   const [rect, setRect] = useState<Rect | null>(null);
-  useResize(ref, () => setRect(scopeOf(ref.current)), [enabled], el => enabled ? [el, el.closest?.(hostSelector)] : []);
-  return rect;
+  useResize(ref, () => setRect(scopeOf(ref.current)), [enabled], el => enabled ? [el, el.closest?.(hostSelector)] : []); return rect;
 }
 
 export const scopedStyle = (rect: Rect | null): React.CSSProperties => ({
@@ -43,8 +40,7 @@ export const scopedStyle = (rect: Rect | null): React.CSSProperties => ({
 
 export function Modal({ onClose, children, label, scope, wide }: { onClose: () => void; children?: React.ReactNode; label?: string; scope?: boolean; wide?: boolean }) {
   const panelRef = useRef<HTMLDivElement | null>(null), modalRef = useRef<HTMLDivElement | null>(null);
-  const rect = useScopeRect(modalRef, scopeRectOf, '.pl-root', !!scope);
-  useDialogFocus(panelRef, onClose);
+  const rect = useScopeRect(modalRef, scopeRectOf, '.pl-root', !!scope); useDialogFocus(panelRef, onClose);
   useEffect(() => { if (scope && rect && panelRef.current) try { (panelRef.current.querySelector<HTMLElement>(FOCUSABLE) || panelRef.current).focus(); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ } }, [scope, rect]);
   return (
     <div ref={modalRef} className={'pl-modal' + (scope ? ' pl-modal-scope' : '')} style={scope ? scopedStyle(rect) : undefined} onClick={onClose} role="presentation">
@@ -62,13 +58,11 @@ export function ConfirmButton({
 }) {
   const [armed, setArmed] = useState(false), ms = resetMs ?? timeoutMs ?? 3000;
   useEffect(() => { if (!armed) return; const t = setTimeout(() => setArmed(false), ms); return () => clearTimeout(t); }, [armed, ms]);
-  useEffect(() => { if (disabled) setArmed(false); }, [disabled]);
-  const tip = armed ? (armedTitle || title) : title;
+  useEffect(() => { if (disabled) setArmed(false); }, [disabled]); const tip = armed ? (armedTitle || title) : title;
   return (
     <button type={type} role={role as any} className={className + (armed ? armedClassName : '')} disabled={disabled} title={tip} aria-label={ariaLabel || tip} onClick={e => {
       if (stopPropagation) e.stopPropagation(); if (disabled) return;
-      if (!armed) { setArmed(true); return; } setArmed(false); onConfirm();
-    }} {...rest}>{armed ? confirmLabel : label}</button>);
+      if (!armed) { setArmed(true); return; } setArmed(false); onConfirm(); }} {...rest}>{armed ? confirmLabel : label}</button>);
 }
 
 type PromptFieldSpec = { key: string; label: string; type?: 'text' | 'textarea' | 'select'; value?: any; required?: boolean; placeholder?: string; options?: Array<{ value: string; label: string }> };
@@ -80,8 +74,7 @@ export function PromptDialog({ heading, fields, confirmText, busy, onClose, onSu
   const [error, setError] = useState<string | null>(null);
   const submit = async () => {
     for (const f of fields) if (f.required && !String(values[f.key] ?? '').trim()) { setError(tr('validation.requiredField', { field: f.label })); return; }
-    const res = await onSubmit(values); if (res && res.ok === false) setError(errText(res.error, res.code));
-  };
+    const res = await onSubmit(values); if (res && res.ok === false) setError(errText(res.error, res.code)); };
   return (
     <Modal onClose={onClose} label={heading}>
       <h2>{heading}</h2>
@@ -108,8 +101,7 @@ function PromptEditorDialog({ title, original, value, onApply, onClose }: { titl
   const maskRef = useRef<HTMLDivElement | null>(null), backdropRef = useRef<HTMLDivElement | null>(null);
   const [draft, setDraft] = useState(value);
   const rect = useScopeRect(maskRef, promptScopeRect, '.pl-root, .pl-ov-scope, .pl-modal-scope, .pl-wf-editor.fs');
-  useDialogFocus(panelRef, onClose);
-  const applyNow = () => { onApply(draft); onClose(); };
+  useDialogFocus(panelRef, onClose); const applyNow = () => { onApply(draft); onClose(); };
   const diff = useMemo(() => diffLines(original, draft), [original, draft]);
   const syncBackdrop = (e: any) => { if (backdropRef.current) backdropRef.current.style.transform = `translateY(${-e.currentTarget.scrollTop}px)`; };
   return (
@@ -149,8 +141,7 @@ function PromptEditorDialog({ title, original, value, onApply, onClose }: { titl
 
 export function PromptField({ value, onChange, disabled, height, ariaLabel }: { value: string; onChange: (next: string) => void; disabled?: boolean; height?: number; ariaLabel?: string }) {
   const [snapshot, setSnapshot] = useState<string | null>(null), slotId = useRef<string | null>(null);
-  if (slotId.current == null) slotId.current = nextOverlayKey();
-  const editLabel = ariaLabel || tr('common.edit');
+  if (slotId.current == null) slotId.current = nextOverlayKey(); const editLabel = ariaLabel || tr('common.edit');
   const html = useMemo(() => (String(value ?? '').trim() === '' ? '' : renderMarkdown(value)), [value]);
   return (
     <div className="pl-pf">

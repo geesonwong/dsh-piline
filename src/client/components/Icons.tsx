@@ -68,16 +68,27 @@ export function ThemeIcon({ mode }: { mode?: string }) {
   if (mode === 'dark') return <PathIcon name="moon" />;
   return <Svg><circle cx={7} cy={7} r={5.5} /><path d="M7 1.5a5.5 5.5 0 0 1 0 11z" fill="currentColor" stroke="none" /></Svg>;
 }
+
 export const KindAgentIco = ({ size = 16 }: { size?: number }) => <PathIcon name="kindAgent" size={size} />;
+
 export const KindHumanIco = ({ size = 16 }: { size?: number }) => <PathIcon name="kindHuman" size={size} />;
+
 export const KindCollabIco = ({ size = 16 }: { size?: number }) => <PathIcon name="kindCollab" size={size} />;
+
 export const FolderGlyph = ({ open, size = 16 }: { open?: boolean; size?: number }) => <PathIcon name={open ? 'folderOpen' : 'folder'} size={size} />;
+
 export const ChevronsIcon = ({ up, size = 14 }: { up?: boolean; size?: number }) => <Svg size={size} viewBox="0 0 24 24" strokeWidth={2.2}>{PATH_ICONS[up ? 'chevronsClose' : 'chevronsOpen'].paths.map(S)}</Svg>;
+
 export const WsChevron = ({ open }: { open?: boolean }) => <PathIcon name="chevron" className={'pl-ws-chev-ico' + (open ? ' open' : '')} />;
+
 export const FunnelIcon = ({ size = 13 }: { size?: number }) => <PathIcon name="funnel" size={size} />;
+
 export const SortIcon = ({ size = 13 }: { size?: number }) => <PathIcon name="sort" size={size} />;
+
 export const ArchiveIcon = ({ size = 13 }: { size?: number }) => <PathIcon name="archive" size={size} />;
+
 export const UnarchiveIcon = ({ size = 13 }: { size?: number }) => <PathIcon name="unarchive" size={size} />;
+
 export const BackIcon = ({ size = 14 }: { size?: number }) => <PathIcon name="back" size={size} />;
 
 /* ===== 图标基座（原 icon-base.tsx） ===== */
@@ -88,6 +99,7 @@ export const Svg = ({ size = 14, viewBox = '0 0 14 14', className, style, stroke
   <svg width={size} height={size} viewBox={viewBox} fill={fill} stroke={stroke} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round"
     className={className} style={{ width: size, height: size, display: 'block', flex: 'none', ...style }} aria-hidden="true" focusable="false">{children}</svg>
 );
+
 export const S = (d: string) => <path d={d} />;
 
 export const PATH_ICONS: Record<string, { viewBox: string; paths: string[]; strokeWidth?: number; fill?: string; stroke?: string; scale?: number }> = {

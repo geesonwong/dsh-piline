@@ -45,4 +45,5 @@ export function iconKeyFor(name: string, kind?: string): string {
   const dot = lower.lastIndexOf('.'), ext = dot >= 0 ? lower.slice(dot + 1) : '';
   return (ext && EXT_MAP[ext]) || (lower.startsWith('.') && EXT_MAP[lower.slice(1)]) || 'file';
 }
+
 export const fileIconSvg = (name: string, kind?: string): string => FILE_ICON_SVG[iconKeyFor(name, kind)] || FILE_ICON_SVG.file;

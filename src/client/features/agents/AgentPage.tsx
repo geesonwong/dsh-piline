@@ -4,6 +4,7 @@ import { agentKeyOf, AGENT_SLUG_RE, avatarBg, isShared, MACARON_COLORS, macaronF
 import { latestWorkspaceSessionId } from '../../store/piline-store';
 import { pluralText } from '../../lib/text-utils';
 import { fetchCatalog, skillAction } from '../../store/api';
+import { usePanel } from '../../store/panel-context';
 import { nextOverlayKey, OverlaySlot } from '../../bridge/overlay';
 import { EmptyState, FilterBar, SectionHead } from '../../components/FormKit';
 import { ConfirmButton, Modal, PromptField } from '../../components/Modal';
@@ -13,7 +14,11 @@ import { SkillConfigDialog } from '../../components/SkillConfigDialog';
 import { parseOwnedSkills } from '../../../shared/owned-skills';
 import { AgentChatButton, AgentChatDrawer, AgentRecentChats } from './AgentChat';
 
-export function AgentPage({ scope, agents, graphs, act, busy, copyAgent, sessionId, chats, models, efforts, ctx, chatSessionId }: any) {
+export function AgentPage(props: any) {
+  const panel = usePanel(), { graphs, copyAgent, chats, models, efforts } = props;
+  const scope = props.scope ?? panel?.scope ?? 'workspace', sessionId = props.sessionId ?? panel?.sessionId, chatSessionId = props.chatSessionId ?? panel?.sessionId;
+  const agents = props.agents ?? (panel?.agents ? (panel.agents instanceof Map ? [...panel.agents.values()] : panel.agents) : []);
+  const act = props.act ?? panel?.act, busy = props.busy ?? panel?.busy ?? false, ctx = props.ctx ?? panel?.ctx;
   const [query, setQuery] = useState(''), [detail, setDetail] = useState<{ agent: any; isNew: boolean; initialKind: string } | null>(null);
   const [catalog, setCatalog] = useState<{ providers: any[]; skills: any[] }>({ providers: [], skills: [] }), [tplOpen, setTplOpen] = useState(false), [tplPicked, setTplPicked] = useState<string | null>(null);
   /* v29 直接对话抽屉：数据源在本页（catalog / 模型记忆 / 思考强度 / 绑定会话）。浮层经 OverlaySlot 挂载，

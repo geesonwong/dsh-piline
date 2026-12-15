@@ -3,6 +3,7 @@ import { tr, eventCodeLabel } from '../../i18n';
 import { statusCell, priorityBadge, friendlyTimeCell, friendlyTimeText, timeTitle, formatBytes, owner, agentById, taskHumanBlocked, taskSegments, nodeDisplayStatus, nodeStatusText, taskStatusExtra } from '../../lib/format';
 import { queryAction } from '../../store/api';
 import { useStoreTick, useOutsideClose, WS_TREE_CACHE } from '../../store/piline-store';
+import { usePanel } from '../../store/panel-context';
 import { PL_DRAWER_W, loadDrawerWidth, saveDrawerWidth, loadDrawerTab, saveDrawerTab, loadWsSort, saveWsSort } from '../../store/prefs';
 import { decisionBus } from '../../store/decision-bus';
 import { openAgentSession, openWorkspaceResource, insertPathReference } from '../../bridge/resource';
@@ -16,27 +17,31 @@ import { taskFlowLayout } from '../../lib/canvas-math';
 import { isClosedTaskStatus, taskStatusOf } from '../../../shared/status';
 import { copyToast } from '../shells/PanelShell';
 import { fileIconSvg } from '../../file-icons';
+import type { UiRow } from '../../lib/types';
 
 const DYN_PAGE = 20, NOTE_KEY_RE = /^[A-Za-z0-9_.-]{1,64}$/, TAB_KEYS = ['b', 'c', 'd'] as const;
 const TABS = [['b', 'tasks.detail.tabBasic'], ['c', 'tasks.detail.tabWorkspace'], ['d', 'tasks.detail.tabFlow']] as const;
-const normalizeNote = (raw: any): Record<string, string> => (raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {});
+const normalizeNote = (raw: UiRow): Record<string, string> => (raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {});
 const smallMuted = (text: string, Tag: 'div' | 'span' = 'span') => <Tag className="pl-muted" style={{ fontSize: 'var(--pl-font-sm)' }}>{text}</Tag>;
 
-function buildDynamics(task: any) {
-  const rows: Array<{ id: string; at: any; text: string; code?: string | null }> = [];
-  const push = (pre: string, rawId: any, at: any, text: string, code: string | null = null) => rows.push({ id: pre + (rawId || rows.length), at, text, code });
-  (Array.isArray(task.notices) ? task.notices : []).forEach((no: any) => push('n', no.id, no.createdAt, (no.level === 'warn' ? '⚠ ' : '') + (no.summary || '') + (no.body ? ` · ${no.body}` : '')));
-  (Array.isArray(task.consults) ? task.consults : []).forEach((c: any) => push('c', c.id, c.createdAt,
+function buildDynamics(task: UiRow) {
+  const rows: Array<{ id: string; at: string | number | null; text: string; code?: string | null }> = [];
+  const push = (pre: string, rawId: string | number | null | undefined, at: string | number | null, text: string, code: string | null = null) => rows.push({ id: pre + (rawId || rows.length), at, text, code });
+  (Array.isArray(task.notices) ? task.notices : []).forEach((no: UiRow) => push('n', no.id, no.createdAt, (no.level === 'warn' ? '⚠ ' : '') + (no.summary || '') + (no.body ? ` · ${no.body}` : '')));
+  (Array.isArray(task.consults) ? task.consults : []).forEach((c: UiRow) => push('c', c.id, c.createdAt,
     tr('consult.askLine', { from: c.fromNodeName ? `${c.fromName || ''} (${c.fromNodeName})` : (c.fromName || ''), to: c.targetNodeName || '', q: c.question || '' })
       + (c.status === 'replied' ? tr('consult.replied') + (c.reply ? tr('consult.replyPrefix') + c.reply : '') : tr(c.status === 'unroutable' ? 'consult.unroutable' : 'consult.pending'))));
-  (Array.isArray(task.events) ? task.events : []).forEach((ev: any) => {
+  (Array.isArray(task.events) ? task.events : []).forEach((ev: UiRow) => {
     const lab = eventCodeLabel(ev.type), evText = ev.note || (lab.known ? lab.label : '');
     push('e', ev.id, ev.createdAt || ev.at, evText + (ev.actorKind === 'human' ? ' · ' + tr('tasks.detail.actorHuman') : ''), !ev.note && !evText && ev.type ? String(ev.type) : null);
   });
   return rows.sort((a, b) => String(b.at || '').localeCompare(String(a.at || '')));
 }
 
-export function TaskDetailDrawer({ task, agents, act, busy, close, onClose, onEdit, runTask, ctx, leaderSessionId, tick, editOpen, setToast, sessionId, workspacePath }: any) {
+export function TaskDetailDrawer(props: UiRow) {
+  const panel = usePanel(), { task, close, onClose, onEdit, runTask, leaderSessionId, tick, editOpen, workspacePath } = props;
+  const agents = props.agents ?? panel?.agents ?? new Map(), act = props.act ?? panel?.act, busy = props.busy ?? panel?.busy ?? false;
+  const ctx = props.ctx ?? panel?.ctx, setToast = props.setToast ?? panel?.setToast, sessionId = props.sessionId ?? panel?.sessionId;
   const storeTick = useStoreTick(), liveTick = tick ?? storeTick;
   const [fresh, setFresh] = useState(false), [termUnsupported, setTermUnsupported] = useState(false), [drawerW, setDrawerW] = useState<number>(loadDrawerWidth);
   const [dragW, setDragW] = useState<number | null>(null), [tab, setTab] = useState<string>(loadDrawerTab), [menuOpen, setMenuOpen] = useState(false);
@@ -56,15 +61,15 @@ export function TaskDetailDrawer({ task, agents, act, busy, close, onClose, onEd
   const terminate = async () => { setMenuOpen(false); const r = await act('task.terminate', { taskId: task.id }); if (r.ok) { closeStable(); return; } if (/Unknown action/i.test(r.error || '')) setTermUnsupported(true); };
   const nodes = task.nodes || [];
   const flowLayout = useMemo(() => {
-    const mapped = nodes.map((n: any) => ({ ...n, key: n.id || n.templateKey || n.displayId }));
-    const laid = taskFlowLayout(mapped, (task.edges || []).map((e: any) => ({ ...e, fromKey: e.fromId || e.fromKey, toKey: e.toId || e.toKey })), { vertical: true });
-    return mapped.map((n: any) => { const p = laid.pos.get(n.key) || { x: 0, y: 0 }; return { key: n.key, x: p.x, y: p.y, role: n.nodeRole }; });
+    const mapped = nodes.map((n: UiRow) => ({ ...n, key: n.id || n.templateKey || n.displayId }));
+    const laid = taskFlowLayout(mapped, (task.edges || []).map((e: UiRow) => ({ ...e, fromKey: e.fromId || e.fromKey, toKey: e.toId || e.toKey })), { vertical: true });
+    return mapped.map((n: UiRow) => { const p = laid.pos.get(n.key) || { x: 0, y: 0 }; return { key: n.key, x: p.x, y: p.y, role: n.nodeRole }; });
   }, [nodes, task.edges]);
 
   const agentsById = agents instanceof Map ? agents : agentById(agents || []);
-  const normal = nodes.filter((n: any) => n.nodeRole === 'normal'), st = taskSegments(task), pri = priorityBadge(task.priority), leadAgent = agentsById.get(task.l1AgentId);
-  const humanBlocked = taskHumanBlocked(task), runningNode = normal.find((n: any) => n.status === 'running');
-  const readyNode = normal.find((n: any) => n.status !== 'done' && n.status !== 'terminated' && n.isReady), finished = isClosedTaskStatus(taskStatusOf(task));
+  const normal = nodes.filter((n: UiRow) => n.nodeRole === 'normal'), st = taskSegments(task), pri = priorityBadge(task.priority), leadAgent = agentsById.get(task.l1AgentId);
+  const humanBlocked = taskHumanBlocked(task), runningNode = normal.find((n: UiRow) => n.status === 'running');
+  const readyNode = normal.find((n: UiRow) => n.status !== 'done' && n.status !== 'terminated' && n.isReady), finished = isClosedTaskStatus(taskStatusOf(task));
   const liveW = dragW || drawerW, panelW = rect ? (rect.width < PL_DRAWER_W.def ? rect.width : Math.min(liveW, rect.width)) : liveW;
 
   const primary = humanBlocked[0]
@@ -72,7 +77,7 @@ export function TaskDetailDrawer({ task, agents, act, busy, close, onClose, onEd
     : taskStatusOf(task) === 'not_started' ? { label: tr('tasks.actionStart'), run: () => runTask(task.id, ctx, sessionId, task) }
     : task.status === 'running' && (runningNode || readyNode) ? { label: tr('tasks.actionComplete'), run: () => act('task.complete', { taskId: task.id, nodeId: (runningNode || readyNode).id }) } : null;
 
-  const applyNoteResult = (r: any) => {
+  const applyNoteResult = (r: UiRow) => {
     if (r.ok) { if (r.data?.note && typeof r.data.note === 'object') setNote(r.data.note); setNoteEdit(null); return; }
     if (noteEdit) setNoteEdit({ ...noteEdit, error: r.error || tr('toast.updateFailed') });
   };
@@ -101,7 +106,7 @@ export function TaskDetailDrawer({ task, agents, act, busy, close, onClose, onEd
   };
 
   const dynamics = useMemo(() => buildDynamics(task), [task.notices, task.consults, task.events]);
-  const focusNode = runningNode || humanBlocked[0] || normal.find((n: any) => n.status === 'blocked') || readyNode || normal[normal.length - 1] || null;
+  const focusNode = runningNode || humanBlocked[0] || normal.find((n: UiRow) => n.status === 'blocked') || readyNode || normal[normal.length - 1] || null;
   const summaryText = finished
     ? tr(taskStatusOf(task) === 'completed' ? 'tasks.detail.summaryDone' : 'tasks.detail.summaryTerminated', { done: st.done, total: st.total })
     : focusNode ? tr('tasks.detail.summaryNode', { status: nodeStatusText(nodeDisplayStatus(focusNode)), name: `${focusNode.displayId || ''} ${focusNode.name || ''}`.trim() }) : tr('tasks.detail.noEvents');
@@ -167,11 +172,11 @@ type SortKey = 'name' | 'size' | 'time';
 const HEAD_COLS: Array<[SortKey, string, string, string]> = [
   ['name', '', 'tasks.detail.sortByName', 'tasks.detail.sortName'], ['size', 'pl-ws-hsize', 'tasks.file.sizeCol', 'tasks.file.sizeCol'], ['time', 'pl-ws-htime', 'tasks.detail.sortByTime', 'tasks.file.timeCol'],
 ];
-const topDirs = (d: any) => new Set<string>((Array.isArray(d?.entries) ? d.entries : []).filter((e: any) => e.kind === 'dir').map((e: any) => String(e.name)));
+const topDirs = (d: UiRow) => new Set<string>((Array.isArray(d?.entries) ? d.entries : []).filter((e: UiRow) => e.kind === 'dir').map((e: UiRow) => String(e.name)));
 const wsRel = (base: string, abs: string) => (base && abs.startsWith(base + '/') ? abs.slice(base.length + 1) : abs);
-const dirSize = (e: any) => (e.kind === 'dir' ? (e.children?.length || 0) : (Number(e.size) || 0));
+const dirSize = (e: UiRow) => (e.kind === 'dir' ? (e.children?.length || 0) : (Number(e.size) || 0));
 
-export function WorkspaceFiles({ task, setToast, sessionId, ctx, workspacePath }: any) {
+export function WorkspaceFiles({ task, setToast, sessionId, ctx, workspacePath }: UiRow) {
   const [data, setData] = useState<any>(() => WS_TREE_CACHE.get(task.id) || null);
   const [loading, setLoading] = useState(false), [error, setError] = useState<string | null>(null), [sortBy, setSortBy] = useState<SortKey>(loadWsSort);
   const [selected, setSelected] = useState<string | null>(null), [menu, setMenu] = useState<any>(null), [expanded, setExpanded] = useState<Set<string>>(() => topDirs(data));
@@ -180,7 +185,7 @@ export function WorkspaceFiles({ task, setToast, sessionId, ctx, workspacePath }
   const load = async (force: boolean) => {
     if (!force && WS_TREE_CACHE.has(task.id)) { setData(WS_TREE_CACHE.get(task.id)); return; }
     const seq = ++seqRef.current; setLoading(true); setError(null);
-    const r: any = await queryAction('workspace', 'task.dir', { taskId: task.id }, sessionId);
+    const r: UiRow = await queryAction('workspace', 'task.dir', { taskId: task.id }, sessionId);
     if (seq !== seqRef.current) return;
     setLoading(false);
     if (!r.ok) { setError(r.error); return; }
@@ -204,18 +209,18 @@ export function WorkspaceFiles({ task, setToast, sessionId, ctx, workspacePath }
 
   const copyText = (text: string) => copyToast(text, setToast, tr('toast.taskPathCopied'), tr('toast.taskPathCopyFailed'));
   const addToInput = (info: { rel: string; abs: string; label: string; kind: string }) => {
-    const r: any = insertPathReference(ctx, sessionId, info);
+    const r: UiRow = insertPathReference(ctx, sessionId, info);
     setToast?.(r.ok ? { text: tr('toast.pathAddedToInput') } : { text: tr(r.reason === 'no-session' ? 'toast.pathNoSession' : 'toast.pathAddFailed'), kind: 'error' });
   };
   const openWithSystem = async (abs: string) => {
-    const r: any = await queryAction('workspace', 'file.open', { taskId: task.id, path: abs, mode: 'system' }, sessionId);
+    const r: UiRow = await queryAction('workspace', 'file.open', { taskId: task.id, path: abs, mode: 'system' }, sessionId);
     if (setToast && !r.ok) setToast({ text: tr('tasks.file.openFailed'), kind: 'error' });
   };
   const openAuto = async (abs: string) => { if (!openWorkspaceResource(ctx, abs)) await openWithSystem(abs); };
-  const openMenu = (e: React.MouseEvent, info: any) => { e.preventDefault(); e.stopPropagation(); setMenu({ x: e.clientX + 2, y: e.clientY + 2, ...info }); };
+  const openMenu = (e: React.MouseEvent, info: UiRow) => { e.preventDefault(); e.stopPropagation(); setMenu({ x: e.clientX + 2, y: e.clientY + 2, ...info }); };
 
   const entries = Array.isArray(data?.entries) ? data.entries : [], reason = typeof data?.reason === 'string' ? data.reason : '';
-  const sortEntries = (list: any[]) => [...(list || [])].sort((a, b) => {
+  const sortEntries = (list: UiRow[]) => [...(list || [])].sort((a, b) => {
     if ((a.kind === 'dir') !== (b.kind === 'dir')) return a.kind === 'dir' ? -1 : 1;
     if (sortBy === 'size') { const diff = dirSize(b) - dirSize(a); if (diff) return diff; }
     else if (sortBy === 'time') { const t = String(b.mtime || '').localeCompare(String(a.mtime || '')); if (t) return t; }
@@ -223,7 +228,7 @@ export function WorkspaceFiles({ task, setToast, sessionId, ctx, workspacePath }
   });
 
   const rows: React.ReactNode[] = [];
-  const walk = (list: any[], depth: number, prefix: string, parentAbs: string) => sortEntries(list).forEach(entry => {
+  const walk = (list: UiRow[], depth: number, prefix: string, parentAbs: string) => sortEntries(list).forEach(entry => {
     const rel = prefix ? `${prefix}/${entry.name}` : String(entry.name), abs = `${parentAbs || absRoot}/${entry.name}`;
     const isDir = entry.kind === 'dir', open = isDir && expanded.has(rel), kids = isDir && Array.isArray(entry.children) ? entry.children : [];
     const info = { rel: wsRel(base, abs), abs, label: String(entry.name), kind: entry.kind };

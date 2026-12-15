@@ -3,35 +3,34 @@ import { usePluginTheme } from '../store/theme';
 import { useLang, langAttr } from '../i18n';
 import { useStoreSync } from '../store/piline-store';
 
-const h = React.createElement;
-type Rect = { left: number; top: number; width: number; height: number };
+const h = React.createElement; type Rect = { left: number; top: number; width: number; height: number };
 
-let overlayLive = false, overlayKeySeq = 0;
-const overlayStore = { items: new Map<string, any>(), listeners: new Set<() => void>() };
+let overlayLive = false, overlayKeySeq = 0; const overlayStore = { items: new Map<string, any>(), listeners: new Set<() => void>() };
+
 export const setOverlayLive = (live: boolean): void => { overlayLive = Boolean(live); };
+
 export const nextOverlayKey = (): string => 'pl-overlay-' + (++overlayKeySeq);
 function setOverlay(key: string, node: any): void {
   if (node) overlayStore.items.set(key, node); else overlayStore.items.delete(key);
   for (const fn of Array.from(overlayStore.listeners)) { try { fn(); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ } }
 }
 function useOverlay(): any[] {
-  useStoreSync(overlayStore);
-  return Array.from(overlayStore.items.values());
+  useStoreSync(overlayStore); return Array.from(overlayStore.items.values());
 }
 
 export function OverlayMount() {
-  const items = useOverlay(), theme = usePluginTheme();
-  useLang();
+  const items = useOverlay(), theme = usePluginTheme(); useLang();
   return items.length ? h('div', { className: 'pl-overlay-host', 'data-pl-theme': theme.resolved, lang: langAttr() }, items) : null;
 }
 
 const viewport = (): Rect => ({ left: 0, top: 0, width: window.innerWidth, height: window.innerHeight });
 const rectOf = (el: any, selector: string): Rect | null => {
   const r = el?.closest?.(selector)?.getBoundingClientRect();
-  return r && r.width > 0 && r.height > 0 ? { left: r.left, top: r.top, width: r.width, height: r.height } : null;
-};
+  return r && r.width > 0 && r.height > 0 ? { left: r.left, top: r.top, width: r.width, height: r.height } : null; };
 const scopeRect = (el: any, selector: string): Rect => (el?.closest?.('.pl-wf-editor.fs') ? viewport() : rectOf(el, selector) ?? viewport());
+
 export const scopeRectOf = (el: any): Rect => scopeRect(el, '.pl-root');
+
 export const promptScopeRect = (el: any): Rect => scopeRect(el, '.pl-root, .pl-ov-scope, .pl-modal-scope');
 const overlayScopeVars = (anchorRef: any): Record<string, string> => {
   const r = rectOf(anchorRef?.current, '.pl-root');
@@ -39,10 +38,8 @@ const overlayScopeVars = (anchorRef: any): Record<string, string> => {
 };
 
 function hasVisibleChild(node: any): boolean {
-  if (node == null || typeof node === 'boolean') return false;
-  if (Array.isArray(node)) return node.some(hasVisibleChild);
-  if (typeof node === 'object' && node.type === React.Fragment) return hasVisibleChild(node.props?.children);
-  return true;
+  if (node == null || typeof node === 'boolean') return false; if (Array.isArray(node)) return node.some(hasVisibleChild);
+  if (typeof node === 'object' && node.type === React.Fragment) return hasVisibleChild(node.props?.children); return true;
 }
 
 export function OverlaySlot({ id, children }: { id: string; children?: any }) {
@@ -50,15 +47,12 @@ export function OverlaySlot({ id, children }: { id: string; children?: any }) {
   const active = hasVisibleChild(children);
   React.useEffect(() => {
     const onResize = () => bump((x: number) => x + 1);
-    window.addEventListener('resize', onResize); return () => window.removeEventListener('resize', onResize);
-  }, []);
+    window.addEventListener('resize', onResize); return () => window.removeEventListener('resize', onResize); }, []);
   const sentinel = h('span', { ref: anchorRef, 'aria-hidden': true, style: { display: 'none' } });
   React.useEffect(() => {
     if (!overlayLive) return;
     const scoped = active ? h('div', { className: 'pl-ov-scope', style: overlayScopeVars(anchorRef) as any }, children) : null;
-    setOverlay(id, scoped);
-  }, [id, children, scope]);
-  React.useEffect(() => () => { if (overlayLive) setOverlay(id, null); }, [id]);
-  if (overlayLive) return sentinel;
+    setOverlay(id, scoped); }, [id, children, scope]);
+  React.useEffect(() => () => { if (overlayLive) setOverlay(id, null); }, [id]); if (overlayLive) return sentinel;
   return active ? h('div', { className: 'pl-ov-scope', style: overlayScopeVars(anchorRef) as any }, sentinel, children) : null;
 }

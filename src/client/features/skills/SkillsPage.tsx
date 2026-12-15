@@ -2,28 +2,34 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { tr, useLang } from '../../i18n';
 import { queryAction } from '../../store/api';
 import { latestWorkspaceSessionId } from '../../store/piline-store';
+import { usePanel, useAsyncAction } from '../../store/panel-context';
 import { FilterBar, SectionHead } from '../../components/FormKit';
 import { renderMarkdown } from '../../lib/text-utils';
 import { normalizeSkillSources, filterSkillEntriesBySource, searchSkillEntries, sortSkillEntries, skillRefsExceptOwners, countSkillSources, resolveSkillsStats } from '../../../shared/owned-skills';
+import type { UiRow } from '../../lib/types';
 
 const SOURCE_LABELS: Record<string, string> = { all: 'common.all', A: 'skills.typeSystem', B: 'skills.typeWorkspace', C: 'skills.typeNode', D: 'skills.typeAgent' };
 
-export function SkillsPage({ scope, sessionId = undefined }: any) {
+export function SkillsPage(props: UiRow) {
+  const panel = usePanel();
+  const scope = props.scope ?? panel?.scope ?? 'workspace';
+  const sessionId = props.sessionId !== undefined ? props.sessionId : (scope === 'workspace' ? panel?.sessionId : undefined);
   useLang();
-  const [data, setData] = useState<any>(null), [error, setError] = useState<string | null>(null), [loading, setLoading] = useState(true);
+  const [data, setData] = useState<any>(null), { error, setError, busy: loading, run } = useAsyncAction(true);
   const [query, setQuery] = useState(''), [source, setSource] = useState('all'), [sortMode, setSortMode] = useState('name'), [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [preview, setPreview] = useState<any>(null), [previewState, setPreviewState] = useState<'idle' | 'loading' | 'ok' | 'error'>('idle'), [fallback, setFallback] = useState(false);
 
   const loadStats = useCallback(async () => {
-    setLoading(true); setError(null);
-    try {
-      const r: any = await resolveSkillsStats({
+    const r: any = await run(async () => {
+      const res: UiRow = await resolveSkillsStats({
         scope, sessionId, boundSessionId: scope === 'workspace' ? sessionId : latestWorkspaceSessionId(),
         workspaceStats: sid => queryAction('workspace', 'skills.stats', {}, sid),
-        globalStats: async () => { const res: any = await queryAction('global', 'skills.stats', {}); if (!res.ok) throw new Error(res.error || 'skills.stats failed'); return res.data; },
+        globalStats: async () => { const res: UiRow = await queryAction('global', 'skills.stats', {}); if (!res.ok) throw new Error(res.error || 'skills.stats failed'); return res.data; },
       });
-      if (!r.ok) throw new Error(r.error || 'skills.stats failed'); setData(r.data); setFallback(r.workspaceFallback);
-    } catch (e: any) { setError(String(e?.message || e)); setData(null); setFallback(false); } finally { setLoading(false); }
+      if (!res.ok) throw new Error(res.error || 'skills.stats failed');
+      return res;
+    }, () => { setData(null); setFallback(false); });
+    if (r) { setData(r.data); setFallback(r.workspaceFallback); }
   }, [scope, sessionId]);
   useEffect(() => { loadStats(); }, [loadStats]);
 
@@ -32,8 +38,8 @@ export function SkillsPage({ scope, sessionId = undefined }: any) {
   const sourceSegments = sourceKeys.map(key => ({ key, label: tr(SOURCE_LABELS[key]), count: counts[key] || 0 }));
   const filtered = sortSkillEntries(filterSkillEntriesBySource(searchSkillEntries(entries, query), source), sortMode);
   const sourceBadge = (s: string) => tr(SOURCE_LABELS[s] || 'skills.typeAgent'), scopeLabel = (v: string) => tr(v === 'global' ? 'skills.scopeGlobal' : 'skills.scopeWorkspace');
-  const whoLabel = (o: any) => o?.kind === 'agent' ? `Agent ${o.displayName || o.name}` : tr('skills.refNode', { graph: o?.graphName, node: o?.nodeName || o?.nodeKey || '' });
-  const selected = selectedKey ? filtered.find((s: any) => `${scope}:${s.name}` === selectedKey) || null : null;
+  const whoLabel = (o: UiRow) => o?.kind === 'agent' ? `Agent ${o.displayName || o.name}` : tr('skills.refNode', { graph: o?.graphName, node: o?.nodeName || o?.nodeKey || '' });
+  const selected = selectedKey ? filtered.find((s: UiRow) => `${scope}:${s.name}` === selectedKey) || null : null;
   const previewKey = selected ? JSON.stringify([scope, selected.name, selected.sources, selected.owners?.[0] || null]) : '';
 
   useEffect(() => {
@@ -42,14 +48,14 @@ export function SkillsPage({ scope, sessionId = undefined }: any) {
     const reqSource = selected.sources?.[0] || 'A', firstOwner = (reqSource === 'C' || reqSource === 'D') ? (selected.owners?.[0] || null) : null;
     const payload = { name: selected.name, source: reqSource, ...(firstOwner ? { owner: { kind: firstOwner.kind, name: firstOwner.name, graphName: firstOwner.graphName, nodeKey: firstOwner.nodeKey } } : {}) };
     queryAction(scope === 'workspace' ? 'workspace' : 'global', 'skill.read', payload, sessionId)
-      .then((r: any) => { if (!alive) return; if (!r || r.ok === false) throw new Error(r?.error || 'skill.read failed'); setPreview(r.data || null); setPreviewState('ok'); })
+      .then((r: UiRow) => { if (!alive) return; if (!r || r.ok === false) throw new Error(r?.error || 'skill.read failed'); setPreview(r.data || null); setPreviewState('ok'); })
       .catch(() => { if (!alive) return; setPreview(null); setPreviewState('error'); });
     return () => { alive = false; };
   }, [previewKey]);
 
   const toggleSelect = (k: string) => setSelectedKey(prev => prev === k ? null : k);
   const emptyKey = filtered.length || !entries.length ? (scope === 'workspace' ? 'skills.emptyWorkspace' : 'skills.emptySystem') : (query.trim() ? 'skills.emptySearch' : 'skills.emptyFiltered');
-  const fromLines = (s: any) => {
+  const fromLines = (s: UiRow) => {
     const lines: string[] = [], sources = normalizeSkillSources(s.sources);
     if (sources.includes('A')) lines.push(tr('skills.fromSystemPath', { path: s.path || '' }));
     if (sources.includes('B')) lines.push(tr('skills.fromProjectPath', { path: s.path || `${ws?.dir || ''}/${s.name}` }));
@@ -72,7 +78,7 @@ export function SkillsPage({ scope, sessionId = undefined }: any) {
       <div className="pl-sk-subject"><span className="t">{selected.name}</span><span className="badges">{sources.map(s => <span key={s} className="pl-badge">{sourceBadge(s)}</span>)}</span></div>
       <p className="pl-sk-desc">{selected.description || tr('skills.noneValue')}</p>
       {skSec(tr('skills.fromTitle'), lines.length ? <ul className="pl-sk-from-list">{lines.map((t, i) => <li key={`f-${i}`}>{t}</li>)}</ul> : <span className="pl-muted">{tr('skills.noneValue')}</span>)}
-      {skSec(tr('skills.refsTitle'), refs.length ? <ul className="pl-sk-refs">{refs.map((r: any, i: number) => <li key={`r-${i}`}>{`${scopeLabel(r.scope)} · ${whoLabel(r)}`}</li>)}</ul> : <span className="pl-muted">{tr('skills.refsOnlyNone')}</span>)}
+      {skSec(tr('skills.refsTitle'), refs.length ? <ul className="pl-sk-refs">{refs.map((r: UiRow, i: number) => <li key={`r-${i}`}>{`${scopeLabel(r.scope)} · ${whoLabel(r)}`}</li>)}</ul> : <span className="pl-muted">{tr('skills.refsOnlyNone')}</span>)}
       {skSec(tr('skills.filesTitle'), filesBody)}</div></div>);
   };
 
@@ -86,7 +92,7 @@ export function SkillsPage({ scope, sessionId = undefined }: any) {
     {!error && !loading && scope === 'global' && !latestWorkspaceSessionId() ? <div className="pl-skills-note">{tr('skills.workspaceUnavailable')}</div> : null}
     {!error && !loading && fallback ? <div className="pl-skills-note">{tr('skills.workspaceRefsFallback')}</div> : null}
     <div className="pl-wfws-body"><div className="pl-wf-libcol"><section className="pl-agent-section"><SectionHead title={tr('skills.pageTitle')} count={filtered.length} />
-      {filtered.length ? <div className="pl-skill-grid" role="list">{filtered.map((s: any) => {
+      {filtered.length ? <div className="pl-skill-grid" role="list">{filtered.map((s: UiRow) => {
         const key = `${scope}:${s.name}`, on = selectedKey === key, owners = s.owners || [], sources = normalizeSkillSources(s.sources);
         const fromText = owners.length ? (owners.length > 1 ? tr('skills.fromMore', { who: whoLabel(owners[0]), n: owners.length }) : tr('skills.fromOwner', { who: whoLabel(owners[0]) })) : sources.includes('A') ? tr('skills.fromSystem') : (sources.includes('B') ? tr('skills.fromProject') : null);
         return (<div key={key} className={on ? 'pl-skill-card on' : 'pl-skill-card'} role="listitem" aria-selected={on} tabIndex={0} title={s.description || ''} onClick={() => toggleSelect(key)} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleSelect(key); } }}>
