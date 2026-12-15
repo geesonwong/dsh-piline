@@ -30,6 +30,23 @@ export const absorbDiscoveryRow = (tx: SqlDb, childId: string, instanceId: strin
   tx.prepare('DELETE FROM agent_sessions WHERE id=?').run(row.id);
   return String(row.id);
 };
+/* 「已被取代的运行时会话」：这个 childId 曾在本任务里接过活（派发过、绑定过或持有过租约），
+   但现在没有任何带会话键的实例行承载它（实例已换绑到新会话）。宿主若再为它上报 subagent/start，
+   不应再建「发现行」——那会凭空多出一个没有 Agent 身份的空闲 L2（T015 R3 截图里的 runtime-… 行）。 */
+export const sessionKnownToTask = (db: SqlDb, taskId: SqlRow, sessionId: string) => Boolean(
+  db.prepare('SELECT 1 FROM dispatches WHERE task_id=? AND target_session_id=? LIMIT 1').get(taskId, sessionId)
+  || db.prepare("SELECT 1 FROM task_events WHERE task_id=? AND type='node.bind' AND json_extract(payload_json,'$.sessionId')=? LIMIT 1").get(taskId, sessionId)
+  || db.prepare('SELECT 1 FROM node_leases WHERE task_id=? AND session_id=? LIMIT 1').get(taskId, sessionId));
+export const keyedInstanceCarriesSession = (db: SqlDb, sessionId: string) =>
+  !!db.prepare('SELECT 1 FROM agent_sessions WHERE session_key IS NOT NULL AND session_id=? LIMIT 1').get(sessionId);
+/* 修复前已落库的孤儿发现行：L2、无会话键、无 Agent、没有节点指向它、最近一分钟无活动。 */
+export const idleDiscoveryRows = (db: SqlDb, before: SqlRow) => db.prepare(`
+  SELECT s.id, s.task_id, s.session_id FROM agent_sessions s
+  WHERE s.role='L2' AND s.session_key IS NULL AND s.agent_id IS NULL AND s.session_id IS NOT NULL
+    AND COALESCE(s.archived_at, 0) = 0 AND COALESCE(s.last_active_at, s.spawned_at) < ?
+    AND NOT EXISTS (SELECT 1 FROM nodes n WHERE n.assignee_session_id = s.id)`).all(before);
+export const closeAndArchiveSession = (tx: SqlDb, rowId: string, now: number) =>
+  tx.prepare("UPDATE agent_sessions SET status='closed', closed_at=?, archived_at=? WHERE id=?").run(now, now, rowId);
 export const bindChildToInstance = (tx: SqlDb, childId: string, parentSessionId: SqlRow, agentId: SqlRow, now: number, instanceId: string) =>
   tx.prepare("UPDATE agent_sessions SET session_id=?, status='running', parent_session_id=COALESCE(parent_session_id, ?), agent_id=COALESCE(?, agent_id), last_active_at=?, closed_at=NULL WHERE id=?").run(childId, parentSessionId, agentId, now, instanceId);
 export const sessionRowByIdRow = (tx: SqlDb, rowId: string) => tx.prepare('SELECT * FROM agent_sessions WHERE id=?').get(rowId);

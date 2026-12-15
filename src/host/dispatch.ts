@@ -3,7 +3,7 @@ import { withImmediateTx } from './core/db.js';
 import { dueHumanAskIds, dispatchBackoff, dispatchDueRows, dispatchL1SessionIdOf, dispatchMarkAttempt, dispatchMarkDead, dispatchMarkSent, dispatchTaskMetaOf, ownerUnavailableExists, recordRevision } from './repo/dispatch-repo.js';
 import { formatDispatchText } from './domain/dispatch-message.js';
 import { canOpenTopLevelL1, followupTopLevelSession, isTopLevelL1, liveAgentOfSession, promptTopLevelSession } from './domain/l1-session.js';
-import { recoverCrashedL2, sweepSpawnL2 } from './domain/l2-spawn.js';
+import { recoverCrashedL2, sweepSpawnL2, sweepSupersededDiscoverySessions } from './domain/l2-spawn.js';
 
 const envPos = (k: string, def: number) => (Number(process.env[k]) > 0 ? Number(process.env[k]) : def);
 const MAX_ATTEMPTS = envPos('PILINE_DISPATCH_MAX_ATTEMPTS', 5), BASE_BACKOFF_MS = envPos('PILINE_DISPATCH_BACKOFF_MS', 2000), SEND_TIMEOUT_MS = envPos('PILINE_DISPATCH_SEND_TIMEOUT_MS', 8000);
@@ -84,6 +84,7 @@ export function createDispatcher(service: any) {
     try { await sweepOnce(service); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ }
     /* v0.4.0 消息机制：执行者没有在线会话的环节由引擎代为派生 L2，不再叫醒 L1。 */
     try { if (recoverCrashedL2(service)) service.noteChange(); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ }
+    try { if (sweepSupersededDiscoverySessions(service)) service.noteChange(); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ }
     try { if (await sweepSpawnL2(service)) service.noteChange(); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ }
     finally { sweeping = false; }
   };

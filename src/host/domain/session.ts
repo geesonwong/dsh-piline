@@ -9,7 +9,7 @@ import { getTaskById } from '../repo/task-repo.js';
 import { getAgentSessionById, setAgentSessionArchivedAt } from '../repo/agent-chat-repo.js';
 import { insertTaskEvent, insertToolAudit, upsertSessionBinding } from '../repo/collab-repo.js';
 import { taskStatusRowOf } from '../repo/task-engine-repo.js';
-import { absorbDiscoveryRow, activateInstance, activeNodeOfInstance, sessionRowIdOf, allSessionIndexRows, agentListRows, bindCandidateNodes, bindChildToInstance, bindNodeToInstance, childBelongsToParent, closeOrActivateSession, eventCountOf, instanceBySessionKey, latestL2InstanceOfAgent, liveAgentById, liveAgentByIdOrName, l1RootSessionIds, nodeAssigneeKindOf, nodeBindEventExists, nodeSessionKeyOf, runningNodesOfInstance, sessionRefRow, sessionRowByIdRow, sessionRowBySessionId, setSessionStatus, taskIndexRows, taskSessionRows , nodeOfTaskById, activateSessionRow } from '../repo/session-repo.js';
+import { absorbDiscoveryRow, activateInstance, activeNodeOfInstance, sessionRowIdOf, allSessionIndexRows, agentListRows, bindCandidateNodes, bindChildToInstance, bindNodeToInstance, childBelongsToParent, closeOrActivateSession, eventCountOf, instanceBySessionKey, keyedInstanceCarriesSession, latestL2InstanceOfAgent, liveAgentById, liveAgentByIdOrName, l1RootSessionIds, nodeAssigneeKindOf, nodeBindEventExists, nodeSessionKeyOf, runningNodesOfInstance, sessionKnownToTask, sessionRefRow, sessionRowByIdRow, sessionRowBySessionId, setSessionStatus, taskIndexRows, taskSessionRows , nodeOfTaskById, activateSessionRow } from '../repo/session-repo.js';
 import { agentBasePrompt, projectPromptOfDb } from './skills-config.js';
 import { blockNodeForHuman, ensureTaskDir, l2HandoffLines, layeredPrompt, nodeDispatchCause } from './task-engine.js';
 
@@ -160,6 +160,8 @@ export function onSubagentStartDomain(storeManager: StoreManager, state: Session
     }
     const parentRow = sessionRowBySessionId(store.db, parent);
     if (!parentRow) continue;
+    /* 该运行时会话曾属于本任务、但其实例已换绑到别的会话（崩溃重派后被取代）：不再为它补行。 */
+    if (parentRow.task_id && sessionKnownToTask(store.db, parentRow.task_id, childId) && !keyedInstanceCarriesSession(store.db, childId)) return;
     /* 运行时钩子发现新子会话（未预先绑定）：补一行 L2 会话（session_key 置空，不占工作流会话键）。 */
     insertRow(store.db, 'agent_sessions', {
       id: randomUUID(), workspace_id: store.workspaceId, task_id: parentRow.task_id, session_key: null, role: 'L2',

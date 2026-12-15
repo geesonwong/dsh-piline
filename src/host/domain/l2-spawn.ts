@@ -8,7 +8,7 @@ import { agentBasePrompt, projectPromptOfDb } from './skills-config.js';
 import { dshSpawnNameOf } from './agent.js';
 import { blockNodeForHuman, effectiveNodeRuntime, l2HandoffLines, layeredPrompt, nodeDispatchCause, nodeReadyPayload, resolveContinuableProvider } from './task-engine.js';
 import { agentRowById, bindChildSession, clearNodeLease, failRunningNodeRun, l1SessionIdBySessionId, l2SpawnCandidateRows, nodeRowOf, ownerUnavailableForNodeExists, readyNodesOfInstance, respawnAfterPauseExists, respawnTryCount, resetNodeToReady, sessionModelOf, spawnFailedBefore, stuckL2Rows, taskRowOf, unbindDeadSession } from '../repo/l2-spawn-repo.js';
-import { absorbDiscoveryRow } from '../repo/session-repo.js';
+import { absorbDiscoveryRow, closeAndArchiveSession, idleDiscoveryRows, keyedInstanceCarriesSession, sessionKnownToTask } from '../repo/session-repo.js';
 import { liveAgentOfSession } from './l1-session.js';
 import { isTaskPaused } from '../../shared/status.js';
 
@@ -62,6 +62,20 @@ export function recoverCrashedL2(service: any): number {
     }
   }
   return recovered;
+}
+
+/** 收口修复前落库的孤儿发现行（宿主为已被取代的旧运行时会话补的、没有 Agent 身份的 L2 行）：
+ *  标 closed 并归档，Agent 树默认不再显示（勾「显示已归档」可找回，可取消归档）。返回收口行数。 */
+export function sweepSupersededDiscoverySessions(service: any): number {
+  let closed = 0;
+  for (const store of service.stores.values()) {
+    const orphans = idleDiscoveryRows(store.db, Date.now() - 60_000)
+      .filter((r: any) => sessionKnownToTask(store.db, r.task_id, r.session_id) && !keyedInstanceCarriesSession(store.db, r.session_id));
+    if (!orphans.length) continue;
+    withImmediateTx(store.db, tx => { for (const r of orphans) closeAndArchiveSession(tx, r.id, Date.now()); });
+    closed += orphans.length;
+  }
+  return closed;
 }
 
 /** 巡检：为所有「就绪但执行者没有在线会话」的环节代为派生 L2 并直接派活。返回本次派生数。 */
