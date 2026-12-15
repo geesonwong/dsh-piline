@@ -98,7 +98,7 @@ test('v30 tree UI ④: i18n 键 zh/en 成对非空、totals 同步，产物内�
   assert.equal(dict.zh['agents.tree.f.showArchived'], '显示已归档'); assert.equal(dict.en['agents.tree.f.showArchived'], 'Show archived');
   assert.equal(Object.keys(dict.zh).length, dict.meta.totals.zh, 'zh totals synced');
   assert.equal(Object.keys(dict.en).length, dict.meta.totals.en, 'en totals synced');
-  assert.equal(dict.meta.totals.zh, 1029); assert.equal(dict.meta.totals.en, 1029);
+  assert.equal(dict.meta.totals.zh, 1031); assert.equal(dict.meta.totals.en, 1031);
   for (const needle of ['agent.session.archive', 'agent.session.unarchive', 'pl-tree-arch', 'pl-tree-pop-archived', 'agents.tree.f.showArchived', 'agents.tree.popSession', dict.zh['agents.tree.unarchive'], dict.en['agents.tree.archivedBadge']]) {
     assert.ok(bundle.includes(needle), `built client bundle embeds ${needle}`);
   }

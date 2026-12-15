@@ -55,9 +55,16 @@ async function spawnThenCrashAndRespawn(svc) {
   const work = svc.db.prepare("SELECT id FROM nodes WHERE task_id=? AND template_node_key='work'").get(run.taskId);
   svc.claimNode(first, { nodeId: work.id });
   svc.onSubagentEnd({ id: first, parentSessionId: run.l1SessionId, stopReason: 'error' });
-  recoverCrashedL2(svc); await sweepOnce(svc); await sweepSpawnL2(svc);
+  /* 新口径（2026-12-15）：崩溃后默认只重新激活同一会话；把自动重启上限设为 0 → 立即交人；人工确认「派生新会话」后才新派。 */
+  const prevMax = process.env.PILINE_L2_REACTIVATE_MAX;
+  process.env.PILINE_L2_REACTIVATE_MAX = '0';
+  try {
+    recoverCrashedL2(svc); await sweepOnce(svc);
+    svc.resolveBlocked({ taskId: run.taskId, nodeId: work.id, action: 'respawn' });
+    assert.equal(await sweepSpawnL2(svc), 1, 'the human-confirmed respawn spawns a replacement session');
+  } finally { if (prevMax === undefined) delete process.env.PILINE_L2_REACTIVATE_MAX; else process.env.PILINE_L2_REACTIVATE_MAX = prevMax; }
   const second = liveSid();
-  assert.ok(second && second !== first, 'precondition: the instance was respawned onto a new runtime session');
+  assert.ok(second && second !== first, 'precondition: the instance was moved onto a new runtime session by the human-confirmed respawn');
   return { run, first, second };
 }
 

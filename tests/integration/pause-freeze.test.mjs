@@ -161,22 +161,24 @@ test('打回超限：环节标 blocked/failed，任务状态不变（paused 保�
   } finally { svc.close(); rmSync(root, { recursive: true, force: true }); }
 });
 
-test('执行者崩溃续做（D12）：暂停时 recoverCrashedL2 照常放行，sweepSpawnL2 只补派这个续做环节', async () => {
+test('执行者崩溃续做（D12，2026-12-15 改口径）：暂停时崩溃的环节照常重新激活同一会话，不新派、不改任务暂停状态', async () => {
   const { root, ctx } = make(); const svc = newTestService(ctx, {}, { agents: [TEST_LEAD, TEST_DEV, TEST_ARCH] }); svc.ensure(SESSION);
   svc.attachRuntime(withTopLevelSessions(fakeRuntime()));
+  const { recoverCrashedL2 } = await import('../../lib/host/domain/l2-spawn.js');
   try {
     const { run, l2, work } = await setup(svc, '暂停崩溃续做流');
     svc.pauseTask({ taskId: run.taskId });
     svc.db.prepare("UPDATE agent_sessions SET status='failed' WHERE session_id=?").run(l2);
-    const { recoverCrashedL2 } = await import('../../lib/host/domain/l2-spawn.js');
-    assert.equal(recoverCrashedL2(svc), 1, '暂停中崩溃恢复照常放行');
-    assert.equal(row(svc, work.id).status, 'not_started');
-    assert.equal(row(svc, work.id).is_ready, 1);
-    assert.ok(svc.db.prepare("SELECT 1 FROM task_events WHERE task_id=? AND node_id=? AND type='node.respawn'").get(run.taskId, work.id));
-    assert.equal(taskRow(svc, run.taskId).status, 'paused', '恢复续做不改变任务暂停状态');
+    process.env.PILINE_L2_REACTIVATE_GRACE_MS = '0';
     const before = dispatchCount(svc, run.taskId, work.id);
-    const spawnedCount = await sweepSpawnL2(svc);
-    assert.ok(spawnedCount >= 1, '暂停中只为崩溃续做的环节派生新 L2');
-    assert.equal(dispatchCount(svc, run.taskId, work.id), before + 1, '续做环节补派 node.ready');
-  } finally { svc.close(); rmSync(root, { recursive: true, force: true }); }
+    assert.equal(recoverCrashedL2(svc), 1, '暂停中崩溃恢复照常放行');
+    assert.equal(row(svc, work.id).status, 'running', '环节不会退回待领取：等同一个会话接着做');
+    assert.ok(svc.db.prepare("SELECT 1 FROM task_events WHERE task_id=? AND node_id=? AND type='node.reactivate'").get(run.taskId, work.id), '记一次重新激活');
+    assert.equal(taskRow(svc, run.taskId).status, 'paused', '续做不改变任务暂停状态');
+    const reactivation = svc.db.prepare("SELECT target_session_id t FROM dispatches WHERE task_id=? AND node_id=? AND json_extract(payload_json,'$.reactivate')=1").get(run.taskId, work.id);
+    assert.equal(reactivation.t, l2, '重新激活消息发给同一个会话');
+    assert.equal(dispatchCount(svc, run.taskId, work.id), before + 1);
+    assert.equal(await sweepSpawnL2(svc), 0, '暂停中不为崩溃环节新派 L2');
+    assert.equal(svc.db.prepare("SELECT session_id FROM agent_sessions WHERE id=(SELECT assignee_session_id FROM nodes WHERE id=?)").get(work.id).session_id, l2, '实例仍绑原会话');
+  } finally { delete process.env.PILINE_L2_REACTIVATE_GRACE_MS; svc.close(); rmSync(root, { recursive: true, force: true }); }
 });

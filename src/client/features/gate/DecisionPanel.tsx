@@ -40,6 +40,7 @@ export function DecisionPanel({ state, sessionId }: any) {
   /* 受阻卡的「解除」（Geeson D1-A）：四类动作。改派只列本任务里**有会话**的 Agent——实例是按会话建的，没有会话的 Agent 无法直接改派（Host 也会拒）。 */
   const RESOLVE_ACTIONS = [
     { id: 'resume', label: 'dp.resolveResume', desc: 'dp.resolveResumeDesc' },
+    { id: 'respawn', label: 'dp.resolveRespawn', desc: 'dp.resolveRespawnDesc' },
     { id: 'reassign', label: 'dp.resolveReassign', desc: 'dp.resolveReassignDesc' },
     { id: 'skip', label: 'dp.resolveSkip', desc: 'dp.resolveSkipDesc' },
     { id: 'terminate', label: 'dp.resolveTerminate', desc: 'dp.resolveTerminateDesc' },

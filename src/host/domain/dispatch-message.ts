@@ -71,7 +71,7 @@ const block = (key: string, v: unknown): string | null => {
 /** 每类派工单的一句人话（中文，说明这条消息要收件人做什么）。 */
 const plainLineOf = (type: string, p: Record<string, unknown>): string => {
   switch (type) {
-    case 'node.ready': return '环节就绪，请领取并完成。';
+    case 'node.ready': return p.reactivate ? '你的会话此前异常中断，引擎已恢复本会话：请从中断处接着完成本环节并交付。' : '环节就绪，请领取并完成。';
     case 'task.nearing-end': return '任务即将收口：收尾环节已就绪，请完成并收口。';
     case 'ask.answered': return p.ignored ? '用户忽略了这组提问，不要再追问。' : '用户已回答你的提问。';
     case 'consult.incoming': return '另一个 Agent 向你询问。';

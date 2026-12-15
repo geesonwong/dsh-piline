@@ -493,7 +493,7 @@ export function completeTaskDomain(wctx: WorkspaceContext, p: any, runtime: any 
  *  每个动作都记事件 + 通知，让「谁在什么时候把卡解掉了」在任务轨迹里可查。返回 scopedState 供面板刷新。 */
 export function resolveBlockedDomain(wctx: WorkspaceContext, runtime: any, p: any) {
   const action = String(p?.action || '').trim();
-  assertCond(['resume', 'reassign', 'skip', 'terminate'].includes(action), 'resolve/action', '未知的解除动作。', 400);
+  assertCond(['resume', 'respawn', 'reassign', 'skip', 'terminate'].includes(action), 'resolve/action', '未知的解除动作。', 400);
   const t = getTaskById(wctx.db, String(p.taskId)), now = Date.now();
   assertCond(t && !['completed', 'terminated'].includes(t.status), 'task/closed', 'Task is already closed.', 409);
   /* v0.4.0 M1 暂停冻结（D8）：暂停期间裁决照常记录（事件 + 改派），但不派活；恢复时追赶补派。 */
@@ -510,6 +510,18 @@ export function resolveBlockedDomain(wctx: WorkspaceContext, runtime: any, p: an
       setNodeState(tx, n.id, 'completed', 0, null, now);
       recordRevision(tx, { taskId: t.id, nodeId: n.id, eventType: 'node.skip', from: 'blocked', to: 'completed', note: `人工跳过受阻环节「${n.name}」${note ? `：${note}` : ''}`, actorKind: 'human' });
       insertArtifact(tx, { taskId: t.id, nodeId: n.id, kind: 'decision', title: `跳过「${n.name}」`, body: `人工判定该环节可不做，流程继续。${note ? `说明：${note}` : ''}` });
+    });
+  } else if (action === 'respawn') {
+    /* 派生新会话（Geeson 2026-12-15）= 人确认放弃当前反复崩溃的执行会话：实例回到「无会话」，环节退回就绪，
+     * 巡检用**同一个 Agent** 派生新会话并直接派活（新会话从头接手，旧会话的上下文不再沿用）。 */
+    assertCond(n.assignee_session_id && n.assignee_session_id !== t.l1_session_id, 'resolve/not-l2', '这个环节没有独立的执行会话，无法派生新会话；请改用「已就绪，继续」。', 409);
+    withImmediateTx(wctx.db, tx => {
+      const previousSessionId = sessionIdOfInstance(tx, n.assignee_session_id);
+      closeRun(tx, TE.runningRunIdOf(tx, n.id), 'failed', { verdict: 'respawned', by: 'human' }, now);
+      TE.clearNodeLeaseById(tx, n.id);
+      TE.resetSessionPlanned(tx, n.assignee_session_id);
+      setNodeState(tx, n.id, 'not_started', paused ? 0 : 1, null, now);
+      recordRevision(tx, { taskId: t.id, nodeId: n.id, eventType: 'node.respawn', from: 'blocked', to: 'ready', note: `人工确认派生新会话接手「${n.name}」${note ? `：${note}` : ''}`, payload: { previousSessionId, deferred: paused }, actorKind: 'human' });
     });
   } else if (action === 'reassign') {
     /* 重新指派 = 换人重做。实例是按**工作流会话**建的（不是按 Agent），所以只能改派给本任务里已有会话的 Agent：

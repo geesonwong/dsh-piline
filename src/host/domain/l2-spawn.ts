@@ -7,13 +7,21 @@ import { enqueueDispatch, recordRevision } from '../repo/dispatch-repo.js';
 import { agentBasePrompt, projectPromptOfDb } from './skills-config.js';
 import { dshSpawnNameOf } from './agent.js';
 import { blockNodeForHuman, effectiveNodeRuntime, l2HandoffLines, layeredPrompt, nodeDispatchCause, nodeReadyPayload, resolveContinuableProvider } from './task-engine.js';
-import { agentRowById, bindChildSession, clearNodeLease, failRunningNodeRun, l1SessionIdBySessionId, l2SpawnCandidateRows, nodeRowOf, ownerUnavailableForNodeExists, readyNodesOfInstance, respawnAfterPauseExists, respawnTryCount, resetNodeToReady, sessionModelOf, spawnFailedBefore, stuckL2Rows, taskRowOf, unbindDeadSession } from '../repo/l2-spawn-repo.js';
+import { agentRowById, bindChildSession, l1SessionIdBySessionId, l2SpawnCandidateRows, nodeRowOf, ownerUnavailableForNodeExists, pendingReactivateDispatch, reactivateStats, readyNodesOfInstance, respawnAfterPauseExists, respawnTryCount, sessionModelOf, spawnFailedBefore, stuckL2Rows, taskRowOf } from '../repo/l2-spawn-repo.js';
 import { absorbDiscoveryRow, closeAndArchiveSession, idleDiscoveryRows, keyedInstanceCarriesSession, sessionKnownToTask } from '../repo/session-repo.js';
 import { liveAgentOfSession } from './l1-session.js';
 import { isTaskPaused } from '../../shared/status.js';
 
 /* 一次巡检最多派生几个 L2：留有余量，避免一次性占满宿主的子代理并发位。 */
 const SPAWN_BUDGET_PER_SWEEP = 3;
+/* 崩溃恢复口径（Geeson 2026-12-15）：L2 会话崩溃后先给宿主/人 REACTIVATE_GRACE_MS 的自行恢复窗口；
+   到点仍未恢复，才给**同一个会话**发消息重新激活（宿主从续接历史恢复它，上下文保留），不新派会话；
+   同一会话累计崩溃超过 REACTIVATE_MAX 次（第 MAX+1 次）→ 标受阻交人，由人确认是否「派生新会话接手」。 */
+const envMs = (k: string, def: number) => (Number(process.env[k]) >= 0 ? Number(process.env[k]) : def);
+export const REACTIVATE_GRACE_MS = () => envMs('PILINE_L2_REACTIVATE_GRACE_MS', 20_000);
+export const REACTIVATE_MAX = () => (process.env.PILINE_L2_REACTIVATE_MAX !== undefined && Number(process.env.PILINE_L2_REACTIVATE_MAX) >= 0 ? Number(process.env.PILINE_L2_REACTIVATE_MAX) : 5);
+/* 重新激活消息已投递、但会话又过了这么久还没起来 → 视为宿主无法恢复，交人（正常恢复只需几百毫秒）。 */
+const REACTIVATE_SETTLE_MS = 15_000;
 /* 同一环节的派生在途标记（进程内）：startActivation 期间节点仍是 not_started，下一轮巡检不能重复派生。 */
 const inFlight = new Set<string>();
 /* 派生失败后的短退避与事件去重（T015 R3 事件 1：宿主/网关短暂故障时，旧逻辑每 1.5s 重试一次并写一条
@@ -35,33 +43,51 @@ export function l2SpawnCandidates(db: any): any[] {
   });
 }
 
-/** D2（异常终止分支）：L2 的会话异常退出、它名下的环节还卡在 running —— 引擎自己恢复，不叫醒 L1。
- *  做法：把该实例与死会话解绑、环节退回「就绪未开始」，再由 sweepSpawnL2 用**同一个 Agent、同一个实例**重新派生
- *  （新会话接着做，而不是换一个人从零开始）。最多恢复 2 次，超过则标受阻交给人。
- *  只处理 running 且没有存活租约持有者可用的情况；正常回合结束的续做走 session.ts 的 node.resume 路径。 */
+/** D2（异常终止分支，2026-12-15 改口径）：L2 的会话异常退出、它名下的环节还卡在 running —— 引擎先等宽限期，
+  *  到点仍未恢复就给**同一个会话**发重新激活消息（保留上下文，不新派）；同一会话累计崩溃超过上限则标受阻交人，
+  *  由人在受阻卡上确认是否「派生新会话接手」。正常回合结束的续做走 session.ts 的 node.resume 路径。 */
 export function recoverCrashedL2(service: any): number {
   let recovered = 0;
   for (const store of service.stores.values()) {
     const db = store.db;
     const stuck = stuckL2Rows(db).filter((c: any) => c.task_status === 'running' || c.task_status === 'paused');
     for (const c of stuck) {
-      const tries = respawnTryCount(db, c.task_id, c.node_id);
-      if (tries >= 2) {
-        withImmediateTx(db, tx => blockNodeForHuman(tx, c.task_id, nodeRowOf(db, c.node_id), `执行者异常退出，已重新派生 ${tries} 次仍未完成，需要人介入`));
+      const node = nodeRowOf(db, c.node_id), now = Date.now(), grace = REACTIVATE_GRACE_MS(), max = REACTIVATE_MAX();
+      const crashedAt = Number(c.dead_closed_at || c.dead_active_at || 0), stats = reactivateStats(db, c.task_id, c.node_id, c.dead_session);
+      /* 1) 同一会话累计崩溃超过上限：不再自动重启，交人确认是否派生新会话。 */
+      if (stats.count >= max) {
+        withImmediateTx(db, tx => blockNodeForHuman(tx, c.task_id, node, `执行会话累计崩溃 ${stats.count + 1} 次（已自动重新激活 ${stats.count} 次仍失败），需要你确认是否派生新会话接手`));
+        recovered += 1;
         continue;
       }
+      /* 2) 宽限期内：什么都不做，等宿主重试或人工点继续把会话拉起来。 */
+      if (now - crashedAt < grace) continue;
+      /* 3) 本次崩溃已经发过重新激活消息（最近一次重新激活记录在本次崩溃之后，即属于本次崩溃）：等投递结果。
+       *    投递结束（不再 pending）且又过了足够的恢复时间还没起来 → 交人。真实时序里「恢复→再崩溃」必然晚于上一条记录。 */
+      if (crashedAt > 0 && stats.lastAt >= crashedAt) {
+        if (pendingReactivateDispatch(db, c.task_id, c.node_id) || now - stats.lastAt < REACTIVATE_SETTLE_MS) continue;
+        withImmediateTx(db, tx => blockNodeForHuman(tx, c.task_id, node, `已发出重新激活消息，但执行会话没有恢复（宿主无法续接该会话），需要你确认是否派生新会话接手`));
+        recovered += 1;
+        continue;
+      }
+      /* 4) 给同一个会话发重新激活消息：宿主从续接历史恢复它，节点、租约、运行记录都不动。 */
       withImmediateTx(db, tx => {
-        failRunningNodeRun(tx, c.node_id, Date.now(), JSON.stringify({ verdict: 'crashed', reason: 'L2 会话异常退出，由引擎重新派生' }));
-        clearNodeLease(tx, c.node_id);
-        resetNodeToReady(tx, c.node_id);
-        /* 解绑死会话：实例回到「无会话」，sweepSpawnL2 才会认领它。同一实例 ⇒ 同一 Agent 身份被复用。 */
-        unbindDeadSession(tx, c.instance_id, c.dead_session);
-        recordRevision(tx, { taskId: c.task_id, nodeId: c.node_id, eventType: 'node.respawn', note: `L2 异常退出，用同一个 Agent 重新派生（第 ${tries + 1} 次）`, actorKind: 'engine' });
+        recordRevision(tx, { taskId: c.task_id, nodeId: c.node_id, eventType: 'node.reactivate', note: `L2 异常退出，${Math.round(grace / 1000)} 秒内未自行恢复，重新激活同一会话（第 ${stats.count + 1} 次，上限 ${max} 次）`, payload: { sessionId: c.dead_session, attempt: stats.count + 1, max, graceMs: grace, crashedAt }, actorKind: 'engine' });
+        enqueueDispatch(tx, { taskId: c.task_id, nodeId: c.node_id, targetSessionId: c.dead_session, targetRole: 'L2', type: 'node.ready', causeId: `reactivate:${c.dead_session}:${stats.count + 1}`, payload: { nodeName: node.name, requires: 'self', resume: true, reactivate: true, attempt: stats.count + 1, note: '你上一轮异常中断，这个环节还没有用 piline_node_complete 交付。引擎已恢复本会话，请从中断处接着完成并交付；如确有做不下去的原因，用 piline_node_block 说明。' } });
       });
       recovered += 1;
     }
   }
   return recovered;
+}
+
+/** 重新激活消息投递失败进死信（宿主无法续接该会话 / 上级会话不在线）：不偷偷新派，标受阻交人。 */
+export function blockReactivationFailure(db: any, taskId: string, nodeId: string, message: string): boolean {
+  const node = nodeRowOf(db, nodeId);
+  if (!node || node.status !== 'running') return false;
+  let blocked = false;
+  withImmediateTx(db, tx => { blocked = blockNodeForHuman(tx, taskId, node, `无法重新激活执行会话：${String(message || '').slice(0, 160)}。需要你确认是否派生新会话接手`); });
+  return blocked;
 }
 
 /** 收口修复前落库的孤儿发现行（宿主为已被取代的旧运行时会话补的、没有 Agent 身份的 L2 行）：

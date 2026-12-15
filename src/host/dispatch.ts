@@ -3,7 +3,7 @@ import { withImmediateTx } from './core/db.js';
 import { dueHumanAskIds, dispatchBackoff, dispatchDueRows, dispatchL1SessionIdOf, dispatchMarkAttempt, dispatchMarkDead, dispatchMarkSent, dispatchTaskMetaOf, ownerUnavailableExists, recordRevision } from './repo/dispatch-repo.js';
 import { formatDispatchText } from './domain/dispatch-message.js';
 import { canOpenTopLevelL1, followupTopLevelSession, isTopLevelL1, liveAgentOfSession, promptTopLevelSession } from './domain/l1-session.js';
-import { recoverCrashedL2, sweepSpawnL2, sweepSupersededDiscoverySessions } from './domain/l2-spawn.js';
+import { blockReactivationFailure, recoverCrashedL2, sweepSpawnL2, sweepSupersededDiscoverySessions } from './domain/l2-spawn.js';
 
 const envPos = (k: string, def: number) => (Number(process.env[k]) > 0 ? Number(process.env[k]) : def);
 const MAX_ATTEMPTS = envPos('PILINE_DISPATCH_MAX_ATTEMPTS', 5), BASE_BACKOFF_MS = envPos('PILINE_DISPATCH_BACKOFF_MS', 2000), SEND_TIMEOUT_MS = envPos('PILINE_DISPATCH_SEND_TIMEOUT_MS', 8000);
@@ -59,6 +59,10 @@ export async function sweepOnce(service: any) {
               recordRevision(tx, { taskId: row.task_id, nodeId: row.node_id || null, eventType: 'owner.unavailable', note: `派活投递失败：${msg}`, payload: { reason: 'dispatch-dead', dispatchId: row.id }, actorKind: 'engine' });
             });
           } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ }
+          /* L2 重新激活消息投递耗尽：宿主无法续接该会话——不新派，标受阻交人（Geeson 2026-12-15）。 */
+          else if (row.target_role === 'L2' && row.node_id && safeParse(row.payload_json).reactivate) {
+            try { if (blockReactivationFailure(db, row.task_id, row.node_id, msg)) service.noteChange(); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ }
+          }
         } else dispatchBackoff(db, now + BASE_BACKOFF_MS * attempts, msg, now, row.id);
       }
     }
