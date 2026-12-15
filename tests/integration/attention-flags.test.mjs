@@ -158,7 +158,8 @@ test('前端对齐：TasksView 用状态多选 + ZEN 档位（规则在 shared/t
   assert.match(tv, /<StatusFilterMenu statusSet=\{statusSet\} onChange=\{setStatusSet\} \/>/);
   assert.match(tv, /<ZenButton mode=\{zenMode\} onChange=\{setZenMode\} \/>/);
   assert.match(tv, /matchesTaskFilter\(t, statusSet, zenMode\)/);
-  assert.ok(!tv.includes('ATTENTION_FLAGS') && !tv.includes('pl-seg'), 'attention flags are no longer filtered by their own segmented buttons');
+  const toolbarHead = tv.slice(tv.indexOf('<div className="pl-task-toolbar">'), tv.indexOf('<span className="pl-spacer" />'));
+  assert.ok(!tv.includes('ATTENTION_FLAGS') && !toolbarHead.includes('pl-seg'), 'attention flags are no longer filtered by their own segmented buttons');
   assert.match(tv, /readTaskFilterPrefs\(boot\)/, 'stored prefs go through the legacy migration');
   const inbox = readFileSync(new URL('../../src/client/features/gate/DecisionInbox.tsx', import.meta.url), 'utf8');
   assert.match(inbox, /att\.includes\('awaiting_confirm'\)/);

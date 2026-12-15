@@ -19,7 +19,9 @@ test('toolbar: status multi-select + ZEN replace the segmented buttons and the o
   const toolbar = sliceBetween(tv, '<div className="pl-task-toolbar">', '{colOpen ? <EscapeCatch');
   assert.match(toolbar, /<StatusFilterMenu statusSet=\{statusSet\} onChange=\{setStatusSet\} \/>/, 'status dropdown is mounted first');
   assert.match(toolbar, /<ZenButton mode=\{zenMode\} onChange=\{setZenMode\} \/>/, 'ZEN button follows it');
-  assert.ok(!toolbar.includes('pl-seg') && !toolbar.includes('ATTENTION_FLAGS') && !toolbar.includes('ATTENTION_LABEL'), 'segmented status / attention buttons are gone');
+  /* 列表 / 流水线视图切换（pl-seg）在新建任务按钮之后，属合法分段控件；筛选区（spacer 之前）不得再有分段按钮。 */
+  const filterZone = sliceBetween(tv, '<div className="pl-task-toolbar">', '<span className="pl-spacer" />');
+  assert.ok(!filterZone.includes('pl-seg') && !toolbar.includes('ATTENTION_FLAGS') && !toolbar.includes('ATTENTION_LABEL'), 'segmented status / attention buttons are gone');
   assert.ok(!toolbar.includes('disabled={zen}'), 'expand / collapse are no longer disabled by ZEN');
   for (const gone of ['pl-zen-note', 'pl-zen-task', 'pl-zen-node', 'zenRows', 'pl-attn-seg']) assert.ok(!src.includes(gone), `${gone} must be gone from client source and styles`);
 });
@@ -48,7 +50,7 @@ test('ZEN button: aria-pressed plus readable mode text; two active looks', () =>
 
 test('prefs: only statusSet / zenMode are persisted and the filter empty state resets both controls', () => {
   const save = sliceBetween(tv, 'saveWtPrefs(wsId, {', 'openNodes]);');
-  assert.match(save, /^saveWtPrefs\(wsId, \{ statusSet, zenMode, query, opened: \[\.\.\.openedWfs\], closed: \[\.\.\.closedWfs\], tasks: \[\.\.\.openNodes\] \}\); \}, \[wsId, statusSet, zenMode, query, openedWfs, closedWfs, $/, 'payload and deps carry only the new fields');
+  assert.match(save, /^saveWtPrefs\(wsId, \{ statusSet, zenMode, query, view, pipelineGraph: pipeGraph, opened: \[\.\.\.openedWfs\], closed: \[\.\.\.closedWfs\], tasks: \[\.\.\.openNodes\] \}\); \}, \[wsId, statusSet, zenMode, query, view, pipeGraph, openedWfs, closedWfs, $/, 'payload and deps carry the new filter fields plus the pipeline view preference');
   assert.ok(!/\bfilter\b|\battention\b|\bzen\b/.test(save), 'legacy filter / attention / zen are not written back');
   assert.match(tv, /readTaskFilterPrefs\(boot\)\.statusSet/, 'statusSet boots through the legacy migration');
   assert.match(tv, /readTaskFilterPrefs\(boot\)\.zenMode/, 'zenMode boots through the legacy migration');

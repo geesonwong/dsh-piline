@@ -13,6 +13,7 @@ import { ZenButton } from './ZenButton';
 import { TaskCanvas } from '../../components/FlowCanvasCore';
 import { copyToast } from '../shells/PanelShell';
 import { DecisionInbox } from '../gate/DecisionInbox';
+import { PipelineView } from './PipelineView';
 import { TASK_COLUMN_IDS } from '../../../shared/contracts';
 import { isClosedTaskStatus, taskStatusOf, statusTone } from '../../../shared/status';
 import type { TaskStatus } from '../../../shared/status';
@@ -54,6 +55,8 @@ export function TasksView(props: any) {
   const [statusSet, setStatusSet] = useState<TaskStatus[]>(() => readTaskFilterPrefs(boot).statusSet);
   const [zenMode, setZenMode] = useState<ZenMode>(() => readTaskFilterPrefs(boot).zenMode), [query, setQuery] = useState<string>(() => (typeof boot.query === 'string' ? boot.query : ''));
   const [colOpen, setColOpen] = useState(false), [pendingCols, setPendingCols] = useState<string[] | null>(null);
+  /* 流水线视图：视图模式与所选工作流按工作区持久化（view 缺省 list）。 */
+  const [view, setView] = useState<string>(() => (boot.view === 'pipeline' ? 'pipeline' : 'list')), [pipeGraph, setPipeGraph] = useState<string>(() => (typeof boot.pipelineGraph === 'string' ? boot.pipelineGraph : ''));
   const [openedWfs, setOpenedWfs] = useState<Set<string>>(() => bootSet(boot.opened)), [closedWfs, setClosedWfs] = useState<Set<string>>(() => bootSet(boot.closed));
   const [openNodes, setOpenNodes] = useState<Set<string>>(() => bootSet(boot.tasks)), [mainW, setMainW] = useState(0);
   const mainRef = useRef<HTMLDivElement>(null), rowRefs = useRef<Map<string, HTMLElement>>(new Map()), copyTimerRef = useRef<any>(null);
@@ -61,8 +64,7 @@ export function TasksView(props: any) {
   const serverColumns: string[] = rawCols.length ? rawCols : [...TASK_COLUMN_IDS], columns = pendingCols || serverColumns;
   useEffect(() => { setPendingCols(null); }, [serverColumns.join(',')]);
   const applyColumns = async (next: string[]) => { setPendingCols(next); const r = await act('task.columns.set', { columns: next }, false); if (!r.ok) setPendingCols(null); return r.ok; };
-  useEffect(() => { saveWtPrefs(wsId, { statusSet, zenMode, query, opened: [...openedWfs], closed: [...closedWfs], tasks: [...openNodes] }); }, [wsId, statusSet, zenMode, query, openedWfs, closedWfs, openNodes]);
-  useEffect(() => () => { if (copyTimerRef.current) clearTimeout(copyTimerRef.current); }, []);
+  useEffect(() => { saveWtPrefs(wsId, { statusSet, zenMode, query, view, pipelineGraph: pipeGraph, opened: [...openedWfs], closed: [...closedWfs], tasks: [...openNodes] }); }, [wsId, statusSet, zenMode, query, view, pipeGraph, openedWfs, closedWfs, openNodes]);  useEffect(() => () => { if (copyTimerRef.current) clearTimeout(copyTimerRef.current); }, []);
   useLayoutEffect(() => {
     const el = mainRef.current; if (!el) return;
     const apply = () => setMainW(el.clientWidth || 0); apply();
@@ -145,12 +147,13 @@ export function TasksView(props: any) {
       <button className="pl-button pl-icon-btn" title={tr('common.expandAll')} aria-label={tr('common.expandAll')} onClick={() => applyBulk(bulkExpandState(groups.flatMap(g => g.tasks), groups.map(g => g.gid)))}><ChevronsIcon up={false} /></button>
       <button className="pl-button pl-icon-btn" title={tr('tasks.collapseToTasks')} aria-label={tr('tasks.collapseToTasks')} onClick={() => applyBulk(collapseToTasksState(groups.map(g => g.gid)))}><ChevronsIcon up={true} /></button>
       {tableWide ? <div className="pl-addwrap"><button className="pl-button pl-coltoggle" aria-haspopup="dialog" aria-expanded={colOpen} title={tr('tasks.colButton')} disabled={busy} onClick={() => setColOpen(v => !v)}>{tr('tasks.colButton')}</button>{colOpen ? <ColumnPicker columns={columns} onApply={applyColumns} onClose={() => setColOpen(false)} /> : null}</div> : null}
-      <button className="pl-button primary" disabled={busy} onClick={createTask}>{tr('tasks.newTask')}</button></div>
+      <button className="pl-button primary" disabled={busy} onClick={createTask}>{tr('tasks.newTask')}</button>
+      <div className="pl-seg" role="group" aria-label={tr('pipeline.viewLabel')}><button className={view === 'list' ? 'on' : ''} aria-pressed={view === 'list'} onClick={() => setView('list')}>{tr('pipeline.viewList')}</button><button className={view === 'pipeline' ? 'on' : ''} aria-pressed={view === 'pipeline'} onClick={() => setView('pipeline')}>{tr('pipeline.viewPipeline')}</button></div></div>
     {colOpen ? <EscapeCatch onEscape={() => setColOpen(false)} /> : null}
     <div className="pl-task-searchrow"><input className="pl-input pl-task-search" type="search" value={query} placeholder={tr('tasks.searchPlaceholder')} aria-label={tr('tasks.searchPlaceholder')} onChange={e => setQuery(e.target.value)} /></div>
     {!tasks.length ? <EmptyBox title={tr('empty.tasksAll')} hint={tr('empty.tasksAllHint')}>{emptyAction('tasks.newTask', true, createTask)}</EmptyBox>
-    : !visible.length ? <EmptyBox title={tr('tasks.emptyFilter')} hint={tr('tasks.emptyFilterHint')}>{emptyAction('tasks.clearFilter', false, () => { setStatusSet(resetTaskFilter().statusSet); setZenMode('off'); setQuery(''); })}</EmptyBox>
-    : tableWide ? (<div className="pl-card"><table className="pl-ttable"><colgroup><col className="pl-ttc-exp" />{columns.map(id => <col key={id} className={'pl-ttc-' + id} />)}</colgroup>
+    : view === 'pipeline' ? <PipelineView tasks={visible} graphs={state.graphs || []} agents={agents} preferredId={pipeGraph} onSelect={setPipeGraph} openTask={openTask} copyId={copyTaskId} />
+    : !visible.length ? <EmptyBox title={tr('tasks.emptyFilter')} hint={tr('tasks.emptyFilterHint')}>{emptyAction('tasks.clearFilter', false, () => { setStatusSet(resetTaskFilter().statusSet); setZenMode('off'); setQuery(''); })}</EmptyBox>    : tableWide ? (<div className="pl-card"><table className="pl-ttable"><colgroup><col className="pl-ttc-exp" />{columns.map(id => <col key={id} className={'pl-ttc-' + id} />)}</colgroup>
       <thead><tr><th className="pl-ttc-exp" aria-hidden="true" />{columns.map(id => <th key={id} className={'pl-ttc-' + id} scope="col">{tr((TASK_COLUMN_LABELS as Record<string, string>)[id])}</th>)}</tr></thead><tbody>
       {groups.map(grp => (<React.Fragment key={'g-' + grp.gid}><tr className="pl-wf"><td colSpan={columns.length + 1}><div {...groupHeadProps(grp, 'pl-flex')}>{groupHeadInner(grp)}</div></td></tr>
         {wfOpen(grp) ? grp.tasks.map(t => {

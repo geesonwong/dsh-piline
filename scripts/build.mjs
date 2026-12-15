@@ -73,6 +73,18 @@ await build({
   logLevel: 'info',
 });
 
+/* 任务页流水线视图的纯逻辑（列顺序 / 可选环节 / 任务落列 / 列内排序），同样单独产出供 tests/unit 引用。 */
+await build({
+  entryPoints: ['src/client/features/tasks/pipelineLayout.ts'],
+  outfile: 'lib/client/features/tasks/pipelineLayout.js',
+  format: 'esm',
+  target: 'es2022',
+  charset: 'utf8',
+  bundle: false,
+  sourcemap: false,
+  logLevel: 'info',
+});
+
 const singleReactPlugin = {
   name: 'single-host-react',
   setup(b) {

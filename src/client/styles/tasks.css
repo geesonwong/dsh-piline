@@ -204,3 +204,31 @@
 .pl-button.ghost.danger:hover{background:color-mix(in srgb,var(--dsw-alias-state-error-primary) 10%,transparent)}
 
 /* v0.4.0 M3：任务页关注标记筛选组（可多选叠加）。 */
+
+/* 任务页流水线视图：一个工作流一张图，环节按先后从左到右成列，任务按当前环节落列。整行横向滚动，列内纵向滚动。 */
+.pl-pipe{display:flex;flex-direction:column;gap:var(--pl-space-2);min-width:0;max-width:100%}
+.pl-pipe-bar{display:flex;align-items:center;gap:var(--pl-space-2);flex-wrap:wrap;min-width:0;color:var(--dsw-alias-label-secondary);font-size:var(--pl-font-xs)}
+.pl-pipe-bar .pl-pipe-hint{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pl-pipe-board{display:flex;align-items:flex-start;gap:var(--pl-space-2);min-width:0;max-width:100%;overflow-x:auto;padding-bottom:var(--pl-space-1)}
+.pl-pipe-col{flex:1 0 200px;min-width:200px;max-width:360px;display:flex;flex-direction:column;min-height:96px;border:1px solid var(--dsw-alias-border-l1);border-radius:var(--pl-radius-3);background:var(--dsw-alias-bg-layer-1);overflow:hidden}
+.pl-pipe-col.optional{border-style:dashed}
+.pl-pipe-col.active{background:color-mix(in srgb,var(--dsw-alias-brand-primary) 5%,var(--dsw-alias-bg-layer-1));border-color:color-mix(in srgb,var(--dsw-alias-brand-primary) 35%,var(--dsw-alias-border-l1))}
+.pl-pipe-col-head{display:flex;align-items:center;gap:6px;flex:none;padding:7px var(--pl-space-2);border-bottom:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary);font-size:var(--pl-font-sm);font-weight:650;min-width:0}
+.pl-pipe-col.active .pl-pipe-col-head{background:color-mix(in srgb,var(--dsw-alias-brand-primary) 9%,var(--dsw-alias-bg-layer-2))}
+.pl-pipe-col-name{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pl-pipe-opt{flex:none;padding:0 5px;border:1px dashed var(--dsw-alias-border-l2);border-radius:var(--pl-radius-1);color:var(--dsw-alias-label-secondary);font-size:var(--pl-font-micro);font-weight:600;line-height:16px}
+.pl-pipe-count{flex:none;color:var(--dsw-alias-label-secondary);font-size:var(--pl-font-xs);font-weight:400;font-variant-numeric:tabular-nums}
+.pl-pipe-body{display:flex;flex-direction:column;gap:6px;min-height:40px;max-height:60vh;overflow-y:auto;padding:var(--pl-space-2)}
+.pl-pipe-ph{padding:10px var(--pl-space-2);border:1px dashed var(--dsw-alias-border-l1);border-radius:var(--pl-radius-2);color:var(--dsw-alias-label-secondary);font-size:var(--pl-font-xs);text-align:center}
+.pl-pipe-card{display:flex;flex-direction:column;gap:4px;min-width:0;padding:7px var(--pl-space-2);border:1px solid var(--dsw-alias-border-l1);border-left:3px solid var(--dsw-alias-border-l2);border-radius:var(--pl-radius-2);background:var(--dsw-alias-bg-layer-1);cursor:pointer}
+.pl-pipe-card:hover,.pl-pipe-card:focus-visible{background:color-mix(in srgb,var(--dsw-alias-brand-primary) 5%,var(--dsw-alias-bg-layer-1));border-color:color-mix(in srgb,var(--dsw-alias-brand-primary) 35%,var(--dsw-alias-border-l1))}
+.pl-pipe-card.att{border-left-color:var(--dsw-alias-state-warn-primary)}
+.pl-pipe-card.st-running,.pl-pipe-card.st-paused{border-left-color:var(--dsw-alias-brand-primary)}
+.pl-pipe-card.st-done{border-left-color:var(--dsw-alias-state-success-primary)}
+.pl-pipe-card.st-terminated{opacity:.7}
+.pl-pipe-title{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dsw-alias-label-primary);font-size:var(--pl-font-sm);font-weight:650}
+.pl-pipe-row{display:flex;align-items:center;gap:6px;min-width:0}
+.pl-pipe-row .pl-tt-status{flex:1 1 auto;min-width:0;overflow:hidden}
+.pl-pipe-att{display:inline-grid;place-items:center;flex:none;min-width:16px;height:16px;padding:0 4px;border-radius:8px;background:var(--dsw-alias-state-warn-primary);color:var(--dsw-alias-bg-base);font-size:var(--pl-font-micro);font-weight:700;line-height:1}
+.pl-pipe-id{flex:none;border:0;cursor:pointer;padding:0}
+.pl-pipe-owner{flex:none;max-width:45%;min-width:0;display:inline-flex;align-items:center;overflow:hidden}
