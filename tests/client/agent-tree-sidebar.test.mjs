@@ -32,7 +32,7 @@ test('filter bar (2026-12-15): one row, two icon-only dropdowns (filter first, s
   const tree = readClientFile('features/agents/AgentTree.tsx');
   const bar = sliceBetween(tree, '<div className="pl-tree-filters">', '</div>\n    {!items.length');
   assert.equal((bar.match(/<TreeMenu /g) || []).length, 2, 'exactly two dropdown buttons in the bar');
-  assert.match(bar, /<TreeMenu label=\{tr\('agents\.tree\.f\.btn'\)\} icon=\{<FunnelIcon \/>\}/, 'first button is the icon-only filter menu');
+  assert.match(bar, /<TreeMenu label=\{`\$\{tr\('agents\.tree\.f\.btn'\)\} · \$\{tr\(FILTER_LABEL\[statusF\]\)\} \(\$\{counts\[statusF\] \|\| 0\}\)`\} icon=\{<FunnelIcon \/>\}/, 'first button is the icon-only filter menu; its title names the current filter and its count in the active scope');
   assert.match(bar, /<TreeMenu label=\{tr\('agents\.tree\.sort\.btn'\)\} icon=\{<SortIcon \/>\}/, 'second button is the icon-only sort menu');
   assert.match(bar, /<button type="button" className="pl-button pl-icon-btn" title=\{tr\('common\.collapseAll'\)\} aria-label=\{tr\('common\.collapseAll'\)\} onClick=\{collapseAll\}><ChevronsIcon up=\{true\} size=\{13\} \/><\/button>$/, 'collapse-all is the last item of the bar, right of the sort button');
   for (const gone of ['<select', 'pl-tree-task', 'pl-seg', 'expandAll', 'pl-tree-filters-r', 'pl-tree-seg', 'pl-tree-sort', 'pl-tree-cnt', 'taskF', 'shortTaskLabel']) {
@@ -71,7 +71,7 @@ test('tree dropdowns: click toggles, outside pointerdown closes, Escape closes, 
   const sortItems = sliceBetween(tree, 'const SORT_LABEL', 'const FILTER_KEYS');
   assert.match(sortItems, /recent: 'agents\.tree\.sort\.recent', title: 'agents\.tree\.sort\.title'/, 'the sort panel has exactly two options: by recent / by title');
   assert.match(bar, /items=\{TREE_SORTS\.map\(k => \(\{ key: k, text: tr\(SORT_LABEL\[k\]\) \}\)\)\}/, 'sort options come from TREE_SORTS (two)');
-  assert.match(tree, /const FILTER_KEYS = \['all', \.\.\.TREE_FILTER_STATES\] as const;/, 'the filter panel has exactly two options: all + running');
+  assert.match(tree, /const FILTER_KEYS = \['all', \.\.\.TREE_FILTER_STATES\] as const;/, 'the filter panel has exactly three options: all + running + closed');
   assert.match(bar, /text: `\$\{tr\(FILTER_LABEL\[k\]\)\} \(\$\{counts\[k\] \|\| 0\}\)`/, 'filter options carry their counts');
   assert.equal(dict.zh['agents.tree.sort.btn'], '排序'); assert.equal(dict.en['agents.tree.sort.btn'], 'Sort');
   assert.equal(dict.zh['agents.tree.f.btn'], '筛选'); assert.equal(dict.en['agents.tree.f.btn'], 'Filter');
@@ -79,14 +79,15 @@ test('tree dropdowns: click toggles, outside pointerdown closes, Escape closes, 
 
 test('empty workspace: agentless roots are not listed, empty copy names the case', () => {
   /* v0.4 M4：树根 = 各任务的 L1 负责人会话，即使暂时没有 L2 子会话也必须显示。 */
-  assert.match(src, /const roots = nested;/, 'roots are the task L1 sessions themselves');
+  assert.match(src, /const scoped = visibleTreeRoots\(nested, \{ showClosed, taskById \}\);/, 'roots are the task L1 sessions themselves, narrowed to the active scope');
   /* 状态筛选键 = 会话枚举顺序：计划中 / 运行中 / 空闲 / 已完成(closed) / 失败(failed)，failed 不并入已完成。 */
-  assert.deepEqual([...status.TREE_FILTER_STATES], ['running'], 'the tree status filter is All + Running only');
+  assert.deepEqual([...status.TREE_FILTER_STATES], ['running', 'closed'], 'the tree status filter is All + Running + Completed');
   const tree = readClientFile('features/agents/AgentTree.tsx');
   assert.match(tree, /const FILTER_KEYS = \['all', \.\.\.TREE_FILTER_STATES\] as const;/, 'filter options are all + TREE_FILTER_STATES');
   assert.ok(!/done: 0|TREE_STATES|'idle', 'done'/.test(tree), "'done' is no longer a state or filter key in AgentTree");
-  assert.match(tree, /const bootStatusF = \(raw: unknown\): string => \(raw === 'running' \? 'running' : 'all'\);/, "any other stored filter value (planned / idle / closed / legacy done) migrates to 'all' on read");
-  assert.match(tree, /closed: 0, failed: 0/, 'closed and failed are counted separately');
+  assert.match(tree, /const bootStatusF = \(raw: unknown\): string => \(raw === 'running' \|\| raw === 'closed' \? raw : 'all'\);/, "any other stored filter value (planned / idle / legacy done) migrates to 'all' on read; running / closed are kept");
+  assert.match(tree, /stateCounts = countTreeStates\(shown\);/, 'the five session states are counted over the active scope')
+  assert.match(tree, /closed: stateCounts\.closed \+ stateCounts\.failed/, 'the Completed option counts closed + failed sessions');
   assert.match(src, /const instBySession = new Map<string, any>\(\(instances \|\| \[\]\)\.map\(\(i: any\) => \[String\(i\.id\), i\]\)\);/, 'instances align by session row id');
   assert.match(src, /t\.sessionRowId \|\| t\.sessionIdRef \|\| '—'/, 'popover shows the session row id');
   assert.match(src, /'agents\.tree\.noAgents'/, 'empty-tree copy uses its own key');
@@ -98,7 +99,7 @@ test('empty workspace: agentless roots are not listed, empty copy names the case
 test('tree filter bar: filter dropdown first, sort dropdown follows, collapse-all without expand-all; sort / status persist and the legacy task pref is ignored', () => {
   const tree = readClientFile('features/agents/AgentTree.tsx');
   const barLeft = sliceBetween(tree, '<div className="pl-tree-filters">', '</div>\n    {!items.length');
-  const sortAt = barLeft.indexOf("label={tr('agents.tree.sort.btn')}"), statusAt = barLeft.indexOf("label={tr('agents.tree.f.btn')}");
+  const sortAt = barLeft.indexOf("label={tr('agents.tree.sort.btn')}"), statusAt = barLeft.indexOf("tr('agents.tree.f.btn')} · ${tr(FILTER_LABEL[statusF])}");
   assert.ok(statusAt >= 0 && sortAt > statusAt, 'order in the bar: status filter first, then the sort dropdown (2026-12-15 修正：先筛选后排序)');
   assert.match(tree, /const collapseAll = \(\) => setCollapsed\(new Set\(items\.flatMap\(n => \(n\.children \|\| \[\]\)\.length \? \[String\(n\.key \|\| n\.sessionId\)\] : \[\]\)\)\);/, 'collapse-all folds every displayed row that has children');
   assert.ok(!/expandAll|expand-all|common\.expandAll/.test(tree), 'there is no expand-all button in the tree');
@@ -108,14 +109,38 @@ test('tree filter bar: filter dropdown first, sort dropdown follows, collapse-al
   assert.ok(!/t\.tier/.test(tree), 'the tier field is no longer read for a row badge');
   assert.match(tree, /<span className="k">\{tr\('agents\.tree\.popRole'\)\}<\/span><span className="v">\{t\.agentRole \|\| '—'\}<\/span>/, 'the hover card still shows the role');
   assert.match(tree, /<span className="k">\{tr\('agents\.tree\.popInstance'\)\}<\/span><span className="v">\{t\.sessionRowId \|\| t\.sessionIdRef \|\| '—'\}<\/span>/, 'the hover card still shows the instance id');
-  assert.ok(!/agents\.tree\.st\.(planned|idle|closed|failed)'/.test(tree), 'rows keep their status words; no filter button for other states');
+  assert.ok(!/agents\.tree\.st\.(planned|idle|failed)'/.test(tree), 'rows keep their status words; no filter button for planned / idle / failed');
   assert.match(tree, /useState<TreeSort>\(\(\) => normalizeTreeSort\(ui0\.current\.sort\)\)/, 'sort boots from the stored tree ui pref and is normalised');
-  assert.match(tree, /saveTreeUi\(\{ status: statusF, sort, collapsed: \[\.\.\.collapsed\] \}\); \}, \[statusF, sort, collapsed\]\);/, 'sort and status are persisted with the tree ui prefs');
+  assert.match(tree, /saveTreeUi\(\{ status: statusF, sort, collapsed: \[\.\.\.collapsed\], showClosed \}\); \}, \[statusF, sort, collapsed, showClosed\]\);/, 'sort, status and the show-closed checkbox are persisted with the tree ui prefs');
   assert.ok(!/ui0\.current\.task|task:\s*\w/.test(tree), 'the stored `task` field is never read or written back');
   assert.match(tree, /if \(!items\.length\) setStatusF\('all'\);/, 'an empty filtered tree falls back to All');
-  assert.match(tree, /let items = sortTreeRoots\(roots, sort, treeSortPick\);/, 'only the roots are sorted');
+  assert.match(tree, /let items = sortTreeRoots\(scoped, sort, treeSortPick\);/, 'only the roots are sorted (the ones inside the active scope)');
   assert.match(tree, /const treeSortPick = \(n: any\) => \(\{ title: n\.label || n\.taskTitle, lastActive: n\.lastActive \}\);/, 'sort reads the root display name (task id + title), falling back to taskTitle, and lastActive');
   assert.equal(dict.zh['agents.tree.sort.title'], '按标题'); assert.equal(dict.en['agents.tree.sort.title'], 'By title');
   assert.equal(dict.zh['agents.tree.sort.recent'], '按最近活跃'); assert.equal(dict.en['agents.tree.sort.recent'], 'By recent');
   for (const key of ['agents.tree.sort.label', 'agents.tree.sort.title', 'agents.tree.sort.recent']) assert.ok(dict.en[key] && dict.zh[key], `${key} exists in zh and en`);
+});
+
+/* 2026-12-15 Geeson 定稿：Agent 树默认只显示未收口任务的会话；筛选三项 + 勾选项。行为守卫在 tests/unit/tree-filter.test.mjs。 */
+test('tree default scope: sessions of closed tasks are hidden unless the checkbox is on; sessions of tasks missing from state.tasks (archived) never leak in', () => {
+  const tree = readClientFile('features/agents/AgentTree.tsx'), ws = readClientFile('features/tasks/TaskWorkspace.tsx');
+  assert.match(ws, /<AgentTree treeData=\{treeData\} agents=\{props\.state\.agents \|\| \[\]\} instances=\{props\.state\.instances \|\| \[\]\} tasks=\{props\.state\.tasks \|\| \[\]\} hideTitle/, 'TaskWorkspace hands state.tasks to the tree so task status comes from the same list the task page shows');
+  assert.match(tree, /export function AgentTree\(\{ treeData, agents, instances, tasks, onOpen, hideTitle \}: any\) \{/, 'the tree takes the task list as a prop');
+  assert.match(tree, /const taskById = new Map<string, any>\(\(Array\.isArray\(tasks\) \? tasks : \[\]\)\.map\(\(t: any\) => \[String\(t\?\.id\), t\]\)\);/, 'tasks are indexed by id');
+  assert.match(tree, /const \[showClosed, setShowClosed\] = useState\(\(\) => normalizeTreeShowClosed\(ui0\.current\.showClosed\)\);/, 'the checkbox boots from the stored tree ui pref (absent field → unchecked)');
+  assert.match(tree, /if \(statusF !== 'all'\) items = items\.map\(n => pruneTree\(n, x => matchesTreeState\(treeStateOf\(x\), statusF\)\)\)\.filter\(Boolean\);/, 'the session filter prunes on top of the default scope; All does not filter by session state');
+  assert.match(tree, /import \{ countTreeStates, matchesTreeState, normalizeTreeShowClosed, pruneTree, visibleTreeRoots \} from '\.\/treeFilter';/, 'the scope / filter rules live in the pure treeFilter module');
+  assert.match(tree, /const shown = flatOf\(scoped\), stateCounts = countTreeStates\(shown\);/, 'counts are computed over the active scope, not the raw tree');
+  assert.match(tree, /const counts: Record<string, number> = \{ \.\.\.stateCounts, all: shown\.length/, 'the All count is the number of rows in the active scope');
+  /* 勾选项是筛选面板里的第四项：真内容、aria-checked、点一下切换且面板不关（单选项点一下即关）。 */
+  const bar = sliceBetween(tree, '<div className="pl-tree-filters">', '</div>\n    {!items.length');
+  assert.match(bar, /checkItem=\{\{ text: tr\('agents\.tree\.f\.showClosed'\), checked: showClosed, onToggle: \(\) => setShowClosed\(v => !v\) \}\} \/>/, 'the checkbox item is wired to the show-closed pref');
+  const menu = sliceBetween(tree, 'function TreeMenu(', 'export function AgentTree(');
+  assert.match(menu, /\{checkItem \? <button type="button" role="checkbox" aria-checked=\{checkItem\.checked\} className=\{'pl-tree-dd-opt pl-tree-dd-check' \+ \(checkItem\.checked \? ' on' : ''\)\} onClick=\{\(\) => checkItem\.onToggle\(\)\}><span className="txt">\{checkItem\.text\}<\/span><span className="chk" \/><\/button> : null\}/, 'the checkbox is a real option inside the panel: toggles on click and keeps the panel open');
+  assert.match(bar, /value=\{statusF\} onPick=\{setStatusF\}/, 'the filter menu is bound to the status filter state');
+  assert.match(bar, /items=\{FILTER_KEYS\.map\(k => \(\{ key: k, text: `\$\{tr\(FILTER_LABEL\[k\]\)\} \(\$\{counts\[k\] \|\| 0\}\)` \}\)\)\}/, 'each filter option carries its count from the active scope');
+  assert.equal(dict.zh['agents.tree.f.showClosed'], '显示已完成任务的会话'); assert.equal(dict.en['agents.tree.f.showClosed'], 'Show sessions of completed tasks');
+  assert.ok(bundle.includes('agents.tree.f.showClosed') && bundle.includes('pl-tree-dd-check'), 'the checkbox copy and style are in the built bundle');
+  for (const k of ['agents.tree.f.all', 'agents.tree.st.running', 'agents.tree.st.completed']) assert.ok(dict.zh[k] && dict.en[k], `${k} exists in zh and en`);
+  assert.ok(!('agents.tree.f.closed' in dict.zh) && !('agents.tree.f.completed' in dict.zh), 'the Completed option reuses the session status word: no second key is coined');
 });

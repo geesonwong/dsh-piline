@@ -120,6 +120,8 @@
 .pl-tree-dd-opt{display:flex;align-items:center;gap:8px;width:100%;min-width:0;padding:3px 6px;border:0;border-radius:var(--pl-radius-1);background:transparent;color:var(--dsw-alias-label-primary);font-family:inherit;font-size:var(--pl-font-xs);text-align:left;cursor:pointer}
 .pl-tree-dd-opt:hover{background:var(--dsw-alias-bg-layer-2)} .pl-tree-dd-opt.on{color:var(--dsw-alias-brand-primary);font-weight:650}
 .pl-tree-dd-opt .txt{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .pl-tree-dd-opt .chk{flex:none;width:10px;font-weight:700} .pl-tree-dd-opt.on .chk::after{content:"✓"}
+/* 勾选项与三个单选项之间隔一条线；勾后打 ✓。 */
+.pl-tree-dd-check{margin-top:2px;border-top:1px solid var(--dsw-alias-border-l1);border-radius:0;padding-top:5px;color:var(--dsw-alias-label-secondary)} .pl-tree-dd-check.on{color:var(--dsw-alias-brand-primary);font-weight:400}
 .pl-tree-group{margin-top:var(--pl-space-2)}
 .pl-tree-group > button{max-width:100%;min-width:0;border:0;background:transparent;color:var(--dsw-alias-label-secondary);font-family:inherit;font-size:var(--pl-font-xs);font-weight:650;padding:2px 0;cursor:pointer;display:inline-flex;align-items:center;gap:5px}
 .pl-tree-row{position:relative;display:flex;align-items:center;gap:var(--pl-space-2);padding:var(--pl-space-1) 0;min-width:0} .pl-tree-row[role=button]{cursor:pointer;border-radius:7px;padding:5px 6px}

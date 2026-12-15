@@ -23,8 +23,8 @@ export type NodeStatus = NodeDisplayStatus | NodeOverlayStatus;
 export const SESSION_STATUSES = ['planned', 'running', 'idle', 'closed', 'failed'] as const;
 export type SessionStatus = (typeof SESSION_STATUSES)[number];
 
-/** Agent 树行文字直接用会话枚举 SESSION_STATUSES（计划中 / 运行中 / 空闲 / 已完成 / 失败）；筛选条只留「全部」+ 这里的「运行中」。 */
-export const TREE_FILTER_STATES: readonly SessionStatus[] = ['running'];
+/** Agent 树行文字直接用会话枚举 SESSION_STATUSES（计划中 / 运行中 / 空闲 / 已完成 / 失败）；筛选条 = 「全部」+ 这里的两项（运行中 / 已完成，已完成含 failed）。 */
+export const TREE_FILTER_STATES: readonly SessionStatus[] = ['running', 'closed'];
 /** 任务页「需要你关注」的 5 个正交标记（D3）。 */
 export const ATTENTION_FLAGS = ['awaiting_confirm', 'needs_handling', 'ask_pending', 'rework_limit', 'owner_unavailable'] as const;
 export type AttentionFlag = (typeof ATTENTION_FLAGS)[number];

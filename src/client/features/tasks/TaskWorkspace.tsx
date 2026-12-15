@@ -51,7 +51,7 @@ export function TaskWorkspace(props: any) {
       <div className="pl-tree-col-body">
         <div className="pl-tree-col-head"><strong title={tr('agents.tree.title')}>{wsName ? `${tr('agents.tree.title')} · ${wsName}` : tr('agents.tree.title')}</strong><span className="pl-spacer" />
           <button className="pl-mini pl-tree-collapse" onClick={() => setRail(false)} aria-expanded={true} aria-label={tr('agents.tree.collapse')} title={tr('agents.tree.collapse')}>»</button></div>
-        {treeData.length ? <AgentTree treeData={treeData} agents={props.state.agents || []} instances={props.state.instances || []} hideTitle onOpen={(sid: string) => openAgentSession(props.ctx, sid)} />
+        {treeData.length ? <AgentTree treeData={treeData} agents={props.state.agents || []} instances={props.state.instances || []} tasks={props.state.tasks || []} hideTitle onOpen={(sid: string) => openAgentSession(props.ctx, sid)} />
           : <div className="pl-tree"><div className="pl-tree-empty"><strong>{tr('empty.tree')}</strong><span>{tr('empty.treeHint')}</span></div></div>}</div></aside>
     ) : <button className="pl-tree-rail" onClick={() => setRail(true)} aria-label={tr('agents.tree.expand')} title={tr('agents.tree.expand')} aria-expanded={false}><span className="ic">«</span><span className="lbl">Agent</span></button>}</div>);
 }

@@ -28,8 +28,8 @@ test('wordbook: label maps cover exactly the declared status sets', () => {
   assert.deepEqual(Object.keys(status.TASK_STATUS_LABEL).sort(), [...status.TASK_STATUSES].sort());
   assert.deepEqual(Object.keys(status.NODE_STATUS_LABEL).sort(), [...status.NODE_STATUSES].sort());
   assert.deepEqual(Object.keys(status.SESSION_STATUS_LABEL).sort(), [...status.SESSION_STATUSES].sort());
-  /* 筛选条只留「全部 / 运行中」：筛选键是会话枚举的真子集，行文字词表仍覆盖全部 5 个会话状态。 */
-  assert.deepEqual([...status.TREE_FILTER_STATES], ['running']);
+  /* 筛选条 = 「全部 / 运行中 / 已完成」：筛选键是会话枚举的真子集（planned / idle 不进筛选），行文字词表仍覆盖全部 5 个会话状态。 */
+  assert.deepEqual([...status.TREE_FILTER_STATES], ['running', 'closed']);
   assert.ok([...status.TREE_FILTER_STATES].every(s => status.SESSION_STATUSES.includes(s)));
   assert.deepEqual(Object.keys(status.LEGACY_TASK_VIEW_STATUS).sort(), [...status.TASK_STATUSES].sort());
   assert.deepEqual(Object.keys(status.ATTENTION_LABEL).sort(), [...status.ATTENTION_FLAGS].sort());
@@ -142,7 +142,7 @@ test('wordbook: the six known status-word deviations no longer exist', () => {
   assert.ok(!/done: 0|TREE_STATES|'idle', 'done'/.test(tree), "AgentTree must not use 'done' as a state or filter key");
   assert.deepEqual(Object.values(status.SESSION_STATUS_LABEL).map(k => dict.zh[k]), ['计划中', '运行中', '空闲', '已完成', '失败'], 'row status words keep the aligned vocabulary');
   assert.deepEqual(Object.values(status.SESSION_STATUS_LABEL).map(k => dict.en[k]), ['Planned', 'Running', 'Idle', 'Completed', 'Failed']);
-  assert.deepEqual([...status.TREE_FILTER_STATES], ['running'], 'the tree status filter is All + Running only');
+  assert.deepEqual([...status.TREE_FILTER_STATES], ['running', 'closed'], 'the tree status filter is All + Running + Completed (closed)');
   assert.equal(dict.zh[status.SESSION_STATUS_LABEL.closed], '已完成');
   assert.equal(dict.en[status.SESSION_STATUS_LABEL.closed], 'Completed');
   assert.equal(dict.zh[status.SESSION_STATUS_LABEL.failed], '失败');
