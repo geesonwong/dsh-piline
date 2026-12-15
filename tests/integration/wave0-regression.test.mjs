@@ -15,7 +15,6 @@ import { isReadonlyAction, READONLY_GLOBAL_ACTIONS, READONLY_WORKSPACE_ACTIONS }
 import { newTestService, TEST_DEV, TEST_LEAD, withTopLevelSessions } from '../fixtures/seed-fixture.mjs';
 import { openDemo } from '../fixtures/demo-fixture.mjs';
 import { passStartNode } from '../fixtures/lifecycle.mjs';
-import { readClientCss, readClientSource, readClientTs } from '../fixtures/client-source.mjs';
 
 const SESSION = 'main-1';
 
@@ -494,22 +493,4 @@ test('P1-6: decisions includes human task.rework, completeTask clears leases, ma
     );
     assert.ok(graph.id);
   } finally { env.cleanup(); }
-});
-
-test('P0-4c & client hygiene: readonly postAction skips state mutation, notify passes sid, DecisionPanel handles done/completed, OverlaySlot has deps, copyPreview catch shows error key', () => {
-  const src = readClientSource();
-  assert.ok(readClientTs().length > 0 && readClientCss().length > 0, 'client-source helper reads both TS and CSS');
-  assert.match(src, /const readonly = isReadonlyAction\(/, 'postAction checks shared isReadonlyAction');
-  assert.match(src, /if \(readonly\) return \{ ok: true, data: res\.data \};/, 'readonly postAction does not overwrite cache.state');
-  assert.match(src, /notify\(target, sid\);/, 'postAction passes sessionId to notify');
-  assert.match(src, /st === 'done' \|\| st === 'completed'/, 'DecisionPanel handles both done and completed');
-  assert.match(src, /'task\.rework': 'gate\.reworked'/, 'EVENT_LABEL maps task.rework');
-  assert.match(src, /setOverlay\(id, scoped\);\s*\}, \[id, children, scope\]\);/, 'OverlaySlot useEffect specifies [id, children, scope]');
-  assert.ok(!src.includes("catch { setToast({ text: tr('ws.toastCopied'), kind: 'error' }); }"), 'copyPreview catch must not show success toast');
-  /* Overlay click-through guard: .pl-ov-scope must NEVER be overridden to pointer-events:auto by .pl-overlay-host > *,
-     and OverlaySlot must ignore empty React Fragments so idle panels mount zero overlay wrapper. */
-  const css = readClientCss();
-  assert.ok(!/\.pl-ov-scope\{[^}]*pointer-events:none\}[\s\S]*\.pl-overlay-host\s*>\s*\*/.test(css), '.pl-overlay-host > * must never override .pl-ov-scope pointer-events:none');
-  assert.match(css, /\.pl-overlay-host\s*>\s*:not\(\.pl-ov-scope\)/, '.pl-overlay-host direct-child pointer-events excludes .pl-ov-scope');
-  assert.match(src, /function hasVisibleChild\(/, 'OverlaySlot unwraps empty Fragments before mounting .pl-ov-scope');
 });

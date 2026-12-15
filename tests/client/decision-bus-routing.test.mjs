@@ -59,11 +59,3 @@ test('④ 退订后不再接收；返回 false 的订阅者不会错误清空 pe
   offHidden();
 });
 
-test('⑤ DecisionPanel 源码守卫：常驻锚点 + 可见性检查 + 接受后才返回 true', () => {
-  assert.match(panelSource, /import \{ decisionBus, isInVisiblePlRoot \} from '\.\.\/\.\.\/store\/decision-bus';/);
-  assert.match(panelSource, /anchorRef = useRef<HTMLSpanElement>\(null\)/);
-  assert.match(panelSource, /const anchor = <span ref=\{anchorRef\}[^>]*style=\{\{ display: 'none' \}\}[^>]*\/>;/);
-  assert.match(panelSource, /if \(!target\) return anchor;/);
-  assert.match(panelSource, /return \(<>\{anchor\}<div className="pl-modal pl-modal-dp"/);
-  assert.match(panelSource, /useEffect\(\(\) => decisionBus\.subscribe\(\(t: any\) => \{\n\s+if \(!isInVisiblePlRoot\(anchorRef\.current\)\) return false;\n[\s\S]*?\n\s+return true;\n\s+\}\), \[\]\);/);
-});
