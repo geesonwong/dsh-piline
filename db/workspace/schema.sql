@@ -1,4 +1,4 @@
--- PiLine SQLite workspace schema v28 (v27 + 028_session_merge: 实例表与绑定表合并为 agent_sessions)
+-- PiLine SQLite workspace schema v29 (v28 + 029_agent_solo_sessions: 会话表增加直接对话角色 solo，允许不挂任务)
 -- One file per canonical workspace at <workspace>/.piline/db/piline.db.
 -- Global meta/settings/templates live in $DSH_PROFILE_DIR/.piline/db/global.db.
 -- Apply inside one explicit write transaction after PRAGMA foreign_keys=ON and WAL.
@@ -400,11 +400,12 @@ CREATE TABLE task_notices (
 CREATE TABLE agent_sessions (
   id                TEXT PRIMARY KEY NOT NULL,
   workspace_id      TEXT NOT NULL CHECK (length(trim(workspace_id)) > 0),
-  task_id           TEXT NOT NULL,
+  task_id           TEXT,
   session_key       TEXT,
-  role              TEXT NOT NULL CHECK (role IN ('L1','L2')),
+  role              TEXT NOT NULL CHECK (role IN ('L1','L2','solo')),
   parent_session_id TEXT,
   agent_id          TEXT,
+  global_agent_id   TEXT,
   session_id        TEXT,
   status            TEXT NOT NULL DEFAULT 'planned' CHECK (status IN ('planned','running','idle','closed','failed')),
   last_active_at    INTEGER,
@@ -419,7 +420,12 @@ CREATE TABLE agent_sessions (
   UNIQUE (task_id, session_key),
   FOREIGN KEY (task_id) REFERENCES tasks(id) ON DELETE CASCADE,
   FOREIGN KEY (agent_id) REFERENCES agents(id) ON DELETE RESTRICT,
-  CHECK ((role = 'L1' AND parent_session_id IS NULL AND is_task_owner = 1 AND task_id IS NOT NULL) OR (role = 'L2' AND is_task_owner = 0 AND task_id IS NOT NULL))
+  CHECK (
+    (role = 'L1' AND parent_session_id IS NULL AND is_task_owner = 1 AND task_id IS NOT NULL AND global_agent_id IS NULL)
+    OR (role = 'L2' AND is_task_owner = 0 AND task_id IS NOT NULL AND global_agent_id IS NULL)
+    OR (role = 'solo' AND task_id IS NULL AND parent_session_id IS NULL AND is_task_owner = 0
+        AND (agent_id IS NOT NULL) + (global_agent_id IS NOT NULL) = 1)
+  )
 ) STRICT;
 
 CREATE TABLE node_leases (
@@ -501,6 +507,9 @@ CREATE INDEX ix_agent_consults_route ON agent_consults(task_id, from_session_id,
 CREATE INDEX ix_task_notices_task ON task_notices(task_id, created_at DESC);
 CREATE INDEX ix_agent_sessions_task ON agent_sessions(task_id, role);
 CREATE INDEX ix_agent_sessions_parent ON agent_sessions(parent_session_id);
+-- v29：Agent 页「最近对话」按 Agent 取直接对话会话（两条部分索引：工作区 Agent 与共享 Agent 各一条，只含 solo 行）。
+CREATE INDEX ix_agent_sessions_solo ON agent_sessions(agent_id, last_active_at DESC) WHERE role = 'solo' AND agent_id IS NOT NULL;
+CREATE INDEX ix_agent_sessions_solo_global ON agent_sessions(global_agent_id, last_active_at DESC) WHERE role = 'solo' AND global_agent_id IS NOT NULL;
 CREATE INDEX ix_dispatches_due ON dispatches(state, next_at, created_at);
 CREATE INDEX ix_dispatches_task_state ON dispatches(task_id, state);
 CREATE INDEX ix_audit_time ON agent_tool_audit(created_at);
