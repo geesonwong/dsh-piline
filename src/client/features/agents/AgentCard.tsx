@@ -4,9 +4,9 @@ import { isShared, pressable } from '../../lib/format';
 import { latestWorkspaceSessionId } from '../../store/piline-store';
 import { Avatar } from '../../components/Avatar';
 import { pluralText } from '../../../shared/ui-format';
-import { AgentChatControls, AgentRecentChats } from './AgentChat';
+import { AgentChatButton, AgentRecentChats } from './AgentChat';
 
-export function AgentCard({ agent, scope, usage, onOpen, onCopy, busy, catalog, chats, models, ctx, chatSessionId }: any) {
+export function AgentCard({ agent, scope, usage, onOpen, onCopy, busy, chats, ctx, onChat, chatDisabled }: any) {
   const human = agent.kind === 'human', shared = scope !== 'global' && isShared(agent.id), globalScope = shared || scope === 'global';
   const source = tr(globalScope ? 'workflows.srcGlobal' : 'workflows.srcOwn'), canCopy = scope === 'global' ? !human : shared, noSession = scope === 'global' && !latestWorkspaceSessionId();
   return (<div className={'pl-agent-card' + (globalScope ? ' shared' : '')} title={`${agent.displayName || agent.name} · ${source} · ${agent.id}`} {...pressable(onOpen, { 'aria-label': tr('agents.openChat', { name: agent.displayName || agent.name }) })}>
@@ -17,7 +17,7 @@ export function AgentCard({ agent, scope, usage, onOpen, onCopy, busy, catalog, 
       {human ? null : <span className="pill">{pluralText((agent.skills || []).length, tr('plural.skillOne'), tr('plural.skill'))}</span>}
       <span className="pill" title={tr('agents.usedByHint')}>{pluralText(usage, tr('plural.usedByOne'), tr('plural.usedBy'))}</span>
       {canCopy ? <button className="pl-mini copy" disabled={busy || noSession} title={tr(noSession ? 'workflows.templateNeedWorkspace' : 'workflows.copyToWorkspace')} onClick={e => { e.stopPropagation(); onCopy?.(agent); }}>{tr('workflows.copyToWorkspace')}</button> : null}
-      {/* v29 直接对话：AI Agent 卡片的「最近对话」＋「对话」按钮与模型下拉；真人不显示。 */}</div>
+      {/* v29 直接对话：AI Agent 卡片只留一个「对话」按钮（模型与思考强度移进抽屉）；真人不显示。 */}</div>
     <AgentRecentChats agent={agent} scope={scope} chats={chats} ctx={ctx} limit={3} />
-    <AgentChatControls agent={agent} scope={scope} sessionId={chatSessionId} models={models} catalog={catalog} ctx={ctx} busy={busy} /></div>);
+    <AgentChatButton agent={agent} busy={busy} cannot={chatDisabled} onOpen={onChat} /></div>);
 }

@@ -8,7 +8,7 @@ import { Avatar } from '../../components/Avatar';
 import { SESSION_STATUSES, SESSION_STATUS_LABEL, TREE_FILTER_STATES } from '../../../shared/status';
 import { TREE_SORTS, normalizeTreeSort, sortTreeRoots } from './treeSort';
 import type { TreeSort } from './treeSort';
-import { countTreeStates, matchesTreeState, normalizeTreeShowClosed, pruneTree, visibleTreeRoots } from './treeFilter';
+import { chatTreeRoots, countTreeStates, matchesTreeState, normalizeTreeShowClosed, pruneTree, visibleChatRoots, visibleTreeRoots } from './treeFilter';
 
 /* 筛选 / 排序下拉按钮（2026-12-15 Geeson 定稿）：筛选条只留两个纯图标按钮（先筛选、后排序），点击开合面板；外部 pointerdown 关、Esc 关；不挂遮罩（R7）。
    选中即关面板；按钮只显示图标，当前项在面板里高亮打 ✓，名称走 aria-label / title。宿主 React 类型里没有 useId，用模块级计数生成面板 id（aria-controls 用）。 */
@@ -47,7 +47,7 @@ const bootStatusF = (raw: unknown): string => (raw === 'running' || raw === 'clo
 const treeSortPick = (n: any) => ({ title: n.label || n.taskTitle, lastActive: n.lastActive });
 const flatOf = (list: any[], acc: any[] = []) => { for (const n of list) { acc.push(n); flatOf(n.children || [], acc); } return acc; };
 
-export function AgentTree({ treeData, agents, instances, tasks, onOpen, hideTitle }: any) {
+export function AgentTree({ treeData, agents, instances, tasks, chats, onOpen, hideTitle }: any) {
   /* v0.4 M4：树直接读 agent_sessions 行——instances 以 sessionRowId（行 id）对齐取会话名。 */
   const instBySession = new Map<string, any>((instances || []).map((i: any) => [String(i.id), i]));
   const ui0 = useRef<any>(null); if (ui0.current === null) ui0.current = loadTreeUi();
@@ -66,11 +66,15 @@ export function AgentTree({ treeData, agents, instances, tasks, onOpen, hideTitl
   /* 生效范围：所属任务在 state.tasks 里（已归档任务的会话不漏进来）且任务未收口；勾选后才加上已收口任务的会话。 */
   const taskById = new Map<string, any>((Array.isArray(tasks) ? tasks : []).map((t: any) => [String(t?.id), t]));
   const scoped = visibleTreeRoots(nested, { showClosed, taskById });
+  /* v29 直接对话：solo 会话按设计不进任务树数据（agentTree），这里按 state.agentChats 补成与任务根并列的独立根行。
+     两类根吃同一套筛选与排序：直接对话的「已完成」= 会话 closed / failed，未勾「显示已完成」时一并收起。 */
+  const chatScoped = visibleChatRoots(chatTreeRoots(chats, SESSION_STATUSES), { showClosed });
   /* 计数按当前生效范围算（含子会话）：「全部」= 范围内行数，「已完成」= closed + failed。 */
-  const shown = flatOf(scoped), stateCounts = countTreeStates(shown);
+  const shown = flatOf([...scoped, ...chatScoped]), stateCounts = countTreeStates(shown);
   const counts: Record<string, number> = { ...stateCounts, all: shown.length, closed: stateCounts.closed + stateCounts.failed };
-  /* 只排根（任务的 L1 负责人会话），根内子节点顺序不变；筛选按会话状态剪枝。 */
-  let items = sortTreeRoots(scoped, sort, treeSortPick);
+  /* 只排根（任务的 L1 负责人会话 ＋ 直接对话会话），根内子节点顺序不变；筛选按会话状态剪枝。
+     「按标题」时直接对话按其显示名参与同一套拼音排序（它有 label、没有任务编号）；「按最近活跃」按其最后活跃时间。 */
+  let items = sortTreeRoots([...scoped, ...chatScoped], sort, treeSortPick);
   if (statusF !== 'all') items = items.map(n => pruneTree(n, x => matchesTreeState(treeStateOf(x), statusF))).filter(Boolean);
   useEffect(() => { if (!bootRef.current && shown.length) { bootRef.current = true; if (!items.length) setStatusF('all'); } }, [shown.length, items.length]);
 
@@ -87,12 +91,16 @@ export function AgentTree({ treeData, agents, instances, tasks, onOpen, hideTitl
       <Avatar agent={{ name, avatarSeed: t.avatarSeed || t.name || t.sessionId || t.key, avatarColor: t.avatarColor }} size={16} />
       <span className="n">{name}</span>
       {(() => { const sess = t.sessionRowId ? instBySession.get(String(t.sessionRowId)) : null; return sess?.sessionName ? <span className="pl-tree-sessn" title={sess.sessionName}>{sess.sessionName}</span> : null; })()}
+      {t.chat && when ? <span className="pl-tree-chatwhen" title={when}>{when}</span> : null}
+      {t.chat ? <span className="pl-badge pl-tree-chatmark">{tr('agents.tree.chatTag')}</span> : null}
       <span className="s">{tr(TREE_STATE_LABEL[treeStateOf(t)])}</span>
       {pop === t.key ? <span className="pl-tree-pop" role="tooltip">
-        <span className="k">{tr('agents.tree.popRole')}</span><span className="v">{t.agentRole || '—'}</span>
-        <span className="k">{tr('agents.tree.popInstance')}</span><span className="v">{t.sessionRowId || t.sessionIdRef || '—'}</span>
-        {t.depth === 0 ? <><span className="k">{tr('agents.tree.popTask')}</span><span className="v">{t.taskTitle || '—'}</span></> : null}
-        {t.depth >= 1 ? <><span className="k">{tr('agents.tree.popNode')}</span><span className="v">{t.nodeName || '—'}</span></> : null}
+        {t.chat ? <><span className="k">{tr('agents.tree.popKind')}</span><span className="v">{tr('agents.tree.chatTag')}</span>
+          <span className="k">{tr('agents.tree.popAgent')}</span><span className="v">{t.agentName || '—'}</span></> : <>
+          <span className="k">{tr('agents.tree.popRole')}</span><span className="v">{t.agentRole || '—'}</span>
+          <span className="k">{tr('agents.tree.popInstance')}</span><span className="v">{t.sessionRowId || t.sessionIdRef || '—'}</span>
+          {t.depth === 0 ? <><span className="k">{tr('agents.tree.popTask')}</span><span className="v">{t.taskTitle || '—'}</span></> : null}
+          {t.depth >= 1 ? <><span className="k">{tr('agents.tree.popNode')}</span><span className="v">{t.nodeName || '—'}</span></> : null}</>}
         <span className="k">{tr('agents.tree.popLastActive')}</span><span className="v">{when || tr('agents.tree.noActivity')}</span></span> : null}</div>);
   };
   const renderTree = (node: any): React.ReactNode[] => [renderRow(node), ...(collapsed.has(node.key) ? [] : (node.children || [])).flatMap(renderTree)];
@@ -106,6 +114,6 @@ export function AgentTree({ treeData, agents, instances, tasks, onOpen, hideTitl
       <TreeMenu label={tr('agents.tree.sort.btn')} icon={<SortIcon />} value={sort} onPick={(k: string) => setSort(normalizeTreeSort(k))}
         items={TREE_SORTS.map(k => ({ key: k, text: tr(SORT_LABEL[k]) }))} />
       <button type="button" className="pl-button pl-icon-btn" title={tr('common.collapseAll')} aria-label={tr('common.collapseAll')} onClick={collapseAll}><ChevronsIcon up={true} size={13} /></button></div>
-    {!items.length ? <div className="pl-tree-empty">{shown.length ? <><strong>{tr('agents.tree.f.empty')}</strong><span>{`${tr('agents.tree.f.status')}：${statusF === 'all' ? tr('agents.tree.f.all') : tr(TREE_STATE_LABEL[statusF] || 'agents.tree.f.all')}`}</span></> : <><strong>{tr(nested.length ? 'agents.tree.noAgents' : 'empty.tree')}</strong><span>{tr('empty.treeHint')}</span></>}</div>
+    {!items.length ? <div className="pl-tree-empty">{shown.length ? <><strong>{tr('agents.tree.f.empty')}</strong><span>{`${tr('agents.tree.f.status')}：${statusF === 'all' ? tr('agents.tree.f.all') : tr(TREE_STATE_LABEL[statusF] || 'agents.tree.f.all')}`}</span></> : <><strong>{tr(nested.length || chatScoped.length ? 'agents.tree.noAgents' : 'empty.tree')}</strong><span>{tr('empty.treeHint')}</span></>}</div>
       : items.map(root => <div className="pl-tree-group" key={root.key}>{renderTree(root)}</div>)}</div>);
 }

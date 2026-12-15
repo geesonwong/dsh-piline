@@ -88,11 +88,10 @@
 .pl-sk-desc{margin:0;font-size:var(--pl-font-sm);color:var(--dsw-alias-label-primary);line-height:1.55;word-break:break-word} .pl-sk-sec-label{font-size:var(--pl-font-micro);font-weight:650;color:var(--dsw-alias-label-secondary);letter-spacing:.04em}
 .pl-sk-refs,.pl-sk-from-list,.pl-sk-files{margin:0;padding-left:18px;color:var(--dsw-alias-label-secondary);font-size:var(--pl-font-sm);line-height:1.5} .pl-sk-files{max-height:160px;overflow:auto}
 
-/* v29 Agent 直接对话：卡片 / 详情页的「对话」按钮 + 模型下拉，与「最近对话」行。只用令牌。 */
+/* v29 Agent 直接对话：卡片 / 详情页只留一个「对话」按钮（模型与思考强度进抽屉），与「最近对话」行。只用令牌。 */
 .pl-agent-card > .pl-agent-chat,.pl-agent-card > .pl-agent-chat-block{grid-column:1 / -1;min-width:0}
 .pl-agent-card > .pl-agent-chat{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:6px}
 .pl-agent-chat{display:flex;align-items:center;flex-wrap:wrap;gap:6px;min-width:0}
-.pl-agent-chat .pl-agent-chat-model{width:auto;min-width:76px;max-width:160px;height:24px;font-size:var(--pl-font-xs)}
 .pl-agent-chat .pl-agent-chat-start{height:24px;padding:0 10px;white-space:nowrap}
 .pl-agent-chat-error{flex-basis:100%}
 .pl-agent-chat-block{min-width:0}
@@ -102,3 +101,18 @@
 .pl-agent-chat-link{width:100%;background:none;border-top:none;border-left:none;border-right:none;color:inherit;text-align:left;cursor:pointer}
 .pl-agent-chat-link:hover .u{color:var(--dsw-alias-brand-primary)}
 .pl-agent-chat-link .when,.pl-agent-chat-link .model{color:var(--dsw-alias-label-secondary);font-size:var(--pl-font-xs);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+
+/* v29 对话抽屉：右侧浮层，自上而下＝标题 → 系统提示词（只读 4 行）→ Skills 胶囊 → 模型 / 思考强度 → 开启对话。 */
+.pl-agent-chat-panel{width:min(420px,100vw)}
+.pl-agent-chat-head{flex:none;display:flex;align-items:center;gap:8px;padding:12px 18px;border-bottom:1px solid var(--dsw-alias-border-l1)}
+.pl-agent-chat-title{margin:0;min-width:0;font-size:var(--pl-font-lg);font-weight:650;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pl-agent-chat-head .pl-drawer-close{position:static;flex:none;margin-left:auto}
+.pl-agent-chat-body{flex:1 1 auto;min-height:0;overflow:auto;padding:14px 18px;display:flex;flex-direction:column;gap:14px}
+.pl-agent-chat-sec h4{margin:0 0 6px;font-size:var(--pl-font-sm);font-weight:650;color:var(--dsw-alias-label-secondary)}
+.pl-agent-chat-prompt{margin:0;padding:8px 10px;max-height:220px;overflow:auto;white-space:pre-wrap;word-break:break-word;font-family:ui-monospace,Menlo,monospace;font-size:var(--pl-font-xs);line-height:1.55;color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-layer-2);border:1px solid var(--dsw-alias-border-l1);border-radius:var(--pl-radius-1)}
+.pl-agent-chat-sec .pl-mini{margin-top:6px}
+.pl-agent-chat-foot{flex:none;display:flex;flex-direction:column;gap:8px;padding:12px 18px;border-top:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1)}
+.pl-agent-chat-field{display:flex;align-items:center;gap:8px;min-width:0}
+.pl-agent-chat-field .k{flex:none;width:64px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--pl-font-xs);color:var(--dsw-alias-label-secondary)}
+.pl-agent-chat-field .pl-select{flex:1 1 auto;min-width:0}
+.pl-agent-chat-open{justify-content:center}

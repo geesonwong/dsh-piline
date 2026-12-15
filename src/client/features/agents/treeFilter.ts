@@ -43,3 +43,22 @@ export function pruneTree(node: any, pred: (n: any) => boolean): any {
   const kids = (node?.children || []).map((c: any) => pruneTree(c, pred)).filter(Boolean);
   return pred(node) || kids.length ? { ...node, children: kids } : null;
 }
+
+/* ===== 直接对话（solo）根行 =====
+   直接对话会话没有任务，按设计不进任务树数据（agentTree），由前端按 state.agentChats 补成与任务根并列的独立根行。
+   行名＝Agent 显示名；同一 Agent 的多次对话各占一行，靠行内的相对时间与状态区分。label 同时供「按标题」排序用。 */
+export function chatTreeRoots(chats: readonly any[], statuses: readonly string[]): any[] {
+  return (Array.isArray(chats) ? chats : []).filter((c: any) => c && c.sessionId).map((c: any) => {
+    const name = String(c.agentName || c.displayName || c.sessionId), state = statuses.includes(String(c.status)) ? String(c.status) : 'idle';
+    return {
+      key: `chat-${String(c.id)}`, chat: true, sessionId: String(c.sessionId), name, label: name,
+      agentRef: c.agentRef || null, agentName: name, avatarSeed: c.avatarSeed || name, avatarColor: c.avatarColor || null,
+      state, status: state, lastActive: Number(c.lastActiveAt || c.spawnedAt || 0) || null,
+      taskId: null, taskTitle: null, taskClosed: false, agentRole: null, children: [] as any[], depth: 0,
+    };
+  });
+}
+
+/** 直接对话根的生效范围：closed / failed 算「已完成」，未勾「显示已完成任务的会话」时一并收起。 */
+export const visibleChatRoots = <T>(roots: readonly T[], opts: { showClosed: boolean }): T[] =>
+  roots.filter((r: any) => !!opts.showClosed || !(r?.state === 'closed' || r?.state === 'failed'));

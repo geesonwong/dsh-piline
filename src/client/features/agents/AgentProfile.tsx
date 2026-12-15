@@ -10,9 +10,9 @@ import { AssetFields } from '../../components/AssetFields';
 import { PromptField } from '../../components/PromptEditor';
 import { SkillConfigDialog } from '../../components/SkillConfigDialog';
 import { parseOwnedSkills } from '../../../shared/owned-skills';
-import { AgentChatControls, AgentRecentChats } from './AgentChat';
+import { AgentChatButton, AgentRecentChats } from './AgentChat';
 
-export function AgentProfile({ agent, isNew, scope, graphs, act, busy, catalog, onClose, onCopy, initialKind, sessionId, chats, models, ctx, chatSessionId }: any) {
+export function AgentProfile({ agent, isNew, scope, graphs, act, busy, catalog, onClose, onCopy, initialKind, sessionId, chats, ctx, onChat }: any) {
   const shared = scope !== 'global' && agent && isShared(agent.id), readOnly = Boolean(shared);
   const [f, setF] = useState(() => {
     const displayName = agent?.displayName || agent?.name || '', avatarSeed = agent?.avatarSeed || agent?.name || '';
@@ -46,8 +46,8 @@ export function AgentProfile({ agent, isNew, scope, graphs, act, busy, catalog, 
       <button className="pl-button pl-icon-btn" onClick={() => dirty ? setLeave(true) : onClose()} aria-label={tr('nav.backAgents')} title={tr('nav.backAgents')}><BackIcon /></button>
       <div className="title"><span className="txt">{title}</span>{human ? <span className="pl-badge human">{tr('agents.kindHuman')}</span> : <span className="pl-badge agent">Agent</span>}<span className="pl-badge shared">{source}</span></div>
       <div className="pl-spacer" />
-      {/* v29 直接对话：详情页的「对话」按钮 + 模型下拉（共享 Agent 也可直接聊，不必先复制）。 */}
-      {isNew ? null : <AgentChatControls agent={agent} scope={scope} sessionId={chatSessionId} models={models} catalog={catalog} ctx={ctx} busy={busy} />}
+      {/* v29 直接对话：详情页与卡片同一个「对话」按钮，模型 / 思考强度在抽屉里选（共享 Agent 也不必先复制）。 */}
+      {isNew ? null : <AgentChatButton agent={agent} busy={busy} cannot={!sessionId} onOpen={onChat} />}
       {canCopy ? <button className="pl-button" disabled={busy || noSession} title={tr(noSession ? 'workflows.templateNeedWorkspace' : 'workflows.copyToWorkspace')} onClick={() => onCopy?.(agent)}>{tr('workflows.copyToWorkspace')}</button> : null}
       {canDelete ? <ConfirmButton label={tr('common.delete')} confirmLabel={tr('agents.deleteConfirm')} className="pl-button danger" armedClassName="" resetMs={3000} disabled={busy || usage.length > 0} title={usage.length ? tr('agents.deleteBlocked', { n: usage.length }) : tr('agents.softDeleteHint')} onConfirm={remove} /> : null}
       {!readOnly ? <button className="pl-button primary" disabled={busy || slugInvalid} onClick={save}>{tr(isNew ? 'common.create' : 'common.save')}</button> : null}</div>

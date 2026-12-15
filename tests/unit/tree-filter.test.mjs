@@ -71,3 +71,26 @@ test('pruneTree: a root survives when it or a descendant matches; only matching 
   assert.equal(pruneTree({ key: 'x', state: 'idle', children: [] }, n => n.state === 'running'), null);
   assert.equal(pruneTree({ key: 'x', state: 'running' }, n => n.state === 'running').children.length, 0, 'a matching node without children gets an empty children list');
 });
+
+/* ===== v29 直接对话（solo）根行：与任务根并列的独立根行，吃同一套筛选 / 收口规则 ===== */
+import { SESSION_STATUSES } from '../../lib/shared/status.js';
+import { chatTreeRoots, visibleChatRoots } from '../../lib/client/features/agents/treeFilter.js';
+
+const chat = (id, extra = {}) => ({ id, sessionId: `s-${id}`, agentName: 'Tom', status: 'idle', lastActiveAt: 100, spawnedAt: 100, ...extra });
+
+test('chat roots: every direct chat becomes an independent root row (no task), named after the Agent, state from the session enum', () => {
+  const roots = chatTreeRoots([chat('a', { status: 'running', lastActiveAt: 9 }), chat('b', { status: 'bogus', lastActiveAt: 5 }), { id: 'no-session', status: 'idle' }, null], SESSION_STATUSES);
+  assert.deepEqual(roots.map(r => r.key), ['chat-a', 'chat-b'], 'one row per chat that has a bound session; entries without a session are dropped');
+  assert.deepEqual(roots.map(r => [r.sessionId, r.name, r.label, r.state, r.lastActive]), [['s-a', 'Tom', 'Tom', 'running', 9], ['s-b', 'Tom', 'Tom', 'idle', 5]]);
+  assert.ok(roots.every(r => r.chat === true && r.taskId === null && r.taskTitle === null && r.children.length === 0 && r.depth === 0), 'direct chats have no task and no children');
+  assert.equal(roots[0].avatarSeed, 'Tom', 'avatar comes from the Agent row (falling back to the name)');
+  assert.deepEqual(chatTreeRoots(undefined, SESSION_STATUSES), []);
+});
+
+test('chat roots: closed / failed count as Completed — collapsed unless "show completed sessions" is on; other states always show', () => {
+  const roots = chatTreeRoots([chat('a', { status: 'closed' }), chat('b', { status: 'failed' }), chat('c', { status: 'idle' }), chat('d', { status: 'running' })], SESSION_STATUSES);
+  assert.deepEqual(visibleChatRoots(roots, { showClosed: false }).map(r => r.state), ['idle', 'running'], 'closed / failed direct chats are hidden by default');
+  assert.deepEqual(visibleChatRoots(roots, { showClosed: true }).map(r => r.state), ['closed', 'failed', 'idle', 'running'], 'the checkbox brings them back');
+  assert.deepEqual(roots.map(r => r.state), ['closed', 'failed', 'idle', 'running'], 'the input array is not mutated');
+  assert.deepEqual(visibleChatRoots([], { showClosed: true }), []);
+});

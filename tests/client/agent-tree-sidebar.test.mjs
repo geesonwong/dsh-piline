@@ -104,8 +104,9 @@ test('tree filter bar: filter dropdown first, sort dropdown follows, collapse-al
   assert.match(tree, /const collapseAll = \(\) => setCollapsed\(new Set\(items\.flatMap\(n => \(n\.children \|\| \[\]\)\.length \? \[String\(n\.key \|\| n\.sessionId\)\] : \[\]\)\)\);/, 'collapse-all folds every displayed row that has children');
   assert.ok(!/expandAll|expand-all|common\.expandAll/.test(tree), 'there is no expand-all button in the tree');
   assert.ok(dict.zh['common.collapseAll'] && dict.en['common.collapseAll'], 'collapse-all copy exists in zh and en');
-  /* 行里不再渲染 L1 / L2 层级徽标；悬停卡片里的角色 / 实例信息保留。 */
-  assert.ok(!/pl-badge/.test(tree), 'no L1 / L2 tier badge is rendered in a tree row');
+  /* 行里不再渲染 L1 / L2 层级徽标；悬停卡片里的角色 / 实例信息保留。
+     v29：行里唯一的徽标是直接对话根行的「对话」小标，绝不是层级徽标。 */
+  assert.deepEqual([...tree.matchAll(/className="pl-badge[^"]*"/g)].map(m => m[0]), ['className="pl-badge pl-tree-chatmark"'], 'the only row badge is the direct-chat mark, never an L1 / L2 tier badge');
   assert.ok(!/t\.tier/.test(tree), 'the tier field is no longer read for a row badge');
   assert.match(tree, /<span className="k">\{tr\('agents\.tree\.popRole'\)\}<\/span><span className="v">\{t\.agentRole \|\| '—'\}<\/span>/, 'the hover card still shows the role');
   assert.match(tree, /<span className="k">\{tr\('agents\.tree\.popInstance'\)\}<\/span><span className="v">\{t\.sessionRowId \|\| t\.sessionIdRef \|\| '—'\}<\/span>/, 'the hover card still shows the instance id');
@@ -114,8 +115,8 @@ test('tree filter bar: filter dropdown first, sort dropdown follows, collapse-al
   assert.match(tree, /saveTreeUi\(\{ status: statusF, sort, collapsed: \[\.\.\.collapsed\], showClosed \}\); \}, \[statusF, sort, collapsed, showClosed\]\);/, 'sort, status and the show-closed checkbox are persisted with the tree ui prefs');
   assert.ok(!/ui0\.current\.task|task:\s*\w/.test(tree), 'the stored `task` field is never read or written back');
   assert.match(tree, /if \(!items\.length\) setStatusF\('all'\);/, 'an empty filtered tree falls back to All');
-  assert.match(tree, /let items = sortTreeRoots\(scoped, sort, treeSortPick\);/, 'only the roots are sorted (the ones inside the active scope)');
-  assert.match(tree, /const treeSortPick = \(n: any\) => \(\{ title: n\.label || n\.taskTitle, lastActive: n\.lastActive \}\);/, 'sort reads the root display name (task id + title), falling back to taskTitle, and lastActive');
+  assert.match(tree, /let items = sortTreeRoots\(\[\.\.\.scoped, \.\.\.chatScoped\], sort, treeSortPick\);/, 'only the roots are sorted (task roots plus the direct-chat roots inside the active scope)');
+  assert.match(tree, /const treeSortPick = \(n: any\) => \(\{ title: n\.label \|\| n\.taskTitle, lastActive: n\.lastActive \}\);/, 'sort reads the root display name (task id + title), falling back to taskTitle, and lastActive');
   assert.equal(dict.zh['agents.tree.sort.title'], '按标题'); assert.equal(dict.en['agents.tree.sort.title'], 'By title');
   assert.equal(dict.zh['agents.tree.sort.recent'], '按最近活跃'); assert.equal(dict.en['agents.tree.sort.recent'], 'By recent');
   for (const key of ['agents.tree.sort.label', 'agents.tree.sort.title', 'agents.tree.sort.recent']) assert.ok(dict.en[key] && dict.zh[key], `${key} exists in zh and en`);
@@ -124,13 +125,13 @@ test('tree filter bar: filter dropdown first, sort dropdown follows, collapse-al
 /* 2026-12-15 Geeson 定稿：Agent 树默认只显示未收口任务的会话；筛选三项 + 勾选项。行为守卫在 tests/unit/tree-filter.test.mjs。 */
 test('tree default scope: sessions of closed tasks are hidden unless the checkbox is on; sessions of tasks missing from state.tasks (archived) never leak in', () => {
   const tree = readClientFile('features/agents/AgentTree.tsx'), ws = readClientFile('features/tasks/TaskWorkspace.tsx');
-  assert.match(ws, /<AgentTree treeData=\{treeData\} agents=\{props\.state\.agents \|\| \[\]\} instances=\{props\.state\.instances \|\| \[\]\} tasks=\{props\.state\.tasks \|\| \[\]\} hideTitle/, 'TaskWorkspace hands state.tasks to the tree so task status comes from the same list the task page shows');
-  assert.match(tree, /export function AgentTree\(\{ treeData, agents, instances, tasks, onOpen, hideTitle \}: any\) \{/, 'the tree takes the task list as a prop');
+  assert.match(ws, /<AgentTree treeData=\{treeData\} agents=\{props\.state\.agents \|\| \[\]\} instances=\{props\.state\.instances \|\| \[\]\} tasks=\{props\.state\.tasks \|\| \[\]\} chats=\{treeChats\} hideTitle/, 'TaskWorkspace hands state.tasks to the tree so task status comes from the same list the task page shows');
+  assert.match(tree, /export function AgentTree\(\{ treeData, agents, instances, tasks, chats, onOpen, hideTitle \}: any\) \{/, 'the tree takes the task list and the direct-chat list as props');
   assert.match(tree, /const taskById = new Map<string, any>\(\(Array\.isArray\(tasks\) \? tasks : \[\]\)\.map\(\(t: any\) => \[String\(t\?\.id\), t\]\)\);/, 'tasks are indexed by id');
   assert.match(tree, /const \[showClosed, setShowClosed\] = useState\(\(\) => normalizeTreeShowClosed\(ui0\.current\.showClosed\)\);/, 'the checkbox boots from the stored tree ui pref (absent field → unchecked)');
   assert.match(tree, /if \(statusF !== 'all'\) items = items\.map\(n => pruneTree\(n, x => matchesTreeState\(treeStateOf\(x\), statusF\)\)\)\.filter\(Boolean\);/, 'the session filter prunes on top of the default scope; All does not filter by session state');
-  assert.match(tree, /import \{ countTreeStates, matchesTreeState, normalizeTreeShowClosed, pruneTree, visibleTreeRoots \} from '\.\/treeFilter';/, 'the scope / filter rules live in the pure treeFilter module');
-  assert.match(tree, /const shown = flatOf\(scoped\), stateCounts = countTreeStates\(shown\);/, 'counts are computed over the active scope, not the raw tree');
+  assert.match(tree, /import \{ chatTreeRoots, countTreeStates, matchesTreeState, normalizeTreeShowClosed, pruneTree, visibleChatRoots, visibleTreeRoots \} from '\.\/treeFilter';/, 'the scope / filter rules (task roots and direct-chat roots alike) live in the pure treeFilter module');
+  assert.match(tree, /const shown = flatOf\(\[\.\.\.scoped, \.\.\.chatScoped\]\), stateCounts = countTreeStates\(shown\);/, 'counts are computed over the active scope (task rows plus direct-chat rows), not the raw tree');
   assert.match(tree, /const counts: Record<string, number> = \{ \.\.\.stateCounts, all: shown\.length/, 'the All count is the number of rows in the active scope');
   /* 勾选项是筛选面板里的第四项：真内容、aria-checked、点一下切换且面板不关（单选项点一下即关）。 */
   const bar = sliceBetween(tree, '<div className="pl-tree-filters">', '</div>\n    {!items.length');
@@ -143,4 +144,28 @@ test('tree default scope: sessions of closed tasks are hidden unless the checkbo
   assert.ok(bundle.includes('agents.tree.f.showClosed') && bundle.includes('pl-tree-dd-check'), 'the checkbox copy and style are in the built bundle');
   for (const k of ['agents.tree.f.all', 'agents.tree.st.running', 'agents.tree.st.completed']) assert.ok(dict.zh[k] && dict.en[k], `${k} exists in zh and en`);
   assert.ok(!('agents.tree.f.closed' in dict.zh) && !('agents.tree.f.completed' in dict.zh), 'the Completed option reuses the session status word: no second key is coined');
+});
+
+/* ===== v29 直接对话（solo）在 Agent 树里的独立根行（2026-12-15 Geeson 反馈：任务页左栏看不到直接对话）===== */
+test('tree chat rows: direct chats join the task roots as independent rows with a 对话 tag, eating the same filter / show-closed rules, and open their own session', () => {
+  const tree = readClientFile('features/agents/AgentTree.tsx'), ws = readClientFile('features/tasks/TaskWorkspace.tsx');
+  /* 数据源是 state.agentChats（不塞进 agentTree，不往任务树数据里 push）。 */
+  assert.match(tree, /const chatScoped = visibleChatRoots\(chatTreeRoots\(chats, SESSION_STATUSES\), \{ showClosed \}\);/, 'direct chats come from the chat list and obey the show-closed checkbox');
+  assert.match(ws, /const treeChats = Array\.isArray\(props\.state\.agentChats\) \? props\.state\.agentChats : \[\];/, 'TaskWorkspace reads state.agentChats');
+  assert.match(ws, /\{treeData\.length \|\| treeChats\.length \? <AgentTree /, 'the rail renders the tree when either tasks or direct chats exist');
+  assert.ok(!/agentTree[\s\S]{0,40}chatTreeRoots/.test(tree), 'chat rows are not pushed into the task tree data');
+  /* 独立根行：与任务根并列进同一个 items（排序 + 筛选都覆盖两类），行尾带「对话」小标与相对时间。 */
+  assert.match(tree, /let items = sortTreeRoots\(\[\.\.\.scoped, \.\.\.chatScoped\], sort, treeSortPick\);/, 'both kinds of roots are sorted together');
+  assert.match(tree, /if \(statusF !== 'all'\) items = items\.map\(n => pruneTree\(n, x => matchesTreeState\(treeStateOf\(x\), statusF\)\)\)\.filter\(Boolean\);/, 'the state filter applies to every row, direct chats included');
+  assert.match(tree, /\{t\.chat \? <span className="pl-badge pl-tree-chatmark">\{tr\('agents\.tree\.chatTag'\)\}<\/span> : null\}/, 'the row ends with the 对话 tag');
+  assert.match(tree, /\{t\.chat && when \? <span className="pl-tree-chatwhen" title=\{when\}>\{when\}<\/span> : null\}/, 'the row also shows the relative time so two chats of the same Agent stay distinguishable');
+  assert.match(tree, /onClick=\{\(\) => onOpen && t\.sessionId && onOpen\(t\.sessionId\)\}/, 'clicking a row opens that session (same openAgentSession path as task rows)');
+  assert.match(tree, /\{tr\(nested\.length \|\| chatScoped\.length \? 'agents\.tree\.noAgents' : 'empty\.tree'\)\}/, 'the empty copy knows direct chats count as rows');
+  /* 悬停卡片对直接对话给「类型 / Agent」，不再谎报任务或环节。 */
+  assert.match(tree, /\{t\.chat \? <><span className="k">\{tr\('agents\.tree\.popKind'\)\}<\/span><span className="v">\{tr\('agents\.tree\.chatTag'\)\}<\/span>/, 'the hover card names the row type for direct chats');
+  for (const key of ['agents.tree.chatTag', 'agents.tree.popKind', 'agents.tree.popAgent']) assert.ok(dict.zh[key] && dict.en[key], `${key} exists in zh and en`);
+  assert.equal(dict.zh['agents.tree.chatTag'], '对话'); assert.equal(dict.en['agents.tree.chatTag'], 'Chat');
+  assert.ok(bundle.includes('pl-tree-chatmark') && bundle.includes('agents.tree.chatTag'), 'the tag class and copy are in the built bundle');
+  const css = readFileSync(new URL('../../src/client/styles/tasks.css', import.meta.url), 'utf8');
+  assert.match(css, /\.pl-tree-row \.pl-tree-chatwhen\{[^}]*font-size:var\(--pl-font-micro\)/, 'the tree row time uses a token');
 });

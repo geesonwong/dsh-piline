@@ -13,6 +13,8 @@ export function TaskWorkspace(props: any) {
   const [barWide, setBarWide] = useState(true), [avail, setAvail] = useState<number | null>(null), [treeResizing, setTreeResizing] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null), cleanupRef = useRef<(() => void) | null>(null);
   const treeData = Array.isArray(props.state.agentTree) ? props.state.agentTree : (props.state.agentTree?.roots || props.state.agentTree?.flat || []);
+  /* v29 直接对话：solo 会话不进任务树数据，按 state.agentChats 另补成树里的独立根行。 */
+  const treeChats = Array.isArray(props.state.agentChats) ? props.state.agentChats : [];
   const wsName = String(props.state.workspace?.name || '').trim();
 
   useLayoutEffect(() => {
@@ -51,7 +53,7 @@ export function TaskWorkspace(props: any) {
       <div className="pl-tree-col-body">
         <div className="pl-tree-col-head"><strong title={tr('agents.tree.title')}>{wsName ? `${tr('agents.tree.title')} · ${wsName}` : tr('agents.tree.title')}</strong><span className="pl-spacer" />
           <button className="pl-mini pl-tree-collapse" onClick={() => setRail(false)} aria-expanded={true} aria-label={tr('agents.tree.collapse')} title={tr('agents.tree.collapse')}>»</button></div>
-        {treeData.length ? <AgentTree treeData={treeData} agents={props.state.agents || []} instances={props.state.instances || []} tasks={props.state.tasks || []} hideTitle onOpen={(sid: string) => openAgentSession(props.ctx, sid)} />
+        {treeData.length || treeChats.length ? <AgentTree treeData={treeData} agents={props.state.agents || []} instances={props.state.instances || []} tasks={props.state.tasks || []} chats={treeChats} hideTitle onOpen={(sid: string) => openAgentSession(props.ctx, sid)} />
           : <div className="pl-tree"><div className="pl-tree-empty"><strong>{tr('empty.tree')}</strong><span>{tr('empty.treeHint')}</span></div></div>}</div></aside>
     ) : <button className="pl-tree-rail" onClick={() => setRail(true)} aria-label={tr('agents.tree.expand')} title={tr('agents.tree.expand')} aria-expanded={false}><span className="ic">«</span><span className="lbl">Agent</span></button>}</div>);
 }

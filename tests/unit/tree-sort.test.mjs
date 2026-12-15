@@ -36,3 +36,17 @@ test('tree sort by title: task title order, roots without a title go last, ties 
   assert.deepEqual(sortTreeRoots(nums, 'title', pick).map(n => n.key), ['z', 'y', 'x'], 'title numbers compare numerically (T1 < T2 < T10)');
   assert.deepEqual(roots.map(n => n.key), ['a', 'b', 'c', 'd', 'e', 'f'], 'the input array is not mutated');
 });
+
+/* v29 直接对话根行与任务根排在一起：
+   「按标题」用直接对话的显示名（label）参与同一套拼音排序（它没有任务编号也没有任务标题）；
+   「按最近活跃」用其最后活跃时间；信息相同的行保持输入顺序（稳定），两类根的相对位置由取值决定而不靠固定分组。 */
+test('tree sort mixed roots: direct-chat rows sort by display name under "by title" and by lastActive under "by recent", stably', () => {
+  const chatRow = (id, name, lastActive) => ({ key: 'chat-' + id, chat: true, label: name, taskTitle: null, lastActive, children: [] });
+  const mixed = [root('t1', '立项改造', 300), chatRow('a', 'Mike', 500), root('t2', '收尾', 100), chatRow('b', 'Tom', 200), chatRow('c', 'Mike', 400)];
+  const keys = list => list.map(n => n.key), pickLikeTree = n => ({ title: n.label || n.taskTitle, lastActive: n.lastActive });   // 与 AgentTree 的 treeSortPick 同口径
+  assert.deepEqual(keys(sortTreeRoots(mixed, 'title', pickLikeTree)), ['t1', 't2', 'chat-a', 'chat-c', 'chat-b'], 'pinyin: Chinese task titles first, then chat rows by display name; equal names keep input order');
+  assert.deepEqual(keys(sortTreeRoots(mixed, 'recent', pickLikeTree)), ['chat-a', 'chat-c', 't1', 'chat-b', 't2'], 'lastActive descending regardless of row type');
+  assert.deepEqual(keys(mixed), ['t1', 'chat-a', 't2', 'chat-b', 'chat-c'], 'the input array is not mutated');
+  const noActivity = [...mixed, { key: 'chat-d', chat: true, label: 'Zoe', taskTitle: null, lastActive: null, children: [] }];
+  assert.equal(keys(sortTreeRoots(noActivity, 'recent', pickLikeTree)).at(-1), 'chat-d', 'a chat row without lastActive also goes last');
+});

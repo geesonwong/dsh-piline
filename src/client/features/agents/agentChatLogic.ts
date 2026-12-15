@@ -15,9 +15,15 @@ export function chatAgentKey(agent: any, scope: any): string {
 /** Agent 直接对话是全局共享的（不复制到工作区）还是本工作区自有的。 */
 export const isGlobalChatAgent = (agent: any, scope: any): boolean => scope === 'global' || String(agent?.id ?? '').startsWith('shared:');
 
-/** 点「对话」时发给 Host 的入参：共享 Agent 传裸 id + scope='global'；工作区 Agent 传其 id。 */
-export function chatStartPayload(agent: any, scope: any, model: string): { agentId: string; scope: 'workspace' | 'global'; model: string } {
-  return { agentId: String(agent?.id ?? '').replace(/^shared:agent:/, ''), scope: isGlobalChatAgent(agent, scope) ? 'global' : 'workspace', model: String(model ?? '') };
+/** 只读预览 / 开对话两处共用的 Agent 定位入参：共享 Agent 传裸 id + scope='global'；工作区 Agent 传其 id。 */
+export function chatRefPayload(agent: any, scope: any): { agentId: string; scope: 'workspace' | 'global' } {
+  return { agentId: String(agent?.id ?? '').replace(/^shared:agent:/, ''), scope: isGlobalChatAgent(agent, scope) ? 'global' : 'workspace' };
+}
+
+/** 点「开始」时发给 Host 的入参：模型空串＝宿主默认；思考强度只在选中具体模型且非空时才下发（缺省＝适配器默认）。 */
+export function chatStartPayload(agent: any, scope: any, model: string, reasoningEffort = ''): { agentId: string; scope: 'workspace' | 'global'; model: string; reasoningEffort?: string } {
+  const effort = String(reasoningEffort ?? '').trim(), base = { ...chatRefPayload(agent, scope), model: String(model ?? '') };
+  return effort ? { ...base, reasoningEffort: effort } : base;
 }
 
 /** 某个 Agent 的直接对话（Host 已按最新在前排序）。 */
@@ -28,6 +34,9 @@ export const chatsOfAgent = (chats: any, agent: any, scope: any): any[] => {
 
 /** 该 Agent 上次选的模型；没有则空串（＝宿主默认）。 */
 export const rememberedChatModel = (models: any, agent: any, scope: any): string => String(models?.[chatAgentKey(agent, scope)] ?? '');
+
+/** 该 Agent 上次选的思考强度；没有则空串（＝适配器默认）。 */
+export const rememberedChatEffort = (efforts: any, agent: any, scope: any): string => String(efforts?.[chatAgentKey(agent, scope)] ?? '');
 
 /** 最近对话的状态词只用会话枚举（计划中 / 运行中 / 空闲 / 已完成 / 失败）；未知值归到「空闲」。 */
 export const chatStatusOf = (chat: any, statuses: readonly string[]): string => (statuses.includes(String(chat?.status)) ? String(chat.status) : 'idle');
@@ -42,4 +51,31 @@ export function chatModelGroups(options: any[]): Array<{ group: string; items: A
     groups.set(g, list);
   }
   return [...groups].map(([group, items]) => ({ group, items }));
+}
+
+/** 某个 'provider/model' 在宿主模型目录里声明的思考强度（适配器定义，宿主 llm.resolveModelInfo 的可投影部分）。
+ *  没有声明 / 取不到 → null：前端据此隐藏强度下拉，绝不自己编「低/中/高」。 */
+export function chatEffortOptions(catalog: any, model: any): { efforts: Array<{ id: string; name: string }>; defaultEffort: string } | null {
+  const raw = String(model ?? '').trim(), slash = raw.indexOf('/');
+  if (slash <= 0) return null;   // 空串＝宿主默认：默认模型的强度由宿主决定，界面不自造
+  const provider = raw.slice(0, slash), id = raw.slice(slash + 1);
+  const p = (catalog?.providers || []).find((x: any) => String(x?.id) === provider);
+  const m = (p?.models || []).find((x: any) => String(x?.id) === id), declared = m?.reasoning;
+  const efforts = (Array.isArray(declared?.efforts) ? declared.efforts : [])
+    .map((e: any) => ({ id: String(e?.id ?? ''), name: String(e?.name || e?.id || '') })).filter((e: any) => e.id);
+  if (!efforts.length) return null;
+  return { efforts, defaultEffort: String(declared?.defaultEffort || '') };
+}
+
+/** 实际生效的思考强度：记住的值只在「当前模型确实声明了这个 effort」时才算数——换模型后不把上一个模型的字符串带过去。 */
+export function effectiveChatEffort(option: { efforts: Array<{ id: string }> } | null, remembered: any): string {
+  const v = String(remembered ?? ''), list = option?.efforts || [];
+  return list.some(e => e.id === v) ? v : '';
+}
+
+/** 提示词预览：默认只看前 4 行，超出时给 clipped 标记（由界面决定要不要「展开」）。空文本原样返回空串。 */
+export function promptPreview(text: any, maxLines = 4): { text: string; clipped: boolean } {
+  const lines = String(text ?? '').split('\n');
+  if (lines.length <= maxLines) return { text: lines.join('\n'), clipped: false };
+  return { text: lines.slice(0, maxLines).join('\n'), clipped: true };
 }

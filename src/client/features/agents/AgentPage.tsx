@@ -1,17 +1,27 @@
-import React, { useState, useEffect } from 'react';
+import React, { useRef, useState, useEffect } from 'react';
 import { tr } from '../../i18n';
 import { isShared, usageOf } from '../../lib/format';
 import { fetchCatalog } from '../../store/api';
+import { nextOverlayKey, OverlaySlot } from '../../bridge/overlay';
 import { EmptyState, FilterBar, SectionHead } from '../../components/FormPrimitives';
 import { Modal } from '../../components/Modal';
 import { Avatar } from '../../components/Avatar';
 import { AgentCard } from './AgentCard';
 import { AgentProfile } from './AgentProfile';
+import { AgentChatDrawer } from './AgentChat';
 
-export function AgentPage({ scope, agents, graphs, act, busy, copyAgent, sessionId, chats, models, ctx, chatSessionId }: any) {
+export function AgentPage({ scope, agents, graphs, act, busy, copyAgent, sessionId, chats, models, efforts, ctx, chatSessionId }: any) {
   const [query, setQuery] = useState(''), [detail, setDetail] = useState<{ agent: any; isNew: boolean; initialKind: string } | null>(null);
   const [catalog, setCatalog] = useState<{ providers: any[]; skills: any[] }>({ providers: [], skills: [] }), [tplOpen, setTplOpen] = useState(false), [tplPicked, setTplPicked] = useState<string | null>(null);
+  /* v29 直接对话抽屉：数据源在本页（catalog / 模型记忆 / 思考强度 / 绑定会话）。浮层经 OverlaySlot 挂载，
+     只有抽屉真的打开时才挂（R7：不留空遮罩）；Esc 与关闭按钮都在抽屉内。 */
+  const [chatAgent, setChatAgent] = useState<any>(null);
+  const chatOverlayRef = useRef<string | null>(null); if (chatOverlayRef.current === null) chatOverlayRef.current = nextOverlayKey();
+  const chatDisabled = !chatSessionId;
   useEffect(() => { let alive = true; fetchCatalog(sessionId).then(d => { if (alive && d) setCatalog(d); }).catch(() => {}); return () => { alive = false; }; }, [sessionId]);
+  const chatDrawer = chatAgent ? <OverlaySlot id={chatOverlayRef.current}>
+    <AgentChatDrawer agent={chatAgent} scope={scope} sessionId={chatSessionId} models={models} efforts={efforts} catalog={catalog} ctx={ctx} busy={busy} cannot={chatDisabled} onClose={() => setChatAgent(null)} />
+  </OverlaySlot> : null;
 
   const all = Array.isArray(agents) ? agents : [], local = scope === 'global' ? [] : all.filter((a: any) => !isShared(a.id)), global = all.filter((a: any) => scope === 'global' || isShared(a.id));
   /* v0.3.0 M2：模板创建弹框的数据源＝全局 Agent 模板。 */
@@ -21,11 +31,11 @@ export function AgentPage({ scope, agents, graphs, act, busy, copyAgent, session
   const sortList = (list: any[]) => [...list].sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')) || String(a.displayName || a.name || '').localeCompare(String(b.displayName || b.name || '')));
   const localList = sortList(local.filter(match)), globalList = sortList(global.filter(match));
   const open = (agent: any, isNew = false, initialKind = 'agent') => setDetail({ agent, isNew, initialKind }), onCopy = (agent: any) => copyAgent?.(agent);
-  if (detail) return <div className="pl-agent-page"><div className="pl-agent-body"><AgentProfile agent={detail.agent} isNew={detail.isNew} initialKind={detail.initialKind} scope={scope} graphs={graphs} act={act} busy={busy} catalog={catalog} sessionId={sessionId} onClose={() => setDetail(null)} onCopy={onCopy} chats={chats} models={models} ctx={ctx} chatSessionId={chatSessionId} /></div></div>;
+  if (detail) return <div className="pl-agent-page"><div className="pl-agent-body"><AgentProfile agent={detail.agent} isNew={detail.isNew} initialKind={detail.initialKind} scope={scope} graphs={graphs} act={act} busy={busy} catalog={catalog} sessionId={chatSessionId || sessionId} onClose={() => setDetail(null)} onCopy={onCopy} chats={chats} ctx={ctx} onChat={setChatAgent} /></div>{chatDrawer}</div>;
 
   /* v0.3.0 M2 / v0.4 M10：工作区只列自有 Agent，分组标题为 Agents（不误用工作流的 workflows.groupOwn）。 */
   const groups = scope === 'global' ? [{ key: 'global', title: tr('workflows.templateGroup'), list: globalList }] : [{ key: 'local', title: tr('agents.groupOwn'), list: localList }];
-  const grid = (list: any[]) => <div className="pl-agent-grid">{list.map((a: any) => <AgentCard key={a.id} agent={a} scope={scope} usage={usageOf(a.id, graphs).length} busy={busy} catalog={catalog} onOpen={() => open(a)} onCopy={onCopy} chats={chats} models={models} ctx={ctx} chatSessionId={chatSessionId} />)}</div>;
+  const grid = (list: any[]) => <div className="pl-agent-grid">{list.map((a: any) => <AgentCard key={a.id} agent={a} scope={scope} usage={usageOf(a.id, graphs).length} busy={busy} onOpen={() => open(a)} onCopy={onCopy} chats={chats} ctx={ctx} onChat={setChatAgent} chatDisabled={chatDisabled} />)}</div>;
   /* 真人只能有一个：工作区种子已带一个，界面不再提供新建入口（2026-12-12 Geeson）。
      既有真人的改名、头像与删除仍走 AgentProfile；Host 的 agent.create 能力保留。 */
   const blankBtn = <button className="pl-button primary" disabled={busy} onClick={() => open(null, true, 'agent')}>{tr(scope === 'global' ? 'agents.newShared' : 'agents.newAgent')}</button>;
@@ -61,5 +71,5 @@ export function AgentPage({ scope, agents, graphs, act, busy, copyAgent, session
         <div className="pl-modal-actions">
           <button className="pl-button" disabled={busy} onClick={() => setTplOpen(false)}>{tr('common.cancel')}</button>
           <button className="pl-button primary" disabled={busy || !tplAgent} onClick={async () => { if (!tplAgent) return; setTplOpen(false); await copyAgent?.(tplAgent); }}>{tr('agents.templateUse')}</button>
-        </div></div></Modal> : null}</div>);
+        </div></div></Modal> : null}{chatDrawer}</div>);
 }
