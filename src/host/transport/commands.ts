@@ -15,7 +15,7 @@ export const COMMAND_DEFS = [
   { name: 'piline-stop', description: 'PiLine：终止任务（危险）：第一次执行仅要求确认，60 秒内再执行才终止；参数为任务编号或 id' },
 ];
 
-export async function runPilineCommand(svc: any, wctx: WorkspaceContext, stopConfirmAt: BoundedMap<string, number>, name: string, agent: any, rawInput: any, signal: any = null) {
+export async function runPilineCommand(svc: Record<string, any>, wctx: WorkspaceContext, stopConfirmAt: BoundedMap<string, number>, name: string, agent: Record<string, any> | null, rawInput: unknown, signal: unknown = null) {
   if (name === 'piline-run') {
     const errors: string[] = [], m = String(rawInput || '').trim().match(/^(\S+)\s+([\s\S]+)$/), graphName = m?.[1] || null, need = m ? m[2].trim() : '';
     if (!m) errors.push('用法：/piline-run <工作流名> <需求一句话>');
@@ -34,23 +34,22 @@ export async function runPilineCommand(svc: any, wctx: WorkspaceContext, stopCon
     return { kind: 'success', text: `已启动 ${run.displayId}「${need.slice(0, 40)}」（L1 ${run.l1Pending ? '待派生：' + (run.reason || '') : '已派生'}）。taskId=${run.taskId}` };
   }
   if (name === 'piline-tasks') {
-    const lines = svc.stateForContext(wctx).tasks.flatMap((t: any) => {
-      const human = (t.nodes || []).filter((n: any) => n.status === 'blocked' && n.blockedReason === 'human');
-      if (t.status === 'running') return [`${t.displayId} 运行中 ${t.title}（${(t.nodes || []).filter((n: any) => n.status === 'running').length} 个环节进行中${human.length ? `，${human.length} 个待人工确认` : ''}）`];
-      return [];
+    const lines = svc.stateForContext(wctx).tasks.flatMap((t: Record<string, any>) => {
+      const human = (t.nodes || []).filter((n: Record<string, any>) => n.status === 'blocked' && n.blockedReason === 'human');
+      return t.status === 'running' ? [`${t.displayId} 运行中 ${t.title}（${(t.nodes || []).filter((n: Record<string, any>) => n.status === 'running').length} 个环节进行中${human.length ? `，${human.length} 个待人工确认` : ''}）`] : [];
     });
     return { kind: 'success', text: lines.length ? lines.join('\n') : '当前没有运行中或待人工决策的任务。' };
   }
   if (name === 'piline-workflows') {
     const local = publishedGraphVersions(wctx.db);
     const shared = (wctx.globalDb ? sharedGraphVersions(wctx.globalDb) : []) || [];
-    const lines = [...local.map((r: any) => `${r.name}（v${r.version}）`), ...shared.map((r: any) => `${r.name}（v${r.version}，全局共享）`)];
+    const lines = [...local.map((r: Record<string, any>) => `${r.name}（v${r.version}）`), ...shared.map((r: Record<string, any>) => `${r.name}（v${r.version}，全局共享）`)];
     return { kind: 'success', text: lines.length ? '可用工作流：\n' + lines.join('\n') : '没有可用工作流。' };
   }
   if (name === 'piline-pause' || name === 'piline-resume' || name === 'piline-stop') {
     const ref = String(rawInput || '').trim(), t = resolveTaskRef(wctx.db, ref);
     if (!t) {
-      const choices = recentActiveTasks(wctx.db).map((r: any) => `${padDisplayId(r.displayId)} ${r.title}`).join('；');
+      const choices = recentActiveTasks(wctx.db).map((r: Record<string, any>) => `${padDisplayId(r.displayId)} ${r.title}`).join('；');
       return { kind: 'error', text: `未找到任务：${ref || '(empty)'}。${choices ? '运行中的任务：' + choices : '当前没有运行中任务。'}` };
     }
     if (name === 'piline-pause') { svc.pauseTask({ taskId: t.id }, wctx); return { kind: 'success', text: `${t.display_id} 已暂停。` }; }

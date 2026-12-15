@@ -8,7 +8,8 @@ import type { ActorRole } from '../../shared/contracts.js';
 import type { ActionPayload } from '../../shared/action-contracts.js';
 
 type ServiceLike = Record<string, any>;
-type ToolHandler = (args: ActionPayload, exec: { callId?: string; agent?: { id?: unknown }; signal?: unknown } | null | undefined, sessionId?: string) => unknown;
+type ToolExec = { callId?: string; agent?: { id?: unknown }; signal?: unknown } | null | undefined;
+type ToolHandler = (args: ActionPayload, exec: ToolExec, sessionId?: string) => unknown;
 
 const output = { schema: { type: 'object' }, render: (_a: unknown, v: unknown) => [{ type: 'text', text: JSON.stringify(v ?? {}) }] };
 const obj = (properties: ActionPayload, required: string[] = []) => ({ type: 'object', properties, required, additionalProperties: false });
@@ -21,22 +22,22 @@ const ownedSkillsArg = (description: string) => ({
   items: { type: 'object', additionalProperties: false, required: ['name', 'files'], properties: { name: str('技能名（目录名以 SKILL.md 文件头的 name 为准）'), files: { type: 'object', description: '相对路径 → 文本内容；必须含 SKILL.md', additionalProperties: { type: 'string' } } } },
 });
 const restArgs = (args: ActionPayload) => { const { scope: _s, ...rest } = args || {}; return rest; };
+const catchMsg = (e: unknown) => (e as { message?: string })?.message || String(e);
 
-export function buildDiagnostics(service: ServiceLike, sessionId: any = null) {
+export function buildDiagnostics(service: ServiceLike, sessionId: unknown = null) {
   const sub = service.runtime?.subagents;
-  const outAny: ActionPayload = { commands: [...service.registrations.commands], skills: [...service.registrations.skills], tools: [...service.registrations.tools], registeredAt: service.registrations.registeredAt, promptSection: { ...service.promptSectionDiag } };
-  outAny.runtime = { hasSubagents: !!sub, hasAgents: !!service.runtime?.agents, continuableProvider: service.runtime?.continuableProvider || null, providers: sub?.listProviders ? sub.listProviders() : null };
-  if (service.commandsInstanceInfo) outAny.commandsInstanceInfo = service.commandsInstanceInfo;
+  const out: ActionPayload = { commands: [...service.registrations.commands], skills: [...service.registrations.skills], tools: [...service.registrations.tools], registeredAt: service.registrations.registeredAt, promptSection: { ...service.promptSectionDiag }, runtime: { hasSubagents: !!sub, hasAgents: !!service.runtime?.agents, continuableProvider: service.runtime?.continuableProvider || null, providers: sub?.listProviders ? sub.listProviders() : null } };
+  if (service.commandsInstanceInfo) out.commandsInstanceInfo = service.commandsInstanceInfo;
   if (sessionId) {
     const reg = service.commandRegistry;
     let agent: ActionPayload | null = null; try { agent = service.runtime?.agents?.get?.(String(sessionId)) || null; } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ }
-    if (!reg?.list) outAny.commandsForSession = { error: 'commands registry not captured by the plugin' };
-    else if (!agent) outAny.commandsForSession = { error: `no agent resolved for session ${sessionId} (runtime.agents unavailable or unknown session)` };
-    else try { outAny.commandsForSession = { sessionId: String(sessionId), agentId: agent?.id != null ? String(agent.id) : null, commands: (reg.list(agent) || []).map((r: ActionPayload) => r?.name ?? r?.descriptor?.name).filter(Boolean) }; }
-    catch (e: any) { outAny.commandsForSession = { error: String(e?.message || e) }; }
+    if (!reg?.list) out.commandsForSession = { error: 'commands registry not captured by the plugin' };
+    else if (!agent) out.commandsForSession = { error: `no agent resolved for session ${sessionId} (runtime.agents unavailable or unknown session)` };
+    else try { out.commandsForSession = { sessionId: String(sessionId), agentId: agent?.id != null ? String(agent.id) : null, commands: (reg.list(agent) || []).map((r: ActionPayload) => r?.name ?? r?.descriptor?.name).filter(Boolean) }; }
+    catch (e: unknown) { out.commandsForSession = { error: catchMsg(e) }; }
   }
-  outAny.clientErrors = [...(service.clientErrors || [])];
-  return outAny;
+  out.clientErrors = [...(service.clientErrors || [])];
+  return out;
 }
 
 export function registerAutomation(ctx: ServiceLike, service: ServiceLike) {
@@ -44,66 +45,52 @@ export function registerAutomation(ctx: ServiceLike, service: ServiceLike) {
   const track = (fn: unknown) => { if (typeof fn === 'function') disposers.push(fn as () => void); return fn; };
   const warnOnce = (msg: string) => { if (!warned.has(msg)) { warned.add(msg); console.warn(msg); } };
   const withService = (name: string, cb: (svc: ServiceLike, scope: ServiceLike) => void, optional = false) => {
-    if (typeof ctx.inject === 'function') { ctx.inject([name], (scope: ServiceLike) => cb(scope[name] as ServiceLike, scope)); return; }
+    if (typeof ctx.inject === 'function') return void ctx.inject([name], (scope: ServiceLike) => cb(scope[name] as ServiceLike, scope));
     const svc = ctx.get?.(name) || ctx[name] || null;
     if (svc?.register) cb(svc as ServiceLike, { get: () => svc } as ServiceLike);
     else if (!optional) warnOnce(`[piline] ${name} service unavailable; piline ${name} registrations skipped (routes/hooks/dispatch still active)`);
   };
   const registerItems = (kind: string, items: ActionPayload[], effectHost: ServiceLike, regOf: (d: ActionPayload) => () => unknown) => {
-    for (const d of items) {
-      try { const reg = regOf(d); track(effectHost?.effect ? effectHost.effect(reg, `piline: ${kind.slice(0, -1)} ${d.name}`) : reg()); service.recordRegistration(kind, d.name); }
-      catch (e: any) { console.warn(`[piline] ${kind.slice(0, -1)} ${d.name} registration failed: ${e?.message || e}`); }
-    }
+    for (const d of items) try { const reg = regOf(d); track(effectHost?.effect ? effectHost.effect(reg, `piline: ${kind.slice(0, -1)} ${d.name}`) : reg()); service.recordRegistration(kind, d.name); }
+    catch (e: unknown) { console.warn(`[piline] ${kind.slice(0, -1)} ${d.name} registration failed: ${catchMsg(e)}`); }
   };
-  const safeGet = (name: string) => {
-    try { return ctx[name] !== undefined ? ctx[name] : (ctx.get ? ctx.get(name) : undefined); }
-    catch { return undefined; }
-  };
+  const safeGet = (name: string) => { try { return ctx[name] !== undefined ? ctx[name] : (ctx.get ? ctx.get(name) : undefined); } catch { return undefined; } };
   service.attachRuntime({ subagents: safeGet('subagents') || null, agents: safeGet('agents') || null, continuableProvider: undefined, sessionController: safeGet('sessionController') || null, workspaceController: safeGet('workspaceController') || null });
-
   withService('skills', (skillsSvc, scope) => registerItems('skills', PILINE_SKILLS, scope, def => () => skillsSvc.register({ ...def, source: 'runtime', invocation: { modelInvocable: true, userInvocable: true } })));
   withService('commands', (injected, scope) => {
-    const rootCtx = safeGet('root') || null;
-    let rootCmds: ActionPayload | null = null;
-    try { rootCmds = rootCtx?.get?.('commands') || null; } catch { rootCmds = null; }
+    const rootCtx = safeGet('root') || null; let rootCmds: ActionPayload | null = null; try { rootCmds = rootCtx?.get?.('commands') || null; } catch { rootCmds = null; }
     const cmds = rootCmds?.register ? rootCmds : injected;
-    service.commandRegistry = cmds;
-    service.commandsInstanceInfo = { hasRootCtx: !!rootCtx, usedRootInstance: !!(rootCmds && cmds === rootCmds), sameInstanceAsInjected: cmds === injected };
+    service.commandRegistry = cmds; service.commandsInstanceInfo = { hasRootCtx: !!rootCtx, usedRootInstance: !!(rootCmds && cmds === rootCmds), sameInstanceAsInjected: cmds === injected };
     registerItems('commands', COMMAND_DEFS, typeof ctx.effect === 'function' ? ctx : scope, def => () => cmds.register({ name: def.name, description: def.description, handler: (inv: ActionPayload) => service.pilineCommand(def.name, inv.agent, inv.rawInput, inv.signal) }));
   });
-  const on = (ev: string, fn: (...args: any[]) => void) => { try { track(ctx.on?.(ev, fn)); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ } };
+  const on = (ev: string, fn: (...args: ActionPayload[]) => void) => { try { track(ctx.on?.(ev, fn)); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ } };
   on('subagent/provider-added', (p: ActionPayload) => { if (isContinuableSpawnProvider(p) && service.runtime && (!service.runtime.continuableProvider || p.name === 'spawn')) service.runtime.continuableProvider = p.name; });
   on('subagent/start', (i: ActionPayload) => { try { service.onSubagentStart(i); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ } });
   on('subagent/end', (i: ActionPayload) => { try { service.onSubagentEnd(i); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ } });
   on('agent/status', (p: ActionPayload) => { try { service.onAgentStatus(p); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ } });
   on('tools/result', (exec: ActionPayload, res: ActionPayload) => { try { if (String(exec?.name || '').startsWith('piline_') && !service.auditSeen.has(exec.callId)) service.auditWrite(exec?.agent?.id ? String(exec.agent.id) : undefined, exec.name, exec.arguments, !res?.isError, res?.error?.message || '', exec.callId); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ } });
-
   const dispatcher = createDispatcher(service);
   service.dispatcher = dispatcher; dispatcher.start();
 
   withService('tools', toolsSvc => {
     if (!toolsSvc?.register) return;
-    const visibleFor = (...roles: ActorRole[]) => (c: ActionPayload) => { try { return roles.includes(service.roleOf(c.agent.id).role); } catch { return false; } };
+    const visibleFor = (...roles: ActorRole[]) => (c: { agent?: { id?: unknown } }) => { try { return roles.includes(service.roleOf(c.agent?.id).role); } catch { return false; } };
     const tool = (name: string, description: string, parameters: ActionPayload, roles: ActorRole[], handler: ToolHandler, write = true) => {
       try {
         track(toolsSvc.register({
           name, description, parameters, output,
-          async execute(args: ActionPayload, exec: { callId?: string; agent?: { id?: unknown } } | null) {
+          async execute(args: ActionPayload, exec: ToolExec) {
             const sid = exec?.agent?.id ? String(exec.agent.id) : undefined;
             try {
-              if (roles.includes('L0')) {
-                let role: ActorRole = 'L0'; try { role = service.roleOf(sid).role; } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ }
-                if (!roles.includes(role)) throw new PilineError('actor/role', `此工具仅限 ${roles.join('/')} 会话使用；当前角色 ${role}。`, 403);
-              }
+              if (roles.includes('L0')) { let role: ActorRole = 'L0'; try { role = service.roleOf(sid).role; } catch { /* ignore */ } if (!roles.includes(role)) throw new PilineError('actor/role', `此工具仅限 ${roles.join('/')} 会话使用；当前角色 ${role}。`, 403); }
               const val = await handler(args || {}, exec, sid);
-              service.auditWrite(sid, name, args, true, '', exec?.callId);
-              if (write) service.noteChange();
+              service.auditWrite(sid, name, args, true, '', exec?.callId); if (write) service.noteChange();
               return val;
-            } catch (e: any) { service.auditWrite(sid, name, args, false, e?.message || String(e), exec?.callId); throw e; }
+            } catch (e: unknown) { service.auditWrite(sid, name, args, false, catchMsg(e), exec?.callId); throw e; }
           },
         }, { when: roles.includes('L0') ? undefined : visibleFor(...roles), write }));
         service.recordRegistration('tools', name);
-      } catch (e: any) { console.warn(`[piline] tool ${name} registration failed: ${e?.message || e}`); }
+      } catch (e: unknown) { console.warn(`[piline] tool ${name} registration failed: ${catchMsg(e)}`); }
     };
     const scopedTools = (store: 'graphStore' | 'agentStore', what: string, prefix: string, specs: Array<[string, string, any, string[], string, boolean?, boolean?]>) => {
       for (const [name, desc, props, req, method, write = true, strip = true] of specs) tool(name, desc, obj({ ...props, scope: scopeArg(what, prefix, desc) }, req), ['L0'], (a, _e, s) => service[store](a.scope, s)[method](strip ? restArgs(a) : undefined), write);
