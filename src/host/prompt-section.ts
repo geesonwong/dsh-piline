@@ -3,7 +3,7 @@
 import { resolve } from 'node:path';
 import { PROMPT_LAYER_AGENT_TITLE, PROMPT_LAYER_NODE_TITLE, PROMPT_LAYER_PROJECT_TITLE } from './domain/task-engine.js';
 import { agentBasePrompt, projectPromptOfDb } from './domain/skills-config.js';
-import { SOLO_NOTE, SOLO_NOTE_TITLE } from './domain/agent-chat.js';
+import { soloPromptText } from './domain/agent-chat.js';
 
 export const PROJECT_CONTEXT_SECTION_NAME = 'piline/project-context', PROJECT_CONTEXT_SECTION_ORDER = 4000;
 const warned = new Set<string>(), warnOnce = (msg: string) => { if (!warned.has(msg)) { warned.add(msg); console.warn(msg); } };
@@ -30,12 +30,10 @@ export function projectContextSectionText(service: any, assemblyContext: any): s
     if (pp.trim()) parts.push(`${PROMPT_LAYER_PROJECT_TITLE}\n${pp}`);
     const binding = sid ? hit.db.prepare('SELECT id,role,task_id,agent_id,global_agent_id FROM agent_sessions WHERE session_id=?').get(sid) : null;
     if (binding?.role === 'solo') {
-      /* v29 直接对话：共享 Agent 读全局库配置（不复制）；工作区 Agent 读工作区库。 */
+      /* v29 直接对话：共享 Agent 读全局库配置（不复制）；工作区 Agent 读工作区库。
+         文案组装与对话抽屉的提示词预览共用 soloPromptText，避免「预览说一套、实际注一套」。 */
       const aRow = binding.global_agent_id ? service.global?.prepare('SELECT * FROM global_agents WHERE id=?').get(binding.global_agent_id) : (binding.agent_id ? hit.db.prepare('SELECT * FROM agents WHERE id=?').get(binding.agent_id) : null);
-      const ap = agentBasePrompt(aRow);
-      if (ap) parts.push(`${PROMPT_LAYER_AGENT_TITLE}\n${ap}`);
-      parts.push(`${SOLO_NOTE_TITLE}\n${SOLO_NOTE}`);
-      return parts.join('\n\n');
+      return soloPromptText(pp, agentBasePrompt(aRow));
     }
     if (binding) {
       const ap = binding.agent_id ? agentBasePrompt(hit.db.prepare('SELECT * FROM agents WHERE id=?').get(binding.agent_id)) : '';

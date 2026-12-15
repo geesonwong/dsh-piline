@@ -20,7 +20,7 @@ export const DEFAULT_TASK_COLUMNS: TaskColumnId[] = [...TASK_COLUMN_IDS];
 
 export const READONLY_WORKSPACE_ACTIONS: ReadonlySet<string> = new Set([
   'skills.stats', 'skill.read', 'skill.get', 'skill.list', 'task.dir', 'task.note.get',
-  'task.columns.get', 'workspace.prompt.preview', 'config.status', 'piline.diagnostics', 'workspace.taskDirs.get', 'agent.chats',
+  'task.columns.get', 'workspace.prompt.preview', 'config.status', 'piline.diagnostics', 'workspace.taskDirs.get', 'agent.chats', 'agent.chat.preview',
 ]);
 export const READONLY_GLOBAL_ACTIONS: ReadonlySet<string> = new Set(['skills.stats', 'skill.read']);
 
@@ -104,7 +104,7 @@ export interface WorkspaceState {
   workspace: { id: string; name: string; path: string };
   agents: AgentView[]; graphs: GraphView[]; tasks: TaskView[];
   asks: Dict[]; instances: AgentInstanceView[]; agentTree: Dict;
-  agentChats?: AgentChatView[]; agentChatModels?: Record<string, string>;
+  agentChats?: AgentChatView[]; agentChatModels?: Record<string, string>; agentChatEfforts?: Record<string, string>;
   taskColumns: TaskColumnId[]; taskColumnCatalog: Array<{ id: TaskColumnId; required: boolean }>;
   workspaceSettings: Dict; workspaceInfo: Dict; configFiles: Dict; serverTime: string | null;
 }

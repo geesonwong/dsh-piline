@@ -339,3 +339,119 @@ function ctxOf(root) {
   const ws = join(root, 'ws'); mkdirSync(ws, { recursive: true });
   return { profileContext: { dir: join(root, 'profile') }, workspaceRegistry: { list: () => [{ id: 'ws', path: ws, sessionIds: ['main-1'] }] } };
 }
+
+/* ===== v29 第二轮：思考强度（模型目录→会话选择→记忆）与对话抽屉的只读预览 ===== */
+
+test('思考强度：选了模型 + 强度 → agent.model.select 收到 reasoningEffort；不选强度时该字段根本不出现', async () => {
+  const { root, ctx } = make(); const svc = newTestService(ctx, {}, { agents: [TEST_LEAD, TEST_DEV] });
+  try {
+    svc.attachRuntime(fakeHost());
+    /* 没有强度（也没记忆）：下发的选择里连这个键都没有——适配器默认值与「显式等于默认值」在会话日志里必须可区分。 */
+    await start(svc, { agentId: TEST_LEAD, model: 'bailian/qwen-max' });
+    assert.deepEqual(svc.runtime.calls.modelSelect, [{ sid: 'solo-session-1', provider: 'bailian', model: 'qwen-max' }]);
+    assert.ok(!('reasoningEffort' in svc.runtime.calls.modelSelect[0]), 'omitted effort is not sent at all');
+    const a = await start(svc, { agentId: TEST_DEV, model: 'bailian/qwen-max', reasoningEffort: 'high' });
+    assert.equal(a.chat.reasoningEffort, 'high');
+    assert.deepEqual(svc.runtime.calls.modelSelect[1], { sid: 'solo-session-2', provider: 'bailian', model: 'qwen-max', reasoningEffort: 'high' });
+    assert.equal(svc.runtime.calls.selectModel.length, 0, 'still never sessionController.selectModel (it would rewrite the host default)');
+  } finally { close(svc, root); }
+});
+
+test('思考强度记忆：按 Agent 与模型一起记（workspace_settings 双键），省略沿用、显式空串清除、无模型时强度必须为空', async () => {
+  const { root, ctx } = make(); const svc = newTestService(ctx, {}, { agents: [TEST_LEAD, TEST_DEV], globalAgents: ALL_TEST_AGENTS });
+  try {
+    svc.attachRuntime(fakeHost());
+    await start(svc, { agentId: TEST_DEV, model: 'bailian/qwen-max', reasoningEffort: 'high' });
+    assert.equal(svc.state('main-1').agentChatEfforts[TEST_DEV], 'high', 'effort is exposed in the workspace state');
+    assert.equal(svc.state('main-1').agentChatModels[TEST_DEV], 'bailian/qwen-max', 'model memory is untouched');
+    const setting = db => db.prepare('SELECT value FROM workspace_settings WHERE key=?').get(`agent_chat_effort.${TEST_DEV}`)?.value;
+    assert.equal(setting(svc.db), 'high', 'stored under agent_chat_effort.<agentRef>');
+    /* 省略两个字段 → 沿用记住的模型与强度 */
+    const b = await start(svc, { agentId: TEST_DEV });
+    assert.deepEqual([b.chat.model, b.chat.reasoningEffort], ['bailian/qwen-max', 'high']);
+    assert.deepEqual(svc.runtime.calls.modelSelect.at(-1), { sid: 'solo-session-2', provider: 'bailian', model: 'qwen-max', reasoningEffort: 'high' });
+    /* 共享 Agent 的记忆按 shared:agent:<id> 单独存，和工作区同名 Agent 不串 */
+    await start(svc, { agentId: 'test_dev', scope: 'global', model: 'zai/glm-5.4', reasoningEffort: 'low' });
+    assert.equal(svc.state('main-1').agentChatEfforts['shared:agent:test_dev'], 'low');
+    assert.equal(svc.state('main-1').agentChatEfforts[TEST_DEV], 'high');
+    /* 显式空强度 → 回适配器默认并清掉这条记忆（模型记忆保留） */
+    const c = await start(svc, { agentId: TEST_DEV, model: 'bailian/qwen-max', reasoningEffort: '' });
+    assert.equal(c.chat.reasoningEffort, '');
+    assert.equal(setting(svc.db), undefined);
+    assert.ok(!('reasoningEffort' in svc.runtime.calls.modelSelect.at(-1)));
+    assert.equal(svc.state('main-1').agentChatModels[TEST_DEV], 'bailian/qwen-max');
+    /* 回宿主默认模型：强度不生效并清掉（默认模型的强度由宿主决定、接口里无法指定）。
+       省略强度（带陈旧的强度记忆）也必须能回到默认，不因陈旧记忆而失败。 */
+    await start(svc, { agentId: TEST_DEV, model: 'bailian/qwen-max', reasoningEffort: 'high' });
+    const d = await start(svc, { agentId: TEST_DEV, model: '' });
+    assert.deepEqual([d.chat.model, d.chat.reasoningEffort], ['', ''], 'no model → no effort');
+    assert.equal(setting(svc.db), undefined);
+    assert.equal(svc.db.prepare("SELECT count(*) n FROM workspace_settings WHERE key=?").get(`agent_chat_model.${TEST_DEV}`).n, 0);
+    /* 显式给了强度却没给模型 → 拒（不静默丢弃用户意图）。非法强度：带空白 → 拒。两者都不落库、不建会话。 */
+    const before = soloRows(svc.db).length, created = svc.runtime.calls.create.length;
+    await assert.rejects(() => start(svc, { agentId: TEST_DEV, model: 'bailian/qwen-max', reasoningEffort: 'h i' }), e => e.code === 'chat/effort-invalid');
+    await assert.rejects(() => start(svc, { agentId: TEST_DEV, model: '', reasoningEffort: 'high' }), e => e.code === 'chat/effort-model-required');
+    assert.equal(soloRows(svc.db).length, before); assert.equal(svc.runtime.calls.create.length, created);
+  } finally { close(svc, root); }
+});
+
+test('对话抽屉预览 agent.chat.preview：只读；提示词与宿主 piline/project-context 段同一组装；Skills 按 Agent 取（共享 Agent 读全局库）', async () => {
+  const { root, ctx } = make(); const svc = newTestService(ctx, {}, { agents: [TEST_LEAD, TEST_DEV], globalAgents: ALL_TEST_AGENTS });
+  try {
+    assert.ok(READONLY_WORKSPACE_ACTIONS.has('agent.chat.preview')); assert.equal(isReadonlyAction('workspace', 'agent.chat.preview'), true);
+    ready(svc);
+    svc.db.prepare("UPDATE agents SET base_prompt='DEV PROMPT X' WHERE id=?").run(TEST_DEV);
+    svc.setProjectPrompt({ prompt: 'PROJECT PROMPT Y' });
+    svc.db.prepare("INSERT INTO agent_skills (id,agent_id,skill_key) VALUES ('as1',?,?)").run(TEST_DEV, 'skill-b');
+    svc.db.prepare("INSERT INTO agent_skills (id,agent_id,skill_key) VALUES ('as2',?,?)").run(TEST_DEV, 'skill-a');
+    svc.global.prepare("UPDATE global_agents SET base_prompt='ARCH BASE' WHERE id='test_arch'").run();
+    svc.global.prepare("INSERT INTO global_agent_skills (id,agent_id,skill_key) VALUES ('gas1','test_arch','global-skill')").run();
+    const rev = svc.currentRevision();
+    const local = svc.action({ sessionId: 'main-1', type: 'agent.chat.preview', payload: { agentId: TEST_DEV } });
+    assert.equal(svc.currentRevision(), rev, 'a preview never bumps the revision');
+    assert.deepEqual(local.skills, ['skill-a', 'skill-b'], 'own Skills, sorted');
+    assert.equal(local.name, TEST_DEV);
+    assert.match(local.text, /PROJECT PROMPT Y/); assert.match(local.text, /DEV PROMPT X/); assert.ok(local.text.includes(SOLO_NOTE));
+    assert.ok(local.text.indexOf('PROJECT PROMPT Y') < local.text.indexOf('DEV PROMPT X') && local.text.indexOf('DEV PROMPT X') < local.text.indexOf(SOLO_NOTE_TITLE));
+    assert.ok(!local.text.includes('## 环节提示词'), 'no node layer in a direct chat');
+    /* 与宿主真正注入的那一段逐字一致（同一条 soloPromptText） */
+    svc.attachRuntime(fakeHost());
+    await start(svc, { agentId: TEST_DEV });
+    assert.equal(local.text, projectContextSectionText(svc, { session: { id: 'solo-session-1', header: { cwd: svc.resolveContext('main-1').workspace.path } } }));
+    /* 共享 Agent：读全局库的配置与 Skills，不复制到工作区 */
+    const shared = svc.action({ sessionId: 'main-1', type: 'agent.chat.preview', payload: { agentId: 'test_arch', scope: 'global' } });
+    assert.equal(shared.agentRef, 'shared:agent:test_arch'); assert.deepEqual(shared.skills, ['global-skill']);
+    assert.match(shared.text, /ARCH BASE/);
+    /* 反向探针：真人 / 不存在的 Agent 仍然拒绝 */
+    const human = svc.db.prepare("SELECT id FROM agents WHERE kind='human'").get();
+    assert.throws(() => svc.action({ sessionId: 'main-1', type: 'agent.chat.preview', payload: { agentId: human.id } }), /真人|agent\/human-chat/);
+    assert.throws(() => svc.action({ sessionId: 'main-1', type: 'agent.chat.preview', payload: { agentId: 'nope' } }), /不存在/);
+  } finally { close(svc, root); }
+});
+
+test('模型目录：把宿主声明的 reasoning.efforts 投影给前端（没声明 / 单个解析失败都不给，也不拖垮整个目录）', async () => {
+  const { root, ctx } = make();
+  /* 假 llm：zai 声明了 effort；plain 没声明；boom 单模型解析抛错。 */
+  ctx.llm = {
+    listProviders: () => [{ id: 'zai', name: 'ZAI' }, { id: 'plain', name: 'Plain' }],
+    listModels: async p => (p === 'zai' ? [{ id: 'glm-5.4', name: 'GLM 5.4' }, { id: 'boom', name: 'Boom' }] : [{ id: 'm1', name: 'M1' }]),
+    resolveModelInfo: async (p, m) => {
+      if (m === 'boom') throw new Error('adapter exploded');
+      return p === 'zai'
+        ? { provider: p, id: m, name: 'GLM 5.4', reasoning: { defaultEffort: 'high', efforts: [{ id: 'low', name: '低' }, { id: 'high', name: '高' }] } }
+        : { provider: p, id: m, name: 'M1' };
+    },
+  };
+  const svc = newTestService(ctx, {}, { agents: [TEST_LEAD, TEST_DEV] });
+  try {
+    const cat = await svc.catalog('main-1'), zai = cat.providers.find(p => p.id === 'zai'), plain = cat.providers.find(p => p.id === 'plain');
+    assert.deepEqual(zai.models[0].reasoning, { efforts: [{ id: 'low', name: '低' }, { id: 'high', name: '高' }], defaultEffort: 'high' });
+    assert.equal(zai.models[1].reasoning, undefined, 'a model whose resolution throws simply carries no reasoning metadata');
+    assert.equal(plain.models[0].reasoning, undefined, 'no declared efforts → no field (the client hides the effort dropdown)');
+    /* 旧字段原样保留：新建任务向导同用这份目录。 */
+    assert.deepEqual(zai.models[0], { id: 'glm-5.4', name: 'GLM 5.4', description: '', reasoning: { efforts: [{ id: 'low', name: '低' }, { id: 'high', name: '高' }], defaultEffort: 'high' } });
+    /* 反向探针：宿主不给 llm 服务时目录只是没有 provider，不抛错。 */
+    const bare = make(), bareSvc = newTestService(bare.ctx, {}, { agents: [TEST_LEAD] });
+    try { assert.deepEqual((await bareSvc.catalog('main-1')).providers, []); } finally { close(bareSvc, bare.root); }
+  } finally { close(svc, root); }
+});

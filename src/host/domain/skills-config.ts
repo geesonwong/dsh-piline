@@ -440,7 +440,20 @@ export async function loadCatalog(hostCtx: any, sessionId: string | undefined, w
   const llm = hostCtx.get?.('llm') || hostCtx.llm, providers: any[] = [];
   if (llm?.listProviders) {
     let list: any[] = []; try { list = llm.listProviders() || []; } catch {}
-    for (const p of list) { let models: any[] = []; try { models = await llm.listModels(p.id); } catch {} providers.push({ id: p.id, name: p.name || p.id, models: (models || []).map((m: any) => ({ id: m.id, name: m.name || m.id, description: m.description || '' })) }); }
+    for (const p of list) {
+      let models: any[] = []; try { models = await llm.listModels(p.id); } catch {}
+      /* v29 直接对话的思考强度下拉：efforts 只在适配器声明时才有（宿主 LlmModelInfo 不带，须逐模型 resolveModelInfo）。
+         取不到 / 没声明 → 不下这个字段，前端据此隐藏强度下拉；绝不自己编「低/中/高」。 */
+      const entries = await Promise.all((models || []).map(async (m: any) => {
+        const row: any = { id: m.id, name: m.name || m.id, description: m.description || '' };
+        try {
+          const reasoning = (await llm.resolveModelInfo?.(p.id, m.id))?.reasoning;
+          if (Array.isArray(reasoning?.efforts) && reasoning.efforts.length) row.reasoning = { efforts: reasoning.efforts.map((e: any) => ({ id: e.id, name: e.name || e.id })), ...(reasoning.defaultEffort ? { defaultEffort: reasoning.defaultEffort } : {}) };
+        } catch { /* 单个模型解析失败不影响其它模型 */ }
+        return row;
+      }));
+      providers.push({ id: p.id, name: p.name || p.id, models: entries });
+    }
   }
   let skills: any[] = [], ownedSkills: any[] = [];
   try { skills = ((await listHostSkills(hostCtx, sessionId, workspacePath || undefined)) || []).map((s: any) => ({ name: s.name, description: s.description || '', source: s.source || '', whenToUse: s.whenToUse || '' })); } catch {}

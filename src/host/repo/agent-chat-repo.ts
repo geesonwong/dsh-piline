@@ -4,6 +4,7 @@ import { type WorkspaceContext } from '../core/store-manager.js';
 
 export const SHARED_AGENT_PREFIX = 'shared:agent:';
 export const CHAT_MODEL_KEY_PREFIX = 'agent_chat_model.';
+export const CHAT_EFFORT_KEY_PREFIX = 'agent_chat_effort.';
 export const SOLO_CHATS_LIMIT = 100;
 
 export interface ChatAgentRef { scope: 'workspace' | 'global'; id: string; ref: string; row: any }
@@ -40,6 +41,28 @@ export const chatModelsOf = (wctx: WorkspaceContext): Record<string, string> => 
 export const rememberChatModel = (tx: any, ref: string, model: string) =>
   model ? tx.prepare('INSERT OR REPLACE INTO workspace_settings (key,value,updated_at) VALUES (?,?,?)').run(chatModelKey(ref), model, Date.now())
         : tx.prepare('DELETE FROM workspace_settings WHERE key=?').run(chatModelKey(ref));
+
+/* 思考强度与模型一起记：键 `agent_chat_effort.<agentRef>`，值是适配器定义的 effort 字符串（不是界面词）。
+   没有模型就没有强度可谈，因此清除模型时一并清除强度（domain 负责调用顺序，这里只做键值读写）。 */
+export const chatEffortKey = (ref: string) => `${CHAT_EFFORT_KEY_PREFIX}${ref}`;
+export const chatEffortOf = (wctx: WorkspaceContext, ref: string): string => {
+  const v = wctx.db.prepare('SELECT value FROM workspace_settings WHERE key=?').get(chatEffortKey(ref))?.value;
+  return typeof v === 'string' ? v : '';
+};
+export const chatEffortsOf = (wctx: WorkspaceContext): Record<string, string> => {
+  const out: Record<string, string> = {};
+  for (const r of wctx.db.prepare("SELECT key, value FROM workspace_settings WHERE key LIKE ?").all(`${CHAT_EFFORT_KEY_PREFIX}%`)) out[String(r.key).slice(CHAT_EFFORT_KEY_PREFIX.length)] = String(r.value ?? '');
+  return out;
+};
+export const rememberChatEffort = (tx: any, ref: string, effort: string) =>
+  effort ? tx.prepare('INSERT OR REPLACE INTO workspace_settings (key,value,updated_at) VALUES (?,?,?)').run(chatEffortKey(ref), effort, Date.now())
+         : tx.prepare('DELETE FROM workspace_settings WHERE key=?').run(chatEffortKey(ref));
+
+/** 某个 Agent 已挂的 Skill 键（按名字排序）。共享 Agent 读全局库的 global_agent_skills，不复制到工作区。 */
+export function chatAgentSkills(wctx: WorkspaceContext, agent: { scope: 'workspace' | 'global'; id: string }): string[] {
+  const table = agent.scope === 'global' ? 'global_agent_skills' : 'agent_skills', db = agent.scope === 'global' ? wctx.globalDb : wctx.db;
+  return db.prepare(`SELECT skill_key FROM ${table} WHERE agent_id=? ORDER BY skill_key`).all(agent.id).map((r: any) => String(r.skill_key));
+}
 
 /** 同一 Agent 名下第几条直接对话（从 1 起），用于 session_key / runtime_name。 */
 export const nextSoloSeq = (db: any, agentId: any, globalAgentId: any): number => Number(db.prepare("SELECT count(*) n FROM agent_sessions WHERE role='solo' AND ((? IS NOT NULL AND agent_id=?) OR (? IS NOT NULL AND global_agent_id=?))").get(agentId, agentId, globalAgentId, globalAgentId)?.n || 0) + 1;
