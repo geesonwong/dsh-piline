@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useLayoutEffect, useRef } from 'react';
 import { call } from './api';
 import { SCOPES, announceChange, cacheFor, notify, normalizeState, subscribeStore, adoptRevision, sseState, getSseState, setChannelMessageHandler, refreshLoadedScopesCore, setScopeLoader } from './store-core';
 import type { ChangeFrame } from './store-core';
@@ -50,3 +50,55 @@ export const useTick = (ms: number): void => {
   const [, set] = useState(0);
   useEffect(() => { const t = setInterval(() => set((x: number) => x + 1), ms); return () => clearInterval(t); }, [ms]);
 };
+
+/** ST-09：外部 store（listeners Set）订阅的唯一骨架。 */
+export function useStoreSync(store: { listeners: Set<() => void> }): void {
+  const [, force] = useState(0);
+  useEffect(() => {
+    const fn = () => force((x: number) => x + 1);
+    store.listeners.add(fn);
+    return () => { store.listeners.delete(fn); };
+  }, [store]);
+}
+
+/** ST-08：元素尺寸观察的唯一实现（ResizeObserver + window resize 回退）。调用点只传 ref 与测量回调。 */
+export function useResize<T extends Element>(
+  ref: { current: T | null },
+  apply: () => void,
+  deps: readonly unknown[],
+  targets?: (el: T) => Array<Element | null | undefined>,
+): void {
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const list = (targets ? targets(el) : [el]).filter(Boolean) as Element[];
+    if (!list.length) return;
+    apply();
+    window.addEventListener('resize', apply);
+    if (typeof ResizeObserver === 'undefined') return () => window.removeEventListener('resize', apply);
+    const ro = new ResizeObserver(apply);
+    for (const node of list) ro.observe(node);
+    return () => { ro.disconnect(); window.removeEventListener('resize', apply); };
+  }, deps);
+}
+
+/** ST-07：点外关闭的唯一实现（pointerdown/mousedown/focusin 由调用方按原语义指定）。 */
+export function useOutsideClose(
+  ref: { current: Node | null } | null,
+  onOutside: (e: Event) => void,
+  opts: { active?: boolean; event?: string; capture?: boolean; ignore?: (t: EventTarget | null) => boolean } = {},
+): void {
+  const { active = true, event = 'mousedown', capture = false, ignore } = opts;
+  const handler = useRef(onOutside);
+  handler.current = onOutside;
+  useEffect(() => {
+    if (!active) return;
+    const on = (e: Event) => {
+      const t = e.target;
+      if (ignore ? ignore(t) : ref?.current?.contains(t as Node)) return;
+      handler.current(e);
+    };
+    document.addEventListener(event, on, capture);
+    return () => document.removeEventListener(event, on, capture);
+  }, [active, event, capture]);
+}

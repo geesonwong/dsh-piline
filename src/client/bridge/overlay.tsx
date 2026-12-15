@@ -1,6 +1,7 @@
 import React from 'react';
 import { usePluginTheme } from '../store/theme';
 import { useLang, langAttr } from '../i18n';
+import { useStoreSync } from '../store/piline-store';
 
 const h = React.createElement;
 type Rect = { left: number; top: number; width: number; height: number };
@@ -14,8 +15,7 @@ function setOverlay(key: string, node: any): void {
   for (const fn of Array.from(overlayStore.listeners)) { try { fn(); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ } }
 }
 function useOverlay(): any[] {
-  const [, force] = React.useState(0);
-  React.useEffect(() => { const fn = () => force((x: number) => x + 1); overlayStore.listeners.add(fn); return () => { overlayStore.listeners.delete(fn); }; }, []);
+  useStoreSync(overlayStore);
   return Array.from(overlayStore.items.values());
 }
 

@@ -8,6 +8,7 @@ import { useWorkflowDraft } from './useWorkflowDraft';
 import { WorkflowCanvas } from './WorkflowCanvas';
 import { WorkflowInspector } from './WorkflowInspector';
 import { AgentPicker } from './AgentPicker';
+import { useResize } from '../../store/piline-store';
 import { SessionManageModal } from './SessionManageModal';
 
 function isTypingTarget(el: any) {
@@ -23,12 +24,7 @@ export function WorkflowEditor({ scope, graph, agents, act, setToast, onClose, o
   const [catalog, setCatalog] = useState<{ providers: any[]; skills: any[] }>({ providers: [], skills: [] }), [skillTarget, setSkillTarget] = useState<string | null>(null), [sessionModalOpen, setSessionModalOpen] = useState(false), [width, setWidth] = useState(1200);
   const rootRef = useRef<HTMLDivElement>(null), fsRef = useRef(false);
 
-  useEffect(() => {
-    const el = rootRef.current; if (!el) return;
-    const apply = () => setWidth(el.clientWidth || 1200); apply();
-    if (typeof ResizeObserver === 'undefined') { window.addEventListener('resize', apply); return () => window.removeEventListener('resize', apply); }
-    const ro = new ResizeObserver(apply); ro.observe(el); return () => ro.disconnect();
-  }, []);
+  useResize(rootRef, () => setWidth(rootRef.current?.clientWidth || 1200), []);
   const layoutApi = typeof ctx?.layout?.openRightbar === 'function' ? ctx.layout : null;
   const toggleFs = (next: boolean) => { if (layoutApi) try { layoutApi.openRightbar(!next, next); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ } fsRef.current = next; setFullscreen(next); };
   useEffect(() => () => { if (fsRef.current) toggleFs(false); }, []);
