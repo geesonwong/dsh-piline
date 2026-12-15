@@ -6,40 +6,22 @@ export interface LineDiff { left: DiffLine[]; right: DiffLine[]; added: number; 
 export const DIFF_MAX_LINES = 2000;
 
 export function diffLines(aText: any, bText: any): LineDiff {
-  const a = String(aText ?? '').split('\n');
-  const b = String(bText ?? '').split('\n');
+  const a = String(aText ?? '').split('\n'), b = String(bText ?? '').split('\n');
   const left: DiffLine[] = [], right: DiffLine[] = [];
   let added = 0, removed = 0, coarse = false, start = 0;
-
-  while (start < a.length && start < b.length && a[start] === b[start]) {
-    left.push({ text: a[start], kind: 'equal' });
-    right.push({ text: b[start], kind: 'equal' });
-    start++;
-  }
+  while (start < a.length && start < b.length && a[start] === b[start]) { left.push({ text: a[start], kind: 'equal' }); right.push({ text: b[start], kind: 'equal' }); start++; }
   let endA = a.length - 1, endB = b.length - 1;
   while (endA >= start && endB >= start && a[endA] === b[endB]) { endA--; endB--; }
 
-  const midA = a.slice(start, endA + 1), midB = b.slice(start, endB + 1);
-  const n = midA.length, m = midB.length;
+  const midA = a.slice(start, endA + 1), midB = b.slice(start, endB + 1), n = midA.length, m = midB.length;
   if (n > 0 && m > 0 && n + m <= DIFF_MAX_LINES) {
     const dp: number[][] = Array.from({ length: n + 1 }, () => new Array(m + 1).fill(0));
-    for (let i = n - 1; i >= 0; i--) {
-      for (let j = m - 1; j >= 0; j--) {
-        dp[i][j] = midA[i] === midB[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
-      }
-    }
+    for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) dp[i][j] = midA[i] === midB[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
     let i = 0, j = 0;
     while (i < n || j < m) {
-      if (i < n && j < m && midA[i] === midB[j]) {
-        left.push({ text: midA[i++], kind: 'equal' });
-        right.push({ text: midB[j++], kind: 'equal' });
-      } else if (i < n && (j >= m || dp[i + 1][j] >= dp[i][j + 1])) {
-        left.push({ text: midA[i++], kind: 'del' });
-        removed++;
-      } else {
-        right.push({ text: midB[j++], kind: 'add' });
-        added++;
-      }
+      if (i < n && j < m && midA[i] === midB[j]) { left.push({ text: midA[i++], kind: 'equal' }); right.push({ text: midB[j++], kind: 'equal' }); }
+      else if (i < n && (j >= m || dp[i + 1][j] >= dp[i][j + 1])) { left.push({ text: midA[i++], kind: 'del' }); removed++; }
+      else { right.push({ text: midB[j++], kind: 'add' }); added++; }
     }
   } else if (n > 0 || m > 0) {
     coarse = n + m > DIFF_MAX_LINES;
