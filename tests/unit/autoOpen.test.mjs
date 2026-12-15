@@ -1,6 +1,8 @@
 /* 派生会话自动打开 PiLine 侧栏的纯逻辑守卫（src/client/bridge/autoOpen.ts → lib/client/bridge/autoOpen.js）。
    覆盖：isPilineSession 的 L1/L2 判定与空值；shouldAutoOpen 的宽屏/展开/当前页签组合；
-   createAutoOpenSidebar 的挂载变化去重、每会话只开一次、延迟取消、dispose 与异步返回后的竞态。 */
+   createAutoOpenSidebar 的挂载变化去重、延迟取消、dispose 与异步返回后的竞态；
+   打开动作的有限重试（宿主面板未 adopt 时 openTabIn 静默空转）：按 retryMs 重试到切到 PiLine 页才停、
+   用尽 maxRetries 静默放弃、重试期间切走或 dispose 立即停、打开成功后才记入 opened（每会话只自动打开一次）。 */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { TAB_ID, isPilineSession, shouldAutoOpen, createAutoOpenSidebar } from '../../lib/client/bridge/autoOpen.js';
@@ -19,8 +21,11 @@ const STATE = {
   },
 };
 
-function makeSidebarRight() {
+/* noopCalls > 0：模拟宿主该会话的右侧面板尚未 adopt——前 N 次 openTabIn 静默空转（真机缺陷现场）；
+   否则 openTabIn 像已 adopt 的宿主一样当场把侧栏展开并切到该页签。 */
+function makeSidebarRight({ noopCalls = 0 } = {}) {
   let snapshot = null;
+  let noops = noopCalls;
   const listeners = new Set();
   const opened = [];
   const view = { expanded: false, activeKind: null };
@@ -31,7 +36,12 @@ function makeSidebarRight() {
     },
     isExpanded: () => view.expanded,
     active: () => (view.activeKind == null ? undefined : { kind: view.activeKind }),
-    openTabIn: (sessionId, tabId) => { opened.push([sessionId, tabId]); },
+    openTabIn: (sessionId, tabId) => {
+      opened.push([sessionId, tabId]);
+      if (noops > 0) { noops -= 1; return; }
+      view.expanded = true;
+      view.activeKind = tabId;
+    },
   };
   return {
     sidebarRight, opened, listeners, view,
@@ -58,6 +68,12 @@ function makeTimers() {
     },
     async runAll() {
       for (const id of [...pending.keys()]) await this.run(id);
+    },
+    /* 只推进最早排队的那一个定时器（逐 tick 驱动重试链） */
+    async runNext() {
+      const id = [...pending.keys()][0];
+      assert.equal(typeof id, 'number', 'expected exactly one scheduled timer to advance');
+      await this.run(id);
     },
   };
 }
@@ -125,6 +141,11 @@ test('auto open: PiLine L1 会话挂载后延迟 150ms 打开一次 PiLine 页�
   await timers.runAll();
   assert.deepEqual(fake.opened, [[S_L1, TAB_ID]], '延迟后打开一次 PiLine 页签');
   assert.deepEqual(loaded, [S_L1]);
+  assert.deepEqual(timers.scheduled, [150, 100], '调用后仍排一个重试 tick，用于确认是否真的打开');
+
+  await timers.runAll();
+  assert.equal(fake.opened.length, 1, '确认已在 PiLine 页后不再调用 openTabIn');
+  assert.equal(timers.pending.size, 0, '打开成功后不再排定时器');
 
   fake.emit();
   assert.equal(timers.pending.size, 0, '同一挂载快照再次通知视为无变化');
@@ -337,4 +358,201 @@ test('auto open: 状态返回前切走会话或 dispose，晚到的结果不会�
   third.resolve(STATE);
   await flushAsync();
   assert.equal(fake.opened.length, 1, 'dispose 后加载结果返回也不打开');
+});
+
+test('auto open: 面板未 adopt 时 openTabIn 静默空转——按 retryMs 重试，切到 PiLine 页后才停', async () => {
+  const fake = makeSidebarRight({ noopCalls: 3 });
+  const timers = makeTimers();
+  const handle = createAutoOpenSidebar({
+    sidebarRight: fake.sidebarRight,
+    loadState: async () => STATE,
+    tabId: TAB_ID,
+    wideQuery: () => true,
+    setTimeoutFn: timers.setTimeoutFn,
+    clearTimeoutFn: timers.clearTimeoutFn,
+  });
+  handle.observe();
+  fake.setMounted(S_L1);
+  assert.deepEqual(timers.scheduled, [150], '首次仍延迟 delayMs=150 才开始');
+
+  await timers.runNext();
+  assert.equal(fake.opened.length, 1, '第 1 次调用 openTabIn（宿主空转）');
+  assert.deepEqual(timers.scheduled, [150, 100], '没打开就按 retryMs=100 排下一次');
+
+  await timers.runNext();
+  await timers.runNext();
+  assert.equal(fake.opened.length, 3, '空转期间每个 tick 重试一次');
+  assert.equal(fake.view.activeKind, null, '前 3 次调用都没生效');
+
+  await timers.runNext();
+  assert.equal(fake.opened.length, 4, '第 4 次调用生效');
+  assert.equal(fake.view.activeKind, TAB_ID);
+
+  await timers.runNext();
+  assert.equal(fake.opened.length, 4, '确认已在 PiLine 页后不再调用');
+  assert.equal(timers.pending.size, 0, '打开成功后不再排定时器');
+  assert.deepEqual(timers.scheduled, [150, 100, 100, 100, 100], '首次延迟 + 4 个重试间隔');
+  assert.ok(fake.opened.every(([sid, tab]) => sid === S_L1 && tab === TAB_ID), '每次都切同一会话的 PiLine 页');
+  handle.dispose();
+});
+
+test('auto open: 重试满 maxRetries 次仍没打开就静默放弃，调用次数等于 maxRetries；没打开成功的会话再挂载可重试', async () => {
+  const fake = makeSidebarRight({ noopCalls: Infinity });
+  const timers = makeTimers();
+  const loads = [];
+  const handle = createAutoOpenSidebar({
+    sidebarRight: fake.sidebarRight,
+    loadState: async sid => { loads.push(sid); return STATE; },
+    tabId: TAB_ID,
+    wideQuery: () => true,
+    retryMs: 40,
+    maxRetries: 5,
+    setTimeoutFn: timers.setTimeoutFn,
+    clearTimeoutFn: timers.clearTimeoutFn,
+  });
+  handle.observe();
+  fake.setMounted(S_L1);
+  for (let i = 0; i < 5; i += 1) await timers.runNext();
+  assert.equal(fake.opened.length, 5, '调用次数 === maxRetries');
+  assert.equal(timers.pending.size, 0, '用尽后不再排定时器');
+  assert.deepEqual(timers.scheduled, [150, 40, 40, 40, 40], '自定义 retryMs 生效，最后一次调用后不再排');
+  assert.deepEqual(loads, [S_L1], '整个重试过程只请求一次状态');
+
+  fake.setMounted(null);
+  fake.setMounted(S_L1);
+  assert.equal(timers.pending.size, 1, '没打开成功的不记入 opened：同一会话再挂载会重新尝试');
+  handle.dispose();
+  assert.equal(timers.pending.size, 0);
+});
+
+test('auto open: 首次 openTabIn 就生效时只调用一次', async () => {
+  const fake = makeSidebarRight();
+  const timers = makeTimers();
+  const handle = createAutoOpenSidebar({
+    sidebarRight: fake.sidebarRight,
+    loadState: async () => STATE,
+    tabId: TAB_ID,
+    wideQuery: () => true,
+    setTimeoutFn: timers.setTimeoutFn,
+    clearTimeoutFn: timers.clearTimeoutFn,
+  });
+  handle.observe();
+  fake.setMounted(S_L1);
+  await timers.runNext();
+  assert.deepEqual(fake.opened, [[S_L1, TAB_ID]], '延迟后调用一次并生效');
+
+  await timers.runNext();
+  assert.equal(fake.opened.length, 1, '下一个 tick 只确认、不再调用');
+  assert.equal(timers.pending.size, 0, '确认后不再排定时器');
+  assert.deepEqual(timers.scheduled, [150, 100]);
+  handle.dispose();
+});
+
+test('auto open: 重试期间切走会话立即停止，不再为旧会话调用；新会话照常处理', async () => {
+  const fake = makeSidebarRight({ noopCalls: Infinity });
+  const timers = makeTimers();
+  const handle = createAutoOpenSidebar({
+    sidebarRight: fake.sidebarRight,
+    loadState: async () => STATE,
+    tabId: TAB_ID,
+    wideQuery: () => true,
+    setTimeoutFn: timers.setTimeoutFn,
+    clearTimeoutFn: timers.clearTimeoutFn,
+  });
+  handle.observe();
+  fake.setMounted(S_L1);
+  await timers.runNext();
+  assert.equal(fake.opened.length, 1, 'S_L1 调用 1 次（空转）');
+  const retryTimer = [...timers.pending.keys()][0];
+  assert.equal(typeof retryTimer, 'number', 'S_L1 的重试已排队');
+
+  fake.setMounted(null);
+  assert.deepEqual(timers.cleared, [retryTimer], '切走时立即取消重试定时器');
+  assert.equal(timers.pending.size, 0);
+  await flushAsync();
+  assert.equal(fake.opened.length, 1, '旧会话不再调用');
+
+  fake.setMounted(S_L2);
+  await timers.runNext();
+  assert.deepEqual(fake.opened, [[S_L1, TAB_ID], [S_L2, TAB_ID]], '新会话照常开始');
+  handle.dispose();
+});
+
+test('auto open: 重试期间 dispose 立即停止，之后不再调用', async () => {
+  const fake = makeSidebarRight({ noopCalls: Infinity });
+  const timers = makeTimers();
+  const handle = createAutoOpenSidebar({
+    sidebarRight: fake.sidebarRight,
+    loadState: async () => STATE,
+    tabId: TAB_ID,
+    wideQuery: () => true,
+    setTimeoutFn: timers.setTimeoutFn,
+    clearTimeoutFn: timers.clearTimeoutFn,
+  });
+  handle.observe();
+  fake.setMounted(S_L1);
+  await timers.runNext();
+  const retryTimer = [...timers.pending.keys()][0];
+  assert.equal(typeof retryTimer, 'number', '重试已排队');
+  handle.dispose();
+  assert.deepEqual(timers.cleared, [retryTimer], 'dispose 取消重试定时器');
+  assert.equal(timers.pending.size, 0);
+  await flushAsync();
+  assert.equal(fake.opened.length, 1, 'dispose 后不再调用');
+  handle.dispose();
+});
+
+test('auto open: 状态请求期间 mounted 抖动（会话→空→会话）不会起两条重试链', async () => {
+  const fake = makeSidebarRight({ noopCalls: Infinity });
+  const timers = makeTimers();
+  const first = deferred();
+  const loads = [];
+  const handle = createAutoOpenSidebar({
+    sidebarRight: fake.sidebarRight,
+    loadState: sid => { loads.push(sid); return loads.length === 1 ? first.promise : STATE; },
+    tabId: TAB_ID,
+    wideQuery: () => true,
+    setTimeoutFn: timers.setTimeoutFn,
+    clearTimeoutFn: timers.clearTimeoutFn,
+  });
+  handle.observe();
+  fake.setMounted(S_L1);
+  await timers.runNext();
+  assert.deepEqual(loads, [S_L1], '第 1 次状态请求挂起中');
+
+  fake.setMounted(null);
+  fake.setMounted(S_L1);
+  await timers.runNext();
+  assert.deepEqual(loads, [S_L1, S_L1], '抖动回来后重新请求状态');
+  assert.equal(fake.opened.length, 1, '第 2 次请求立即返回，起一条重试链');
+
+  first.resolve(STATE);
+  await flushAsync();
+  assert.equal(fake.opened.length, 1, '晚到的第 1 次结果不重复起链、不重复调用');
+  assert.deepEqual(timers.scheduled, [150, 150, 100], '只有一条重试链');
+  handle.dispose();
+});
+
+test('auto open: 重试 tick 里宿主 openTabIn 抛错时静默停止，不产生未捕获异常', async () => {
+  const fake = makeSidebarRight({ noopCalls: Infinity });
+  fake.sidebarRight.openTabIn = (sessionId, tabId) => {
+    fake.opened.push([sessionId, tabId]);
+    if (fake.opened.length >= 2) throw new Error('host exploded');
+  };
+  const timers = makeTimers();
+  const handle = createAutoOpenSidebar({
+    sidebarRight: fake.sidebarRight,
+    loadState: async () => STATE,
+    tabId: TAB_ID,
+    wideQuery: () => true,
+    setTimeoutFn: timers.setTimeoutFn,
+    clearTimeoutFn: timers.clearTimeoutFn,
+  });
+  handle.observe();
+  fake.setMounted(S_L1);
+  await timers.runNext();
+  await timers.runNext();
+  assert.equal(fake.opened.length, 2, '第 2 次（重试 tick）抛错');
+  assert.equal(timers.pending.size, 0, '抛错后不再排定时器');
+  handle.dispose();
 });
