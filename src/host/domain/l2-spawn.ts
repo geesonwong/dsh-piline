@@ -7,6 +7,7 @@ import { enqueueDispatch, recordRevision } from '../repo/dispatch-repo.js';
 import { agentBasePrompt, projectPromptOfDb } from './skills-config.js';
 import { dshSpawnNameOf } from './agent.js';
 import { blockNodeForHuman, effectiveNodeRuntime, l2HandoffLines, layeredPrompt, nodeDispatchCause, nodeReadyPayload, resolveContinuableProvider } from './task-engine.js';
+import { agentRowById, bindChildSession, clearNodeLease, failRunningNodeRun, l1SessionIdBySessionId, l2SpawnCandidateRows, nodeRowOf, ownerUnavailableForNodeExists, readyNodesOfInstance, respawnAfterPauseExists, respawnTryCount, resetNodeToReady, sessionModelOf, stuckL2Rows, taskRowOf, unbindDeadSession } from '../repo/l2-spawn-repo.js';
 import { liveAgentOfSession } from './l1-session.js';
 import { isTaskPaused } from '../../shared/status.js';
 
@@ -17,21 +18,13 @@ const inFlight = new Set<string>();
 
 export function l2SpawnCandidates(db: any): any[] {
   /* 就绪、未开始、指派给了某个 L2 实例、且该实例没有在线会话的业务环节。 */
-  const rows = db.prepare(`
-    SELECT n.id node_id, n.task_id, n.name node_name, n.assignee_session_id instance_id, ai.agent_id, ai.session_key, ai.runtime_name, ai.display_name, t.status task_status, t.status_reason task_status_reason
-    FROM nodes n JOIN agent_sessions ai ON ai.id = n.assignee_session_id
-    JOIN tasks t ON t.id = n.task_id
-    WHERE n.is_ready = 1 AND n.status = 'not_started' AND n.kind IN ('agent','collab') AND n.node_role = 'normal'
-      AND t.status IN ('running','paused')
-      AND ai.session_id IS NULL
-      AND ai.id IS NOT t.l1_session_id
-    ORDER BY n.updated_at ASC`).all();
+  const rows = l2SpawnCandidateRows(db);
   /* v0.4.0 M1 暂停冻结：暂停中的任务不派新活；唯一例外是执行者崩溃后 recoverCrashedL2 刚把环节退回就绪
      （node.respawn 事件晚于最近一次 task.pause）的续做（D12）。 */
   return rows.filter((c: any) => {
     if (c.task_status === 'running') return true;
     if (c.task_status !== 'paused') return false;
-    return Boolean(db.prepare("SELECT 1 FROM task_events r WHERE r.task_id=? AND r.node_id=? AND r.type='node.respawn' AND r.created_at >= COALESCE((SELECT MAX(p.created_at) FROM task_events p WHERE p.task_id=? AND p.type='task.pause'), 0) LIMIT 1").get(c.task_id, c.node_id, c.task_id));
+    return respawnAfterPauseExists(db, c.task_id, c.node_id);
   });
 }
 
@@ -43,26 +36,19 @@ export function recoverCrashedL2(service: any): number {
   let recovered = 0;
   for (const store of service.stores.values()) {
     const db = store.db;
-    const stuck = db.prepare(`
-      SELECT n.id node_id, n.task_id, n.name node_name, n.assignee_session_id instance_id, ai.session_id dead_session, t.status task_status, t.status_reason task_status_reason
-      FROM nodes n JOIN agent_sessions ai ON ai.id = n.assignee_session_id
-      JOIN tasks t ON t.id = n.task_id
-      WHERE n.status = 'running' AND n.kind IN ('agent','collab') AND n.node_role = 'normal'
-        AND t.status IN ('running','paused')
-        AND ai.status IN ('failed','closed')`).all().filter((c: any) => c.task_status === 'running' || c.task_status === 'paused');
+    const stuck = stuckL2Rows(db).filter((c: any) => c.task_status === 'running' || c.task_status === 'paused');
     for (const c of stuck) {
-      const tries = Number(db.prepare("SELECT count(*) c FROM task_events WHERE task_id=? AND node_id=? AND type='node.respawn'").get(c.task_id, c.node_id)?.c || 0);
+      const tries = respawnTryCount(db, c.task_id, c.node_id);
       if (tries >= 2) {
-        withImmediateTx(db, tx => blockNodeForHuman(tx, c.task_id, db.prepare('SELECT * FROM nodes WHERE id=?').get(c.node_id), `执行者异常退出，已重新派生 ${tries} 次仍未完成，需要人介入`));
+        withImmediateTx(db, tx => blockNodeForHuman(tx, c.task_id, nodeRowOf(db, c.node_id), `执行者异常退出，已重新派生 ${tries} 次仍未完成，需要人介入`));
         continue;
       }
       withImmediateTx(db, tx => {
-        const run = tx.prepare("SELECT id FROM node_runs WHERE node_id=? AND status='running' ORDER BY iteration DESC LIMIT 1").get(c.node_id);
-        if (run) tx.prepare("UPDATE node_runs SET status='failed', ended_at=?, result_json=? WHERE id=?").run(Date.now(), JSON.stringify({ verdict: 'crashed', reason: 'L2 会话异常退出，由引擎重新派生' }), run.id);
-        tx.prepare('DELETE FROM node_leases WHERE node_id=?').run(c.node_id);
-        tx.prepare("UPDATE nodes SET status='not_started', is_ready=1, updated_at=? WHERE id=?").run(Date.now(), c.node_id);
+        failRunningNodeRun(tx, c.node_id, Date.now(), JSON.stringify({ verdict: 'crashed', reason: 'L2 会话异常退出，由引擎重新派生' }));
+        clearNodeLease(tx, c.node_id);
+        resetNodeToReady(tx, c.node_id);
         /* 解绑死会话：实例回到「无会话」，sweepSpawnL2 才会认领它。同一实例 ⇒ 同一 Agent 身份被复用。 */
-        tx.prepare("UPDATE agent_sessions SET session_id=NULL, status='planned' WHERE id=? AND session_id=?").run(c.instance_id, c.dead_session);
+        unbindDeadSession(tx, c.instance_id, c.dead_session);
         recordRevision(tx, { taskId: c.task_id, nodeId: c.node_id, eventType: 'node.respawn', note: `L2 异常退出，用同一个 Agent 重新派生（第 ${tries + 1} 次）`, actorKind: 'engine' });
       });
       recovered += 1;
@@ -82,24 +68,24 @@ export async function sweepSpawnL2(service: any): Promise<number> {
     for (const c of l2SpawnCandidates(db)) {
       if (spawned >= SPAWN_BUDGET_PER_SWEEP) return spawned;
       if (inFlight.has(c.node_id)) continue;
-      const task = db.prepare('SELECT * FROM tasks WHERE id=?').get(c.task_id);
+      const task = taskRowOf(db, c.task_id);
       const pausedTask = isTaskPaused(task);
       /* L1 不在线时先唤醒它——L2 要挂在它的会话树下（L2 仍属 L1 名下）。 */
-      const l1Session = db.prepare("SELECT session_id FROM agent_sessions WHERE id=?").get(task.l1_session_id)?.session_id || null;
+      const l1Session = l1SessionIdBySessionId(db, task.l1_session_id);
       const parent = await liveAgentOfSession(runtime, l1Session);
       if (!parent) {
         /* v0.4.0 M3（D17-A）：派活时发现负责人（L1）会话不可用 → 记一条 owner.unavailable 事件（按节点去重），
            任务页据此显示「负责人不可用」关注标记（仅提醒，不改任务状态）。 */
         try {
           withImmediateTx(db, tx => {
-            if (tx.prepare("SELECT 1 FROM task_events WHERE task_id=? AND node_id=? AND type='owner.unavailable' LIMIT 1").get(task.id, c.node_id)) return;
+            if (ownerUnavailableForNodeExists(tx, task.id, c.node_id)) return;
             recordRevision(tx, { taskId: task.id, nodeId: c.node_id, eventType: 'owner.unavailable', note: '派活时发现负责人（L1）会话不可用，无法派生 L2', payload: { reason: 'l1-session-unavailable', nodeId: c.node_id }, actorKind: 'engine' });
           });
         } catch {}
         continue;
       }
-      const agent = db.prepare('SELECT * FROM agents WHERE id=?').get(c.agent_id);
-      const node = db.prepare('SELECT * FROM nodes WHERE id=?').get(c.node_id);
+      const agent = agentRowById(db, c.agent_id);
+      const node = nodeRowOf(db, c.node_id);
       inFlight.add(c.node_id);
       try {
         const spec = splitModel(db, c);
@@ -111,10 +97,10 @@ export async function sweepSpawnL2(service: any): Promise<number> {
         });
         const childId = String(activation.childId);
         withImmediateTx(db, tx => {
-          tx.prepare("UPDATE agent_sessions SET session_id=?, status='running', parent_session_id=COALESCE(parent_session_id, ?), agent_id=COALESCE(agent_id, ?), last_active_at=?, closed_at=NULL WHERE id=?").run(childId, l1Session, agent.id, Date.now(), c.instance_id);
+          bindChildSession(tx, childId, l1Session, agent.id, c.instance_id);
           /* 同一实例名下其它已就绪环节一并交给它（与 bindL2 的补派逻辑一致）。
              暂停冻结期间只派这一次崩溃续做的环节，不动同实例名下其它就绪环节。 */
-          const readyAll = tx.prepare("SELECT * FROM nodes WHERE task_id=? AND assignee_session_id=? AND kind IN ('agent','collab') AND node_role='normal' AND status='not_started' AND is_ready=1").all(task.id, c.instance_id);
+          const readyAll = readyNodesOfInstance(tx, task.id, c.instance_id);
           const ready = pausedTask ? readyAll.filter((n: any) => n.id === node.id) : readyAll;
           for (const n of ready) enqueueDispatch(tx, { taskId: task.id, nodeId: n.id, targetSessionId: childId, targetRole: 'L2', type: 'node.ready', causeId: nodeDispatchCause(tx, task.id, n.id), payload: { ...nodeReadyPayload(tx, wctx.globalDb, task, n, effectiveNodeRuntime(tx, wctx.globalDb, task.id, n), 'self'), ...(n.id === node.id ? { spawnedBy: 'engine' } : {}) } });
         });
@@ -129,7 +115,7 @@ export async function sweepSpawnL2(service: any): Promise<number> {
 }
 
 const splitModel = (db: any, c: any) => {
-  const raw = String(db.prepare('SELECT model FROM agent_sessions WHERE id=?').get(c.instance_id)?.model || '').trim();
+  const raw = String(sessionModelOf(db, c.instance_id) || '').trim();
   const i = raw.indexOf('/');
   return i > 0 ? { provider: raw.slice(0, i), model: raw.slice(i + 1) } : null;
 };
