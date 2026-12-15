@@ -133,7 +133,7 @@ test('hover card ①: keeps role / instance / task / node / last active, adds st
 test('i18n ①: totals synced; new popSession key is paired; chatTag stays referenced in the hover card so it is not deleted', () => {
   assert.equal(Object.keys(dict.zh).length, dict.meta.totals.zh, 'zh totals synced');
   assert.equal(Object.keys(dict.en).length, dict.meta.totals.en, 'en totals synced');
-  assert.equal(dict.meta.totals.zh, 1032); assert.equal(dict.meta.totals.en, 1032);
+  assert.equal(dict.meta.totals.zh, 1033); assert.equal(dict.meta.totals.en, 1033);
   assert.equal(dict.zh['agents.tree.popSession'], '会话名');
   assert.equal(dict.en['agents.tree.popSession'], 'Session name');
   assert.ok(usesI18nKey(tree, 'agents.tree.chatTag'), 'chatTag is still used (hover-card 类型) so it stays in the dictionary');

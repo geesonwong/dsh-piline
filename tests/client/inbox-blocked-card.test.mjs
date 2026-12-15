@@ -245,3 +245,12 @@ test('⑫ 答完显示回执，不显示「已处理或不存在」：提交成�
   assert.match(panelSrc, /tr\('dp\.batchDone', \{ name: target\.fromName \|\| cur\?\.batchFromName/, "the receipt names the asker from the dialog target, because the live batch row is gone after submitting");
   assert.match(inboxSrc, /open: \(c\) => \(\{ kind: 'askBatch', batchId: c\.batchId, taskId: c\.taskId, fromName: c\.fromName \}\)/, 'the ask card passes the asker name into the dialog');
 });
+
+test('⑬ 重决策弹框的「验收结论」不再空白：优先 note.verdict，其次执行者交付环节的证据，最后给出明确提示', () => {
+  assert.match(panelSrc, /const delivered = \(task\?\.events \|\| \[\]\)\.find\(\(e: any\) => e\?\.nodeId === target\.nodeId && \['node\.collab-wait', 'node\.complete'\]\.includes\(e\.type\) && String\(e\?\.payload\?\.evidence \|\| ''\)\.trim\(\)\);/, 'falls back to the delivery evidence of this node');
+  assert.match(panelSrc, /const verdict = String\(task\?\.note\?\.verdict \|\| delivered\?\.payload\?\.evidence \|\| node\?\.prompt \|\| ''\)\.trim\(\)/, 'verdict → evidence → node prompt');
+  assert.match(panelSrc, /<div className="pl-dp-note">\{tr\('dp\.verdictEmpty'\)\}<\/div>/, 'an explicit hint when nothing was recorded');
+  for (const k of ['dp.verdictEmpty']) assert.ok(dict.zh[k] && dict.en[k], k + ' in both languages');
+  const repo = readFileSync(new URL('../../src/host/repo/task-repo.ts', import.meta.url), 'utf8');
+  assert.match(repo, /node_id nodeId,type,note,payload_json payload,actor_kind actorKind/, 'state events carry nodeId + payload so the dialog can find the delivery evidence');
+});

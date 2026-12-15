@@ -91,7 +91,10 @@ export function DecisionPanel({ state, sessionId }: any) {
     setIgnored(true); setDone(String(r.data?.result?.ignored ?? batch.length));
   };
 
-  const verdict = String(task?.note?.verdict || node?.prompt || ''), title = tr(isBlocked ? 'dp.blockedTitle' : isGate ? 'dp.gateTitle' : 'dp.askTitle');
+  /* 验收结论：优先执行者写进 note.verdict 的结论；没写就退回它交付环节时的证据（node.collab-wait / node.complete 的
+     evidence，按时间新到旧找本环节最近一次）；都没有给一句明确提示，不留一块空白让人猜（Creess T004 R1 现场）。 */
+  const delivered = (task?.events || []).find((e: any) => e?.nodeId === target.nodeId && ['node.collab-wait', 'node.complete'].includes(e.type) && String(e?.payload?.evidence || '').trim());
+  const verdict = String(task?.note?.verdict || delivered?.payload?.evidence || node?.prompt || '').trim(), title = tr(isBlocked ? 'dp.blockedTitle' : isGate ? 'dp.gateTitle' : 'dp.askTitle');
   const submitLabel = isBlocked ? (busy ? tr('dp.working') : done ? tr('dp.resolved') : tr('dp.resolveSubmit')) : isGate ? (busy ? tr('dp.working') : done ? tr('dp.decided') : choice === 'approve' ? tr('dp.submitDecision') : choice === 'rework' ? tr('dp.submitRework') : tr('gate.abort')) : (busy ? tr('dp.working') : tr('dp.submitBatch'));
   const last = step >= batch.length - 1;
   const footer = (<>{error ? <div className="pl-dp-error" role="alert">{error}</div> : null}
@@ -137,7 +140,7 @@ export function DecisionPanel({ state, sessionId }: any) {
         : isGate ? (<div className="pl-dp-body">
           <div className="pl-dp-flow">{steps.map((s: any, i: number) => <React.Fragment key={s.id}>{i ? <span className={'ln' + (isStepDone(s.status) ? ' done' : '')} /> : null}<span className={'st' + (isStepDone(s.status) ? ' done' : '') + (s.id === node?.id ? ' cur' : '')}><i />{s.name}</span></React.Fragment>)}</div>
           <div className="pl-dp-grid"><div>
-            <div className="pl-dp-sec">{tr('dp.verdict')}</div>{verdict ? <div className="pl-dp-verdict">{verdict}</div> : null}
+            <div className="pl-dp-sec">{tr('dp.verdict')}</div>{verdict ? <div className={'pl-dp-verdict' + (task?.note?.verdict ? '' : ' pre')}>{verdict}</div> : <div className="pl-dp-note">{tr('dp.verdictEmpty')}</div>}
             {node?.prompt && verdict ? <div className="pl-dp-check">{tr('dp.check')} · {String(node.prompt)}</div> : null}
             <div className="pl-dp-links">{task.note?.report ? <span className="pl-chip">{tr('dp.report')} · {String(task.note.report)}</span> : null}{(['requirements', 'spec', 'worktree'] as const).map((k) => (task.note?.[k] ? <span key={k} className="pl-chip">{tr(k === 'worktree' ? 'dp.branch' : 'dp.' + k)}</span> : null))}</div>
           </div><div>
