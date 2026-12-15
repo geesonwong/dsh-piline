@@ -93,12 +93,7 @@ export const discoverSystemSkillNames = (dirs: Iterable<string> = defaultSystemS
 export const fallbackReservedSkillNames = (env: any = process.env, home = homedir()) => [...new Set([...discoverSystemSkillNames(defaultSystemSkillDirs(env, home)), ...protocolSkillNames()])].sort();
 export function findProjectRoot(start: string): { root: string; found: boolean } {
   const fallback = resolve(String(start || '.'));
-  for (let dir = fallback; ;) {
-    if (existsSync(join(dir, '.git'))) return { root: dir, found: true };
-    const parent = dirname(dir);
-    if (parent === dir) return { root: fallback, found: false };
-    dir = parent;
-  }
+  for (let dir = fallback; ;) { if (existsSync(join(dir, '.git'))) return { root: dir, found: true }; const parent = dirname(dir); if (parent === dir) return { root: fallback, found: false }; dir = parent; }
 }
 export const workspaceSkillDir = (root: string) => join(root, '.agents', 'skills');
 export const workspaceSkillDirs = (root: string) => [workspaceSkillDir(root), join(root, '.dsh', 'skills')];
@@ -115,10 +110,8 @@ function readDirFiles(dir: string, rejectBinary: boolean) {
       if (e.isDirectory()) { walk(childAbs, rel); continue; }
       if (!e.isFile()) continue;
       let raw: any; try { raw = readFileSync(childAbs); } catch { continue; }
-      if (raw.includes(0) || (!rejectBinary && BINARY_EXTENSIONS.has(String(e.name.split('.').pop() || '').toLowerCase()))) {
-        if (rejectBinary) throw new Error(`owned skill: binary file not editable: ${rel}`);
-        binaries.push(rel);
-      } else files[rel] = raw.toString('utf8');
+      if (raw.includes(0) || (!rejectBinary && BINARY_EXTENSIONS.has(String(e.name.split('.').pop() || '').toLowerCase()))) { if (rejectBinary) throw new Error(`owned skill: binary file not editable: ${rel}`); binaries.push(rel); }
+      else files[rel] = raw.toString('utf8');
     }
   };
   walk(dir, '');
@@ -222,9 +215,7 @@ export function validateOwnedSkillListSync(input: any, label: string, refsOnly: 
 }
 export const validateOwnedSkillListAsync = async (ctx: any, input: any, label: string, refsOnly: boolean, cwd?: string) => validateOwnedSkillListSync(input, label, refsOnly, await hostReservedSkillNames(ctx, cwd));
 
-function queryScopeOwners(db: any, scope: Scope, wsId: string | null) {
-  return scopeOwnerRows(db, scope, wsId);
-}
+const queryScopeOwners = (db: any, scope: Scope, wsId: string | null) => scopeOwnerRows(db, scope, wsId);
 const agentOwner = (scope: Scope, a: any) => ({ scope, kind: 'agent', name: a.name, displayName: a.display_name || '' });
 const nodeOwner = (scope: Scope, n: any) => ({ scope, kind: 'node', graphName: n.graphName, nodeName: n.nodeName || '', nodeKey: n.nodeKey });
 
@@ -361,22 +352,14 @@ export function previewProjectPromptDomain(wctx: WorkspaceContext, p: any = {}) 
 }
 export function buildWorkspaceInfoView(wctx: WorkspaceContext, preloaded: { tasks: any[]; graphs: any[]; agents: any[] }) {
   let schemaVersion: any = null; try { schemaVersion = readSchemaVersion(wctx.db); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ }
-  return {
-    workspacePath: wctx.workspace?.path || '', dbPath: wctx.workspace?.path ? resolveWorkspaceDbPath(wctx.workspace.path) : '', schemaVersion,
-    taskCount: preloaded.tasks.filter(t => !t.archivedAt).length, graphCount: preloaded.graphs.length,
-    agentCount: preloaded.agents.filter(a => a.kind === 'agent').length, humanCount: preloaded.agents.filter(a => a.kind === 'human').length,
-  };
+  return { workspacePath: wctx.workspace?.path || '', dbPath: wctx.workspace?.path ? resolveWorkspaceDbPath(wctx.workspace.path) : '', schemaVersion,
+    taskCount: preloaded.tasks.filter(t => !t.archivedAt).length, graphCount: preloaded.graphs.length, agentCount: preloaded.agents.filter(a => a.kind === 'agent').length, humanCount: preloaded.agents.filter(a => a.kind === 'human').length };
 }
 export function buildTaskDirsView(wctx: WorkspaceContext) {
   let root = '', tasks: any[] = [];
   try { root = wctx.workspace?.path ? taskDirRoot(wctx.workspace.path) : ''; } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ }
-  try {
-    tasks = recentTaskDirs(wctx.db).map((r: any) => {
-      const dir = String(r.temp_dir || '');
-      let exists = false; try { exists = dir !== '' && existsSync(dir); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ }
-      return { taskId: r.id, displayId: padDisplayId(r.display_id), title: r.title, status: r.status, dir, exists };
-    });
-  } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ }
+  try { tasks = recentTaskDirs(wctx.db).map((r: any) => { const dir = String(r.temp_dir || ''); let exists = false; try { exists = dir !== '' && existsSync(dir); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ } return { taskId: r.id, displayId: padDisplayId(r.display_id), title: r.title, status: r.status, dir, exists }; }); }
+  catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ }
   return { root, tasks };
 }
 function resolveSafeTaskPath(dir: string, raw: string, allowAbs: boolean, errCode: string) {
