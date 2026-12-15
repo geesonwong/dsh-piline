@@ -13,7 +13,8 @@ import { BINARY_EXTENSIONS, OwnedSkill, RESERVED_SKILL_SOURCES, SKILL_NAME_RE, l
 import { sanitizeNodeList } from '../../shared/wf-validate.js';
 import { SCOPE_TABLES, Scope, readVersionExportData } from '../repo/design-repo.js';
 import { deleteSetting, getSetting, insertTaskEvent, setSetting } from '../repo/collab-repo.js';
-import { DEFAULT_TASK_COLUMNS, PROMPT_LAYER_NODE_TITLE, assertInsideTaskDir, normalizeTaskColumns, padDisplayId, promptLayers, taskDirRoot } from './task-engine.js';
+import { DEFAULT_TASK_COLUMNS, PROMPT_LAYER_NODE_TITLE, assertInsideTaskDir, normalizeTaskColumns, promptLayers, taskDirRoot } from './task-layout.js';
+import { padDisplayId } from '../repo/task-repo.js';
 
 export * from '../../shared/owned-skills.js';
 export const PROJECT_PROMPT_KEY = 'project_prompt', PROJECT_PROMPT_MAX_CHARS = 131072, DEFAULT_L1_AGENT_KEY = 'default_l1_agent';

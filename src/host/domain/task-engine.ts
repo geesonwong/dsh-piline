@@ -8,7 +8,7 @@ import { sessionKeyOf } from '../repo/design-repo.js';
 import { ensureWorkspaceDataDir } from '../core/paths.js';
 import { type WorkspaceContext } from '../core/store-manager.js';
 import { enqueueDispatch, recordRevision } from '../repo/dispatch-repo.js';
-import { DEFAULT_TASK_COLUMNS as SHARED_DEF_COLS, TASK_COLUMN_IDS as SHARED_COL_IDS, TASK_REQUIRED_COLUMNS as SHARED_REQ_COLS } from '../../shared/contracts.js';
+import { assertInsideTaskDir, normalizeTaskColumns, promptLayers, PROMPT_LAYER_AGENT_TITLE, PROMPT_LAYER_MISSION_TITLE, PROMPT_LAYER_NODE_TITLE, PROMPT_LAYER_PROJECT_TITLE, taskDirRoot, TASK_COLUMN_IDS, TASK_REQUIRED_COLUMNS, DEFAULT_TASK_COLUMNS, withSep } from './task-layout.js';
 import { isProviderModel, mergeSkills, nodeSkills, splitProviderModel } from '../../shared/wf-validate.js';
 import { deriveNodeDisplayStatus, isTaskPaused } from '../../shared/status.js';
 import { getTaskById, insertArtifact, listReworkTargets, loadScopedTaskState, padDisplayId, parseTaskNote, statusOf } from '../repo/task-repo.js';
@@ -20,14 +20,9 @@ import { agentBasePrompt, fallbackReservedSkillNames, projectPromptOfDb, require
 export { padDisplayId };
 const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
 export const PRIORITIES: Record<number, string> = { 0: 'P0', 1: 'P1', 2: 'P2', 3: 'P3', 4: 'P4' };
-export const TASK_COLUMN_IDS: string[] = [...SHARED_COL_IDS], TASK_REQUIRED_COLUMNS: string[] = [...SHARED_REQ_COLS], DEFAULT_TASK_COLUMNS: string[] = [...SHARED_DEF_COLS];
+export { TASK_COLUMN_IDS, TASK_REQUIRED_COLUMNS, DEFAULT_TASK_COLUMNS, PROMPT_LAYER_AGENT_TITLE, PROMPT_LAYER_MISSION_TITLE, PROMPT_LAYER_NODE_TITLE, PROMPT_LAYER_PROJECT_TITLE, assertInsideTaskDir, normalizeTaskColumns, promptLayers, taskDirRoot };
 export const TASK_EDITABLE_FIELDS = new Set(['title', 'description', 'priority', 'cycle', 'module']);
-export const PROMPT_LAYER_PROJECT_TITLE = '## 项目提示词', PROMPT_LAYER_AGENT_TITLE = '## Agent 提示词';
-export const PROMPT_LAYER_MISSION_TITLE = '## 任务说明与环节协议', PROMPT_LAYER_NODE_TITLE = '## 环节提示词';
-
-const withSep = (p: string) => (p.endsWith(sep) ? p : p + sep);
 export const randomTaskToken = (len = 8) => Array.from(randomBytes(len) as Uint8Array, (b: number) => ALPHABET[b % ALPHABET.length]).join('');
-export function taskDirRoot(ws: string): string { if (typeof ws !== 'string' || !ws.trim()) throw new Error('workspaceRoot is required'); return join(resolve(ws), '.piline', 'tasks'); }
 export function ensureTaskDirIgnored(ws: string): string {
   ensureWorkspaceDataDir(ws);
   const root = taskDirRoot(ws), gi = join(resolve(ws), '.gitignore');
@@ -55,12 +50,6 @@ export function ensureTaskDir(ws: string, task: any): string {
   if (!existsSync(marker)) writeFileSync(marker, `${JSON.stringify({ taskId: task.id, displayId: task.display_id || '', title: task.title || '', graphVersion: task.graph_version_id || '', createdAt: Date.now() }, null, 2)}\n`);
   return dir;
 }
-export function assertInsideTaskDir(taskDir: string, candidate: any): string {
-  const base = resolve(String(taskDir)), target = resolve(base, String(candidate || ''));
-  if (target !== base && !target.startsWith(withSep(base))) throw new Error('path escapes the task temp dir');
-  return target;
-}
-
 function normStr(v: any, max: number, name: string, trim = true, req = false): string {
   const s = v == null ? '' : (trim ? String(v).trim() : String(v));
   if (req && !s.trim()) throw new Error(`${name} is required`);
@@ -76,20 +65,6 @@ export function normalizePriority(v: any, { fallback = 2 } = {}): number {
 export const normalizeCycle = (v: any) => normStr(v, 200, 'cycle');
 export const normalizeModule = (v: any) => normStr(v, 100, 'module');
 export const normalizeDescription = (v: any, { required = false } = {}) => normStr(v, 8000, 'description', false, required);
-export function normalizeTaskColumns(value: any): string[] {
-  if (!Array.isArray(value)) throw new Error('task columns must be an array of column ids');
-  const out: string[] = [], seen = new Set<string>();
-  for (const raw of value) {
-    const id = String(raw ?? '').trim();
-    if (!id) throw new Error('task columns contains an empty column id');
-    if (!TASK_COLUMN_IDS.includes(id)) throw new Error(`unknown task column: ${id}`);
-    if (seen.has(id)) throw new Error(`duplicate task column: ${id}`);
-    seen.add(id); out.push(id);
-  }
-  const missing = TASK_REQUIRED_COLUMNS.filter(id => !seen.has(id));
-  if (missing.length) throw new Error(`required task columns cannot be removed: ${missing.join(', ')}`);
-  return out;
-}
 const PATCH_NORM: Record<string, (v: any) => any> = {
   title: v => { const t = String(v || '').trim(); if (!t) throw new Error('title cannot be empty'); return t; },
   description: v => normalizeDescription(v), priority: v => normalizePriority(v), cycle: normalizeCycle, module: normalizeModule,
@@ -112,8 +87,6 @@ export const taskTempPrompt = (task: any, dir: string, role: string, agentName: 
 ].join('\n');
 export const taskMissionPrompt = (task: any, dir: string, role: string, agentName: string, extraLines: string[] = []) =>
   [taskTempPrompt(task, dir, role, agentName), '', `Task 标题：${task.title}`, `Task 描述：${task.description || '（空）'}`, `优先级：P${task.priority}${task.cycle ? ` · Cycle：${task.cycle}` : ''}`, ...extraLines].join('\n');
-export const promptLayers = ({ projectPrompt = '', agentPrompt = '', mission = '', missionTitle = PROMPT_LAYER_MISSION_TITLE }: any): string =>
-  [String(projectPrompt ?? '').trim() && `${PROMPT_LAYER_PROJECT_TITLE}\n${projectPrompt}`, String(agentPrompt ?? '').trim() && `${PROMPT_LAYER_AGENT_TITLE}\n${agentPrompt}`, String(mission ?? '').trim() && `${missionTitle}\n${mission}`].filter(Boolean).join('\n\n');
 export const layeredPrompt = ({ projectPrompt = '', agentPrompt = '', task, dir, role, agentName, extraLines = [] }: any) =>
   promptLayers({ projectPrompt, agentPrompt, mission: taskMissionPrompt(task, dir, role, agentName, extraLines) });
 export const l1ProtocolLines = (): string[] => [
