@@ -1,0 +1,97 @@
+// C2（T014 S4 · ST-13/14）：action 入参契约表——双端唯一真身。
+// 每条 action 路由一条 payload 字段规格（kind + required）；写路由由 Host dispatch 入口按此校验（缺必填/错类型 → action/invalid 400）。
+// 校验只做顶层字段 kind，不改语义：既有合法 payload 必须全过。
+
+export type PayloadFieldKind = 'string' | 'number' | 'boolean' | 'array' | 'object';
+export interface PayloadFieldSpec { kind: PayloadFieldKind; required?: boolean }
+export type PayloadSchema = Record<string, PayloadFieldSpec>;
+
+const s = (required = false): PayloadFieldSpec => ({ kind: 'string', required });
+const n = (required = false): PayloadFieldSpec => ({ kind: 'number', required });
+const b = (required = false): PayloadFieldSpec => ({ kind: 'boolean', required });
+const a = (required = false): PayloadFieldSpec => ({ kind: 'array', required });
+const o = (required = false): PayloadFieldSpec => ({ kind: 'object', required });
+
+export const ACTION_PAYLOAD_SCHEMAS: Record<string, PayloadSchema> = {
+  // —— GLOBAL（11 条；shared 与 workspace 同名共用） ——
+  'skills.stats': {},
+  'skill.read': { name: s(true) },
+  'agent.avatar': { agentId: s(true), seed: s(true) },
+  'agent.save': { agentId: s(true) },
+  'agent.create': { name: s(true) },
+  'agent.delete': { agentId: s(true), confirm: b(true) },
+  'graph.create': { name: s(true) },
+  'graph.newDraft': { graphId: s(true) },
+  'graph.save': { versionId: s(true) },
+  'graph.publish': { versionId: s(true) },
+  'graph.archive': { graphId: s(true) },
+  // —— WORKSPACE ——
+  'piline.diagnostics': {},
+  'task.create': { graphId: s(true), title: s(true) },
+  'task.run': { taskId: s(), graphId: s(), title: s(), description: s(), sessionModels: o() },
+  'task.start': { taskId: s(true) },
+  'task.update': { taskId: s(true) },
+  'task.dir': { taskId: s(true) },
+  'task.note.get': { taskId: s(true) },
+  'task.note.set': { taskId: s(true), patch: o(true) },
+  'file.open': { taskId: s(true), path: s(true) },
+  'task.columns.get': { taskId: s(true) },
+  'task.columns.set': { taskId: s(true), columns: a(true) },
+  'workspace.prompt.save': { prompt: s(true) },
+  'workspace.prompt.preview': {},
+  'skill.save': { name: s(true), files: o(true) },
+  'skill.delete': { name: s(true) },
+  'skill.list': {},
+  'config.status': {},
+  'config.export': {},
+  'config.import': { agents: a(), workflows: a() },
+  'skill.get': { name: s(true) },
+  'workspace.defaultL1Agent.set': { agentId: s() },
+  'workspace.taskDirs.get': {},
+  'task.archive': { taskId: s(true) },
+  'task.pause': { taskId: s(true) },
+  'task.resume': { taskId: s(true) },
+  'task.gate': { taskId: s(true), verdict: s(true) },
+  'ask.answer': { messageId: s(true), answer: s(true) },
+  'ask.batchAnswer': { batchId: s(true), answers: a(true) },
+  'task.complete': { taskId: s(true), nodeId: s(true), evidence: s(true) },
+  'task.terminate': { taskId: s(true) },
+  'task.rework': { taskId: s(true), nodeId: s(true) },
+  'node.resolveBlocked': { taskId: s(true), action: s(true) },
+  'ask.ignore': { batchId: s(true) },
+  'workflow.instantiate': { graphId: s(), globalId: s() },
+  'agent.chats': {},
+  'agent.chat.preview': {},
+  'agent.chat.start': { agentId: s(), scope: s(), model: s(), reasoningEffort: s(), message: s() },
+  'agent.session.archive': { id: s(true) },
+  'agent.session.unarchive': { id: s(true) },
+  'agent.instantiate': { agentId: s(), globalId: s() },
+};
+
+const KIND_OF = (v: unknown): PayloadFieldKind | null => {
+  if (typeof v === 'string') return 'string';
+  if (typeof v === 'number') return 'number';
+  if (typeof v === 'boolean') return 'boolean';
+  if (Array.isArray(v)) return 'array';
+  if (v && typeof v === 'object') return 'object';
+  return null;
+};
+
+/** 写路由入口校验：缺必填 / 错类型 → 稳定错误码 `action/invalid`（HTTP 400）。返回 null 表示通过。 */
+export function validateActionPayload(type: string, payload: unknown, schema = ACTION_PAYLOAD_SCHEMAS[type]): string | null {
+  if (!schema) return null;
+  const p = (payload && typeof payload === 'object') ? (payload as Record<string, unknown>) : {};
+  for (const [field, spec] of Object.entries(schema)) {
+    const v = p[field];
+    if (v === undefined || v === null || v === '') {
+      if (spec.required) return `payload.${field} is required (${spec.kind})`;
+      continue;
+    }
+    if (KIND_OF(v) !== spec.kind) return `payload.${field} must be ${spec.kind}`;
+  }
+  return null;
+}
+
+/* ST-15：契约面共享类型——Handler 的 p/body 参数用这两个别名，不再写裸 any。 */
+export type ActionPayload = Record<string, any>;
+export interface ActionBody { sessionId?: string; type?: string; payload?: ActionPayload; clientErrors?: unknown }
