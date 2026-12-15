@@ -111,6 +111,7 @@ node db/verify.mjs             # 门禁 4：双库（工作区 v31 / 全局 v24�
 | R13 | Agent 的 `name` 就是 **Slug ID**（`^[a-z0-9_]{1,48}$`），创建后不可变；真人恒为 `human` | 改名会让模板判重、配置镜像与历史归因全部错位；Host 侧 `save` 已忽略 name，禁在 UI 另开改名入口 |
 | R14 | 节点绑定的是**会话**（`node_assignments.session_key`），不是 Agent；会话 key 版本内唯一、不可随意改；`l1` 会话固定存在、不可删；保存必须带 `sessions`，否则 Host 会按指派自动重生成并覆盖自定义会话 | 会话错位会让同 Agent 多会话并行、运行时实例化与历史归因全部失真 |
 | R15 | **模型属于会话**：工作流默认模型在 `graph_sessions.model`，任务实例化覆盖模型在 `agent_sessions.model`（均单值 `provider/model`，空 = 沿用宿主默认；运行时须成对拆分 `provider` 与 `model`）；Agent 与节点上**没有**模型字段（v24 起已删列） | 把模型挂回 Agent/节点会让同 Agent 多会话无法各配模型，且与运行时取模型的会话口径冲突 |
+| R16 | **前端公共交互单点（T015）**：点外关闭只用 `piline-store.tsx` 的 `useOutsideClose`，尺寸/ResizeObserver 回退只用 `useResize`，外部 store 订阅只用 `useStoreSync`；会话 key 只用 `shared/contracts.ts` 的 `sessionKeyOf` | 再写一份 `addEventListener(...contains)` / `typeof ResizeObserver` / `listeners.add+force` / 自算 key，重复实现与漂移回来了 |
 
 ---
 
