@@ -108,15 +108,11 @@ export const l2HandoffLines = (node: any): string[] => [
 // ===== Shared SQL & dispatch helpers =====
 const getTaskNode = (db: any, taskId: any, nodeId: any, msg = 'Node not found.') => mustGet(TE.nodeOfTaskById(db, nodeId, taskId), 'node/not-found', msg);
 const closeRun = (tx: any, runId: string | undefined, status: string, result: any, now = Date.now()) => TE.closeNodeRun(tx, runId, status, JSON.stringify(result), now);
-const setNodeState = (tx: any, nodeId: string, status: string, isReady: number, blockedReason: string | null, now: number, dropLease = false) => {
-  TE.setNodeStateRow(tx, status, isReady, blockedReason, now, nodeId);
-  if (dropLease) TE.clearNodeLeaseById(tx, nodeId);
-};
+const setNodeState = (tx: any, nodeId: string, status: string, isReady: number, blockedReason: string | null, now: number, dropLease = false) => { TE.setNodeStateRow(tx, status, isReady, blockedReason, now, nodeId); if (dropLease) TE.clearNodeLeaseById(tx, nodeId); };
 /** v0.4.0 消息机制：环节做不下去时标为受阻并交给人——不叫醒 L1，由插件页的「任务受阻」卡片承接。
     *  只对仍在运行的环节生效（幂等：已交付或已受阻的不动）。返回是否真的改了状态。 */
 export function blockNodeForHuman(tx: any, taskId: string, node: any, why: string): boolean {
-  const now = Date.now();
-  const run = TE.runningRunIdOf(tx, node.id);
+  const now = Date.now(), run = TE.runningRunIdOf(tx, node.id);
   if (!run && node.status !== 'running') return false;
   if (run) closeRun(tx, run.id, 'failed', { verdict: 'blocked', reason: String(why).slice(0, 1000), by: 'engine' }, now);
   setNodeState(tx, node.id, 'blocked', 0, 'external', now, true);
@@ -139,28 +135,16 @@ const reworkInfoOf = (tx: any, taskId: string, node: any) => {
   if (!last) return null;
   try { const p = JSON.parse(last.payload_json); return { reworkReason: String(p.reason || '').slice(0, 500), reworkIteration: Number(edgeIterations(tx, taskId, node.id)), reworkedAt: last.created_at }; } catch { return null; }
 };
-const flowDepsAllDone = (tx: any, taskId: string, nodeId: string) => {
-  const inc = TE.flowSourceStatuses(tx, taskId, nodeId);
-  return inc.length > 0 && inc.every((x: any) => x.status === 'completed');
-};
-const dispatchToL1 = (tx: any, taskId: string, nodeId: string | null, type: string, payload: any, causeId: string, actorSession: any = null) => {
-  const l1 = l1SessionOf(tx, taskId);
-  if (l1) enqueueDispatch(tx, { taskId, nodeId, targetSessionId: l1, targetRole: 'L1', type, causeId, payload, ...(actorSession ? { actorSession } : {}) });
-};
+const flowDepsAllDone = (tx: any, taskId: string, nodeId: string) => { const inc = TE.flowSourceStatuses(tx, taskId, nodeId); return inc.length > 0 && inc.every((x: any) => x.status === 'completed'); };
+const dispatchToL1 = (tx: any, taskId: string, nodeId: string | null, type: string, payload: any, causeId: string, actorSession: any = null) => { const l1 = l1SessionOf(tx, taskId); if (l1) enqueueDispatch(tx, { taskId, nodeId, targetSessionId: l1, targetRole: 'L1', type, causeId, payload, ...(actorSession ? { actorSession } : {}) }); };
 const escalateNotice = (tx: any, taskId: string, nodeId: string | null, title: string) => insertTaskNotice(tx, { taskId, nodeId, actorSessionId: 'engine', kind: 'escalate', level: 'warn', title });
 const skillKeysOf = (db: any, table: string, id: string) => TE.agentSkillKeysOrdered(db, table, id);
 const dropReserved = (wanted: Set<string>) => { const r = new Set(fallbackReservedSkillNames()); return [...wanted].filter(n => !r.has(n)); };
 const liveAgentId = (db: any, candidate: any) => TE.liveAgentIdOf(db, candidate);
-const requireOpenTaskNode = (db: any, actor: any, nodeId: string) => {
-  const t = getTaskById(db, actor.taskId);
-  assertCond(!['completed', 'terminated'].includes(t.status), 'task/closed', 'Task is already closed.', 409);
-  return { t, n: getTaskNode(db, actor.taskId, nodeId) };
-};
+const requireOpenTaskNode = (db: any, actor: any, nodeId: string) => { const t = getTaskById(db, actor.taskId); assertCond(!['completed', 'terminated'].includes(t.status), 'task/closed', 'Task is already closed.', 409); return { t, n: getTaskNode(db, actor.taskId, nodeId) }; };
 
 export function nodeDispatchCause(tx: any, taskId: string, nodeId: string): string {
-  const maxIter = TE.maxRunIterationOf(tx, nodeId);
-  const reworks = TE.reworkSumOf(tx, taskId, nodeId);
-  return `iter:${maxIter + 1}.rw:${reworks}`;
+  return `iter:${TE.maxRunIterationOf(tx, nodeId) + 1}.rw:${TE.reworkSumOf(tx, taskId, nodeId)}`;
 }
 export function reconcileTasks(db: any): number {
   let changed = 0;
@@ -221,22 +205,13 @@ export function effectiveNodeRuntime(tx: any, globalDb: any, taskId: string, nod
   const isMarker = nodeRow?.node_role === 'start' || nodeRow?.node_role === 'end' || nodeRow?.nodeRole === 'start' || nodeRow?.nodeRole === 'end';
   const assignment = vid && nodeKey ? TE.nodeAssignmentOf(tx, vid, nodeKey) : null;
   const graphNode = vid && nodeKey ? TE.graphNodeOfKey(tx, vid, nodeKey) : null;
-  const agentId = isMarker || assignment?.assignee_kind === 'l1_owner'
-    ? (task?.l1_agent_id || null)
-    : (assignment?.agent_id || nodeRow?.assignee_agent_id || nodeRow?.assigneeAgentId || null);
-  const instIdRaw = nodeRow?.assignee_session_id ?? nodeRow?.assigneeSessionId ?? null;
-  const instSessKey = instIdRaw
-    ? TE.instanceSessionKeyOf(tx, instIdRaw)
-    : null;
-  const sessionKey = isMarker || assignment?.assignee_kind === 'l1_owner'
-    ? 'l1'
-    : (assignment?.session_key || instSessKey || (assignment?.assignee_kind === 'agent' && assignment?.agent_id === task?.l1_agent_id ? 'l1' : null));
+  const l1Owner = isMarker || assignment?.assignee_kind === 'l1_owner';
+  const agentId = l1Owner ? (task?.l1_agent_id || null) : (assignment?.agent_id || nodeRow?.assignee_agent_id || nodeRow?.assigneeAgentId || null);
+  const instIdRaw = nodeRow?.assignee_session_id ?? nodeRow?.assigneeSessionId ?? null, instSessKey = instIdRaw ? TE.instanceSessionKeyOf(tx, instIdRaw) : null;
+  const sessionKey = l1Owner ? 'l1' : (assignment?.session_key || instSessKey || (assignment?.assignee_kind === 'agent' && assignment?.agent_id === task?.l1_agent_id ? 'l1' : null));
   const agent = agentRuntimeRow(tx, globalDb, agentId), nSkills = nodeSkills(graphNode || {});
   /* v0.4.3 v25：模型取自本任务会话实例 agent_sessions.model（允许按任务覆盖或显式清空）；仅查不到实例行时回退 graph_sessions.model。 */
-  const isL1Node = isMarker || assignment?.assignee_kind === 'l1_owner' || sessionKey === 'l1';
-  const instanceId = isL1Node
-    ? (task?.l1_session_id || null)
-    : (instIdRaw || (task && sessionKey ? TE.instanceIdByTaskKey(tx, task.id, sessionKey) : null));
+  const isL1Node = l1Owner || sessionKey === 'l1', instanceId = isL1Node ? (task?.l1_session_id || null) : (instIdRaw || (task && sessionKey ? TE.instanceIdByTaskKey(tx, task.id, sessionKey) : null));
   const rawModel = instanceModelOf(tx, instanceId, vid, sessionKey);
   const spec = splitProviderModel(rawModel);
   const model = spec ? `${spec.provider}/${spec.model}` : null;
@@ -437,11 +412,8 @@ export function resolveContinuableProvider(runtime: any): string | null {
   const sub = runtime?.subagents;
   if (!sub) return null;
   const candidates = [...new Set([runtime.continuableProvider, 'spawn', 'local', 'default', 'anthropic'].filter(Boolean))] as string[];
-  for (const name of candidates) {
-    try { if (isContinuableSpawnProvider(sub.getProvider?.(name))) { runtime.continuableProvider = name; return name; } } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ }
-  }
-  for (const name of candidates) {
-    try { if (isContinuableProvider(sub.getProvider?.(name))) { runtime.continuableProvider = name; return name; } } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ }
+  for (const pred of [isContinuableSpawnProvider, isContinuableProvider]) for (const name of candidates) {
+    try { if (pred(sub.getProvider?.(name))) { runtime.continuableProvider = name; return name; } } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ }
   }
   return null;
 }
@@ -450,8 +422,6 @@ export async function runTaskDomain(hostCtx: any, wctx: WorkspaceContext, runtim
   let task: any;
   if (p.taskId) { task = getTaskById(wctx.db, p.taskId); await assertTaskSkillsAvailableDomain(hostCtx, wctx, task.id); }
   else { const v = validateCreateTaskInput(wctx, p); await assertSkillsAvailable(hostCtx, wctx.workspace.path, pendingSkillsForVersion(wctx.db, wctx.globalDb, v.version)); task = createTaskRowDomain(wctx, p); }
-  const l0Sid = callerAgent?.id || wctx.sessionId || null;
-  void l0Sid; /* v0.4.0 M4（Q1）：主对话 L0 不进 agent_sessions 表、不进树；未命中会话行默认按 L0 处理。 */
   startTaskDomain(wctx, task.id);
   task = getTaskById(wctx.db, task.id);
   const result: any = { taskId: task.id, displayId: padDisplayId(task.display_id), tempDir: task.temp_dir, l1SessionId: null, provider: null, l1Pending: false };
@@ -605,47 +575,29 @@ export function terminateTaskDomain(wctx: WorkspaceContext, runtime: any, p: any
 export function applyTaskPatchDomain(wctx: WorkspaceContext, task: any, patch: any, by: string) {
   const keys = Object.keys(patch);
   assertCond(keys.length, 'task/noop', 'No editable fields supplied.');
-  withImmediateTx(wctx.db, tx => {
-    TE.patchTaskRow(tx, keys, patch, Date.now(), task.id);
-    recordRevision(tx, { taskId: task.id, eventType: 'task.update', note: `${by} 修改：${keys.join(', ')}`, payload: { by, fields: keys } });
-  });
+  withImmediateTx(wctx.db, tx => { TE.patchTaskRow(tx, keys, patch, Date.now(), task.id); recordRevision(tx, { taskId: task.id, eventType: 'task.update', note: `${by} 修改：${keys.join(', ')}`, payload: { by, fields: keys } }); });
 }
 export function archiveTaskDomain(wctx: WorkspaceContext, taskId: string) {
   const t = getTaskById(wctx.db, taskId);
   /* v0.4.0 M2（D2 / D15）：归档只是打 archived_at 标记，不改状态 / outcome / closed_at；只允许归档终态任务。 */
   assertCond(['completed', 'terminated'].includes(t.status), 'task/not-archivable', '只有已完成或已终止的任务可以归档。', 409);
-  withImmediateTx(wctx.db, tx => {
-    const now = Date.now();
-    TE.archiveTaskRow(tx, now, t.id);
-    TE.killPendingDispatches(tx, now, t.id, 'task archived');
-    recordRevision(tx, { taskId: t.id, eventType: 'task.archive', note: '归档（软删，不物理删除）', payload: {} });
-  });
+  withImmediateTx(wctx.db, tx => { const now = Date.now(); TE.archiveTaskRow(tx, now, t.id); TE.killPendingDispatches(tx, now, t.id, 'task archived'); recordRevision(tx, { taskId: t.id, eventType: 'task.archive', note: '归档（软删，不物理删除）', payload: {} }); });
 }
 export function pauseTaskDomain(wctx: WorkspaceContext, taskId: string) {
   const t = getTaskById(wctx.db, taskId);
   /* v0.4.0 M2：只有进行中的任务可以暂停；暂停 = status='paused'，不再写 status_reason。 */
   assertCond(t.status === 'running', 'task/not-running', '只有进行中的任务可以暂停。', 409);
-  withImmediateTx(wctx.db, tx => {
-    const done = TE.pauseTaskRow(tx, Date.now(), t.id);
-    assertCond(done.changes === 1, 'task/not-running', '只有进行中的任务可以暂停。', 409);
-    recordRevision(tx, { taskId: t.id, eventType: 'task.pause', note: '暂停', payload: {} });
-  });
+  withImmediateTx(wctx.db, tx => { const done = TE.pauseTaskRow(tx, Date.now(), t.id); assertCond(done.changes === 1, 'task/not-running', '只有进行中的任务可以暂停。', 409); recordRevision(tx, { taskId: t.id, eventType: 'task.pause', note: '暂停', payload: {} }); });
 }
 /** v0.4.0 M1 恢复追赶：暂停期间只记录下来的裁决（resolve / reassign / 打回）没有派活；恢复后把
  *  前置已齐的未开始环节置就绪（人工环节进待确认），并对就绪 / 已就绪的未开始环节补派。Dedupe 幂等。 */
 function catchUpAfterResume(tx: any, globalDb: any, task: any, now: number): number {
   let changed = 0; const targets: any[] = [];
   for (const row of TE.nodeRowsOfTask(tx, task.id)) {
-    if (row.status !== 'not_started') continue;
+    if (row.status !== 'not_started' || (!row.is_ready && !flowDepsAllDone(tx, task.id, row.id))) continue;
     if (!row.is_ready) {
-      if (!flowDepsAllDone(tx, task.id, row.id)) continue;
-      if (row.kind === 'human') {
-        const done = TE.blockNotStartedNode(tx, now, row.id);
-        if (done.changes) { changed++; targets.push(TE.nodeRowByIdAny(tx, row.id)); }
-        continue;
-      }
-      const done = TE.readyNotStartedTarget(tx, now, row.id);
-      if (done.changes) changed++;
+      if (row.kind === 'human') { if (TE.blockNotStartedNode(tx, now, row.id).changes) { changed++; targets.push(TE.nodeRowByIdAny(tx, row.id)); } continue; }
+      if (TE.readyNotStartedTarget(tx, now, row.id).changes) changed++;
     }
     const fresh = TE.nodeRowByIdAny(tx, row.id);
     if (fresh?.status === 'not_started' && fresh.is_ready) targets.push(fresh);
@@ -655,11 +607,9 @@ function catchUpAfterResume(tx: any, globalDb: any, task: any, now: number): num
 }
 export function resumeTaskDomain(wctx: WorkspaceContext, taskId: string) {
   const t = getTaskById(wctx.db, taskId);
-  /* v0.4.0 M2：只有 status='paused' 可以恢复（其他状态 409）。 */
   assertCond(t.status === 'paused', 'task/not-paused', '只有已暂停的任务可以恢复。', 409);
   withImmediateTx(wctx.db, tx => {
-    const now = Date.now();
-    const done = TE.resumeTaskRow(tx, now, t.id);
+    const now = Date.now(), done = TE.resumeTaskRow(tx, now, t.id);
     assertCond(done.changes === 1, 'task/not-paused', '只有已暂停的任务可以恢复。', 409);
     recordRevision(tx, { taskId: t.id, eventType: 'task.resume', note: '恢复', payload: {} });
     catchUpAfterResume(tx, wctx.globalDb, TE.freshTaskRow(tx, t.id), now);
@@ -725,10 +675,8 @@ export function claimNodeDomain(wctx: WorkspaceContext, actor: any, p: any) {
     const lastRun = TE.lastRunRowOf(tx, n.id), iteration = (lastRun?.iteration || 0) + 1;
     if (lastRun?.status === 'running') TE.abortRunRow(tx, now, lastRun.id);
     const rt = effectiveNodeRuntime(tx, wctx.globalDb, t.id, n), claimAgent = actor.agentId ? TE.agentRowFull(tx, actor.agentId) : null;
-    insertRow(tx, 'node_runs', {
-      id: randomUUID(), node_id: n.id, session_id: actor.agentInstanceId || null, iteration, status: 'running', started_at: now, skills_snapshot: JSON.stringify(rt.skills),
-      prompt_snapshot: layeredPrompt({ projectPrompt: projectPromptOfDb(tx), agentPrompt: agentBasePrompt(claimAgent), task: t, dir, role: actor.role, agentName: rt.agentName || 'Agent', extraLines: l2HandoffLines(n) }),
-    });
+    insertRow(tx, 'node_runs', { id: randomUUID(), node_id: n.id, session_id: actor.agentInstanceId || null, iteration, status: 'running', started_at: now, skills_snapshot: JSON.stringify(rt.skills),
+      prompt_snapshot: layeredPrompt({ projectPrompt: projectPromptOfDb(tx), agentPrompt: agentBasePrompt(claimAgent), task: t, dir, role: actor.role, agentName: rt.agentName || 'Agent', extraLines: l2HandoffLines(n) }) });
     recordRevision(tx, { taskId: t.id, nodeId: n.id, eventType: 'node.claim', to: 'running', note: `${actor.role} 领取租约（第 ${iteration} 次尝试）`, payload: { nodeId: n.id, displayId: n.display_id, by: actor.role, iteration }, actorSession: actor.sessionId, actorKind: 'agent' });
   });
   const node = TE.nodeRowByIdAny(wctx.db, n.id);
@@ -785,7 +733,6 @@ export function blockNodeDomain(wctx: WorkspaceContext, actor: any, p: any) {
   withImmediateTx(wctx.db, tx => {
     setNodeState(tx, n.id, 'blocked', 0, reason, Date.now(), true);
     recordRevision(tx, { taskId: t.id, nodeId: n.id, eventType: 'node.block', from: n.status, to: 'blocked', note: reason, payload: { nodeId: n.id, displayId: n.display_id, reason, note: String(p.note || '').slice(0, 300) }, actorSession: actor.sessionId, actorKind: 'agent' });
-    /* v0.4.0 消息机制：执行者受阻不再通知 L1；写通知并出「任务受阻」卡片交给人。 */
     escalateNotice(tx, t.id, n.id, `环节「${n.name}」受阻（${reason}）：${String(p.note || '').slice(0, 160) || '执行者报告无法继续'}`);
   });
   return loadScopedTaskState(wctx.db, t.id, new Date().toISOString());
@@ -795,38 +742,16 @@ export function getTaskForAgentDomain(wctx: WorkspaceContext, actor: any, p: any
   const t = getTaskById(wctx.db, actor.taskId), nodeId = p?.nodeId ? String(p.nodeId).trim() : '';
   const nodes = TE.nodesWithAssigneeName(wctx.db, t.id, nodeId);
   const sessRows = TE.sessionRowsOfTask(wctx.db, t.graph_version_id, t.id);
-  const sessions = sessRows.map((r: any) => {
-    const spec = splitProviderModel(r.model);
-    return {
-      sessionKey: r.sessionKey ?? null,
-      sessionName: r.sessionName ?? null,
-      kind: r.kind,
-      agentId: r.agentId,
-      agentName: r.agentName ?? null,
-      runtimeName: r.runtimeName,
-      model: spec ? `${spec.provider}/${spec.model}` : null,
-      modelProvider: spec?.provider ?? null,
-      modelId: spec?.model ?? null,
-    };
-  });
+  const sessions = sessRows.map((r: any) => { const spec = splitProviderModel(r.model); return { sessionKey: r.sessionKey ?? null, sessionName: r.sessionName ?? null, kind: r.kind, agentId: r.agentId, agentName: r.agentName ?? null, runtimeName: r.runtimeName, model: spec ? `${spec.provider}/${spec.model}` : null, modelProvider: spec?.provider ?? null, modelId: spec?.model ?? null }; });
   return {
     task: { id: t.id, displayId: t.display_id, title: t.title, description: t.description, priority: t.priority, cycle: t.cycle, module: t.module, status: t.status, statusReason: t.status_reason, revision: t.revision, tempDir: t.temp_dir },
     sessions,
-    nodes: nodes.map((n: any) => {
-      const rt = effectiveNodeRuntime(wctx.db, wctx.globalDb, t.id, n);
-      return {
-        id: n.id, displayId: n.display_id, name: n.name, kind: n.kind, status: n.status, displayStatus: deriveNodeDisplayStatus(n, t), isReady: !!n.is_ready, blockedReason: n.blocked_reason, assigneeName: n.assigneeName,
-        sessionKey: rt.sessionKey ?? null, model: rt.model ?? null, modelProvider: rt.modelProvider ?? null, modelId: rt.modelId ?? null,
-      };
-    }),
+    nodes: nodes.map((n: any) => { const rt = effectiveNodeRuntime(wctx.db, wctx.globalDb, t.id, n); return { id: n.id, displayId: n.display_id, name: n.name, kind: n.kind, status: n.status, displayStatus: deriveNodeDisplayStatus(n, t), isReady: !!n.is_ready, blockedReason: n.blocked_reason, assigneeName: n.assigneeName, sessionKey: rt.sessionKey ?? null, model: rt.model ?? null, modelProvider: rt.modelProvider ?? null, modelId: rt.modelId ?? null }; }),
     artifacts: TE.taskArtifactRows(wctx.db, t.id),
     boundRole: actor.role, sessionId: actor.sessionId,
   };
 }
-export function taskNoteGetDomain(wctx: WorkspaceContext, p: any = {}) {
-  const row = mustGet(TE.taskNoteRowOf(wctx.db, p.taskId || ''), 'task.note/not-found', '任务不存在。');
-  return { taskId: row.id, note: parseTaskNote(row.note) };
-}
+export const taskNoteGetDomain = (wctx: WorkspaceContext, p: any = {}) => { const row = mustGet(TE.taskNoteRowOf(wctx.db, p.taskId || ''), 'task.note/not-found', '任务不存在。'); return { taskId: row.id, note: parseTaskNote(row.note) }; };
 export function taskNoteSetDomain(wctx: WorkspaceContext, p: any = {}) {
   const taskId = String(p.taskId || '').trim(), patch = p.patch;
   assertCond(patch && typeof patch === 'object' && !Array.isArray(patch), 'task.note/invalid', 'patch 必须是单层对象（key → 字符串或 null）。');
