@@ -13,7 +13,8 @@ const TREE_STATE_LABEL: Record<string, string> = SESSION_STATUS_LABEL;
 const treeStateOf = (t: any) => ((SESSION_STATUSES as readonly string[]).includes(t.state) ? t.state : (t.status === 'running' ? 'running' : 'idle'));
 /* 偏好迁移：筛选只剩「全部 / 运行中」，旧偏好里存的其它筛选值（planned / idle / closed / done …）读入时一律归到「全部」；排序缺省「按最近活跃」。 */
 const bootStatusF = (raw: unknown): string => (raw === 'running' ? 'running' : 'all');
-const treeSortPick = (n: any) => ({ title: n.taskTitle, lastActive: n.lastActive });
+/* 「按标题」按根行显示的文字排（任务编号 + 标题，如「011-待决策卡片样式预览」），编号按数值比较；没有显示名时退回任务标题。 */
+const treeSortPick = (n: any) => ({ title: n.label || n.taskTitle, lastActive: n.lastActive });
 const shortTaskLabel = (label: string, id: string) => { const m = String(label || '').match(/^\S+/); return m && /^[A-Za-z]+-?\d+$/.test(m[0]) ? m[0] : (String(label || id || '').trim().slice(0, 10) || tr('agents.tree.f.task')); };
 const flatOf = (list: any[], acc: any[] = []) => { for (const n of list) { acc.push(n); flatOf(n.children || [], acc); } return acc; };
 const prune = (node: any, pred: (n: any) => boolean): any => { const kids = (node.children || []).map((c: any) => prune(c, pred)).filter(Boolean); return pred(node) || kids.length ? { ...node, children: kids } : null; };

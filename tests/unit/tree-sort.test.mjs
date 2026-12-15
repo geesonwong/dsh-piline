@@ -5,6 +5,11 @@ import assert from 'node:assert/strict';
 import { TREE_SORTS, normalizeTreeSort, sortTreeRoots } from '../../lib/client/features/agents/treeSort.js';
 
 const pick = n => ({ title: n.taskTitle, lastActive: n.lastActive });
+test('按标题：AgentTree 的取值口径是根行显示名（编号 + 标题）优先于任务标题，编号按数值比较', () => {
+  const pickLikeTree = n => ({ title: n.label || n.taskTitle, lastActive: n.lastActive });
+  const roots = [{ label: '011-待决策卡片样式预览', taskTitle: '待决策卡片样式预览' }, { label: '002-v0.4', taskTitle: 'v0.4' }, { label: '001-v0.4', taskTitle: 'v0.4' }, { taskTitle: '只有任务标题' }];
+  assert.deepEqual(sortTreeRoots(roots, 'title', pickLikeTree).map(r => r.label || r.taskTitle), ['001-v0.4', '002-v0.4', '011-待决策卡片样式预览', '只有任务标题']);
+});
 const root = (id, taskTitle, lastActive) => ({ key: id, taskTitle, lastActive, children: [{ key: id + '-a' }, { key: id + '-b' }] });
 
 test('tree sort: two modes, default is by recent, junk falls back to by recent', () => {

@@ -69,7 +69,7 @@ test('tree filter bar: sort control takes the old filter slot, two-state status 
   assert.match(tree, /useState<TreeSort>\(\(\) => normalizeTreeSort\(ui0\.current\.sort\)\)/, 'sort boots from the stored tree ui pref and is normalised');
   assert.match(tree, /saveTreeUi\(\{ status: statusF, task: taskF, sort, collapsed: \[\.\.\.collapsed\] \}\); \}, \[statusF, taskF, sort, collapsed\]\);/, 'sort is persisted with the tree ui prefs');
   assert.match(tree, /let items = sortTreeRoots\(roots, sort, treeSortPick\);/, 'only the roots are sorted');
-  assert.match(tree, /const treeSortPick = \(n: any\) => \(\{ title: n\.taskTitle, lastActive: n\.lastActive \}\);/, 'sort reads the root task title and lastActive');
+  assert.match(tree, /const treeSortPick = \(n: any\) => \(\{ title: n\.label || n\.taskTitle, lastActive: n\.lastActive \}\);/, 'sort reads the root display name (task id + title), falling back to taskTitle, and lastActive');
   assert.match(src, /\.pl-tree-seg,\.pl-tree-sort\{flex:none;min-width:0;gap:0\}/, 'sort control shares the compact segmented styling');
   assert.equal(dict.zh['agents.tree.sort.title'], '按标题'); assert.equal(dict.en['agents.tree.sort.title'], 'By title');
   assert.equal(dict.zh['agents.tree.sort.recent'], '按最近活跃'); assert.equal(dict.en['agents.tree.sort.recent'], 'By recent');
