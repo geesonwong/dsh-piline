@@ -208,6 +208,23 @@ test('askUser returns at once with the reply-body list; one panel submit answers
   } finally { close(svc, root); }
 });
 
+test('panel answer is pushed even when the PiLine panel lives in the asking agent\'s own conversation (T015-4 regression)', async () => {
+  const { root, ctx } = make(); const svc = newTestService(ctx, {});
+  svc.attachRuntime(withTopLevelSessions(fakeRuntime()));
+  try {
+    const { run, l1 } = await start(svc, '面板开在发问者的会话里');
+    const ask = svc.askUser(l1, { title: '怎么定？', options: [{ label: 'A', description: '先测上限' }, { label: 'B', description: '直接定' }] });
+    /* 人在 T015 这个 L1 会话里打开的 PiLine 侧栏作答：面板 sessionId 就是发问者的运行时会话。 */
+    const r = svc.answerBatch(ask.batchId, [{ messageId: ask.messageId, selected: ['A'] }], l1);
+    assert.equal(r.answered, 1);
+    assert.equal(askRow(svc, ask.messageId).answered_by_session, l1, 'the answer records which session submitted it');
+    const pushed = svc.db.prepare("SELECT * FROM dispatches WHERE task_id=? AND type='ask.answered'").all(run.taskId);
+    assert.equal(pushed.length, 1, 'the asker is still told: a dialog submit never types into the conversation');
+    assert.equal(pushed[0].target_session_id, l1);
+    assert.equal(JSON.parse(pushed[0].payload_json).answers.length, 1);
+  } finally { close(svc, root); }
+});
+
 test('the asking agent records its own chat reply: receipt returned, no message to any other agent, other sessions refused', async () => {
   const { root, ctx } = make(); const svc = newTestService(ctx, {});
   svc.attachRuntime(withTopLevelSessions(fakeRuntime()));

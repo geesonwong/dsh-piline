@@ -78,7 +78,10 @@ export function answerBatchDomain(db: any, batchId: any, input: BatchAnswerInput
   withImmediateTx(db, tx => {
     for (const { row, answer } of plan) answerAskRow(tx, answer, now, opts.session ? String(opts.session) : null, row.id);
     const target = sessionRefOf(tx, first.actor_session_id);
-    const self = opts.via === 'actor' || (opts.session && target?.session_id && String(opts.session) === String(target.session_id));
+    /* 只有「发问 Agent 自己调入账工具」才不需要再给它发消息（它本来就知道答案）。
+     * 面板作答一律派发：哪怕 PiLine 面板恰好开在发问 Agent 自己的会话里，弹框提交也只写库、不进对话，
+     * 不派发的话 Agent 永远等不到（T015-4，2026-12-15：L1 在自己的会话里被答了题，却没人告诉它）。 */
+    const self = opts.via === 'actor';
     if (target?.session_id && !self) {
       enqueueDispatch(tx, {
         taskId: first.task_id, nodeId: first.node_id, targetSessionId: target.session_id, targetRole: target.role === 'L1' ? 'L1' : 'L2', type: 'ask.answered', causeId: `ask:${bid}`,
