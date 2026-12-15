@@ -22,9 +22,9 @@ type Row = Record<string, any>;
 export { padDisplayId };
 export { TASK_COLUMN_IDS, TASK_REQUIRED_COLUMNS, DEFAULT_TASK_COLUMNS, PROMPT_LAYER_AGENT_TITLE, PROMPT_LAYER_MISSION_TITLE, PROMPT_LAYER_NODE_TITLE, PROMPT_LAYER_PROJECT_TITLE, assertInsideTaskDir, normalizeTaskColumns, promptLayers, taskDirRoot };
 
-export const TASK_EDITABLE_FIELDS = new Set(['title', 'description', 'priority', 'cycle', 'module']);
+const TASK_EDITABLE_FIELDS = new Set(['title', 'description', 'priority', 'cycle', 'module']);
 
-export function ensureTaskDirIgnored(ws: string): string {
+function ensureTaskDirIgnored(ws: string): string {
   ensureWorkspaceDataDir(ws);
   const root = taskDirRoot(ws), gi = join(resolve(ws), '.gitignore');
   mkdirSync(root, { recursive: true });
@@ -60,18 +60,18 @@ function normStr(v: Row, max: number, name: string, trim = true, req = false): s
   return s;
 }
 
-export function normalizePriority(v: unknown, { fallback = 2 } = {}): number {
+function normalizePriority(v: unknown, { fallback = 2 } = {}): number {
   if (v === undefined || v === null || v === '') return fallback;
   const n = Number(v);
   if (!Number.isInteger(n) || n < 0 || n > 4) throw new Error('priority must be an integer 0..4 (P0..P4)');
   return n;
 }
 
-export const normalizeCycle = (v: Row) => normStr(v, 200, 'cycle');
+const normalizeCycle = (v: Row) => normStr(v, 200, 'cycle');
 
-export const normalizeModule = (v: Row) => normStr(v, 100, 'module');
+const normalizeModule = (v: Row) => normStr(v, 100, 'module');
 
-export const normalizeDescription = (v: Row, { required = false } = {}) => normStr(v, 8000, 'description', false, required);
+const normalizeDescription = (v: Row, { required = false } = {}) => normStr(v, 8000, 'description', false, required);
 
 const PATCH_NORM: Record<string, (v: Row) => any> = {
   title: v => { const t = String(v || '').trim(); if (!t) throw new Error('title cannot be empty'); return t; },
@@ -86,7 +86,7 @@ export function pickTaskPatch(patch: Row = {}) {
   return out;
 }
 
-export const taskTempPrompt = (task: Row, dir: string, role: string, agentName: string) => [
+const taskTempPrompt = (task: Row, dir: string, role: string, agentName: string) => [
   `你是 PiLine Task ${task.display_id || task.id} 的 ${role}${agentName ? `（${agentName}）` : ''}。`,
   `本 Task 的共享临时目录：${dir}。`,
   '只在此目录协作：所有文件读写都必须在该目录内完成，不要写 Task 目录之外的任何位置。',
@@ -175,28 +175,36 @@ export function nodeDispatchCause(tx: SqlDb, taskId: string, nodeId: string): st
   return `iter:${maxRunIterationOf(tx, nodeId) + 1}.rw:${reworkSumOf(tx, taskId, nodeId)}`;
 }
 
+function advanceReadyNodes(tx: SqlDb, task: Row, now: number, opts: { collect?: boolean } = {}) {
+  let changed = 0;
+  const targets: Row[] = [];
+  for (const n of table(tx, 'nodes').findAll('task_id=?', task.id)) {
+    const normal = n.node_role === 'normal' && n.status === 'not_started' && !n.is_ready;
+    const end = n.node_role === 'end' && n.status !== 'completed' && !n.is_ready;
+    if (!normal && !end) { if (opts.collect && n.status === 'not_started' && n.is_ready) targets.push(n); continue; }
+    if (!flowDepsAllDone(tx, task.id, n.id)) continue;
+    if (n.kind === 'human') table(tx, 'nodes').patchWhere("id=? AND status='not_started'", { status: 'blocked', is_ready: 0, blocked_reason: 'human', updated_at: now }, n.id);
+    else table(tx, 'nodes').patch(n.id, { is_ready: 1, updated_at: now });
+    if (end) insertTaskEvent(tx, { taskId: task.id, nodeId: n.id, subject: 'task', type: 'task.reconciled', actorKind: 'engine', note: '重启恢复：End 置为就绪，等 L1 收口' });
+    changed++;
+    if (opts.collect) { const fresh = table(tx, 'nodes').byId(n.id); if (fresh && ((fresh.status === 'not_started' && fresh.is_ready) || (fresh.kind === 'human' && fresh.status === 'blocked'))) targets.push(fresh); }
+  }
+  return { changed, targets };
+}
+
 export function reconcileTasks(db: SqlDb): number {
   let changed = 0;
   const now = Date.now();
   withImmediateTx(db, tx => {
     for (const task of table(tx, 'tasks').findAll("status IN ('running','not_started','paused')")) {
-      /* v0.4.0 M1：暂停中的任务不推进下游（开新活冻结；恢复时由 resume catch-up 统一补派）。 */
-      if (isTaskPaused(task)) continue;
-      if (!['running', 'not_started'].includes(task.status)) continue;
-      for (const n of table(tx, 'nodes').findAll('task_id=?', task.id)) {
-        const checkNormal = n.node_role === 'normal' && n.status === 'not_started' && !n.is_ready, checkEnd = n.node_role === 'end' && n.status !== 'completed' && !n.is_ready;
-        if ((!checkNormal && !checkEnd) || !flowDepsAllDone(tx, task.id, n.id)) continue;
-        if (checkNormal && n.kind === 'human') setNodeState(tx, n.id, 'blocked', 0, 'human', now);
-        else table(tx, 'nodes').patch(n.id, { is_ready: 1, updated_at: now });
-        if (checkEnd) insertTaskEvent(tx, { taskId: task.id, nodeId: n.id, subject: 'task', type: 'task.reconciled', actorKind: 'engine', note: '重启恢复：End 置为就绪，等 L1 收口' });
-        changed++;
-      }
+      if (isTaskPaused(task) || !['running', 'not_started'].includes(task.status)) continue;
+      changed += advanceReadyNodes(tx, task, now).changed;
     }
   });
   return changed;
 }
 
-export function agentRuntimeRow(tx: SqlDb, globalDb: SqlDb, agentId: Row) {
+function agentRuntimeRow(tx: SqlDb, globalDb: SqlDb, agentId: Row) {
   const id = agentId ? String(agentId) : '';
   if (!id) return { id: null, name: null, skills: [] as string[] };
   if (id.startsWith('shared:agent:') && globalDb) {
@@ -213,7 +221,7 @@ export function agentRuntimeRow(tx: SqlDb, globalDb: SqlDb, agentId: Row) {
 }
 /** 读取工作流版本内指定会话的默认模型（空串表示沿用默认 → 返回 null）。 */
 
-export function sessionModelOf(tx: SqlDb, versionId: Row, sessionKey: Row): string | null {
+function sessionModelOf(tx: SqlDb, versionId: Row, sessionKey: Row): string | null {
   if (!versionId || !sessionKey) return null;
   const row = table(tx, 'graph_sessions').findOne('graph_version_id=? AND key=?', String(versionId), String(sessionKey));
   const m = String(row?.model || '').trim();
@@ -221,7 +229,7 @@ export function sessionModelOf(tx: SqlDb, versionId: Row, sessionKey: Row): stri
 }
 /** 读取任务实例的模型（行存在时直接以 row.model 为准，空串返回 null 不回退工作流默认；行不存在时回退 sessionModelOf）。 */
 
-export function instanceModelOf(tx: SqlDb, instanceId: Row, versionId: Row, sessionKey: Row): string | null {
+function instanceModelOf(tx: SqlDb, instanceId: Row, versionId: Row, sessionKey: Row): string | null {
   if (instanceId) {
     const row = table(tx, 'agent_sessions').byId(String(instanceId));
     if (row) {
@@ -235,31 +243,22 @@ export function instanceModelOf(tx: SqlDb, instanceId: Row, versionId: Row, sess
 export function effectiveNodeRuntime(tx: SqlDb, globalDb: SqlDb, taskId: string, nodeRow: Row) {
   const task = table(tx, 'tasks').byId(String(taskId)) || null, vid = task?.graph_version_id || null;
   const nodeKey = nodeRow?.template_node_key ?? nodeRow?.templateNodeKey ?? nodeRow?.key ?? null;
-  const isMarker = nodeRow?.node_role === 'start' || nodeRow?.node_role === 'end' || nodeRow?.nodeRole === 'start' || nodeRow?.nodeRole === 'end';
+  const isMarker = ['start', 'end'].includes(String(nodeRow?.node_role ?? nodeRow?.nodeRole ?? ''));
   const assignment = vid && nodeKey ? table(tx, 'node_assignments').findOne('graph_version_id=? AND node_key=?', vid, nodeKey) || null : null;
   const graphNode = vid && nodeKey ? table(tx, 'graph_nodes').findOne('graph_version_id=? AND key=?', vid, nodeKey) || null : null;
   const l1Owner = isMarker || assignment?.assignee_kind === 'l1_owner';
   const agentId = l1Owner ? (task?.l1_agent_id || null) : (assignment?.agent_id || nodeRow?.assignee_agent_id || nodeRow?.assigneeAgentId || null);
-  const instIdRaw = nodeRow?.assignee_session_id ?? nodeRow?.assigneeSessionId ?? null, instSessKey = instIdRaw ? (table(tx, 'agent_sessions').byId(instIdRaw)?.session_key || null) : null;
+  const instIdRaw = nodeRow?.assignee_session_id ?? nodeRow?.assigneeSessionId ?? null;
+  const instSessKey = instIdRaw ? (table(tx, 'agent_sessions').byId(instIdRaw)?.session_key || null) : null;
   const sessionKey = l1Owner ? 'l1' : (assignment?.session_key || instSessKey || (assignment?.assignee_kind === 'agent' && assignment?.agent_id === task?.l1_agent_id ? 'l1' : null));
   const agent = agentRuntimeRow(tx, globalDb, agentId), nSkills = nodeSkills(graphNode || {});
-  const isL1Node = l1Owner || sessionKey === 'l1', instanceId = isL1Node ? (task?.l1_session_id || null) : (instIdRaw || (task && sessionKey ? table(tx, 'agent_sessions').findOne('task_id=? AND session_key=?', task.id, sessionKey)?.id || null : null));
-  const rawModel = instanceModelOf(tx, instanceId, vid, sessionKey);
-  const spec = splitProviderModel(rawModel);
-  const model = spec ? `${spec.provider}/${spec.model}` : null;
-  return {
-    agentId: agent.id,
-    agentName: agent.name,
-    sessionKey,
-    skills: mergeSkills(agent.skills, nSkills),
-    model,
-    modelProvider: spec?.provider ?? null,
-    modelId: spec?.model ?? null,
-    nodeSkills: nSkills,
-  };
+  const isL1Node = l1Owner || sessionKey === 'l1';
+  const instanceId = isL1Node ? (task?.l1_session_id || null) : (instIdRaw || (task && sessionKey ? table(tx, 'agent_sessions').findOne('task_id=? AND session_key=?', task.id, sessionKey)?.id || null : null));
+  const spec = splitProviderModel(instanceModelOf(tx, instanceId, vid, sessionKey));
+  return { agentId: agent.id, agentName: agent.name, sessionKey, skills: mergeSkills(agent.skills, nSkills), model: spec ? `${spec.provider}/${spec.model}` : null, modelProvider: spec?.provider ?? null, modelId: spec?.model ?? null, nodeSkills: nSkills };
 }
 
-export function dispatchForTargets(tx: SqlDb, globalDb: SqlDb, task: Row, targets: Row[], { completedNode = null, evidence = '', startNodeId = null, skipRevision = false }: Row = {}) {
+function dispatchForTargets(tx: SqlDb, globalDb: SqlDb, task: Row, targets: Row[], { completedNode = null, evidence = '', startNodeId = null, skipRevision = false }: Row = {}) {
   /* v0.4.0 M1：暂停冻结：暂停中的任务不派新活（收尾照常由各自路径先落库）。 */
   if (isTaskPaused(task)) return;
   for (const passed of targets) {
@@ -322,24 +321,30 @@ function validateCreateTaskInput(wctx: WorkspaceContext, p: Row) {
   return { graph: table(wctx.db, 'graphs').byId(graphId) || null, version, title, description, priority: normalizePriority(p.priority), cycle: normalizeCycle(p.cycle), module: normalizeModule(p.module), sessionModels };
 }
 
-export function pendingSkillsForVersion(db: SqlDb, globalDb: SqlDb, version: Row): string[] {
-  const l1Id = liveAgentId(db, version.default_l1_agent_id) || table(db, 'agents').findOne("deleted_at IS NULL AND kind='agent' AND id NOT LIKE 'clone:%' ORDER BY created_at, rowid")?.id || null;
-  const wanted = new Set<string>(l1Id ? agentRuntimeRow(db, globalDb, l1Id).skills : []);
-  const assigns = new Map<string, any>(table(db, 'node_assignments').findAll('graph_version_id=?', version.id).map((a: Row) => [a.node_key, a]));
-  for (const n of table(db, 'graph_nodes').findAll('graph_version_id=? ORDER BY sort_order, id', version.id)) {
-    if (n.kind === 'human') continue;
-    const a = assigns.get(n.key);
-    for (const s of mergeSkills(agentRuntimeRow(db, globalDb, a?.assignee_kind === 'l1_owner' ? l1Id : (a?.agent_id || null)).skills, nodeSkills(n))) wanted.add(s);
-  }
+function collectPendingSkills(db: SqlDb, globalDb: SqlDb, l1AgentId: unknown, add: (wanted: Set<string>) => void): string[] {
+  const wanted = new Set<string>(agentRuntimeRow(db, globalDb, l1AgentId as Row).skills);
+  add(wanted);
   return dropReserved(wanted);
+}
+
+function pendingSkillsForVersion(db: SqlDb, globalDb: SqlDb, version: Row): string[] {
+  const l1Id = liveAgentId(db, version.default_l1_agent_id) || table(db, 'agents').findOne("deleted_at IS NULL AND kind='agent' AND id NOT LIKE 'clone:%' ORDER BY created_at, rowid")?.id || null;
+  const assigns = new Map<string, Row>(table(db, 'node_assignments').findAll('graph_version_id=?', version.id).map((a: Row) => [a.node_key, a]));
+  return collectPendingSkills(db, globalDb, l1Id, wanted => {
+    for (const n of table(db, 'graph_nodes').findAll('graph_version_id=? ORDER BY sort_order, id', version.id)) {
+      if (n.kind === 'human') continue;
+      const a = assigns.get(n.key);
+      for (const s of mergeSkills(agentRuntimeRow(db, globalDb, a?.assignee_kind === 'l1_owner' ? l1Id : (a?.agent_id || null)).skills, nodeSkills(n))) wanted.add(s);
+    }
+  });
 }
 
 export function pendingSkillsForTask(db: SqlDb, globalDb: SqlDb, taskId: string): string[] {
   const task = table(db, 'tasks').byId(String(taskId));
   if (!task) return [];
-  const wanted = new Set<string>(agentRuntimeRow(db, globalDb, task.l1_agent_id).skills);
-  for (const n of table(db, 'nodes').findAll('task_id=?', task.id)) if (n.kind !== 'human') for (const s of effectiveNodeRuntime(db, globalDb, task.id, n).skills) wanted.add(s);
-  return dropReserved(wanted);
+  return collectPendingSkills(db, globalDb, task.l1_agent_id, wanted => {
+    for (const n of table(db, 'nodes').findAll('task_id=?', task.id)) if (n.kind !== 'human') for (const s of effectiveNodeRuntime(db, globalDb, task.id, n).skills) wanted.add(s);
+  });
 }
 
 async function assertSkillsAvailable(hostCtx: Row, cwd: string, pending: string[]) {
@@ -383,12 +388,8 @@ export function createTaskRowDomain(wctx: WorkspaceContext, p: Row) {
     const displayId = `T${String(seq).padStart(3, '0')}`, l1Agent = table(tx, 'agents').byId(l1AgentId);
     const addInst = (extra: Record<string, any>) => { const id = randomUUID(); insertRow(tx, 'agent_sessions', { id, workspace_id: wctx.workspaceId, task_id: taskId, session_key: null, role: 'L2', parent_session_id: null, agent_id: null, session_id: null, status: 'planned', last_active_at: null, model: '', display_name: '', runtime_name: '', seq: 0, is_task_owner: 0, spawned_at: Date.now(), closed_at: null, ...extra }); return id; };
     insertRow(tx, 'tasks', { id: taskId, workspace_id: wctx.workspaceId, display_id: displayId, root_session_id: 'piline', graph_id: graph.id, graph_version_id: version.id, title, description, l1_agent_id: l1AgentId, priority, cycle, module });
-    const sessRows = effectiveSessionsFor(tx, version.id);
-    const l1Sess = sessRows.find(s => s.kind === 'l1_owner' || s.key === 'l1') || null;
-    const pickModel = (sessionKey: string, defaultModel: string) =>
-      sessionModels && Object.prototype.hasOwnProperty.call(sessionModels, sessionKey)
-        ? sessionModels[sessionKey]
-        : String(defaultModel || '').trim();
+    const sessRows = effectiveSessionsFor(tx, version.id), l1Sess = sessRows.find(s => s.kind === 'l1_owner' || s.key === 'l1') || null;
+    const pickModel = (sessionKey: string, defaultModel: string) => (sessionModels && Object.prototype.hasOwnProperty.call(sessionModels, sessionKey) ? sessionModels[sessionKey] : String(defaultModel || '').trim());
     const l1Handle = instanceHandleOf(displayId, instanceRoleToken(l1Agent));
     const l1InstId = addInst({ agent_id: l1AgentId, role: 'L1', is_task_owner: 1, seq: 0, runtime_name: l1Handle, display_name: l1DisplayName(displayId, title), session_key: 'l1', model: pickModel('l1', l1Sess?.model || '') });
     table(tx, 'tasks').patch(taskId, { l1_session_id: l1InstId });
@@ -466,10 +467,8 @@ export async function runTaskDomain(hostCtx: Row, wctx: WorkspaceContext, runtim
   if (!callerAgent) return pending('没有可用的 live 调用者，Task 已创建并启动，L1 待绑定');
   if (!canOpenTopLevelL1(runtime)) return pending('宿主未提供顶层会话接口（sessionController），L1 未启动');
   const l1Inst = task.l1_session_id ? table(wctx.db, 'agent_sessions').byId(task.l1_session_id) : null;
-  const l1Agent = table(wctx.db, 'agents').byId(task.l1_agent_id);
-  const l1SessKey = l1Inst?.session_key || 'l1';
-  const rawL1 = l1Inst ? String(l1Inst.model || '').trim() : (sessionModelOf(wctx.db, task.graph_version_id, l1SessKey) || '');
-  const l1Spec = splitProviderModel(rawL1);
+  const l1Agent = table(wctx.db, 'agents').byId(task.l1_agent_id), l1SessKey = l1Inst?.session_key || 'l1';
+  const rawL1 = l1Inst ? String(l1Inst.model || '').trim() : (sessionModelOf(wctx.db, task.graph_version_id, l1SessKey) || ''), l1Spec = splitProviderModel(rawL1);
   const promptText = layeredPrompt({ projectPrompt: projectPromptOfDb(wctx.db), agentPrompt: agentBasePrompt(l1Agent), task, dir: task.temp_dir, role: 'L1', agentName: l1Agent?.display_name || l1Agent?.name || 'L1', extraLines: l1ProtocolLines() });
   withImmediateTx(wctx.db, tx => recordRevision(tx, { taskId: task.id, eventType: 'task.l1-start-prompt', payload: { prompt: promptText } }));
   /* v0.4.0：L1 是同一工作区里与主对话平级的顶层会话（不再是主会话的子代理）。
@@ -530,6 +529,13 @@ export function completeTaskDomain(wctx: WorkspaceContext, p: Row, runtime: Row 
 /** 受阻卡的「解除」（Geeson D1-A，2026-12-13）：按受阻原因分四类动作。只对**受阻且不是在等人裁决**的环节生效；
  *  每个动作都记事件 + 通知，让「谁在什么时候把卡解掉了」在任务轨迹里可查。返回 scopedState 供面板刷新。 */
 
+const runningRunOf = (tx: SqlDb, nodeId: string) => table(tx, 'node_runs').findOne("node_id=? AND status='running' ORDER BY iteration DESC LIMIT 1", nodeId)?.id ?? null;
+const clearBlocked = (tx: SqlDb, n: Row, now: number, close: { status: string; result: Row } | null, nextStatus: string, nextReady: number) => {
+  if (close) closeRun(tx, runningRunOf(tx, n.id), close.status, close.result, now);
+  table(tx, 'node_leases').delWhere('node_id=?', n.id);
+  setNodeState(tx, n.id, nextStatus, nextReady, null, now);
+};
+
 export function resolveBlockedDomain(wctx: WorkspaceContext, runtime: Row | null, p: Row) {
   const action = String(p?.action || '').trim();
   assertCond(['resume', 'respawn', 'reassign', 'skip', 'terminate'].includes(action), 'resolve/action', '未知的解除动作。', 400);
@@ -544,9 +550,7 @@ export function resolveBlockedDomain(wctx: WorkspaceContext, runtime: Row | null
   if (action === 'skip') {
     /* 跳过 = 人判定这个环节可以不做，按「人代为完成」记：留 run、留证据、标明是人跳的，不是 Agent 做的。 */
     withImmediateTx(wctx.db, tx => {
-      closeRun(tx, table(tx, 'node_runs').findOne("node_id=? AND status='running' ORDER BY iteration DESC LIMIT 1", n.id)?.id ?? null, 'completed', { verdict: 'skipped', by: 'human', reason: note || '人工跳过' }, now);
-      table(tx, 'node_leases').delWhere('node_id=?', n.id);
-      setNodeState(tx, n.id, 'completed', 0, null, now);
+      clearBlocked(tx, n, now, { status: 'completed', result: { verdict: 'skipped', by: 'human', reason: note || '人工跳过' } }, 'completed', 0);
       recordRevision(tx, { taskId: t.id, nodeId: n.id, eventType: 'node.skip', from: 'blocked', to: 'completed', note: `人工跳过受阻环节「${n.name}」${note ? `：${note}` : ''}`, actorKind: 'human' });
       insertArtifact(tx, { taskId: t.id, nodeId: n.id, kind: 'decision', title: `跳过「${n.name}」`, body: `人工判定该环节可不做，流程继续。${note ? `说明：${note}` : ''}` });
     });
@@ -556,18 +560,15 @@ export function resolveBlockedDomain(wctx: WorkspaceContext, runtime: Row | null
     assertCond(n.assignee_session_id && n.assignee_session_id !== t.l1_session_id, 'resolve/not-l2', '这个环节没有独立的执行会话，无法派生新会话；请改用「已就绪，继续」。', 409);
     withImmediateTx(wctx.db, tx => {
       const previousSessionId = sessionIdOfInstance(tx, n.assignee_session_id);
-      closeRun(tx, table(tx, 'node_runs').findOne("node_id=? AND status='running' ORDER BY iteration DESC LIMIT 1", n.id)?.id ?? null, 'failed', { verdict: 'respawned', by: 'human' }, now);
-      table(tx, 'node_leases').delWhere('node_id=?', n.id);
+      clearBlocked(tx, n, now, { status: 'failed', result: { verdict: 'respawned', by: 'human' } }, 'not_started', paused ? 0 : 1);
       table(tx, 'agent_sessions').patch(n.assignee_session_id, { session_id: null, status: 'planned', closed_at: null });
-      setNodeState(tx, n.id, 'not_started', paused ? 0 : 1, null, now);
       recordRevision(tx, { taskId: t.id, nodeId: n.id, eventType: 'node.respawn', from: 'blocked', to: 'ready', note: `人工确认派生新会话接手「${n.name}」${note ? `：${note}` : ''}`, payload: { previousSessionId, deferred: paused }, actorKind: 'human' });
     });
   } else if (action === 'reassign') {
     /* 重新指派 = 换人重做。实例是按**工作流会话**建的（不是按 Agent），所以只能改派给本任务里已有会话的 Agent：
      *  把环节指向那个现成实例（会话还在就直接派活，否则由巡检派生），引擎随后用新执行者重做。
      *  指派给没有会话的 Agent 需要凭空建实例，这里明确拒绝而不是留下一个谁也不会接的环节。 */
-    const agentId = String(p.agentId || '').trim();
-    const agent = agentId ? table(wctx.db, 'agents').findOne('id=? AND deleted_at IS NULL', agentId) || null : null;
+    const agentId = String(p.agentId || '').trim(), agent = agentId ? table(wctx.db, 'agents').findOne('id=? AND deleted_at IS NULL', agentId) || null : null;
     assertCond(agent, 'resolve/agent', '要指派的 Agent 不存在或已被删除。', 404);
     /* 「改派给当前责任人」先判，且按 Agent 比：环节可能由 L1 自己负责（它没有 L2 实例），
        放到后面才判会变成误导性的「没有会话」。 */
@@ -576,10 +577,8 @@ export function resolveBlockedDomain(wctx: WorkspaceContext, runtime: Row | null
     const inst = table(wctx.db, 'agent_sessions').findOne("task_id=? AND agent_id=? AND role='L2' ORDER BY spawned_at, seq LIMIT 1", t.id, agent.id) || table(wctx.db, 'agent_sessions').findOne("task_id=? AND agent_id=? AND role='L2' LIMIT 1", t.id, agent.id) || null;
     assertCond(inst, 'resolve/no-session', `「${agent.display_name || agent.name}」在这个任务里没有会话，无法直接改派。请改派给工作流里已有的 Agent，或在工作流里给它加一个会话。`, 409);
     withImmediateTx(wctx.db, tx => {
-      closeRun(tx, table(tx, 'node_runs').findOne("node_id=? AND status='running' ORDER BY iteration DESC LIMIT 1", n.id)?.id ?? null, 'failed', { verdict: 'reassigned', by: 'human' }, now);
-      table(tx, 'node_leases').delWhere('node_id=?', n.id);
       table(tx, 'nodes').patch(n.id, { assignee_agent_id: agent.id, assignee_session_id: inst.id, updated_at: now });
-      setNodeState(tx, n.id, 'not_started', paused ? 0 : 1, null, now);
+      clearBlocked(tx, n, now, { status: 'failed', result: { verdict: 'reassigned', by: 'human' } }, 'not_started', paused ? 0 : 1);
       const sess = inst.session_id && !['closed', 'failed', 'planned'].includes(String(inst.status)) ? inst.session_id : null;
       if (sess) { table(tx, 'agent_sessions').patch(inst.id, { status: 'idle', closed_at: null }); if (!paused) enqueueDispatch(tx, { taskId: t.id, nodeId: n.id, targetSessionId: sess, targetRole: 'L2', type: 'node.ready', causeId: nodeDispatchCause(tx, t.id, n.id), payload: { ...nodeReadyPayload(tx, wctx.globalDb, t, n, effectiveNodeRuntime(tx, wctx.globalDb, t.id, n), 'self'), reassigned: true } }); }
       else table(tx, 'agent_sessions').patch(inst.id, { session_id: null, status: 'planned', closed_at: null });
@@ -588,8 +587,7 @@ export function resolveBlockedDomain(wctx: WorkspaceContext, runtime: Row | null
   } else {
     /* 已就绪继续 = 外部条件已满足，原执行者接着做。环节退回就绪；会话还在就直接派回给它，否则由巡检重新派生。 */
     withImmediateTx(wctx.db, tx => {
-      table(tx, 'node_leases').delWhere('node_id=?', n.id);
-      setNodeState(tx, n.id, 'not_started', paused ? 0 : 1, null, now);
+      clearBlocked(tx, n, now, null, 'not_started', paused ? 0 : 1);
       table(tx, 'agent_sessions').patchWhere('id=? AND session_id IS NOT NULL', { status: 'idle', closed_at: null }, n.assignee_session_id);
       const sess = sessionIdOfInstance(tx, n.assignee_session_id);
       if (sess && !paused) enqueueDispatch(tx, { taskId: t.id, nodeId: n.id, targetSessionId: sess, targetRole: n.assignee_session_id === t.l1_session_id ? 'L1' : 'L2', type: 'node.ready', causeId: nodeDispatchCause(tx, t.id, n.id), payload: { ...nodeReadyPayload(tx, wctx.globalDb, t, n, effectiveNodeRuntime(tx, wctx.globalDb, t.id, n), 'self'), resumed: true } });
@@ -630,46 +628,36 @@ export function applyTaskPatchDomain(wctx: WorkspaceContext, task: Row, patch: R
   withImmediateTx(wctx.db, tx => { table(tx, 'tasks').patch(task.id, { ...patch, updated_at: Date.now() }); recordRevision(tx, { taskId: task.id, eventType: 'task.update', note: `${by} 修改：${keys.join(', ')}`, payload: { by, fields: keys } }); });
 }
 
-export function archiveTaskDomain(wctx: WorkspaceContext, taskId: string) {
+function transitionTask(wctx: WorkspaceContext, taskId: string, from: string[], errCode: string, errMsg: string, eventType: string, note: string, apply: (tx: SqlDb, t: Row, now: number) => boolean | void, after?: (tx: SqlDb, t: Row, now: number) => void) {
   const t = getTaskById(wctx.db, taskId);
-  /* v0.4.0 M2（D2 / D15）：归档只是打 archived_at 标记，不改状态 / outcome / closed_at；只允许归档终态任务。 */
-  assertCond(['completed', 'terminated'].includes(t.status), 'task/not-archivable', '只有已完成或已终止的任务可以归档。', 409);
-  withImmediateTx(wctx.db, tx => { const now = Date.now(); table(tx, 'tasks').patch(t.id, { archived_at: now, updated_at: now }); table(tx, 'dispatches').patchWhere("task_id=? AND state='pending'", { state: 'dead', last_error: 'task archived', updated_at: now }, t.id); recordRevision(tx, { taskId: t.id, eventType: 'task.archive', note: '归档（软删，不物理删除）', payload: {} }); });
+  assertCond(from.includes(t.status), errCode, errMsg, 409);
+  withImmediateTx(wctx.db, tx => {
+    const now = Date.now();
+    if (apply(tx, t, now) === false) assertCond(false, errCode, errMsg, 409);
+    recordRevision(tx, { taskId: t.id, eventType, note, payload: {} });
+    after?.(tx, t, now);
+  });
+}
+
+export function archiveTaskDomain(wctx: WorkspaceContext, taskId: string) {
+  transitionTask(wctx, taskId, ['completed', 'terminated'], 'task/not-archivable', '只有已完成或已终止的任务可以归档。', 'task.archive', '归档（软删，不物理删除）', (tx, t, now) => {
+    table(tx, 'tasks').patch(t.id, { archived_at: now, updated_at: now });
+    table(tx, 'dispatches').patchWhere("task_id=? AND state='pending'", { state: 'dead', last_error: 'task archived', updated_at: now }, t.id);
+  });
 }
 
 export function pauseTaskDomain(wctx: WorkspaceContext, taskId: string) {
-  const t = getTaskById(wctx.db, taskId);
-  /* v0.4.0 M2：只有进行中的任务可以暂停；暂停 = status='paused'，不再写 status_reason。 */
-  assertCond(t.status === 'running', 'task/not-running', '只有进行中的任务可以暂停。', 409);
-  withImmediateTx(wctx.db, tx => { const done = table(tx, 'tasks').patchWhere("id=? AND status='running'", { status: 'paused', status_reason: null, updated_at: Date.now() }, t.id); assertCond(done.changes === 1, 'task/not-running', '只有进行中的任务可以暂停。', 409); recordRevision(tx, { taskId: t.id, eventType: 'task.pause', note: '暂停', payload: {} }); });
+  transitionTask(wctx, taskId, ['running'], 'task/not-running', '只有进行中的任务可以暂停。', 'task.pause', '暂停', (tx, t, now) => table(tx, 'tasks').patchWhere("id=? AND status='running'", { status: 'paused', status_reason: null, updated_at: now }, t.id).changes === 1);
 }
-/** v0.4.0 M1 恢复追赶：暂停期间只记录下来的裁决（resolve / reassign / 打回）没有派活；恢复后把
- *  前置已齐的未开始环节置就绪（人工环节进待确认），并对就绪 / 已就绪的未开始环节补派。Dedupe 幂等。 */
 
 function catchUpAfterResume(tx: SqlDb, globalDb: SqlDb, task: Row, now: number): number {
-  let changed = 0; const targets: Row[] = [];
-  for (const row of table(tx, 'nodes').findAll('task_id=?', task.id)) {
-    if (row.status !== 'not_started' || (!row.is_ready && !flowDepsAllDone(tx, task.id, row.id))) continue;
-    if (!row.is_ready) {
-      if (row.kind === 'human') { if (table(tx, 'nodes').patchWhere("id=? AND status='not_started'", { status: 'blocked', is_ready: 0, blocked_reason: 'human', updated_at: now }, row.id).changes) { changed++; targets.push(table(tx, 'nodes').byId(row.id)); } continue; }
-      if (table(tx, 'nodes').patchWhere("id=? AND status='not_started'", { is_ready: 1, updated_at: now }, row.id).changes) changed++;
-    }
-    const fresh = table(tx, 'nodes').byId(row.id);
-    if (fresh?.status === 'not_started' && fresh.is_ready) targets.push(fresh);
-  }
+  const { changed, targets } = advanceReadyNodes(tx, task, now, { collect: true });
   if (targets.length) dispatchForTargets(tx, globalDb, task, targets, { skipRevision: true });
   return changed;
 }
 
 export function resumeTaskDomain(wctx: WorkspaceContext, taskId: string) {
-  const t = getTaskById(wctx.db, taskId);
-  assertCond(t.status === 'paused', 'task/not-paused', '只有已暂停的任务可以恢复。', 409);
-  withImmediateTx(wctx.db, tx => {
-    const now = Date.now(), done = table(tx, 'tasks').patchWhere("id=? AND status='paused'", { status: 'running', status_reason: null, updated_at: now }, t.id);
-    assertCond(done.changes === 1, 'task/not-paused', '只有已暂停的任务可以恢复。', 409);
-    recordRevision(tx, { taskId: t.id, eventType: 'task.resume', note: '恢复', payload: {} });
-    catchUpAfterResume(tx, wctx.globalDb, table(tx, 'tasks').byId(t.id), now);
-  });
+  transitionTask(wctx, taskId, ['paused'], 'task/not-paused', '只有已暂停的任务可以恢复。', 'task.resume', '恢复', (tx, t, now) => table(tx, 'tasks').patchWhere("id=? AND status='paused'", { status: 'running', status_reason: null, updated_at: now }, t.id).changes === 1, (tx, t, now) => catchUpAfterResume(tx, wctx.globalDb, table(tx, 'tasks').byId(t.id), now));
 }
 
 export function applyReworkDomain(wctx: WorkspaceContext, { taskId, targetNodeId, fromNodeId = null, reason = '', by = '', actorSession = null, actorKind = null, failedRunId = null }: Row) {

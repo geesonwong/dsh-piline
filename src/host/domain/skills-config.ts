@@ -130,7 +130,6 @@ export const workspaceSkillDirs = (root: string) => [workspaceSkillDir(root), jo
 
 export const discoverWorkspaceSkills = (root: string) => scanSkillDirs(workspaceSkillDirs(root).map(path => ({ path, source: 'ws' })), false).map(({ name, description, path }) => ({ name, description, path }));
 
-export const findSystemSkillDir = (dirs: Iterable<string>, name: string) => findSkillDirIn(dirs, name, true);
 
 export const findWorkspaceSkillDir = (root: string, name: string) => findSkillDirIn(workspaceSkillDirs(root), name, false);
 
@@ -315,7 +314,7 @@ function readSkillBySource(globalDb: SqlDb, wctx: WorkspaceContext | null, p: Ro
   const name = String(p?.name || '').trim(), source = String(p?.source || '').trim().toUpperCase();
   assertCond(SKILL_NAME_RE.test(name), 'skills/not-found', `Skill 名「${name}」不合法或不存在。`, 404);
   if (source === 'A' || (wctx && source === 'B')) {
-    const dir = source === 'A' ? findSystemSkillDir(((systemDirs || defaultSystemSkillDirs()) as Array<string | Row>).map(d => (typeof d === 'string' ? d : d.path)), name) : findWorkspaceSkillDir(findProjectRoot(wctx!.workspace?.path || '.').root, name);
+    const dir = source === 'A' ? findSkillDirIn(((systemDirs || defaultSystemSkillDirs()) as Array<string | Row>).map(d => (typeof d === 'string' ? d : d.path)), name, true) : findWorkspaceSkillDir(findProjectRoot(wctx!.workspace?.path || '.').root, name);
     const hit = mustGet(dir, 'skills/not-found', source === 'A' ? `系统 Skill 目录里没有「${name}」。` : `工作区里没有「${name}」的 Skill 目录。`);
     return { ...mustGet(readSkillDirContents(dirname(hit), basename(hit)), 'skills/not-found', `Skill「${name}」不可读。`), path: hit };
   }
