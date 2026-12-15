@@ -57,8 +57,10 @@ test('priority badge tokens are defined in the token block and used through var(
     assert.ok(clientSrc.includes(rule), `badge class must use the tokens: ${rule}`);
   }
   /* 2026-12-15 Geeson 拍板：P0 鲜红、P1 橘红，浅色与深色两套主题各给显式色值（不靠 state 令牌混色，深色下会发闷）。 */
-  const darkM = clientSrc.match(/\[data-pl-theme=("?)dark\1\]\{/); const darkStart = darkM ? darkM.index : -1, darkEnd = darkM ? clientSrc.indexOf('}', darkStart) : -1;
-  const darkBlock = clientSrc.slice(darkStart, darkEnd);
+  /* 深色覆盖块可能不止一个（主题别名块在前、优先级覆盖块在基础令牌块之后），取含 P0 令牌的那一个。 */
+  const darkBlocks = [...clientSrc.matchAll(/\[data-pl-theme=("?)dark\1\]\{/g)].map(m => clientSrc.slice(m.index, clientSrc.indexOf('}', m.index)));
+  const darkBlock = darkBlocks.find(b => b.includes('--pl-pri-p0-bg')) || '';
+  assert.ok(clientSrc.indexOf('--pl-pri-p0-bg:#ff5d5d') > end, 'dark override must come after the base token block (same specificity: the later rule wins)');
   const HEX = '(#(?:[0-9a-f]{6}|[0-9a-f]{3}))', hex = v => /^#(?:[0-9a-f]{6}|[0-9a-f]{3})$/i.test(v);
   for (const [p, lightBg, darkBg] of [['p0', '#de2b3a', '#ff5d5d'], ['p1', '#e9561f', '#ff7a3d']]) {
     for (const part of ['bg', 'fg']) {

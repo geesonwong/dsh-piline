@@ -7,8 +7,6 @@
 }
 [data-pl-theme="dark"]{
   --pl-todo-color:var(--dsw-alias-state-idle-primary);
-  /* 深色下 P0 / P1 用更亮的红与橘红底配深字，保证小字可读。 */
-  --pl-pri-p0-bg:#ff5d5d; --pl-pri-p0-fg:#1b0708; --pl-pri-p1-bg:#ff7a3d; --pl-pri-p1-fg:#200a02;
   --dsw-alias-bg-base:#1e1c1b; --dsw-alias-bg-layer-1:#262322; --dsw-alias-bg-layer-2:#2a2725; --dsw-alias-border-l1:rgba(207,199,189,.1); --dsw-alias-border-l2:rgba(207,199,189,.14);
   --dsw-alias-brand-primary:#6db3a3; --dsw-alias-label-primary:#cfc7bd; --dsw-alias-label-secondary:#b0a89c;
   --dsw-alias-state-error-primary:#c76f5e; --dsw-alias-state-idle-primary:#948d83; --dsw-alias-state-success-primary:#84b489; --dsw-alias-state-warn-primary:#d3a765;
@@ -22,6 +20,9 @@
   --pl-pri-p4-bg:#fff; --pl-pri-p4-fg:#12100e; --pl-scope-own:var(--dsw-alias-brand-primary); --pl-scope-global:color-mix(in srgb,var(--dsw-alias-brand-primary) 45%,var(--dsw-alias-label-secondary));
   --pl-node-agent:var(--dsw-alias-brand-primary); --pl-node-human:var(--dsw-alias-label-secondary); --pl-node-collab:color-mix(in srgb,var(--dsw-alias-brand-primary) 55%,var(--dsw-alias-label-secondary));
 }
+/* 深色下 P0 / P1 用更亮的红与橘红底配深字，保证小字可读。放在基础令牌块之后：同等特异度靠后者覆盖，写在上面那个深色块里会被基础块盖掉。 */
+[data-pl-theme="dark"]{--pl-pri-p0-bg:#ff5d5d; --pl-pri-p0-fg:#1b0708; --pl-pri-p1-bg:#ff7a3d; --pl-pri-p1-fg:#200a02}
+
 .pl-root{position:relative;height:100%;display:flex;flex-direction:column;overflow:hidden;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font:var(--pl-font-sm)/var(--pl-line-height) -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB",sans-serif;padding:var(--pl-space-5) 26px 44px;box-sizing:border-box}
 .pl-overlay-host{position:fixed;inset:0;z-index:80;pointer-events:none;font:var(--pl-font-sm)/var(--pl-line-height) -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB",sans-serif;color:var(--dsw-alias-label-primary)}
 .pl-ov-scope{position:fixed;left:var(--pl-ov-l,0);top:var(--pl-ov-t,0);width:var(--pl-ov-w,100vw);height:var(--pl-ov-h,100vh);z-index:81;pointer-events:none}
