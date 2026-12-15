@@ -161,7 +161,7 @@ export class PilineService {
   /* v30 会话归档：薄委托，规则在 domain/session.ts（显示标记，不改 status）。 */
   requireTaskActor(sid: string, roles: string[], taskId: string | null = null) { return this.withActor(sid, roles, taskId, (_w, a) => a); }
   bindTaskSession(p: ActionPayload, wctx?: WorkspaceContext) { const w = this.ctxOf(wctx); return withImmediateTx(w.db, tx => upsertSessionBinding(tx, w.workspaceId, p)); }
-  effectiveNodeRuntime(tx: unknown, taskId: string, nodeRow: ActionPayload) { return Task.effectiveNodeRuntime(tx, this.storeManager.globalDb, taskId, nodeRow); }
+  effectiveNodeRuntime(tx: Parameters<typeof Task.effectiveNodeRuntime>[0], taskId: string, nodeRow: ActionPayload) { return Task.effectiveNodeRuntime(tx, this.storeManager.globalDb, taskId, nodeRow); }
   runningAgentCount(taskId: string, wctx?: WorkspaceContext) { return runningAgentCountOf(this.ctxOf(wctx).db, taskId); }
   resolveTaskRef(ref: ActionPayload, wctx?: WorkspaceContext) { return resolveTaskRef(this.ctxOf(wctx).db, ref); }
   createTaskRow(p: ActionPayload, wctx?: WorkspaceContext) { return Task.createTaskRowDomain(this.ctxOf(wctx), p); }
@@ -209,7 +209,7 @@ export class PilineService {
   onSubagentEnd(info: ActionPayload) { Sess.onSubagentEndDomain(this.storeManager, this.sessionState, info, () => this.noteChange()); }
   onAgentStatus(payload: ActionPayload) { Sess.onAgentStatusDomain(this.sessionState, this._statusTimer, payload, () => this.noteChange(), () => this.closed, this.storeManager); }
   auditWrite(sid: string | undefined, tool: string, args: unknown, ok: boolean, error = '', callId: string | null = null) {
-    let role = '', db: unknown = null;
+    let role = '', db: any = null;
     try { const w = this.resolveContext(sid || undefined); db = w.db; role = Sess.roleOfDb(w.db, sid || w.sessionId)?.role || ''; } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ }
     if (db) Sess.auditWriteDomain(this.sessionState, db, role, sid, tool, args, ok, error, callId);
     else if (callId) this.sessionState.auditSeen.set(callId, true);

@@ -155,6 +155,14 @@ function assertAgentRow(row: Row) {
   return row;
 }
 
+function insertDiscoverySession(db: unknown, meta: { id: string; workspaceId: string; taskId: string | null; childId: string; parentId: string; status: string; runtimeName: string; now: number }) {
+  insertRow(db, 'agent_sessions', {
+    id: meta.id, workspace_id: meta.workspaceId, task_id: meta.taskId, session_key: null, role: 'L2',
+    parent_session_id: meta.parentId, agent_id: null, session_id: meta.childId, status: meta.status, last_active_at: meta.now,
+    model: '', display_name: '', runtime_name: meta.runtimeName, seq: 0, is_task_owner: 0, spawned_at: meta.now, closed_at: null,
+  });
+}
+
 export function onSubagentStartDomain(storeManager: StoreManager, state: SessionRuntimeState, info: Row, onChange: () => void) {
   if (!info?.id) return;
   const childId = String(info.id);
@@ -173,11 +181,7 @@ export function onSubagentStartDomain(storeManager: StoreManager, state: Session
     /* 该运行时会话曾属于本任务、但其实例已换绑到别的会话（崩溃重派后被取代）：不再为它补行。 */
     if (parentRow.task_id && sessionKnownToTask(store.db, parentRow.task_id, childId) && !table(store.db, 'agent_sessions').exists('session_key IS NOT NULL AND session_id=?', childId)) return;
     /* 运行时钩子发现新子会话（未预先绑定）：补一行 L2 会话（session_key 置空，不占工作流会话键）。 */
-    insertRow(store.db, 'agent_sessions', {
-      id: randomUUID(), workspace_id: store.workspaceId, task_id: parentRow.task_id, session_key: null, role: 'L2',
-      parent_session_id: parentRow.session_id, agent_id: null, session_id: childId, status: 'running', last_active_at: now,
-      model: '', display_name: '', runtime_name: `runtime-${childId}-${randomUUID().slice(0, 8)}`, seq: 0, is_task_owner: 0, spawned_at: now, closed_at: null,
-    });
+    insertDiscoverySession(store.db, { id: randomUUID(), workspaceId: store.workspaceId, taskId: parentRow.task_id, childId, parentId: parentRow.session_id, status: 'running', runtimeName: `runtime-${childId}-${randomUUID().slice(0, 8)}`, now });
     return void onChange();
   }
 }
@@ -246,12 +250,7 @@ export async function refreshAgentTreeDomain(wctx: WorkspaceContext, runtime: Ro
           }
           if (!taskId) continue;
           const id = randomUUID(), now = Date.now();
-          insertRow(tx, 'agent_sessions', {
-            id, workspace_id: wctx.workspaceId, task_id: taskId, session_key: null, role: 'L2',
-            parent_session_id: e.parentId ? String(e.parentId) : String(rootId), agent_id: null, session_id: eid,
-            status: 'idle', last_active_at: now, model: '', display_name: '', runtime_name: `runtime-${eid}-${id.slice(0, 8)}`,
-            seq: 0, is_task_owner: 0, spawned_at: now, closed_at: null,
-          });
+          insertDiscoverySession(tx, { id, workspaceId: wctx.workspaceId, taskId, childId: eid, parentId: e.parentId ? String(e.parentId) : String(rootId), status: 'idle', runtimeName: `runtime-${eid}-${id.slice(0, 8)}`, now });
           bySid.set(eid, { id, task_id: taskId, role: 'L2', session_id: eid });
           taskOfSid.set(eid, taskId);
           added++;
@@ -271,52 +270,37 @@ export function buildAgentTreeFromContext(wctx: WorkspaceContext, _state: Sessio
   const tasksById = byIdMap(preloaded?.tasks || taskIndexRows(db));
   const rows = (preloaded?.sessions || table(db, 'agent_sessions').findAll('task_id IS NOT NULL')).filter((r: Row) => r.task_id);
   const taskClosed = new Set<string>([...tasksById.values()].filter((t: Row) => ['completed', 'terminated'].includes(t.status)).map((t: Row) => String(t.id)));
-  const nodes = new Map<string, any>();
+  const nodes = new Map<string, Row>();
   for (const r of rows) {
-    const ag = r.agent_id ? agentsById.get(r.agent_id) : null, task = tasksById.get(r.task_id);
-    const planned = !r.session_id || r.status === 'planned';
+    const ag = r.agent_id ? agentsById.get(r.agent_id) : null, task = tasksById.get(r.task_id), planned = !r.session_id || r.status === 'planned';
     /* 树状态直接用会话枚举：任务已关闭是终态，优先于 running/idle，该任务的会话统一 closed；会话自身 failed 保留 failed。 */
     const treeState = planned ? 'planned' : r.status === 'failed' ? 'failed' : (r.status === 'closed' || taskClosed.has(String(r.task_id))) ? 'closed' : r.status === 'running' ? 'running' : 'idle';
     nodes.set(r.id, {
-      key: r.id, row: r, name: r.display_name || r.runtime_name || r.session_key || r.id,
-      label: r.display_name || r.runtime_name || null, role: r.role, tier: r.role,
-      taskId: r.task_id, taskDisplayId: task?.displayId || null, taskTitle: task?.title || null,
-      agentId: r.agent_id || null, avatarSeed: ag?.avatarSeed || r.display_name || r.runtime_name || r.id,
-      avatarColor: ag?.avatarColor || null, sessionId: r.session_id || null, sessionRowId: r.id,
-      bound: !!r.session_id, runtime: !!r.session_id, planned, status: r.status, state: treeState,
-      agentRole: ag?.role || null, lastActive: r.last_active_at || null, taskClosed: taskClosed.has(String(r.task_id)),
-      archivedAt: r.archived_at ?? null,
-      parentKey: null as string | null, children: [] as any[],
+      sessionId: r.session_id || null, key: r.id, name: r.display_name || r.runtime_name || r.session_key || r.id, label: r.display_name || r.runtime_name || null,
+      role: r.role, tier: r.role, depth: 0, parentSessionId: r.parent_session_id || null, taskId: r.task_id, taskDisplayId: task?.displayId || null, taskTitle: task?.title || null,
+      nodeId: null, nodeName: null, nodeDisplayId: null, agentId: r.agent_id || null, avatarSeed: ag?.avatarSeed || r.display_name || r.runtime_name || r.id,
+      avatarColor: ag?.avatarColor || null, sessionRowId: r.id, sessionIdRef: r.id, runtimeName: r.runtime_name || null, bound: !!r.session_id, runtime: !!r.session_id,
+      status: r.status, planned, childrenCount: 0, state: treeState, agentRole: ag?.role || null, lastActive: r.last_active_at || null,
+      taskClosed: taskClosed.has(String(r.task_id)), archivedAt: r.archived_at ?? null, children: [] as Row[], _parentKey: null as string | null,
     });
   }
-  const bySid = new Map<string, any>(); for (const n of nodes.values()) if (n.sessionId) bySid.set(String(n.sessionId), n);
-  const l1ByTask = new Map<string, any>(); for (const n of nodes.values()) if (n.role === 'L1' && !l1ByTask.has(n.taskId)) l1ByTask.set(n.taskId, n);
+  const bySid = new Map<string, Row>(); for (const n of nodes.values()) if (n.sessionId) bySid.set(String(n.sessionId), n);
+  const l1ByTask = new Map<string, Row>(); for (const n of nodes.values()) if (n.role === 'L1' && !l1ByTask.has(n.taskId)) l1ByTask.set(n.taskId, n);
   for (const n of nodes.values()) {
-    if (n.role === 'L1') { n.parentKey = null; continue; }
-    const p = n.row.parent_session_id ? bySid.get(String(n.row.parent_session_id)) : null;
-    if (p && p !== n) n.parentKey = p.key;
-    else { const l1 = l1ByTask.get(n.taskId); if (l1 && l1 !== n) n.parentKey = l1.key; }
+    if (n.role === 'L1') continue;
+    const p = n.parentSessionId ? bySid.get(String(n.parentSessionId)) : null;
+    if (p && p !== n) n._parentKey = p.key;
+    else { const l1 = l1ByTask.get(n.taskId); if (l1 && l1 !== n) n._parentKey = l1.key; }
   }
   const roots: Row[] = [];
-  for (const n of nodes.values()) {
-    const p = n.parentKey ? nodes.get(n.parentKey) : null;
-    if (p && p !== n) p.children.push(n);
-    else if (n.role === 'L1') roots.push(n);
-  }
+  for (const n of nodes.values()) { const p = n._parentKey ? nodes.get(n._parentKey) : null; if (p && p !== n) p.children.push(n); else if (n.role === 'L1') roots.push(n); }
   const sortTree = (list: Row[], depth = 0) => {
     list.sort((a, b) => Number(b.lastActive || 0) - Number(a.lastActive || 0) || a.key.localeCompare(b.key));
-    for (const n of list) { n.depth = depth; for (const c of n.children) c.parentKey = n.key; sortTree(n.children, depth + 1); }
+    for (const n of list) { n.depth = depth; n.childrenCount = n.children.length; delete n._parentKey; sortTree(n.children, depth + 1); }
   };
   sortTree(roots);
-  const serialize = (n: Row): Row => ({
-    sessionId: n.sessionId, key: n.key, name: n.name || '', label: n.label || null, role: n.role, tier: n.tier, depth: n.depth,
-    parentSessionId: n.row.parent_session_id || null, taskId: n.taskId, taskDisplayId: n.taskDisplayId, taskTitle: n.taskTitle || null,
-    nodeId: null, nodeName: null, nodeDisplayId: null, agentId: n.agentId || null, avatarSeed: n.avatarSeed, avatarColor: n.avatarColor || null,
-    sessionRowId: n.sessionRowId, sessionIdRef: n.sessionRowId,
-    runtimeName: n.row.runtime_name || null, bound: n.bound, runtime: n.runtime, status: n.status, planned: n.planned,
-    childrenCount: n.children.length, state: n.state, agentRole: n.agentRole, lastActive: n.lastActive || null,
-    taskClosed: n.taskClosed, archivedAt: n.archivedAt ?? null, children: n.children.map(serialize),
-  });
-  const flatten = (list: Row[]): Row[] => list.flatMap(n => [serialize(n), ...flatten(n.children)]);
-  return { roots: roots.map(serialize), flat: flatten(roots), builtAt: Date.now(), source: 'sessions' };
+  const flat: Row[] = [];
+  const walk = (list: Row[]) => { for (const n of list) { flat.push(n); walk(n.children); } };
+  walk(roots);
+  return { roots, flat, builtAt: Date.now(), source: 'sessions' };
 }

@@ -9,6 +9,7 @@ import { type WorkspaceContext } from '../core/store-manager.js';
 import { splitProviderModel } from '../../shared/wf-validate.js';
 import { agentBasePrompt, projectPromptOfDb } from './skills-config.js';
 import { PROMPT_LAYER_AGENT_TITLE, PROMPT_LAYER_PROJECT_TITLE } from './task-engine.js';
+import { canOpenTopLevelL1, openTopLevelSession } from './l1-session.js';
 import { chatEffortOf, chatEffortsOf, chatModelOf, chatModelsOf, rememberChatEffort, rememberChatModel } from '../repo/collab-repo.js';
 import { listSoloChats, nextSoloSeq } from '../repo/session-repo.js';
 import { type SqlRow } from '../repo/sql-types.js';
@@ -78,66 +79,36 @@ export function resolveChatSelection(wctx: WorkspaceContext, ref: string, rawMod
   return { model, effort: picked };
 }
 
-export const canOpenSoloSession = (runtime: Row | null) => { const sc = runtime?.sessionController; return Boolean(sc && typeof sc.create === 'function' && typeof sc.prompt === 'function'); };
-/** 开一次直接对话：建顶层会话 → 设模型 → 命名 → 落 solo 行 →（可选）发首条消息。 */
-
-export async function startAgentChatDomain(wctx: WorkspaceContext, runtime: Row | null, p: StartChatPayload): Promise<any> {
+/** 开一次直接对话：经共用顶层会话原语建会话 → 设模型 → 命名 → 落 solo 行 →（可选）发首条消息。 */
+export async function startAgentChatDomain(wctx: WorkspaceContext, runtime: Row | null, p: StartChatPayload) {
   const agent = resolveChatAgent(wctx, p), { model, effort } = resolveChatSelection(wctx, agent.ref, p.model, p.reasoningEffort);
-  assertCond(canOpenSoloSession(runtime), 'chat/host-unavailable', '宿主未提供顶层会话接口，无法开直接对话。', 503);
-  const rt = runtime as Row;
-  const message = typeof p.message === 'string' ? p.message.trim() : '';
-  const sc = rt.sessionController;
-  /* 与 L1 顶层会话同款：workspaceId 与 cwd 二选一；有工作区 id 用 id，否则退回路径。cwd = 当前工作区。 */
-  const location = wctx.workspace?.id ? { workspaceId: wctx.workspace.id } : { cwd: wctx.workspace.path };
-  const created = await sc.create(location);
-  const sessionId = String(created?.sessionId || '');
-  assertCond(sessionId, 'chat/session-unavailable', '宿主未返回新会话 id。', 503);
-  let modelApplied = false;
-  const spec = model ? splitProviderModel(model) : null;
-  if (spec) {
-    /* 只改这一个会话的模型。不用 sessionController.selectModel：它会顺带把所选模型写成宿主默认。 */
-    try {
-      const live = runtime?.agents?.get?.(sessionId) || (await sc.resolveAgent?.(sessionId))?.agent;
-      if (typeof live?.model?.select === 'function') {
-        /* 强度缺省时不下发该字段：适配器默认值与「显式等于默认值」在会话日志里必须可区分。 */
-        await live.model.select({ provider: spec.provider, model: spec.model, ...(effort ? { reasoningEffort: effort } : {}) });
-        modelApplied = true;
-      }
-    } catch { modelApplied = false; }
-  }
-  const displayName = String(agent.row.display_name || agent.row.name || agent.id);
-  try { if (typeof sc.rename === 'function') await sc.rename({ sessionId, title: displayName }); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ }
-  const now = Date.now(), seq = nextSoloSeq(wctx.db, agent.scope === 'workspace' ? agent.id : null, agent.scope === 'global' ? agent.id : null);
-  const rowId = randomUUID();
-  withImmediateTx(wctx.db, tx => {
-    table(tx, 'agent_sessions').insert({
-      id: rowId, workspace_id: wctx.workspaceId, task_id: null, session_key: `solo-${agent.id}-${seq}`, role: 'solo', parent_session_id: null,
-      agent_id: agent.scope === 'workspace' ? agent.id : null, global_agent_id: agent.scope === 'global' ? agent.id : null,
-      session_id: sessionId, status: message ? 'running' : 'idle', last_active_at: now, model, display_name: displayName,
-      runtime_name: `solo-${agent.id}-${seq}-${rowId.slice(0, 8)}`, seq, is_task_owner: 0, spawned_at: now, closed_at: null,
-    });
-    rememberChatModel(tx, agent.ref, model);
-    rememberChatEffort(tx, agent.ref, effort);
+  assertCond(canOpenTopLevelL1(runtime), 'chat/host-unavailable', '宿主未提供顶层会话接口，无法开直接对话。', 503);
+  const message = typeof p.message === 'string' ? p.message.trim() : '', displayName = String(agent.row.display_name || agent.row.name || agent.id);
+  const now = Date.now(), seq = nextSoloSeq(wctx.db, agent.scope === 'workspace' ? agent.id : null, agent.scope === 'global' ? agent.id : null), rowId = randomUUID();
+  const opened = await openTopLevelSession(wctx, runtime, {
+    title: displayName, model, effort, viaAgentModel: true, prompt: message || undefined, signal: p.signal,
+    onMissingSessionId: () => { throw new PilineError('chat/session-unavailable', '宿主未返回新会话 id。', 503); },
+    beforePrompt: sessionId => withImmediateTx(wctx.db, tx => {
+      /* solo 行先落库：首条消息组装系统提示词时即可解析到本 Agent。 */
+      table(tx, 'agent_sessions').insert({
+        id: rowId, workspace_id: wctx.workspaceId, task_id: null, session_key: `solo-${agent.id}-${seq}`, role: 'solo', parent_session_id: null,
+        agent_id: agent.scope === 'workspace' ? agent.id : null, global_agent_id: agent.scope === 'global' ? agent.id : null,
+        session_id: sessionId, status: message ? 'running' : 'idle', last_active_at: now, model, display_name: displayName,
+        runtime_name: `solo-${agent.id}-${seq}-${rowId.slice(0, 8)}`, seq, is_task_owner: 0, spawned_at: now, closed_at: null,
+      });
+      rememberChatModel(tx, agent.ref, model);
+      rememberChatEffort(tx, agent.ref, effort);
+    }),
+    afterPrompt: (finalSessionId, initialSessionId) => { if (finalSessionId !== initialSessionId) table(wctx.db, 'agent_sessions').patchWhere('id=? AND session_id=?', { session_id: finalSessionId }, rowId, initialSessionId); },
   });
-  /* solo 行已落库：首条消息组装系统提示词时即可解析到本 Agent。 */
-  let finalSessionId = sessionId;
-  if (message) {
-    /* 与 L1 顶层会话同样防御：prompt 请求对象对宿主可见，宿主若回填规范会话 id，以回填值为准并修正 solo 行。 */
-    const request: Row = { requestId: randomUUID(), sessionId, mode: 'queue', content: [{ type: 'text', text: message }] };
-    await sc.prompt(request, p.signal);
-    finalSessionId = String(request.sessionId || sessionId);
-    if (finalSessionId !== sessionId) table(wctx.db, 'agent_sessions').patchWhere('id=? AND session_id=?', { session_id: finalSessionId }, rowId, sessionId);
-  }
-  return { sessionId: finalSessionId, rowId, agentId: agent.ref, agentScope: agent.scope, displayName, model, reasoningEffort: effort, modelApplied, messaged: Boolean(message) };
+  return { sessionId: opened.sessionId, rowId, agentId: agent.ref, agentScope: agent.scope, displayName, model, reasoningEffort: effort, modelApplied: opened.modelApplied, messaged: Boolean(message) };
 }
+const nonEmptyMap = (m: Record<string, string>) => Object.fromEntries(Object.entries(m).filter(([, v]) => v));
+
 /** 本工作区的直接对话会话（最新在前）＋每个 Agent 上次选的模型与思考强度。 */
 
 export function agentChatsView(wctx: WorkspaceContext) {
-  const models: Record<string, string> = {};
-  for (const [ref, model] of Object.entries(chatModelsOf(wctx))) if (model) models[ref] = model;
-  const efforts: Record<string, string> = {};
-  for (const [ref, effort] of Object.entries(chatEffortsOf(wctx))) if (effort) efforts[ref] = effort;
-  return { agentChats: listSoloChats(wctx), agentChatModels: models, agentChatEfforts: efforts };
+  return { agentChats: listSoloChats(wctx), agentChatModels: nonEmptyMap(chatModelsOf(wctx)), agentChatEfforts: nonEmptyMap(chatEffortsOf(wctx)) };
 }
 /** 对话抽屉的只读预览：该 Agent 实际生效的系统提示词（与宿主 piline/project-context 段同一组装）
  *  ＋它已挂的 Skill（只看不改）。 */

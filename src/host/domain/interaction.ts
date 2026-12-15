@@ -62,6 +62,13 @@ export function askUserDomain(wctx: WorkspaceContext, actor: Row, p: Row) {
   };
 }
 
+function notifyAsker(tx: SqlDb, row: Row, causeId: string, payload: Row, actorSession: string | null = null, skipSessionId: string | null = null) {
+  const target = sessionRefOf(tx, row.actor_session_id);
+  if (!target?.session_id) return;
+  if (skipSessionId && String(target.session_id) === String(skipSessionId)) return;
+  enqueueDispatch(tx, { taskId: row.task_id, nodeId: row.node_id, targetSessionId: target.session_id, targetRole: target.role === 'L1' ? 'L1' : 'L2', type: 'ask.answered', causeId, payload, ...(actorSession ? { actorSession } : {}) });
+}
+
 type BatchAnswerInput = { messageId?: string; seq?: number; selected?: string[]; text?: string };
 /** 整组一次入账：组内每道未答题都必须有答案；面板作答时只压一条消息派发给发问 Agent。 */
 
@@ -91,18 +98,8 @@ export function answerBatchDomain(db: SqlDb, batchId: unknown, input: BatchAnswe
   const receipt = formatAskReceipt(batchLabel, plan.map(({ row, selected, text }) => ({ seq: row.seq, selected, text })), qs);
   withImmediateTx(db, tx => {
     for (const { row, answer } of plan) answerAskRow(tx, answer, now, opts.session ? String(opts.session) : null, row.id);
-    const target = sessionRefOf(tx, first.actor_session_id);
-    /* 只有「发问 Agent 自己调入账工具」才不需要再给它发消息（它本来就知道答案）。
-     * 面板作答一律派发：哪怕 PiLine 面板恰好开在发问 Agent 自己的会话里，弹框提交也只写库、不进对话，
-     * 不派发的话 Agent 永远等不到（T015-4，2026-12-15：L1 在自己的会话里被答了题，却没人告诉它）。 */
-    const self = opts.via === 'actor';
-    if (target?.session_id && !self) {
-      enqueueDispatch(tx, {
-        taskId: first.task_id, nodeId: first.node_id, targetSessionId: target.session_id, targetRole: target.role === 'L1' ? 'L1' : 'L2', type: 'ask.answered', causeId: `ask:${bid}`,
-        payload: { messageId: bid, batchLabel, receipt, via: 'panel', instruction: '用户已在 PiLine 插件页回答，请据此继续工作，不要转述。', answers: plan.map(({ row, answer }) => ({ seq: row.seq, title: row.question, answer })) },
-        actorSession: opts.session || null,
-      });
-    }
+    /* 只有「发问 Agent 自己调入账工具」才不需要再给它发消息；面板作答一律派发（即使面板开在发问 Agent 自己会话里）。 */
+    if (opts.via !== 'actor') notifyAsker(tx, first, `ask:${bid}`, { messageId: bid, batchLabel, receipt, via: 'panel', instruction: '用户已在 PiLine 插件页回答，请据此继续工作，不要转述。', answers: plan.map(({ row, answer }) => ({ seq: row.seq, title: row.question, answer })) }, opts.session || null);
   });
   onChange();
   return { ok: true, batchId: bid, batchLabel, answered: plan.length, receipt };
@@ -119,9 +116,7 @@ export function ignoreAskBatchDomain(db: SqlDb, batchId: string, note: string, s
   const first = rows[0], now = Date.now(), answer = `（人工忽略${note ? `：${String(note).slice(0, 200)}` : '，未作答'}）`;
   withImmediateTx(db, tx => {
     for (const r of open) answerAskRow(tx, answer, now, session ? String(session) : null, r.id);
-    const target = sessionRefOf(tx, first.actor_session_id);
-    if (target?.session_id) enqueueDispatch(tx, { taskId: first.task_id, nodeId: first.node_id, targetSessionId: target.session_id, targetRole: target.role === 'L1' ? 'L1' : 'L2', type: 'ask.answered', causeId: `ignore:${String(batchId)}:${now}`,
-      payload: { messageId: first.id, ignored: true, batchId, answer, note: String(note || '').slice(0, 300), count: open.length, instruction: '用户在插件页忽略了这组提问（没有作答）。不要再追问这组问题；按你的最佳判断继续，做不下去就停下并说明。' } });
+    notifyAsker(tx, first, `ignore:${String(batchId)}:${now}`, { messageId: first.id, ignored: true, batchId, answer, note: String(note || '').slice(0, 300), count: open.length, instruction: '用户在插件页忽略了这组提问（没有作答）。不要再追问这组问题；按你的最佳判断继续，做不下去就停下并说明。' });
   });
   onChange();
   return { batchId, ignored: open.length, answer };
@@ -156,13 +151,7 @@ export function answerAskDomain(db: SqlDb, messageId: string, answer: unknown, s
   assertCond(text, 'ask/answer', 'answer is required.');
   withImmediateTx(db, tx => {
     answerAskRow(tx, text.slice(0, 2000), Date.now(), session ? String(session) : null, row.id);
-    const from = row.actor_session_id ? sessionRefOf(tx, row.actor_session_id) : null;
-    if (from?.session_id && (!session || String(session) !== String(from.session_id))) {
-      enqueueDispatch(tx, {
-        taskId: row.task_id, nodeId: row.node_id, targetSessionId: from.session_id, targetRole: from.role === 'L1' ? 'L1' : 'L2',
-        type: 'ask.answered', causeId: `ask:${row.id}`, payload: { messageId: row.id, question: String(row.question || '').slice(0, 300), answer: text.slice(0, 500), instruction: '用户已在 PiLine 插件页回答，请据此继续工作，不要转述。' }, actorSession: session || null,
-      });
-    }
+    notifyAsker(tx, row, `ask:${row.id}`, { messageId: row.id, question: String(row.question || '').slice(0, 300), answer: text.slice(0, 500), instruction: '用户已在 PiLine 插件页回答，请据此继续工作，不要转述。' }, session || null, session);
   });
   onChange();
   return { ok: true, messageId: row.id, answer: text.slice(0, 2000), late: wasExpired };

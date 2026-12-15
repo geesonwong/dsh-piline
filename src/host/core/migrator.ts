@@ -4,6 +4,7 @@ import { existsSync, readFileSync, readdirSync, unlinkSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { backupDatabase, openDatabase, readSchemaVersion, withImmediateTx } from './db.js';
 import { prepareWorkspaceDbPath } from './paths.js';
+import { parseSkillFrontmatter } from '../../shared/owned-skills.js';
 
 export const GLOBAL_SCHEMA_VERSION = 24, WORKSPACE_SCHEMA_VERSION = 31, SCHEMA_VERSION = WORKSPACE_SCHEMA_VERSION;
 const MIGRATIONS_DDL = 'CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY NOT NULL, name TEXT NOT NULL, checksum TEXT NOT NULL, applied_at INTEGER NOT NULL) STRICT;';
@@ -53,8 +54,8 @@ export function syncGlobalSkillPackages(tx: any): number {
         if (!name || !item?.files || typeof item.files !== 'object' || Array.isArray(item.files)) continue;
         const entries = Object.entries(item.files).filter(([r, c]) => typeof r === 'string' && r.trim() !== '' && typeof c === 'string').sort(([a], [b]) => a.localeCompare(b));
         if (!entries.length) continue;
-        const fm = /^---\n([\s\S]*?)\n---(?:\n|$)/.exec(String(entries.find(([r]) => r === 'SKILL.md')?.[1] || '').replace(/\r\n/g, '\n'));
-        const dm = fm && /^description\s*:\s*(.*)$/m.exec(fm[1]), desc = dm ? dm[1].trim().replace(/^['"]|['"]$/g, '').slice(0, 500) : '';
+        const header = parseSkillFrontmatter(entries.find(([r]) => r === 'SKILL.md')?.[1] || '');
+        const desc = String(header?.description || '').trim().slice(0, 500);
         const hash = createHash('sha256').update(JSON.stringify(entries)).digest('hex');
         const prev = tx.prepare('SELECT id, content_hash FROM skill_packages WHERE name=?').get(name);
         if (prev?.content_hash === hash) continue;
