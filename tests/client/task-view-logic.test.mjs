@@ -60,9 +60,10 @@ test('priority badge tokens are defined in the token block and used through var(
   /* 深色覆盖块可能不止一个（主题别名块在前、优先级覆盖块在基础令牌块之后），取含 P0 令牌的那一个。 */
   const darkBlocks = [...clientSrc.matchAll(/\[data-pl-theme=("?)dark\1\]\{/g)].map(m => clientSrc.slice(m.index, clientSrc.indexOf('}', m.index)));
   const darkBlock = darkBlocks.find(b => b.includes('--pl-pri-p0-bg')) || '';
+  assert.ok(/--pl-pri-p[012]-fg:#fff/.test(darkBlock), 'dark theme P0 / P1 / P2 use white text');
   assert.ok(clientSrc.indexOf('--pl-pri-p0-bg:#ff5d5d') > end, 'dark override must come after the base token block (same specificity: the later rule wins)');
   const HEX = '(#(?:[0-9a-f]{6}|[0-9a-f]{3}))', hex = v => /^#(?:[0-9a-f]{6}|[0-9a-f]{3})$/i.test(v);
-  for (const [p, lightBg, darkBg] of [['p0', '#de2b3a', '#ff5d5d'], ['p1', '#e9561f', '#ff7a3d']]) {
+  for (const [p, lightBg, darkBg] of [['p0', '#de2b3a', '#ff5d5d'], ['p1', '#f59f0a', '#ffa02e']]) {
     for (const part of ['bg', 'fg']) {
       const light = tokenBlock.match(new RegExp(`--pl-pri-${p}-${part}:${HEX}`));
       const dark = darkBlock.match(new RegExp(`--pl-pri-${p}-${part}:${HEX}`));
