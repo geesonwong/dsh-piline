@@ -1,4 +1,4 @@
-// 5-Dimensional Automated Database Gate for dsh-piline (Global v24 / Workspace v30 / D1=A):
+// 5-Dimensional Automated Database Gate for dsh-piline (Global v24 / Workspace v31 / D1=A):
 //   Dim 1: Dual-path schema equivalence (fresh vs legacy v1/v10/v15/v17/v24 upgrades)
 //   Dim 2: Global <-> Workspace constraint & trigger symmetry (reverse probes)
 //   Dim 3: Zero duplicate B-Tree indexes across every table in both databases
@@ -460,9 +460,9 @@ try {
       }
       legacy.close();
       const up = host.ensureDatabase(p, { kind: 'workspace', schemaPath: workspaceSchemaPath, workspaceId: 'verify-ws', workspacePath: '/tmp/piline-verify' });
-      assert(up.schemaVersion === 30, `workspace v${ver} -> v30 schemaVersion`);
-      assertSchemaEquivalent(`workspace v${ver}->v30`, freshWs, up.db);
-      assertZeroDuplicateIndexes(`workspace v${ver}->v30`, up.db);
+      assert(up.schemaVersion === 31, `workspace v${ver} -> v31 schemaVersion`);
+      assertSchemaEquivalent(`workspace v${ver}->v31`, freshWs, up.db);
+      assertZeroDuplicateIndexes(`workspace v${ver}->v31`, up.db);
       assert(up.db.prepare("SELECT value FROM workspace_settings WHERE key='v19_config_mirror_pending'").get()?.value === '1',
         `workspace v${ver}->v19 leaves config-mirror pending flag`);
       if (ver === 28) {
@@ -874,11 +874,11 @@ try {
       workspaceId: 'verify-rb',
       workspacePath: '/tmp/piline-rb',
     });
-    assert(resumed.schemaVersion === 30, `resumed migration reaches 30, got ${resumed.schemaVersion}`);
+    assert(resumed.schemaVersion === 31, `resumed migration reaches 31, got ${resumed.schemaVersion}`);
     const migsAfterResume = resumed.db.prepare('SELECT version FROM schema_migrations ORDER BY version').all().map(r => r.version);
     assert(migsAfterResume.includes(16) && migsAfterResume.includes(17) && migsAfterResume.includes(18) && migsAfterResume.includes(19) && migsAfterResume.includes(20) && migsAfterResume.includes(21) && migsAfterResume.includes(22) && migsAfterResume.includes(23) && migsAfterResume.includes(24) && migsAfterResume.includes(25) && migsAfterResume.includes(26) && migsAfterResume.includes(27) && migsAfterResume.includes(28) && migsAfterResume.includes(29) && migsAfterResume.includes(30),
       `schema_migrations contains 16..30 after resume: [${migsAfterResume.join(',')}]`);
-    assertSchemaEquivalent('rollback-resumed v15->v30', freshWs, resumed.db);
+    assertSchemaEquivalent('rollback-resumed v15->v31', freshWs, resumed.db);
     resumed.db.close();
     console.log('PASS [Dim 5a] Migration step k=17 fault rolls back to k-1=16 and resumes idempotently to 30');
 

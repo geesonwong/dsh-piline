@@ -31,7 +31,7 @@ test('fresh database includes workspace_settings (v14) and SCHEMA_VERSION is 25'
   try {
     const up = ensureDatabase(join(ws, '.piline', 'piline.db'), { kind: 'workspace', schemaPath: workspaceSchemaPath, workspaceId: 'ws-1', workspacePath: ws });
     assert.equal(up.schemaVersion, SCHEMA_VERSION);
-    assert.equal(SCHEMA_VERSION, 30, 'schema bumped to v30 (session archive)');
+    assert.equal(SCHEMA_VERSION, 31, 'schema bumped to v31 (drop unused columns)');
     const db = up.db;
     const cols = db.prepare("SELECT name,type,\"notnull\",pk FROM pragma_table_info('workspace_settings') ORDER BY name").all();
     assert.deepEqual(cols.map(c => c.name), ['key', 'updated_at', 'value']);
