@@ -44,13 +44,11 @@ export const reparentL2Rows = (tx: SqlDb, l1SessionId: SqlRow, taskId: string) =
 export const readyNotStartedNodes = (tx: SqlDb, taskId: string) => tx.prepare("SELECT * FROM nodes WHERE task_id=? AND is_ready=1 AND status='not_started'").all(taskId);
 export const startTaskRow = (tx: SqlDb, now: number, taskId: string) => tx.prepare("UPDATE tasks SET status='running', updated_at=? WHERE id=?").run(now, taskId);
 export const startNodeRowOf = (tx: SqlDb, taskId: string) => tx.prepare("SELECT * FROM nodes WHERE task_id=? AND node_role='start'").get(taskId) || null;
-export const readyStartNode = (tx: SqlDb, now: number, nodeId: string) => tx.prepare("UPDATE nodes SET is_ready=1, updated_at=? WHERE id=? AND status='not_started'").run(now, nodeId);
 export const taskStatusRowOf = (tx: SqlDb, taskId: string) => tx.prepare('SELECT status,status_reason FROM tasks WHERE id=?').get(taskId);
 export const flowTargetsOf = (tx: SqlDb, taskId: string, nodeId: string) => tx.prepare("SELECT n.* FROM node_edges e JOIN nodes n ON n.id=e.to_node_id WHERE e.task_id=? AND e.from_node_id=? AND e.kind='flow'").all(taskId, nodeId);
 export const blockHumanTarget = (tx: SqlDb, now: number, nodeId: string) =>
   tx.prepare("UPDATE nodes SET status='blocked', is_ready=0, blocked_reason='human', updated_at=? WHERE id=? AND status='not_started'").run(now, nodeId);
 export const readyNotStartedTarget = (tx: SqlDb, now: number, nodeId: string) => tx.prepare("UPDATE nodes SET is_ready=1, updated_at=? WHERE id=? AND status='not_started'").run(now, nodeId);
-export const freshTaskRow = (tx: SqlDb, taskId: string) => tx.prepare('SELECT * FROM tasks WHERE id=?').get(taskId);
 export const completeTaskRow = (tx: SqlDb, outcome: SqlRow, nodeId: string, now: number, taskId: string) =>
   tx.prepare("UPDATE tasks SET status='completed', outcome=?, completed_end_node_id=?, closed_at=?, updated_at=? WHERE id=?").run(outcome, nodeId, now, now, taskId);
 export const closeTaskSessionRows = (tx: SqlDb, now: number, taskId: string) =>
@@ -127,7 +125,6 @@ export const assignmentSlugRows = (tx: SqlDb, versionId: string) => tx.prepare(`
     FROM node_assignments na LEFT JOIN agents ag ON ag.id=na.agent_id WHERE na.graph_version_id=? ORDER BY na.created_at, na.node_key`).all(versionId);
 export const sessionModelRowOf = (tx: SqlDb, instanceId: string) => tx.prepare('SELECT model FROM agent_sessions WHERE id=?').get(String(instanceId)) || null;
 export const sessionRowById = (db: SqlDb, id: string) => db.prepare('SELECT * FROM agent_sessions WHERE id=?').get(id) || null;
-export const instanceRowOf = (db: SqlDb, id: string) => db.prepare('SELECT * FROM agent_sessions WHERE id=?').get(id) || null;
 export const agentRowFull = (db: SqlDb, id: SqlRow) => db.prepare('SELECT * FROM agents WHERE id=?').get(id) || null;
 export const firstWorkspaceAgentId = (db: SqlDb) => db.prepare("SELECT id FROM agents WHERE deleted_at IS NULL AND kind='agent' AND id NOT LIKE 'clone:%' ORDER BY created_at, rowid").get()?.id || null;
 export const nodeAssigneeKind = (db: SqlDb, versionId: SqlRow, nodeKey: string) => db.prepare('SELECT assignee_kind FROM node_assignments WHERE graph_version_id=? AND node_key=?').get(versionId, nodeKey)?.assignee_kind ?? null;

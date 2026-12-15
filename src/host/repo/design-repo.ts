@@ -55,49 +55,20 @@ export function listDesignAgents(db: SqlDb, scope: Scope): SqlRow[] {
   }));
 }
 function versionContentSnapshot(defaultL1AgentId: SqlRow, nodes: SqlRow[], edges: SqlRow[], sessions: SqlRow[]): string {
-  const normNodes = [...(nodes || [])]
-    .map((n: SqlRow) => ({
-      key: String(n.key || ''),
-      name: String(n.name || ''),
-      kind: String(n.kind || ''),
-      nodeRole: String(n.nodeRole || ''),
-      x: Number(n.x || 0),
-      y: Number(n.y || 0),
-      prompt: String(n.prompt || ''),
-      outcome: n.outcome ?? null,
-      configJson: String(n.configJson || '{}'),
-      skills: Array.isArray(n.skills) ? n.skills : [],
-      ownedSkills: Array.isArray(n.ownedSkills) ? n.ownedSkills : [],
-      assigneeKind: n.assigneeKind ?? null,
-      agentId: n.agentId ?? null,
-      sessionKey: n.sessionKey ?? null,
-    }))
-    .sort((a, b) => a.key.localeCompare(b.key));
-  const normEdges = [...(edges || [])]
-    .map((e: SqlRow) => ({
-      fromKey: String(e.fromKey || ''),
-      toKey: String(e.toKey || ''),
-      kind: String(e.kind || 'flow'),
-      label: String(e.label || ''),
-      guardJson: e.guardJson ?? null,
-      maxIterations: e.maxIterations ?? null,
-    }))
-    .sort((a, b) => `${a.fromKey}\0${a.toKey}\0${a.kind}`.localeCompare(`${b.fromKey}\0${b.toKey}\0${b.kind}`));
-  const normSessions = [...(sessions || [])]
-    .map((s: SqlRow) => ({
-      key: String(s.key || ''),
-      name: String(s.name || ''),
-      kind: String(s.kind || ''),
-      agentId: s.agentId ?? null,
-      model: String(s.model || ''),
-    }))
-    .sort((a, b) => a.key.localeCompare(b.key));
-  return JSON.stringify({
-    defaultL1AgentId: defaultL1AgentId ?? null,
-    nodes: normNodes,
-    edges: normEdges,
-    sessions: normSessions,
-  });
+  const normNodes = [...(nodes || [])].map((n: SqlRow) => ({
+    key: String(n.key || ''), name: String(n.name || ''), kind: String(n.kind || ''), nodeRole: String(n.nodeRole || ''),
+    x: Number(n.x || 0), y: Number(n.y || 0), prompt: String(n.prompt || ''), outcome: n.outcome ?? null,
+    configJson: String(n.configJson || '{}'), skills: Array.isArray(n.skills) ? n.skills : [], ownedSkills: Array.isArray(n.ownedSkills) ? n.ownedSkills : [],
+    assigneeKind: n.assigneeKind ?? null, agentId: n.agentId ?? null, sessionKey: n.sessionKey ?? null,
+  })).sort((a, b) => a.key.localeCompare(b.key));
+  const normEdges = [...(edges || [])].map((e: SqlRow) => ({
+    fromKey: String(e.fromKey || ''), toKey: String(e.toKey || ''), kind: String(e.kind || 'flow'),
+    label: String(e.label || ''), guardJson: e.guardJson ?? null, maxIterations: e.maxIterations ?? null,
+  })).sort((a, b) => `${a.fromKey}\0${a.toKey}\0${a.kind}`.localeCompare(`${b.fromKey}\0${b.toKey}\0${b.kind}`));
+  const normSessions = [...(sessions || [])].map((s: SqlRow) => ({
+    key: String(s.key || ''), name: String(s.name || ''), kind: String(s.kind || ''), agentId: s.agentId ?? null, model: String(s.model || ''),
+  })).sort((a, b) => a.key.localeCompare(b.key));
+  return JSON.stringify({ defaultL1AgentId: defaultL1AgentId ?? null, nodes: normNodes, edges: normEdges, sessions: normSessions });
 }
 
 export function listDesignGraphs(db: SqlDb, scope: Scope, publishedOnly = false): SqlRow[] {
