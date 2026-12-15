@@ -54,9 +54,11 @@ export function orderColumns(nodes: PipelineNodeInput[], edges: PipelineEdgeInpu
     flowIn.add(b);
   }
   for (const k of [...reworkOnly]) if (flowIn.has(k)) reworkOnly.delete(k);
-  /* 没有 flow 入边的节点里，兜底序最前的是入口（起点 / 主干第一个环节），不算返工环节：
-     「b→a 为 flow、a→b 为 rework」这种主干自带的打回回环，b 仍是入口而非返工支线。 */
-  const entryKey = fallbackNodes(order.map(x => x.n)).map(nodeKeyOf).find(k => !flowIn.has(k));
+  /* 入口不算返工环节：没有 flow 入边的节点里，有开始标记的以开始标记为入口；
+     没有标记的，兜底序最前的是入口——「b→a 为 flow、a→b 为 rework」这种主干自带的打回回环，b 仍是入口而非返工支线。
+     有标记时不能只看坐标：竖向排版的草稿里所有业务环节 x 相同，G3 这类返工环节会排在起点前面。 */
+  const noFlowIn = fallbackNodes(order.map(x => x.n)).filter(x => !flowIn.has(nodeKeyOf(x)));
+  const entryKey = noFlowIn.length ? nodeKeyOf(noFlowIn.find(x => x.nodeRole === 'start') || noFlowIn[0]) : undefined;
   if (entryKey) reworkOnly.delete(entryKey);
   const reworkSrc = new Map<string, string>();
   for (const e of Array.isArray(edges) ? edges : []) {

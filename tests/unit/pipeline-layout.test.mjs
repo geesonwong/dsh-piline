@@ -36,6 +36,10 @@ test('orderColumns: 只被 rework 边指向的返工环节不排到主干前面�
   assert.equal(r.cyclic, false, 'the r5→r2 back flow edge must not make the main line cyclic');
   assert.deepEqual(r.columns.filter(c => c.rework).map(c => c.key), ['g3', 'r5'], 'only rework-only nodes carry the rework flag');
   assert.ok(r.columns.slice(0, 8).every(c => c.rework === false));
+  /* 同一张图改成竖向排版（草稿常见：业务环节 x 全是 60，起点 / 终点 x=157）——入口仍按开始标记认，不能被坐标带偏。 */
+  const xs = { start: 157, end: 157 };
+  const vertical = nodes.map((n, i) => ({ key: n.key, name: n.name, nodeRole: n.key === 'start' ? 'start' : n.key === 'end' ? 'end' : 'normal', x: xs[n.key] ?? 60, y: 148 * (i + 1) }));
+  assert.deepEqual(keys(orderColumns(vertical, edges).columns), ['start', 'r1', 'g1', 'r2', 'g2', 'r3', 'r4', 'end', 'g3', 'r5'], 'vertical draft layout keeps the rework columns at the tail');
 });
 
 test('orderColumns: 有环时排不进去的节点按兜底顺序追加，全部节点都在且 cyclic=true', () => {
