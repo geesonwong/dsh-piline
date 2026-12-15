@@ -27,6 +27,17 @@ test('orderColumns: 并行分支按编辑器 x 坐标稳定排；无边时退回
   assert.deepEqual(keys(orderColumns([N('z', 10), N('y', 10)], []).columns), ['z', 'y'], 'same x → input index');
 });
 
+test('orderColumns: 只被 rework 边指向的返工环节不排到主干前面，按返工来源追加在主干末尾并标 rework', () => {
+  /* 发布工作流真实结构：主干 start→r1→g1→r2→g2→r3→r4→end；g3 / r5 只有 rework 入边，且 r5→r2 有 flow 回流边。 */
+  const nodes = [N('g3', 1360), N('r5', 920), N('start', 40), N('r1', 260), N('g1', 480), N('r2', 700), N('g2', 920), N('r3', 1140), N('r4', 1360), N('end', 1580)];
+  const edges = [E('g1', 'r2'), E('g2', 'r2', 'rework'), E('g2', 'r3'), E('g3', 'r1', 'rework'), E('g3', 'r3', 'rework'), E('g3', 'r5', 'rework'), E('r1', 'g1'), E('r2', 'g2'), E('r3', 'g3', 'rework'), E('r3', 'r4'), E('r3', 'r5', 'rework'), E('r4', 'end'), E('r5', 'r2'), E('start', 'r1')];
+  const r = orderColumns(nodes, edges);
+  assert.deepEqual(keys(r.columns), ['start', 'r1', 'g1', 'r2', 'g2', 'r3', 'r4', 'end', 'g3', 'r5'], 'main line first, rework-only nodes last ordered by their rework source');
+  assert.equal(r.cyclic, false, 'the r5→r2 back flow edge must not make the main line cyclic');
+  assert.deepEqual(r.columns.filter(c => c.rework).map(c => c.key), ['g3', 'r5'], 'only rework-only nodes carry the rework flag');
+  assert.ok(r.columns.slice(0, 8).every(c => c.rework === false));
+});
+
 test('orderColumns: 有环时排不进去的节点按兜底顺序追加，全部节点都在且 cyclic=true', () => {
   const nodes = [N('d', 900), N('a', 100), N('b', 200), N('c', 300)];
   const r = orderColumns(nodes, [E('a', 'b'), E('b', 'c'), E('c', 'a')]);

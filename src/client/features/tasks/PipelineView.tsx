@@ -31,10 +31,10 @@ export function PipelineView(props: any) {
   for (const [k, list] of byCol) if (list.some((t: any) => taskStatusOf(t) === 'running')) active.add(k);
   const leadOf = (t: any) => agents.get(t.l1AgentId) || agents.get((t.nodes || []).find((n: any) => n.nodeRole === 'normal' && n.assigneeAgentId)?.assigneeAgentId);
   const otherCount = (byCol.get(PIPELINE_OTHER) || []).length, ungrouped = tasks.length - options.reduce((n: number, o: any) => n + o.taskCount, 0);
-  const column = (key: string, name: string, optional: boolean, isOther: boolean) => {
+  const column = (key: string, name: string, optional: boolean, isOther: boolean, rework = false) => {
     const list = byCol.get(key) || [], on = active.has(key);
     return (<div key={key} className={'pl-pipe-col' + (optional ? ' optional' : '') + (on ? ' active' : '')} data-col={key}>
-      <div className="pl-pipe-col-head"><span className="pl-pipe-col-name" title={isOther ? tr('pipeline.otherTitle') : name}>{name}</span>{optional ? <span className="pl-pipe-opt">{tr('pipeline.optional')}</span> : null}<span className="pl-pipe-count">{pluralText(list.length, tr('tasks.groupCountOne'), tr('tasks.groupCount'))}</span></div>
+      <div className="pl-pipe-col-head"><span className="pl-pipe-col-name" title={isOther ? tr('pipeline.otherTitle') : name}>{name}</span>{optional ? <span className="pl-pipe-opt">{tr('pipeline.optional')}</span> : null}{rework ? <span className="pl-pipe-opt">{tr('pipeline.rework')}</span> : null}<span className="pl-pipe-count">{pluralText(list.length, tr('tasks.groupCountOne'), tr('tasks.groupCount'))}</span></div>
       <div className="pl-pipe-body">{list.length ? list.map((t: any) => {
         const st = taskStatusOf(t), flags: string[] = Array.isArray(t.attention) ? t.attention : [], lead = leadOf(t);
         return (<div key={t.id} className={'pl-pipe-card st-' + statusTone(st) + (flags.length ? ' att' : '')} {...pressable(() => openTask(t), { 'aria-label': t.title })} title={t.title}>
@@ -58,7 +58,7 @@ export function PipelineView(props: any) {
     {!opt ? <div className="pl-empty"><strong>{tr('pipeline.workflowNone')}</strong>{tr('pipeline.workflowNoneHint')}</div>
       : !cols.length || !own.length ? <div className="pl-empty"><strong>{opt.name}</strong>{tr('pipeline.workflowEmpty')}</div>
       : <div className="pl-pipe-board" role="list">
-        {cols.map((c: any) => column(c.key, c.name, c.optional, false))}
+        {cols.map((c: any) => column(c.key, c.name, c.optional, false, c.rework))}
         {otherCount ? column(PIPELINE_OTHER, tr('pipeline.other'), false, true) : null}
       </div>}
   </div>);

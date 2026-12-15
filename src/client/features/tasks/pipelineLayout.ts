@@ -7,7 +7,7 @@
 
 export interface PipelineNodeInput { key?: any; name?: any; nodeRole?: any; x?: any; y?: any; templateKey?: any; id?: any }
 export interface PipelineEdgeInput { fromKey?: any; toKey?: any; fromId?: any; toId?: any; kind?: any }
-export interface PipelineColumn { key: string; name: string; optional: boolean; index: number }
+export interface PipelineColumn { key: string; name: string; optional: boolean; rework: boolean; index: number }
 export type PipelineRank = { attention: boolean; active: boolean; updatedAt: number; order: number }
 
 export const PIPELINE_OTHER = '__other__';
@@ -28,6 +28,8 @@ export function fallbackNodes(nodes: PipelineNodeInput[]): PipelineNodeInput[] {
 
 /**
  * 拓扑排序环节列。只用 flow 边（rework 边是回边，计入必成环）。
+ * 「返工环节」= 没有任何 flow 入边、只被 rework 边指向的环节（如 发布工作流的 G3 失败裁决 / R5 快速修复）：
+ * 它们不在主干上，先从主干排序里摘掉（连同其出边，否则 R5→R2 这类回流边会让主干成环），排完主干后按其返工来源在主干中的位次追加在末尾。
  * 入度为 0 的候选按兜底比较取最前一个（保证稳定）；有环时，排不进去的残余节点按兜底顺序追加在末尾，不丢节点。
  * 返回 { columns, cyclic }，cyclic 表示发生过回退。
  */
@@ -38,17 +40,41 @@ export function orderColumns(nodes: PipelineNodeInput[], edges: PipelineEdgeInpu
   const order = [...byKey.values()];
   const succ = new Map<string, Set<string>>(), indeg = new Map<string, number>();
   for (const k of byKey.keys()) { succ.set(k, new Set()); indeg.set(k, 0); }
+  const reworkOnly = new Set<string>();
+  for (const e of Array.isArray(edges) ? edges : []) {
+    const a = str(e?.fromKey), b = str(e?.toKey);
+    if (!byKey.has(a) || !byKey.has(b) || a === b) continue;
+    if (e?.kind === 'rework') reworkOnly.add(b);
+  }
+  const flowIn = new Set<string>();
   for (const e of Array.isArray(edges) ? edges : []) {
     if (e?.kind === 'rework') continue;
     const a = str(e?.fromKey), b = str(e?.toKey);
     if (!byKey.has(a) || !byKey.has(b) || a === b) continue;
+    flowIn.add(b);
+  }
+  for (const k of [...reworkOnly]) if (flowIn.has(k)) reworkOnly.delete(k);
+  /* 没有 flow 入边的节点里，兜底序最前的是入口（起点 / 主干第一个环节），不算返工环节：
+     「b→a 为 flow、a→b 为 rework」这种主干自带的打回回环，b 仍是入口而非返工支线。 */
+  const entryKey = fallbackNodes(order.map(x => x.n)).map(nodeKeyOf).find(k => !flowIn.has(k));
+  if (entryKey) reworkOnly.delete(entryKey);
+  const reworkSrc = new Map<string, string>();
+  for (const e of Array.isArray(edges) ? edges : []) {
+    if (e?.kind !== 'rework') continue;
+    const a = str(e?.fromKey), b = str(e?.toKey);
+    if (reworkOnly.has(b) && byKey.has(a) && !reworkSrc.has(b)) reworkSrc.set(b, a);
+  }
+  for (const e of Array.isArray(edges) ? edges : []) {
+    if (e?.kind === 'rework') continue;
+    const a = str(e?.fromKey), b = str(e?.toKey);
+    if (!byKey.has(a) || !byKey.has(b) || a === b || reworkOnly.has(a) || reworkOnly.has(b)) continue;
     if (!succ.get(a)!.has(b)) { succ.get(a)!.add(b); indeg.set(b, (indeg.get(b) || 0) + 1); }
   }
   /* 候选池的排序：按节点在兜底序里的位次取最前，保证与编辑器布局一致且稳定。 */
   const fbIdx = new Map(fallbackNodes(order.map(x => x.n)).map((n, i) => [nodeKeyOf(n), i] as const));
   const less = (a: string, b: string) => (fbIdx.get(a) ?? 0) - (fbIdx.get(b) ?? 0)
   const ready: string[] = [];
-  for (const k of byKey.keys()) if (!indeg.get(k)) ready.push(k);
+  for (const k of byKey.keys()) if (!indeg.get(k) && !reworkOnly.has(k)) ready.push(k);
   ready.sort(less);
   const out: string[] = [];
   while (ready.length) {
@@ -56,12 +82,17 @@ export function orderColumns(nodes: PipelineNodeInput[], edges: PipelineEdgeInpu
     for (const s of succ.get(k)!) { const d = (indeg.get(s) || 1) - 1; indeg.set(s, d); if (!d) { ready.push(s); ready.sort(less); } }
   }
   let cyclic = false;
-  if (out.length < byKey.size) {
+  const mainCount = byKey.size - reworkOnly.size;
+  if (out.length < mainCount) {
     cyclic = true;
-    const rest = fallbackNodes(order.filter(x => !out.includes(nodeKeyOf(x.n))).map(x => x.n)).map(nodeKeyOf);
+    const rest = fallbackNodes(order.filter(x => !out.includes(nodeKeyOf(x.n)) && !reworkOnly.has(nodeKeyOf(x.n))).map(x => x.n)).map(nodeKeyOf);
     out.push(...rest);
   }
-  return { columns: out.map((key, index) => { const n = byKey.get(key)!.n; return { key, name: str(n.name) || key, optional: false, index }; }), cyclic };
+  const posOf = (k: string) => { const i = out.indexOf(k); return i < 0 ? Number.MAX_SAFE_INTEGER : i; };
+  const tail = fallbackNodes([...reworkOnly].map(k => byKey.get(k)!.n)).map(nodeKeyOf)
+    .sort((a, b) => (posOf(reworkSrc.get(a) || '') - posOf(reworkSrc.get(b) || '')) || ((fbIdx.get(a) ?? 0) - (fbIdx.get(b) ?? 0)));
+  out.push(...tail);
+  return { columns: out.map((key, index) => { const n = byKey.get(key)!.n; return { key, name: str(n.name) || key, optional: false, rework: reworkOnly.has(key), index }; }), cyclic };
 }
 
 /**
