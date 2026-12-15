@@ -104,8 +104,13 @@ export async function sweepSpawnL2(service: any): Promise<number> {
       try {
         const spec = splitModel(db, c);
         const promptText = layeredPrompt({ projectPrompt: projectPromptOfDb(db), agentPrompt: agentBasePrompt(agent), task, dir: task.temp_dir, role: 'L2', agentName: agent?.display_name || agent?.name || 'L2', extraLines: l2HandoffLines(node) });
+        /* 宿主对同一位创建者永久占用子代理名字（catalog committed）：首次派生叫 t014-dev，崩溃重派再用同名会被
+           DUPLICATE_AGENT_NAME 拒绝，节点卡在「待领取」且每轮巡检刷一条 node.spawn-failed。重派轮次改用带尝试号的新名字。 */
+        const tries = Number(db.prepare("SELECT count(*) c FROM task_events WHERE task_id=? AND node_id=? AND type='node.respawn'").get(c.task_id, c.node_id)?.c || 0);
+        const baseName = dshSpawnNameOf(c.runtime_name || `${c.session_key}-l2`) || `piline-${String(c.node_id).replace(/[^a-z0-9]/g, '').slice(0, 8)}`;
+        const spawnName = tries > 0 ? `${baseName.slice(0, 26)}-r${tries + 1}` : baseName;
         const activation = await sub.startActivation({
-          provider, label: c.display_name || node.name, name: dshSpawnNameOf(c.runtime_name || `${c.session_key}-l2`),
+          provider, label: c.display_name || node.name, name: spawnName,
           prompt: [{ type: 'text', text: promptText }], parent, signal: AbortSignal.timeout(30000), delivery: 'parent', cwd: wctx.workspace?.path,
           ...(spec && sub.getProvider?.(provider)?.capabilities?.agentOptions === true ? { agentOptions: spec } : {}),
         });

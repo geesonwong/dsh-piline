@@ -174,10 +174,15 @@ export function onSubagentStartDomain(storeManager: StoreManager, state: Session
 export function onSubagentEndDomain(storeManager: StoreManager, state: SessionRuntimeState, info: any, onChange: () => void) {
   if (!info?.id) return;
   const childId = String(info.id), kind = classifyRunEnd(info.stopReason), now = Date.now();
-  const status = kind === 'turn-end' ? 'idle' : (['error', 'refusal'].includes(info.stopReason) ? 'failed' : 'closed');
   for (const store of storeManager.stores.values()) {
     const row = store.db.prepare('SELECT * FROM agent_sessions WHERE session_id=?').get(childId);
     if (!row) continue;
+    const taskRow = row.task_id ? store.db.prepare('SELECT status FROM tasks WHERE id=?').get(row.task_id) : null;
+    const closedTask = ['completed', 'terminated'].includes(String(taskRow?.status || ''));
+    /* DSH 的「停止」按钮是用户中断当前回合（stopReason 'aborted'），会话本身仍可继续（切模型后「继续推进」）。
+       只把它标 idle：保留 session_id / 节点状态 / 租约，不交给 recoverCrashedL2 当成崩溃退回「待领取」重新派生。 */
+    const aborted = info.stopReason === 'aborted';
+    const status = closedTask ? 'closed' : ((kind === 'turn-end' || aborted) ? 'idle' : (['error', 'refusal'].includes(info.stopReason) ? 'failed' : 'closed'));
     withImmediateTx(store.db, tx => {
       tx.prepare('UPDATE agent_sessions SET status=?, last_active_at=?, closed_at=? WHERE id=?').run(status, now, status === 'idle' ? null : now, row.id);
       /* v0.4.0 消息机制 / D2：L2 正常回合停下、但它名下还有没做完的环节 → 给同一个 L2 会话发「继续本环节」，不另派。
