@@ -7,22 +7,24 @@ export type SkillSource = 'A' | 'B' | 'C' | 'D';
 export const SKILL_NAME_RE = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 export const RESERVED_SKILL_SOURCES = ['user-agents', 'user-dsh', 'bundled', 'runtime'];
 export const SKILL_SOURCES: SkillSource[] = ['A', 'B', 'C', 'D'];
-export const BINARY_EXTENSIONS = new Set('png jpg jpeg gif webp ico pdf zip gz tgz tar 7z rar exe dll so dylib bin woff woff2 ttf otf mp3 mp4 mov sqlite db'.split(' '));
+export const BINARY_EXTENSIONS = new Set([
+  'png', 'jpg', 'jpeg', 'gif', 'webp', 'ico', 'pdf', 'zip', 'gz', 'tgz', 'tar',
+  '7z', 'rar', 'exe', 'dll', 'so', 'dylib', 'bin', 'woff', 'woff2', 'ttf', 'otf',
+  'mp3', 'mp4', 'mov', 'sqlite', 'db',
+]);
 
 const isObj = (v: any): v is Record<string, any> => Boolean(v && typeof v === 'object' && !Array.isArray(v));
 const hasFiles = (s: OwnedSkill) => Boolean(s.files && Object.keys(s.files).length);
-const parseJson = (v: any): { ok: boolean; value?: any } => {
-  if (typeof v !== 'string') return { ok: true, value: v };
-  try { return { ok: true, value: v.trim() ? JSON.parse(v) : [] }; } catch { return { ok: false }; }
-};
 
 export function parseSkillFrontmatter(text: any): Record<string, string> | null {
   const match = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(String(text ?? ''));
   if (!match) return null;
   const header: Record<string, string> = {};
   for (const line of match[1].split(/\r?\n/)) {
-    const kv = /^([A-Za-z0-9_-]+):\s*(.*)$/.exec(line); if (!kv) continue;
-    const raw = kv[2].trim(), q = raw[0], quoted = raw.length >= 2 && (q === '"' || q === "'") && raw.at(-1) === q;
+    const kv = /^([A-Za-z0-9_-]+):\s*(.*)$/.exec(line);
+    if (!kv) continue;
+    const raw = kv[2].trim();
+    const quoted = raw.length >= 2 && ((raw[0] === '"' && raw.at(-1) === '"') || (raw[0] === "'" && raw.at(-1) === "'"));
     header[kv[1]] = quoted ? raw.slice(1, -1) : raw;
   }
   return header;
@@ -32,63 +34,94 @@ export const skillDescriptionOf = (files: any): string =>
   (isObj(files) ? String(parseSkillFrontmatter(files['SKILL.md'])?.description || '').trim() : '');
 
 export function parseOwnedSkills(raw: any): OwnedSkill[] {
-  const parsed = parseJson(raw); if (!parsed.ok || !Array.isArray(parsed.value)) return [];
-  return parsed.value.filter(isObj).map((item: any) => {
+  let value = raw;
+  if (typeof value === 'string') {
+    try { value = value.trim() ? JSON.parse(value) : []; } catch { return []; }
+  }
+  if (!Array.isArray(value)) return [];
+  const out: OwnedSkill[] = [];
+  for (const item of value) {
+    if (!isObj(item)) continue;
     const files: Record<string, string> = {};
-    if (isObj(item.files)) for (const [k, v] of Object.entries(item.files)) if (typeof v === 'string') files[k] = v;
+    if (isObj(item.files)) {
+      for (const [k, v] of Object.entries(item.files)) if (typeof v === 'string') files[k] = v;
+    }
     const headerName = files['SKILL.md'] ? String(parseSkillFrontmatter(files['SKILL.md'])?.name || '').trim() : '';
-    return { name: headerName || (typeof item.name === 'string' ? item.name : ''), files };
-  });
+    out.push({ name: headerName || (typeof item.name === 'string' ? item.name : ''), files });
+  }
+  return out;
 }
 
-const collectNames = (raw: any, pred?: (s: OwnedSkill) => boolean): string[] => {
+function collectNames(raw: any, pred?: (s: OwnedSkill) => boolean): string[] {
   const seen = new Set<string>();
-  for (const s of parseOwnedSkills(raw)) { const name = String(s.name || '').trim(); if (name && (!pred || pred(s))) seen.add(name); }
+  for (const s of parseOwnedSkills(raw)) {
+    const name = String(s.name || '').trim();
+    if (name && (!pred || pred(s))) seen.add(name);
+  }
   return [...seen];
-};
-export const ownedSkillNames = (raw: unknown): string[] => collectNames(raw); export const ownedSkillsNameJson = (raw: unknown): string => JSON.stringify(collectNames(raw).map(name => ({ name })));
+}
+
+export const ownedSkillNames = (raw: any): string[] => collectNames(raw);
+export const ownedSkillsNameJson = (raw: any): string => JSON.stringify(collectNames(raw).map(name => ({ name })));
 export const ownedSkillNamesNeedingCatalog = (raw: any): string[] => collectNames(raw, s => !hasFiles(s));
 export const embeddedOwnedSkillNames = (raw: any): string[] => collectNames(raw, hasFiles);
 
 export function skillFilePathError(path: string): string | null {
-  const v = String(path ?? ''), err = !v ? '文件路径不能为空。' : v.includes('..') ? `文件路径「${v}」含 “..”，禁止路径穿越。`
-    : v.startsWith('/') ? `文件路径「${v}」不能以 / 开头，必须是相对路径。` : v.includes('\\') ? `文件路径「${v}」不能含反斜杠，路径分隔符统一用 /。`
-    : v.includes('\0') ? `文件路径「${v}」不能含空字节。` : v.endsWith('/') ? `文件路径「${v}」是目录，不是文件。`
-    : v.split('/').some(seg => seg === '' || seg === '.') ? `文件路径「${v}」不合法：不能有空段或 “.”。` : null;
-  return err;
+  const v = String(path ?? '');
+  if (!v) return '文件路径不能为空。';
+  if (v.includes('..')) return `文件路径「${v}」含 “..”，禁止路径穿越。`;
+  if (v.startsWith('/')) return `文件路径「${v}」不能以 / 开头，必须是相对路径。`;
+  if (v.includes('\\')) return `文件路径「${v}」不能含反斜杠，路径分隔符统一用 /。`;
+  if (v.includes('\0')) return `文件路径「${v}」不能含空字节。`;
+  if (v.endsWith('/')) return `文件路径「${v}」是目录，不是文件。`;
+  if (v.split('/').some(seg => seg === '' || seg === '.')) return `文件路径「${v}」不合法：不能有空段或 “.”。`;
+  return null;
 }
 
 function validateSkillList(input: any, opts: { reservedNames?: Iterable<string>; label?: string; allowRefs?: boolean } = {}) {
-  const label = opts.label ? `${opts.label}：` : '', reserved = new Set(opts.reservedNames || []), errors: string[] = [], skills: OwnedSkill[] = [];
+  const label = opts.label ? `${opts.label}：` : '';
+  const reserved = new Set(opts.reservedNames || []);
+  const errors: string[] = [];
+  const skills: OwnedSkill[] = [];
   if (input == null) return { ok: true, errors, skills };
-  const parsed = parseJson(input); if (!parsed.ok) return { ok: false, errors: [`${label}ownedSkills 不是合法 JSON。`], skills };
-  if (!Array.isArray(parsed.value)) return { ok: false, errors: [`${label}ownedSkills 必须是数组。`], skills };
-  const seen = new Set<string>(), fail = (msg: string) => { errors.push(msg); return false; };
+  let value = input;
+  if (typeof value === 'string') {
+    try { value = value.trim() ? JSON.parse(value) : []; } catch { return { ok: false, errors: [`${label}ownedSkills 不是合法 JSON。`], skills }; }
+  }
+  if (!Array.isArray(value)) return { ok: false, errors: [`${label}ownedSkills 必须是数组。`], skills };
+
+  const seen = new Set<string>();
+  const fail = (msg: string) => { errors.push(msg); return false; };
   const checkName = (where: string, rawName: string, kind: string) => {
     if (!rawName) return fail(`${where} ${kind}缺少 name。`);
     if (!SKILL_NAME_RE.test(rawName)) return fail(`${where} ${kind}「${rawName}」不合法：只允许小写字母、数字与单个连字符（${SKILL_NAME_RE}）。`);
     if (seen.has(rawName)) return fail(`${where} Skill 名「${rawName}」在同一主人内重复。`);
-    seen.add(rawName); return true;
+    seen.add(rawName);
+    return true;
   };
-  parsed.value.forEach((item: any, index: number) => {
+
+  value.forEach((item, index) => {
     const where = `${label}ownedSkills[${index}]`;
     if (!isObj(item)) return void fail(`${where} 必须是 ${opts.allowRefs ? '{ name } 或 ' : ''}{ name, files } 对象。`);
     const files = isObj(item.files) ? item.files : null;
     const hasContent = Boolean(files && Object.keys(files).some(k => typeof files[k] === 'string' && files[k].length > 0));
-    if (opts.allowRefs && !hasContent) { const name = String(item.name || '').trim(); if (checkName(where, name, 'Skill 名')) skills.push({ name, files: {} }); return; }
-    const name = item.name;
-    if (typeof name !== 'string' || !name.trim()) return void fail(`${where} 缺少 name。`);
-    if (!files) return void fail(`${where}（${name}）缺少 files 对象。`);
+    if (opts.allowRefs && !hasContent) {
+      const name = String(item.name || '').trim();
+      if (checkName(where, name, 'Skill 名')) skills.push({ name, files: {} });
+      return;
+    }
+    if (typeof item.name !== 'string' || !item.name.trim()) return void fail(`${where} 缺少 name。`);
+    if (!files) return void fail(`${where}（${item.name}）缺少 files 对象。`);
     let filesOk = true;
     for (const p of Object.keys(files)) {
       const err = skillFilePathError(p);
-      if (err) filesOk = fail(`${where}（${name}）${err}`);
-      else if (typeof files[p] !== 'string') filesOk = fail(`${where}（${name}）的文件「${p}」内容必须是字符串。`);
+      if (err) filesOk = fail(`${where}（${item.name}）${err}`);
+      else if (typeof files[p] !== 'string') filesOk = fail(`${where}（${item.name}）的文件「${p}」内容必须是字符串。`);
     }
-    if (!Object.prototype.hasOwnProperty.call(files, 'SKILL.md')) return void fail(`${where}（${name}）files 里必须有 SKILL.md。`);
+    if (!Object.prototype.hasOwnProperty.call(files, 'SKILL.md')) return void fail(`${where}（${item.name}）files 里必须有 SKILL.md。`);
     if (typeof files['SKILL.md'] !== 'string') return;
     const header = parseSkillFrontmatter(files['SKILL.md']);
-    if (!header) return void fail(`${where}（${name}）SKILL.md 开头必须有 --- 包起来的 YAML 文件头。`);
+    if (!header) return void fail(`${where}（${item.name}）SKILL.md 开头必须有 --- 包起来的 YAML 文件头。`);
     const eff = String(header.name || '').trim();
     if (!checkName(where, eff, 'SKILL.md 文件头 name')) return;
     if (!String(header.description || '').trim()) return void fail(`${where}（${eff}）SKILL.md 文件头缺少 description。`);
@@ -97,17 +130,24 @@ function validateSkillList(input: any, opts: { reservedNames?: Iterable<string>;
   });
   return { ok: errors.length === 0, errors, skills };
 }
-export const validateOwnedSkills = (input: unknown, options: { reservedNames?: Iterable<string>; label?: string } = {}) => validateSkillList(input, { ...options, allowRefs: false });
-export const validateOwnedSkillRefs = (input: unknown, options: { label?: string; reservedNames?: Iterable<string> } = {}) => validateSkillList(input, { ...options, allowRefs: true });
-export const compactOwnedSkills = (skills: OwnedSkill[]): Array<{ name: string; files?: Record<string, string> }> => (Array.isArray(skills) ? skills : []).map(s => (hasFiles(s) ? { name: s.name, files: s.files } : { name: s.name }));
+
+export const validateOwnedSkills = (input: any, options: { reservedNames?: Iterable<string>; label?: string } = {}) =>
+  validateSkillList(input, { ...options, allowRefs: false });
+export const validateOwnedSkillRefs = (input: any, options: { label?: string; reservedNames?: Iterable<string> } = {}) =>
+  validateSkillList(input, { ...options, allowRefs: true });
+export const compactOwnedSkills = (skills: OwnedSkill[]): Array<{ name: string; files?: Record<string, string> }> =>
+  (Array.isArray(skills) ? skills : []).map(s => (hasFiles(s) ? { name: s.name, files: s.files } : { name: s.name }));
 
 export function ownedSkillsConflictErrors(owners: Array<{ label: string; skills: OwnedSkill[] }>): string[] {
-  const errors: string[] = [], first = new Map<string, { label: string; sig: string }>();
-  for (const owner of owners) for (const skill of owner.skills) {
-    const sig = JSON.stringify(Object.keys(skill.files).sort().map(k => [k, skill.files[k]]));
-    const hit = first.get(skill.name);
-    if (!hit) first.set(skill.name, { label: owner.label, sig });
-    else if (hit.sig !== sig) errors.push(`Skill「${skill.name}」在本次复制中由 ${hit.label} 与 ${owner.label} 同时声明，且内容不同；写盘会撞目录，请改成不同名字或统一内容。`);
+  const errors: string[] = [];
+  const first = new Map<string, { label: string; sig: string }>();
+  for (const owner of owners) {
+    for (const skill of owner.skills) {
+      const sig = JSON.stringify(Object.keys(skill.files).sort().map(k => [k, skill.files[k]]));
+      const hit = first.get(skill.name);
+      if (!hit) first.set(skill.name, { label: owner.label, sig });
+      else if (hit.sig !== sig) errors.push(`Skill「${skill.name}」在本次复制中由 ${hit.label} 与 ${owner.label} 同时声明，且内容不同；写盘会撞目录，请改成不同名字或统一内容。`);
+    }
   }
   return errors;
 }
@@ -116,19 +156,25 @@ export function looksBinary(path: string, content: string): boolean {
   if (content.includes('\0') || BINARY_EXTENSIONS.has(String(path || '').split('.').pop()?.toLowerCase() || '')) return true;
   if (!content.length) return false;
   let ctrl = 0;
-  for (let i = 0; i < content.length; i++) { const c = content.charCodeAt(i); if (c < 32 && c !== 9 && c !== 10 && c !== 13) ctrl++; }
+  for (let i = 0; i < content.length; i++) {
+    const c = content.charCodeAt(i);
+    if (c < 32 && c !== 9 && c !== 10 && c !== 13) ctrl++;
+  }
   return ctrl / content.length > 0.1;
 }
 
 export function skillFromUpload(entries: Array<{ path?: string; content?: string }>) {
-  const errors: string[] = [], files: Record<string, string> = {};
+  const errors: string[] = [];
+  const files: Record<string, string> = {};
   const list = (Array.isArray(entries) ? entries : [])
     .map(e => ({ path: String(e?.path ?? '').replace(/\\/g, '/').replace(/^\/+/, ''), content: String(e?.content ?? '') }))
     .filter(e => e.path !== '' && !['.DS_Store', 'Thumbs.db'].includes(e.path.split('/').pop() || ''));
   if (!list.length) return { ok: false, errors: ['没有读到任何文件。'], name: '', files };
-  const segs = list.map(e => e.path.split('/')), stripRoot = segs[0].length > 1 && segs.every(p => p.length > 1 && p[0] === segs[0][0]);
+  const segs = list.map(e => e.path.split('/'));
+  const stripRoot = segs[0].length > 1 && segs.every(p => p.length > 1 && p[0] === segs[0][0]);
   for (const e of list) {
-    const rel = stripRoot ? e.path.split('/').slice(1).join('/') : e.path, err = skillFilePathError(rel);
+    const rel = stripRoot ? e.path.split('/').slice(1).join('/') : e.path;
+    const err = skillFilePathError(rel);
     if (err) errors.push(err);
     else if (looksBinary(rel, e.content)) errors.push(`文件「${rel}」不是文本文件，暂不支持带二进制内容的 Skill。`);
     else files[rel] = e.content;
@@ -152,7 +198,8 @@ export const normalizeSkillSources = (raw: any): SkillSource[] => {
 export const skillMatchesSource = (entry: any, source: string): boolean => source === 'all' || normalizeSkillSources(entry?.sources).includes(source as SkillSource);
 export const filterSkillEntriesBySource = (entries: any[], source: string): any[] => (Array.isArray(entries) ? entries : []).filter(e => skillMatchesSource(e, source));
 export const searchSkillEntries = (entries: any[], query: string): any[] => {
-  const list = Array.isArray(entries) ? entries : [], needle = String(query || '').trim().toLowerCase();
+  const list = Array.isArray(entries) ? entries : [];
+  const needle = String(query || '').trim().toLowerCase();
   return needle ? list.filter(e => `${String(e?.name || '')} ${String(e?.description || '')}`.toLowerCase().includes(needle)) : [...list];
 };
 export const sortSkillEntries = (entries: any[], mode: string): any[] =>
@@ -164,7 +211,8 @@ export const skillRefsExceptOwners = (refs: any[], owners: any[]): SkillStatsRef
   return (Array.isArray(refs) ? refs : []).filter(item => isObj(item) && !ownerKeys.has(skillRefIdentity(item)));
 };
 export const countSkillSources = (entries: any[], scope: string): Record<string, number> => {
-  const list = Array.isArray(entries) ? entries : [], keys = scope === 'workspace' ? ['all', 'A', 'B', 'C', 'D'] : ['all', 'A', 'C', 'D'];
+  const list = Array.isArray(entries) ? entries : [];
+  const keys = scope === 'workspace' ? ['all', 'A', 'B', 'C', 'D'] : ['all', 'A', 'C', 'D'];
   return Object.fromEntries(keys.map(k => [k, k === 'all' ? list.length : list.filter(e => skillMatchesSource(e, k)).length]));
 };
 

@@ -23,7 +23,10 @@ export function wfFlowLevels(nodes: any[], edges: any[], includeRework = false):
   relax((edges || []).filter((e: any) => kindOf(e) === 'flow'), false);
   if (includeRework) {
     relax((edges || []).filter((e: any) => kindOf(e) === 'rework'), true);
-    nodes.forEach((n, i) => { const lv = level.get(n.key); if (lv == null || lv > nodes.length) level.set(n.key, Math.min(nodes.length, i + 1)); });
+    nodes.forEach((n, i) => {
+      const lv = level.get(n.key);
+      if (lv == null || lv > nodes.length) level.set(n.key, Math.min(nodes.length, i + 1));
+    });
   }
   return level;
 }
@@ -45,7 +48,11 @@ export function wfReworkBulge(rows: any, edges: any[], fromKey: string, toKey: s
 export function wfLayout(nodes: any[], edges: any[]) {
   const width = Math.max(360, ...nodes.map(n => wfSizeOf(n.nodeRole).w + 56)), pos = new Map<string, { x: number; y: number }>();
   let bottom = 0;
-  ordered(nodes, edges).forEach(({ n }, row) => { const s = wfSizeOf(n.nodeRole), y = 24 + row * 148; pos.set(n.key, { x: Math.round((width - s.w) / 2), y }); bottom = Math.max(bottom, y + s.h); });
+  ordered(nodes, edges).forEach(({ n }, row) => {
+    const s = wfSizeOf(n.nodeRole), y = 24 + row * 148;
+    pos.set(n.key, { x: Math.round((width - s.w) / 2), y });
+    bottom = Math.max(bottom, y + s.h);
+  });
   return { pos, width, height: bottom + 34 };
 }
 
@@ -57,7 +64,9 @@ export function wfNormalizeCoords(nodes: any[], edges: any[]) {
     return a.x < b.x + sb.w + 10 && b.x < a.x + sa.w + 10 && a.y < b.y + sb.h + 10 && b.y < a.y + sa.h + 10;
   };
   let overlap = false;
-  for (let i = 0; i < placed.length && !overlap; i++) for (let j = i + 1; j < placed.length; j++) if (wfHasPos(list[i]) && wfHasPos(list[j]) && clash(placed[i], placed[j])) { overlap = true; break; }
+  for (let i = 0; i < placed.length && !overlap; i++) for (let j = i + 1; j < placed.length; j++) {
+    if (wfHasPos(list[i]) && wfHasPos(list[j]) && clash(placed[i], placed[j])) { overlap = true; break; }
+  }
   return overlap
     ? { nodes: list.map(n => (wfHasPos(n) ? { ...n, ...(pos.get(n.key) || { x: 40, y: 40 }) } : n)), changed: true }
     : { nodes: placed, changed: false };

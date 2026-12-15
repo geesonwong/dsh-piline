@@ -27,7 +27,10 @@ export type AttentionFlag = (typeof ATTENTION_FLAGS)[number];
    界面层一律经 taskStatusOf(task) 取枚举值。 */
 export const LEGACY_TASK_VIEW_STATUS: Record<TaskStatus, string> = { not_started: 'todo', running: 'running', paused: 'paused', completed: 'done', terminated: 'terminated' };
 const TASK_STATUS_FROM_VIEW: Record<string, TaskStatus> = Object.fromEntries(Object.entries(LEGACY_TASK_VIEW_STATUS).map(([k, v]) => [v, k as TaskStatus])) as Record<string, TaskStatus>;
-export function taskStatusOf(task: any): string { const s = String(task?.status ?? ''); return TASK_STATUS_FROM_VIEW[s] || s; }
+export function taskStatusOf(task: any): string {
+  const s = String(task?.status ?? '');
+  return TASK_STATUS_FROM_VIEW[s] || s;
+}
 
 export const TASK_STATUS_LABEL: Record<TaskStatus, string> = {
   not_started: 'task.status.not_started', running: 'task.status.running', paused: 'task.status.paused', completed: 'task.status.completed', terminated: 'task.status.terminated',
@@ -67,9 +70,12 @@ export const isTaskPaused = (task: any): boolean => task?.status === 'paused';
 export function deriveNodeDisplayStatus(node: any, task: any): NodeStatus {
   const taskStatus = String(task?.status ?? '');
   if ((taskStatus === 'completed' || taskStatus === 'terminated') && node?.status !== 'completed') return 'unexecuted';
-  const base: NodeDisplayStatus = node?.status === 'completed' ? 'completed' : node?.status === 'running' ? 'running'
-    : node?.status === 'blocked' ? (((node?.blockedReason ?? node?.blocked_reason) === 'human') ? 'awaiting' : 'blocked') : ((node?.isReady ?? node?.is_ready) ? 'ready' : 'not_started');
-  return isTaskPaused(task) && (base === 'not_started' || base === 'ready' || base === 'blocked') ? 'paused' : base;
+  const base: NodeDisplayStatus = node?.status === 'completed' ? 'completed'
+    : node?.status === 'running' ? 'running'
+    : node?.status === 'blocked' ? (((node?.blockedReason ?? node?.blocked_reason) === 'human') ? 'awaiting' : 'blocked')
+    : ((node?.isReady ?? node?.is_ready) ? 'ready' : 'not_started');
+  if (isTaskPaused(task) && (base === 'not_started' || base === 'ready' || base === 'blocked')) return 'paused';
+  return base;
 }
 
 /** 客户端样式/图标色调用：显示状态 → 既有语义色类名（按词表）。 */
