@@ -2,8 +2,8 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { tr, useLang } from '../../i18n';
 import { queryAction } from '../../store/api';
 import { latestWorkspaceSessionId } from '../../store/piline-store';
-import { FilterBar, SectionHead } from '../../components/FormPrimitives';
-import { renderMarkdown } from '../../markdown';
+import { FilterBar, SectionHead } from '../../components/FormKit';
+import { renderMarkdown } from '../../lib/text-utils';
 import { normalizeSkillSources, filterSkillEntriesBySource, searchSkillEntries, sortSkillEntries, skillRefsExceptOwners, countSkillSources, resolveSkillsStats } from '../../../shared/owned-skills';
 
 const SOURCE_LABELS: Record<string, string> = { all: 'common.all', A: 'skills.typeSystem', B: 'skills.typeWorkspace', C: 'skills.typeNode', D: 'skills.typeAgent' };

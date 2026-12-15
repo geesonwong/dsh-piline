@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { absoluteTime, absoluteTimeSeconds, friendlyTime, shortDate } from '../../src/shared/time-format.ts';
+import { absoluteTime, absoluteTimeSeconds, friendlyTime, shortDate } from '../../src/client/lib/text-utils.ts';
 
 const NOW = new Date(2026, 11, 8, 14, 30, 0).getTime(); // 2026-12-08 14:30 local
 const at = (y, mo, d, h, mi, s = 0) => new Date(y, mo - 1, d, h, mi, s).getTime();

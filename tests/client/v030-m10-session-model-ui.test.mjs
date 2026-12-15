@@ -2,7 +2,7 @@
    A6 校准：源码/JSX/CSS 形状断言已退役，见 R3/shape-guard-ledger.md。 */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { resolveNodeAgent } from '../../lib/shared/l1-owner.js';
+import { resolveNodeAgent } from '../../lib/client/lib/text-utils.js';
 
 test('M10 B6: 换负责人后画布节点视图函数实时返回新 Agent（含 l1_owner 与 sessionKey=l1）', () => {
   const a1 = { id: 'a1', name: 'auditor', displayName: 'Neo（Aud）', avatarSeed: 's1' };

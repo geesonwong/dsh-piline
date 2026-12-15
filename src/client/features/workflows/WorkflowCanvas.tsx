@@ -3,9 +3,8 @@ import { tr } from '../../i18n';
 import { agentById } from '../../lib/format';
 import { Avatar } from '../../components/Avatar';
 import { NodeKindIcon } from '../../components/Icons';
-import { wfPlace, wfEdgePath } from '../../components/FlowCanvasCore';
-import { wfSizeOf, wfRows, wfReworkBulge } from '../../../shared/wf-coords';
-import { resolveNodeAgent } from '../../../shared/l1-owner';
+import { wfPlace, wfEdgePath, wfSizeOf, wfRows, wfReworkBulge } from '../../lib/canvas-math';
+import { resolveNodeAgent } from '../../lib/text-utils';
 
 const EDGE = 24;
 const ArrowMarker = ({ id, color }: { id: string; color: string }) => <marker id={id} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill={color} /></marker>;

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useRef } from 'react';
 import { PL_THEME_MODES, loadThemeMode, saveThemeMode } from './prefs';
 import { useLang, langAttr } from '../i18n';
 import { useStoreSync, useResize } from './piline-store';

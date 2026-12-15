@@ -1,14 +1,17 @@
-import React, { useRef, useState, useEffect } from 'react';
-import { tr } from '../../i18n';
-import { isShared, usageOf } from '../../lib/format';
-import { fetchCatalog } from '../../store/api';
+import React, { useRef, useState, useEffect, useMemo } from 'react';
+import { tr, errText } from '../../i18n';
+import { agentKeyOf, AGENT_SLUG_RE, avatarBg, isShared, MACARON_COLORS, macaronFor, pressable, randomSeed, slugifyName, usageOf } from '../../lib/format';
+import { latestWorkspaceSessionId } from '../../store/piline-store';
+import { pluralText } from '../../lib/text-utils';
+import { fetchCatalog, skillAction } from '../../store/api';
 import { nextOverlayKey, OverlaySlot } from '../../bridge/overlay';
-import { EmptyState, FilterBar, SectionHead } from '../../components/FormPrimitives';
-import { Modal } from '../../components/Modal';
+import { EmptyState, FilterBar, SectionHead } from '../../components/FormKit';
+import { ConfirmButton, Modal, PromptField } from '../../components/Modal';
 import { Avatar } from '../../components/Avatar';
-import { AgentCard } from './AgentCard';
-import { AgentProfile } from './AgentProfile';
-import { AgentChatDrawer } from './AgentChat';
+import { BackIcon } from '../../components/Icons';
+import { SkillConfigDialog } from '../../components/SkillConfigDialog';
+import { parseOwnedSkills } from '../../../shared/owned-skills';
+import { AgentChatButton, AgentChatDrawer, AgentRecentChats } from './AgentChat';
 
 export function AgentPage({ scope, agents, graphs, act, busy, copyAgent, sessionId, chats, models, efforts, ctx, chatSessionId }: any) {
   const [query, setQuery] = useState(''), [detail, setDetail] = useState<{ agent: any; isNew: boolean; initialKind: string } | null>(null);
@@ -72,4 +75,120 @@ export function AgentPage({ scope, agents, graphs, act, busy, copyAgent, session
           <button className="pl-button" disabled={busy} onClick={() => setTplOpen(false)}>{tr('common.cancel')}</button>
           <button className="pl-button primary" disabled={busy || !tplAgent} onClick={async () => { if (!tplAgent) return; setTplOpen(false); await copyAgent?.(tplAgent); }}>{tr('agents.templateUse')}</button>
         </div></div></Modal> : null}{chatDrawer}</div>);
+}
+
+/* ===== Agent 卡片（原 AgentCard.tsx） ===== */
+
+export function AgentCard({ agent, scope, usage, onOpen, onCopy, busy, chats, ctx, onChat, chatDisabled }: any) {
+  const human = agent.kind === 'human', shared = scope !== 'global' && isShared(agent.id), globalScope = shared || scope === 'global';
+  const source = tr(globalScope ? 'workflows.srcGlobal' : 'workflows.srcOwn'), canCopy = scope === 'global' ? !human : shared, noSession = scope === 'global' && !latestWorkspaceSessionId();
+  return (<div className={'pl-agent-card' + (globalScope ? ' shared' : '')} title={`${agent.displayName || agent.name} · ${source} · ${agent.id}`} {...pressable(onOpen, { 'aria-label': tr('agents.openChat', { name: agent.displayName || agent.name }) })}>
+    <div className="av"><Avatar agent={agent} size={40} /></div>
+    <div className="idn"><div className="name"><span className="txt">{agent.displayName || agent.name}</span>{human ? <span className="pl-badge human badge">{tr('agents.kindHuman')}</span> : null}</div><div className="role" title={agent.name}>{agent.name}</div></div>
+    <div className="facts">
+      {/* 模型入口已关闭（2026-12-12）：卡片不再展示模型标签，也不再提示「未设置模型」。 */}
+      {human ? null : <span className="pill">{pluralText((agent.skills || []).length, tr('plural.skillOne'), tr('plural.skill'))}</span>}
+      <span className="pill" title={tr('agents.usedByHint')}>{pluralText(usage, tr('plural.usedByOne'), tr('plural.usedBy'))}</span>
+      {canCopy ? <button className="pl-mini copy" disabled={busy || noSession} title={tr(noSession ? 'workflows.templateNeedWorkspace' : 'workflows.copyToWorkspace')} onClick={e => { e.stopPropagation(); onCopy?.(agent); }}>{tr('workflows.copyToWorkspace')}</button> : null}
+      {/* v29 直接对话：AI Agent 卡片只留一个「对话」按钮（模型与思考强度移进抽屉）；真人不显示。 */}</div>
+    <AgentRecentChats agent={agent} scope={scope} chats={chats} ctx={ctx} limit={3} />
+    <AgentChatButton agent={agent} busy={busy} cannot={chatDisabled} onOpen={onChat} /></div>);
+}
+
+/* ===== 资产字段（原 AssetFields.tsx） ===== */
+/* 资产字段（当前仅 Skill 入口；模型配置统一在会话管理里）。 */
+export function AssetFields({
+  skills, ownedSkills, readOnly, busy, emptySkillsText, skillsLabel, onChangeSkills, onOpenSkillConfig, wrapped = false,
+}: {
+  skills: string[]; ownedSkills?: any[]; readOnly?: boolean; busy?: boolean; emptySkillsText?: string; skillsLabel?: string;
+  onChangeSkills: (next: string[]) => void; onOpenSkillConfig?: () => void; wrapped?: boolean;
+}) {
+  const owned = Array.isArray(ownedSkills) ? ownedSkills : [], ownedNames = new Set(owned.map((i: any) => i.name));
+  const refNames = skills.filter(name => !ownedNames.has(name));
+  const field = (
+    <div className="field">
+      <div className="pl-field-head"><label>{skillsLabel || tr('agents.skillField')}</label>
+        {readOnly || !onOpenSkillConfig ? null : <button type="button" className="pl-mini" disabled={busy} onClick={onOpenSkillConfig}>{tr('skills.configTitle')}</button>}</div>
+      <div className="pl-chip-row">
+        {refNames.length ? refNames.map(name => (
+          <span key={name} className="pl-skill-chip">{name}
+            {readOnly ? null : <button type="button" aria-label={tr('agents.removeSkill', { s: name })} onClick={() => onChangeSkills(skills.filter(x => x !== name))}>×</button>}
+          </span>)) : <span className="pl-agent-note">{emptySkillsText || tr('empty.skills')}</span>}
+      </div>
+      {owned.length ? <div className="pl-agent-note">{tr('skills.ownNames', { names: owned.map((i: any) => i.name).join('、') })}</div> : null}
+    </div>
+  );
+  return wrapped ? <div className="pl-agent-form">{field}</div> : field;
+}
+
+/* ===== Agent 详情编辑（原 AgentProfile.tsx） ===== */
+export function AgentProfile({ agent, isNew, scope, graphs, act, busy, catalog, onClose, onCopy, initialKind, sessionId, chats, ctx, onChat }: any) {
+  const shared = scope !== 'global' && agent && isShared(agent.id), readOnly = Boolean(shared);
+  const [f, setF] = useState(() => {
+    const displayName = agent?.displayName || agent?.name || '', avatarSeed = agent?.avatarSeed || agent?.name || '';
+    return { displayName, role: agent?.role || '', kind: agent?.kind || initialKind || 'agent', slug: agent?.name || slugifyName(displayName), basePrompt: agent?.basePrompt || '', avatarSeed, avatarColor: avatarBg({ avatarColor: agent?.avatarColor, avatarSeed: avatarSeed || displayName }), skills: Array.isArray(agent?.skills) ? [...agent.skills] : [], ownedSkills: parseOwnedSkills(agent?.ownedSkills) };
+  });
+  const human = f.kind === 'human', [skillDialog, setSkillDialog] = useState(false), [error, setError] = useState<string | null>(null), [slugTouched, setSlugTouched] = useState(false);
+  const [dirty, setDirty] = useState(false), [leave, setLeave] = useState(false), usage = useMemo(() => agent ? usageOf(agent.id, graphs) : [], [agent, graphs]);
+  const set = (k: string, v: any) => { setF(p => ({ ...p, [k]: v })); setDirty(true); };
+  const shuffleAvatar = () => { setF(p => ({ ...p, avatarSeed: randomSeed(), avatarColor: MACARON_COLORS[Math.floor(Math.random() * MACARON_COLORS.length)] })); setDirty(true); };
+
+  const slugInvalid = !human && !AGENT_SLUG_RE.test(String(f.slug || ''));
+  const save = async () => {
+    if (readOnly) return;
+    if (!String(f.displayName).trim()) { setError(tr('agents.nameEmpty')); return; }
+    if (slugInvalid) { setError(tr('agents.slugInvalid')); return; }
+    const payload: any = {
+      name: human ? 'human' : (f.slug || agent?.name || agentKeyOf(f.displayName)), displayName: f.displayName.trim(), role: f.role, basePrompt: f.basePrompt,
+      avatarSeed: f.avatarSeed || agentKeyOf(f.displayName), avatarColor: f.avatarColor || macaronFor(f.avatarSeed || f.displayName),
+      ...(!human ? { skills: f.skills, ownedSkills: f.ownedSkills } : {}), ...(isNew ? { kind: human ? 'human' : 'agent' } : { agentId: agent.agentId || agent.id }),
+    };
+    const r = await act(isNew ? 'agent.create' : 'agent.save', payload, tr(isNew ? 'toast.agentCreated' : 'toast.agentSaved'));
+    if (r.ok) { setDirty(false); onClose(); } else setError(errText(r.error, r.code));
+  };
+  const remove = async () => { if (readOnly || !agent) return; const r = await act('agent.delete', { agentId: agent.agentId || agent.id, confirm: true }, tr('toast.agentDeleted')); if (r.ok) onClose(); else setError(errText(r.error, r.code)); };
+
+  const title = isNew ? tr(human ? 'agents.newHuman' : 'agents.newAgent') : (f.displayName || 'Agent'), source = tr(shared || scope === 'global' ? 'workflows.srcGlobal' : 'workflows.srcOwn');
+  const canDelete = !isNew && !readOnly && scope === 'workspace' && !human, canCopy = (readOnly || scope === 'global') && !human, noSession = scope === 'global' && !latestWorkspaceSessionId(), ws = scope === 'workspace';
+
+  return (<div className="pl-agent-detail">
+    <div className="pl-agent-detail-head">
+      <button className="pl-button pl-icon-btn" onClick={() => dirty ? setLeave(true) : onClose()} aria-label={tr('nav.backAgents')} title={tr('nav.backAgents')}><BackIcon /></button>
+      <div className="title"><span className="txt">{title}</span>{human ? <span className="pl-badge human">{tr('agents.kindHuman')}</span> : <span className="pl-badge agent">Agent</span>}<span className="pl-badge shared">{source}</span></div>
+      <div className="pl-spacer" />
+      {/* v29 直接对话：详情页与卡片同一个「对话」按钮，模型 / 思考强度在抽屉里选（共享 Agent 也不必先复制）。 */}
+      {isNew ? null : <AgentChatButton agent={agent} busy={busy} cannot={!sessionId} onOpen={onChat} />}
+      {canCopy ? <button className="pl-button" disabled={busy || noSession} title={tr(noSession ? 'workflows.templateNeedWorkspace' : 'workflows.copyToWorkspace')} onClick={() => onCopy?.(agent)}>{tr('workflows.copyToWorkspace')}</button> : null}
+      {canDelete ? <ConfirmButton label={tr('common.delete')} confirmLabel={tr('agents.deleteConfirm')} className="pl-button danger" armedClassName="" resetMs={3000} disabled={busy || usage.length > 0} title={usage.length ? tr('agents.deleteBlocked', { n: usage.length }) : tr('agents.softDeleteHint')} onConfirm={remove} /> : null}
+      {!readOnly ? <button className="pl-button primary" disabled={busy || slugInvalid} onClick={save}>{tr(isNew ? 'common.create' : 'common.save')}</button> : null}</div>
+    {leave ? <div className="pl-agent-leave"><span>{tr('agents.unsavedBadge')}</span><span className="spacer" />
+      <button className="pl-mini" onClick={() => { setLeave(false); save(); }}>{tr('common.saveLeave')}</button>
+      <button className="pl-mini" onClick={onClose}>{tr('workflows.editor.discard')}</button>
+      <button className="pl-mini" onClick={() => setLeave(false)}>{tr('common.cancel')}</button></div> : null}
+    <div className="pl-agent-detail-grid">
+      <div className="pl-agent-block">
+        <div className="pl-agent-identity"><Avatar agent={{ ...agent, ...f, avatarSeed: f.avatarSeed, avatarColor: f.avatarColor }} size="big" />
+          <div className="who"><div className="n">{f.displayName || tr('common.unnamed')}</div><div className="s">{human ? tr('agents.humanGateBadge') : (f.slug || agent?.name || tr('agents.noRole'))}</div></div>
+          {readOnly ? null : <button className="pl-mini" onClick={shuffleAvatar}>{tr('common.shuffle')}</button>}</div>
+        <div className="pl-agent-form">
+          <div className="field"><label>{tr('agents.nameField')}</label><input value={f.displayName} disabled={readOnly} placeholder={tr('agents.namePlaceholder')} onChange={e => { if (!slugTouched) setF(p => ({ ...p, displayName: e.target.value, slug: slugifyName(e.target.value) })); else set('displayName', e.target.value); }} /></div>
+          {/* v0.3.0 M2：「角色」输入框改造为「Slug ID」——新建可编辑（预填显示名派生值），编辑只读，真人固定 human。 */}
+          <div className="field"><label>{tr('agents.slugField')}</label><input value={human ? 'human' : (f.slug || '')} disabled={readOnly || !isNew || human} aria-label={tr('agents.slugField')} placeholder={tr('agents.slugPlaceholder')} onChange={e => { setSlugTouched(true); set('slug', e.target.value); }} /></div>
+          {isNew && !human && !slugTouched ? <p className="pl-agent-hint" style={{ marginTop: 0 }}>{tr('agents.slugHint')}</p> : null}
+          {slugInvalid ? <div className="pl-error">{tr('agents.slugInvalid')}</div> : null}
+          {human ? null : (<>
+            <AssetFields skills={f.skills} ownedSkills={f.ownedSkills} readOnly={readOnly} busy={busy}
+              emptySkillsText={tr('empty.skills')} skillsLabel={tr('agents.skillField')}
+              onChangeSkills={(skills: string[]) => set('skills', skills)} onOpenSkillConfig={() => setSkillDialog(true)} />
+            <div className="field"><label>{tr('agents.promptField')}</label><PromptField value={f.basePrompt} onChange={(v: string) => set('basePrompt', v)} disabled={readOnly} height={180} ariaLabel={tr('agents.promptField')} /></div></>)}</div></div>
+      <div className="pl-agent-block">
+        <h4>{tr('agents.usedByTitle')}</h4><p className="pl-agent-hint">{tr('agents.usedByHint')}</p>
+        {usage.length ? usage.map((u: any, i: number) => <div className="pl-agent-usage-row" key={i}><span className="u"><strong>{u.graph}</strong><span className="pl-muted"> / </span>{u.node}</span></div>) : <div className="pl-agent-note">{tr('empty.usedBy')}</div>}
+        {isNew ? null : <AgentRecentChats agent={agent} scope={scope} chats={chats} ctx={ctx} limit={10} title />}
+        <h4 style={{ marginTop: 14 }}>{tr('agents.semanticsTitle')}</h4><div className="pl-agent-note">{tr(human ? 'agents.humanSemantics' : 'agents.agentSemantics')}</div>
+        {error ? <div className="pl-error" style={{ marginTop: 12 }}>{error}</div> : null}</div></div>
+    {skillDialog ? <SkillConfigDialog scope={scope} skills={f.skills} ownedSkills={f.ownedSkills} catalog={catalog} ownerRef={ws && agent ? { kind: 'agent', name: agent.name } : null}
+      getWorkspaceSkill={ws ? (name: string) => skillAction('workspace', 'skill.get', { name }, sessionId) : undefined} saveWorkspaceSkill={ws ? (payload: any) => skillAction('workspace', 'skill.save', payload, sessionId) : undefined}
+      deleteWorkspaceSkill={ws && agent ? (name: string) => skillAction('workspace', 'skill.delete', { name, owner: { kind: 'agent', name: agent.name } }, sessionId) : undefined}
+      onApply={(r: any) => { setF(prev => ({ ...prev, skills: r.skills, ownedSkills: r.ownedSkills })); setDirty(true); }} onClose={() => setSkillDialog(false)} /> : null}</div>);
 }

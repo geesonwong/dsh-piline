@@ -1,28 +1,26 @@
-import React, { useState, useEffect, useLayoutEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { tr } from '../../i18n';
-import { statusBadge, owner, pressable, taskNormalNodes, taskHumanBlocked, taskAnyBlocked, taskCurrentNode, taskSegments, taskRank, taskCountText, groupAggregate, taskMatches, nodeDisplayStatus, taskStatusExtra } from '../../lib/format';
-import { loadWtPrefs, saveWtPrefs } from '../../store/prefs';
-import { appendToComposer } from '../../bridge/composer';
+import { statusBadge, owner, pressable, TimeCell, StatusCell, PriorityCell, taskNormalNodes, taskHumanBlocked, taskAnyBlocked, taskCurrentNode, taskSegments, taskRank, taskCountText, groupAggregate, taskMatches, nodeDisplayStatus, taskStatusExtra } from '../../lib/format';
+import { loadWtPrefs, saveWtPrefs, loadTreeUi, saveTreeUi } from '../../store/prefs';
+import { appendToComposer } from '../../bridge/resource';
 import { openAgentSession } from '../../bridge/resource';
-import { StatusIcon, FoldIcon, NodeKindIcon, ChevronsIcon } from '../../components/Icons';
+import { StatusIcon, FoldIcon, NodeKindIcon, ChevronsIcon, WsChevron } from '../../components/Icons';
 import { Avatar, TaskProgress } from '../../components/Avatar';
 import { EscapeCatch } from '../../components/Modal';
 import { TASK_COLUMN_LABELS, ColumnPicker } from '../../components/ColumnOrderEditor';
-import { useResize } from '../../store/piline-store';
-import { TimeCell, StatusCell, PriorityCell } from '../../components/TaskCells';
-import { StatusFilterMenu } from './StatusFilterMenu';
-import { ZenButton } from './ZenButton';
+import { useResize, useOutsideClose } from '../../store/piline-store';
+import { AgentTree } from '../agents/AgentTree';
 import { TaskCanvas } from '../../components/FlowCanvasCore';
 import { copyToast } from '../shells/PanelShell';
-import { DecisionInbox } from '../gate/DecisionInbox';
+import { DecisionInbox } from '../gate/DecisionPanel';
 import { PipelineView } from './PipelineView';
 import { TASK_COLUMN_IDS } from '../../../shared/contracts';
-import { isClosedTaskStatus, taskStatusOf, statusTone } from '../../../shared/status';
+import { isClosedTaskStatus, taskStatusOf, statusTone, TASK_STATUSES, TASK_STATUS_LABEL } from '../../../shared/status';
 import type { TaskStatus } from '../../../shared/status';
-import { matchesTaskFilter, nextFilterOnZenClick, readTaskFilterPrefs, reconcileTaskFilter, resetTaskFilter, zenAfterStatusChange } from '../../../shared/task-filter';
-import type { ZenMode } from '../../../shared/task-filter';
-import { bulkExpandState, collapseToTasksState } from '../../../shared/task-view';
-import { taskBreakpoint, metaJoin } from '../../../shared/ui-format';
+import { isAllStatuses, matchesTaskFilter, nextFilterOnZenClick, nextZenMode, readTaskFilterPrefs, reconcileTaskFilter, resetTaskFilter, toggleAllStatuses, toggleStatus, zenAfterStatusChange, ZEN_MODE_LABEL } from '../../lib/task-logic';
+import type { ZenMode } from '../../lib/task-logic';
+import { bulkExpandState, collapseToTasksState } from '../../lib/task-logic';
+import { taskBreakpoint, metaJoin } from '../../lib/text-utils';
 
 const ts = (v: any) => Number(new Date(v || 0)), isMarker = (n: any) => n.nodeRole === 'start' || n.nodeRole === 'end';
 const nodeNo = (n: any, i: number) => (n.nodeRole === 'start' ? 'S' : n.nodeRole === 'end' ? 'E' : (n.displayId || String(i + 1)));
@@ -169,3 +167,111 @@ export function TasksView(props: any) {
               <span className="no">{nodeNo(n, i)}</span><span className="nm" title={n.name}>{n.name}</span><span className="kind">{isMarker(n) ? null : <NodeKindIcon kind={n.kind} size={12} iconOnly />}</span>
               {who ? <span className="who" title={label}><Avatar agent={who} size={18} /><span className="nm2">{label}</span></span> : <span className="who" />}
               <span className={'stt ' + statusTone(st)}><StatusIcon status={st} size={12} /></span><TimeCell at={n.updatedAt} /></div>; })}</div> : null}</div>; }) : null}</div>))}</div>); }
+
+/* ===== 任务状态多选与聚焦按钮（原 StatusFilterMenu.tsx / ZenButton.tsx） ===== */
+const OPEN_DELAY = 120, CLOSE_DELAY = 260;
+/* 宿主 React 类型里没有 useId，用模块级计数生成面板 id（aria-controls 用）。 */
+let panelSeq = 0;
+
+export function StatusFilterMenu({ statusSet, onChange, locked = false }: { statusSet: TaskStatus[]; onChange: (next: TaskStatus[]) => void; locked?: boolean }) {
+  const [open, setOpen] = useState(false);
+  const wrapRef = useRef<HTMLDivElement>(null), timer = useRef<any>(null), hoverOpened = useRef(false);
+  const [panelId] = useState(() => 'pl-status-pop-' + ++panelSeq);
+  const all = isAllStatuses(statusSet);
+  const cancel = () => { clearTimeout(timer.current); timer.current = null; };
+  const schedule = (next: boolean, ms: number) => { cancel(); timer.current = setTimeout(() => { timer.current = null; setOpen(was => { hoverOpened.current = next && !was; return next; }); }, ms); };
+  /* 点击：面板是悬停打开的 → 这次只钉住（不关、清掉待执行的关闭）；否则切换。 */
+  const onButtonClick = () => { cancel(); const pin = open && hoverOpened.current; hoverOpened.current = false; if (!pin) setOpen(v => !v); };
+  useEffect(() => () => clearTimeout(timer.current), []);
+  useOutsideClose(wrapRef, () => setOpen(false), { active: open, event: 'pointerdown', capture: true });
+  return (
+    <div className="pl-status-filter" ref={wrapRef} onPointerEnter={() => schedule(true, OPEN_DELAY)} onPointerLeave={() => schedule(false, CLOSE_DELAY)}>
+      <button type="button" className={'pl-button pl-status-btn' + (all ? '' : ' on')} aria-haspopup="true" aria-expanded={open} aria-controls={panelId} aria-disabled={locked || undefined}
+        title={tr('tasks.filter.statusTitle')} onClick={onButtonClick}>
+        <span className="lbl">{all ? tr('tasks.filter.status') : tr('tasks.filter.statusN', { n: statusSet.length })}</span><WsChevron open={open} />
+      </button>
+      {open ? (
+        <div className={'pl-status-pop' + (locked ? ' locked' : '')} id={panelId} role="group" aria-label={tr('tasks.filter.status')}>
+          {/* 「全选」：未全勾时点一下回到 5 个全勾；已全勾时置灰不可点（不允许把状态全部取消）。 */}
+          <label className={'pl-status-opt pl-status-all' + (all ? ' on' : '')}>
+            <input type="checkbox" checked={all} disabled={locked || all} onChange={() => onChange(toggleAllStatuses(statusSet))} />
+            <span className="txt">{tr('tasks.filter.selectAll')}</span>
+          </label>
+          <div className="pl-status-sep" role="separator" />
+          {TASK_STATUSES.map(s => {
+            const on = statusSet.includes(s), last = on && statusSet.length === 1;
+            return (
+              <label key={s} className={'pl-status-opt' + (on ? ' on' : '')} title={!locked && last ? tr('tasks.filter.keepOne') : undefined}>
+                <input type="checkbox" checked={on} disabled={locked || last} onChange={() => onChange(toggleStatus(statusSet, s))} />
+                <StatusIcon status={s} size={13} />
+                <span className="txt">{tr(TASK_STATUS_LABEL[s])}</span>
+              </label>
+            );
+          })}
+          {locked ? <div className="pl-status-lock">{tr('tasks.filter.lockedHint')}</div> : null}
+        </div>
+      ) : null}
+      {open ? <EscapeCatch onEscape={() => setOpen(false)} /> : null}
+    </div>
+  );
+}
+
+
+/* 聚焦三态（代码内沿用 zen 命名）：off（不额外过滤）→ todo（待办：去掉已完成、已终止）→ focus（待推进：只看带关注标记的任务）。 */
+export function ZenButton({ mode, onChange }: { mode: ZenMode; onChange: (next: ZenMode) => void }) {
+  const on = mode !== 'off', modeText = on ? tr(ZEN_MODE_LABEL[mode]) : '';
+  return (
+    <button type="button" className={'pl-zen' + (on ? ' on ' + mode : '')} aria-pressed={on} aria-label={on ? `${tr('tasks.zen')} · ${modeText}` : tr('tasks.zen')}
+      title={tr('tasks.zenHintTitle')} onClick={() => onChange(nextZenMode(mode))}>
+      <span className="lbl">{tr('tasks.zen')}</span>{on ? <span className="mode">{' · ' + modeText}</span> : null}
+    </button>
+  );
+}
+
+/* ===== 任务工作区（左任务列表 + 右 Agent 树，原 TaskWorkspace.tsx） ===== */
+const clampTreeW = (w: number) => Math.max(240, Math.min(600, w));
+
+export function TaskWorkspace(props: any) {
+  const treeW = typeof props.treeW === 'number' ? props.treeW : 320, setTreeW = typeof props.setTreeW === 'function' ? props.setTreeW : () => {};
+  const [railOpen, setRailOpen] = useState(() => loadTreeUi().open !== false);
+  const [barWide, setBarWide] = useState(true), [avail, setAvail] = useState<number | null>(null), [treeResizing, setTreeResizing] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null), cleanupRef = useRef<(() => void) | null>(null);
+  const treeData = Array.isArray(props.state.agentTree) ? props.state.agentTree : (props.state.agentTree?.roots || props.state.agentTree?.flat || []);
+  /* v29 直接对话：solo 会话不进任务树数据，按 state.agentChats 另补成树里的独立根行。 */
+  const treeChats = Array.isArray(props.state.agentChats) ? props.state.agentChats : [];
+  const wsName = String(props.state.workspace?.name || '').trim();
+
+  useResize(rootRef, () => {
+    const el = rootRef.current; if (!el) return;
+    const root = el.closest?.('.pl-root') || null;
+    setBarWide((el.clientWidth || 0) >= 720);
+    const rr = (root || el).getBoundingClientRect();
+    let padB = 0;
+    try { padB = parseFloat(getComputedStyle(root || el).paddingBottom || '0') || 0; } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ }
+    setAvail(Math.max(320, Math.round(rr.bottom - padB - el.getBoundingClientRect().top)));
+  }, [], el => [el, el.closest?.('.pl-root')]);
+  useEffect(() => () => { cleanupRef.current?.(); }, []);
+
+  const startTreeResize = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button != null && e.button !== 0) return;
+    e.preventDefault(); try { e.currentTarget.focus(); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ } cleanupRef.current?.();
+    const startX = e.clientX, startW = treeW, onMove = (ev: PointerEvent) => setTreeW(clampTreeW(startW + (startX - ev.clientX)));
+    const listen = (on: boolean) => { for (const ev of ['pointermove', 'pointerup', 'pointercancel'] as const) (on ? document.addEventListener : document.removeEventListener).call(document, ev, (ev === 'pointermove' ? onMove : finish) as EventListener); };
+    const finish = () => { cleanupRef.current = null; listen(false); document.body.style.userSelect = ''; document.body.style.cursor = ''; setTreeResizing(false); };
+    cleanupRef.current = finish; document.body.style.userSelect = 'none'; document.body.style.cursor = 'col-resize'; setTreeResizing(true); listen(true);
+  };
+  const setRail = (open: boolean) => { saveTreeUi({ open }); setRailOpen(open); };
+  const onTreeKey = (e: React.KeyboardEvent) => { if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); setTreeW(clampTreeW(treeW + (e.key === 'ArrowLeft' ? -16 : 16))); } };
+
+  return (<div className="pl-task-layout" ref={rootRef} style={avail ? { height: `${avail}px` } : undefined}>
+    <div className="pl-task-main"><TasksView {...props} barWide={barWide} /></div>
+    {railOpen ? (<aside className="pl-tree-col" style={{ width: `${treeW}px` }}>
+      <div className={'pl-tree-grip' + (treeResizing ? ' on' : '')} role="separator" aria-orientation="vertical" tabIndex={0} onPointerDown={startTreeResize} onKeyDown={onTreeKey}
+        aria-label={tr('agents.tree.resize')} aria-valuenow={treeW} aria-valuemin={240} aria-valuemax={600} title={tr('agents.tree.resize')} />
+      <div className="pl-tree-col-body">
+        <div className="pl-tree-col-head"><strong title={tr('agents.tree.title')}>{wsName ? `${tr('agents.tree.title')} · ${wsName}` : tr('agents.tree.title')}</strong><span className="pl-spacer" />
+          <button className="pl-mini pl-tree-collapse" onClick={() => setRail(false)} aria-expanded={true} aria-label={tr('agents.tree.collapse')} title={tr('agents.tree.collapse')}>»</button></div>
+        {treeData.length || treeChats.length ? <AgentTree treeData={treeData} agents={props.state.agents || []} instances={props.state.instances || []} tasks={props.state.tasks || []} chats={treeChats} hideTitle sessionId={props.sessionId} setToast={props.setToast} onOpen={(sid: string) => openAgentSession(props.ctx, sid)} />
+          : <div className="pl-tree"><div className="pl-tree-empty"><strong>{tr('empty.tree')}</strong><span>{tr('empty.treeHint')}</span></div></div>}</div></aside>
+    ) : <button className="pl-tree-rail" onClick={() => setRail(true)} aria-label={tr('agents.tree.expand')} title={tr('agents.tree.expand')} aria-expanded={false}><span className="ic">«</span><span className="lbl">Agent</span></button>}</div>);
+}

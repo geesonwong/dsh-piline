@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { stripSharedId, l1OwnerOf, resolveNodeAgent, resolveSessionAgent } from '../../lib/shared/l1-owner.js';
+import { stripSharedId, l1OwnerOf, resolveNodeAgent, resolveSessionAgent } from '../../lib/client/lib/text-utils.js';
 const dict = JSON.parse(readFileSync(new URL('../../docs/i18n-dictionary-v1.json', import.meta.url), 'utf8'));
 
 const auditor = { id: 'test_lead', name: 'test_lead', displayName: 'Neo（Aud）', avatarColor: '#0b7285', avatarSeed: 'aud1' };

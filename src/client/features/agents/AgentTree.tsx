@@ -8,9 +8,8 @@ import { ArchiveIcon, ChevronsIcon, DotIcon, FoldIcon, FunnelIcon, SortIcon, Sta
 import { EscapeCatch } from '../../components/Modal';
 import { Avatar } from '../../components/Avatar';
 import { SESSION_STATUSES, SESSION_STATUS_LABEL, TREE_FILTER_STATES } from '../../../shared/status';
-import { TREE_SORTS, normalizeTreeSort, sortTreeRoots } from './treeSort';
-import type { TreeSort } from './treeSort';
-import { chatTreeRoots, countTreeStates, hasArchivedRows, isArchived, matchesTreeState, normalizeTreeShowArchived, normalizeTreeShowClosed, pruneTree, visibleChatRoots, visibleTreeRoots } from './treeFilter';
+import { chatTreeRoots, countTreeStates, hasArchivedRows, isArchived, matchesTreeState, normalizeTreeShowArchived, normalizeTreeShowClosed, normalizeTreeSort, pruneTree, sortTreeRoots, TREE_SORTS, visibleChatRoots, visibleTreeRoots } from './treeFilter';
+import type { TreeSort } from './treeFilter';
 
 /* 筛选 / 排序下拉按钮（2026-12-15 Geeson 定稿）：筛选条只留两个纯图标按钮（先筛选、后排序），点击开合面板；外部 pointerdown 关、Esc 关；不挂遮罩（R7）。
    选中即关面板；按钮只显示图标，当前项在面板里高亮打 ✓，名称走 aria-label / title。宿主 React 类型里没有 useId，用模块级计数生成面板 id（aria-controls 用）。 */

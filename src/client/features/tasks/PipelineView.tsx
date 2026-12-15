@@ -1,9 +1,8 @@
 import React, { useMemo, useState } from 'react';
 import { tr } from '../../i18n';
-import { pressable, owner } from '../../lib/format';
-import { pluralText } from '../../../shared/ui-format';
+import { pressable, owner, PriorityCell, StatusCell, TimeCell } from '../../lib/format';
+import { pluralText } from '../../lib/text-utils';
 import { Avatar } from '../../components/Avatar';
-import { PriorityCell, StatusCell, TimeCell } from '../../components/TaskCells';
 import { ATTENTION_LABEL, statusTone, taskStatusOf } from '../../../shared/status';
 import { columnTemplate, placeTasks, compareByRank, pipelineWorkflows, pickWorkflow, columnLeadIds, PIPELINE_OTHER } from './pipelineLayout';
 

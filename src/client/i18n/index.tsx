@@ -1,7 +1,5 @@
-import React, { useState, useEffect } from 'react';
 import I18N_DICT from '../../../docs/i18n-dictionary-v1.json';
 import { PL_LANG_KEY, PL_LANGS, loadLang, saveLang } from '../store/prefs';
-import { LangIcon } from '../components/icon-base';
 import { useStoreSync } from '../store/piline-store';
 
 export { I18N_DICT, PL_LANG_KEY, PL_LANGS };
@@ -93,12 +91,4 @@ export function setLang(next: string): string {
 export function useLang(): string {
   useStoreSync(langStore);
   return langStore.lang;
-}
-
-const h = React.createElement;
-export function LangButton(): React.ReactElement {
-  const lang = useLang();
-  const seg = (part: string, on: boolean) => h('span', { className: 'seg ' + part + (on ? ' on' : ''), 'aria-hidden': true }, part === 'zh' ? (LANG_BUTTON_PARTS[0] || '') : (LANG_BUTTON_PARTS[1] || ''));
-  return h('button', { type: 'button', className: 'pl-lang-btn', 'data-lang': lang, title: tr('lang.switchAria'), 'aria-label': tr('lang.switchAria'), onClick: () => setLang(langStore.lang === 'zh' ? 'en' : 'zh') },
-    h(LangIcon), seg('zh', lang === 'zh'), h('span', { className: 'sep', 'aria-hidden': true }, '/'), seg('en', lang === 'en'));
 }

@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { pluralText } from '../../lib/shared/ui-format.js';
+import { pluralText } from '../../lib/client/lib/text-utils.js';
 
 const here = new URL('../..', import.meta.url).pathname;
 const dict = JSON.parse(readFileSync(`${here}docs/i18n-dictionary-v1.json`, 'utf8'));

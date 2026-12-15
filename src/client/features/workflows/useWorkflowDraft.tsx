@@ -2,8 +2,7 @@ import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { tr } from '../../i18n';
 import { agentById, graphSessionKeyOf, isShared, strListOf, wfGuardText } from '../../lib/format';
 import { latestStateOf } from '../../store/piline-store';
-import { wfAxisX } from '../../components/FlowCanvasCore';
-import { wfNormalizeCoords, wfRelayoutAll } from '../../../shared/wf-coords';
+import { wfAxisX, wfNormalizeCoords, wfRelayoutAll } from '../../lib/canvas-math';
 import { validateGraphDefinition, graphConfigWarnings } from '../../../shared/wf-validate';
 import { parseOwnedSkills } from '../../../shared/owned-skills';
 

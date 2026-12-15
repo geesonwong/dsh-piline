@@ -1,19 +1,14 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { tr, useLang, setLang, PL_LANGS, LANG_BUTTON_PARTS, errText, formatLocaleDateTime } from '../../i18n';
+import { tr, useLang, setLang, PL_LANGS, LANG_BUTTON_PARTS, formatLocaleDateTime } from '../../i18n';
 import { taskStatusText } from '../../lib/format';
 import { queryAction } from '../../store/api';
 import { usePluginTheme, setPluginTheme, PL_THEME_MODES } from '../../store/theme';
 import { openWorkspaceResource } from '../../bridge/resource';
 import { ConfirmButton } from '../../components/Modal';
 import { ColumnOrderList } from '../../components/ColumnOrderEditor';
-import { PromptField } from '../../components/PromptEditor';
 import { copyToast } from '../shells/PanelShell';
-import { renderMarkdown } from '../../markdown';
 import { TASK_COLUMN_IDS } from '../../../shared/contracts';
 
-const MAX_PROMPT_CHARS = 131072;
-/* 项目提示词分区暂时关闭（2026-12-12 Geeson）：菜单项与正文入口都不渲染，
-   代码、字典与 Host 的 workspace.prompt.* 接口原样保留，恢复时把 prompt 项加回菜单即可。 */
 const WS_MENU_GROUPS = [{ id: 'preferences', key: 'ws.nav.preferences' }, { id: 'appearance', key: 'ws.nav.appearance' }, { id: 'overview', key: 'ws.nav.overview' }] as const;
 type GroupId = (typeof WS_MENU_GROUPS)[number]['id'];
 const Panel = ({ id, title, desc, headRight, children }: any) => <div className="pl-card pl-ws-panel" id={id}>{headRight ? <div className="pl-ws-subhead"><h3 style={{ margin: 0 }}>{tr(title)}</h3>{headRight}</div> : <h3>{tr(title)}</h3>}<p className="pl-ws-desc">{tr(desc)}</p>{children}</div>;
@@ -24,40 +19,6 @@ const SegRow = ({ label, items, active, onSelect }: any) => (
   <div className="pl-ws-setting-row"><div className="pl-ws-setting-meta"><div className="lbl">{label}</div></div>
     <div className="pl-ws-setting-ctl"><div className="pl-seg" role="group" aria-label={label}>{items.map(([v, text]: [string, string]) => <button key={v} type="button" className={active === v ? 'on' : ''} aria-pressed={active === v} onClick={() => onSelect(v)}>{text}</button>)}</div></div></div>
 );
-
-/* 暂时不挂载：保留完整实现，恢复时在 WorkspaceSettingsPage 的分支里接回来。 */
-export function PromptSection({ state, act, busy, setToast, sessionId, agents, agentLabel }: any) {
-  const saved = String(state?.workspaceSettings?.projectPrompt || ''), [draft, setDraft] = useState(saved), chars = [...draft].length;
-  useEffect(() => { setDraft(saved); }, [saved]);
-  const nodeOptions = useMemo(() => (state?.graphs || []).filter((x: any) => x.versionStatus === 'published').flatMap((g: any) => (g.nodes || []).filter((n: any) => String(n.prompt || '').trim()).map((n: any) => ({ id: n.id, label: `${g.name} · ${n.name}` }))), [state?.graphs]);
-  const [agentId, setAgentId] = useState(''), [nodeId, setNodeId] = useState(''), [preview, setPreview] = useState<string | null>(null), [previewError, setPreviewError] = useState(''), [previewBusy, setPreviewBusy] = useState(false);
-  const resetPreview = () => { setPreview(null); setPreviewError(''); };
-  const generate = async () => {
-    if (!agentId || previewBusy) return;
-    setPreviewBusy(true); const r: any = await queryAction('workspace', 'workspace.prompt.preview', { agentId, nodeId: nodeId || undefined }, sessionId); setPreviewBusy(false);
-    if (r.ok) { setPreview(String(r.data?.text ?? '')); setPreviewError(''); }
-    else { setPreview(null); setPreviewError(r.error ? `${tr('ws.previewFailed')} · ${errText(r.error, r.code)}` : tr('ws.previewFailed')); }
-  };
-  const copyPreview = () => copyToast(String(preview ?? ''), setToast, tr('ws.toastCopied'), tr('ws.taskDirsCopyFailed'));
-  const option = (a: any) => <option key={a.id} value={a.id}>{agentLabel(a)}</option>;
-  return (<Stage label={tr('ws.nav.prompt')}><Panel id="pl-ws-sec-prompt" title="ws.projectPromptTitle" desc="ws.projectPromptDesc">
-      {saved === '' ? <div className="pl-ws-hint-banner">{tr('ws.projectPromptEmptyHint')}</div> : null}
-      <div className="pl-field" style={{ marginBottom: 0 }}><PromptField value={draft} onChange={setDraft} height={260} ariaLabel={tr('ws.projectPromptTitle')} /></div>
-      <div className="pl-ws-meta-row"><span className="pl-muted pl-mono">{tr('ws.projectPromptChars', { used: chars, max: MAX_PROMPT_CHARS })}</span>
-        <button className="pl-button primary" disabled={busy || draft === saved || chars > MAX_PROMPT_CHARS} onClick={() => act('workspace.prompt.save', { prompt: draft }, tr('ws.toastSaved'))}>{tr('common.save')}</button></div>
-    </Panel>
-    <Panel id="pl-ws-sec-preview" title="ws.previewTitle" desc="ws.previewNote">
-      <div className="pl-ws-preview-bar">
-        <div className="pl-field"><label htmlFor="pl-ws-preview-agent">{tr('ws.previewAgentLabel')}</label>
-          <select id="pl-ws-preview-agent" className="pl-select" value={agentId} onChange={e => { setAgentId(e.target.value); resetPreview(); }}><option value="">{tr('ws.previewAgentPlaceholder')}</option>{agents.map(option)}</select></div>
-        <div className="pl-field"><label htmlFor="pl-ws-preview-node">{tr('ws.previewNodeLabel')}</label>
-          <select id="pl-ws-preview-node" className="pl-select" value={nodeId} onChange={e => { setNodeId(e.target.value); resetPreview(); }}><option value="">{tr('ws.previewNodeNone')}</option>{nodeOptions.map((o: any) => <option key={o.id} value={o.id}>{o.label}</option>)}</select></div>
-        <button className="pl-button primary" style={{ height: 30 }} disabled={busy || previewBusy || !agentId} onClick={generate}>{tr('ws.previewGenerate')}</button></div>
-      {previewError ? <p className="pl-muted" role="alert" style={{ marginTop: 10 }}>{previewError}</p> : null}
-      {preview != null && !previewError ? <div className="pl-ws-pre-wrap"><div className="pl-ws-pre-head"><span className="pl-mono">{tr('prompt.chars', { used: [...preview].length })}</span><button className="pl-mini" type="button" onClick={copyPreview}>{tr('ws.previewCopy')}</button></div><div className="pl-md pl-ws-preview-md" dangerouslySetInnerHTML={{ __html: renderMarkdown(preview) }} /></div>
-        : <div className="pl-ws-pre-empty">{tr('ws.previewEmpty')}</div>}
-    </Panel></Stage>);
-}
 
 function PreferencesSection({ state, act, busy, agents, agentLabel }: any) {
   const savedOwner = String(state?.workspaceSettings?.defaultL1Agent || ''), [ownerDraft, setOwnerDraft] = useState(savedOwner);

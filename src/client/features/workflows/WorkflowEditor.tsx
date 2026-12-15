@@ -1,13 +1,14 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { tr, useLang } from '../../i18n';
-import { strListOf } from '../../lib/format';
+import { strListOf, isShared, srcTagOf } from '../../lib/format';
 import { fetchCatalog, skillAction } from '../../store/api';
 import { BackIcon, NodeKindIcon } from '../../components/Icons';
+import { Avatar } from '../../components/Avatar';
+import { Modal } from '../../components/Modal';
 import { SkillConfigDialog } from '../../components/SkillConfigDialog';
 import { useWorkflowDraft } from './useWorkflowDraft';
 import { WorkflowCanvas } from './WorkflowCanvas';
 import { WorkflowInspector } from './WorkflowInspector';
-import { AgentPicker } from './AgentPicker';
 import { useResize } from '../../store/piline-store';
 import { SessionManageModal } from './SessionManageModal';
 
@@ -94,4 +95,23 @@ export function WorkflowEditor({ scope, graph, agents, act, setToast, onClose, o
       getWorkspaceSkill={ws ? (name: string) => skillAction('workspace', 'skill.get', { name }, sessionId) : undefined} saveWorkspaceSkill={ws ? (payload: any) => skillAction('workspace', 'skill.save', payload, sessionId) : undefined}
       deleteWorkspaceSkill={ws ? (name: string) => skillAction('workspace', 'skill.delete', { name, owner: { kind: 'node', graphName: graph.name, nodeKey: skillNode.key } }, sessionId) : undefined}
       onApply={(r: any) => wf.patchNode(skillNode.key, { skills: r.skills, ownedSkills: r.ownedSkills })} onClose={() => setSkillTarget(null)} /> : null}</div>);
+}
+
+/* ===== Agent / 人类选择弹框（原 AgentPicker.tsx） ===== */
+export function AgentPicker({ title, scope, agents, mode, currentL1, currentKey, onPick, onClose }: any) {
+  const [q, setQ] = useState(''), needle = q.trim().toLowerCase();
+  const pool = (agents || []).filter((a: any) => !isShared(a.id) && (mode === 'human' ? a.kind === 'human' : a.kind !== 'human'));
+  const list = !needle ? pool : pool.filter((a: any) => [a.displayName, a.name, a.role].join(' ').toLowerCase().includes(needle));
+  const row = (key: string, agent: any, label: string, desc: string, tag: string | null, on: boolean, pick: () => void) => (
+    <button key={key} type="button" role="option" aria-selected={on} className={'pl-wf-agentsel-row' + (on ? ' on' : '')} onClick={pick}>
+      {agent ? <Avatar agent={agent} size={32} /> : <span className="pl-avatar pl-avatar-fallback">L1</span>}
+      <span className="who"><span className="n">{label}</span>{desc ? <span className="r">{desc}</span> : null}</span>{tag ? <span className="tag">{tag}</span> : null}</button>
+  );
+  const emptyText = needle ? tr('empty.noMatchAgents') : tr(mode === 'human' ? 'workflows.editor.noHumans' : 'empty.agentsGlobal');
+  return (<Modal onClose={onClose} label={title} scope={true}><div className="pl-wf-agentsel"><h2>{title}</h2>
+    <input className="pl-wf-agentsel-search" value={q} placeholder={tr('workflows.palette.searchPlaceholder')} aria-label={tr('workflows.palette.searchPlaceholder')} onChange={e => setQ(e.target.value)} />
+    <div className="pl-wf-agentsel-list" role="listbox" aria-label={title}>
+      {mode === 'agent' ? row('__l1', null, tr('workflows.editor.currentL1'), currentL1 || '', null, currentKey === '__l1', () => onPick({ l1: true })) : null}
+      {list.map((a: any) => row(a.id, a, a.displayName || a.name || '?', String(a.name || '').trim() || tr('workflows.inspector.noRole'), srcTagOf(a, scope), currentKey === a.id, () => onPick({ agent: a })))}
+      {list.length ? null : <div className="empty"><strong>{emptyText}</strong>{mode === 'human' ? null : <span>{tr('empty.agentsGlobalHint')}</span>}</div>}</div></div></Modal>);
 }

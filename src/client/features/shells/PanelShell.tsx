@@ -1,13 +1,13 @@
-import React, { useState, useEffect, useLayoutEffect, useRef, useCallback } from 'react';
-import { tr, errText, LangButton } from '../../i18n';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { tr, errText, useLang, setLang, LANG_BUTTON_PARTS } from '../../i18n';
 import { postAction } from '../../store/api';
 import { useStoreTick, useResize } from '../../store/piline-store';
 import { PlRoot } from '../../store/theme';
 import { nextOverlayKey, OverlaySlot } from '../../bridge/overlay';
 import { copyToClipboard } from '../../bridge/resource';
-import { Icon } from '../../components/Icons';
+import { Icon, LangIcon } from '../../components/Icons';
 import { EscapeCatch } from '../../components/Modal';
-import { LiveBadge, ThemeButton, Toast } from '../../components/FormPrimitives';
+import { LiveBadge, ThemeButton, Toast } from '../../components/FormKit';
 
 export const Skel = ({ label = tr('common.loading') }: { label?: string }) => <div className="pl-skel" aria-label={label}>{[0, 1, 2].map(i => <div key={i} className="pl-skel-row" />)}</div>;
 export const toastError = (setToast: any, error: any, code?: any) => setToast({ text: errText(error, code), kind: 'error' });
@@ -26,6 +26,11 @@ export function usePanelAct(scope: 'workspace' | 'global', setToast: any, sessio
   return { busy, setBusy, act };
 }
 export const TabButton = ({ on, onClick, children }: { on: boolean; onClick: () => void; children?: React.ReactNode }) => <button role="tab" aria-selected={on} className={on ? 'on' : ''} onClick={onClick}>{children}</button>;
+function LangButton() {
+  const lang = useLang();
+  const seg = (part: string, on: boolean) => <span className={'seg ' + part + (on ? ' on' : '')} aria-hidden={true}>{part === 'zh' ? (LANG_BUTTON_PARTS[0] || '') : (LANG_BUTTON_PARTS[1] || '')}</span>;
+  return <button type="button" className="pl-lang-btn" data-lang={lang} title={tr('lang.switchAria')} aria-label={tr('lang.switchAria')} onClick={() => setLang(lang === 'zh' ? 'en' : 'zh')}><LangIcon />{seg('zh', lang === 'zh')}<span className="sep" aria-hidden={true}>/</span>{seg('en', lang === 'en')}</button>;
+}
 
 export function PanelShell({
   className = 'pl-root', subtitle, tabsAriaLabel, tabsContent, updatedAt, hasState, error, errorMessage, onReload, draftOpen = false,

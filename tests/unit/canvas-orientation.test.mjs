@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { taskFlowLayout } from '../../lib/shared/canvas-fit.js';
+import { taskFlowLayout } from '../../lib/client/lib/canvas-math.js';
 
 /* 7 节点线性流水线：start → 5 normal → end（模拟 T004/T006 的真实形态） */
 const chain = () => {

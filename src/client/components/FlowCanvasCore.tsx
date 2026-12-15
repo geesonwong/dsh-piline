@@ -1,8 +1,7 @@
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useRef, useMemo } from 'react';
 import { tr } from '../i18n';
 import { priorityBadge, statusText, relativeTime, timeTitle, pressable, agentById, nodeDisplayStatus, taskStatusExtra } from '../lib/format';
-import { wfSizeOf, wfLayout, wfHasPos, wfRows, wfReworkBulge } from '../../shared/wf-coords';
-import { fitCenter } from '../../shared/canvas-fit';
+import { wfRows, wfReworkBulge, fitCenter } from '../lib/canvas-math';
 import { StatusIcon, NodeKindIcon } from './Icons';
 import { Avatar } from './Avatar';
 import { useResize } from '../store/piline-store';
@@ -126,14 +125,3 @@ export const TaskCanvas = ({ task, agents, onClose, backLabel }: { task: any; ag
   <div className="pl-snap-note">{tr('canvas.instanceSnapshot')}</div>
 </>);
 
-export const wfAxisX = (nodes: any[], edges: any[]) => Math.round((wfLayout(nodes, edges).width - wfSizeOf('normal').w) / 2);
-export const wfPlace = (nodes: any[], edges: any[]) => { const { pos } = wfLayout(nodes, edges); return nodes.map(n => wfHasPos(n) ? { ...n, x: Number(n.x), y: Number(n.y) } : { ...n, ...(pos.get(n.key) || { x: 40, y: 40 }) }); };
-export function wfEdgePath(a: any, b: any, kind: string, bulge?: number) {
-  const sa = wfSizeOf(a.nodeRole), sb = wfSizeOf(b.nodeRole);
-  if (kind === 'rework') {
-    const x1 = a.x + sa.w, y1 = a.y + sa.h / 2, x2 = b.x + sb.w, y2 = b.y + sb.h / 2, mid = Math.max(x1, x2) + (bulge || 44);
-    return { d: `M${x1},${y1} C${mid},${y1} ${mid},${y2} ${x2},${y2}`, lx: mid - 8, ly: (y1 + y2) / 2 - 6 };
-  }
-  const x1 = a.x + sa.w / 2, y1 = a.y + sa.h, x2 = b.x + sb.w / 2, y2 = b.y, my = (y1 + y2) / 2;
-  return { d: `M${x1},${y1} C${x1},${my} ${x2},${my} ${x2},${y2}`, lx: (x1 + x2) / 2, ly: my };
-}

@@ -2,7 +2,7 @@
    只排根（各任务的 L1 负责人会话）：按标题（根所属任务标题，无标题排最后）/ 按最近活跃（lastActive 降序，无活跃时间排最后）；信息相同保持原序，原数组不改。 */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { TREE_SORTS, normalizeTreeSort, sortTreeRoots } from '../../lib/client/features/agents/treeSort.js';
+import { TREE_SORTS, normalizeTreeSort, sortTreeRoots } from '../../lib/client/features/agents/treeFilter.js';
 
 const pick = n => ({ title: n.taskTitle, lastActive: n.lastActive });
 test('按标题：AgentTree 的取值口径是根行显示名（编号 + 标题）优先于任务标题，编号按数值比较', () => {

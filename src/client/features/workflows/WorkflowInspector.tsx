@@ -3,9 +3,10 @@ import { tr } from '../../i18n';
 import { strListOf, wfGuardText, wfGuardJson, formatModelOption } from '../../lib/format';
 import * as FK from '../../components/FormKit';
 import { Avatar } from '../../components/Avatar';
+import { PromptField } from '../../components/Modal';
 import { KindAgentIco, KindCollabIco, KindHumanIco } from '../../components/Icons';
-import { PromptField } from '../../components/PromptEditor';
-import { l1OwnerOf, resolveNodeAgent } from '../../../shared/l1-owner';
+
+import { l1OwnerOf, resolveNodeAgent } from '../../lib/text-utils';
 import { SessionAgentInline, displayAgentForSession, sessionLabelOf, sessionOrderOf } from './SessionManageModal';
 
 /* v0.4 M7：Fld 改为 FormKit.Field 别名（label/hint/error 位统一），调用语法保持不变。 */

@@ -1,12 +1,11 @@
 import React from 'react';
-import { friendlyTime, absoluteTime } from '../../shared/time-format';
-import { pluralText } from '../../shared/ui-format';
+import { friendlyTime, absoluteTime, pluralText } from './text-utils';
 import { tr } from '../i18n';
 import { sessionKeyOf } from '../../shared/contracts';
 import { Avatar } from '../components/Avatar';
 import { StatusIcon } from '../components/Icons';
 import { LEGACY_STATUS_LABEL, TASK_STATUS_LABEL, NODE_STATUS_LABEL, TASK_OUTCOME_LABEL, PAUSE_PHASE_LABEL, taskStatusOf, statusTone } from '../../shared/status';
-import { MACARON_COLORS as TF_MACARON, avatarBg as tfAvatarBg, macaronFor as tfMacaronFor, randomSeed as tfRandomSeed, taskNormalNodes as tfTaskNormalNodes, taskSegments as tfTaskSegments } from './task-format';
+import { MACARON_COLORS as TF_MACARON, avatarBg as tfAvatarBg, macaronFor as tfMacaronFor, randomSeed as tfRandomSeed, taskNormalNodes as tfTaskNormalNodes, taskSegments as tfTaskSegments, priorityColorKey } from './task-logic';
 
 const h = React.createElement;
 /** LEGACY：Host 视图里旧 UI 状态名（todo/running/blocked/done/terminated/paused）的标签，只作显示兜底；判断状态一律用枚举值。 */
@@ -137,3 +136,14 @@ export function modelDisplayLabel(v: any, catalogOrOptions?: any): string {
   }
   return id;
 }
+
+/* 任务字段最小展示单元：列表行与看板卡片共用。 */
+export const TimeCell = ({ at }: { at?: any }) => <span className="pl-time" title={timeTitle(at)}>{relativeTime(at) || '—'}</span>;
+export const StatusCell = ({ row, size }: { row: any; size?: number }) => {
+  const st = row.displayStatus || row.status, extra = row.displayStatus ? '' : taskStatusExtra(row);
+  return <span className={'pl-tt-status ' + statusTone(st)}><StatusIcon status={st} size={size} /><span className="txt">{row.displayStatus ? nodeStatusText(st) : statusText(st)}{extra ? <span className="pl-status-extra">{' · ' + extra}</span> : null}</span></span>;
+};
+export const PriorityCell = ({ priority }: { priority?: any }) => {
+  const k = priorityColorKey(priority), pri = priorityBadge(priority);
+  return k && pri ? <span className={'pl-pri ' + k}>{pri}</span> : null;
+};
