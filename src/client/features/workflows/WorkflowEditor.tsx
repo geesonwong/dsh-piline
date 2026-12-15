@@ -1,31 +1,20 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { tr, useLang } from '../../i18n';
-import { strListOf } from '../../lib/format';
-import { fetchCatalog, skillAction } from '../../store/api';
-import { BackIcon, NodeKindIcon } from '../../components/Icons';
-import { SkillConfigDialog } from '../../components/SkillConfigDialog';
-import { useWorkflowDraft } from './useWorkflowDraft';
-import { WorkflowCanvas } from './WorkflowCanvas';
-import { WorkflowInspector } from './WorkflowInspector';
-import { AgentPicker } from './AgentPicker';
-import { useResize } from '../../store/piline-store';
-import { SessionManageModal } from './SessionManageModal';
+import React, { useState, useEffect, useRef } from 'react'; import { tr, useLang } from '../../i18n'; import { strListOf } from '../../lib/format';
+import { fetchCatalog, skillAction } from '../../store/api'; import { BackIcon, NodeKindIcon } from '../../components/Icons';
+import { SkillConfigDialog } from '../../components/SkillConfigDialog'; import { useWorkflowDraft } from './useWorkflowDraft';
+import { WorkflowCanvas } from './WorkflowCanvas'; import { WorkflowInspector } from './WorkflowInspector'; import { AgentPicker } from './AgentPicker';
+import { useResize } from '../../store/piline-store'; import { SessionManageModal } from './SessionManageModal';
 
-function isTypingTarget(el: any) {
-  if (!el) return false; const tag = String(el.tagName || '').toLowerCase();
+function isTypingTarget(el: any) { if (!el) return false; const tag = String(el.tagName || '').toLowerCase();
   if (tag === 'input' || tag === 'textarea' || tag === 'select' || el.isContentEditable === true) return true;
-  try { return !!el.closest?.('[contenteditable="true"],[contenteditable=""],[role="textbox"]'); } catch { return false; }
-}
+  try { return !!el.closest?.('[contenteditable="true"],[contenteditable=""],[role="textbox"]'); } catch { return false; } }
 
-export function WorkflowEditor({ scope, graph, agents, act, setToast, onClose, onPublished, ctx, sessionId }: any) {
-  useLang();
+export function WorkflowEditor({ scope, graph, agents, act, setToast, onClose, onPublished, ctx, sessionId }: any) { useLang();
   const wf = useWorkflowDraft({ scope, graph, agents, act, setToast, onPublished }), { draft, sel, setSel, dirty, busy, version, status, baseVersion, checks } = wf;
   const [confirmExit, setConfirmExit] = useState(false), [fullscreen, setFullscreen] = useState(false), [picker, setPicker] = useState<{ mode: string; nodeKey?: string } | null>(null);
   const [catalog, setCatalog] = useState<{ providers: any[]; skills: any[] }>({ providers: [], skills: [] }), [skillTarget, setSkillTarget] = useState<string | null>(null), [sessionModalOpen, setSessionModalOpen] = useState(false), [width, setWidth] = useState(1200);
   const rootRef = useRef<HTMLDivElement>(null), fsRef = useRef(false);
 
-  useResize(rootRef, () => setWidth(rootRef.current?.clientWidth || 1200), []);
-  const layoutApi = typeof ctx?.layout?.openRightbar === 'function' ? ctx.layout : null;
+  useResize(rootRef, () => setWidth(rootRef.current?.clientWidth || 1200), []); const layoutApi = typeof ctx?.layout?.openRightbar === 'function' ? ctx.layout : null;
   const toggleFs = (next: boolean) => { if (layoutApi) try { layoutApi.openRightbar(!next, next); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ } fsRef.current = next; setFullscreen(next); };
   useEffect(() => () => { if (fsRef.current) toggleFs(false); }, []);
   useEffect(() => { if (!fullscreen) return; const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !picker && !skillTarget && !sessionModalOpen) { e.stopPropagation(); toggleFs(false); } }; window.addEventListener('keydown', onKey, true); return () => window.removeEventListener('keydown', onKey, true); }, [fullscreen, picker, skillTarget, sessionModalOpen]);
@@ -33,28 +22,21 @@ export function WorkflowEditor({ scope, graph, agents, act, setToast, onClose, o
   useEffect(() => { let alive = true; fetchCatalog(sessionId).then(d => { if (alive && d) setCatalog(d); }).catch(() => {}); return () => { alive = false; }; }, [sessionId]);
 
   const requestClose = () => (dirty ? setConfirmExit(true) : onClose()), saveAndExit = async () => { if ((await wf.saveDraft()).ok) onClose(); };
-  useEffect(() => {
-    const inEditor = () => { const r = rootRef.current, a = document.activeElement; return !!(r && a && (r === a || r.contains(a))); };
-    const onKey = (e: KeyboardEvent) => {
-      if (picker || skillTarget || sessionModalOpen) return; const typing = isTypingTarget(document.activeElement) || isTypingTarget(e.target);
+  useEffect(() => { const inEditor = () => { const r = rootRef.current, a = document.activeElement; return !!(r && a && (r === a || r.contains(a))); };
+    const onKey = (e: KeyboardEvent) => { if (picker || skillTarget || sessionModalOpen) return; const typing = isTypingTarget(document.activeElement) || isTypingTarget(e.target);
       if (e.key === 'Escape') { if (typing || (!confirmExit && !inEditor())) return; e.preventDefault(); confirmExit ? setConfirmExit(false) : requestClose(); }
-      else if ((e.key === 'Delete' || e.key === 'Backspace') && !typing && inEditor() && sel) { e.preventDefault(); wf.removeSelection(); }
-    };
+      else if ((e.key === 'Delete' || e.key === 'Backspace') && !typing && inEditor() && sel) { e.preventDefault(); wf.removeSelection(); } };
     window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey);
   }, [dirty, sel, confirmExit, draft, picker, skillTarget, sessionModalOpen]);
 
-  const agentName = (a: any) => a ? (a.displayName || a.name) : '';
-  const applyPick = (choice: any) => {
-    const cur = picker; setPicker(null); if (!cur?.mode) return;
+  const agentName = (a: any) => a ? (a.displayName || a.name) : ''; const applyPick = (choice: any) => { const cur = picker; setPicker(null); if (!cur?.mode) return;
     if (cur.mode === 'owner') { if (choice?.agent) wf.mutate((d: any) => ({ ...d, defaultL1AgentId: choice.agent.id, defaultL1Name: agentName(choice.agent) })); return; }
-    if (!cur.nodeKey) return;
-    if (choice?.l1) wf.patchNode(cur.nodeKey, { assigneeKind: 'l1_owner', agentId: null });
+    if (!cur.nodeKey) return; if (choice?.l1) wf.patchNode(cur.nodeKey, { assigneeKind: 'l1_owner', agentId: null });
     else if (choice?.agent) {
       /* v0.4 M3：「＋ 新建会话」——选定 Agent 后自动建会话（默认名 = Agent 显示名，同 Agent 重名自动 2/3），并把节点绑上。 */
       if (cur.mode === 'newSession') { wf.addSession(choice.agent, cur.nodeKey); return; }
       wf.patchNode(cur.nodeKey, cur.mode === 'human' ? { agentId: choice.agent.id, assigneeKind: 'human' } : { assigneeKind: 'agent', agentId: choice.agent.id });
-    }
-  };
+    } };
   const pickerNode = picker?.nodeKey ? draft.nodes.find((n: any) => n.key === picker.nodeKey) || null : null;
   const pickerCurrentKey = picker ? (picker.mode === 'owner' ? draft.defaultL1AgentId : (picker.mode === 'agent' && (!pickerNode || pickerNode.assigneeKind === 'l1_owner' || !pickerNode.agentId) ? '__l1' : (pickerNode?.agentId || ''))) : '';
   const defaultL1Agent = (agents || []).find((a: any) => a.id === draft.defaultL1AgentId) || null, skillNode = skillTarget ? draft.nodes.find((n: any) => n.key === skillTarget) : null;
@@ -66,8 +48,7 @@ export function WorkflowEditor({ scope, graph, agents, act, setToast, onClose, o
       <button className="pl-button pl-icon-btn" onClick={requestClose} aria-label={tr('nav.backWorkflows')} title={tr('nav.backWorkflows')}><BackIcon /></button>
       <div className="pl-wf-editor-title"><span className="t" title={draft.name}>{draft.name || graph.name}</span><span className="pl-wf-ver">{`v${version}`}</span>
         <span className={'pl-badge' + (status === 'published' ? ' L1' : '')}>{status === 'published' ? tr('workflows.badgePublished', { n: version }) : ((baseVersion || (version > 1 ? version - 1 : null)) ? tr('workflows.badgeDraftBased', { n: baseVersion || (version - 1) }) : tr('workflows.filterDraft'))}</span>
-        {dirty ? <span className="pl-wf-dirty">{tr('workflows.editor.unsaved')}</span> : null}</div>
-      <div className="pl-spacer" />
+        {dirty ? <span className="pl-wf-dirty">{tr('workflows.editor.unsaved')}</span> : null}</div> <div className="pl-spacer" />
       <button className="pl-button" disabled={busy || !wf.canUndo} onClick={wf.undo} title={tr('workflows.editor.undo')}>{tr('workflows.editor.undo')}</button>
       <button className="pl-button" disabled={busy || !wf.canRedo} onClick={wf.redo} title={tr('workflows.editor.redo')}>{tr('workflows.editor.redo')}</button>
       <button className="pl-button pl-icon-btn" onClick={() => toggleFs(!fullscreen)} aria-pressed={fullscreen} aria-label={fsLabel} title={fsLabel}>
@@ -80,8 +61,7 @@ export function WorkflowEditor({ scope, graph, agents, act, setToast, onClose, o
       <button className="pl-button primary" disabled={busy} onClick={saveAndExit}>{tr('workflows.editor.saveExit')}</button>
       <button className="pl-button danger" disabled={busy} onClick={onClose}>{tr('workflows.editor.discard')}</button>
       <button className="pl-button" onClick={() => setConfirmExit(false)}>{tr('common.cancel')}</button></div> : null}
-    <div className="pl-wf-editor-body"><div className="pl-wf-canvas-main">
-      <div className="pl-wf-canvas-tools">
+    <div className="pl-wf-editor-body"><div className="pl-wf-canvas-main"> <div className="pl-wf-canvas-tools">
         <button className="pl-mini" onClick={wf.autoLayout} title={tr('workflows.editor.autoLayoutAria')}>{tr('workflows.editor.autoLayout')}</button>
         <button className="pl-mini" onClick={() => wf.addNode('agent')}>{tr('workflows.inspector.addAgentNode')}</button><button className="pl-mini" onClick={() => wf.addNode('human')}>{tr('workflows.inspector.addHumanNode')}</button>
         <span className="pl-kind-legend" role="list" aria-label={tr('workflows.kindLegend')}><NodeKindIcon kind="agent" size={10} /><NodeKindIcon kind="human" size={10} /><NodeKindIcon kind="collab" size={10} /></span><span className="pl-spacer" />
