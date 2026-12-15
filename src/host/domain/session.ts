@@ -8,6 +8,7 @@ import { enqueueDispatch, recordRevision } from '../repo/dispatch-repo.js';
 import { getTaskById } from '../repo/task-repo.js';
 import { getAgentSessionById, setAgentSessionArchivedAt } from '../repo/agent-chat-repo.js';
 import { insertTaskEvent, insertToolAudit, upsertSessionBinding } from '../repo/collab-repo.js';
+import { taskStatusRowOf } from '../repo/task-engine-repo.js';
 import { activateInstance, activeNodeOfInstance, sessionRowIdOf, allSessionIndexRows, agentListRows, bindCandidateNodes, bindChildToInstance, bindNodeToInstance, childBelongsToParent, closeOrActivateSession, deleteSessionRow, eventCountOf, instanceBySessionKey, latestL2InstanceOfAgent, liveAgentById, liveAgentByIdOrName, l1RootSessionIds, nodeAssigneeKindOf, nodeBindEventExists, nodeSessionKeyOf, reassignNodeInstance, runningNodesOfInstance, sessionRefRow, sessionRowByIdRow, sessionRowBySessionId, setSessionStatus, taskIndexRows, taskSessionRows , nodeOfTaskById, activateSessionRow } from '../repo/session-repo.js';
 import { agentBasePrompt, projectPromptOfDb } from './skills-config.js';
 import { blockNodeForHuman, ensureTaskDir, l2HandoffLines, layeredPrompt, nodeDispatchCause } from './task-engine.js';
@@ -177,7 +178,7 @@ export function onSubagentEndDomain(storeManager: StoreManager, _state: SessionR
   for (const store of storeManager.stores.values()) {
     const row = sessionRowBySessionId(store.db, childId);
     if (!row) continue;
-    const taskRow = row.task_id ? store.db.prepare('SELECT status FROM tasks WHERE id=?').get(row.task_id) : null;
+    const taskRow = row.task_id ? taskStatusRowOf(store.db, row.task_id) : null;
     const closedTask = ['completed', 'terminated'].includes(String(taskRow?.status || ''));
     /* DSH 的「停止」按钮是用户中断当前回合（stopReason 'aborted'），会话本身仍可继续（切模型后「继续推进」）。
        只把它标 idle：保留 session_id / 节点状态 / 租约，不交给 recoverCrashedL2 当成崩溃退回「待领取」重新派生。 */
