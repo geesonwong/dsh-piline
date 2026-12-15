@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { tr, useLang, errText, EVENT_LABEL } from '../../i18n';
 import { clockOf, pressable } from '../../lib/format';
 import { postAction } from '../../store/api';
-import { decisionBus } from '../../store/decision-bus';
+import { decisionBus, isInVisiblePlRoot } from '../../store/decision-bus';
 import { useDialogFocus } from '../../components/Modal';
 import { ASK_LETTERS } from '../../../shared/ask-batch';
 
@@ -17,17 +17,22 @@ const answered = (d?: AskDraft) => Boolean(d && (d.selected.length || d.text.tri
 /** 插件页统一弹框：重决策（人工环节裁决）与轻询问（一组题逐题作答，最后一次确认提交）。 */
 export function DecisionPanel({ state, sessionId }: any) {
   useLang();
-  const panelRef = useRef<HTMLDivElement>(null), [target, setTarget] = useState<any>(null), [choice, setChoice] = useState('approve'), [dest, setDest] = useState<string | null>(null);
+  const panelRef = useRef<HTMLDivElement>(null), anchorRef = useRef<HTMLSpanElement>(null), [target, setTarget] = useState<any>(null), [choice, setChoice] = useState('approve'), [dest, setDest] = useState<string | null>(null);
   const [comment, setComment] = useState(''), [step, setStep] = useState(0), [drafts, setDrafts] = useState<Record<string, AskDraft>>({});
   const [busy, setBusy] = useState(false), [error, setError] = useState<string | null>(null), [done, setDone] = useState<string | null>(null);
   /* 「忽略」要二次确认（Geeson 2026-12-14）：confirmIgnore=true 时正文换成确认视图，说清忽略代表什么。 */
   const [confirmIgnore, setConfirmIgnore] = useState(false), [ignored, setIgnored] = useState(false);
 
-  useEffect(() => decisionBus.subscribe((t: any) => { setTarget(t); setChoice(t?.kind === 'blocked' ? 'resume' : 'approve'); setDest(null); setComment(''); setStep(0); setDrafts({}); setError(null); setDone(null); setConfirmIgnore(false); setIgnored(false); }), []);
+  useEffect(() => decisionBus.subscribe((t: any) => {
+    if (!isInVisiblePlRoot(anchorRef.current)) return false;
+    setTarget(t); setChoice(t?.kind === 'blocked' ? 'resume' : 'approve'); setDest(null); setComment(''); setStep(0); setDrafts({}); setError(null); setDone(null); setConfirmIgnore(false); setIgnored(false);
+    return true;
+  }), []);
   const busyRef = useRef(busy); busyRef.current = busy;
   const close = useCallback(() => { if (!busyRef.current) setTarget(null); }, []);
   useDialogFocus(panelRef, close, !!target);
-  if (!target) return null;
+  const anchor = <span ref={anchorRef} aria-hidden="true" style={{ display: 'none' }} />;
+  if (!target) return anchor;
 
   const isGate = target.kind === 'gate', isBatch = target.kind === 'askBatch', isBlocked = target.kind === 'blocked';
   const task = (state?.tasks || []).find((t: any) => t.id === target.taskId) || null;
@@ -94,7 +99,7 @@ export function DecisionPanel({ state, sessionId }: any) {
       {!isGate && !last ? <button className="pl-button primary" onClick={() => setStep((s) => s + 1)} disabled={busy}>{tr('dp.next')}</button> : null}
       <button className={'pl-button primary' + ((isGate && choice === 'rework') || (isBlocked && (choice === 'skip' || choice === 'terminate')) ? ' warn' : '')} onClick={submit} disabled={busy || !!done || (isBatch && !last) || (isBlocked && choice === 'reassign' && !reassignable.length)}>{submitLabel}</button></div></>);
 
-  return (<div className="pl-modal pl-modal-dp" onClick={close} role="presentation">
+  return (<>{anchor}<div className="pl-modal pl-modal-dp" onClick={close} role="presentation">
     <div className={'pl-dp-panel' + (isGate ? ' wide' : '')} ref={panelRef} onClick={e => e.stopPropagation()} role="dialog" aria-modal="true" aria-label={title}>
       <div className="pl-dp-head"><span className="pl-dp-title">{title}</span>{task ? <><span className="pl-id">{task.displayId}</span><span className="pl-dp-sub">{task.title}</span></> : null}<span className="pl-spacer" /><button className="pl-button ghost" onClick={close} aria-label={tr('dp.close')}>✕</button></div>
       {/* 已经提交成功（done 有值）就优先显示回执：提交后 asks 立刻变成 answered、batch 随之为空，
@@ -152,5 +157,5 @@ export function DecisionPanel({ state, sessionId }: any) {
           {(cur.options || []).map((o: any, i: number) => <OptionRow key={'o' + i} label={o.label} desc={o.description} recommended={o.recommended} multi={!!cur.multi} letter={ASK_LETTERS[i]} on={curDraft.selected.includes(o.label)} onClick={() => togglePick(cur.id, o.label, !!cur.multi)} />)}
           <textarea className="pl-dp-text" rows={3} value={curDraft.text} placeholder={tr('dp.freeTextAsk')} disabled={busy || !!done} onChange={e => setText(cur.id, e.target.value)} />{footer}</div>)
         : (<div className="pl-dp-body">{tr('dp.gone')}<div className="pl-dp-bar"><button className="pl-button" onClick={close}>{tr('dp.close')}</button></div></div>)}
-    </div></div>);
+    </div></div></>);
 }
