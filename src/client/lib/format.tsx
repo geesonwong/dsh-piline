@@ -2,6 +2,7 @@ import React from 'react';
 import { friendlyTime, absoluteTime } from '../../shared/time-format';
 import { pluralText } from '../../shared/ui-format';
 import { tr } from '../i18n';
+import { sessionKeyOf } from '../../shared/contracts';
 import { Avatar } from '../components/Avatar';
 import { StatusIcon } from '../components/Icons';
 import { LEGACY_STATUS_LABEL, TASK_STATUS_LABEL, NODE_STATUS_LABEL, TASK_OUTCOME_LABEL, PAUSE_PHASE_LABEL, taskStatusOf, statusTone } from '../../shared/status';
@@ -114,9 +115,8 @@ export const agentKeyOf = (name: any): string => String(name || '').trim().toLow
 /* v0.3.0 M2：Slug ID 前端派生——小写、非 [a-z0-9] 转 _、压缩连续 _、去首尾 _、截断 48。 */
 export const slugifyName = (v: any): string => String(v || '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/_+/g, '_').replace(/^_+|_+$/g, '').slice(0, 48);
 export const AGENT_SLUG_RE = /^[a-z0-9_]{1,48}$/;
-/* v0.4 M3：会话稳定 key 的客户端派生（与 host design-repo.ts sessionKeyOf 同规则，改动必须两边同步）：
-   剥 clone:agent: 前缀 → 小写去非 [a-z0-9] → 取前 8 位（空则 x）→ 's_' 前缀。 */
-export const graphSessionKeyOf = (agentId: any): string => 's_' + (String(agentId || '').replace(/^clone:agent:/i, '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 8) || 'x');
+/* v0.4 M3：会话稳定 key 规则已下沉 shared/contracts.ts，这里只保留客户端旧名转调。 */
+export const graphSessionKeyOf = sessionKeyOf;
 export const strListOf = (v: any): string[] => Array.isArray(v) ? [...new Set(v.map((x: any) => String(x ?? '').trim()).filter(Boolean))] : [];
 export const srcTagOf = (a: any, scope: string): string => (scope === 'global' || isShared(a && a.id)) ? tr('workflows.srcGlobal') : tr('workflows.srcOwn');
 
