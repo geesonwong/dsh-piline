@@ -10,8 +10,8 @@
     "excluded": "品牌名 PiLine、DSH、Start/End/flow/rework 等协议词保留原文不设键；动态数据（Agent 名、任务标题、工作流名、模型名、Skill 名、工作区名、Cycle 名）不翻译",
     "combos": "组合行由键以 “ · ” 拼接，不单设键：工作流元信息「{n} 节点 · {n} 返工边 · {n} 个任务 · 更新 {age}」= workflows.nodeCount + workflows.reworkCount + workflows.taskCount + common.updatedAge；出边行「{target} · {kind}」= workflows.inspector.outEdgeItem；共享后缀 = common.sharedSuffix",
     "totals": {
-      "zh": 1028,
-      "en": 1028
+      "zh": 1029,
+      "en": 1029
     }
   },
   "zh": {
@@ -1042,6 +1042,7 @@
     "agents.chat.effortDefault": "默认",
     "agents.tree.chatTag": "对话",
     "agents.tree.popKind": "类型",
+    "agents.tree.popSession": "会话名",
     "agents.tree.popAgent": "Agent"
   },
   "en": {
@@ -2072,6 +2073,7 @@
     "agents.chat.effortDefault": "Default",
     "agents.tree.chatTag": "Chat",
     "agents.tree.popKind": "Type",
+    "agents.tree.popSession": "Session name",
     "agents.tree.popAgent": "Agent"
   }
 }

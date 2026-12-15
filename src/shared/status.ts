@@ -153,6 +153,10 @@ export const STATUS_TONE: Record<string, string> = {
   todo: 'todo',
   done: 'done',
   terminated: 'terminated',
+  planned: 'planned',
+  idle: 'idle',
+  closed: 'closed',
+  failed: 'failed',
 };
 export const statusTone = (s: unknown): string => STATUS_TONE[String(s ?? '')] || String(s ?? '');
 

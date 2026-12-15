@@ -34,21 +34,23 @@ test('v30 tree UI ①: 行尾归档 / 取消归档按钮只给 solo/L1/L2 会话
   assert.match(tree, /const r = await postAction\([^\n]+\);\n\s+setPendingId\(null\);/, 'the pending id is cleared after the action settles');
   /* TaskWorkspace 把 sessionId / setToast 传给 AgentTree（沿用现有 props，不新建 action 通道）。 */
   assert.match(workspace, /<AgentTree [^\n]*hideTitle sessionId=\{props\.sessionId\} setToast=\{props\.setToast\} onOpen=/, 'TaskWorkspace hands sessionId and setToast to the tree');
-  /* 已归档行有独立的视觉类与「已归档」小标；只有归档行显示取消归档图标 / 标。 */
+  /* 已归档行有独立的视觉类；行内不再放「已归档」文字，悬停卡片补一行「已归档」；只有归档行显示取消归档图标。 */
   assert.match(tree, /className=\{'pl-tree-row' \+ \(archived \? ' is-archived' : ''\)\}/, 'archived rows carry the is-archived visual state');
-  assert.match(tree, /\{archived \? <span className="pl-badge pl-tree-archmark">\{tr\('agents\.tree\.archivedBadge'\)\}<\/span> : null\}/, 'only archived rows show the Archived badge');
+  assert.match(tree, /\{archived \? <span className="pl-tree-pop-archived">\{tr\('agents\.tree\.archivedBadge'\)\}<\/span> : null\}/, 'only archived rows show the Archived line in the hover card');
+  assert.ok(!tree.includes('pl-tree-archmark') && !tree.includes('pl-badge pl-tree-archmark'), 'no inline Archived text badge in the row');
   assert.match(tree, /\{archived \? <UnarchiveIcon \/> : <ArchiveIcon \/>\}/, 'only archived rows show the unarchive icon');
 });
 
-test('v30 tree UI ②: 归档按钮默认 display:none，只在行 hover / 键盘 focus 时显示；已归档行弱化；只用既有令牌与 6 份样式表', () => {
+test('v30 tree UI ②: 归档按钮绝对定位叠加在状态图标上、默认不可见，只在行 hover / 键盘 focus 时显示；已归档行弱化；只用既有令牌与 6 份样式表', () => {
   const styles = readdirSync(`${here}src/client/styles`).filter(n => n.endsWith('.css'));
   assert.equal(styles.length, 6, 'no new CSS file is added (still the six style sheets)');
-  assert.match(css, /\.pl-tree-row \.pl-tree-arch\{display:none;[^}]*\}/, 'archive button is display:none by default (takes no room in the row)');
-  assert.match(css, /\.pl-tree-row:hover \.pl-tree-arch,/, 'hovering the row reveals the archive button');
-  assert.match(css, /\.pl-tree-row:focus-within \.pl-tree-arch/, 'keyboard focus within the row reveals the button so Tab can reach it');
-  assert.match(css, /\.pl-tree-row \.pl-tree-arch:focus-visible\{display:grid\}/, 'focus-visible on the button itself keeps it visible');
+  assert.match(css, /\.pl-tree-row \.pl-tree-arch\{position:absolute;right:0;top:0;bottom:0;width:24px;display:grid;[^}]*opacity:0;visibility:hidden;pointer-events:none;[^}]*\}/,
+    'archive button is absolutely overlaid on the row tail (never in flex flow), hidden via opacity/visibility without changing display');
+  assert.ok(!/\.pl-tree-arch\{[^}]*display:none/.test(css), 'the archive button must not toggle display (that was the hover jump source)');
+  assert.match(css, /\.pl-tree-row:hover \.pl-tree-arch,\.pl-tree-row:focus-within \.pl-tree-arch,\.pl-tree-row \.pl-tree-arch:focus-visible\{opacity:1;visibility:visible;pointer-events:auto\}/,
+    'hover / focus-within / focus-visible reveal the overlaid button without changing layout');
   assert.match(css, /\.pl-tree-row\.is-archived\{opacity:\.62\}/, 'archived rows are visually de-emphasised');
-  assert.match(css, /\.pl-tree-row \.pl-tree-archmark\{[^}]*font-size:var\(--pl-font-micro\)/, 'the archived badge uses a font-size token');
+  assert.ok(!css.includes('pl-tree-archmark'), 'the archived text badge CSS is gone');
   /* 归档相关规则只用令牌：无硬编码色值 / 数字字号。 */
   const offenders = [];
   for (const rule of css.split('}')) {
@@ -96,10 +98,11 @@ test('v30 tree UI ④: i18n 键 zh/en 成对非空、totals 同步，产物内�
   assert.equal(dict.zh['agents.tree.f.showArchived'], '显示已归档'); assert.equal(dict.en['agents.tree.f.showArchived'], 'Show archived');
   assert.equal(Object.keys(dict.zh).length, dict.meta.totals.zh, 'zh totals synced');
   assert.equal(Object.keys(dict.en).length, dict.meta.totals.en, 'en totals synced');
-  assert.equal(dict.meta.totals.zh, 1028); assert.equal(dict.meta.totals.en, 1028);
-  for (const needle of ['agent.session.archive', 'agent.session.unarchive', 'pl-tree-arch', 'pl-tree-archmark', 'agents.tree.f.showArchived', dict.zh['agents.tree.unarchive'], dict.en['agents.tree.archivedBadge']]) {
+  assert.equal(dict.meta.totals.zh, 1029); assert.equal(dict.meta.totals.en, 1029);
+  for (const needle of ['agent.session.archive', 'agent.session.unarchive', 'pl-tree-arch', 'pl-tree-pop-archived', 'agents.tree.f.showArchived', 'agents.tree.popSession', dict.zh['agents.tree.unarchive'], dict.en['agents.tree.archivedBadge']]) {
     assert.ok(bundle.includes(needle), `built client bundle embeds ${needle}`);
   }
+  assert.ok(!bundle.includes('pl-tree-archmark'), 'the inline archived badge class is no longer in the bundle');
 });
 
 test('v30 tree UI ⑤: 「最近对话」过滤已归档的 solo 对话（AgentChat.tsx 用 isArchived）', () => {

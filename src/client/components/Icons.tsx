@@ -56,17 +56,22 @@ const STATUS_SHAPES: Record<string, React.ReactNode> = {
   ready: <>{RING}<circle className="dot" cx="12" cy="12" r="2.6" /></>,
   await: <>{RING}<path d="M12 7.4V12l3.1 1.8" /></>,
   pause: <>{RING}<rect className="bar" x={9.1} y={7.8} width={2.1} height={8.4} rx={1.05} /><rect className="bar" x={12.8} y={7.8} width={2.1} height={8.4} rx={1.05} /></>,
+  planned: <>{RING}</>,
+  idle: <>{RING}<circle className="dot" cx="12" cy="12" r="2.6" /></>,
+  closed: <>{RING}<path className="check" d="M7.6 12.4l3.1 3.2 6.1-7.1" /></>,
+  failed: <>{RING}<path className="cross" d="M8.7 8.7l6.6 6.6M15.3 8.7l-6.6 6.6" /></>,
 };
 const ICON_TONE: Record<string, string> = {
   todo: 'todo', running: 'run', blocked: 'block', done: 'done', terminated: 'term',
   not_started: 'todo', ready: 'ready', awaiting: 'await', completed: 'done', unexecuted: 'term', paused: 'pause',
+  planned: 'planned', idle: 'idle', closed: 'closed', failed: 'failed',
 };
 
 /** 24 栅格状态图标（动效走 CSS keyframes，颜色走语义令牌）；v0.4.0 M1 起同时认识 Node 显示状态。 */
-export function StatusIcon({ status, size = 16 }: { status?: any; size?: number }) {
-  const key = String(status ?? ''), label = statusText(key), cls = ICON_TONE[key] || ICON_TONE[statusTone(key)] || 'todo';
+export function StatusIcon({ status, size = 16, label }: { status?: any; size?: number; label?: string }) {
+  const key = String(status ?? ''), text = label || statusText(key), cls = ICON_TONE[key] || ICON_TONE[statusTone(key)] || 'todo';
   return (
-    <span className={'pl-st ' + cls} title={label} aria-label={label}>
+    <span className={'pl-st ' + cls} title={text} aria-label={text}>
       <svg viewBox="0 0 24 24" width={size} height={size} style={{ width: `${size}px`, height: `${size}px` }} aria-hidden="true" focusable="false">{STATUS_SHAPES[cls] || RING}</svg>
     </span>
   );
@@ -74,6 +79,11 @@ export function StatusIcon({ status, size = 16 }: { status?: any; size?: number 
 
 export function FoldIcon({ open, size = 14 }: { open?: boolean; size?: number }) {
   return <PathIcon name="fold" size={size} className={'pl-fold-ico' + (open ? ' open' : '')} />;
+}
+
+/** Agent 树 solo 根行符号槽：直径 6px 的实心小圆点（与 L1 折叠三角符区分，颜色走 --pl-node-agent / currentColor）。 */
+export function DotIcon({ size = 6, className }: { size?: number; className?: string }) {
+  return <svg width={size} height={size} viewBox="0 0 6 6" className={className} style={{ width: size, height: size, display: 'block', flex: 'none' }} aria-hidden="true" focusable="false"><circle cx="3" cy="3" r="3" fill="currentColor" /></svg>;
 }
 
 export function NodeKindIcon({ kind, size = 11, iconOnly }: { kind?: any; size?: number; iconOnly?: boolean }) {

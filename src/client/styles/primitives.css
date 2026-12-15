@@ -68,6 +68,8 @@
 .pl-st.run .arc{stroke-dasharray:18 40;animation:plspin 1.15s linear infinite;transform-origin:12px 12px} .pl-st.run .dot{animation:plpulse 1.15s ease-in-out infinite;transform-box:fill-box;transform-origin:center}
 .pl-st.done .check{fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:16;animation:plcheck 640ms ease-out 1 both}
 .pl-st.block rect{fill:currentColor;animation:plbreathe 2.2s ease-in-out infinite} .pl-st.term rect{fill:currentColor;opacity:1} .pl-st.term .ring{opacity:.95} .pl-st.ready{color:var(--dsw-alias-brand-primary)} .pl-st.await{color:var(--dsw-alias-state-warn-primary)} .pl-st.pause{color:var(--dsw-alias-label-secondary)}
+.pl-st.planned{color:var(--dsw-alias-label-secondary)} .pl-st.idle{color:var(--dsw-alias-state-warn-primary)} .pl-st.closed{color:var(--dsw-alias-state-success-primary)} .pl-st.failed{color:var(--dsw-alias-state-error-primary)}
+.pl-st.closed .check{fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round} .pl-st.failed .cross{fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round}
 .pl-pstatus{display:inline-flex;align-items:center;gap:5px;color:var(--dsw-alias-label-secondary);font-size:var(--pl-font-xs)}
 .pl-chev-btn{border:0;background:none;color:var(--dsw-alias-label-secondary);font-size:var(--pl-font-md);width:24px;height:24px;display:grid;place-items:center;padding:0;border-radius:5px;cursor:pointer;flex:none}
 .pl-chev-btn:hover,.pl-tt-exp:hover{color:var(--dsw-alias-brand-primary);background:var(--dsw-alias-bg-layer-1)} .pl-fold-ico{display:block;transition:transform var(--pl-dur-1)} .pl-fold-ico.open{transform:rotate(90deg)}

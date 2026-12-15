@@ -105,8 +105,11 @@ test('tree filter bar: filter dropdown first, sort dropdown follows, collapse-al
   assert.ok(!/expandAll|expand-all|common\.expandAll/.test(tree), 'there is no expand-all button in the tree');
   assert.ok(dict.zh['common.collapseAll'] && dict.en['common.collapseAll'], 'collapse-all copy exists in zh and en');
   /* 行里不再渲染 L1 / L2 层级徽标；悬停卡片里的角色 / 实例信息保留。
-     v29：行里唯一的徽标是直接对话根行的「对话」小标，绝不是层级徽标。 */
-  assert.deepEqual([...tree.matchAll(/className="pl-badge[^"]*"/g)].map(m => m[0]), ['className="pl-badge pl-tree-chatmark"', 'className="pl-badge pl-tree-archmark"'], 'row badges are the direct-chat mark and the v30 archived mark, never an L1 / L2 tier badge');
+     2026-12-15 行结构定稿：行内不渲染任何文字徽标（无层级徽标、无「对话」小标、无「已归档」小标）。 */
+  assert.deepEqual([...tree.matchAll(/className="pl-badge[^"]*"/g)].map(m => m[0]), [], 'no text badge is rendered inside a tree row anymore');
+  for (const gone of ['pl-tree-chatmark', 'pl-tree-chatwhen', 'pl-tree-archmark']) {
+    assert.ok(!tree.includes(gone), `row markup must not keep ${gone}`);
+  }
   assert.ok(!/t\.tier/.test(tree), 'the tier field is no longer read for a row badge');
   assert.match(tree, /<span className="k">\{tr\('agents\.tree\.popRole'\)\}<\/span><span className="v">\{t\.agentRole \|\| '—'\}<\/span>/, 'the hover card still shows the role');
   assert.match(tree, /<span className="k">\{tr\('agents\.tree\.popInstance'\)\}<\/span><span className="v">\{t\.sessionRowId \|\| t\.sessionIdRef \|\| '—'\}<\/span>/, 'the hover card still shows the instance id');
@@ -147,25 +150,30 @@ test('tree default scope: sessions of closed tasks are hidden unless the checkbo
 });
 
 /* ===== v29 直接对话（solo）在 Agent 树里的独立根行（2026-12-15 Geeson 反馈：任务页左栏看不到直接对话）===== */
-test('tree chat rows: direct chats join the task roots as independent rows with a 对话 tag, eating the same filter / show-closed rules, and open their own session', () => {
+test('tree chat rows: direct chats join the task roots as independent rows with a solid dot symbol (no 对话 text), eating the same filter / show-closed rules, and open their own session', () => {
   const tree = readClientFile('features/agents/AgentTree.tsx'), ws = readClientFile('features/tasks/TaskWorkspace.tsx');
   /* 数据源是 state.agentChats（不塞进 agentTree，不往任务树数据里 push）。 */
   assert.match(tree, /const allChatRoots = chatTreeRoots\(chats, SESSION_STATUSES\);\n  const chatScoped = visibleChatRoots\(allChatRoots, \{ showClosed, showArchived \}\);/, 'direct chats come from the chat list and obey the show-closed and show-archived checkboxes');
   assert.match(ws, /const treeChats = Array\.isArray\(props\.state\.agentChats\) \? props\.state\.agentChats : \[\];/, 'TaskWorkspace reads state.agentChats');
   assert.match(ws, /\{treeData\.length \|\| treeChats\.length \? <AgentTree /, 'the rail renders the tree when either tasks or direct chats exist');
   assert.ok(!/agentTree[\s\S]{0,40}chatTreeRoots/.test(tree), 'chat rows are not pushed into the task tree data');
-  /* 独立根行：与任务根并列进同一个 items（排序 + 筛选都覆盖两类），行尾带「对话」小标与相对时间。 */
+  /* 独立根行：与任务根并列进同一个 items（排序 + 筛选都覆盖两类）；solo 根行符号槽是实心小圆点，不再带「对话」文字与行内相对时间。 */
   assert.match(tree, /let items = sortTreeRoots\(\[\.\.\.scoped, \.\.\.chatScoped\], sort, treeSortPick\);/, 'both kinds of roots are sorted together');
   assert.match(tree, /if \(statusF !== 'all'\) items = items\.map\(n => pruneTree\(n, x => matchesTreeState\(treeStateOf\(x\), statusF\)\)\)\.filter\(Boolean\);/, 'the state filter applies to every row, direct chats included');
-  assert.match(tree, /\{t\.chat \? <span className="pl-badge pl-tree-chatmark">\{tr\('agents\.tree\.chatTag'\)\}<\/span> : null\}/, 'the row ends with the 对话 tag');
-  assert.match(tree, /\{t\.chat && when \? <span className="pl-tree-chatwhen" title=\{when\}>\{when\}<\/span> : null\}/, 'the row also shows the relative time so two chats of the same Agent stay distinguishable');
+  assert.match(tree, /<span className="pl-tree-sym">\{t\.chat \? <DotIcon size=\{6\} className="pl-tree-dot" \/>/, 'the solo root row uses a solid 6px dot in the fixed symbol slot');
+  assert.ok(!tree.includes('pl-tree-chatmark'), 'the 对话 text badge is gone from the row');
+  assert.ok(!tree.includes('pl-tree-chatwhen'), 'the inline relative time is gone from the row (kept in the hover card)');
   assert.match(tree, /onClick=\{\(\) => onOpen && t\.sessionId && onOpen\(t\.sessionId\)\}/, 'clicking a row opens that session (same openAgentSession path as task rows)');
   assert.match(tree, /hiddenByArchive \? <><strong>\{tr\('agents\.tree\.archivedEmpty'\)\}<\/strong><span>\{tr\('agents\.tree\.archivedEmptyHint'\)\}<\/span><\/\> : <><strong>\{tr\(nested\.length \|\| chatScoped\.length \? 'agents\.tree\.noAgents' : 'empty\.tree'\)\}<\/strong>/, 'the empty copy distinguishes archive-only-empty from no agents and knows direct chats count as rows');
-  /* 悬停卡片对直接对话给「类型 / Agent」，不再谎报任务或环节。 */
+  /* 悬停卡片对直接对话给「类型 / 会话名 / Agent / 最后活跃时间」，不再谎报任务或环节。 */
   assert.match(tree, /\{t\.chat \? <><span className="k">\{tr\('agents\.tree\.popKind'\)\}<\/span><span className="v">\{tr\('agents\.tree\.chatTag'\)\}<\/span>/, 'the hover card names the row type for direct chats');
-  for (const key of ['agents.tree.chatTag', 'agents.tree.popKind', 'agents.tree.popAgent']) assert.ok(dict.zh[key] && dict.en[key], `${key} exists in zh and en`);
+  assert.match(tree, /<span className="k">\{tr\('agents\.tree\.popSession'\)\}<\/span><span className="v">\{name\}<\/span>/, 'the solo hover card adds the session name');
+  assert.match(tree, /<span className="k">\{tr\('agents\.tree\.popLastActive'\)\}<\/span><span className="v">\{when \|\| tr\('agents\.tree\.noActivity'\)\}<\/span>/, 'the hover card keeps the last active time');
+  for (const key of ['agents.tree.chatTag', 'agents.tree.popKind', 'agents.tree.popSession', 'agents.tree.popAgent']) assert.ok(dict.zh[key] && dict.en[key], `${key} exists in zh and en`);
   assert.equal(dict.zh['agents.tree.chatTag'], '对话'); assert.equal(dict.en['agents.tree.chatTag'], 'Chat');
-  assert.ok(bundle.includes('pl-tree-chatmark') && bundle.includes('agents.tree.chatTag'), 'the tag class and copy are in the built bundle');
+  assert.equal(dict.zh['agents.tree.popSession'], '会话名'); assert.equal(dict.en['agents.tree.popSession'], 'Session name');
+  assert.ok(bundle.includes('pl-tree-dot') && bundle.includes('agents.tree.popSession') && bundle.includes('agents.tree.chatTag'), 'the dot class, session-name copy and hover-card type copy are in the built bundle');
   const css = readFileSync(new URL('../../src/client/styles/tasks.css', import.meta.url), 'utf8');
-  assert.match(css, /\.pl-tree-row \.pl-tree-chatwhen\{[^}]*font-size:var\(--pl-font-micro\)/, 'the tree row time uses a token');
+  assert.match(css, /\.pl-tree-row \.pl-tree-dot\{color:var\(--pl-node-agent\)\}/, 'the solo dot uses the existing agent token');
+  assert.ok(!css.includes('.pl-tree-chatwhen') && !css.includes('.pl-tree-chatmark'), 'the row time / 对话 mark CSS is gone');
 });

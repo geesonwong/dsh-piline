@@ -3,7 +3,7 @@ import { tr, errText } from '../../i18n';
 import { relativeTime } from '../../lib/format';
 import { loadTreeUi, saveTreeUi } from '../../store/prefs';
 import { postAction } from '../../store/api';
-import { ArchiveIcon, ChevronsIcon, FoldIcon, FunnelIcon, SortIcon, UnarchiveIcon } from '../../components/Icons';
+import { ArchiveIcon, ChevronsIcon, DotIcon, FoldIcon, FunnelIcon, SortIcon, StatusIcon, UnarchiveIcon } from '../../components/Icons';
 import { EscapeCatch } from '../../components/Modal';
 import { Avatar } from '../../components/Avatar';
 import { SESSION_STATUSES, SESSION_STATUS_LABEL, TREE_FILTER_STATES } from '../../../shared/status';
@@ -102,23 +102,29 @@ export function AgentTree({ treeData, agents, instances, tasks, chats, onOpen, h
   const renderRow = (t: any) => {
     const short = String(t.sessionId || '').replace(/^session-/, '').slice(0, 8), isRoot = !t.depth, kids = t.children || [], open = !collapsed.has(t.key);
     const name = t.label || t.name || short || t.key, when = t.lastActive ? relativeTime(new Date(Number(t.lastActive)).toISOString()) : '';
+    const state = treeStateOf(t), stateWord = tr(TREE_STATE_LABEL[state]);
+    const sess = t.sessionRowId ? instBySession.get(String(t.sessionRowId)) : null;
     const archived = isArchived(t), canArchive = Boolean(t.sessionRowId) && ['L1', 'L2', 'solo'].includes(String(t.role || (t.chat ? 'solo' : '')));
-    return (<div className={'pl-tree-row' + (archived ? ' is-archived' : '')} key={t.key} role="button" tabIndex={0} style={{ paddingLeft: (isRoot ? 2 : 2 + t.depth * 16) + 'px' }} aria-label={tr('agents.openChat', { name })}
+    return (<div className="pl-tree-item" key={t.key}>
+    <div className={'pl-tree-row' + (archived ? ' is-archived' : '')} role="button" tabIndex={0} style={{ paddingLeft: (isRoot ? 2 : 2 + t.depth * 16) + 'px' }} aria-label={tr('agents.openChat', { name })}
       onClick={() => onOpen && t.sessionId && onOpen(t.sessionId)} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpen && t.sessionId && onOpen(t.sessionId); } }}
       onPointerEnter={() => { clearTimeout(popTimer.current); popTimer.current = setTimeout(() => setPop(t.key), 400); }} onPointerLeave={() => { clearTimeout(popTimer.current); setPop(null); }}>
-      {kids.length ? <button className="pl-tree-fold" aria-expanded={open} aria-label={tr(open ? 'agents.tree.collapse' : 'agents.tree.expand')} onClick={e => { e.stopPropagation(); toggle(t.key); }} onKeyDown={e => e.stopPropagation()}><FoldIcon open={open} size={13} /></button> : <span className="pl-tree-fold ph" />}
+      <span className="pl-tree-sym">{t.chat ? <DotIcon size={6} className="pl-tree-dot" /> : kids.length ?
+        <button type="button" className="pl-tree-fold" aria-expanded={open} aria-label={tr(open ? 'agents.tree.collapse' : 'agents.tree.expand')} onClick={e => { e.stopPropagation(); toggle(t.key); }} onKeyDown={e => e.stopPropagation()}><FoldIcon open={open} size={13} /></button>
+        : isRoot ? <span className="pl-tree-fold leaf" aria-hidden="true"><FoldIcon size={13} /></span> : null}</span>
       <Avatar agent={{ name, avatarSeed: t.avatarSeed || t.name || t.sessionId || t.key, avatarColor: t.avatarColor }} size={16} />
-      <span className="n">{name}</span>
-      {(() => { const sess = t.sessionRowId ? instBySession.get(String(t.sessionRowId)) : null; return sess?.sessionName ? <span className="pl-tree-sessn" title={sess.sessionName}>{sess.sessionName}</span> : null; })()}
-      {t.chat && when ? <span className="pl-tree-chatwhen" title={when}>{when}</span> : null}
-      {t.chat ? <span className="pl-badge pl-tree-chatmark">{tr('agents.tree.chatTag')}</span> : null}
-      {archived ? <span className="pl-badge pl-tree-archmark">{tr('agents.tree.archivedBadge')}</span> : null}
-      <span className="s">{tr(TREE_STATE_LABEL[treeStateOf(t)])}</span>
+      <span className="n" title={name}>{name}</span>
+      {sess?.sessionName ? <span className="pl-tree-sessn" title={sess.sessionName}>{sess.sessionName}</span> : null}
+      <span className="s" title={stateWord}><StatusIcon status={state} size={14} label={stateWord} /></span>
       {canArchive ? <button type="button" className="pl-tree-arch" disabled={pendingId === String(t.sessionRowId)}
         aria-label={tr(archived ? 'agents.tree.unarchive' : 'agents.tree.archive')} title={tr(archived ? 'agents.tree.unarchive' : 'agents.tree.archive')}
         onClick={e => { e.stopPropagation(); void toggleArchived(t); }} onKeyDown={e => e.stopPropagation()}>{archived ? <UnarchiveIcon /> : <ArchiveIcon />}</button> : null}
-      {pop === t.key ? <span className="pl-tree-pop" role="tooltip">
+    </div>
+    {pop === t.key ? <span className="pl-tree-pop" role="tooltip">
+        {archived ? <span className="pl-tree-pop-archived">{tr('agents.tree.archivedBadge')}</span> : null}
+        <span className="k">{tr('agents.tree.f.status')}</span><span className="v">{stateWord}</span>
         {t.chat ? <><span className="k">{tr('agents.tree.popKind')}</span><span className="v">{tr('agents.tree.chatTag')}</span>
+          <span className="k">{tr('agents.tree.popSession')}</span><span className="v">{name}</span>
           <span className="k">{tr('agents.tree.popAgent')}</span><span className="v">{t.agentName || '—'}</span></> : <>
           <span className="k">{tr('agents.tree.popRole')}</span><span className="v">{t.agentRole || '—'}</span>
           <span className="k">{tr('agents.tree.popInstance')}</span><span className="v">{t.sessionRowId || t.sessionIdRef || '—'}</span>
