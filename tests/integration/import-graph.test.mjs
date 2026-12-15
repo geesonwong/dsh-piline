@@ -82,9 +82,9 @@ test('ST-02 repo 不向上 import；core 不 import repo/domain/transport', () =
 
 const countPattern = (pattern) => listFiles(SRC).reduce((sum, f) => sum + (readFileSync(f, 'utf8').match(pattern) || []).length, 0);
 
-test('ST-04 `: any` 棘轮 ≤1891 且 `as any` ≤28（只降不升）', () => {
+test('ST-04 `: any` 棘轮 ≤600 且 `as any` ≤26（只降不升）', () => {
   const anyColon = countPattern(/:\s*any\b/g);
   const asAny = countPattern(/\bas\s+any\b/g);
-  assert.ok(anyColon <= 1891, `: any = ${anyColon} 超过棘轮基线 1891`);
-  assert.ok(asAny <= 28, `as any = ${asAny} 超过棘轮基线 28`);
+  assert.ok(anyColon <= 600, `: any = ${anyColon} 超过棘轮基线 600`);
+  assert.ok(asAny <= 26, `as any = ${asAny} 超过棘轮基线 26`);
 });

@@ -23,7 +23,7 @@
 
 | 事实 | 说明 |
 |---|---|
-| 类型系统 | 全仓 `tsconfig.json` **`strict: true`**，124 个 TS/TSX 源文件 0 error（另有 6 份 CSS）。禁 `any` 兜底、禁 `@ts-ignore`（确需时须在提交说明写明理由）。 |
+| 类型系统 | 全仓 `tsconfig.json` **`strict: true`**，95 个 TS/TSX 源文件 0 error（另有 6 份 CSS）。禁 `any` 兜底、禁 `@ts-ignore`（确需时须在提交说明写明理由）。 |
 | 构建 | `node scripts/build.mjs`：清空重建 `lib/`。逐文件编译 `src/shared/**`、`src/host/**`、`src/entry.ts` → `lib/index.js`；用 `single-host-react` 插件打包 `src/client/index.tsx` → `lib/client.js`。 |
 | 前端形态 | **Classic JSX**（非 automatic runtime）。全包只允许 **1 次 `require('react')`**，由构建插件保证；新增组件一律 `import React from 'react'` 走同一入口。 |
 | CSS | 6 份独立 CSS（`tokens / primitives / tasks / workflow / agents-skills / settings-gate`），由构建脚本以 text loader 内联。禁新增第 7 份全局样式表。 |
@@ -40,10 +40,10 @@
 |---|---|---|
 | `src/shared/` | 双端契约：`contracts.ts`（类型/常量/只读 action 白名单）、`wf-validate.ts`（工作流校验）、`owned-skills.ts` | 双端唯一真身，**禁在 Host 或 Client 各写一份** |
 | `src/host/core/` | 底座：`store-manager`（不可变 `WorkspaceContext`）、`db`、`migrator`、`change-bus`、`lock`、`paths`、`errors` | 只被上层依赖；**禁 import repo/domain/transport**；允许 `.prepare(`（底座豁免） |
-| `src/host/repo/` | 数据访问（14 个模块，`*-repo.ts` + `sql-types.ts`）。**SQL 只许出现在 repo/ 与 core/（db/migrator/store-manager 三件底座）** | 入参一律 `WorkspaceContext`，禁全局可变状态 |
+| `src/host/repo/` | 数据访问（6 个模块：5 聚合根 `design/execution/session/collab/skills-repo.ts` + `sql-types.ts`）。**SQL 只许出现在 repo/ 与 core/（db/migrator/store-manager 三件底座）** | 入参一律 `WorkspaceContext`，禁全局可变状态 |
 | `src/host/domain/` | 业务规则：`task-engine`、`workflow`、`agent`、`session`、`interaction`、`state`、`skills-config` | 不写 SQL，只调 repo |
 | `src/host/transport/` | 接入层：`tools.ts`（48 个原生工具）、`actions.ts`（HTTP action 路由）、`routes.ts`、`commands.ts`（斜杠命令） | **禁写 `.prepare(`**；只做参数解析与委托 |
-| `src/host/service.ts` | 组合根 ＋ 薄门面（251 行）。宿主只认它 | 只做装配与委托，禁写业务逻辑 |
+| `src/host/service.ts` | 组合根 ＋ 薄门面（224 行）。宿主只认它 | 只做装配与委托，禁写业务逻辑 |
 | `src/host/*.ts`（根） | 组合根 plugin/service、调度 dispatch、提示注入 prompt-section、协议 skills + 2 个 1 行 re-export（routes/tools） | 新业务逻辑不要加到根；新模块直接进分层目录 |
 | `src/client/` | `index.tsx`（65 行入口）＋ `features/`（tasks/workflows/agents/skills/settings/gate/shells）＋ `components/`（公共组件）＋ `store/`（api、状态缓存、SSE）＋ `bridge/`（宿主桥）＋ `styles/` | 一域一目录；跨域复用上提 `components/` |
 | `db/global/`、`db/workspace/` | `schema.sql`（终态）＋ 编号增量迁移（`019_*`…`031_*`；最新 `031_drop_unused_columns.sql`（工作区 v31）；会话表见 `021_graph_sessions.sql`，会话默认模型见 `024_session_model.sql`，实例模型见 `025_instance_model.sql`，提问成组见 `026_ask_batches.sql`） | 新增迁移必须同步三处，见 §5-R6 |
@@ -60,7 +60,7 @@
 
 | 需求 | 改哪里（按顺序） |
 |---|---|
-| 新增任务字段 | ① `db/workspace/schema.sql` ＋ 新迁移 `db/workspace/03N_*.sql` ＋ `core/migrator.ts` 版本常量 ② `shared/contracts.ts` 的 `TaskView` ＋ `repo/task-repo.ts` 水合 ③ `domain/task-engine.ts` 的 `TASK_EDITABLE_FIELDS` / `pickTaskPatch` |
+| 新增任务字段 | ① `db/workspace/schema.sql` ＋ 新迁移 `db/workspace/03N_*.sql` ＋ `core/migrator.ts` 版本常量 ② `shared/contracts.ts` 的 `TaskView` ＋ `repo/execution-repo.ts` 水合 ③ `domain/task-engine.ts` 的 `pickTaskPatch` |
 | 新增原生 Tool | ① `domain/*.ts` 实现方法（收 `WorkspaceContext`）② `service.ts` 加薄委托 ③ `transport/tools.ts` 声明（禁写 SQL） |
 | 新增 HTTP 路由 / Action | ① `transport/actions.ts` 登记（`WORKSPACE` 或 `GLOBAL`）② **只读**的必须在 `shared/contracts.ts` 的 `READONLY_*_ACTIONS` 登记 ③ 前端用 `queryAction` / `postAction` |
 | 新增数据库迁移 | ① `db/{global,workspace}/schema.sql` 更新终态 ② 新增 `03N_<name>.sql` ③ `core/migrator.ts` 版本常量 ＋ `db/verify.mjs` 计数与探针 |
