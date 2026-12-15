@@ -85,6 +85,18 @@ await build({
   logLevel: 'info',
 });
 
+/* Agent 树根节点排序的纯逻辑，同样单独产出供 tests/unit 引用。 */
+await build({
+  entryPoints: ['src/client/features/agents/treeSort.ts'],
+  outfile: 'lib/client/features/agents/treeSort.js',
+  format: 'esm',
+  target: 'es2022',
+  charset: 'utf8',
+  bundle: false,
+  sourcemap: false,
+  logLevel: 'info',
+});
+
 const singleReactPlugin = {
   name: 'single-host-react',
   setup(b) {

@@ -113,7 +113,7 @@
 .pl-tree-rail:hover{color:var(--dsw-alias-brand-primary);border-color:color-mix(in srgb,var(--dsw-alias-brand-primary) 40%,var(--dsw-alias-border-l1))}
 .pl-tree-rail .ic{font-size:var(--pl-font-md);line-height:1} .pl-tree-rail .lbl{writing-mode:vertical-rl;text-orientation:mixed;letter-spacing:.16em;font-size:var(--pl-font-xs)}
 .pl-tree-filters{display:flex;align-items:center;gap:6px;margin-bottom:var(--pl-space-2);font-size:var(--pl-font-xs);color:var(--dsw-alias-label-secondary);flex-wrap:nowrap;min-width:0}
-.pl-tree-seg{flex:none;min-width:0;gap:0} .pl-tree-seg button{padding:2px 3px;font-size:var(--pl-font-xs);gap:1px} .pl-tree-cnt{margin-left:1px;font-size:var(--pl-font-micro);opacity:.65;font-variant-numeric:tabular-nums}
+.pl-tree-seg,.pl-tree-sort{flex:none;min-width:0;gap:0} .pl-tree-seg button,.pl-tree-sort button{padding:2px 3px;font-size:var(--pl-font-xs);gap:1px} .pl-tree-cnt{margin-left:1px;font-size:var(--pl-font-micro);opacity:.65;font-variant-numeric:tabular-nums}
 .pl-tree-filters-r{display:flex;align-items:center;gap:2px;flex:none;margin-left:auto} .pl-root .pl-tree-filters .pl-icon-btn{width:22px;height:22px;min-width:22px}
 .pl-tree-task{flex:1 1 48px;min-width:44px;max-width:110px;font-size:var(--pl-font-micro);padding-left:2px;padding-right:0} .pl-tree-group{margin-top:var(--pl-space-2)}
 .pl-tree-group > button{max-width:100%;min-width:0;border:0;background:transparent;color:var(--dsw-alias-label-secondary);font-family:inherit;font-size:var(--pl-font-xs);font-weight:650;padding:2px 0;cursor:pointer;display:inline-flex;align-items:center;gap:5px}
@@ -223,7 +223,6 @@ button.pl-pipe-col-head:hover{background:color-mix(in srgb,var(--dsw-alias-brand
 .pl-pipe-col.folded .pl-pipe-col-head{flex:1 1 auto;flex-direction:column;justify-content:flex-start;gap:var(--pl-space-2);border-bottom:0;padding:var(--pl-space-2) 0;cursor:pointer}
 .pl-pipe-col.folded .pl-pipe-col-name,.pl-pipe-col.folded .pl-pipe-count{flex:none;writing-mode:vertical-rl;overflow:visible}
 .pl-pipe-col.folded .pl-pipe-opt{writing-mode:vertical-rl}
-.pl-pipe-col{flex:1 0 200px;min-width:200px;max-width:360px;border:1px solid var(--dsw-alias-border-l1);border-radius:var(--pl-radius-3);background:var(--dsw-alias-bg-layer-1);overflow:hidden}
 .pl-pipe-col.optional{border-style:dashed}
 .pl-pipe-col.active{background:color-mix(in srgb,var(--dsw-alias-brand-primary) 5%,var(--dsw-alias-bg-layer-1));border-color:color-mix(in srgb,var(--dsw-alias-brand-primary) 35%,var(--dsw-alias-border-l1))}
 .pl-pipe-col-head{display:flex;align-items:center;gap:6px;flex:none;padding:7px var(--pl-space-2);border-bottom:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary);font-size:var(--pl-font-sm);font-weight:650;min-width:0}
