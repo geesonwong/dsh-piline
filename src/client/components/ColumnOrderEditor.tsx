@@ -1,5 +1,4 @@
 import React, { useState, useEffect, useLayoutEffect, useRef } from 'react';
-import { useOutsideClose } from '../store/piline-store';
 import { tr } from '../i18n';
 import { TASK_COLUMN_IDS, TASK_REQUIRED_COLUMNS } from '../../shared/contracts';
 import type { TaskColumnId } from '../../shared/contracts';
@@ -66,7 +65,10 @@ export function ColumnPicker({ columns, onApply, onClose }: { columns: string[];
     const w = box.getBoundingClientRect().width || 252, wrapR = wrap.getBoundingClientRect(), rootR = root.getBoundingClientRect();
     setOffset(Math.max(8, Math.min(wrapR.right - w - rootR.left, rootR.width - w - 8)) - (wrapR.left - rootR.left));
   }, []);
-  useOutsideClose(boxRef, onClose, { event: 'pointerdown', capture: true, ignore: t => Boolean(boxRef.current?.contains(t as Node) || (t as Element | null)?.closest?.('.pl-coltoggle')) });
+  useEffect(() => {
+    const onDown = (e: PointerEvent) => { const t = e.target as Element | null; if (boxRef.current && !boxRef.current.contains(t as Node) && !t?.closest('.pl-coltoggle')) onClose(); };
+    document.addEventListener('pointerdown', onDown, true); return () => document.removeEventListener('pointerdown', onDown, true);
+  }, [onClose]);
   return (
     <div className="pl-colpop" ref={boxRef} role="dialog" aria-label={tr('tasks.colDialogTitle')} style={offset === null ? { visibility: 'hidden', right: 0 } : { left: `${offset}px` }}>
       <div className="pl-colpop-head"><span>{tr('tasks.colDialogTitle')}</span><span className="pl-spacer" /><span>{tr('tasks.colDragHint')}</span></div>

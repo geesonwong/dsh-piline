@@ -1,5 +1,4 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { useOutsideClose } from '../../store/piline-store';
 import { tr, errText } from '../../i18n';
 import { relativeTime } from '../../lib/format';
 import { loadTreeUi, saveTreeUi } from '../../store/prefs';
@@ -19,7 +18,12 @@ function TreeMenu({ label, icon, value, items, onPick, checkItems }: { label: st
   const [open, setOpen] = useState(false);
   const wrapRef = useRef<HTMLDivElement>(null);
   const [panelId] = useState(() => 'pl-tree-menu-' + ++menuSeq);
-  useOutsideClose(wrapRef, () => setOpen(false), { active: open, event: 'pointerdown', capture: true });
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: PointerEvent) => { if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) setOpen(false); };
+    document.addEventListener('pointerdown', onDown, true);
+    return () => document.removeEventListener('pointerdown', onDown, true);
+  }, [open]);
   return (<div className="pl-tree-dd" ref={wrapRef}>
     <button type="button" className={'pl-button pl-icon-btn pl-tree-dd-btn' + (open ? ' open' : '')} aria-haspopup="true" aria-expanded={open} aria-controls={panelId} aria-label={label} title={label} onClick={() => setOpen(v => !v)}>{icon}</button>
     {open ? <div className="pl-tree-dd-pop" id={panelId} role="listbox" aria-label={label}>
