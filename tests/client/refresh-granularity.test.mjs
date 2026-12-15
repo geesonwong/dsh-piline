@@ -93,3 +93,15 @@ test('ST-08c: BroadcastChannel 消息携带 rev/scopes（announceChange 帧透�
     assert.ok(got && typeof got === 'object' && got.rev === 9 && JSON.stringify(got.scopes) === JSON.stringify(['workspace']), `BC 载荷应含 rev/scopes，实测 ${JSON.stringify(got)}`);
   } finally { globalThis.BroadcastChannel = origBC; cache.clear(); }
 });
+
+test('SSE 重连必补刷：首次连上不刷，之后每次重新连上（自动重连或看门狗重建）都全量刷新已加载 scope', () => {
+  const { shouldRefetchOnOpen } = core;
+  assert.equal(shouldRefetchOnOpen(1, false), false, 'first open: scopes were just loaded');
+  assert.equal(shouldRefetchOnOpen(2, false), true, 'browser auto-reconnect: frames emitted while disconnected are lost');
+  assert.equal(shouldRefetchOnOpen(1, true), true, 'watchdog rebuild always refetches');
+  const sse = readFileSync(new URL('../../src/client/store/sse.tsx', import.meta.url), 'utf8');
+  assert.match(sse, /if \(shouldRefetchOnOpen\(sseState\.opens, rebuildNeedsRefetch\)\) \{ rebuildNeedsRefetch = false; refreshLoadedScopes\(\); \}/, 'sse onopen routes through the rule');
+  const panel = readFileSync(new URL('../../src/client/features/gate/DecisionPanel.tsx', import.meta.url), 'utf8');
+  assert.equal((panel.match(/if \(!answeredElsewhere\(r\.code\)\) setError\(errText\(r\.error, r\.code\)\)/g) || []).length, 2, 'ask/answered on submit and on ignore is treated as handled elsewhere');
+  assert.ok(panel.includes("if (code !== 'ask/answered') return false; refreshLoadedScopes();"), 'and it refreshes the stale cache');
+});

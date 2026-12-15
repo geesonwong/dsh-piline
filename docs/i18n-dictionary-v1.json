@@ -10,8 +10,8 @@
     "excluded": "品牌名 PiLine、DSH、Start/End/flow/rework 等协议词保留原文不设键；动态数据（Agent 名、任务标题、工作流名、模型名、Skill 名、工作区名、Cycle 名）不翻译",
     "combos": "组合行由键以 “ · ” 拼接，不单设键：工作流元信息「{n} 节点 · {n} 返工边 · {n} 个任务 · 更新 {age}」= workflows.nodeCount + workflows.reworkCount + workflows.taskCount + common.updatedAge；出边行「{target} · {kind}」= workflows.inspector.outEdgeItem；共享后缀 = common.sharedSuffix",
     "totals": {
-      "zh": 1031,
-      "en": 1031
+      "zh": 1032,
+      "en": 1032
     }
   },
   "zh": {
@@ -991,6 +991,7 @@
     "dp.blockedTitle": "解除受阻",
     "dp.resolveSubmit": "确认解除",
     "dp.resolved": "已解除",
+    "dp.batchAnsweredElsewhere": "这组提问已经在别处回答过了，已为你同步最新状态。",
     "dp.resolveGone": "这个环节已经不在受阻状态。",
     "dp.resolveNote": "补充说明（可选）",
     "dp.resolveResume": "已就绪，继续",
@@ -2024,6 +2025,7 @@
     "dp.blockedTitle": "Resolve blocked node",
     "dp.resolveSubmit": "Resolve",
     "dp.resolved": "Resolved",
+    "dp.batchAnsweredElsewhere": "This question batch was already answered elsewhere; the latest state has been loaded.",
     "dp.resolveGone": "This node is no longer blocked.",
     "dp.resolveNote": "Add a note (optional)",
     "dp.resolveResume": "Ready — continue",

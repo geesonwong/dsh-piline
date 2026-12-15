@@ -227,7 +227,7 @@ test('⑪ 「忽略」不在卡片上，只在询问弹框底部；点了先二�
   assert.match(panelSrc, /tr\('dp\.ignoreConfirmBody', \{ name: [^}]*n: batch\.length \}\)/, 'the confirmation explains what ignoring means, naming the asker and the count');
   assert.match(panelSrc, /<button className="pl-button warn" onClick=\{ignore\}/, 'only the confirm button performs the ignore');
   assert.match(panelSrc, /postAction\('workspace', 'ask\.ignore', \{ batchId: target\.batchId, note: comment\.trim\(\) \|\| tr\('inbox\.ignoredNote'\) \}, sessionId\)/, 'it dispatches ask.ignore for that batch');
-  assert.match(panelSrc, /if \(!r\.ok\) \{ setError\(errText\(r\.error, r\.code\)\); return; \}/, 'a failed ignore is reported, not swallowed');
+  assert.match(panelSrc, /if \(!r\.ok\) \{ if \(!answeredElsewhere\(r\.code\)\) setError\(errText\(r\.error, r\.code\)\); return; \}/, 'a failed ignore is reported, not swallowed (ask/answered elsewhere is handled gracefully)');
   assert.match(panelSrc, /setIgnored\(true\); setDone\(/, 'a successful ignore is recorded as an ignore (distinct from an answer)');
   assert.match(panelSrc, /ignored \? tr\('dp\.ignoredDone'/, 'the success screen says it was ignored');
   assert.match(panelSrc, /onClick=\{\(\) => \{ setConfirmIgnore\(false\); setError\(null\); \}\}/, 'and can be backed out of');

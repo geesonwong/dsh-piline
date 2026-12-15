@@ -1,5 +1,5 @@
 import { refreshLoadedScopes } from './piline-store';
-import { sseState } from './store-core';
+import { sseState, shouldRefetchOnOpen } from './store-core';
 import { reportClientError } from './client-errors';
 
 const SSE_STALE_MS = 45000, SSE_WATCHDOG_TICK_MS = 5000, SSE_REBUILD_MIN_GAP_MS = 15000;
@@ -13,7 +13,7 @@ function ensureSse(): void {
     stream = new EventSource('/api/piline/events/v2');
     stream.onopen = () => {
       sseState.opens += 1; sseState.phase = 'open'; sseState.lastEventAt = Date.now();
-      if (rebuildNeedsRefetch) { rebuildNeedsRefetch = false; refreshLoadedScopes(); }
+      if (shouldRefetchOnOpen(sseState.opens, rebuildNeedsRefetch)) { rebuildNeedsRefetch = false; refreshLoadedScopes(); }
     };
     stream.onerror = () => { sseState.errors += 1; sseState.phase = 'reconnecting'; reportClientError(new Error('sse stream error'), 'sse'); };
     stream.onmessage = (e: MessageEvent) => {

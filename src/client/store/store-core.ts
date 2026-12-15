@@ -66,6 +66,10 @@ export function selectRefreshTargets(entries: ScopeCacheEntry[], frame?: ChangeF
   if (typeof frame?.rev === 'number') out = out.filter(c => (c.rev ?? 0) < frame.rev!);
   return out;
 }
+/* SSE 每次重新连上（浏览器自动重连或看门狗重建）都要全量补刷一次已加载的 scope：断线期间宿主推走的变更帧
+   已经丢了，不补刷的话另一个面板/会话的缓存会一直停在旧状态（Creess T002：答完的询问卡在另一个面板里留着，
+   再点只得到 already answered）。首次连上不刷：那时各 scope 刚加载完。 */
+export const shouldRefetchOnOpen = (opens: number, rebuilt: boolean): boolean => rebuilt || opens > 1;
 
 export function normalizeState(prev: any, incoming: any, scope: any) {
   const base = (prev && typeof prev === 'object') ? prev : {}, merged: any = { ...base, ...((incoming && typeof incoming === 'object') ? incoming : {}) };

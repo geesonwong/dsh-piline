@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { tr, useLang, errText, EVENT_LABEL } from '../../i18n';
 import { clockOf, pressable } from '../../lib/format';
 import { postAction } from '../../store/api';
+import { refreshLoadedScopes } from '../../store/piline-store';
 import { decisionBus, isInVisiblePlRoot } from '../../store/decision-bus';
 import { useDialogFocus } from '../../components/Modal';
 import { ASK_LETTERS } from '../../../shared/ask-batch';
@@ -17,6 +18,8 @@ const answered = (d?: AskDraft) => Boolean(d && (d.selected.length || d.text.tri
 /** 插件页统一弹框：重决策（人工环节裁决）与轻询问（一组题逐题作答，最后一次确认提交）。 */
 export function DecisionPanel({ state, sessionId }: any) {
   useLang();
+  /* 这组提问已在别处入账（另一个面板/会话先答了，本面板缓存还没刷新）：不算失败——按已处理收尾并补刷缓存，卡片随之消失。 */
+  const answeredElsewhere = (code: any) => { if (code !== 'ask/answered') return false; refreshLoadedScopes(); setDone(tr('dp.batchAnsweredElsewhere')); return true; };
   const panelRef = useRef<HTMLDivElement>(null), anchorRef = useRef<HTMLSpanElement>(null), [target, setTarget] = useState<any>(null), [choice, setChoice] = useState('approve'), [dest, setDest] = useState<string | null>(null);
   const [comment, setComment] = useState(''), [step, setStep] = useState(0), [drafts, setDrafts] = useState<Record<string, AskDraft>>({});
   const [busy, setBusy] = useState(false), [error, setError] = useState<string | null>(null), [done, setDone] = useState<string | null>(null);
@@ -74,7 +77,7 @@ export function DecisionPanel({ state, sessionId }: any) {
     }
     setBusy(true); setError(null);
     const r: any = await postAction('workspace', type, payload, sessionId); setBusy(false);
-    if (!r.ok) { setError(errText(r.error, r.code)); return; }
+    if (!r.ok) { if (!answeredElsewhere(r.code)) setError(errText(r.error, r.code)); return; }
     setDone(isGate ? choice : String(r.data?.result?.receipt || tr('inbox.answered')));
   };
 
@@ -84,7 +87,7 @@ export function DecisionPanel({ state, sessionId }: any) {
     setBusy(true); setError(null);
     const r: any = await postAction('workspace', 'ask.ignore', { batchId: target.batchId, note: comment.trim() || tr('inbox.ignoredNote') }, sessionId);
     setBusy(false);
-    if (!r.ok) { setError(errText(r.error, r.code)); return; }
+    if (!r.ok) { if (!answeredElsewhere(r.code)) setError(errText(r.error, r.code)); return; }
     setIgnored(true); setDone(String(r.data?.result?.ignored ?? batch.length));
   };
 
