@@ -7,6 +7,7 @@ import { PilineError, assertCond } from '../core/errors.js';
 import { withImmediateTx } from '../core/db.js';
 import { type WorkspaceContext } from '../core/store-manager.js';
 import { splitProviderModel } from '../../shared/wf-validate.js';
+import { reassignSessionId } from '../repo/prompt-repo.js';
 import { agentBasePrompt, projectPromptOfDb } from './skills-config.js';
 import { PROMPT_LAYER_AGENT_TITLE, PROMPT_LAYER_PROJECT_TITLE } from './task-engine.js';
 import {
@@ -107,7 +108,7 @@ export async function startAgentChatDomain(wctx: WorkspaceContext, runtime: any,
     const request: any = { requestId: randomUUID(), sessionId, mode: 'queue', content: [{ type: 'text', text: message }] };
     await sc.prompt(request, p.signal);
     finalSessionId = String(request.sessionId || sessionId);
-    if (finalSessionId !== sessionId) wctx.db.prepare('UPDATE agent_sessions SET session_id=? WHERE id=? AND session_id=?').run(finalSessionId, rowId, sessionId);
+    if (finalSessionId !== sessionId) reassignSessionId(wctx.db, finalSessionId, rowId, sessionId);
   }
   return { sessionId: finalSessionId, rowId, agentId: agent.ref, agentScope: agent.scope, displayName, model, reasoningEffort: effort, modelApplied, messaged: Boolean(message) };
 }

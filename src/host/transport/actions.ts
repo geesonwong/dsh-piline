@@ -1,5 +1,6 @@
 // Declarative workspace/global action routing tables + dual-scope stores.
 import { PilineError, mustGet } from '../core/errors.js';
+import { sharedVersionStatusOf } from '../repo/prompt-repo.js';
 import { createAgentDomain, deleteAgentDomain, normalizeScope, saveAgentDomain, setAvatarDomain, setDefaultL1AgentDomain } from '../domain/agent.js';
 import { archiveGraphDomain, commitPublishVersion, configImportAllDomain, createGraphDomain, newDraftDomain, publishSkillsCheck, saveGraphDomain, validateGraphDomain } from '../domain/workflow.js';
 import { archiveTaskDomain, pauseTaskDomain, resumeTaskDomain, taskNoteGetDomain, taskNoteSetDomain } from '../domain/task-engine.js';
@@ -30,7 +31,7 @@ const GLOBAL: Record<string, Handler> = {
   'graph.save': mutateGlobal((g, p) => saveGraphDomain(g, 'global', p)),
   'graph.publish': (s, g, p) => {
     const reserved = Array.isArray(p.reservedSkillNames) ? p.reservedSkillNames : undefined, vid = String(p.versionId || '').replace(/^shared:version:/, '');
-    const v = mustGet(g.prepare('SELECT status FROM global_graph_versions WHERE id=?').get(vid), 'version/not-found', 'Shared version not found.');
+    const v = mustGet(sharedVersionStatusOf(g, vid), 'version/not-found', 'Shared version not found.');
     if (v.status === 'published') return s.globalDesignState();
     const val = validateGraphDomain(g, 'global', vid, reserved);
     if (!val.ok) throw new PilineError('graph/invalid', val.errors.join('；'));

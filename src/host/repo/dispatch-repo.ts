@@ -30,3 +30,14 @@ export function recordRevision(tx: any, { taskId, eventType, payload = {}, nodeI
   });
   return revision;
 }
+
+// —— sweep 查询（T014 S2 从 dispatch.ts 收口；SQL 原样搬移，不改列清单/语义） ——
+export const dispatchDueRows = (db: any, now: number) => db.prepare("SELECT * FROM dispatches WHERE state='pending' AND next_at<=? ORDER BY next_at, created_at LIMIT 10").all(now);
+export const dispatchMarkAttempt = (db: any, now: number, id: string) => db.prepare("UPDATE dispatches SET attempts=attempts+1, updated_at=? WHERE id=? AND state='pending'").run(now, id);
+export const dispatchTaskMetaOf = (db: any, taskId: string) => db.prepare('SELECT revision, display_id, title FROM tasks WHERE id=?').get(taskId);
+export const dispatchL1SessionIdOf = (db: any, taskId: string) => db.prepare("SELECT s.session_id FROM agent_sessions s JOIN tasks t ON t.l1_session_id=s.id WHERE t.id=?").get(taskId)?.session_id || null;
+export const dispatchMarkSent = (db: any, now: number, id: string) => db.prepare("UPDATE dispatches SET state='sent', sent_at=?, last_error='', updated_at=? WHERE id=?").run(now, now, id);
+export const dispatchMarkDead = (db: any, msg: string, now: number, id: string) => db.prepare("UPDATE dispatches SET state='dead', last_error=?, updated_at=? WHERE id=?").run(msg, now, id);
+export const ownerUnavailableExists = (tx: any, taskId: string) => !!tx.prepare("SELECT 1 FROM task_events WHERE task_id=? AND type='owner.unavailable' LIMIT 1").get(taskId);
+export const dispatchBackoff = (db: any, nextAt: number, msg: string, now: number, id: string) => db.prepare("UPDATE dispatches SET state='pending', next_at=?, last_error=?, updated_at=? WHERE id=?").run(nextAt, msg, now, id);
+export const dueHumanAskIds = (db: any, now: number) => db.prepare("SELECT id FROM human_asks WHERE status='pending' AND timeout_at IS NOT NULL AND timeout_at < ? ORDER BY timeout_at LIMIT 20").all(now);

@@ -1,0 +1,12 @@
+// Prompt-section / session-binding read models (repo layer; T014 S2 从 prompt-section.ts 等收口).
+// SQL 原样搬移，不改列清单/语义。
+export const sessionBindingOf = (db: any, sid: string) => db.prepare('SELECT id,role,task_id,agent_id,global_agent_id FROM agent_sessions WHERE session_id=?').get(sid);
+export const globalAgentRowOf = (gdb: any, id: string) => gdb.prepare('SELECT * FROM global_agents WHERE id=?').get(id);
+export const agentRowOf = (db: any, id: string) => db.prepare('SELECT * FROM agents WHERE id=?').get(id);
+export const activeNodePromptOf = (db: any, taskId: string, sessionId: string, sid: string) =>
+  db.prepare("SELECT prompt FROM nodes WHERE task_id=? AND assignee_session_id=? AND node_role='normal' AND (status IN ('running','blocked') OR EXISTS (SELECT 1 FROM task_events e WHERE e.task_id=nodes.task_id AND e.node_id=nodes.id AND e.type='node.bind' AND json_extract(e.payload_json,'$.sessionId')=?)) ORDER BY CASE status WHEN 'running' THEN 0 WHEN 'blocked' THEN 1 ELSE 2 END, updated_at DESC LIMIT 1").get(taskId, sessionId, sid);
+export const runningAgentCountOf = (db: any, taskId: string) => db.prepare("SELECT count(*) n FROM agent_sessions WHERE task_id=? AND status IN ('running','idle') AND session_id IS NOT NULL").get(String(taskId))?.n || 0;
+export const sharedVersionStatusOf = (g: any, vid: string) => g.prepare('SELECT status FROM global_graph_versions WHERE id=?').get(vid);
+export const isTopLevelL1Session = (db: any, sessionId: any) => !!db.prepare("SELECT 1 FROM agent_sessions WHERE session_id=? AND role='L1' AND parent_session_id IS NULL").get(String(sessionId ?? ''));
+export const reassignSessionId = (db: any, newSessionId: string, rowId: string, oldSessionId: string) =>
+  db.prepare('UPDATE agent_sessions SET session_id=? WHERE id=? AND session_id=?').run(newSessionId, rowId, oldSessionId);

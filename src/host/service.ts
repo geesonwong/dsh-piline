@@ -6,6 +6,7 @@ import { resolveGlobalDbPath, resolveProfileDir, resolveWorkspaceDbPath } from '
 import { StoreManager, type WorkspaceContext } from './core/store-manager.js';
 import { withImmediateTx } from './core/db.js';
 import { globalStateView, listDesignAgents, listDesignGraphs } from './repo/design-repo.js';
+import { runningAgentCountOf } from './repo/prompt-repo.js';
 import { getTaskById, loadScopedTaskState, resolveTaskRef } from './repo/task-repo.js';
 import { insertTaskEvent, upsertSessionBinding } from './repo/collab-repo.js';
 import { buildWorkspaceState } from './domain/state.js';
@@ -170,7 +171,7 @@ export class PilineService {
   requireTaskActor(sid: any, roles: string[], taskId: string | null = null) { return this.withActor(sid, roles, taskId, (_w, a) => a); }
   bindTaskSession(p: any, wctx?: WorkspaceContext) { const w = this.ctxOf(wctx); return withImmediateTx(w.db, tx => upsertSessionBinding(tx, w.workspaceId, p)); }
   effectiveNodeRuntime(tx: any, taskId: string, nodeRow: any) { return Task.effectiveNodeRuntime(tx, this.storeManager.globalDb, taskId, nodeRow); }
-  runningAgentCount(taskId: string, wctx?: WorkspaceContext) { return this.ctxOf(wctx).db.prepare("SELECT count(*) n FROM agent_sessions WHERE task_id=? AND status IN ('running','idle') AND session_id IS NOT NULL").get(String(taskId))?.n || 0; }
+  runningAgentCount(taskId: string, wctx?: WorkspaceContext) { return runningAgentCountOf(this.ctxOf(wctx).db, taskId); }
   resolveTaskRef(ref: any, wctx?: WorkspaceContext) { return resolveTaskRef(this.ctxOf(wctx).db, ref); }
   taskById(taskId: string) { return getTaskById(this.ctxOf().db, taskId); }
   taskPendingSkills(taskId: string, wctx?: WorkspaceContext) { const w = this.ctxOf(wctx); return Task.pendingSkillsForTask(w.db, w.globalDb, taskId); }
