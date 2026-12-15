@@ -31,6 +31,7 @@ export function buildDiagnostics(service: any, sessionId: any = null) {
     else try { outAny.commandsForSession = { sessionId: String(sessionId), agentId: agent?.id != null ? String(agent.id) : null, commands: (reg.list(agent) || []).map((r: any) => r?.name ?? r?.descriptor?.name).filter(Boolean) }; }
     catch (e: any) { outAny.commandsForSession = { error: String(e?.message || e) }; }
   }
+  outAny.clientErrors = [...(service.clientErrors || [])];
   return outAny;
 }
 

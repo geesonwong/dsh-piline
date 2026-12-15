@@ -1,5 +1,6 @@
 import { isReadonlyAction } from '../../shared/contracts';
 import { cacheFor, normalizeState, adoptRevision, notify, announceChange } from './store-core';
+import { reportClientError } from './client-errors';
 
 export type ActionResult<T = any> = { ok: true; data: T } | { ok: false; error: string; code?: string };
 
@@ -17,7 +18,7 @@ export async function call(path: string, options: any = {}): Promise<any> {
 
 const actionPath = (scope: string) => scope === 'workspace' ? '/api/piline/action' : '/api/piline/global/action';
 const post = (scope: string, type: string, payload: any, sessionId?: string) => call(actionPath(scope), { method: 'POST', body: JSON.stringify({ type, payload, sessionId }) });
-const failed = (e: any): ActionResult => ({ ok: false, error: e?.message || String(e), code: e?.code });
+const failed = (e: any): ActionResult => { reportClientError(e, 'action'); return { ok: false, error: e?.message || String(e), code: e?.code }; };
 
 /** 只读动作通道：从不触碰 state 缓存、revision 或 BroadcastChannel。 */
 export async function queryAction(scope: string, type: string, payload?: any, sessionId?: string): Promise<ActionResult> {
@@ -32,7 +33,7 @@ export async function postAction(scope: string, type: string, payload?: any, ses
     if (readonly) return { ok: true, data: res.data };
     const sid = target === 'workspace' ? sessionId : undefined, c = cacheFor(target, sid);
     c.state = normalizeState(c.state, res.data, target);
-    c.error = null; adoptRevision(res.rev); notify(target, sid); announceChange();
+    c.error = null; adoptRevision(res.rev); if (typeof res.rev === 'number') c.rev = res.rev; notify(target, sid); announceChange(typeof res.rev === 'number' ? { rev: res.rev, scopes: [target] } : undefined);
     return { ok: true, data: res.data };
   } catch (e: any) { return failed(e); }
 }

@@ -1,10 +1,12 @@
 // Change notification bus (SSE revision feed) and bounded memory Map with TTL.
 export class ChangeBus {
   revision = 0; closed = false;
-  changeListeners = new Set<(rev: number) => void>();
+  changeListeners = new Set<(rev: number, meta?: { scopes?: string[] }) => void>();
   closeListeners = new Set<() => void>();
   currentRevision() { return this.revision; }
-  noteChange() { this.revision += 1; for (const fn of [...this.changeListeners]) { try { fn(this.revision); } catch {} } return this.revision; }
+  lastChangeMeta: { scopes?: string[] } | null = null;
+  /* T014 S3（C1）：noteChange 可携带受影响 scope（缺省 = 全量，客户端回退全刷）。 */
+  noteChange(meta?: { scopes?: string[] }) { this.revision += 1; this.lastChangeMeta = meta ?? null; for (const fn of [...this.changeListeners]) { try { fn(this.revision, meta); } catch {} } return this.revision; }
   subscribeChanges(fn: (rev: number) => void, onClose?: () => void) {
     this.changeListeners.add(fn); if (typeof onClose === 'function') this.closeListeners.add(onClose);
     return () => { this.changeListeners.delete(fn); if (typeof onClose === 'function') this.closeListeners.delete(onClose); };

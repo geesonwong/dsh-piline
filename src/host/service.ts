@@ -55,7 +55,16 @@ export class PilineService {
 
   attachRuntime(runtime: any) { this.runtime = runtime || null; return this; }
   currentRevision() { return this.changeBus.currentRevision(); }
-  noteChange() { return this.changeBus.noteChange(); }
+  noteChange(scopes?: string[]) { return this.changeBus.noteChange(scopes ? { scopes } : undefined); }
+  /* T014 S3（B2/ST-11）：客户端错误由既有 action 通道顺带上报（body.clientErrors），只读诊断读出。 */
+  clientErrors: Array<{ message: string; at: number; ctx?: string }> = [];
+  recordClientErrors(list: any) {
+    for (const e of Array.isArray(list) ? list.slice(0, 20) : []) {
+      const message = String(e?.message || e || '').slice(0, 500), at = Number(e?.at) || Date.now(), ctx = e?.ctx ? String(e.ctx).slice(0, 50) : undefined;
+      if (message) this.clientErrors.push(ctx ? { message, at, ctx } : { message, at });
+    }
+    if (this.clientErrors.length > 50) this.clientErrors.splice(0, this.clientErrors.length - 50);
+  }
   subscribeChanges(fn: any, onClose?: any) { return this.changeBus.subscribeChanges(fn, onClose); }
   normalizeScope(raw: any) { return Agent.normalizeScope(raw); }
   workspace(sessionId?: string | null) { return this.storeManager.resolveWorkspace(this.ctx, sessionId); }

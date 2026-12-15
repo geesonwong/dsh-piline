@@ -1,10 +1,14 @@
 // Store low-level primitives: scope cache, notify/broadcast, state normalize, SSE revision state.
 // 破环（T014 S1）：从 piline-store.tsx / sse.tsx 下沉，供 api / piline-store / sse 单向依赖，本模块无向上 import。
 export const SCOPES = ['workspace', 'global', 'globalDesign'] as const;
-export type ScopeCacheEntry = { key: string; scope: string; sessionId?: string; state: any; error: string | null; loading: boolean; failed: boolean; reqToken: number; updatedAt: string | null };
+export type ScopeCacheEntry = { key: string; scope: string; sessionId?: string; state: any; error: string | null; loading: boolean; failed: boolean; reqToken: number; updatedAt: string | null; rev: number | null };
+
+/* 变更帧：rev 必为数字；scopes 缺省 = 全量（旧宿主兼容回退）。 */
+export type ChangeFrame = { rev: number; scopes?: string[] };
 
 export class BoundedMap<K, V> extends Map<K, V> {
-  constructor(private readonly max: number) { super(); }
+  readonly max: number;
+  constructor(max: number) { super(); this.max = max; }
   override get(key: K): V | undefined {
     if (!super.has(key)) return undefined;
     const val = super.get(key)!; super.delete(key); super.set(key, val); return val;
@@ -21,13 +25,13 @@ export const cache = new Map<string, ScopeCacheEntry>();
 const listeners: Record<string, Set<() => void>> = Object.fromEntries(SCOPES.map(s => [s, new Set<() => void>()]));
 const STATE_ARRAY_KEYS = ['tasks', 'agents', 'graphs', 'instances', 'workflows', 'taskColumns', 'skills', 'members'];
 let channel: BroadcastChannel | null = null;
-let channelMessageHandler: (() => void) | null = null;
+let channelMessageHandler: ((payload: any) => void) | null = null;
 
 /* 通道消息的响应（刷新已加载 scope）由上层注册，核心层不反向依赖。 */
-export const setChannelMessageHandler = (fn: (() => void) | null): void => { channelMessageHandler = fn; };
+export const setChannelMessageHandler = (fn: ((payload: any) => void) | null): void => { channelMessageHandler = fn; };
 export const ensureChannel = () => {
   if (channel || typeof BroadcastChannel === 'undefined') return;
-  try { channel = new BroadcastChannel('piline:changed'); channel.onmessage = () => channelMessageHandler?.(); } catch { channel = null; }
+  try { channel = new BroadcastChannel('piline:changed'); channel.onmessage = (ev: MessageEvent) => channelMessageHandler?.(ev?.data ?? null); } catch { channel = null; }
 };
 
 export const newest = (pred: (c: ScopeCacheEntry) => boolean) => {
@@ -39,7 +43,7 @@ export const newest = (pred: (c: ScopeCacheEntry) => boolean) => {
 export function cacheFor(scope: string, sessionId?: string): ScopeCacheEntry {
   const key = `${scope}::${scope === 'workspace' ? (sessionId || '') : ''}`;
   let c = cache.get(key);
-  if (!c) { c = { key, scope, sessionId: scope === 'workspace' ? sessionId : undefined, state: null, error: null, loading: false, failed: false, reqToken: 0, updatedAt: null }; cache.set(key, c); }
+  if (!c) { c = { key, scope, sessionId: scope === 'workspace' ? sessionId : undefined, state: null, error: null, loading: false, failed: false, reqToken: 0, updatedAt: null, rev: null }; cache.set(key, c); }
   return c;
 }
 
@@ -53,7 +57,15 @@ export function notify(scope: string, sessionId?: string): void {
   const bucket = listeners[scope];
   if (bucket) for (const fn of Array.from(bucket)) { try { fn(); } catch {} }
 }
-export const announceChange = (): void => { ensureChannel(); try { channel?.postMessage({ t: Date.now() }); } catch {} };
+export const announceChange = (meta?: ChangeFrame): void => { ensureChannel(); try { channel?.postMessage({ t: Date.now(), ...(meta || {}) }); } catch {} };
+
+/* C1（ST-08/09）：按变更帧挑要刷新的 scope——帧带 scopes 只刷受影响项；同 rev 去重（每 scope 记 rev）。无帧 = 全量（兼容回退）。 */
+export function selectRefreshTargets(entries: ScopeCacheEntry[], frame?: ChangeFrame | null): ScopeCacheEntry[] {
+  let out = entries.filter(c => c.state);
+  if (frame?.scopes?.length) out = out.filter(c => frame.scopes!.includes(c.scope));
+  if (typeof frame?.rev === 'number') out = out.filter(c => (c.rev ?? 0) < frame.rev!);
+  return out;
+}
 
 export function normalizeState(prev: any, incoming: any, scope: any) {
   const base = (prev && typeof prev === 'object') ? prev : {}, merged: any = { ...base, ...((incoming && typeof incoming === 'object') ? incoming : {}) };

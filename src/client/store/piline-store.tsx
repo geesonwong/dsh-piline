@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { call } from './api';
-import { SCOPES, WS_TREE_CACHE, announceChange, cache, cacheFor, latestStateOf, latestWorkspaceSessionId, notify, normalizeState, subscribeStore, adoptRevision, sseState, getSseState, setChannelMessageHandler } from './store-core';
+import { SCOPES, WS_TREE_CACHE, announceChange, cache, cacheFor, latestStateOf, latestWorkspaceSessionId, notify, normalizeState, subscribeStore, adoptRevision, sseState, getSseState, setChannelMessageHandler, selectRefreshTargets } from './store-core';
+import type { ChangeFrame } from './store-core';
 
 export { WS_TREE_CACHE, cacheFor, latestWorkspaceSessionId, latestStateOf, cachedWorkspaceStates } from './store-core';
 export { sseState, getSseState, adoptRevision };
@@ -23,24 +24,29 @@ export async function load(scope: string, sessionId?: string, opts: { silent?: b
   c.loading = false; notify(scope, sessionId);
 }
 
-export const refreshLoadedScopes = (): void => { for (const c of cache.values()) if (c.state) load(c.scope, c.sessionId, { silent: true }); };
-setChannelMessageHandler(refreshLoadedScopes);
+export const refreshLoadedScopes = (frame?: ChangeFrame | null): void => {
+  const targets = selectRefreshTargets([...cache.values()], frame || null);
+  if (typeof frame?.rev === 'number') for (const c of targets) c.rev = frame.rev;
+  for (const c of targets) load(c.scope, c.sessionId, { silent: true });
+};
+setChannelMessageHandler((payload: any) => refreshLoadedScopes(payload && typeof payload === 'object' ? payload : null));
 
 export function adoptState(scope: string, envelope: any, sessionId?: string): void {
   const c = cacheFor(scope, sessionId);
   c.state = normalizeState(c.state, envelope?.data, scope); c.error = null; c.failed = false;
-  adoptRevision(envelope?.rev); notify(scope, sessionId); announceChange();
+  if (typeof envelope?.rev === 'number') c.rev = envelope.rev;
+  adoptRevision(envelope?.rev); notify(scope, sessionId); announceChange(typeof envelope?.rev === 'number' ? { rev: envelope.rev, scopes: [scope] } : undefined);
 }
 
 export function usePiline(scope: string, sessionId?: string) {
   const [, force] = useState(0);
-  useEffect(() => { setChannelMessageHandler(refreshLoadedScopes); const un = subscribeStore(scope, () => force((x: number) => x + 1)); if (!cacheFor(scope, sessionId).state) load(scope, sessionId); return un; }, [scope, sessionId]);
+  useEffect(() => { setChannelMessageHandler((payload: any) => refreshLoadedScopes(payload && typeof payload === 'object' ? payload : null)); const un = subscribeStore(scope, () => force((x: number) => x + 1)); if (!cacheFor(scope, sessionId).state) load(scope, sessionId); return un; }, [scope, sessionId]);
   const c = cacheFor(scope, sessionId), failed = !c.state && (c.failed || c.error);
   return { state: c.state, error: failed ? c.error : null, loading: c.loading, updatedAt: c.updatedAt, reload: () => load(scope, sessionId) };
 }
 export function useStoreTick(): number {
   const [tick, setTick] = useState(storeTick);
-  useEffect(() => { setChannelMessageHandler(refreshLoadedScopes); const uns = SCOPES.map(s => subscribeStore(s, () => setTick(++storeTick))); return () => { uns.forEach(un => un()); }; }, []);
+  useEffect(() => { setChannelMessageHandler((payload: any) => refreshLoadedScopes(payload && typeof payload === 'object' ? payload : null)); const uns = SCOPES.map(s => subscribeStore(s, () => setTick(++storeTick))); return () => { uns.forEach(un => un()); }; }, []);
   return tick;
 }
 export const useTick = (ms: number): void => {

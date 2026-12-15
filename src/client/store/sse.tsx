@@ -1,5 +1,6 @@
 import { refreshLoadedScopes } from './piline-store';
 import { sseState, adoptRevision } from './store-core';
+import { reportClientError } from './client-errors';
 
 const SSE_STALE_MS = 45000, SSE_WATCHDOG_TICK_MS = 5000, SSE_REBUILD_MIN_GAP_MS = 15000;
 let stream: EventSource | null = null, watchdogTimer: ReturnType<typeof setInterval> | null = null, visibilityBound = false, rebuildNeedsRefetch = false;
@@ -14,14 +15,14 @@ function ensureSse(): void {
       sseState.opens += 1; sseState.phase = 'open'; sseState.lastEventAt = Date.now();
       if (rebuildNeedsRefetch) { rebuildNeedsRefetch = false; refreshLoadedScopes(); }
     };
-    stream.onerror = () => { sseState.errors += 1; sseState.phase = 'reconnecting'; };
+    stream.onerror = () => { sseState.errors += 1; sseState.phase = 'reconnecting'; reportClientError(new Error('sse stream error'), 'sse'); };
     stream.onmessage = (e: MessageEvent) => {
       sseState.lastEventAt = Date.now();
       try {
         const frame = JSON.parse(e.data);
         if (!frame || frame.t === 'heartbeat' || typeof frame.rev !== 'number') return;
         if (sseState.lastRev !== null && frame.rev <= sseState.lastRev) return;
-        sseState.lastRev = frame.rev; refreshLoadedScopes();
+        sseState.lastRev = frame.rev; refreshLoadedScopes({ rev: frame.rev, scopes: Array.isArray(frame.scopes) ? frame.scopes : null });
       } catch {}
     };
   } catch { stream = null; }
