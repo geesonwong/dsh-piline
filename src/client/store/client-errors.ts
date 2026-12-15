@@ -4,7 +4,8 @@ const buffer: ClientErrorEntry[] = [];
 let flushing = false;
 
 export function reportClientError(err: unknown, ctx?: string): void {
-  const message = String((err as any)?.message ?? err ?? '').slice(0, 500);
+  const e = err as { message?: unknown } | null | undefined;
+  const message = String(e?.message ?? err ?? '').slice(0, 500);
   if (!message) return;
   buffer.push(ctx ? { message, at: Date.now(), ctx } : { message, at: Date.now() });
   if (buffer.length > 50) buffer.splice(0, buffer.length - 50);
