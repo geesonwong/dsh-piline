@@ -61,6 +61,14 @@ export function parseOptionTokens(q: AskQuestion, raw: any): string[] {
      先按分隔符拆会把标签拆碎，选中的答案被判成空（T014-3）。 */
   const exact = labelOfToken(q, whole);
   if (exact) return [exact];
+  /* 标签入库前已剥掉自带序号；聊天里仍照原样回「B. 到此 为止」（标签内部还有空格）时，
+     去掉一个 A–H 编号前缀再按完整标签认一次，别把它拆碎成缺答。 */
+  const cut = SELF_NUMBER_RE.exec(whole);
+  if (cut) {
+    const rest = whole.slice(cut[0].length).trim();
+    const hit = rest ? q.options.find((o: AskOption) => o.label === rest)?.label : '';
+    if (hit) return [hit];
+  }
   const out: string[] = [], labels = q.options.map((o: AskOption) => o.label).sort((a, b) => b.length - a.length);
   for (const part of whole.split(/[、,，\s]+/).filter(Boolean)) {
     const direct = labelOfToken(q, part);

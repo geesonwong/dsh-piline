@@ -325,6 +325,11 @@ test('self-numbered option labels lose their duplicate A./B. prefix exactly once
     const r2 = svc.answerBatch(next.batchId, [{ messageId: next.messageId, selected: ['继续推进'], text: '' }], 'ui-session-7');
     assert.equal(r2.answered, 1);
     assert.equal(askRow(svc, next.messageId).answer, '继续推进');
+    /* 聊天回复里仍按 Agent 原先自带的「B. 到此 为止」写法作答（标签内部还有空格），也能认到去掉序号后的同一选项。 */
+    const again = svc.askUser(l1, { title: '最后一次？', options: [{ label: 'A. 继续 推进', description: '' }, { label: 'B. 到此 为止', description: '' }] });
+    const r3 = svc.answerBatchFromChat(l1, { batchLabel: again.batchLabel, answers: [{ n: 1, options: 'B. 到此 为止' }] });
+    assert.equal(r3.answered, 1);
+    assert.equal(askRow(svc, again.messageId).answer, '到此 为止');
   } finally { close(svc, root); }
 });
 
