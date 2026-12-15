@@ -35,6 +35,12 @@ test('toolbar: status multi-select + ZEN replace the segmented buttons and the o
 
 test('status dropdown: hover opens, leave closes late, outside click and Escape close, panel has real content only', () => {
   assert.match(menu, /onPointerEnter=\{\(\) => schedule\(true, OPEN_DELAY\)\} onPointerLeave=\{\(\) => schedule\(false, CLOSE_DELAY\)\}/, 'hover open / delayed close');
+  /* 2026-12-15 修正：悬停已经把面板打开时，点击只「钉住」不关闭（旧逻辑 setOpen(v => !v) 会把它关掉）。 */
+  assert.match(menu, /hoverOpened = useRef\(false\)/, 'a ref records whether the current open state was caused by hover');
+  assert.match(menu, /setOpen\(was => \{ hoverOpened\.current = next && !was; return next; \}\)/, 'the deferred hover open marks the panel as hover-opened only when it was closed before');
+  assert.match(menu, /const onButtonClick = \(\) => \{ cancel\(\); const pin = open && hoverOpened\.current; hoverOpened\.current = false; if \(!pin\) setOpen\(v => !v\); \};/, 'click pins a hover-opened panel (cancels the pending close) and toggles otherwise');
+  assert.match(menu, /title=\{tr\('tasks\.filter\.statusTitle'\)\} onClick=\{onButtonClick\}>/, 'the button click goes through the pin-aware handler');
+  assert.match(bundle, /hoverOpened/, 'the hover-opened pin logic is in the built bundle');
   assert.match(menu, /const OPEN_DELAY = 120, CLOSE_DELAY = 260;/, 'close delay is longer than the open delay');
   assert.match(menu, /document\.addEventListener\('pointerdown', onDown, true\)/, 'outside pointerdown closes the panel');
   assert.match(menu, /<EscapeCatch onEscape=\{\(\) => setOpen\(false\)\} \/>/, 'Escape closes the panel');
