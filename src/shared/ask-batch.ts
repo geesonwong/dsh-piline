@@ -34,7 +34,7 @@ export function normalizeAskQuestions(p: any): AskQuestion[] {
 
 /** 读取落库的 options_json：v26 起为对象数组，历史行为字符串数组。 */
 export function parseStoredOptions(json: any): AskOption[] {
-  let raw: any = json; if (typeof raw === 'string') { try { raw = JSON.parse(raw || '[]'); } catch { return []; } }
+  let raw: unknown = json; if (typeof raw === 'string') { try { raw = JSON.parse(raw || '[]'); } catch { return []; } }
   return Array.isArray(raw) ? raw.map((o: any, i: number) => optOf(o, i, true)).filter((o: AskOption) => o.label) : [];
 }
 

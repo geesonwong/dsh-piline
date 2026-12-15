@@ -1,6 +1,6 @@
-export const stripSharedId = (id: any) => String(id || '').replace(/^shared:(agent|graph|version):/, '');
+export const stripSharedId = (id: unknown) => String(id || '').replace(/^shared:(agent|graph|version):/, '');
 const listOf = (agents: any): any[] => (agents instanceof Map ? [...agents.values()] : Array.isArray(agents) ? agents : []);
-const nameOf = (a: any) => (a ? a.displayName || a.name || '' : '');
+const nameOf = (a: { displayName?: string; name?: string } | null | undefined) => (a ? a.displayName || a.name || '' : '');
 
 export function l1OwnerOf(graph: any, agents: any) {
   const rawId = stripSharedId(graph?.defaultL1AgentId), list = listOf(agents).filter((a: any) => a?.id);
@@ -26,7 +26,7 @@ export function resolveNodeAgent(node: any, graph: any, agents: any, sessions?: 
   const list = Array.isArray(sessions) ? sessions : (Array.isArray(graph?.sessions) ? graph.sessions : []);
   const sess = node?.sessionKey ? (list.find((s: any) => s.key === node.sessionKey) || null) : null, l1 = l1OwnerOf(graph, agents);
   const isL1 = node?.assigneeKind === 'l1_owner' || sess?.kind === 'l1_owner' || node?.sessionKey === 'l1';
-  const view = (agent: any, name: string) => ({ isL1, agent, name, session: sess });
+  const view = (agent: { displayName?: string; name?: string; kind?: string } | null, name: string) => ({ isL1, agent, name, session: sess });
   if (isL1) return view(l1.agent || null, l1.agent ? nameOf(l1.agent) : l1.name || '');
   const raw = node?.kind === 'human' ? ((sess?.kind === 'human' ? resolveSessionAgent(sess, graph, agents) : null) || findAgentIn(agents, node?.agentId)) : ((sess?.agentId ? findAgentIn(agents, sess.agentId) : null) || findAgentIn(agents, node?.agentId));
   const agent = node?.kind === 'human' ? ((raw && raw.kind === 'human' ? raw : raw || null)) : raw;

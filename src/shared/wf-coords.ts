@@ -2,7 +2,7 @@
 
 export const wfSizeOf = (role: any) => (role === 'start' || role === 'end' ? { w: 46, h: 46 } : { w: 240, h: 108 });
 export const wfHasPos = (n: any) => Number.isFinite(Number(n.x)) && Number.isFinite(Number(n.y)) && !(Number(n.x) === 0 && Number(n.y) === 0);
-const kindOf = (e: any) => e.kind || 'flow';
+const kindOf = (e: { kind?: string }) => e.kind || 'flow';
 
 export function wfFlowLevels(nodes: any[], edges: any[], includeRework = false): Map<string, number | null> {
   const keys = new Set(nodes.map(n => n.key)), level = new Map<string, number | null>(nodes.map(n => [n.key, null]));

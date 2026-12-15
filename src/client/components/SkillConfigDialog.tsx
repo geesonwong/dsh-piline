@@ -48,7 +48,7 @@ export function SkillConfigDialog({ scope, skills, ownedSkills, catalog, getWork
   const [editing, setEditing] = useState<Editing | null>(null), [skillQuery, setSkillQuery] = useState(''), [expanded, setExpanded] = useState<string | null>(null);
   const pickRef = useRef<HTMLDivElement | null>(null);
   const activeSkillEl = () => pickRef.current?.querySelector(`[data-skill-exp="${CSS.escape(expanded || '')}"]`);
-  const isActive = (t: any) => Boolean(activeSkillEl()?.contains(t instanceof Node ? t : null));
+  const isActive = (t: EventTarget | null) => Boolean(activeSkillEl()?.contains(t instanceof Node ? t : null));
   useOutsideClose(pickRef, () => setExpanded(null), { active: !!expanded, ignore: isActive });
   useOutsideClose(pickRef, () => setExpanded(null), { active: !!expanded, event: 'focusin', ignore: isActive });
 

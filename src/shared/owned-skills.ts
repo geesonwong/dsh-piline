@@ -46,7 +46,7 @@ const collectNames = (raw: any, pred?: (s: OwnedSkill) => boolean): string[] => 
   for (const s of parseOwnedSkills(raw)) { const name = String(s.name || '').trim(); if (name && (!pred || pred(s))) seen.add(name); }
   return [...seen];
 };
-export const ownedSkillNames = (raw: any): string[] => collectNames(raw); export const ownedSkillsNameJson = (raw: any): string => JSON.stringify(collectNames(raw).map(name => ({ name })));
+export const ownedSkillNames = (raw: unknown): string[] => collectNames(raw); export const ownedSkillsNameJson = (raw: unknown): string => JSON.stringify(collectNames(raw).map(name => ({ name })));
 export const ownedSkillNamesNeedingCatalog = (raw: any): string[] => collectNames(raw, s => !hasFiles(s));
 export const embeddedOwnedSkillNames = (raw: any): string[] => collectNames(raw, hasFiles);
 
@@ -97,8 +97,8 @@ function validateSkillList(input: any, opts: { reservedNames?: Iterable<string>;
   });
   return { ok: errors.length === 0, errors, skills };
 }
-export const validateOwnedSkills = (input: any, options: { reservedNames?: Iterable<string>; label?: string } = {}) => validateSkillList(input, { ...options, allowRefs: false });
-export const validateOwnedSkillRefs = (input: any, options: { label?: string; reservedNames?: Iterable<string> } = {}) => validateSkillList(input, { ...options, allowRefs: true });
+export const validateOwnedSkills = (input: unknown, options: { reservedNames?: Iterable<string>; label?: string } = {}) => validateSkillList(input, { ...options, allowRefs: false });
+export const validateOwnedSkillRefs = (input: unknown, options: { label?: string; reservedNames?: Iterable<string> } = {}) => validateSkillList(input, { ...options, allowRefs: true });
 export const compactOwnedSkills = (skills: OwnedSkill[]): Array<{ name: string; files?: Record<string, string> }> => (Array.isArray(skills) ? skills : []).map(s => (hasFiles(s) ? { name: s.name, files: s.files } : { name: s.name }));
 
 export function ownedSkillsConflictErrors(owners: Array<{ label: string; skills: OwnedSkill[] }>): string[] {

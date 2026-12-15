@@ -17,7 +17,7 @@ export async function load(scope: string, sessionId?: string, opts: { silent?: b
 }
 
 export const refreshLoadedScopes = (frame?: ChangeFrame | null): void => refreshLoadedScopesCore(frame); setScopeLoader(load);
-setChannelMessageHandler((payload: any) => refreshLoadedScopes(payload && typeof payload === 'object' ? payload : null));
+setChannelMessageHandler((payload: unknown) => refreshLoadedScopes((payload && typeof payload === 'object' ? payload : null) as ChangeFrame | null));
 
 export function adoptState(scope: string, envelope: any, sessionId?: string): void { const c = cacheFor(scope, sessionId);
   c.state = normalizeState(c.state, envelope?.data, scope); c.error = null; c.failed = false; if (typeof envelope?.rev === 'number') c.rev = envelope.rev;
@@ -25,12 +25,12 @@ export function adoptState(scope: string, envelope: any, sessionId?: string): vo
 }
 
 export function usePiline(scope: string, sessionId?: string) { const [, force] = useState(0);
-  useEffect(() => { setChannelMessageHandler((payload: any) => refreshLoadedScopes(payload && typeof payload === 'object' ? payload : null)); const un = subscribeStore(scope, () => force((x: number) => x + 1)); if (!cacheFor(scope, sessionId).state) load(scope, sessionId); return un; }, [scope, sessionId]);
+  useEffect(() => { setChannelMessageHandler((payload: unknown) => refreshLoadedScopes((payload && typeof payload === 'object' ? payload : null) as ChangeFrame | null)); const un = subscribeStore(scope, () => force((x: number) => x + 1)); if (!cacheFor(scope, sessionId).state) load(scope, sessionId); return un; }, [scope, sessionId]);
   const c = cacheFor(scope, sessionId), failed = !c.state && (c.failed || c.error);
   return { state: c.state, error: failed ? c.error : null, loading: c.loading, updatedAt: c.updatedAt, reload: () => load(scope, sessionId) };
 }
 export function useStoreTick(): number { const [tick, setTick] = useState(storeTick);
-  useEffect(() => { setChannelMessageHandler((payload: any) => refreshLoadedScopes(payload && typeof payload === 'object' ? payload : null)); const uns = SCOPES.map(s => subscribeStore(s, () => setTick(++storeTick))); return () => { uns.forEach(un => un()); }; }, []);
+  useEffect(() => { setChannelMessageHandler((payload: unknown) => refreshLoadedScopes((payload && typeof payload === 'object' ? payload : null) as ChangeFrame | null)); const uns = SCOPES.map(s => subscribeStore(s, () => setTick(++storeTick))); return () => { uns.forEach(un => un()); }; }, []);
   return tick;
 }
 export const useTick = (ms: number): void => { const [, set] = useState(0);
@@ -44,17 +44,17 @@ export function useStoreSync(store: { listeners: Set<() => void> }): void { cons
 }
 
 /** ST-08：元素尺寸观察的唯一实现（ResizeObserver + window resize 回退）。调用点只传 ref 与测量回调。 */
-export function useResize(ref: any, apply: () => void, deps: any[], targets?: (el: any) => any[]): void { useLayoutEffect(() => { const el = ref.current;
-    if (!el) return; const list = (targets ? targets(el) : [el]).filter(Boolean); if (!list.length) return; apply(); window.addEventListener('resize', apply);
+export function useResize<T extends Element>(ref: { current: T | null }, apply: () => void, deps: readonly unknown[], targets?: (el: T) => Array<Element | null | undefined>): void { useLayoutEffect(() => { const el = ref.current;
+    if (!el) return; const list = (targets ? targets(el) : [el]).filter(Boolean) as Element[]; if (!list.length) return; apply(); window.addEventListener('resize', apply);
     if (typeof ResizeObserver === 'undefined') return () => window.removeEventListener('resize', apply); const ro = new ResizeObserver(apply);
     for (const node of list) ro.observe(node); return () => { ro.disconnect(); window.removeEventListener('resize', apply); };
   }, deps);
 }
 
 /** ST-07：点外关闭的唯一实现（pointerdown/mousedown/focusin 由调用方按原语义指定）。 */
-export function useOutsideClose(ref: any, onOutside: (e: any) => void, opts: { active?: boolean; event?: string; capture?: boolean; ignore?: (t: any) => boolean } = {}): void {
+export function useOutsideClose(ref: { current: Node | null } | null, onOutside: (e: Event) => void, opts: { active?: boolean; event?: string; capture?: boolean; ignore?: (t: EventTarget | null) => boolean } = {}): void {
   const { active = true, event = 'mousedown', capture = false, ignore } = opts; const handler = useRef(onOutside); handler.current = onOutside;
-  useEffect(() => { if (!active) return; const on = (e: any) => { const t = e.target; if (ignore ? ignore(t) : ref?.current?.contains(t)) return;
+  useEffect(() => { if (!active) return; const on = (e: Event) => { const t = e.target; if (ignore ? ignore(t) : ref?.current?.contains(t as Node)) return;
       handler.current(e);
     };
     document.addEventListener(event, on, capture); return () => document.removeEventListener(event, on, capture);
