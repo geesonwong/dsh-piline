@@ -4,7 +4,6 @@ import { loadTreeUi, saveTreeUi } from '../../store/prefs';
 import { openAgentSession } from '../../bridge/resource';
 import { AgentTree } from '../agents/AgentTree';
 import { TasksView } from './TasksView';
-import { useResize } from '../../store/piline-store';
 
 const clampTreeW = (w: number) => Math.max(240, Math.min(600, w));
 
@@ -18,14 +17,21 @@ export function TaskWorkspace(props: any) {
   const treeChats = Array.isArray(props.state.agentChats) ? props.state.agentChats : [];
   const wsName = String(props.state.workspace?.name || '').trim();
 
-  useResize(rootRef, () => {
-    const el = rootRef.current; if (!el) return;
-    const root = el.closest?.('.pl-root') || null;
-    setBarWide((el.clientWidth || 0) >= 720);
-    const rr = (root || el).getBoundingClientRect();
-    let padB = 0; try { padB = parseFloat(getComputedStyle(root || el).paddingBottom || '0') || 0; } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ }
-    setAvail(Math.max(320, Math.round(rr.bottom - padB - el.getBoundingClientRect().top)));
-  }, [], el => [el, el.closest?.('.pl-root')]);
+  useLayoutEffect(() => {
+    const el = rootRef.current, root = el?.closest?.('.pl-root') || null;
+    if (!el) return;
+    const apply = () => {
+      setBarWide((el.clientWidth || 0) >= 720);
+      const rr = (root || el).getBoundingClientRect();
+      let padB = 0; try { padB = parseFloat(getComputedStyle(root || el).paddingBottom || '0') || 0; } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ }
+      setAvail(Math.max(320, Math.round(rr.bottom - padB - el.getBoundingClientRect().top)));
+    };
+    apply();
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(apply) : null;
+    if (ro) { ro.observe(el); if (root) ro.observe(root); }
+    window.addEventListener('resize', apply);
+    return () => { ro?.disconnect(); window.removeEventListener('resize', apply); };
+  }, []);
   useEffect(() => () => { cleanupRef.current?.(); }, []);
 
   const startTreeResize = (e: React.PointerEvent<HTMLDivElement>) => {

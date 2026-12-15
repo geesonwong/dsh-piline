@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useLayoutEffect, useRef, useCallback } from 'react';
 import { tr, errText, LangButton } from '../../i18n';
 import { postAction } from '../../store/api';
-import { useStoreTick, useResize } from '../../store/piline-store';
+import { useStoreTick } from '../../store/piline-store';
 import { PlRoot } from '../../store/theme';
 import { nextOverlayKey, OverlaySlot } from '../../bridge/overlay';
 import { copyToClipboard } from '../../bridge/resource';
@@ -34,7 +34,13 @@ export function PanelShell({
   const rootRef = useRef<HTMLDivElement>(null), overlayKeyRef = useRef<string | null>(null);
   if (!overlayKeyRef.current) overlayKeyRef.current = nextOverlayKey();
   const [moreOpen, setMoreOpen] = useState(false), [headNarrow, setHeadNarrow] = useState(false);
-  useResize(rootRef, () => { if (collapsibleTools) setHeadNarrow((rootRef.current?.clientWidth || 0) < 620); }, [collapsibleTools]);
+  useLayoutEffect(() => {
+    const el = rootRef.current; if (!el || !collapsibleTools) return;
+    const apply = () => setHeadNarrow(el.clientWidth < 620); apply();
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(apply) : null;
+    ro?.observe(el); window.addEventListener('resize', apply);
+    return () => { ro?.disconnect(); window.removeEventListener('resize', apply); };
+  }, [collapsibleTools]);
   useEffect(() => {
     if (!toast || toast.sticky) return;
     const t = setTimeout(() => setToast(null), toast.kind === 'error' ? 6000 : 2600);

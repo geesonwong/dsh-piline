@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { PL_THEME_MODES, loadThemeMode, saveThemeMode } from './prefs';
 import { useLang, langAttr } from '../i18n';
-import { useStoreSync, useResize } from './piline-store';
+import { useStoreSync } from './piline-store';
 
 export { PL_THEME_MODES };
 const h = React.createElement;
@@ -46,6 +46,11 @@ export function PlRoot({ className, domRef, children }: { className?: string; do
   const theme = usePluginTheme(); useLang();
   const localRef = useRef<HTMLDivElement | null>(null), hostRef = domRef || localRef;
   const [narrow, setNarrow] = useState(false);
-  useResize(hostRef, () => { const el: any = hostRef.current; if (el) setNarrow(el.clientWidth < 620); }, []);
+  useEffect(() => {
+    const el: any = hostRef.current; if (!el) return;
+    const apply = () => setNarrow(el.clientWidth < 620); apply();
+    if (typeof ResizeObserver === 'undefined') { window.addEventListener('resize', apply); return () => window.removeEventListener('resize', apply); }
+    const ro = new ResizeObserver(apply); ro.observe(el); return () => ro.disconnect();
+  }, []);
   return h('div', { ref: hostRef, className: (className || 'pl-root') + (narrow ? ' narrow' : ''), 'data-pl-theme': theme.resolved, lang: langAttr() }, children);
 }

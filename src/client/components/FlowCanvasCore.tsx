@@ -5,7 +5,6 @@ import { wfSizeOf, wfLayout, wfHasPos, wfRows, wfReworkBulge } from '../../share
 import { fitCenter } from '../../shared/canvas-fit';
 import { StatusIcon, NodeKindIcon } from './Icons';
 import { Avatar } from './Avatar';
-import { useResize } from '../store/piline-store';
 
 type Pt = { key: string; x: number; y: number; role: string };
 const sizeOf = (role: any) => (role === 'start' || role === 'end') ? { w: 44, h: 44 } : { w: 120, h: 68 };
@@ -86,14 +85,18 @@ export const CanvasLegend = () => (
 
 export function FitToBox({ children, mode = 'contain' }: { children?: React.ReactNode; mode?: 'contain' | 'width' }) {
   const boxRef = useRef<HTMLDivElement | null>(null), [fit, setFit] = useState({ scale: 1, dx: 0, dy: 0 });
-  const measure = () => {
+  useEffect(() => {
     const box = boxRef.current; if (!box) return;
-    const inner = box.firstElementChild as any; if (!inner) return;
-    const cw = inner.scrollWidth || inner.offsetWidth || 1, ch = inner.scrollHeight || inner.offsetHeight || 1, aw = box.clientWidth, ah = box.clientHeight;
-    if (!aw || !ah) return;
-    setFit(mode === 'width' ? { scale: Math.min(1, aw / Math.max(1, cw)), dx: 0, dy: 0 } : fitCenter(aw, ah, cw, ch));
-  };
-  useResize(boxRef, measure, [children, mode], box => [box, box.firstElementChild]);
+    const measure = () => {
+      const inner = box.firstElementChild as any; if (!inner) return;
+      const cw = inner.scrollWidth || inner.offsetWidth || 1, ch = inner.scrollHeight || inner.offsetHeight || 1, aw = box.clientWidth, ah = box.clientHeight;
+      if (!aw || !ah) return;
+      setFit(mode === 'width' ? { scale: Math.min(1, aw / Math.max(1, cw)), dx: 0, dy: 0 } : fitCenter(aw, ah, cw, ch));
+    };
+    measure(); if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(measure); ro.observe(box); if (box.firstElementChild) ro.observe(box.firstElementChild);
+    return () => ro.disconnect();
+  }, [children, mode]);
   return mode === 'width'
     ? <div className="pl-fit pl-fit-scroll" ref={boxRef}><div className="pl-fit-natural" style={{ transform: `scale(${fit.scale})` }}>{children}</div></div>
     : <div className="pl-fit" ref={boxRef}><div className="pl-fit-inner" style={{ transform: `translate(-50%, -50%) scale(${fit.scale})` }}>{children}</div></div>;

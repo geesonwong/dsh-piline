@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { tr, errText } from '../i18n';
 import { scopeRectOf } from '../bridge/overlay';
-import { useResize } from '../store/piline-store';
 
 export const FOCUSABLE = 'input,textarea,select,button,[href],[tabindex]:not([tabindex="-1"])';
 type Rect = { left: number; top: number; width: number; height: number };
@@ -31,7 +30,14 @@ export function EscapeCatch({ onEscape }: { onEscape: () => void }) {
 
 export function useScopeRect(ref: React.RefObject<any>, scopeOf: (el: any) => Rect, hostSelector: string, enabled = true) {
   const [rect, setRect] = useState<Rect | null>(null);
-  useResize(ref, () => setRect(scopeOf(ref.current)), [enabled], el => enabled ? [el, el.closest?.(hostSelector)] : []);
+  useEffect(() => {
+    if (!enabled) return;
+    const apply = () => setRect(scopeOf(ref.current)); apply();
+    window.addEventListener('resize', apply);
+    const host = ref.current?.closest?.(hostSelector), ro = typeof ResizeObserver !== 'undefined' && host ? new ResizeObserver(apply) : null;
+    ro?.observe(host);
+    return () => { window.removeEventListener('resize', apply); ro?.disconnect(); };
+  }, [enabled]);
   return rect;
 }
 
