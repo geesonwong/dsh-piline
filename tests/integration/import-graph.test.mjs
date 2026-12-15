@@ -18,17 +18,24 @@ const listFiles = (dir, exts = ['.ts', '.tsx']) => {
   return out;
 };
 
+const resolveImport = (fromFile, spec) => {
+  let target = resolve(fromFile, '..', spec.endsWith('.js') ? spec.replace(/\.js$/, '.ts') : spec);
+  if (/\.(ts|tsx|css|json|mjs)$/.test(target)) {
+    if (target.endsWith('.js')) target = target.replace(/\.js$/, '.ts');
+    try { statSync(target); return target; } catch { return null; }
+  }
+  for (const candidate of [`${target}.ts`, `${target}.tsx`, join(target, 'index.ts'), join(target, 'index.tsx')]) {
+    try { statSync(candidate); return candidate; } catch {}
+  }
+  return null;
+};
+
 const importsOf = (file) => {
   const text = readFileSync(file, 'utf8');
   const out = [];
   for (const m of text.matchAll(/(?:from\s*|import\s*\(\s*)['"](\.[^'"]+)['"]/g)) {
-    let target = resolve(file, '..', m[1]);
-    if (!target.endsWith('.ts') && !target.endsWith('.tsx')) {
-      try { if (statSync(target).isDirectory()) target = join(target, 'index.ts'); } catch {}
-    }
-    if (target.endsWith('.js')) target = target.replace(/\.js$/, '.ts');
-    try { statSync(target); } catch { continue; }
-    out.push(target);
+    const target = resolveImport(file, m[1]);
+    if (target) out.push(target);
   }
   return out;
 };
