@@ -1,5 +1,5 @@
 import { isReadonlyAction } from '../../shared/contracts';
-import { cacheFor, normalizeState, adoptRevision, notify, announceChange } from './piline-store';
+import { cacheFor, normalizeState, adoptRevision, notify, announceChange } from './store-core';
 
 export type ActionResult<T = any> = { ok: true; data: T } | { ok: false; error: string; code?: string };
 

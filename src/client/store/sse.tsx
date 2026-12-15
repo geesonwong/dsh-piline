@@ -1,11 +1,10 @@
 import { refreshLoadedScopes } from './piline-store';
+import { sseState, adoptRevision } from './store-core';
 
 const SSE_STALE_MS = 45000, SSE_WATCHDOG_TICK_MS = 5000, SSE_REBUILD_MIN_GAP_MS = 15000;
-export const sseState = { opens: 0, errors: 0, lastRev: null as number | null, phase: 'idle', lastEventAt: null as number | null, reconnects: 0, lastRebuildAt: 0 };
 let stream: EventSource | null = null, watchdogTimer: ReturnType<typeof setInterval> | null = null, visibilityBound = false, rebuildNeedsRefetch = false;
 
-export const getSseState = () => sseState;
-export const adoptRevision = (rev: any): void => { if (typeof rev === 'number' && (sseState.lastRev === null || rev > sseState.lastRev)) sseState.lastRev = rev; };
+export { sseState, getSseState, adoptRevision } from './store-core';
 
 function ensureSse(): void {
   if (stream || typeof EventSource === 'undefined') return;
