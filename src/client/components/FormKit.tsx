@@ -19,11 +19,17 @@ import { tr } from '../i18n';
    旧 FormPrimitives 调用形状（id/label/children/className/style → pl-field + label[for]）与
    FormKit 形状（label/hint/error/_htmlFor → pl-fk-field）由同一函数按 props 出两种 DOM，样式类不变。 */
 export function Field({ id, label, hint, error, className, style, children }: any) {
-  const classic = className !== undefined || style !== undefined || (id !== undefined && hint === undefined && error === undefined); if (classic) return (
+  const classic = className !== undefined || style !== undefined || (id !== undefined && hint === undefined && error === undefined);
+  if (classic) return (
     <div className={'pl-field' + (className ? ' ' + className : '')} style={style}><label htmlFor={id}>{label}</label>{children}</div>
   );
-  return ( <div className="pl-fk-field"> <label className="pl-fk-label" _htmlFor={id}>{label}</label> {children}
-      {hint && !error ? <div className="pl-fk-hint">{hint}</div> : null} {error ? <div className="pl-fk-error">{error}</div> : null} </div>);
+  return (
+    <div className="pl-fk-field">
+      <label className="pl-fk-label" _htmlFor={id}>{label}</label>
+      {children}
+      {hint && !error ? <div className="pl-fk-hint">{hint}</div> : null}
+      {error ? <div className="pl-fk-error">{error}</div> : null}
+    </div>);
 }
 
 export function TextInput({ value, onChange, placeholder, disabled, ariaLabel, id, maxLength }: any) {
@@ -37,16 +43,26 @@ export function TextArea({ value, onChange, placeholder, rows = 3, disabled, ari
 }
 
 
-export function RadioRow({ value, options, onChange, ariaLabel }: any) { return ( <div className="pl-fk-radio" role="radiogroup" aria-label={ariaLabel}
-      onKeyDown={(e: any) => { const keys = ['ArrowLeft', 'ArrowRight']; if (!keys.includes(e.key)) return; e.preventDefault();
-        const vs = options.map((o: any) => o.value), i = vs.indexOf(value); const next = vs[(i + (e.key === 'ArrowLeft' ? vs.length - 1 : 1)) % vs.length];
+export function RadioRow({ value, options, onChange, ariaLabel }: any) {
+  return (
+    <div className="pl-fk-radio" role="radiogroup" aria-label={ariaLabel}
+      onKeyDown={(e: any) => {
+        const keys = ['ArrowLeft', 'ArrowRight'];
+        if (!keys.includes(e.key)) return;
+        e.preventDefault();
+        const vs = options.map((o: any) => o.value), i = vs.indexOf(value);
+        const next = vs[(i + (e.key === 'ArrowLeft' ? vs.length - 1 : 1)) % vs.length];
         onChange?.(next); e.currentTarget.querySelector(`[data-value="${next}"]`)?.focus();
-      }}> {options.map((o: any) => (
+      }}>
+      {options.map((o: any) => (
         <button key={o.value} type="button" role="radio" aria-checked={value === o.value} data-value={o.value} tabIndex={value === o.value ? 0 : -1}
-          className={'pl-fk-radio-opt' + (value === o.value ? ' on' : '')} onClick={() => onChange?.(o.value)}>{o.icon || null}{o.label}</button>))} </div>);
+          className={'pl-fk-radio-opt' + (value === o.value ? ' on' : '')}
+          onClick={() => onChange?.(o.value)}>{o.icon || null}{o.label}</button>))}
+    </div>);
 }
 
-export function Select({ value, onChange, children, ariaLabel, disabled, id }: any) { return (
+export function Select({ value, onChange, children, ariaLabel, disabled, id }: any) {
+  return (
     <select id={id} className="pl-fk-select" value={value ?? ''} disabled={disabled} aria-label={ariaLabel}
       onChange={(e: any) => onChange?.(e.target.value)}>{children}</select>);
 }
@@ -59,38 +75,66 @@ export function SearchPick({ onOpen, avatar, name, desc, placeholder, fallback, 
      不再重复一遍同样的头像/名字，符合「先值后控件、同一语义只出现一次」。 */
   if (compact) return (
     <button type="button" className="pl-fk-searchpick pl-fk-action" aria-haspopup="dialog" aria-label={ariaLabel || tr('common.change')} onClick={onOpen}>
-      <span className="n">{tr('common.change')}</span><Caret /> </button>); return (
+      <span className="n">{tr('common.change')}</span><Caret />
+    </button>);
+  return (
     <button type="button" className="pl-fk-searchpick pl-wf-agentctl" aria-haspopup="dialog" aria-label={ariaLabel || name || placeholder || ''} onClick={onOpen}>
-      {avatar || null} {name ? <span className="n">{name}</span> : <span className="ph">{placeholder || tr('common.unset')}</span>}
-      {name && desc ? <span className="d">{desc}</span> : null} <Caret />
-      {!name && fallback ? <span className="pl-avatar pl-avatar-fallback">{fallback}</span> : null} </button>);
+      {avatar || null}
+      {name ? <span className="n">{name}</span> : <span className="ph">{placeholder || tr('common.unset')}</span>}
+      {name && desc ? <span className="d">{desc}</span> : null}
+      <Caret />
+      {!name && fallback ? <span className="pl-avatar pl-avatar-fallback">{fallback}</span> : null}
+    </button>);
 }
 
-export function Chips({ items, emptyText }: any) { return ( <div className="pl-fk-chips"> {items.length ? items.map((it: any) => (
-        <span key={it.key} className={'pl-fk-chip' + (it.owned ? ' owned' : '')} title={it.title || ''}> {it.def ? <span className="def">{it.def}</span> : null}
+export function Chips({ items, emptyText }: any) {
+  return (
+    <div className="pl-fk-chips">
+      {items.length ? items.map((it: any) => (
+        <span key={it.key} className={'pl-fk-chip' + (it.owned ? ' owned' : '')} title={it.title || ''}>
+          {it.def ? <span className="def">{it.def}</span> : null}
           <span className="txt">{it.label}</span>
           {it.onRemove ? <button type="button" aria-label={it.removeLabel || tr('common.delete')} onClick={it.onRemove}>×</button> : null}
-        </span>)) : <span className="pl-fk-hint">{emptyText || tr('common.unset')}</span>} </div>);
+        </span>)) : <span className="pl-fk-hint">{emptyText || tr('common.unset')}</span>}
+    </div>);
 }
 
-export function ReadonlyCard({ avatar, name, slug, badge, subline }: any) { return ( <div className="pl-fk-card"> <div className="pl-fk-card-row">
-        {avatar || null} <span className="pl-fk-card-name">{name}</span> {slug ? <span className="pl-fk-card-slug">{slug}</span> : null} {badge || null} </div>
-      {subline ? <div className="pl-fk-hint">{subline}</div> : null} </div>);
+export function ReadonlyCard({ avatar, name, slug, badge, subline }: any) {
+  return (
+    <div className="pl-fk-card">
+      <div className="pl-fk-card-row">
+        {avatar || null}
+        <span className="pl-fk-card-name">{name}</span>
+        {slug ? <span className="pl-fk-card-slug">{slug}</span> : null}
+        {badge || null}
+      </div>
+      {subline ? <div className="pl-fk-hint">{subline}</div> : null}
+    </div>);
 }
 
-export function RowList({ children, ariaLabel }: any) { return <div className="pl-fk-rows" role="list" aria-label={ariaLabel}>{children}</div>;
+export function RowList({ children, ariaLabel }: any) {
+  return <div className="pl-fk-rows" role="list" aria-label={ariaLabel}>{children}</div>;
 }
 
-export function Row({ keyId, primary, secondary, trailing, className }: any) { return (
-    <div className={'pl-fk-row' + (className ? ' ' + className : '')} role="listitem" data-row={keyId}> <div className="pl-fk-row-main">{primary}</div>
-      {secondary ? <div className="pl-fk-row-sec">{secondary}</div> : null} {trailing ? <div className="pl-fk-row-actions">{trailing}</div> : null} </div>);
+export function Row({ keyId, primary, secondary, trailing, className }: any) {
+  return (
+    <div className={'pl-fk-row' + (className ? ' ' + className : '')} role="listitem" data-row={keyId}>
+      <div className="pl-fk-row-main">{primary}</div>
+      {secondary ? <div className="pl-fk-row-sec">{secondary}</div> : null}
+      {trailing ? <div className="pl-fk-row-actions">{trailing}</div> : null}
+    </div>);
 }
 
-export function Section({ title, actions, children, ariaLabel }: any) { return ( <section className="pl-fk-section" aria-label={ariaLabel || title}>
-      {title !== undefined ? <div className="pl-fk-section-head"><h4>{title}</h4>{actions || null}</div> : null} {children} </section>);
+export function Section({ title, actions, children, ariaLabel }: any) {
+  return (
+    <section className="pl-fk-section" aria-label={ariaLabel || title}>
+      {title !== undefined ? <div className="pl-fk-section-head"><h4>{title}</h4>{actions || null}</div> : null}
+      {children}
+    </section>);
 }
 
-export function ButtonRow({ children }: any) { return <div className="pl-fk-btnrow">{children}</div>;
+export function ButtonRow({ children }: any) {
+  return <div className="pl-fk-btnrow">{children}</div>;
 }
 
 /* ===== v0.4 M8 字段三槽位：label → value → control，永不倒置 =====
@@ -98,22 +142,38 @@ export function ButtonRow({ children }: any) { return <div className="pl-fk-btnr
    label 必填；value / control 至少其一；空态是 value 的一种形态（统一空态样式）。 */
 export function FieldBlock({ label, required, value, control, hint, error }: any) {
   if (label === undefined || label === null) throw new Error('FieldBlock requires a label');
-  if (value === undefined && control === undefined) throw new Error('FieldBlock requires value or control'); return (
+  if (value === undefined && control === undefined) throw new Error('FieldBlock requires value or control');
+  return (
     <div className="pl-fk-block" data-field={typeof label === 'string' ? label : undefined}>
       <div className="pl-fk-label">{label}{required ? <span className="pl-fk-required" aria-hidden="true">*</span> : null}</div>
-      {value !== undefined ? <div className="pl-fk-value">{value}</div> : null} {control !== undefined ? <div className="pl-fk-control">{control}</div> : null}
-      {hint && !error ? <div className="pl-fk-hint">{hint}</div> : null} {error ? <div className="pl-fk-error">{error}</div> : null} </div>);
+      {value !== undefined ? <div className="pl-fk-value">{value}</div> : null}
+      {control !== undefined ? <div className="pl-fk-control">{control}</div> : null}
+      {hint && !error ? <div className="pl-fk-hint">{hint}</div> : null}
+      {error ? <div className="pl-fk-error">{error}</div> : null}
+    </div>);
 }
 
 /* 值区原子一：一段文字（主文本 + 可选次要说明）。 */
-export function ValueText({ primary, secondary }: any) { return ( <div className="pl-fk-valuetext"> <span className="pl-fk-valuetext-primary">{primary}</span>
-      {secondary ? <span className="pl-fk-valuetext-sec">{secondary}</span> : null} </div>);
+export function ValueText({ primary, secondary }: any) {
+  return (
+    <div className="pl-fk-valuetext">
+      <span className="pl-fk-valuetext-primary">{primary}</span>
+      {secondary ? <span className="pl-fk-valuetext-sec">{secondary}</span> : null}
+    </div>);
 }
 
 /* 值区原子二：单个实体（头像 + Name + ID(mono 次要) + 可选徽标 + 可选副行）。 */
-export function ValueEntity({ avatar, name, slug, badge, subline }: any) { return ( <div className="pl-fk-valueentity"> <div className="pl-fk-card-row">
-        {avatar || null} <span className="pl-fk-card-name">{name}</span> {slug ? <span className="pl-fk-card-slug">{slug}</span> : null} {badge || null} </div>
-      {subline ? <div className="pl-fk-hint">{subline}</div> : null} </div>);
+export function ValueEntity({ avatar, name, slug, badge, subline }: any) {
+  return (
+    <div className="pl-fk-valueentity">
+      <div className="pl-fk-card-row">
+        {avatar || null}
+        <span className="pl-fk-card-name">{name}</span>
+        {slug ? <span className="pl-fk-card-slug">{slug}</span> : null}
+        {badge || null}
+      </div>
+      {subline ? <div className="pl-fk-hint">{subline}</div> : null}
+    </div>);
 }
 
 /* 平铺单选带图标版（选项可带 icon: 16px inline SVG，currentColor 跟随主题）。 */

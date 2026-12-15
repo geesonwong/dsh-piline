@@ -6,7 +6,8 @@ export function macaronFor(seed: any): string { let x = 0; for (const ch of Stri
 export const avatarBg = (agent: any): string => { const c = String(agent?.avatarColor || '').toUpperCase(); return MACARON_COLORS.includes(c) ? c : macaronFor(agent?.avatarSeed || agent?.name || '?'); };
 export const randomSeed = (): string => Array.from({ length: 8 }, () => ALPHA[Math.floor(Math.random() * ALPHA.length)]).join('');
 
-export const taskNormalNodes = (t: any) => (t?.nodes || []).filter((n: any) => n.nodeRole === 'normal'); export function taskSegments(t: any) {
+export const taskNormalNodes = (t: any) => (t?.nodes || []).filter((n: any) => n.nodeRole === 'normal');
+export function taskSegments(t: any) {
   const ns = taskNormalNodes(t), count = (st: string) => ns.filter((n: any) => n.status === st).length;
   const done = count('done'), running = count('running'), blocked = count('blocked');
   return { total: ns.length, done, running, blocked, todo: Math.max(0, ns.length - done - running - blocked) };

@@ -1,7 +1,10 @@
-import React, { useState, useEffect, useRef } from 'react'; import { PL_THEME_MODES, loadThemeMode, saveThemeMode } from './prefs';
-import { useLang, langAttr } from '../i18n'; import { useStoreSync, useResize } from './piline-store';
+import React, { useState, useEffect, useRef } from 'react';
+import { PL_THEME_MODES, loadThemeMode, saveThemeMode } from './prefs';
+import { useLang, langAttr } from '../i18n';
+import { useStoreSync, useResize } from './piline-store';
 
-export { PL_THEME_MODES }; const h = React.createElement;
+export { PL_THEME_MODES };
+const h = React.createElement;
 const systemPrefersDark = () => { try { return typeof matchMedia === 'function' && matchMedia('(prefers-color-scheme: dark)').matches; } catch { return false; } };
 const resolveThemeMode = (mode: string): 'light' | 'dark' => (mode === 'light' || mode === 'dark') ? mode : (systemPrefersDark() ? 'dark' : 'light');
 const paintAndNotify = () => {
@@ -12,16 +15,25 @@ const paintAndNotify = () => {
 const themeStore: { mode: string; resolved: 'light' | 'dark'; listeners: Set<() => void> } = { mode: loadThemeMode(), resolved: 'light', listeners: new Set() };
 themeStore.resolved = resolveThemeMode(themeStore.mode);
 
-export function setPluginTheme(mode: string): string { themeStore.mode = PL_THEME_MODES.includes(mode) ? mode : 'auto';
-  themeStore.resolved = resolveThemeMode(themeStore.mode); saveThemeMode(themeStore.mode); paintAndNotify(); return themeStore.mode;
+export function setPluginTheme(mode: string): string {
+  themeStore.mode = PL_THEME_MODES.includes(mode) ? mode : 'auto';
+  themeStore.resolved = resolveThemeMode(themeStore.mode);
+  saveThemeMode(themeStore.mode);
+  paintAndNotify();
+  return themeStore.mode;
 }
 export const cyclePluginTheme = (): string => setPluginTheme(PL_THEME_MODES[(PL_THEME_MODES.indexOf(themeStore.mode) + 1) % PL_THEME_MODES.length]);
 
-export function usePluginTheme() { useStoreSync(themeStore); return themeStore;
+export function usePluginTheme() {
+  useStoreSync(themeStore);
+  return themeStore;
 }
 
-export function syncHostTheme(): () => void { themeStore.mode = loadThemeMode(); themeStore.resolved = resolveThemeMode(themeStore.mode); paintAndNotify();
-  const onSystemTheme = () => { if (themeStore.mode !== 'auto') return; const next = resolveThemeMode('auto');
+export function syncHostTheme(): () => void {
+  themeStore.mode = loadThemeMode(); themeStore.resolved = resolveThemeMode(themeStore.mode); paintAndNotify();
+  const onSystemTheme = () => {
+    if (themeStore.mode !== 'auto') return;
+    const next = resolveThemeMode('auto');
     if (next !== themeStore.resolved) { themeStore.resolved = next; paintAndNotify(); }
   };
   let mql: MediaQueryList | null = null;
@@ -30,8 +42,10 @@ export function syncHostTheme(): () => void { themeStore.mode = loadThemeMode();
   return () => { try { mql?.removeEventListener?.('change', onSystemTheme); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ } };
 }
 
-export function PlRoot({ className, domRef, children }: { className?: string; domRef?: any; children?: any }) { const theme = usePluginTheme(); useLang();
-  const localRef = useRef<HTMLDivElement | null>(null), hostRef = domRef || localRef; const [narrow, setNarrow] = useState(false);
+export function PlRoot({ className, domRef, children }: { className?: string; domRef?: any; children?: any }) {
+  const theme = usePluginTheme(); useLang();
+  const localRef = useRef<HTMLDivElement | null>(null), hostRef = domRef || localRef;
+  const [narrow, setNarrow] = useState(false);
   useResize(hostRef, () => { const el: any = hostRef.current; if (el) setNarrow(el.clientWidth < 620); }, []);
   return h('div', { ref: hostRef, className: (className || 'pl-root') + (narrow ? ' narrow' : ''), 'data-pl-theme': theme.resolved, lang: langAttr() }, children);
 }

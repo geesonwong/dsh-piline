@@ -23,7 +23,8 @@ export const FILE_ICON_SVG: Record<string, string> = {
   zip: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="#afb42b" d="M14 17h-2v-2h-2v-2h2v2h2m0-6h-2v2h2v2h-2v-2h-2V9h2V7h-2V5h2v2h2m5-4H5c-1.11 0-2 .89-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2"/></svg>',
 };
 
-const EXT_MAP: Record<string, string> = { md: 'markdown', markdown: 'markdown', mdx: 'markdown', json: 'json', jsonc: 'json',
+const EXT_MAP: Record<string, string> = {
+  md: 'markdown', markdown: 'markdown', mdx: 'markdown', json: 'json', jsonc: 'json',
   js: 'javascript', mjs: 'javascript', cjs: 'javascript', jsx: 'javascript', ts: 'typescript', tsx: 'typescript', mts: 'typescript', cts: 'typescript',
   py: 'python', pyi: 'python', yml: 'yaml', yaml: 'yaml', html: 'html', htm: 'html', css: 'css', scss: 'css', less: 'css', pdf: 'pdf',
   png: 'image', jpg: 'image', jpeg: 'image', gif: 'image', webp: 'image', bmp: 'image', ico: 'image', svg: 'svg',
@@ -35,8 +36,12 @@ const DOTFILE_MAP: Record<string, string> = {
   '.gitignore': 'git', '.gitattributes': 'git', '.git': 'git', license: 'document', licence: 'document', readme: 'markdown', makefile: 'document', dockerfile: 'document',
 };
 
-export function iconKeyFor(name: string, kind?: string): string { if (kind === 'dir') return 'folder'; const lower = String(name || '').toLowerCase();
-  if (DOTFILE_MAP[lower]) return DOTFILE_MAP[lower]; const base = DOTFILE_MAP[lower.replace(/^readme(.|$)/, 'readme')]; if (base) return base;
+export function iconKeyFor(name: string, kind?: string): string {
+  if (kind === 'dir') return 'folder';
+  const lower = String(name || '').toLowerCase();
+  if (DOTFILE_MAP[lower]) return DOTFILE_MAP[lower];
+  const base = DOTFILE_MAP[lower.replace(/^readme(.|$)/, 'readme')];
+  if (base) return base;
   const dot = lower.lastIndexOf('.'), ext = dot >= 0 ? lower.slice(dot + 1) : '';
   return (ext && EXT_MAP[ext]) || (lower.startsWith('.') && EXT_MAP[lower.slice(1)]) || 'file';
 }

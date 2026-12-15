@@ -10,7 +10,8 @@ export const Svg = ({ size = 14, viewBox = '0 0 14 14', className, style, stroke
 export const S = (d: string) => <path d={d} />;
 
 export const PATH_ICONS: Record<string, { viewBox: string; paths: string[]; strokeWidth?: number; fill?: string; stroke?: string; scale?: number }> = {
-  lang: { viewBox: '0 0 14 14', paths: ['M1.5 7h11M2.7 4.1h8.6M2.7 9.9h8.6'] }, back: { viewBox: '0 0 16 16', paths: ['M10 3 L5 8 L10 13'] },
+  lang: { viewBox: '0 0 14 14', paths: ['M1.5 7h11M2.7 4.1h8.6M2.7 9.9h8.6'] },
+  back: { viewBox: '0 0 16 16', paths: ['M10 3 L5 8 L10 13'] },
   folder: { viewBox: '0 0 16 16', paths: ['M1.6 12.4V3.5h3.9l1.5 1.7h5.3a1 1 0 0 1 1 1v6.2a1 1 0 0 1-1 1H2.6a1 1 0 0 1-1-1Z'], strokeWidth: 1.25 },
   folderOpen: { viewBox: '0 0 16 16', paths: ['M6 14l1.45-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.55 6a2 2 0 0 1-1.94 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2'], strokeWidth: 2.1, scale: 0.6667 },
   chevron: { viewBox: '0 0 12 12', paths: ['M4.2 2.6 8.4 6l-4.2 3.4'], strokeWidth: 1.4 },

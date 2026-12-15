@@ -1,19 +1,26 @@
-import React, { useState, useEffect, useRef, useMemo } from 'react'; import { tr } from '../i18n';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
+import { tr } from '../i18n';
 import { priorityBadge, statusText, relativeTime, timeTitle, pressable, agentById, nodeDisplayStatus, taskStatusExtra } from '../lib/format';
-import { wfSizeOf, wfLayout, wfHasPos, wfRows, wfReworkBulge } from '../../shared/wf-coords'; import { fitCenter } from '../../shared/canvas-fit';
-import { StatusIcon, NodeKindIcon } from './Icons'; import { Avatar } from './Avatar'; import { useResize } from '../store/piline-store';
+import { wfSizeOf, wfLayout, wfHasPos, wfRows, wfReworkBulge } from '../../shared/wf-coords';
+import { fitCenter } from '../../shared/canvas-fit';
+import { StatusIcon, NodeKindIcon } from './Icons';
+import { Avatar } from './Avatar';
+import { useResize } from '../store/piline-store';
 
 type Pt = { key: string; x: number; y: number; role: string };
 const sizeOf = (role: any) => (role === 'start' || role === 'end') ? { w: 44, h: 44 } : { w: 120, h: 68 };
 
-function layoutNodes(nodes: any[]): Pt[] { let cursor = 20; return (nodes || []).map(n => {
+function layoutNodes(nodes: any[]): Pt[] {
+  let cursor = 20;
+  return (nodes || []).map(n => {
     const key = n.id || n.key, role = n.nodeRole || n.role || 'normal', nx = Number(n.x), ny = Number(n.y);
     if (Number.isFinite(nx) && Number.isFinite(ny) && !(nx === 0 && ny === 0)) return { key, x: nx, y: ny, role };
     const p: Pt = { key, x: 40, y: cursor, role }; cursor += sizeOf(role).h + 26; return p;
   });
 }
 
-function edgePath(a: any, b: any, kind: string, bulge?: number) { const sa = sizeOf(a.role), sb = sizeOf(b.role);
+function edgePath(a: any, b: any, kind: string, bulge?: number) {
+  const sa = sizeOf(a.role), sb = sizeOf(b.role);
   if (kind !== 'rework') return { d: `M${a.x + sa.w / 2},${a.y + sa.h} L${b.x + sb.w / 2},${b.y}`, labelX: 0, labelY: 0 };
   const x1 = a.x + sa.w, y1 = a.y + sa.h / 2, x2 = b.x + sb.w, y2 = b.y + sb.h / 2, mid = Math.max(x1, x2) + (bulge || 46);
   return { d: `M${x1},${y1} C${mid},${y1} ${mid},${y2} ${x2},${y2}`, labelX: mid + 2, labelY: (y1 + y2) / 2 };
@@ -23,11 +30,13 @@ const canvasSize = (layout: Pt[]) => layout.reduce((a, p) => { const s = sizeOf(
 
 export function TaskFlowCanvas({ nodes, edges, agents, instance, editable, selectedKey, onSelect, layoutOverride }: {
   nodes: any[]; edges: any[]; agents: any; instance?: boolean; editable?: boolean; selectedKey?: string | null; onSelect?: (key: string | null) => void; layoutOverride?: Pt[] | null;
-}) { const layout = useMemo(() => layoutOverride || layoutNodes(nodes), [nodes, layoutOverride]);
+}) {
+  const layout = useMemo(() => layoutOverride || layoutNodes(nodes), [nodes, layoutOverride]);
   const size = useMemo(() => canvasSize(layout), [layout]), pos = useMemo(() => new Map(layout.map(p => [p.key, p])), [layout]);
   const agentMap = useMemo(() => (agents instanceof Map ? agents : agentById(agents || [])), [agents]);
   const rows = useMemo(() => wfRows(nodes.map(n => ({ ...n, key: n.id || n.key })), (edges || []).map(e => ({ fromKey: e.fromId || e.fromKey, toKey: e.toId || e.toKey, kind: e.kind || 'flow' }))), [nodes, edges]);
-  const wires: React.ReactNode[] = [], labels: React.ReactNode[] = []; (edges || []).forEach((e, i) => {
+  const wires: React.ReactNode[] = [], labels: React.ReactNode[] = [];
+  (edges || []).forEach((e, i) => {
     const a = pos.get(e.fromId || e.fromKey), b = pos.get(e.toId || e.toKey); if (!a || !b) return;
     const kind = e.kind || 'flow', p = edgePath(a, b, kind, kind === 'rework' ? wfReworkBulge(rows, edges, e.fromId || e.fromKey, e.toId || e.toKey) : 0);
     wires.push(<path key={'e' + i} className={'pl-gedge' + (kind === 'rework' ? ' loop' : '')} markerEnd={kind === 'rework' ? 'url(#pl-arrow-loop)' : 'url(#pl-arrow)'} d={p.d} />);
@@ -36,7 +45,8 @@ export function TaskFlowCanvas({ nodes, edges, agents, instance, editable, selec
   });
   const cards = (nodes || []).map((n, i) => {
     const key = n.id || n.key, p = pos.get(key) || { x: 40 + i * 150, y: 80, role: n.nodeRole || 'normal' }, sel = selectedKey === key ? ' sel' : '';
-    const press = pressable((e: any) => { e.stopPropagation(); onSelect?.(key); }) as any; const st = instance ? nodeDisplayStatus(n) : n.status;
+    const press = pressable((e: any) => { e.stopPropagation(); onSelect?.(key); }) as any;
+    const st = instance ? nodeDisplayStatus(n) : n.status;
     if (n.nodeRole === 'start' || n.nodeRole === 'end' || n.kind === 'marker') {
       return (<div key={key} className={'pl-gnode marker ' + (n.nodeRole === 'start' ? 'start' : 'end') + (instance && (st === 'done' || st === 'completed') ? ' is-done' : '') + sel} style={{ left: p.x, top: p.y }} {...press}>
         <div className="marker-icon">{n.nodeRole === 'start' ? '▶' : '■'}</div>
@@ -56,10 +66,14 @@ export function TaskFlowCanvas({ nodes, edges, agents, instance, editable, selec
   return (
     <div className="pl-canvas-wrap" onClick={() => onSelect?.(null)} role="application" aria-label={tr(instance ? 'canvas.instanceTitle' : 'canvas.defTitle')}>
       <div className="pl-canvas" style={{ width: size.w, height: size.h }}>
-        <svg className="pl-edges" viewBox={`0 0 ${size.w} ${size.h}`} preserveAspectRatio="none" aria-hidden="true"> <defs>
+        <svg className="pl-edges" viewBox={`0 0 ${size.w} ${size.h}`} preserveAspectRatio="none" aria-hidden="true">
+          <defs>
             <marker id="pl-arrow" viewBox="0 0 10 10" refX={9} refY={5} markerWidth={6} markerHeight={6} orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="var(--dsw-alias-label-secondary)" /></marker>
             <marker id="pl-arrow-loop" viewBox="0 0 10 10" refX={9} refY={5} markerWidth={6} markerHeight={6} orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="var(--dsw-alias-state-warn-primary)" /></marker>
-          </defs>{wires}{labels} </svg>{cards} </div> </div>);
+          </defs>{wires}{labels}
+        </svg>{cards}
+      </div>
+    </div>);
 }
 /** 兼容旧名。 */
 export const Canvas = TaskFlowCanvas;
@@ -71,17 +85,22 @@ export const CanvasLegend = () => (
 );
 
 export function FitToBox({ children, mode = 'contain' }: { children?: React.ReactNode; mode?: 'contain' | 'width' }) {
-  const boxRef = useRef<HTMLDivElement | null>(null), [fit, setFit] = useState({ scale: 1, dx: 0, dy: 0 }); const measure = () => {
-    const box = boxRef.current; if (!box) return; const inner = box.firstElementChild as any; if (!inner) return;
+  const boxRef = useRef<HTMLDivElement | null>(null), [fit, setFit] = useState({ scale: 1, dx: 0, dy: 0 });
+  const measure = () => {
+    const box = boxRef.current; if (!box) return;
+    const inner = box.firstElementChild as any; if (!inner) return;
     const cw = inner.scrollWidth || inner.offsetWidth || 1, ch = inner.scrollHeight || inner.offsetHeight || 1, aw = box.clientWidth, ah = box.clientHeight;
-    if (!aw || !ah) return; setFit(mode === 'width' ? { scale: Math.min(1, aw / Math.max(1, cw)), dx: 0, dy: 0 } : fitCenter(aw, ah, cw, ch));
+    if (!aw || !ah) return;
+    setFit(mode === 'width' ? { scale: Math.min(1, aw / Math.max(1, cw)), dx: 0, dy: 0 } : fitCenter(aw, ah, cw, ch));
   };
-  useResize(boxRef, measure, [children, mode], box => [box, box.firstElementChild]); return mode === 'width'
+  useResize(boxRef, measure, [children, mode], box => [box, box.firstElementChild]);
+  return mode === 'width'
     ? <div className="pl-fit pl-fit-scroll" ref={boxRef}><div className="pl-fit-natural" style={{ transform: `scale(${fit.scale})` }}>{children}</div></div>
     : <div className="pl-fit" ref={boxRef}><div className="pl-fit-inner" style={{ transform: `translate(-50%, -50%) scale(${fit.scale})` }}>{children}</div></div>;
 }
 
-function NodeBars({ nodes }: { nodes: any[] }) { const normal = (nodes || []).filter(n => n.nodeRole === 'normal');
+function NodeBars({ nodes }: { nodes: any[] }) {
+  const normal = (nodes || []).filter(n => n.nodeRole === 'normal');
   const color = (n: any) => { const st = n.displayStatus || n.status; return st === 'done' || st === 'completed' ? 'var(--dsw-alias-state-success-primary)' : st === 'running' ? 'var(--dsw-alias-brand-primary)'
     : st === 'blocked' || st === 'awaiting' ? 'var(--dsw-alias-state-warn-primary)' : 'var(--dsw-alias-border-l1)'; };
   return (<span className="pl-prog" style={{ display: 'inline-flex', gap: 3, alignItems: 'center', marginLeft: 2, flex: 'none' }}>
@@ -91,20 +110,27 @@ function NodeBars({ nodes }: { nodes: any[] }) { const normal = (nodes || []).fi
 }
 
 export const TaskCanvas = ({ task, agents, onClose, backLabel }: { task: any; agents: any; onClose: () => void; backLabel?: string }) => (<>
-  <div className="pl-instance-band"> <span className="pl-id">{task.displayId}</span><strong>{task.title}</strong>
+  <div className="pl-instance-band">
+    <span className="pl-id">{task.displayId}</span><strong>{task.title}</strong>
     <span className={'pl-pstatus ' + (task.status || '')}><StatusIcon status={task.status} size={16} />{statusText(task.status)}{taskStatusExtra(task) ? <span className="pl-status-extra">{taskStatusExtra(task)}</span> : null}</span>
     <NodeBars nodes={task.nodes} />
     {task.priority != null && priorityBadge(task.priority) ? <span className={'pl-pri p' + task.priority}>P{task.priority}</span> : null}
     {task.cycle ? <span className="pl-cycle">{task.cycle}</span> : null}
     <span className="pl-time" title={timeTitle(task.updatedAt)}>{tr('common.updatedAge', { age: relativeTime(task.updatedAt) || '—' })}</span>
-    <span className="pl-spacer" /><button type="button" className="pl-mini" onClick={onClose}>{backLabel || tr('common.closeCanvas')}</button> </div>
-  <div className="pl-canvas-wrap" style={{ marginBottom: 12 }}> <TaskFlowCanvas nodes={task.nodes || []} edges={task.edges || []} agents={agents} instance />
-    <div className="pl-canvas-foot"><CanvasLegend /><span>{tr('canvas.instanceHint')}</span></div> </div>
-  <div className="pl-snap-note">{tr('canvas.instanceSnapshot')}</div> </>);
+    <span className="pl-spacer" /><button type="button" className="pl-mini" onClick={onClose}>{backLabel || tr('common.closeCanvas')}</button>
+  </div>
+  <div className="pl-canvas-wrap" style={{ marginBottom: 12 }}>
+    <TaskFlowCanvas nodes={task.nodes || []} edges={task.edges || []} agents={agents} instance />
+    <div className="pl-canvas-foot"><CanvasLegend /><span>{tr('canvas.instanceHint')}</span></div>
+  </div>
+  <div className="pl-snap-note">{tr('canvas.instanceSnapshot')}</div>
+</>);
 
 export const wfAxisX = (nodes: any[], edges: any[]) => Math.round((wfLayout(nodes, edges).width - wfSizeOf('normal').w) / 2);
 export const wfPlace = (nodes: any[], edges: any[]) => { const { pos } = wfLayout(nodes, edges); return nodes.map(n => wfHasPos(n) ? { ...n, x: Number(n.x), y: Number(n.y) } : { ...n, ...(pos.get(n.key) || { x: 40, y: 40 }) }); };
-export function wfEdgePath(a: any, b: any, kind: string, bulge?: number) { const sa = wfSizeOf(a.nodeRole), sb = wfSizeOf(b.nodeRole); if (kind === 'rework') {
+export function wfEdgePath(a: any, b: any, kind: string, bulge?: number) {
+  const sa = wfSizeOf(a.nodeRole), sb = wfSizeOf(b.nodeRole);
+  if (kind === 'rework') {
     const x1 = a.x + sa.w, y1 = a.y + sa.h / 2, x2 = b.x + sb.w, y2 = b.y + sb.h / 2, mid = Math.max(x1, x2) + (bulge || 44);
     return { d: `M${x1},${y1} C${mid},${y1} ${mid},${y2} ${x2},${y2}`, lx: mid - 8, ly: (y1 + y2) / 2 - 6 };
   }
