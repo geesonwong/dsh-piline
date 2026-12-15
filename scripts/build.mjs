@@ -60,6 +60,19 @@ await build({
   define,
 });
 
+/* Client 纯逻辑（无 React / DOM 依赖）：单独产出 ESM，供 tests/unit 从 lib/ 产物导入；
+   client 主入口仍由下方 single-host-react 打包为 lib/client.js。 */
+await build({
+  entryPoints: ['src/client/bridge/autoOpen.ts'],
+  outfile: 'lib/client/bridge/autoOpen.js',
+  format: 'esm',
+  target: 'es2022',
+  charset: 'utf8',
+  bundle: false,
+  sourcemap: false,
+  logLevel: 'info',
+});
+
 const singleReactPlugin = {
   name: 'single-host-react',
   setup(b) {

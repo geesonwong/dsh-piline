@@ -3,7 +3,7 @@ import { call } from './api';
 import { sseState, getSseState, adoptRevision } from './sse';
 
 export { sseState, getSseState, adoptRevision };
-export const TAB_ID = 'piline.workspace';
+export { TAB_ID } from '../bridge/autoOpen';
 const SCOPES = ['workspace', 'global', 'globalDesign'] as const;
 type ScopeCacheEntry = { key: string; scope: string; sessionId?: string; state: any; error: string | null; loading: boolean; failed: boolean; reqToken: number; updatedAt: string | null };
 

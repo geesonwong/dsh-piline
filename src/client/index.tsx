@@ -13,7 +13,8 @@ import { Icon } from './components/Icons';
 import { guarded } from './components/SlotGuard';
 import { WorkspacePanel } from './features/shells/WorkspacePanel';
 import { GlobalPanel } from './features/shells/GlobalPanel';
-import { TAB_ID } from './store/piline-store';
+import { createAutoOpenSidebar } from './bridge/autoOpen';
+import { TAB_ID, cacheFor, load } from './store/piline-store';
 
 const ALL_STYLES = [tokensCss, primitivesCss, tasksCss, workflowCss, agentsSkillsCss, settingsGateCss].join('\n');
 const WorkspaceSidebar = (props: any) => <WorkspacePanel sessionId={props?.sessionId} compact ctx={props?.ctx} />;
@@ -30,6 +31,20 @@ const plugin = {
     }, 'piline: client styles');
     ctx.effect(() => syncHostTheme(), 'piline: plugin theme');
     ctx.effect(() => startSse(), 'piline: sse push');
+    ctx.effect(() => {
+      const autoOpen = createAutoOpenSidebar({
+        sidebarRight: ctx.sidebarRight,
+        loadState: async (sid: string) => {
+          await load('workspace', sid);
+          const c = cacheFor('workspace', sid);
+          return c.failed ? null : c.state;
+        },
+        tabId: TAB_ID,
+        wideQuery: () => (typeof matchMedia === 'function' ? matchMedia('(width > 768px)').matches : false),
+      });
+      autoOpen.observe();
+      return () => autoOpen.dispose();
+    }, 'piline: auto open sidebar');
     ctx.effect(() => ctx.sidebarRightTabs.register({
       id: TAB_ID, kind: 'pilineWorkspace', priority: 'builtin', keepMounted: true,
       title: () => 'PiLine', icon: () => <Icon size={16} />,

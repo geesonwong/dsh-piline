@@ -1,3 +1,5 @@
+import { TAB_ID } from './autoOpen';
+
 const svc = (ctx: any, name: string) => (ctx && typeof ctx.get === 'function' ? ctx.get(name) : null) || ctx?.[name] || null;
 const dshFileUri = (absPath: string): string =>
   'dsh-resource://file/absolute/' + String(absPath || '').split('/').filter(Boolean).map(encodeURIComponent).join('/');
@@ -16,6 +18,10 @@ export const openAgentSession = (ctx: any, sessionId?: string | null): boolean =
     const uiWs = svc(ctx, 'uiWorkspace');
     if (!sessionId || typeof uiWs?.openSession !== 'function') return false;
     uiWs.openSession(sessionId);
+    try {
+      const sidebar = svc(ctx, 'sidebarRight');
+      if (typeof sidebar?.openTabIn === 'function') sidebar.openTabIn(sessionId, TAB_ID);
+    } catch { /* 侧栏切换失败不影响会话跳转 */ }
     return true;
   } catch { return false; }
 };
