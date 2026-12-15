@@ -26,6 +26,8 @@ const PATH_ICONS: Record<string, { viewBox: string; paths: string[]; strokeWidth
   chevronsClose: { viewBox: '0 0 24 24', paths: ['m7 3 5 6 5-6', 'm7 21 5-6 5 6'], strokeWidth: 2.2 },
   kindAgent: { viewBox: '0 0 16 16', paths: ['M4.5 4.5h7v7h-7zM2.5 6.5h2M11.5 6.5h2M2.5 9.5h2M11.5 9.5h2M6.5 2.5v2M9.5 2.5v2M6.5 11.5v2M9.5 11.5v2'], strokeWidth: 1.4 },
   kindHuman: { viewBox: '0 0 16 16', paths: ['M8 3a2.4 2.4 0 1 1 0 4.8A2.4 2.4 0 0 1 8 3zM3.5 13c.6-2.6 2.4-4 4.5-4 .6 0 1.2.1 1.7.3'], strokeWidth: 1.4 },
+  funnel: { viewBox: '0 0 14 14', paths: ['M1.6 2.4h10.8L8.5 7.3v4.5L5.5 9.6V7.3z'], strokeWidth: 1.3 },
+  sort: { viewBox: '0 0 14 14', paths: ['M2.2 3.6h9.6M2.2 7h6.4M2.2 10.4h3.2'], strokeWidth: 1.3 },
   kindCollab: { viewBox: '0 0 16 16', paths: ['M5 3.2a2 2 0 1 1 0 4 2 2 0 0 1 0-4zM1.8 13c.5-2.3 1.8-3.5 3.2-3.5.8 0 1.6.3 2.2.8M9.5 4h4.5v4.5H9.5zM11.75 5.5v1.5M11 6.25h1.5'], strokeWidth: 1.4 },
 };
 
@@ -94,4 +96,6 @@ export const LangIcon = () => <Svg><circle cx={7} cy={7} r={5.5} /><ellipse cx={
 export const FolderGlyph = ({ open, size = 16 }: { open?: boolean; size?: number }) => <PathIcon name={open ? 'folderOpen' : 'folder'} size={size} />;
 export const ChevronsIcon = ({ up, size = 14 }: { up?: boolean; size?: number }) => <Svg size={size} viewBox="0 0 24 24" strokeWidth={2.2}>{PATH_ICONS[up ? 'chevronsClose' : 'chevronsOpen'].paths.map(S)}</Svg>;
 export const WsChevron = ({ open }: { open?: boolean }) => <PathIcon name="chevron" className={'pl-ws-chev-ico' + (open ? ' open' : '')} />;
+export const FunnelIcon = ({ size = 13 }: { size?: number }) => <PathIcon name="funnel" size={size} />;
+export const SortIcon = ({ size = 13 }: { size?: number }) => <PathIcon name="sort" size={size} />;
 export const BackIcon = ({ size = 14 }: { size?: number }) => <PathIcon name="back" size={size} />;

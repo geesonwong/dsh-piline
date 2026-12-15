@@ -13,6 +13,7 @@ import * as status from '../../lib/shared/status.js';
 const dictPath = new URL('../../docs/i18n-dictionary-v1.json', import.meta.url);
 const src = readClientSource();
 const dict = JSON.parse(readFileSync(dictPath, 'utf8'));
+const bundle = readFileSync(new URL('../../lib/client.js', import.meta.url), 'utf8');
 
 test('tree sidebar: no pin switch, one persisted open/closed state', () => {
   assert.ok(!src.includes('pl-tree-pin'), 'pin button styling must be gone');
@@ -27,19 +28,21 @@ test('tree sidebar: no pin switch, one persisted open/closed state', () => {
   assert.match(layout, /onClick=\{\(\) => setRail\(false\)\} aria-expanded=\{true\}/, 'collapsing persists');
 });
 
-test('filter bar (2026-12-15): one row, exactly two dropdown buttons, no task select, no expand / collapse all', () => {
+test('filter bar (2026-12-15): one row, two icon-only dropdowns (filter first, sort second) plus collapse-all; no task select, no expand-all', () => {
   const tree = readClientFile('features/agents/AgentTree.tsx');
   const bar = sliceBetween(tree, '<div className="pl-tree-filters">', '</div>\n    {!items.length');
   assert.equal((bar.match(/<TreeMenu /g) || []).length, 2, 'exactly two dropdown buttons in the bar');
-  assert.match(bar, /<TreeMenu label=\{tr\('agents\.tree\.sort\.btn'\)\}/, 'first button is the sort menu');
-  assert.match(bar, /<TreeMenu label=\{tr\('agents\.tree\.f\.btn'\)\}/, 'second button is the filter menu');
-  for (const gone of ['<select', 'pl-tree-task', 'pl-seg', 'ChevronsIcon', 'expandAll', 'collapseAll', 'pl-tree-filters-r', 'pl-tree-seg', 'pl-tree-sort', 'pl-tree-cnt', 'taskF', 'shortTaskLabel']) {
+  assert.match(bar, /<TreeMenu label=\{tr\('agents\.tree\.f\.btn'\)\} icon=\{<FunnelIcon \/>\}/, 'first button is the icon-only filter menu');
+  assert.match(bar, /<TreeMenu label=\{tr\('agents\.tree\.sort\.btn'\)\} icon=\{<SortIcon \/>\}/, 'second button is the icon-only sort menu');
+  assert.match(bar, /<button type="button" className="pl-button pl-icon-btn" title=\{tr\('common\.collapseAll'\)\} aria-label=\{tr\('common\.collapseAll'\)\} onClick=\{collapseAll\}><ChevronsIcon up=\{true\} size=\{13\} \/><\/button>$/, 'collapse-all is the last item of the bar, right of the sort button');
+  for (const gone of ['<select', 'pl-tree-task', 'pl-seg', 'expandAll', 'pl-tree-filters-r', 'pl-tree-seg', 'pl-tree-sort', 'pl-tree-cnt', 'taskF', 'shortTaskLabel']) {
     assert.ok(!tree.includes(gone), `AgentTree must not keep ${gone}`);
   }
   const css = src.slice(src.indexOf('.pl-tree-filters{'), src.indexOf('.pl-tree-filters{') + 900);
   assert.match(css, /\.pl-tree-filters\{[^}]*flex-wrap:nowrap/, 'filter bar must not wrap onto a second row');
   assert.match(css, /\.pl-tree-dd\{[^}]*flex:none;min-width:0\}/, 'each dropdown is compact and may shrink');
-  assert.match(css, /\.pl-tree-dd-btn \.lbl\{[^}]*overflow:hidden;text-overflow:ellipsis;white-space:nowrap\}/, 'long button text truncates instead of widening the bar');
+  assert.match(css, /\.pl-tree-dd \.pl-button\.pl-tree-dd-btn\{width:22px;height:22px;min-width:22px;padding:0\}/, 'dropdown buttons are fixed-size icon buttons with no text');
+  assert.ok(!/\.pl-tree-dd-btn \.lbl/.test(css), 'the old text-label rule is gone');
   for (const key of ['agents.tree.sort.btn', 'agents.tree.f.btn']) assert.ok(dict.zh[key] && dict.en[key], `${key} exists in zh and en`);
   for (const key of ['agents.tree.f.task', 'agents.tree.expandAll', 'agents.tree.collapseAll']) assert.ok(!(key in dict.zh) && !(key in dict.en), `${key} is removed from the dictionary`);
 });
@@ -59,11 +62,12 @@ test('tree dropdowns: click toggles, outside pointerdown closes, Escape closes, 
   assert.ok(!menu.includes('pl-backdrop') && !menu.includes('pl-overlay'), 'no backdrop element');
   assert.match(menu, /role="option" aria-selected=\{it\.key === value\} className=\{'pl-tree-dd-opt' \+ \(it\.key === value \? ' on' : ''\)\}/, 'options expose selection state');
   assert.match(menu, /onClick=\{\(\) => \{ onPick\(it\.key\); setOpen\(false\); \}\}/, 'picking an option applies it and closes the panel');
-  assert.match(menu, /title=\{`\$\{label\} · \$\{current\}`\}/, 'the button title names the current choice');
-  assert.match(menu, /<span className="lbl">\{label\} · \{current\}<\/span>/, 'the button text reads “label · current choice”');
+  assert.match(menu, /aria-label=\{label\} title=\{label\} onClick=\{\(\) => setOpen\(v => !v\)\}>\{icon\}<\/button>/, 'the button is icon-only: the name is exposed through aria-label / title and no text label is rendered');
+  assert.ok(!menu.includes('className="lbl"') && !menu.includes('WsChevron'), 'no text label or chevron inside the button');
+  assert.match(bundle, /pl-tree-dd-btn/, 'the icon dropdown is in the built bundle');
   const bar = sliceBetween(tree, '<div className="pl-tree-filters">', '</div>\n    {!items.length');
-  assert.match(bar, /value=\{sort\} current=\{tr\(SORT_LABEL\[sort\]\)\} onPick=\{\(k: string\) => setSort\(normalizeTreeSort\(k\)\)\}/, 'the sort menu is bound to the sort state');
-  assert.match(bar, /value=\{statusF\} current=\{tr\(FILTER_LABEL\[statusF\] \|\| FILTER_LABEL\.all\)\} onPick=\{setStatusF\}/, 'the filter menu is bound to the status filter state');
+  assert.match(bar, /value=\{sort\} onPick=\{\(k: string\) => setSort\(normalizeTreeSort\(k\)\)\}/, 'the sort menu is bound to the sort state');
+  assert.match(bar, /value=\{statusF\} onPick=\{setStatusF\}/, 'the filter menu is bound to the status filter state');
   const sortItems = sliceBetween(tree, 'const SORT_LABEL', 'const FILTER_KEYS');
   assert.match(sortItems, /recent: 'agents\.tree\.sort\.recent', title: 'agents\.tree\.sort\.title'/, 'the sort panel has exactly two options: by recent / by title');
   assert.match(bar, /items=\{TREE_SORTS\.map\(k => \(\{ key: k, text: tr\(SORT_LABEL\[k\]\) \}\)\)\}/, 'sort options come from TREE_SORTS (two)');
@@ -91,11 +95,19 @@ test('empty workspace: agentless roots are not listed, empty copy names the case
   assert.match(src, /const wsName = String\(props\.state\.workspace\?\.name \|\| ''\)\.trim\(\);/, 'tree header knows the workspace name');
 });
 /* ④ 两态筛选 + 根节点排序（2026-12-15 Geeson 反馈）。排序逻辑的行为守卫在 tests/unit/tree-sort.test.mjs。 */
-test('tree filter bar: sort dropdown first, two-state filter dropdown follows, sort / status persist and the legacy task pref is ignored', () => {
+test('tree filter bar: filter dropdown first, sort dropdown follows, collapse-all without expand-all; sort / status persist and the legacy task pref is ignored', () => {
   const tree = readClientFile('features/agents/AgentTree.tsx');
   const barLeft = sliceBetween(tree, '<div className="pl-tree-filters">', '</div>\n    {!items.length');
   const sortAt = barLeft.indexOf("label={tr('agents.tree.sort.btn')}"), statusAt = barLeft.indexOf("label={tr('agents.tree.f.btn')}");
-  assert.ok(sortAt >= 0 && statusAt > sortAt, 'order in the bar: sort dropdown first, then the status filter');
+  assert.ok(statusAt >= 0 && sortAt > statusAt, 'order in the bar: status filter first, then the sort dropdown (2026-12-15 修正：先筛选后排序)');
+  assert.match(tree, /const collapseAll = \(\) => setCollapsed\(new Set\(items\.flatMap\(n => \(n\.children \|\| \[\]\)\.length \? \[String\(n\.key \|\| n\.sessionId\)\] : \[\]\)\)\);/, 'collapse-all folds every displayed row that has children');
+  assert.ok(!/expandAll|expand-all|common\.expandAll/.test(tree), 'there is no expand-all button in the tree');
+  assert.ok(dict.zh['common.collapseAll'] && dict.en['common.collapseAll'], 'collapse-all copy exists in zh and en');
+  /* 行里不再渲染 L1 / L2 层级徽标；悬停卡片里的角色 / 实例信息保留。 */
+  assert.ok(!/pl-badge/.test(tree), 'no L1 / L2 tier badge is rendered in a tree row');
+  assert.ok(!/t\.tier/.test(tree), 'the tier field is no longer read for a row badge');
+  assert.match(tree, /<span className="k">\{tr\('agents\.tree\.popRole'\)\}<\/span><span className="v">\{t\.agentRole \|\| '—'\}<\/span>/, 'the hover card still shows the role');
+  assert.match(tree, /<span className="k">\{tr\('agents\.tree\.popInstance'\)\}<\/span><span className="v">\{t\.sessionRowId \|\| t\.sessionIdRef \|\| '—'\}<\/span>/, 'the hover card still shows the instance id');
   assert.ok(!/agents\.tree\.st\.(planned|idle|closed|failed)'/.test(tree), 'rows keep their status words; no filter button for other states');
   assert.match(tree, /useState<TreeSort>\(\(\) => normalizeTreeSort\(ui0\.current\.sort\)\)/, 'sort boots from the stored tree ui pref and is normalised');
   assert.match(tree, /saveTreeUi\(\{ status: statusF, sort, collapsed: \[\.\.\.collapsed\] \}\); \}, \[statusF, sort, collapsed\]\);/, 'sort and status are persisted with the tree ui prefs');

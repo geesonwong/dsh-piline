@@ -2,17 +2,17 @@ import React, { useState, useEffect, useRef } from 'react';
 import { tr } from '../../i18n';
 import { relativeTime } from '../../lib/format';
 import { loadTreeUi, saveTreeUi } from '../../store/prefs';
-import { FoldIcon, WsChevron } from '../../components/Icons';
+import { ChevronsIcon, FoldIcon, FunnelIcon, SortIcon } from '../../components/Icons';
 import { EscapeCatch } from '../../components/Modal';
 import { Avatar } from '../../components/Avatar';
 import { SESSION_STATUSES, SESSION_STATUS_LABEL, TREE_FILTER_STATES } from '../../../shared/status';
 import { TREE_SORTS, normalizeTreeSort, sortTreeRoots } from './treeSort';
 import type { TreeSort } from './treeSort';
 
-/* 排序 / 筛选下拉按钮（2026-12-15 Geeson 定稿）：筛选条只留两个按钮，点击开合面板；外部 pointerdown 关、Esc 关；不挂遮罩（R7）。
-   选中即关面板；按钮文字显示「标签 · 当前项」。宿主 React 类型里没有 useId，用模块级计数生成面板 id（aria-controls 用）。 */
+/* 筛选 / 排序下拉按钮（2026-12-15 Geeson 定稿）：筛选条只留两个纯图标按钮（先筛选、后排序），点击开合面板；外部 pointerdown 关、Esc 关；不挂遮罩（R7）。
+   选中即关面板；按钮只显示图标，当前项在面板里高亮打 ✓，名称走 aria-label / title。宿主 React 类型里没有 useId，用模块级计数生成面板 id（aria-controls 用）。 */
 let menuSeq = 0;
-function TreeMenu({ label, value, current, items, onPick }: { label: string; value: string; current: string; items: { key: string; text: string }[]; onPick: (key: string) => void }) {
+function TreeMenu({ label, icon, value, items, onPick }: { label: string; icon: React.ReactNode; value: string; items: { key: string; text: string }[]; onPick: (key: string) => void }) {
   const [open, setOpen] = useState(false);
   const wrapRef = useRef<HTMLDivElement>(null);
   const [panelId] = useState(() => 'pl-tree-menu-' + ++menuSeq);
@@ -23,8 +23,7 @@ function TreeMenu({ label, value, current, items, onPick }: { label: string; val
     return () => document.removeEventListener('pointerdown', onDown, true);
   }, [open]);
   return (<div className="pl-tree-dd" ref={wrapRef}>
-    <button type="button" className={'pl-button pl-tree-dd-btn' + (open ? ' open' : '')} aria-haspopup="true" aria-expanded={open} aria-controls={panelId} title={`${label} · ${current}`} onClick={() => setOpen(v => !v)}>
-      <span className="lbl">{label} · {current}</span><WsChevron open={open} /></button>
+    <button type="button" className={'pl-button pl-icon-btn pl-tree-dd-btn' + (open ? ' open' : '')} aria-haspopup="true" aria-expanded={open} aria-controls={panelId} aria-label={label} title={label} onClick={() => setOpen(v => !v)}>{icon}</button>
     {open ? <div className="pl-tree-dd-pop" id={panelId} role="listbox" aria-label={label}>
       {items.map(it => <button key={it.key} type="button" role="option" aria-selected={it.key === value} className={'pl-tree-dd-opt' + (it.key === value ? ' on' : '')} onClick={() => { onPick(it.key); setOpen(false); }}><span className="txt">{it.text}</span><span className="chk" /></button>)}
     </div> : null}
@@ -32,6 +31,7 @@ function TreeMenu({ label, value, current, items, onPick }: { label: string; val
   </div>);
 }
 
+/* 行里不再渲染 L1 / L2 层级徽标（2026-12-15）；层级与角色只在悬停卡片里看。 */
 /* 树行文字用会话枚举：planned / running / idle / closed / failed（closed 显示「已完成」，failed 单列）；筛选条只留「全部 / 运行中」两键。 */
 const TREE_STATE_LABEL: Record<string, string> = SESSION_STATUS_LABEL;
 /* 排序面板两项；筛选面板两项（全部 / 运行中），顺序即面板顺序。 */
@@ -68,6 +68,8 @@ export function AgentTree({ treeData, agents, instances, onOpen, hideTitle }: an
   if (statusF !== 'all') items = items.map(n => prune(n, x => treeStateOf(x) === statusF)).filter(Boolean);
   useEffect(() => { if (!bootRef.current && shown.length) { bootRef.current = true; if (!items.length) setStatusF('all'); } }, [shown.length, items.length]);
 
+  /* 全部折叠：所有带子节点的行（按当前显示的树）一起收起；不提供「全部展开」。 */
+  const collapseAll = () => setCollapsed(new Set(items.flatMap(n => (n.children || []).length ? [String(n.key || n.sessionId)] : [])));
   const toggle = (key: string) => setCollapsed(prev => { const next = new Set(prev); next.has(key) ? next.delete(key) : next.add(key); return next; });
   const renderRow = (t: any) => {
     const short = String(t.sessionId || '').replace(/^session-/, '').slice(0, 8), isRoot = !t.depth, kids = t.children || [], open = !collapsed.has(t.key);
@@ -79,7 +81,6 @@ export function AgentTree({ treeData, agents, instances, onOpen, hideTitle }: an
       <Avatar agent={{ name, avatarSeed: t.avatarSeed || t.name || t.sessionId || t.key, avatarColor: t.avatarColor }} size={16} />
       <span className="n">{name}</span>
       {(() => { const sess = t.sessionRowId ? instBySession.get(String(t.sessionRowId)) : null; return sess?.sessionName ? <span className="pl-tree-sessn" title={sess.sessionName}>{sess.sessionName}</span> : null; })()}
-      {t.tier && (t.tier === 'L1' || t.tier === 'L2') ? <span className={'pl-badge ' + (t.tier === 'L1' ? 'L1' : 'agent')}>{t.tier}</span> : null}
       <span className="s">{tr(TREE_STATE_LABEL[treeStateOf(t)])}</span>
       {pop === t.key ? <span className="pl-tree-pop" role="tooltip">
         <span className="k">{tr('agents.tree.popRole')}</span><span className="v">{t.agentRole || '—'}</span>
@@ -93,10 +94,11 @@ export function AgentTree({ treeData, agents, instances, onOpen, hideTitle }: an
   return (<div className="pl-tree">
     {hideTitle ? null : <h4>{tr('agents.tree.title')}</h4>}
     <div className="pl-tree-filters">
-      <TreeMenu label={tr('agents.tree.sort.btn')} value={sort} current={tr(SORT_LABEL[sort])} onPick={(k: string) => setSort(normalizeTreeSort(k))}
+      <TreeMenu label={tr('agents.tree.f.btn')} icon={<FunnelIcon />} value={statusF} onPick={setStatusF}
+        items={FILTER_KEYS.map(k => ({ key: k, text: `${tr(FILTER_LABEL[k])} (${counts[k] || 0})` }))} />
+      <TreeMenu label={tr('agents.tree.sort.btn')} icon={<SortIcon />} value={sort} onPick={(k: string) => setSort(normalizeTreeSort(k))}
         items={TREE_SORTS.map(k => ({ key: k, text: tr(SORT_LABEL[k]) }))} />
-      <TreeMenu label={tr('agents.tree.f.btn')} value={statusF} current={tr(FILTER_LABEL[statusF] || FILTER_LABEL.all)} onPick={setStatusF}
-        items={FILTER_KEYS.map(k => ({ key: k, text: `${tr(FILTER_LABEL[k])} (${counts[k] || 0})` }))} /></div>
+      <button type="button" className="pl-button pl-icon-btn" title={tr('common.collapseAll')} aria-label={tr('common.collapseAll')} onClick={collapseAll}><ChevronsIcon up={true} size={13} /></button></div>
     {!items.length ? <div className="pl-tree-empty">{shown.length ? <><strong>{tr('agents.tree.f.empty')}</strong><span>{`${tr('agents.tree.f.status')}：${statusF === 'all' ? tr('agents.tree.f.all') : tr(TREE_STATE_LABEL[statusF] || 'agents.tree.f.all')}`}</span></> : <><strong>{tr(nested.length ? 'agents.tree.noAgents' : 'empty.tree')}</strong><span>{tr('empty.treeHint')}</span></>}</div>
       : items.map(root => <div className="pl-tree-group" key={root.key}>{renderTree(root)}</div>)}</div>);
 }
