@@ -33,7 +33,7 @@ test('pipeline bundle: lib/client.js 里有「列表 / 看板」切换、pipelin
   assert.match(bundle, /"aria-pressed": view === "pipeline"/, 'pipeline toggle must expose aria-pressed');
   assert.match(bundle, /pl-pipe-board/, 'pipeline board must be in the bundle');
   assert.match(bundle, /pl-pipe-col/, 'pipeline columns must be in the bundle');
-  assert.match(bundle, /\(PipelineView, \{ tasks: visible, graphs: state\.graphs \|\| \[\], agents, columns, preferredId: pipeGraph/, 'TasksView must hand the filtered `visible` list and the `columns` setting to PipelineView');
+  assert.match(bundle, /\(PipelineView, \{ tasks: visible, graphs: state\.graphs \|\| \[\], agents, preferredId: pipeGraph/, 'TasksView must hand the filtered `visible` list to PipelineView (no `columns`: the board no longer follows the column setting)');
   assert.ok(!bundle.includes('"pipeline.viewPipeline": "流水线"') && !bundle.includes('"pipeline.viewPipeline": "Pipeline"'), 'the old 流水线 / Pipeline wording must not be embedded');
 });
 
@@ -43,7 +43,7 @@ test('pipeline source: TasksView 只加切换与渲染分支，视图模式与�
   assert.match(tv, /typeof boot\.pipelineGraph === 'string' \? boot\.pipelineGraph : ''/, 'selected workflow must boot from stored prefs');
   const save = tv.slice(tv.indexOf('saveWtPrefs(wsId, {'), tv.indexOf('openNodes]);'));
   assert.match(save, /\bview, pipelineGraph: pipeGraph/, 'view and selected workflow must be persisted with the other workspace prefs');
-  assert.match(tv, /view === 'pipeline' \? <PipelineView tasks=\{visible\} graphs=\{state\.graphs \|\| \[\]\} agents=\{agents\} columns=\{columns\} preferredId=\{pipeGraph\}/, 'pipeline mode must render on the same filtered task list as list mode and receive the same column setting');
+  assert.match(tv, /view === 'pipeline' \? <PipelineView tasks=\{visible\} graphs=\{state\.graphs \|\| \[\]\} agents=\{agents\} preferredId=\{pipeGraph\}/, 'pipeline mode must render on the same filtered task list as list mode (no columns prop: the column setting only governs the list view)');
   assert.match(tv, /preferredId=\{pipeGraph\} onSelect=\{setPipeGraph\} openTask=\{openTask\}/, 'workflow selection, persisted id and task opening must be wired');
   assert.match(tv, /aria-pressed=\{view === 'pipeline'\} onClick=\{\(\) => setView\('pipeline'\)\}>\{tr\('pipeline\.viewPipeline'\)\}/, 'pipeline segment button must toggle the view');
   assert.match(tv, /aria-pressed=\{view === 'list'\} onClick=\{\(\) => setView\('list'\)\}>\{tr\('pipeline\.viewList'\)\}/, 'list segment button must toggle the view');
@@ -75,8 +75,12 @@ test('pipeline source: 空环节列折叠成窄槽，列头点击展开 / 折叠
 test('pipeline source: PipelineView 不另做筛选、不自造状态词，用户可见文案只走字典', () => {
   assert.ok(!/taskMatches\(|TASK_STATUS_FILTERS|attFilters|setQuery\(/.test(pv), 'PipelineView must not re-implement toolbar filtering');
   assert.match(pv, /\{ PriorityCell, StatusCell, TimeCell \} from '\.\.\/\.\.\/components\/TaskCells'/, 'status / priority / time cells are the shared TaskCells, not a pipeline copy');
-  assert.match(pv, /export function PriorityCell|import \{ pressable, nodeDisplayStatus, taskCurrentNode, owner \} from '\.\.\/\.\.\/lib\/format'/, 'stage, owner and the current node come from the shared format helpers');
+  assert.match(pv, /import \{ pressable, owner \} from '\.\.\/\.\.\/lib\/format';/, 'the slot owner comes from the shared owner() helper; the current node is no longer read');
   assert.match(pv, /'pl-pipe-card st-' \+ statusTone\(st\)/, 'status tone must come from shared/status statusTone');
+  /* 看板与列表同一批任务：TasksView 只算一次 visible，两种视图都吃它；看板只按所选工作流在这批任务里分组，不补集、不读全量任务（已归档等列表里没有的任务看板里也没有）。 */
+  assert.match(tv, /const visible = tasks\.filter\(\(t: any\) => matchesTaskFilter\(t, statusSet, zenMode\) && taskMatches\(t, q\)\);/, 'visible is computed once for both views');
+  assert.match(pv, /const own = opt \? tasks\.filter\(\(t: any\) => String\(t\?\.graphId\) === selected\) : \[\];/, 'the board only groups the handed-in tasks by the selected workflow');
+  assert.ok(!/state\.tasks|archived|archivedAt/.test(pv), 'the board never reaches for the full task list');
   assert.match(pv, /ATTENTION_LABEL\[k as keyof typeof ATTENTION_LABEL\]/, 'attention badge titles must use the shared attention labels');
   /* 注释之外整文件扫中文：字符串字面量与 JSX 文本都算用户可见文案。 */
   assert.ok(!CJK.test(stripComments(pv)), 'hardcoded Chinese outside comments in PipelineView.tsx');
@@ -136,47 +140,56 @@ test('pipeline style: 进 tasks.css，不新增全局样式表；列宽 150–17
   assert.ok(readClientCss().includes('.pl-pipe-card'), 'pipeline card style must be part of the client CSS set');
 });
 
-/* 2026-12-15 修正 ④：看板卡片跟随工具栏「显示」列设置 + 紧凑排版。 */
-test('pipeline card: fields come from the column setting, unchecked fields are not rendered, values share the list cells', () => {
-  const card = sliceBetween(pv, "for (const id of columns) {", 'const attTitle =');
-  assert.match(pv, /const rawCols: string\[\] = Array\.isArray\(props\.columns\) \? props\.columns\.filter\(\(id: any\) => \(TASK_COLUMN_IDS as readonly string\[\]\)\.includes\(id\)\) : \[\];\n  const columns: string\[\] = rawCols\.length \? rawCols : \[\.\.\.TASK_COLUMN_IDS\];/, 'columns default to every task column when the setting is empty; unknown ids are dropped');
-  assert.match(pv, /import \{ TASK_COLUMN_IDS \} from '\.\.\/\.\.\/\.\.\/shared\/contracts';/, 'the column ids are the shared contract');
-  /* 九个字段各走同一套取值：编号按钮（复制）、PriorityCell、StatusCell、模块胶囊、环节胶囊（taskCurrentNode）、owner、TaskProgress、TimeCell、标题。 */
-  assert.match(card, /if \(id === 'id'\) chips\.push\(<button key="id" type="button" className="pl-id pl-id-copy pl-pipe-id"/, 'id is the copy button');
-  assert.match(card, /else if \(id === 'priority'\) \{ const pri = PriorityCell\(\{ priority: t\.priority \}\); if \(pri\) chips\.push\(pri\); \}/, 'priority uses the shared PriorityCell and is skipped when empty');
-  assert.match(card, /else if \(id === 'status'\) chips\.push\(<StatusCell key="status" row=\{t\} size=\{13\} \/>\)/, 'status uses the shared StatusCell');
-  assert.match(card, /else if \(id === 'module'\) \{ if \(t\.module\) chips\.push\(<span key="module" className="pl-pipe-chip" title=\{t\.module\}>\{t\.module\}<\/span>\); \}/, 'module is a chip only when present');
-  assert.match(card, /else if \(id === 'stage'\) \{ if \(cur\) chips\.push\(<span key="stage" className=\{'pl-pipe-chip pl-tt-cur ' \+ statusTone\(nodeDisplayStatus\(cur\)\)\} title=\{cur\.name\}>\{cur\.name\}<\/span>\); \}/, 'stage chip comes from taskCurrentNode with the shared tone');
-  assert.match(card, /else if \(id === 'owner'\) \{ if \(lead\) chips\.push\(<span key="owner" className="pl-pipe-owner">\{owner\(lead, null, 14\)\}<\/span>\); \}/, 'owner uses the shared owner() helper');
-  assert.match(card, /else if \(id === 'progress'\) foot\.push\(<TaskProgress key="progress" task=\{t\} \/>\)/, 'progress uses TaskProgress');
-  assert.match(card, /else if \(id === 'updated'\) foot\.push\(<TimeCell key="updated" at=\{t\.updatedAt\} \/>\)/, 'updated uses the shared TimeCell');
-  assert.match(pv, /const st = taskStatusOf\(t\), flags: string\[\] = Array\.isArray\(t\.attention\) \? t\.attention : \[\], lead = leadOf\(t\), cur = taskCurrentNode\(t\);/, 'the current node is the shared taskCurrentNode');
-  /* 三行结构：第一行字段 + 关注标记数；第二行标题（title 未勾时不渲染，标题仍经 aria-label / title 暴露）；第三行仅当勾了进度 / 更新时间。 */
-  assert.match(pv, /\{chips\.length \? <div className="pl-pipe-row">\{chips\}\{flags\.length \? <span className="pl-pipe-att" title=\{attTitle\}>\{flags\.length\}<\/span> : null\}<\/div> : null\}/, 'row 1: the checked chips plus the attention count');
-  assert.match(pv, /\{columns\.includes\('title'\) \? <span className="pl-pipe-title">\{t\.title\}<\/span> : null\}/, 'row 2: the title only when the title column is checked');
-  assert.match(pv, /\{foot\.length \? <div className="pl-pipe-foot">\{foot\}<\/div> : null\}/, 'row 3: progress / updated only when one of them is checked');
-  assert.match(pv, /className=\{'pl-pipe-card st-' \+ statusTone\(st\) \+ \(flags\.length \? ' att' : ''\)\} \{\.\.\.pressable\(\(\) => openTask\(t\), \{ 'aria-label': t\.title \}\)\} title=\{t\.title\}/, 'the card itself always exposes the title through aria-label and title, even when the title column is unchecked');
-  for (const gone of ['className="pl-pipe-row"><span className={\'pl-tt-status', '<Avatar agent={lead} size={16} />']) assert.ok(!pv.includes(gone), `the old fixed three-row card must be gone: ${gone}`);
-  /* 列表行 taskCell 同样改用 TaskCells：两处只保留一份取值。 */
-  assert.match(cells, /export const TimeCell = \(\{ at \}: any\) => <span className="pl-time" title=\{timeTitle\(at\)\}>\{relativeTime\(at\) \|\| '—'\}<\/span>;/, 'TimeCell lives in TaskCells');
+/* 2026-12-15 定稿：看板卡片字段固定，不再读「显示」列设置；负责人挪到环节列头。 */
+test('pipeline card: fixed three rows, never reads the column setting, no stage / progress / owner on the card', () => {
+  /* 不读 columns：没有 columns prop、没有 TASK_COLUMN_IDS；TasksView 也不传。 */
+  assert.ok(!/props\.columns|TASK_COLUMN_IDS|columns=\{/.test(pv) && !/\bcolumns\b/.test(stripComments(pv).replace(/template\.columns|columns: \[\]/g, '')), 'PipelineView never reads a columns setting (the only `columns` left are the workflow column template)');
+  assert.ok(!/columns=\{columns\}/.test(tv.slice(tv.indexOf('<PipelineView'))), 'TasksView must not pass columns to PipelineView');
+  for (const gone of ['TaskProgress', 'taskCurrentNode', 'nodeDisplayStatus', 'pl-tt-cur', 'pl-task-progress', "'stage'", "'progress'"]) assert.ok(!pv.includes(gone), `the card no longer renders ${gone}`);
+  const card = sliceBetween(pv, "const st = taskStatusOf(t), flags", 'const attTitle =');
+  /* 第一行：编号（复制）+ 标题，单行；第二行：版本 / 优先级 / 模块，没值不占位；第三行：状态 + 关注标记数 + 更新时间。 */
+  assert.match(card, /if \(t\.cycle\) meta\.push\(<span key="cycle" className="pl-pipe-chip" title=\{t\.cycle\}>\{t\.cycle\}<\/span>\);/, 'cycle is a chip only when present');
+  assert.match(card, /const pri = PriorityCell\(\{ priority: t\.priority \}\); if \(pri\) meta\.push\(pri\);/, 'priority uses the shared PriorityCell and is skipped when empty');
+  assert.match(card, /if \(t\.module\) meta\.push\(<span key="module" className="pl-pipe-chip" title=\{t\.module\}>\{t\.module\}<\/span>\);/, 'module is a chip only when present');
+  assert.match(pv, /<div className="pl-pipe-row head">\s*<button type="button" className="pl-id pl-id-copy pl-pipe-id" title=\{tr\('tasks\.copyIdTitle'\)\} aria-label=\{tr\('tasks\.copyIdAria', \{ id: t\.displayId \}\)\} onClick=\{e => \{ e\.stopPropagation\(\); if \(copyId\) copyId\(t\); \}\}>\{t\.displayId\}<\/button>\s*<span className="pl-pipe-title">\{t\.title\}<\/span>\s*<\/div>/, 'row 1: the copy button plus the title on one line');
+  assert.match(pv, /\{meta\.length \? <div className="pl-pipe-row meta">\{meta\}<\/div> : null\}/, 'row 2: cycle / priority / module only when at least one has a value');
+  assert.match(pv, /<div className="pl-pipe-foot"><StatusCell row=\{t\} size=\{13\} \/>\{flags\.length \? <span className="pl-pipe-att" title=\{attTitle\}>\{flags\.length\}<\/span> : null\}<span className="pl-pipe-time"><TimeCell at=\{t\.updatedAt\} \/><\/span><\/div>/, 'row 3: shared StatusCell (status + extra), attention count, right-aligned TimeCell');
+  assert.match(pv, /className=\{'pl-pipe-card st-' \+ statusTone\(st\) \+ \(flags\.length \? ' att' : ''\)\} \{\.\.\.pressable\(\(\) => openTask\(t\), \{ 'aria-label': t\.title \}\)\} title=\{t\.title\}/, 'the card always exposes the full title through aria-label and title');
+  assert.match(pv, /ATTENTION_LABEL\[k as keyof typeof ATTENTION_LABEL\]/, 'attention badge titles must use the shared attention labels');
+  assert.match(cells, /export const StatusCell = \(\{ row, size \}: any\) => \{\s*const st = row\.displayStatus \|\| row\.status, extra = row\.displayStatus \? '' : taskStatusExtra\(row\);/, 'the shared StatusCell appends taskStatusExtra (e.g. 暂停中 · 收尾中)');
+  /* 列表行 taskCell 仍用 TaskCells：两处只保留一份取值。 */
   assert.match(tv, /import \{ TimeCell, StatusCell, PriorityCell \} from '\.\.\/\.\.\/components\/TaskCells';/, 'TasksView imports the shared cells');
-  assert.match(tv, /if \(id === 'priority'\) return PriorityCell\(\{ priority: t\.priority \}\) \|\| DASH;/, 'the list priority cell is the same PriorityCell (with a dash placeholder)');
   assert.ok(!/const TimeCell =|const StatusCell =/.test(tv), 'TasksView no longer defines its own copies');
-  for (const k of ['pl-pipe-row', 'pl-pipe-title', 'pl-pipe-foot', 'pl-pipe-chip', 'pl-pipe-owner', 'pl-pipe-id', 'pl-pipe-att']) assert.ok(bundle.includes(k), `bundle carries ${k}`);
+  for (const k of ['pl-pipe-row', 'pl-pipe-title', 'pl-pipe-foot', 'pl-pipe-chip', 'pl-pipe-id', 'pl-pipe-att', 'pl-pipe-time', 'pl-pipe-owners']) assert.ok(bundle.includes(k), `bundle carries ${k}`);
+  assert.ok(!bundle.includes('pl-pipe-foot .pl-task-progress'), 'the progress bar style is gone from the bundle');
 });
 
-test('pipeline card style: compact padding / gap / title size, no fixed height, no wrapping, 160px column kept', () => {
+test('pipeline slot head: one owner when every card shares the L1, an avatar stack when they differ, none for an empty column, none in a folded slot', () => {
+  assert.match(pv, /const leads = headLeads\(list\);/, 'the slot owner is derived from the cards of that column');
+  assert.match(pv, /\{!folded && leads \? leads : null\}/, 'a folded slot renders only the name and the count: no owner');
+  assert.match(pv, /if \(!ids\.length\) return null;/, 'an empty column (or one with no owner anywhere) renders no owner');
+  assert.match(pv, /if \(ids\.length === 1\) return <span className="pl-pipe-owner" title=\{names\}>\{owner\(agOf\(ids\[0\]\), null, 14\)\}<\/span>;/, 'a single L1 → the shared owner() helper (avatar + name, name in title)');
+  assert.match(pv, /return <span className="pl-pipe-owner pl-pipe-owners" title=\{names\}>\{ids\.slice\(0, 3\)\.map\(\(id: string\) => <Avatar key=\{id\} agent=\{agOf\(id\)\} size=\{14\} \/>\)\}<\/span>;/, 'several L1s → at most three stacked avatars, title lists every name');
+  assert.match(pv, /\.join\(' · '\);\s*if \(ids\.length === 1\)/, 'the title joins all owner names');
+  assert.match(pv, /import \{ columnTemplate, placeTasks, compareByRank, pipelineWorkflows, pickWorkflow, columnLeadIds, PIPELINE_OTHER \} from '\.\/pipelineLayout';/, 'owner ids come from the pure columnLeadIds helper');
+  assert.match(layout, /const n = \(Array\.isArray\(t\?\.nodes\) \? t\.nodes : \[\]\)\.find\(\(x: any\) => x\?\.nodeRole === 'normal' && str\(x\?\.assigneeAgentId\)\);/, 'owner fallback = the first business node with an assignee (same rule as the list leadOf)');
+  assert.match(tv, /const leadOf = \(t: any\) => agents\.get\(t\.l1AgentId\) \|\| agents\.get\(taskNormalNodes\(t\)\.find\(\(n: any\) => n\.assigneeAgentId\)\?\.assigneeAgentId\);/, 'the list leadOf keeps the same rule');
+  assert.match(tasksCss, /\.pl-pipe-col\.folded \.pl-pipe-col-head\{position:relative;flex:1 1 auto;min-height:0;[^}]*flex-direction:column/, 'a folded slot stacks vertically: no room for an owner');
+});
+
+test('pipeline card style: compact padding / gap / title size, no fixed height, rows never wrap, 160px column kept', () => {
   const block = tasksCss.slice(tasksCss.indexOf('/* 任务页看板视图'));
-  assert.match(block, /\.pl-pipe-card\{display:flex;flex-direction:column;gap:2px;min-width:0;padding:6px var\(--pl-space-2\);/, 'card padding is 6px / space-2 and the row gap is 2px (was 4px / 7px)');
-  assert.match(block, /\.pl-pipe-title\{[^}]*font-size:var\(--pl-font-xs\);font-weight:650;line-height:16px\}/, 'title steps down to font-xs on a 16px line');
-  assert.match(block, /\.pl-pipe-row\{display:flex;align-items:center;gap:4px;min-width:0;flex-wrap:nowrap;overflow:hidden\}/, 'row 1 never wraps and clips instead of growing the card');
-  assert.match(block, /\.pl-pipe-row \.pl-tt-status \.txt\{overflow:hidden;text-overflow:ellipsis;white-space:nowrap\}/, 'long status words ellipsize inside row 1');
-  assert.match(block, /\.pl-pipe-chip\{[^}]*overflow:hidden;text-overflow:ellipsis;white-space:nowrap;[^}]*font-size:var\(--pl-font-micro\)/, 'module / stage chips are single-line micro capsules');
-  assert.match(block, /\.pl-pipe-id\{flex:none;height:16px;padding:0 4px;/, 'the id chip steps down from 20px to 16px');
-  assert.match(block, /\.pl-pipe-owner\{flex:none;margin-left:auto;max-width:45%;min-width:0;display:inline-flex;overflow:hidden\}/, 'the owner is pinned to the right of row 1 and truncates');
-  assert.match(block, /\.pl-pipe-foot \.pl-task-progress\{flex:1 1 auto;flex-direction:row;align-items:center;gap:5px;min-width:0\}/, 'row 3 lays the progress bar out horizontally');
-  assert.match(block, /\.pl-pipe-foot \.pl-task-progress-bar\{height:3px\}/, 'the card progress bar is a thin 3px line');
-  assert.ok(!/\.pl-pipe-card\{[^}]*height:\d/.test(block) && !/\.pl-pipe-(?:card|row|title|foot)\{[^}]*min-height:\d/.test(block), 'the card has no fixed or minimum height: its height follows the rendered rows');
+  assert.match(block, /\.pl-pipe-card\{display:flex;flex-direction:column;gap:2px;min-width:0;padding:6px var\(--pl-space-2\);/, 'card padding is 6px / space-2 and the row gap is 2px');
+  assert.match(block, /\.pl-pipe-title\{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;[^}]*font-size:var\(--pl-font-xs\);font-weight:650;line-height:16px\}/, 'the title takes the rest of row 1 and truncates on one line');
+  assert.match(block, /\.pl-pipe-row\{display:flex;align-items:center;gap:4px;min-width:0;flex-wrap:nowrap;overflow:hidden\}/, 'rows never wrap and clip instead of growing the card');
+  assert.match(block, /\.pl-pipe-row\.meta\{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis\}/, 'row 2 (cycle / priority / module) is a single line that ellipsizes as a whole');
+  assert.match(block, /\.pl-pipe-chip\{display:inline-block;vertical-align:middle;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;[^}]*font-size:var\(--pl-font-micro\)/, 'cycle / module chips are single-line micro capsules');
+  assert.match(block, /\.pl-pipe-id\{flex:none;height:16px;padding:0 4px;/, 'the id chip is 16px tall');
+  assert.match(block, /\.pl-pipe-time\{flex:none;margin-left:auto;white-space:nowrap;/, 'the updated time is pinned to the right of row 3');
+  assert.match(block, /\.pl-pipe-owners\{flex:none;display:inline-flex;align-items:center\}\n\.pl-pipe-owners > \* \+ \*\{margin-left:-4px\}/, 'several slot owners stack with a 4px overlap');
+  assert.match(block, /\.pl-pipe-owner\{flex:0 1 auto;max-width:45%;min-width:0;display:inline-flex;overflow:hidden\}/, 'the slot owner may shrink (name truncates, avatar stays) but never grows past 45% of the head');
+  assert.ok(!/\.pl-pipe-card\{[^}]*height:\d/.test(block) && !/\.pl-pipe-(?:card|row|title|foot|time)\{[^}]*min-height:\d/.test(block), 'the card has no fixed or minimum height: its height follows the rendered rows');
+  assert.ok(!/pl-task-progress/.test(block), 'no progress bar rule is left in the board block');
   assert.match(block, /\.pl-pipe-col\{flex:1 0 160px;min-width:160px;max-width:288px;/, 'column tier unchanged (160 / 160 / 288)');
   assert.ok(!/#[0-9a-fA-F]{3,8}\b/.test(block) && !/font-size:\s*\d+(?:\.\d+)?px/.test(block), 'tokens only');
 });

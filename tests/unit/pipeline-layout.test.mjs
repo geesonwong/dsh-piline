@@ -3,7 +3,7 @@
    列模板来源（已发布版本 / 草稿更新时由任务重建 / 都没有）、四种任务状态的落列、列内排序、工作流列表与默认选中。 */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { orderColumns, optionalKeys, columnTemplate, currentKeyOf, taskColumnKey, placeTasks, compareByRank, pipelineWorkflows, pickWorkflow, PIPELINE_OTHER } from '../../lib/client/features/tasks/pipelineLayout.js';
+import { orderColumns, optionalKeys, columnTemplate, currentKeyOf, taskColumnKey, placeTasks, compareByRank, pipelineWorkflows, pickWorkflow, leadIdOf, columnLeadIds, PIPELINE_OTHER } from '../../lib/client/features/tasks/pipelineLayout.js';
 
 const N = (key, x, extra = {}) => ({ key, name: 'n' + key, nodeRole: 'normal', x, ...extra });
 const E = (fromKey, toKey, kind = 'flow') => ({ fromKey, toKey, kind });
@@ -170,4 +170,18 @@ test('pipelineWorkflows + pickWorkflow: 只列有任务的工作流，按未结�
   assert.equal(pickWorkflow(opts, 'gone'), 'b', 'stale persisted choice falls back to default');
   assert.equal(pickWorkflow([], 'a'), '');
   assert.deepEqual(pipelineWorkflows(null, null), []);
+});
+
+/* 槽标题负责人（2026-12-15 定稿）。 */
+test('leadIdOf: l1AgentId first, else the first business node with an assignee (start / end nodes and blank ids never count), else empty', () => {
+  assert.equal(leadIdOf({ l1AgentId: 'neo', nodes: [{ nodeRole: 'normal', assigneeAgentId: 'larry' }] }), 'neo', 'l1AgentId wins');
+  assert.equal(leadIdOf({ l1AgentId: '', nodes: [{ nodeRole: 'start' }, { nodeRole: 'normal' }, { nodeRole: 'normal', assigneeAgentId: 'larry' }, { nodeRole: 'normal', assigneeAgentId: 'tom' }] }), 'larry', 'first business node that has an assignee');
+  assert.equal(leadIdOf({ nodes: [{ nodeRole: 'start', assigneeAgentId: 'x' }, { nodeRole: 'end', assigneeAgentId: 'y' }] }), '', 'marker nodes are skipped');
+  for (const t of [{}, { nodes: null }, { nodes: 'bad' }, null, undefined]) assert.equal(leadIdOf(t), '', 'no owner for ' + JSON.stringify(t));
+});
+test('columnLeadIds: distinct owner ids in first-seen order; empty list or no owners is empty', () => {
+  assert.deepEqual(columnLeadIds([]), []);
+  assert.deepEqual(columnLeadIds([{ nodes: [] }, { l1AgentId: '' }]), []);
+  assert.deepEqual(columnLeadIds([{ l1AgentId: 'neo' }, { nodes: [{ nodeRole: 'normal', assigneeAgentId: 'neo' }] }, { l1AgentId: 'larry' }, { l1AgentId: 'neo' }, {}]), ['neo', 'larry'], 'same L1 collapses to one; a different one follows; tasks without an owner add nothing');
+  assert.deepEqual(columnLeadIds([{ l1AgentId: 'b' }, { l1AgentId: 'a' }]), ['b', 'a'], 'order of first appearance is kept');
 });

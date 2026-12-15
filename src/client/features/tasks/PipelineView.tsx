@@ -1,20 +1,19 @@
 import React, { useMemo, useState } from 'react';
 import { tr } from '../../i18n';
-import { pressable, nodeDisplayStatus, taskCurrentNode, owner } from '../../lib/format';
+import { pressable, owner } from '../../lib/format';
 import { pluralText } from '../../../shared/ui-format';
-import { Avatar, TaskProgress } from '../../components/Avatar';
+import { Avatar } from '../../components/Avatar';
 import { PriorityCell, StatusCell, TimeCell } from '../../components/TaskCells';
 import { ATTENTION_LABEL, statusTone, taskStatusOf } from '../../../shared/status';
-import { TASK_COLUMN_IDS } from '../../../shared/contracts';
-import { columnTemplate, placeTasks, compareByRank, pipelineWorkflows, pickWorkflow, PIPELINE_OTHER } from './pipelineLayout';
+import { columnTemplate, placeTasks, compareByRank, pipelineWorkflows, pickWorkflow, columnLeadIds, PIPELINE_OTHER } from './pipelineLayout';
 
 /* 任务页看板视图（代码内沿用 pipeline 命名）：只负责渲染；列顺序 / 可选环节 / 任务落列 / 列内排序全在 pipelineLayout.ts。
    tasks 必须是 TasksView 里已经按工具栏筛选过的同一批任务（与列表模式同源），这里不另做筛选。 */
-/* 卡片字段跟随工具栏「显示」列设置（columns = TASK_COLUMN_IDS 的子集与顺序；空则全部字段）：没勾的字段不渲染，取值与列表行 taskCell 同源（TaskCells / TaskProgress / owner / taskCurrentNode）。 */
+/* 卡片字段固定（2026-12-15 Geeson 定稿），不读工具栏「显示」列设置（列设置只管列表视图）：
+   第一行 编号（可复制）+ 标题；第二行 版本 / 优先级 / 模块（没值不占位）；第三行 状态 + 关注标记数 + 右对齐的更新时间。
+   不显示当前环节、进度条、负责人——负责人挪到环节列头（见 columnLeadIds）。取值与列表行同源（TaskCells / priorityBadge）。 */
 export function PipelineView(props: any) {
   const { tasks, graphs, agents, preferredId, onSelect, openTask, copyId } = props;
-  const rawCols: string[] = Array.isArray(props.columns) ? props.columns.filter((id: any) => (TASK_COLUMN_IDS as readonly string[]).includes(id)) : [];
-  const columns: string[] = rawCols.length ? rawCols : [...TASK_COLUMN_IDS];
   const options = useMemo(() => pipelineWorkflows(tasks, graphs), [tasks, graphs]);
   const selected = pickWorkflow(options, preferredId);
   const opt = options.find((o: any) => o.id === selected) || null;
@@ -36,11 +35,20 @@ export function PipelineView(props: any) {
   for (const list of byCol.values()) list.sort((a: any, b: any) => compareByRank(rankOf(a), rankOf(b)));
   const active = new Set<string>();
   for (const [k, list] of byCol) if (list.some((t: any) => taskStatusOf(t) === 'running')) active.add(k);
-  const leadOf = (t: any) => agents.get(t.l1AgentId) || agents.get((t.nodes || []).find((n: any) => n.nodeRole === 'normal' && n.assigneeAgentId)?.assigneeAgentId);
+  /* 列头负责人：同一 L1 → 头像 + 名字；多个 → 最多 3 个头像堆叠，title 列全部；空列 / 都没负责人 → 不显示。 */
+  const headLeads = (list: any[]) => {
+    const ids = columnLeadIds(list);
+    if (!ids.length) return null;
+    const agOf = (id: string) => agents.get(id) || { name: id };
+    const names = ids.map((id: string) => { const a = agOf(id); return String(a?.displayName || a?.name || id); }).join(' · ');
+    if (ids.length === 1) return <span className="pl-pipe-owner" title={names}>{owner(agOf(ids[0]), null, 14)}</span>;
+    return <span className="pl-pipe-owner pl-pipe-owners" title={names}>{ids.slice(0, 3).map((id: string) => <Avatar key={id} agent={agOf(id)} size={14} />)}</span>;
+  };
   const otherCount = (byCol.get(PIPELINE_OTHER) || []).length, ungrouped = tasks.length - options.reduce((n: number, o: any) => n + o.taskCount, 0);
   const column = (key: string, name: string, optional: boolean, isOther: boolean, rework = false) => {
     const list = byCol.get(key) || [], on = active.has(key), empty = !list.length, folded = empty && !openedEmpty.has(key), nameTitle = isOther ? tr('pipeline.otherTitle') : name;
-    const headInner = <><span className="pl-pipe-col-name" title={nameTitle}>{name}</span>{optional ? <span className="pl-pipe-opt">{tr('pipeline.optional')}</span> : null}{rework ? <span className="pl-pipe-opt">{tr('pipeline.rework')}</span> : null}<span className="pl-pipe-count">{folded ? list.length : pluralText(list.length, tr('tasks.groupCountOne'), tr('tasks.groupCount'))}</span></>;
+    const leads = headLeads(list);
+    const headInner = <><span className="pl-pipe-col-name" title={nameTitle}>{name}</span>{!folded && leads ? leads : null}{optional ? <span className="pl-pipe-opt">{tr('pipeline.optional')}</span> : null}{rework ? <span className="pl-pipe-opt">{tr('pipeline.rework')}</span> : null}<span className="pl-pipe-count">{folded ? list.length : pluralText(list.length, tr('tasks.groupCountOne'), tr('tasks.groupCount'))}</span></>;
     /* 空列的列头是开关：折叠窄槽点一下展开（列头 + 空的透明列体，不渲染占位块），展开后再点折叠回去；有任务的列头不可点。 */
     const head = empty
       ? <button type="button" className="pl-pipe-col-head" aria-expanded={!folded} title={folded ? `${name} · ${tr('pipeline.emptyColumn')}` : `${name} · ${tr('pipeline.emptyColumn')}`} onClick={() => toggleEmpty(key)}>{headInner}</button>
@@ -48,26 +56,20 @@ export function PipelineView(props: any) {
     return (<div key={key} className={'pl-pipe-col' + (optional ? ' optional' : '') + (on ? ' active' : '') + (folded ? ' folded' : '')} data-col={key}>
       {head}
       <div className="pl-pipe-body">{list.length ? list.map((t: any) => {
-        const st = taskStatusOf(t), flags: string[] = Array.isArray(t.attention) ? t.attention : [], lead = leadOf(t), cur = taskCurrentNode(t);
-        /* 紧凑卡片：按列设置顺序把勾选字段分到三行——
-           第一行（chips）：编号 / 优先级 / 状态 / 模块 / 环节胶囊，负责人靠右；第二行：标题（未勾则不渲染，标题仍经 aria-label / title 暴露）；
-           第三行（foot，仅当勾了进度或更新时间）：细进度条 + 更新时间。没值的字段（无优先级 / 模块 / 环节 / 负责人）不占位。 */
-        const chips: React.ReactNode[] = [], foot: React.ReactNode[] = [];
-        for (const id of columns) {
-          if (id === 'id') chips.push(<button key="id" type="button" className="pl-id pl-id-copy pl-pipe-id" title={tr('tasks.copyIdTitle')} aria-label={tr('tasks.copyIdAria', { id: t.displayId })} onClick={e => { e.stopPropagation(); if (copyId) copyId(t); }}>{t.displayId}</button>);
-          else if (id === 'priority') { const pri = PriorityCell({ priority: t.priority }); if (pri) chips.push(pri); }
-          else if (id === 'status') chips.push(<StatusCell key="status" row={t} size={13} />);
-          else if (id === 'module') { if (t.module) chips.push(<span key="module" className="pl-pipe-chip" title={t.module}>{t.module}</span>); }
-          else if (id === 'stage') { if (cur) chips.push(<span key="stage" className={'pl-pipe-chip pl-tt-cur ' + statusTone(nodeDisplayStatus(cur))} title={cur.name}>{cur.name}</span>); }
-          else if (id === 'owner') { if (lead) chips.push(<span key="owner" className="pl-pipe-owner">{owner(lead, null, 14)}</span>); }
-          else if (id === 'progress') foot.push(<TaskProgress key="progress" task={t} />);
-          else if (id === 'updated') foot.push(<TimeCell key="updated" at={t.updatedAt} />);
-        }
+        const st = taskStatusOf(t), flags: string[] = Array.isArray(t.attention) ? t.attention : [];
+        /* 固定三行：第一行 编号 + 标题（单行截断，title 给全文）；第二行 版本 / 优先级 / 模块（都没值则整行不渲染）；第三行 状态 + 关注标记数 + 更新时间。 */
+        const meta: React.ReactNode[] = [];
+        if (t.cycle) meta.push(<span key="cycle" className="pl-pipe-chip" title={t.cycle}>{t.cycle}</span>);
+        const pri = PriorityCell({ priority: t.priority }); if (pri) meta.push(pri);
+        if (t.module) meta.push(<span key="module" className="pl-pipe-chip" title={t.module}>{t.module}</span>);
         const attTitle = tr('pipeline.attentionTitle', { n: flags.length }) + ' · ' + flags.map((k: string) => tr(ATTENTION_LABEL[k as keyof typeof ATTENTION_LABEL] || k)).join(' · ');
         return (<div key={t.id} className={'pl-pipe-card st-' + statusTone(st) + (flags.length ? ' att' : '')} {...pressable(() => openTask(t), { 'aria-label': t.title })} title={t.title}>
-          {chips.length ? <div className="pl-pipe-row">{chips}{flags.length ? <span className="pl-pipe-att" title={attTitle}>{flags.length}</span> : null}</div> : null}
-          {columns.includes('title') ? <span className="pl-pipe-title">{t.title}</span> : null}
-          {foot.length ? <div className="pl-pipe-foot">{foot}</div> : null}
+          <div className="pl-pipe-row head">
+            <button type="button" className="pl-id pl-id-copy pl-pipe-id" title={tr('tasks.copyIdTitle')} aria-label={tr('tasks.copyIdAria', { id: t.displayId })} onClick={e => { e.stopPropagation(); if (copyId) copyId(t); }}>{t.displayId}</button>
+            <span className="pl-pipe-title">{t.title}</span>
+          </div>
+          {meta.length ? <div className="pl-pipe-row meta">{meta}</div> : null}
+          <div className="pl-pipe-foot"><StatusCell row={t} size={13} />{flags.length ? <span className="pl-pipe-att" title={attTitle}>{flags.length}</span> : null}<span className="pl-pipe-time"><TimeCell at={t.updatedAt} /></span></div>
         </div>);
       }) : null}</div>
     </div>);

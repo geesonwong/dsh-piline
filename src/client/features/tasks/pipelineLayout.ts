@@ -241,3 +241,18 @@ export function pickWorkflow(options: PipelineWorkflowOption[], preferred: any):
   if (p && options.some(o => o.id === p)) return p;
   return options.length ? options[0].id : '';
 }
+
+/** ⑤ 槽标题负责人：一个任务的负责人 Agent id = l1AgentId，退回第一个带负责人的业务环节的 assigneeAgentId（与列表行 leadOf 同一口径）；都没有返回 ''。 */
+export function leadIdOf(t: any): string {
+  const l1 = str(t?.l1AgentId);
+  if (l1) return l1;
+  const n = (Array.isArray(t?.nodes) ? t.nodes : []).find((x: any) => x?.nodeRole === 'normal' && str(x?.assigneeAgentId));
+  return str(n?.assigneeAgentId);
+}
+
+/** 一列任务的负责人 id（去重、按列内出现先后）：长度 0 = 空列或都没负责人（不显示）；1 = 显示那一个；>1 = 头像堆叠。 */
+export function columnLeadIds(list: readonly any[]): string[] {
+  const out: string[] = [];
+  for (const t of list) { const id = leadIdOf(t); if (id && !out.includes(id)) out.push(id); }
+  return out;
+}
