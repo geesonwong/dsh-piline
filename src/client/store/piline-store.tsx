@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { call } from './api';
-import { SCOPES, WS_TREE_CACHE, announceChange, cache, cacheFor, latestStateOf, latestWorkspaceSessionId, notify, normalizeState, subscribeStore, adoptRevision, sseState, getSseState, setChannelMessageHandler, selectRefreshTargets } from './store-core';
+import { SCOPES, WS_TREE_CACHE, announceChange, cache, cacheFor, latestStateOf, latestWorkspaceSessionId, notify, normalizeState, subscribeStore, adoptRevision, sseState, getSseState, setChannelMessageHandler, selectRefreshTargets, refreshLoadedScopesCore, setScopeLoader } from './store-core';
 import type { ChangeFrame } from './store-core';
 
 export { WS_TREE_CACHE, cacheFor, latestWorkspaceSessionId, latestStateOf, cachedWorkspaceStates } from './store-core';
@@ -24,11 +24,8 @@ export async function load(scope: string, sessionId?: string, opts: { silent?: b
   c.loading = false; notify(scope, sessionId);
 }
 
-export const refreshLoadedScopes = (frame?: ChangeFrame | null): void => {
-  const targets = selectRefreshTargets([...cache.values()], frame || null);
-  if (typeof frame?.rev === 'number') for (const c of targets) c.rev = frame.rev;
-  for (const c of targets) load(c.scope, c.sessionId, { silent: true });
-};
+export const refreshLoadedScopes = (frame?: ChangeFrame | null): void => refreshLoadedScopesCore(frame);
+setScopeLoader(load);
 setChannelMessageHandler((payload: any) => refreshLoadedScopes(payload && typeof payload === 'object' ? payload : null));
 
 export function adoptState(scope: string, envelope: any, sessionId?: string): void {

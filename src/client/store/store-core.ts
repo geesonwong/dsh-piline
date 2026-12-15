@@ -60,6 +60,16 @@ export function notify(scope: string, sessionId?: string): void {
 export const announceChange = (meta?: ChangeFrame): void => { ensureChannel(); try { channel?.postMessage({ t: Date.now(), ...(meta || {}) }); } catch {} };
 
 /* C1（ST-08/09）：按变更帧挑要刷新的 scope——帧带 scopes 只刷受影响项；同 rev 去重（每 scope 记 rev）。无帧 = 全量（兼容回退）。 */
+type ScopeLoader = (scope: string, sessionId?: string, opts?: { silent?: boolean }) => Promise<void>;
+let scopeLoader: ScopeLoader | null = null;
+export const setScopeLoader = (fn: ScopeLoader | null): void => { scopeLoader = fn; };
+export function refreshLoadedScopesCore(frame?: ChangeFrame | null): void {
+  if (!scopeLoader) return;
+  for (const c of selectRefreshTargets([...cache.values()], frame || null)) {
+    if (typeof frame?.rev === 'number') c.rev = frame.rev;
+    void scopeLoader(c.scope, c.sessionId, { silent: true });
+  }
+}
 export function selectRefreshTargets(entries: ScopeCacheEntry[], frame?: ChangeFrame | null): ScopeCacheEntry[] {
   let out = entries.filter(c => c.state);
   if (frame?.scopes?.length) out = out.filter(c => frame.scopes!.includes(c.scope));
