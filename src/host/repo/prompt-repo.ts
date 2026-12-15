@@ -10,3 +10,13 @@ export const sharedVersionStatusOf = (g: any, vid: string) => g.prepare('SELECT 
 export const isTopLevelL1Session = (db: any, sessionId: any) => !!db.prepare("SELECT 1 FROM agent_sessions WHERE session_id=? AND role='L1' AND parent_session_id IS NULL").get(String(sessionId ?? ''));
 export const reassignSessionId = (db: any, newSessionId: string, rowId: string, oldSessionId: string) =>
   db.prepare('UPDATE agent_sessions SET session_id=? WHERE id=? AND session_id=?').run(newSessionId, rowId, oldSessionId);
+export const publishedGraphByName = (db: any, graphName: string) =>
+  db.prepare("SELECT g.id graphId, gv.default_l1_agent_id l1 FROM graphs g JOIN graph_versions gv ON gv.graph_id=g.id AND gv.status='published' WHERE g.archived_at IS NULL AND (g.name=? OR g.key=?) ORDER BY gv.version DESC LIMIT 1").get(graphName, graphName);
+export const sharedGraphExists = (gdb: any, graphName: string) =>
+  !!gdb.prepare("SELECT 1 FROM global_graphs gg JOIN global_graph_versions gv ON gv.graph_id=gg.id AND gv.status='published' WHERE gg.archived_at IS NULL AND gg.name=? LIMIT 1").get(graphName);
+export const agentKindRowOf = (db: any, id: string) => db.prepare('SELECT kind,deleted_at FROM agents WHERE id=?').get(id);
+export const publishedGraphVersions = (db: any) =>
+  db.prepare("SELECT g.name,gv.version FROM graphs g JOIN graph_versions gv ON gv.graph_id=g.id AND gv.status='published' WHERE g.archived_at IS NULL ORDER BY g.name").all();
+export const sharedGraphVersions = (gdb: any) =>
+  gdb.prepare("SELECT gg.name,gv.version FROM global_graphs gg JOIN global_graph_versions gv ON gv.graph_id=gg.id AND gv.status='published' WHERE gg.archived_at IS NULL ORDER BY gg.name").all();
+export const recentActiveTasks = (db: any) => db.prepare("SELECT display_id displayId,title FROM tasks WHERE status IN ('running','paused') ORDER BY created_at DESC LIMIT 10").all();

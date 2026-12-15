@@ -2,6 +2,7 @@
 import { BoundedMap } from '../core/change-bus.js';
 import { type WorkspaceContext } from '../core/store-manager.js';
 import { padDisplayId, resolveTaskRef } from '../repo/task-repo.js';
+import { agentKindRowOf, publishedGraphByName, publishedGraphVersions, recentActiveTasks, runningAgentCountOf, sharedGraphExists, sharedGraphVersions } from '../repo/prompt-repo.js';
 
 export const COMMAND_DEFS = [
   { name: 'piline-run', description: '启动 PiLine 任务：/piline-run <工作流名> <需求一句话>；先做启动前校验' },
@@ -19,12 +20,12 @@ export async function runPilineCommand(svc: any, wctx: WorkspaceContext, stopCon
     else if (!need) errors.push('需求为空：请附一句话需求。');
     let graphId: string | null = null, l1Id: string | null = null;
     if (graphName) {
-      const local = wctx.db.prepare("SELECT g.id graphId, gv.default_l1_agent_id l1 FROM graphs g JOIN graph_versions gv ON gv.graph_id=g.id AND gv.status='published' WHERE g.archived_at IS NULL AND (g.name=? OR g.key=?) ORDER BY gv.version DESC LIMIT 1").get(graphName, graphName);
+      const local = publishedGraphByName(wctx.db, graphName);
       if (local) { graphId = local.graphId; l1Id = local.l1; }
-      else if (wctx.globalDb?.prepare("SELECT 1 FROM global_graphs gg JOIN global_graph_versions gv ON gv.graph_id=gg.id AND gv.status='published' WHERE gg.archived_at IS NULL AND gg.name=? LIMIT 1").get(graphName)) errors.push(`工作流「${graphName}」是全局模板：请先在全局面板点「复制到工作区」，再用本工作区的工作流发起任务。`);
+      else if (wctx.globalDb && sharedGraphExists(wctx.globalDb, graphName)) errors.push(`工作流「${graphName}」是全局模板：请先在全局面板点「复制到工作区」，再用本工作区的工作流发起任务。`);
       else if (!errors.length) errors.push(`工作流「${graphName}」不存在或没有已发布版本。`);
     }
-    if (l1Id) { const a = wctx.db.prepare('SELECT kind,deleted_at FROM agents WHERE id=?').get(l1Id); if (!a || a.kind !== 'agent' || a.deleted_at) errors.push(`默认 L1 Agent 缺失或不可用：${l1Id}`); }
+    if (l1Id) { const a = agentKindRowOf(wctx.db, l1Id); if (!a || a.kind !== 'agent' || a.deleted_at) errors.push(`默认 L1 Agent 缺失或不可用：${l1Id}`); }
     try { const cap = agent?.id && svc.runtime?.subagents?.capacityOf?.(agent); if (cap && typeof cap.running === 'number' && typeof cap.limit === 'number' && cap.running >= cap.limit) errors.push(`并发席位已满（${cap.running}/${cap.limit}）：请稍后再试。`); } catch {}
     if (errors.length) return { kind: 'error', text: '无法启动：\n- ' + errors.join('\n- ') };
     const run = await svc.runTask({ graphId, title: need.slice(0, 80), description: need }, agent, signal, wctx);
@@ -39,20 +40,20 @@ export async function runPilineCommand(svc: any, wctx: WorkspaceContext, stopCon
     return { kind: 'success', text: lines.length ? lines.join('\n') : '当前没有运行中或待人工决策的任务。' };
   }
   if (name === 'piline-workflows') {
-    const local = wctx.db.prepare("SELECT g.name,gv.version FROM graphs g JOIN graph_versions gv ON gv.graph_id=g.id AND gv.status='published' WHERE g.archived_at IS NULL ORDER BY g.name").all();
-    const shared = wctx.globalDb?.prepare("SELECT gg.name,gv.version FROM global_graphs gg JOIN global_graph_versions gv ON gv.graph_id=gg.id AND gv.status='published' WHERE gg.archived_at IS NULL ORDER BY gg.name").all() || [];
+    const local = publishedGraphVersions(wctx.db);
+    const shared = (wctx.globalDb ? sharedGraphVersions(wctx.globalDb) : []) || [];
     const lines = [...local.map((r: any) => `${r.name}（v${r.version}）`), ...shared.map((r: any) => `${r.name}（v${r.version}，全局共享）`)];
     return { kind: 'success', text: lines.length ? '可用工作流：\n' + lines.join('\n') : '没有可用工作流。' };
   }
   if (name === 'piline-pause' || name === 'piline-resume' || name === 'piline-stop') {
     const ref = String(rawInput || '').trim(), t = resolveTaskRef(wctx.db, ref);
     if (!t) {
-      const choices = wctx.db.prepare("SELECT display_id displayId,title FROM tasks WHERE status IN ('running','paused') ORDER BY created_at DESC LIMIT 10").all().map((r: any) => `${padDisplayId(r.displayId)} ${r.title}`).join('；');
+      const choices = recentActiveTasks(wctx.db).map((r: any) => `${padDisplayId(r.displayId)} ${r.title}`).join('；');
       return { kind: 'error', text: `未找到任务：${ref || '(empty)'}。${choices ? '运行中的任务：' + choices : '当前没有运行中任务。'}` };
     }
     if (name === 'piline-pause') { svc.pauseTask({ taskId: t.id }, wctx); return { kind: 'success', text: `${t.display_id} 已暂停。` }; }
     if (name === 'piline-resume') { svc.resumeTask({ taskId: t.id }, wctx); return { kind: 'success', text: `${t.display_id} 已恢复推进。` }; }
-    const count = wctx.db.prepare("SELECT count(*) n FROM agent_sessions WHERE task_id=? AND status IN ('running','idle') AND session_id IS NOT NULL").get(t.id)?.n || 0, prev = stopConfirmAt.get(t.id), now = Date.now();
+    const count = runningAgentCountOf(wctx.db, t.id), prev = stopConfirmAt.get(t.id), now = Date.now();
     if (prev && now - prev <= 60000) {
       stopConfirmAt.delete(t.id); svc.terminateTask({ taskId: t.id, actorSession: agent?.id ?? wctx.sessionId, actorKind: 'human' }, wctx);
       return { kind: 'success', text: `${t.display_id} 「${t.title}」已终止（含通知收尾与实例收口）。` };
