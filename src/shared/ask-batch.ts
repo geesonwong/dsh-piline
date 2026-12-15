@@ -1,26 +1,29 @@
 // 提问成组（工作区 v26）：题目结构、清单正文与回执文本。Host 与测试共用，Client 不依赖。
-// 一道题 = { 标题 title, 描述 detail, 选项 options[{ label, description, recommended }], 是否多选 multi }；
 // 文字补充属于回答（answer 中的「补充：」段），不属于题目。
 /* 题数不设上限（Geeson 2026-12-13 S1：实际会一次问 9、10 道）。此前 ASK_MAX_QUESTIONS=5 且是静默 slice——
  * 超出的题被丢掉、清单却照写，用户答了也不存在，比报错更糟。选项仍上限 8 个：作答格式用字母 1-A，而字母表只有 A–H。 */
+
 export const ASK_MAX_OPTIONS = 8;
+
 export const ASK_LETTERS = 'ABCDEFGH';
 
 export interface AskOption { label: string; description: string; recommended: boolean }
+
 export interface AskQuestion { title: string; detail: string; multi: boolean; options: AskOption[] }
 
 const clip = (v: any, n: number) => String(v ?? '').trim().slice(0, n);
-
 /* Agent 有时把选项序号也写进标题（「A. 收口」「B、xxx」），插件又按位置统一生成 A–H 字母，
    原文照排会变成「- A. A. 收口」。只剥掉与本项应得字母一致的前缀；裸字母（「A 股」）和异位前缀是正文，不动。 */
+
 const SELF_NUMBER_RE = /^([A-Ha-h])\s*[.．、)）:：]\s*/;
+
 export function stripOptionLetter(label: string, index: number): string {
   const m = SELF_NUMBER_RE.exec(label);
   if (!m || m[1].toUpperCase() !== ASK_LETTERS[index]) return label;
   return label.slice(m[0].length).trim() || label;
 }
-
 /** 把工具入参（单题旧形态或 questions 数组）归一为题目数组；标题与选项文字为空的项由调用方判错。 */
+
 export function normalizeAskQuestions(p: any): AskQuestion[] {
   const list = Array.isArray(p?.questions) && p.questions.length ? p.questions : [p];
   return list.map((qq: any) => ({
@@ -33,8 +36,8 @@ export function normalizeAskQuestions(p: any): AskQuestion[] {
       .filter((o: AskOption) => o.label).slice(0, ASK_MAX_OPTIONS),
   }));
 }
-
 /** 读取落库的 options_json：v26 起为对象数组，历史行为字符串数组。 */
+
 export function parseStoredOptions(json: any): AskOption[] {
   let raw: any = json;
   if (typeof raw === 'string') { try { raw = JSON.parse(raw || '[]'); } catch { return []; } }
@@ -42,10 +45,11 @@ export function parseStoredOptions(json: any): AskOption[] {
   return raw.map((o: any, i: number) => (typeof o === 'string' ? { label: stripOptionLetter(String(o).trim(), i), description: '', recommended: false }
     : { label: stripOptionLetter(String(o?.label ?? '').trim(), i), description: String(o?.description ?? ''), recommended: o?.recommended === true })).filter((o: AskOption) => o.label);
 }
-
 /** 组内序号（从 1 起） → 选项字母。 */
+
 export const letterOf = (_q: AskQuestion, index: number) => ASK_LETTERS[index] || String(index + 1);
 /** 选项字母或选项文字 → 选项文字；找不到返回空串。 */
+
 export function labelOfToken(q: AskQuestion, token: any): string {
   const t = String(token ?? '').trim();
   if (!t) return '';
@@ -54,6 +58,7 @@ export function labelOfToken(q: AskQuestion, token: any): string {
   return q.options.find((o: AskOption) => o.label === t)?.label || '';
 }
 /** 回复里的选项串 → 选项文字数组：字母（多选连写 AC）、选项文字、单字选项连写（如「大小」）皆可，分隔符可有可无。 */
+
 export function parseOptionTokens(q: AskQuestion, raw: any): string[] {
   const whole = String(raw ?? '').trim();
   if (!whole) return [];
@@ -81,11 +86,13 @@ export function parseOptionTokens(q: AskQuestion, raw: any): string[] {
   return [...new Set(out)];
 }
 /** 一组回答里某题的答案文字（落库与回执共用）：选项在前，文字补充在后。 */
+
 export function askAnswerText(selected: string[], text: string): string {
   const sel = selected.filter(Boolean), tx = String(text ?? '').trim();
   return [sel.length ? sel.join('；') : '', tx ? `补充：${tx}` : ''].filter(Boolean).join('｜');
 }
 /** 答案文字 → { selected, text }（选项文字与「补充：」段分离）。 */
+
 export function splitAskAnswer(answer: string, _multi: boolean): { selected: string[]; text: string } {
   const raw = String(answer ?? ''), [head, ...rest] = raw.split('｜补充：');
   let selected: string[] = [];
@@ -94,9 +101,10 @@ export function splitAskAnswer(answer: string, _multi: boolean): { selected: str
 }
 
 const CN_ORD = ['一', '二', '三', '四', '五', '六', '七', '八', '九', '十'];
-export const cnOrdinal = (n: number) => (n >= 1 && n <= 10 ? CN_ORD[n - 1] : String(n));
 
+export const cnOrdinal = (n: number) => (n >= 1 && n <= 10 ? CN_ORD[n - 1] : String(n));
 /** Agent 回复正文里原样输出的「下一步」清单：一组一个编号，逐题给选项与建议。 */
+
 export function formatAskList(batchLabel: string, qs: Array<AskQuestion & { seq?: number }>): string {
   const lines = [`需要你决策 · ${batchLabel}（共 ${qs.length} 题）`, `请直接在本对话回复，格式：${batchLabel}：1-A、2-BC、3 你的文字说明`, ''];
   qs.forEach((q, i) => {
@@ -113,6 +121,7 @@ export function formatAskList(batchLabel: string, qs: Array<AskQuestion & { seq?
   return lines.join('\n').trimEnd();
 }
 /** 一组答案的回执：Agent 入账后在回复正文里原样输出。 */
+
 export function formatAskReceipt(batchLabel: string, answers: Array<{ seq: number; selected: string[]; text: string }>, qs: AskQuestion[] = []): string {
   const part = answers.slice().sort((a, b) => a.seq - b.seq).map((a) => {
     const q = qs[a.seq - 1];

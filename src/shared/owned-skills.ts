@@ -1,12 +1,17 @@
 // Shared ownedSkills rules (Host + Web Client, zero Node/DOM deps).
 
 export interface OwnedSkill { name: string; files: Record<string, string>; }
+
 export interface SkillStatsRef { scope: string; kind: string; name?: string; displayName?: string; graphName?: string; nodeName?: string; nodeKey?: string; }
+
 export type SkillSource = 'A' | 'B' | 'C' | 'D';
 
 export const SKILL_NAME_RE = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+
 export const RESERVED_SKILL_SOURCES = ['user-agents', 'user-dsh', 'bundled', 'runtime'];
+
 export const SKILL_SOURCES: SkillSource[] = ['A', 'B', 'C', 'D'];
+
 export const BINARY_EXTENSIONS = new Set([
   'png', 'jpg', 'jpeg', 'gif', 'webp', 'ico', 'pdf', 'zip', 'gz', 'tgz', 'tar',
   '7z', 'rar', 'exe', 'dll', 'so', 'dylib', 'bin', 'woff', 'woff2', 'ttf', 'otf',
@@ -14,6 +19,7 @@ export const BINARY_EXTENSIONS = new Set([
 ]);
 
 const isObj = (v: any): v is Record<string, any> => Boolean(v && typeof v === 'object' && !Array.isArray(v));
+
 const hasFiles = (s: OwnedSkill) => Boolean(s.files && Object.keys(s.files).length);
 
 export function parseSkillFrontmatter(text: any): Record<string, string> | null {
@@ -62,8 +68,11 @@ function collectNames(raw: any, pred?: (s: OwnedSkill) => boolean): string[] {
 }
 
 export const ownedSkillNames = (raw: any): string[] => collectNames(raw);
+
 export const ownedSkillsNameJson = (raw: any): string => JSON.stringify(collectNames(raw).map(name => ({ name })));
+
 export const ownedSkillNamesNeedingCatalog = (raw: any): string[] => collectNames(raw, s => !hasFiles(s));
+
 export const embeddedOwnedSkillNames = (raw: any): string[] => collectNames(raw, hasFiles);
 
 export function skillFilePathError(path: string): string | null {
@@ -89,7 +98,6 @@ function validateSkillList(input: any, opts: { reservedNames?: Iterable<string>;
     try { value = value.trim() ? JSON.parse(value) : []; } catch { return { ok: false, errors: [`${label}ownedSkills 不是合法 JSON。`], skills }; }
   }
   if (!Array.isArray(value)) return { ok: false, errors: [`${label}ownedSkills 必须是数组。`], skills };
-
   const seen = new Set<string>();
   const fail = (msg: string) => { errors.push(msg); return false; };
   const checkName = (where: string, rawName: string, kind: string) => {
@@ -99,7 +107,6 @@ function validateSkillList(input: any, opts: { reservedNames?: Iterable<string>;
     seen.add(rawName);
     return true;
   };
-
   value.forEach((item, index) => {
     const where = `${label}ownedSkills[${index}]`;
     if (!isObj(item)) return void fail(`${where} 必须是 ${opts.allowRefs ? '{ name } 或 ' : ''}{ name, files } 对象。`);
@@ -133,8 +140,10 @@ function validateSkillList(input: any, opts: { reservedNames?: Iterable<string>;
 
 export const validateOwnedSkills = (input: any, options: { reservedNames?: Iterable<string>; label?: string } = {}) =>
   validateSkillList(input, { ...options, allowRefs: false });
+
 export const validateOwnedSkillRefs = (input: any, options: { label?: string; reservedNames?: Iterable<string> } = {}) =>
   validateSkillList(input, { ...options, allowRefs: true });
+
 export const compactOwnedSkills = (skills: OwnedSkill[]): Array<{ name: string; files?: Record<string, string> }> =>
   (Array.isArray(skills) ? skills : []).map(s => (hasFiles(s) ? { name: s.name, files: s.files } : { name: s.name }));
 
@@ -195,21 +204,28 @@ export const normalizeSkillSources = (raw: any): SkillSource[] => {
   const set = new Set((Array.isArray(raw) ? raw : [raw]).map(i => String(i ?? '').trim().toUpperCase()));
   return SKILL_SOURCES.filter(s => set.has(s));
 };
+
 export const skillMatchesSource = (entry: any, source: string): boolean => source === 'all' || normalizeSkillSources(entry?.sources).includes(source as SkillSource);
+
 export const filterSkillEntriesBySource = (entries: any[], source: string): any[] => (Array.isArray(entries) ? entries : []).filter(e => skillMatchesSource(e, source));
+
 export const searchSkillEntries = (entries: any[], query: string): any[] => {
   const list = Array.isArray(entries) ? entries : [];
   const needle = String(query || '').trim().toLowerCase();
   return needle ? list.filter(e => `${String(e?.name || '')} ${String(e?.description || '')}`.toLowerCase().includes(needle)) : [...list];
 };
+
 export const sortSkillEntries = (entries: any[], mode: string): any[] =>
   [...(Array.isArray(entries) ? entries : [])].sort((a, b) => (mode === 'refs' ? ((b?.refs?.length || 0) - (a?.refs?.length || 0)) : 0) || String(a?.name || '').localeCompare(String(b?.name || '')));
+
 export const skillRefIdentity = (ref: any): string =>
   `${String(ref?.scope || '')}:${String(ref?.kind || '')}:${ref?.kind === 'agent' ? String(ref?.name || '') : `${String(ref?.graphName || '')}/${String(ref?.nodeKey || '')}`}`;
+
 export const skillRefsExceptOwners = (refs: any[], owners: any[]): SkillStatsRef[] => {
   const ownerKeys = new Set((Array.isArray(owners) ? owners : []).map(skillRefIdentity));
   return (Array.isArray(refs) ? refs : []).filter(item => isObj(item) && !ownerKeys.has(skillRefIdentity(item)));
 };
+
 export const countSkillSources = (entries: any[], scope: string): Record<string, number> => {
   const list = Array.isArray(entries) ? entries : [];
   const keys = scope === 'workspace' ? ['all', 'A', 'B', 'C', 'D'] : ['all', 'A', 'C', 'D'];

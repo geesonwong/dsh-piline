@@ -1,4 +1,3 @@
-// Human/Agent interaction domain: askUser (成组登记), ask answer (整组一次入账/一次派发), expireAsk, notifyUser, consult, human gate.
 import { randomUUID } from 'node:crypto';
 import { assertCond, mustGet } from '../core/errors.js';
 import { table, withImmediateTx } from '../core/db.js';
@@ -7,32 +6,43 @@ import { enqueueDispatch } from '../repo/session-repo.js';
 import { getTaskById } from '../repo/execution-repo.js';
 import { askAnswerText, formatAskList, formatAskReceipt, normalizeAskQuestions, parseOptionTokens, parseStoredOptions } from '../../shared/ask-batch.js';
 import { agentIdOfInstance, askBatchLabels, askTaskBatchIds, insertConsult, insertHumanAsk, insertTaskNotice, listConsultsForActor } from '../repo/collab-repo.js';
+import { type SqlDb } from '../repo/sql-types.js';
+type Row = Record<string, any>;
+
 const answerAskRow = (tx: unknown, answer: string, now: number, answeredBy: string | null, id: string) => table(tx, 'human_asks').patch(id, { status: 'answered', answer, answered_at: now, answered_by_session: answeredBy });
+
 const askBatchRows = (db: unknown, batchId: string) => table(db, 'human_asks').findAll('batch_id=? ORDER BY seq, created_at', String(batchId || ''));
+
 const sessionRefOf = (tx: unknown, id: unknown) => table(tx, 'agent_sessions').byId(id || '');
+
 const nodeNameOf = (tx: unknown, nodeId: unknown) => table(tx, 'nodes').byId(nodeId || '')?.name || '';
 
 const ASK_TIMEOUT_MS = () => (Number(process.env.PILINE_ASK_TIMEOUT_MS) > 0 ? Number(process.env.PILINE_ASK_TIMEOUT_MS) : 86_400_000);
 /** 提问登记后 Agent 的固定动作：清单作为回复正文输出并结束回合，不等待、不转述。 */
-export const ASK_END_INSTRUCTION = '把 listText 原样作为本轮回复正文输出，然后立即结束回合。不要等待答案，不要把这条提问转述给 L1、L0 或其他 Agent；用户会在本对话直接回复，届时用 piline_ask_answer 一次入账整组答案，把 receipt 原样输出后继续工作。';
-export const ASK_ANSWER_INSTRUCTION = '把 receipt 原样作为回复正文输出，然后依据答案继续工作；不要向上级或其他 Agent 转述。';
-const getActorNode = (db: any, actor: any, nodeId: any) => mustGet(table(db, 'nodes').findOne('id=? AND task_id=?', String(nodeId), actor.taskId), 'node/not-found', 'Node not found.');
-export const requireActorInstance = (actor: any, tool: string) =>
-  assertCond(actor.agentId, 'actor/no-instance', `${tool}: 本会话未绑定 Agent 实例；请先由 L1 调用 piline_agent_bind 绑定后再使用。`, 409);
 
+export const ASK_END_INSTRUCTION = '把 listText 原样作为本轮回复正文输出，然后立即结束回合。不要等待答案，不要把这条提问转述给 L1、L0 或其他 Agent；用户会在本对话直接回复，届时用 piline_ask_answer 一次入账整组答案，把 receipt 原样输出后继续工作。';
+
+export const ASK_ANSWER_INSTRUCTION = '把 receipt 原样作为回复正文输出，然后依据答案继续工作；不要向上级或其他 Agent 转述。';
+
+const getActorNode = (db: SqlDb, actor: Row, nodeId: Row) => mustGet(table(db, 'nodes').findOne('id=? AND task_id=?', String(nodeId), actor.taskId), 'node/not-found', 'Node not found.');
+
+export const requireActorInstance = (actor: Row, tool: string) =>
+  assertCond(actor.agentId, 'actor/no-instance', `${tool}: 本会话未绑定 Agent 实例；请先由 L1 调用 piline_agent_bind 绑定后再使用。`, 409);
 /** 组编号：任务号 + 该任务内按首发时间排的序号（如 T004-1），聊天正文、插件卡片与回执共用。 */
-export function batchLabelOf(db: any, taskId: any, batchId: string): string {
+
+export function batchLabelOf(db: SqlDb, taskId: string, batchId: string): string {
   const rows = askBatchLabels(db, taskId);
-  const idx = rows.findIndex((r: any) => r.batch_id === batchId);
+  const idx = rows.findIndex((r: Row) => r.batch_id === batchId);
   return `${getTaskById(db, taskId).display_id || 'T'}-${idx >= 0 ? idx + 1 : rows.length + 1}`;
 }
-const openBatchOf = (tx: any, actor: any) => table(tx, 'human_asks').findOne("task_id=? AND node_id IS ? AND actor_session_id=? AND status IN ('pending','expired') AND batch_id<>'' ORDER BY created_at DESC LIMIT 1", actor.taskId, actor.nodeId ?? null, actor.agentInstanceId || null);
 
+const openBatchOf = (tx: SqlDb, actor: Row) => table(tx, 'human_asks').findOne("task_id=? AND node_id IS ? AND actor_session_id=? AND status IN ('pending','expired') AND batch_id<>'' ORDER BY created_at DESC LIMIT 1", actor.taskId, actor.nodeId ?? null, actor.agentInstanceId || null);
 /** 提问成组登记：同一任务 + 同一环节 + 同一发问 Agent 实例的未答问题自动并入同一组。不弹宿主控件、不阻塞。 */
-export function askUserDomain(wctx: WorkspaceContext, actor: any, p: any) {
+
+export function askUserDomain(wctx: WorkspaceContext, actor: Row, p: Row) {
   requireActorInstance(actor, 'ask_user');
   const qs = normalizeAskQuestions(p);
-  assertCond(qs.length && !qs.some((q: any) => !q.title), 'ask/question', 'every question needs a title (question 字段)。');
+  assertCond(qs.length && !qs.some((q: Row) => !q.title), 'ask/question', 'every question needs a title (question 字段)。');
   const timeoutMs = ASK_TIMEOUT_MS();
   const res = withImmediateTx(wctx.db, tx => {
     const open = openBatchOf(tx, actor), batchId = open?.batch_id || randomUUID();
@@ -47,21 +57,22 @@ export function askUserDomain(wctx: WorkspaceContext, actor: any, p: any) {
   });
   return {
     pending: true, batchId: res.batchId, batchLabel: res.batchLabel, messageIds: res.ids, messageId: res.ids[0],
-    count: qs.length, totalInBatch: res.total, questions: res.stored.map((q: any) => ({ seq: q.seq, title: q.title })),
+    count: qs.length, totalInBatch: res.total, questions: res.stored.map((q: Row) => ({ seq: q.seq, title: q.title })),
     listText: formatAskList(res.batchLabel, res.stored), replyTool: 'piline_ask_answer', instruction: ASK_END_INSTRUCTION,
   };
 }
 
 type BatchAnswerInput = { messageId?: string; seq?: number; selected?: string[]; text?: string };
 /** 整组一次入账：组内每道未答题都必须有答案；面板作答时只压一条消息派发给发问 Agent。 */
-export function answerBatchDomain(db: any, batchId: any, input: BatchAnswerInput[] = [], opts: { session?: any; via: 'panel' | 'actor' } , onChange: () => void) {
+
+export function answerBatchDomain(db: SqlDb, batchId: unknown, input: BatchAnswerInput[] = [], opts: { session?: string | null; via: 'panel' | 'actor' } , onChange: () => void) {
   const bid = String(batchId || '').trim();
-  const rows: any[] = mustGet(bid ? askBatchRows(db, bid) : [], 'ask/not-found', 'Ask batch not found.');
+  const rows: Row[] = mustGet(bid ? askBatchRows(db, bid) : [], 'ask/not-found', 'Ask batch not found.');
   const byId = new Map<string, BatchAnswerInput>(), bySeq = new Map<number, BatchAnswerInput>();
   for (const a of input) { if (a?.messageId) byId.set(String(a.messageId), a); if (a?.seq) bySeq.set(Number(a.seq), a); }
-  const plan: Array<{ row: any; answer: string; selected: string[]; text: string }> = rows.filter((r: any) => r.status !== 'answered').map((r: any) => {
+  const plan: Array<{ row: Row; answer: string; selected: string[]; text: string }> = rows.filter((r: Row) => r.status !== 'answered').map((r: Row) => {
     const a: BatchAnswerInput = byId.get(r.id) || bySeq.get(r.seq) || {}, options = parseStoredOptions(r.options_json);
-    let selected = (Array.isArray(a.selected) ? a.selected : []).flatMap((s: any) => parseOptionTokens({ title: '', detail: '', multi: false, options }, s));
+    let selected = (Array.isArray(a.selected) ? a.selected : []).flatMap((s: unknown) => parseOptionTokens({ title: '', detail: '', multi: false, options }, s));
     selected = [...new Set(selected)]; if (!r.multi) selected = selected.slice(0, 1);
     const text = String(a.text ?? '').trim().slice(0, 2000);
     return { row: r, answer: askAnswerText(selected, text), selected, text };
@@ -76,7 +87,7 @@ export function answerBatchDomain(db: any, batchId: any, input: BatchAnswerInput
     missing.map((p) => `第 ${p.row.seq} 题「${String(p.row.question || '').slice(0, 40)}」`).join('；') +
     `。请把这一组每一道题都答上（选项或文字均可）再提交，格式如 ${label}：1-A、2-BC、3 你的说明。`);
   const first = rows[0], batchLabel = batchLabelOf(db, first.task_id, bid), now = Date.now();
-  const qs = rows.map((r: any) => ({ title: r.question, detail: r.detail || '', multi: !!r.multi, options: parseStoredOptions(r.options_json) }));
+  const qs = rows.map((r: Row) => ({ title: r.question, detail: r.detail || '', multi: !!r.multi, options: parseStoredOptions(r.options_json) }));
   const receipt = formatAskReceipt(batchLabel, plan.map(({ row, selected, text }) => ({ seq: row.seq, selected, text })), qs);
   withImmediateTx(db, tx => {
     for (const { row, answer } of plan) answerAskRow(tx, answer, now, opts.session ? String(opts.session) : null, row.id);
@@ -96,14 +107,14 @@ export function answerBatchDomain(db: any, batchId: any, input: BatchAnswerInput
   onChange();
   return { ok: true, batchId: bid, batchLabel, answered: plan.length, receipt };
 }
-
 /** 聊天内作答入账（piline_ask_answer）：只有发问的 Agent 实例可入账；答案按题号给出，选项可用字母（多选连写如 AC）或选项文字。 */
 /** 「忽略」一张询问卡（Geeson D2-A，2026-12-13）：人在聊天里把事聊开了、Agent 却忘了调入账工具时，给卡片一个出口。
  *  human_asks.status 有 CHECK 约束（pending/answered/expired），不为此加迁移；忽略记为一条**带标记的答案**——
  *  卡片消失、发问 Agent 收到回复并看出是人工忽略，记录仍然真实。 */
-export function ignoreAskBatchDomain(db: any, batchId: any, note: string, session: string | null, onChange: () => void) {
+
+export function ignoreAskBatchDomain(db: SqlDb, batchId: string, note: string, session: string | null, onChange: () => void) {
   const rows = mustGet(askBatchRows(db, batchId), 'ask/not-found', 'Ask batch not found.');
-  const open = rows.filter((r: any) => r.status !== 'answered');
+  const open = rows.filter((r: Row) => r.status !== 'answered');
   assertCond(open.length, 'ask/answered', 'This question batch has already been answered.', 409);
   const first = rows[0], now = Date.now(), answer = `（人工忽略${note ? `：${String(note).slice(0, 200)}` : '，未作答'}）`;
   withImmediateTx(db, tx => {
@@ -116,29 +127,29 @@ export function ignoreAskBatchDomain(db: any, batchId: any, note: string, sessio
   return { batchId, ignored: open.length, answer };
 }
 
-export function answerBatchFromChatDomain(db: any, actor: any, p: any, onChange: () => void) {
+export function answerBatchFromChatDomain(db: SqlDb, actor: Row, p: Row, onChange: () => void) {
   requireActorInstance(actor, 'ask_answer');
   const key = String(p?.batchId || p?.batchLabel || '').trim();
   assertCond(key, 'ask/batch', 'batchId 或 batchLabel 必填（例如 T004-1）。');
   const ids = askTaskBatchIds(db, actor.taskId);
   const batchId = ids.find((id: string) => id === key) || ids.find((id: string) => batchLabelOf(db, actor.taskId, id) === key);
   const rows = mustGet(batchId && table(db, 'human_asks').findAll('batch_id=?', batchId), 'ask/not-found', `没有找到这组提问：${key}`);
-  assertCond(rows.some((r: any) => (r.actor_session_id && r.actor_session_id === actor.agentInstanceId) || (r.actor_runtime_session_id && r.actor_runtime_session_id === actor.sessionId)), 'ask/not-asker', '只有发出这组提问的 Agent 可以入账。', 403);
+  assertCond(rows.some((r: Row) => (r.actor_session_id && r.actor_session_id === actor.agentInstanceId) || (r.actor_runtime_session_id && r.actor_runtime_session_id === actor.sessionId)), 'ask/not-asker', '只有发出这组提问的 Agent 可以入账。', 403);
   const stored = askBatchRows(db, batchId);
-  const input: BatchAnswerInput[] = (Array.isArray(p?.answers) ? p.answers : []).map((a: any) => {
-    const row = stored.find((r: any) => r.seq === Number(a?.n || a?.seq)), options = parseStoredOptions(row?.options_json || '[]');
+  const input: BatchAnswerInput[] = (Array.isArray(p?.answers) ? p.answers : []).map((a: Row) => {
+    const row = stored.find((r: Row) => r.seq === Number(a?.n || a?.seq)), options = parseStoredOptions(row?.options_json || '[]');
     const q = { title: '', detail: '', multi: false, options };
     /* 数组逐项解析：标签本身可能含空格，join(' ') 后再拆分会把多个完整标签粘碎。 */
-    let selected = (Array.isArray(a?.options) ? a.options : [a?.options]).flatMap((t: any) => parseOptionTokens(q, t));
+    let selected = (Array.isArray(a?.options) ? a.options : [a?.options]).flatMap((t: Row) => parseOptionTokens(q, t));
     if (!row?.multi) selected = selected.slice(0, 1);
     return { seq: row?.seq, selected, text: String(a?.text ?? a?.value ?? '').trim() };
   });
   const res = answerBatchDomain(db, batchId, input, { via: 'actor' }, onChange);
   return { ...res, instruction: ASK_ANSWER_INSTRUCTION };
 }
-
 /** 单题入账（兼容旧入口）：面板整组提交走 answerBatchDomain，这里只服务 ask.answer。 */
-export function answerAskDomain(db: any, messageId: string, answer: any, session: string | null, onChange: () => void) {
+
+export function answerAskDomain(db: SqlDb, messageId: string, answer: unknown, session: string | null, onChange: () => void) {
   const row = mustGet(table(db, 'human_asks').byId(String(messageId)), 'ask/not-found', 'Ask message not found.');
   assertCond(row.status !== 'answered', 'ask/answered', 'This question has already been answered.', 409);
   const text = String(answer ?? '').trim(), wasExpired = row.status === 'expired';
@@ -156,7 +167,8 @@ export function answerAskDomain(db: any, messageId: string, answer: any, session
   onChange();
   return { ok: true, messageId: row.id, answer: text.slice(0, 2000), late: wasExpired };
 }
-export function expireAskDomain(db: any, messageId: string, onChange: () => void) {
+
+export function expireAskDomain(db: SqlDb, messageId: string, onChange: () => void) {
   const row = mustGet(table(db, 'human_asks').byId(String(messageId)), 'ask/not-found', 'Ask message not found.');
   if (row.status !== 'pending') return { expired: row.status === 'expired' };
   withImmediateTx(db, tx => {
@@ -165,7 +177,8 @@ export function expireAskDomain(db: any, messageId: string, onChange: () => void
   });
   onChange(); return { expired: true };
 }
-export function notifyUserDomain(wctx: WorkspaceContext, actor: any, p: any, onChange: () => void) {
+
+export function notifyUserDomain(wctx: WorkspaceContext, actor: Row, p: Row, onChange: () => void) {
   requireActorInstance(actor, 'notify_user');
   const title = String(p.title || '').trim(), level = String(p.level || 'info').trim() || 'info';
   assertCond(title, 'notify/title', 'title is required.');
@@ -174,7 +187,7 @@ export function notifyUserDomain(wctx: WorkspaceContext, actor: any, p: any, onC
   onChange(); return { ok: true, messageId: id };
 }
 
-export function consultDomain(wctx: WorkspaceContext, actor: any, p: any, onChange: () => void) {
+export function consultDomain(wctx: WorkspaceContext, actor: Row, p: Row, onChange: () => void) {
   requireActorInstance(actor, 'consult');
   const targetKey = String(p.targetNodeKey || '').trim(), question = String(p.question || '').trim(), note = String(p.note || '').trim().slice(0, 1000);
   assertCond(targetKey, 'consult/target', 'targetNodeKey is required.');
@@ -199,7 +212,8 @@ export function consultDomain(wctx: WorkspaceContext, actor: any, p: any, onChan
   });
   onChange(); return res;
 }
-export function consultReplyDomain(wctx: WorkspaceContext, actor: any, p: any, onChange: () => void) {
+
+export function consultReplyDomain(wctx: WorkspaceContext, actor: Row, p: Row, onChange: () => void) {
   const row = mustGet(table(wctx.db, 'agent_consults').byId(String(p.messageId || '')), 'consult/not-found', 'Consult message not found.');
   assertCond(row.status !== 'replied', 'consult/replied', 'This consult has already been replied to.', 409);
   assertCond(actor.sessionId === row.target_runtime_session_id || (actor.nodeId && actor.nodeId === row.target_node_id), 'consult/not-routed', 'Only the routed session may reply to this consult.', 403);
@@ -219,10 +233,11 @@ export function consultReplyDomain(wctx: WorkspaceContext, actor: any, p: any, o
   });
   onChange(); return { ok: true, messageId: row.id, status: 'replied' };
 }
-export const consultGetDomain = (wctx: WorkspaceContext, actor: any, p: any = {}) => ({ consults: listConsultsForActor(wctx.db, actor.agentInstanceId || '', actor.sessionId, p.messageId) });
 
+export const consultGetDomain = (wctx: WorkspaceContext, actor: Row, p: Row = {}) => ({ consults: listConsultsForActor(wctx.db, actor.agentInstanceId || '', actor.sessionId, p.messageId) });
 /** 人工闸门：只接受明确裁决（verdict）。聊天侧不再出控件；未带裁决时告知去 PiLine 插件页的待决策卡片处理。 */
-export function runHumanGateDomain(wctx: WorkspaceContext, actor: any, args: any, applyGate: (p: any) => any) {
+
+export function runHumanGateDomain(wctx: WorkspaceContext, actor: Row, args: Row, applyGate: (p: Row) => any) {
   const n = getActorNode(wctx.db, actor, args.nodeId), spoken = String(args.verdict || '').trim();
   assertCond(n.kind === 'human' || n.kind === 'collab', 'gate/not-human', '人工闸门只适用于 human 或 collab Node。');
   if (!spoken) return { pending: true, taskId: actor.taskId, nodeId: n.id, instruction: '人工裁决在 PiLine 插件页的「待决策」卡片里完成。把验收结论写进 note 的 verdict 后结束回合即可，不要等待，也不要转述。' };

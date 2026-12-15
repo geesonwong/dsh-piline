@@ -1,4 +1,3 @@
-// Session rows (merged agent_sessions), subagent hooks, runtime caches, and Agent Tree reader.
 import { randomUUID } from 'node:crypto';
 import { assertCond } from '../core/errors.js';
 import { insertRow, table, withImmediateTx } from '../core/db.js';
@@ -9,32 +8,39 @@ import { getTaskById } from '../repo/execution-repo.js';
 import { insertTaskEvent, insertToolAudit, upsertSessionBinding } from '../repo/collab-repo.js';
 import { absorbDiscoveryRow, activeNodeOfInstance, sessionKnownToTask, idleDiscoveryRows, agentListRows, taskIndexRows } from '../repo/session-repo.js';
 const sessionRowBySessionId = (db: unknown, id: string) => table(db, 'agent_sessions').findOne('session_id=?', id) || null;
+
 const liveAgentById = (db: unknown, id: string) => table(db, 'agents').findOne("deleted_at IS NULL AND kind='agent' AND id=?", id) || null;
+
 const liveAgentByIdOrName = (db: unknown, key: string) => table(db, 'agents').findOne("deleted_at IS NULL AND kind='agent' AND (id=? OR name=? OR display_name=?)", key, key, key) || null;
 import { agentBasePrompt, projectPromptOfDb } from './skills-config.js';
 import { blockNodeForHuman, ensureTaskDir, l2HandoffLines, layeredPrompt, nodeDispatchCause } from './task-engine.js';
+import { type SqlDb } from '../repo/sql-types.js';
+type Row = Record<string, any>;
 
 const SESSION_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const byIdMap = (rows: any[]) => new Map<string, any>(rows.map(r => [r.id, r]));
+
+const byIdMap = (rows: Row[]) => new Map<string, any>(rows.map(r => [r.id, r]));
 
 export interface SessionRuntimeState {
   dshChildren: BoundedMap<string, Array<{ id: string; name: string; at: number }>>;
   auditSeen: BoundedMap<string, boolean>;
   treeSnapshots: Map<string, { map: Map<string, any[]>; refreshedAt: number; refreshing: boolean; sig: string }>;
 }
-export const createSessionRuntimeState = (): SessionRuntimeState => ({ dshChildren: new BoundedMap(500), auditSeen: new BoundedMap(2000), treeSnapshots: new Map() });
 
+export const createSessionRuntimeState = (): SessionRuntimeState => ({ dshChildren: new BoundedMap(500), auditSeen: new BoundedMap(2000), treeSnapshots: new Map() });
 /** v0.4.0 M4：会话只有一张 agent_sessions 表；L0 主对话不进表（查不到即默认 L0）。
  *  actor.agentInstanceId 沿用旧 JS 字段名 = agent_sessions.id（行 id）；nodeId 由节点表的所属会话反查。 */
-export function roleOfDb(db: any, sessionId: any) {
+
+export function roleOfDb(db: unknown, sessionId: unknown) {
   const r = table(db, 'agent_sessions').findOne('session_id=?', String(sessionId));
   if (!r) return { role: 'L0', sessionId: String(sessionId), taskId: null };
-  const nodeRow = r.task_id ? activeNodeOfInstance(db, r.task_id, r.id) : null;
+  const nodeRow = r.task_id ? activeNodeOfInstance(db as SqlDb, r.task_id, r.id) : null;
   return { role: r.role, sessionId: String(sessionId), taskId: r.task_id, nodeId: nodeRow?.id || null, agentId: r.agent_id || null, agentInstanceId: r.id, status: r.status };
 }
 /** v30 会话归档：只是显示标记（archived_at = Date.now() / NULL），不是状态；覆盖 solo / L1 / L2，不限制角色与状态。
  *  入参 { id } = agent_sessions.id 行 id；校验行存在。返回被归档行 id / 角色 / 新标记。 */
-export function setSessionArchivedDomain(wctx: WorkspaceContext, p: any, archived: boolean) {
+
+export function setSessionArchivedDomain(wctx: WorkspaceContext, p: Row, archived: boolean) {
   const id = String(p?.id ?? '').trim();
   assertCond(id, 'session/required', 'id is required.', 400);
   const row = table(wctx.db, 'agent_sessions').byId(id) || null;
@@ -43,10 +49,10 @@ export function setSessionArchivedDomain(wctx: WorkspaceContext, p: any, archive
   table(wctx.db, 'agent_sessions').patch(id, { archived_at: archivedAt });
   return { id: String(row.id), role: String(row.role), archivedAt };
 }
-export const classifyRunEnd = (stopReason: any): 'turn-end' | 'exit' => (['completed', 'max-tokens'].includes(String(stopReason || '')) ? 'turn-end' : 'exit');
 
-/** DSH 报 Agent 状态：直接写 agent_sessions.status（running→running / 其余→idle）与 last_active_at；不再有内存实时活动表。 */
-export function onAgentStatusDomain(_state: SessionRuntimeState, timer: { current: any }, payload: any, onChange: () => void, isClosed: () => boolean, storeManager?: StoreManager) {
+export const classifyRunEnd = (stopReason: unknown): 'turn-end' | 'exit' => (['completed', 'max-tokens'].includes(String(stopReason || '')) ? 'turn-end' : 'exit');
+
+export function onAgentStatusDomain(_state: SessionRuntimeState, timer: { current: ReturnType<typeof setTimeout> | null }, payload: Row, onChange: () => void, isClosed: () => boolean, storeManager?: StoreManager) {
   const id = payload?.agent?.id;
   if (!id) return;
   const key = String(id), running = payload.status === 'running', now = Date.now();
@@ -55,14 +61,16 @@ export function onAgentStatusDomain(_state: SessionRuntimeState, timer: { curren
     if (row) table(store.db, 'agent_sessions').patch(row.id, { status: running ? 'running' : 'idle', last_active_at: now });
   }
   if (timer.current || isClosed()) return;
-  timer.current = setTimeout(() => { timer.current = null; if (!isClosed()) try { onChange(); } catch (e: any) { console.warn('[piline] session best-effort step failed:', e?.message || e); } }, 1000);
-  timer.current?.unref?.();
+  timer.current = setTimeout(() => { timer.current = null; if (!isClosed()) try { onChange(); } catch (e) { console.warn('[piline] session best-effort step failed:', (e as { message?: string })?.message || e); } }, 1000);
+  (timer.current as unknown as { unref?: () => void })?.unref?.();
 }
-export function auditWriteDomain(state: SessionRuntimeState, db: any, role: string, sessionId: any, tool: string, args: any, ok: boolean, error = '', callId: any = null) {
-  if (callId) state.auditSeen.set(callId, true);
+
+export function auditWriteDomain(state: SessionRuntimeState, db: SqlDb, role: string, sessionId: unknown, tool: string, args: unknown, ok: boolean, error = '', callId: unknown = null) {
+  if (callId) state.auditSeen.set(String(callId), true);
   try { insertToolAudit(db, { sessionId: sessionId || '', role: role || '', tool, args, ok, error }); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ }
 }
-export function requireTaskActorInDb(db: any, sessionId: any, roles: string[], taskId: string | null = null) {
+
+export function requireTaskActorInDb(db: unknown, sessionId: unknown, roles: string[], taskId: string | null = null) {
   const actor = roleOfDb(db, sessionId);
   assertCond(actor.status !== 'closed' && actor.status !== 'failed', 'actor/inactive', 'This session binding is closed or failed.', 403);
   assertCond(roles.includes(actor.role), 'actor/role', `This tool requires role ${roles.join(' or ')}.`, 403);
@@ -73,16 +81,16 @@ export function requireTaskActorInDb(db: any, sessionId: any, roles: string[], t
   return actor;
 }
 
-export async function bindL2Domain(wctx: WorkspaceContext, actor: any, p: any, callerAgent: any, runtime: any, state: SessionRuntimeState) {
+export async function bindL2Domain(wctx: WorkspaceContext, actor: Row, p: Row, callerAgent: Row | null, runtime: Row | null, state: SessionRuntimeState) {
   const t = getTaskById(wctx.db, actor.taskId);
   let childId = String(p.childSessionId || '').trim();
   assertCond(childId, 'bind/child', 'childSessionId is required.');
   const runtimeKids = state.dshChildren.get(actor.sessionId) || [];
   if (!runtimeKids.some(c => c.id === childId) && !(SESSION_UUID_RE.test(childId) && table(wctx.db, 'agent_sessions').exists('session_id=? AND parent_session_id=?', childId, actor.sessionId))) {
     const sub = runtime?.subagents;
-    let resolved: any = null;
+    let resolved: unknown = null;
     if (sub?.resolveName && callerAgent) try { resolved = await sub.resolveName(callerAgent, childId); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ }
-    if (!resolved && sub?.listDescendants) for (const root of [...new Set([actor.sessionId, wctx.workspace.sessionIds?.[0]].filter(Boolean))]) { try { resolved = (await sub.listDescendants(root)).find((d: any) => String(d.id) === childId || String(d.name || '') === childId)?.id || null; } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ } if (resolved) break; }
+    if (!resolved && sub?.listDescendants) for (const root of [...new Set([actor.sessionId, wctx.workspace.sessionIds?.[0]].filter(Boolean))]) { try { resolved = (await sub.listDescendants(root)).find((d: Row) => String(d.id) === childId || String(d.name || '') === childId)?.id || null; } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ } if (resolved) break; }
     if (!resolved) {
       let names = ''; try { const nm = sub?.namesOf?.(callerAgent); if (nm) names = JSON.stringify(nm); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ }
       assertCond(false, 'bind/unknown-child', 'childSessionId 不是本 L1 的已知子会话；可用子 Agent：' + (names || '(运行时未提供名单)') + '。如果传的是名字（如 luna-t002），请改传派生子会话的 id，不是名字。', 403);
@@ -90,7 +98,7 @@ export async function bindL2Domain(wctx: WorkspaceContext, actor: any, p: any, c
     state.dshChildren.set(actor.sessionId, [...runtimeKids.filter(c => c.id !== resolved), { id: String(resolved), name: childId, at: Date.now() }]);
     childId = String(resolved);
   }
-  let agentRow: any = p.agentId ? liveAgentByIdOrName(wctx.db, String(p.agentId)) : null;
+  let agentRow: Row = p.agentId ? liveAgentByIdOrName(wctx.db, String(p.agentId)) : null;
   const nodeId = p.nodeId ? String(p.nodeId) : null, nodeRow = nodeId ? table(wctx.db, 'nodes').findOne('id=? AND task_id=?', nodeId, t.id) : null;
   if (nodeId) assertCond(nodeRow && (nodeRow.kind === 'agent' || nodeRow.kind === 'collab'), 'bind/node', 'nodeId must be an agent node of this task.');
   if (!agentRow && nodeRow) {
@@ -98,7 +106,6 @@ export async function bindL2Domain(wctx: WorkspaceContext, actor: any, p: any, c
     if (derivedId) agentRow = liveAgentById(wctx.db, derivedId);
   }
   agentRow = assertAgentRow(agentRow);
-  /* v0.4.0 M4：会话行即实例——按节点的 session_key 找 agent_sessions 行；老数据回落 (task_id, agent_id, role='L2')。 */
   const nodeSessKey = nodeRow ? (table(wctx.db, 'node_assignments').findOne('graph_version_id=? AND node_key=?', t.graph_version_id, nodeRow.template_node_key)?.session_key ?? null) : null;
   let instance = (nodeSessKey ? table(wctx.db, 'agent_sessions').findOne('task_id=? AND session_key=?', t.id, nodeSessKey) || null : null)
     || table(wctx.db, 'agent_sessions').findOne("task_id=? AND agent_id=? AND role='L2' ORDER BY (session_key IS NOT NULL) DESC, spawned_at LIMIT 1", t.id, agentRow.id) || null;
@@ -107,12 +114,12 @@ export async function bindL2Domain(wctx: WorkspaceContext, actor: any, p: any, c
      若已有活会话（reused）则保留发现行（旧用例要求冗余 child 的运行时行仍在），本次不绑新 session_id。 */
   const boundRow = sessionRowBySessionId(wctx.db, childId);
   const reusedSessionId = instance?.session_id && !['closed', 'failed'].includes(String(instance.status)) ? String(instance.session_id) : null;
-  let dropBoundRow: any = null;
+  let dropBoundRow: Row | null = null;
   if (boundRow && (!instance || instance.id !== boundRow.id)) {
     if (!instance) instance = boundRow;
     else if (!reusedSessionId) dropBoundRow = boundRow;
   }
-  let refilled: any[] = [];
+  let refilled: Row[] = [];
   withImmediateTx(wctx.db, tx => {
     const now = Date.now();
     if (dropBoundRow) absorbDiscoveryRow(tx, childId, instance.id, t.id, now);
@@ -134,7 +141,7 @@ export async function bindL2Domain(wctx: WorkspaceContext, actor: any, p: any, c
     }
     if (instance) {
       const cands = nodeId ? table(tx, 'nodes').findAll('id=? AND task_id=?', nodeId, t.id) : table(tx, 'nodes').findAll("task_id=? AND assignee_session_id=? AND kind IN ('agent','collab') AND node_role='normal'", t.id, instance.id);
-      refilled = cands.filter((n: any) => n && n.kind !== 'human' && n.node_role !== 'end' && n.status !== 'completed' && (n.is_ready === 1 || n.status === 'running'));
+      refilled = cands.filter((n: Row) => n && n.kind !== 'human' && n.node_role !== 'end' && n.status !== 'completed' && (n.is_ready === 1 || n.status === 'running'));
       for (const n of refilled) enqueueDispatch(tx, { taskId: t.id, nodeId: n.id, targetSessionId: reusedSessionId || childId, targetRole: 'L2', type: 'node.ready', causeId: nodeDispatchCause(tx, t.id, n.id), payload: { nodeName: n.name, requires: 'self' } });
     }
   });
@@ -142,12 +149,13 @@ export async function bindL2Domain(wctx: WorkspaceContext, actor: any, p: any, c
   const l2Prompt = layeredPrompt({ projectPrompt: projectPromptOfDb(wctx.db), agentPrompt: agentBasePrompt(agentRow), task: t, dir, role: 'L2', agentName: agentRow?.display_name || agentRow?.name || 'L2', extraLines: l2HandoffLines(nodeRow) });
   return { taskId: t.id, childSessionId: childId, nodeId, agentId: agentRow.id, readyNodeIds: refilled.map(n => n.id), l2Prompt, ...(reusedSessionId ? { reused: true, reusedSessionId } : {}) };
 }
-function assertAgentRow(row: any) {
+
+function assertAgentRow(row: Row) {
   assertCond(row, 'agent/unresolved', '无法确定该 L2 的 Agent 身份：请补传 agentId，或传 nodeId（按节点指派自动推导指派 Agent / 任务负责人 Agent）。', 400);
   return row;
 }
 
-export function onSubagentStartDomain(storeManager: StoreManager, state: SessionRuntimeState, info: any, onChange: () => void) {
+export function onSubagentStartDomain(storeManager: StoreManager, state: SessionRuntimeState, info: Row, onChange: () => void) {
   if (!info?.id) return;
   const childId = String(info.id);
   const parent = [info.parentSessionId, info.parentId, typeof info.parent === 'string' ? info.parent : (info.parent?.sessionId ?? info.parent?.id), info.agent?.parentSessionId, info.session?.parentSessionId].find(v => typeof v === 'string' && v);
@@ -173,7 +181,8 @@ export function onSubagentStartDomain(storeManager: StoreManager, state: Session
     return void onChange();
   }
 }
-export function onSubagentEndDomain(storeManager: StoreManager, _state: SessionRuntimeState, info: any, onChange: () => void) {
+
+export function onSubagentEndDomain(storeManager: StoreManager, _state: SessionRuntimeState, info: Row, onChange: () => void) {
   if (!info?.id) return;
   const childId = String(info.id), kind = classifyRunEnd(info.stopReason), now = Date.now();
   for (const store of storeManager.stores.values()) {
@@ -202,10 +211,10 @@ export function onSubagentEndDomain(storeManager: StoreManager, _state: SessionR
     return void onChange();
   }
 }
-
 /** v0.4.0 M4：listDescendants 快照不再用于构建树（树直接读 agent_sessions）；仅用于校对——
  *  快照里有、表里没有 session_id、且能归属本工作区任务的会话 → 补一行 L2；快照里没有的运行态不主动改（D19-A）。 */
-export async function refreshAgentTreeDomain(wctx: WorkspaceContext, runtime: any, state: SessionRuntimeState, onChange: () => void) {
+
+export async function refreshAgentTreeDomain(wctx: WorkspaceContext, runtime: Row | null, state: SessionRuntimeState, onChange: () => void) {
   const sub = runtime?.subagents, ws = wctx.workspace;
   if (!sub?.listDescendants || !ws) return;
   let slot = state.treeSnapshots.get(wctx.canonicalRoot);
@@ -232,7 +241,7 @@ export async function refreshAgentTreeDomain(wctx: WorkspaceContext, runtime: an
           while (parent && guard++ < 20 && !taskId) {
             chain.push(parent);
             if (taskOfSid.has(parent)) { taskId = taskOfSid.get(parent)!; break; }
-            const pe = entries.find((x: any) => String(x.id) === parent);
+            const pe = entries.find((x: Row) => String(x.id) === parent);
             parent = pe?.parentId ? String(pe.parentId) : null;
           }
           if (!taskId) continue;
@@ -256,14 +265,12 @@ export async function refreshAgentTreeDomain(wctx: WorkspaceContext, runtime: an
   } finally { slot.refreshing = false; }
 }
 
-/** v0.4.0 M4：Agent 树直接读 agent_sessions（WHERE task_id IS NOT NULL）；树结构由 parent_session_id 得出，根 = L1。
- *  不再用 nodesByInst / leaseBySession / dshActivity 拼装。state 四态：planned / running / idle / done。 */
-export function buildAgentTreeFromContext(wctx: WorkspaceContext, _state: SessionRuntimeState, preloaded?: any) {
+export function buildAgentTreeFromContext(wctx: WorkspaceContext, _state: SessionRuntimeState, preloaded?: Row) {
   const db = wctx.db;
   const agentsById = byIdMap(preloaded?.agents || agentListRows(db));
   const tasksById = byIdMap(preloaded?.tasks || taskIndexRows(db));
-  const rows = (preloaded?.sessions || table(db, 'agent_sessions').findAll('task_id IS NOT NULL')).filter((r: any) => r.task_id);
-  const taskClosed = new Set<string>([...tasksById.values()].filter((t: any) => ['completed', 'terminated'].includes(t.status)).map((t: any) => String(t.id)));
+  const rows = (preloaded?.sessions || table(db, 'agent_sessions').findAll('task_id IS NOT NULL')).filter((r: Row) => r.task_id);
+  const taskClosed = new Set<string>([...tasksById.values()].filter((t: Row) => ['completed', 'terminated'].includes(t.status)).map((t: Row) => String(t.id)));
   const nodes = new Map<string, any>();
   for (const r of rows) {
     const ag = r.agent_id ? agentsById.get(r.agent_id) : null, task = tasksById.get(r.task_id);
@@ -290,18 +297,18 @@ export function buildAgentTreeFromContext(wctx: WorkspaceContext, _state: Sessio
     if (p && p !== n) n.parentKey = p.key;
     else { const l1 = l1ByTask.get(n.taskId); if (l1 && l1 !== n) n.parentKey = l1.key; }
   }
-  const roots: any[] = [];
+  const roots: Row[] = [];
   for (const n of nodes.values()) {
     const p = n.parentKey ? nodes.get(n.parentKey) : null;
     if (p && p !== n) p.children.push(n);
     else if (n.role === 'L1') roots.push(n);
   }
-  const sortTree = (list: any[], depth = 0) => {
+  const sortTree = (list: Row[], depth = 0) => {
     list.sort((a, b) => Number(b.lastActive || 0) - Number(a.lastActive || 0) || a.key.localeCompare(b.key));
     for (const n of list) { n.depth = depth; for (const c of n.children) c.parentKey = n.key; sortTree(n.children, depth + 1); }
   };
   sortTree(roots);
-  const serialize = (n: any): any => ({
+  const serialize = (n: Row): Row => ({
     sessionId: n.sessionId, key: n.key, name: n.name || '', label: n.label || null, role: n.role, tier: n.tier, depth: n.depth,
     parentSessionId: n.row.parent_session_id || null, taskId: n.taskId, taskDisplayId: n.taskDisplayId, taskTitle: n.taskTitle || null,
     nodeId: null, nodeName: null, nodeDisplayId: null, agentId: n.agentId || null, avatarSeed: n.avatarSeed, avatarColor: n.avatarColor || null,
@@ -310,6 +317,6 @@ export function buildAgentTreeFromContext(wctx: WorkspaceContext, _state: Sessio
     childrenCount: n.children.length, state: n.state, agentRole: n.agentRole, lastActive: n.lastActive || null,
     taskClosed: n.taskClosed, archivedAt: n.archivedAt ?? null, children: n.children.map(serialize),
   });
-  const flatten = (list: any[]): any[] => list.flatMap(n => [serialize(n), ...flatten(n.children)]);
+  const flatten = (list: Row[]): Row[] => list.flatMap(n => [serialize(n), ...flatten(n.children)]);
   return { roots: roots.map(serialize), flat: flatten(roots), builtAt: Date.now(), source: 'sessions' };
 }

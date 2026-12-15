@@ -10,46 +10,56 @@ import { blockNodeForHuman, effectiveNodeRuntime, l2HandoffLines, layeredPrompt,
 import { absorbDiscoveryRow, idleDiscoveryRows, l2SpawnCandidateRows, reactivateStats, respawnAfterPauseExists, respawnTryCount, sessionKnownToTask, stuckL2Rows } from '../repo/session-repo.js';
 import { liveAgentOfSession } from './l1-session.js';
 import { isTaskPaused } from '../../shared/status.js';
-
+import { type SqlDb } from '../repo/sql-types.js';
+type Row = Record<string, any>;
 /* 一次巡检最多派生几个 L2：留有余量，避免一次性占满宿主的子代理并发位。 */
+
 const SPAWN_BUDGET_PER_SWEEP = 3;
 /* 崩溃恢复口径（Geeson 2026-12-15）：L2 会话崩溃后先给宿主/人 REACTIVATE_GRACE_MS 的自行恢复窗口；
    到点仍未恢复，才给**同一个会话**发消息重新激活（宿主从续接历史恢复它，上下文保留），不新派会话；
    同一会话累计崩溃超过 REACTIVATE_MAX 次（第 MAX+1 次）→ 标受阻交人，由人确认是否「派生新会话接手」。 */
+
 const envMs = (k: string, def: number) => (Number(process.env[k]) >= 0 ? Number(process.env[k]) : def);
+
 export const REACTIVATE_GRACE_MS = () => envMs('PILINE_L2_REACTIVATE_GRACE_MS', 20_000);
+
 export const REACTIVATE_MAX = () => (process.env.PILINE_L2_REACTIVATE_MAX !== undefined && Number(process.env.PILINE_L2_REACTIVATE_MAX) >= 0 ? Number(process.env.PILINE_L2_REACTIVATE_MAX) : 5);
 /* 重新激活消息已投递、但会话又过了这么久还没起来 → 视为宿主无法恢复，交人（正常恢复只需几百毫秒）。 */
+
 const REACTIVATE_SETTLE_MS = 15_000;
 /* 同一环节的派生在途标记（进程内）：startActivation 期间节点仍是 not_started，下一轮巡检不能重复派生。 */
+
 const inFlight = new Set<string>();
 /* 派生失败后的短退避与事件去重（T015 R3 事件 1：宿主/网关短暂故障时，旧逻辑每 1.5s 重试一次并写一条
    node.spawn-failed，3 分钟刷了 115 条）。同一节点同一错误只记一次事件，按次退避到上限；
    成功绑定后清空，下次真故障可重新记录。 */
+
 const SPAWN_FAIL_BACKOFF_BASE_MS = 3_000;
+
 const SPAWN_FAIL_BACKOFF_MAX_MS = 60_000;
+
 const spawnFailures = new Map<string, { count: number; nextAt: number; message: string }>();
 
-export function l2SpawnCandidates(db: any): any[] {
+export function l2SpawnCandidates(db: SqlDb): Row[] {
   /* 就绪、未开始、指派给了某个 L2 实例、且该实例没有在线会话的业务环节。 */
   const rows = l2SpawnCandidateRows(db);
   /* v0.4.0 M1 暂停冻结：暂停中的任务不派新活；唯一例外是执行者崩溃后 recoverCrashedL2 刚把环节退回就绪
      （node.respawn 事件晚于最近一次 task.pause）的续做（D12）。 */
-  return rows.filter((c: any) => {
+  return rows.filter((c: Row) => {
     if (c.task_status === 'running') return true;
     if (c.task_status !== 'paused') return false;
     return respawnAfterPauseExists(db, c.task_id, c.node_id);
   });
 }
-
 /** D2（异常终止分支，2026-12-15 改口径）：L2 的会话异常退出、它名下的环节还卡在 running —— 引擎先等宽限期，
   *  到点仍未恢复就给**同一个会话**发重新激活消息（保留上下文，不新派）；同一会话累计崩溃超过上限则标受阻交人，
   *  由人在受阻卡上确认是否「派生新会话接手」。正常回合结束的续做走 session.ts 的 node.resume 路径。 */
-export function recoverCrashedL2(service: any): number {
+
+export function recoverCrashedL2(service: Row): number {
   let recovered = 0;
   for (const store of service.stores.values()) {
     const db = store.db;
-    const stuck = stuckL2Rows(db).filter((c: any) => c.task_status === 'running' || c.task_status === 'paused');
+    const stuck = stuckL2Rows(db).filter((c: Row) => c.task_status === 'running' || c.task_status === 'paused');
     for (const c of stuck) {
       const node = table(db, 'nodes').byId(c.node_id), now = Date.now(), grace = REACTIVATE_GRACE_MS(), max = REACTIVATE_MAX();
       const crashedAt = Number(c.dead_closed_at || c.dead_active_at || 0), stats = reactivateStats(db, c.task_id, c.node_id, c.dead_session);
@@ -79,32 +89,32 @@ export function recoverCrashedL2(service: any): number {
   }
   return recovered;
 }
-
 /** 重新激活消息投递失败进死信（宿主无法续接该会话 / 上级会话不在线）：不偷偷新派，标受阻交人。 */
-export function blockReactivationFailure(db: any, taskId: string, nodeId: string, message: string): boolean {
+
+export function blockReactivationFailure(db: SqlDb, taskId: string, nodeId: string, message: string): boolean {
   const node = table(db, 'nodes').byId(nodeId);
   if (!node || node.status !== 'running') return false;
   let blocked = false;
   withImmediateTx(db, tx => { blocked = blockNodeForHuman(tx, taskId, node, `无法重新激活执行会话：${String(message || '').slice(0, 160)}。需要你确认是否派生新会话接手`); });
   return blocked;
 }
-
 /** 收口修复前落库的孤儿发现行（宿主为已被取代的旧运行时会话补的、没有 Agent 身份的 L2 行）：
  *  标 closed 并归档，Agent 树默认不再显示（勾「显示已归档」可找回，可取消归档）。返回收口行数。 */
-export function sweepSupersededDiscoverySessions(service: any): number {
+
+export function sweepSupersededDiscoverySessions(service: Row): number {
   let closed = 0;
   for (const store of service.stores.values()) {
     const orphans = idleDiscoveryRows(store.db, Date.now() - 60_000)
-      .filter((r: any) => sessionKnownToTask(store.db, r.task_id, r.session_id) && !table(store.db, 'agent_sessions').exists('session_key IS NOT NULL AND session_id=?', r.session_id));
+      .filter((r: Row) => sessionKnownToTask(store.db, r.task_id, r.session_id) && !table(store.db, 'agent_sessions').exists('session_key IS NOT NULL AND session_id=?', r.session_id));
     if (!orphans.length) continue;
     withImmediateTx(store.db, tx => { for (const r of orphans) { const t = Date.now(); table(tx, 'agent_sessions').patch(r.id, { status: 'closed', closed_at: t, archived_at: t }); } });
     closed += orphans.length;
   }
   return closed;
 }
-
 /** 巡检：为所有「就绪但执行者没有在线会话」的环节代为派生 L2 并直接派活。返回本次派生数。 */
-export async function sweepSpawnL2(service: any): Promise<number> {
+
+export async function sweepSpawnL2(service: Row): Promise<number> {
   const runtime = service.runtime, sub = runtime?.subagents;
   const provider = sub?.startActivation ? resolveContinuableProvider(runtime) : null;
   if (!provider) return 0;
@@ -129,7 +139,7 @@ export async function sweepSpawnL2(service: any): Promise<number> {
             if (table(tx, 'task_events').exists("task_id=? AND node_id=? AND type='owner.unavailable'", task.id, c.node_id)) return;
             recordRevision(tx, { taskId: task.id, nodeId: c.node_id, eventType: 'owner.unavailable', note: '派活时发现负责人（L1）会话不可用，无法派生 L2', payload: { reason: 'l1-session-unavailable', nodeId: c.node_id }, actorKind: 'engine' });
           });
-        } catch (e: any) { console.warn('[piline] l2-spawn best-effort step failed:', e?.message || e); }
+        } catch (e) { console.warn('[piline] l2-spawn best-effort step failed:', (e as { message?: string })?.message || e); }
         continue;
       }
       const agent = table(db, 'agents').byId(c.agent_id);
@@ -157,14 +167,14 @@ export async function sweepSpawnL2(service: any): Promise<number> {
           /* 同一实例名下其它已就绪环节一并交给它（与 bindL2 的补派逻辑一致）。
              暂停冻结期间只派这一次崩溃续做的环节，不动同实例名下其它就绪环节。 */
           const readyAll = table(tx, 'nodes').findAll("task_id=? AND assignee_session_id=? AND kind IN ('agent','collab') AND node_role='normal' AND status='not_started' AND is_ready=1", task.id, c.instance_id);
-          const ready = pausedTask ? readyAll.filter((n: any) => n.id === node.id) : readyAll;
+          const ready = pausedTask ? readyAll.filter((n: Row) => n.id === node.id) : readyAll;
           for (const n of ready) enqueueDispatch(tx, { taskId: task.id, nodeId: n.id, targetSessionId: childId, targetRole: 'L2', type: 'node.ready', causeId: nodeDispatchCause(tx, task.id, n.id), payload: { ...nodeReadyPayload(tx, wctx.globalDb, task, n, effectiveNodeRuntime(tx, wctx.globalDb, task.id, n), 'self'), ...(n.id === node.id ? { spawnedBy: 'engine' } : {}) } });
         });
         spawnFailures.delete(c.node_id);
         spawned += 1;
-      } catch (e: any) {
+      } catch (e) {
         /* 派生失败不重试到死：同一错误只记一次事件，节点保持就绪，按退避重试；事件变化或成功后的下次失败会再记。 */
-        const message = String(e?.message || e).slice(0, 200), prev = spawnFailures.get(c.node_id), count = (prev?.count || 0) + 1;
+        const message = String((e as { message?: string })?.message || e).slice(0, 200), prev = spawnFailures.get(c.node_id), count = (prev?.count || 0) + 1;
         spawnFailures.set(c.node_id, { count, nextAt: Date.now() + Math.min(SPAWN_FAIL_BACKOFF_MAX_MS, SPAWN_FAIL_BACKOFF_BASE_MS * 2 ** (count - 1)), message });
         if (!prev || prev.message !== message) try { withImmediateTx(db, tx => recordRevision(tx, { taskId: task.id, nodeId: c.node_id, eventType: 'node.spawn-failed', note: `引擎派生 L2 失败：${message}`, actorKind: 'engine' })); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ }
       } finally { inFlight.delete(c.node_id); }
@@ -173,7 +183,7 @@ export async function sweepSpawnL2(service: any): Promise<number> {
   return spawned;
 }
 
-const splitModel = (db: any, c: any) => {
+const splitModel = (db: SqlDb, c: Row) => {
   const raw = String(table(db, 'agent_sessions').byId(c.instance_id)?.model || '').trim();
   const i = raw.indexOf('/');
   return i > 0 ? { provider: raw.slice(0, i), model: raw.slice(i + 1) } : null;
