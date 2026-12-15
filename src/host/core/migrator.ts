@@ -5,7 +5,7 @@ import { basename, dirname, join } from 'node:path';
 import { backupDatabase, openDatabase, readSchemaVersion, withImmediateTx } from './db.js';
 import { prepareGlobalDbPath, prepareWorkspaceDbPath } from './paths.js';
 
-export const GLOBAL_SCHEMA_VERSION = 24, WORKSPACE_SCHEMA_VERSION = 29, SCHEMA_VERSION = WORKSPACE_SCHEMA_VERSION;
+export const GLOBAL_SCHEMA_VERSION = 24, WORKSPACE_SCHEMA_VERSION = 30, SCHEMA_VERSION = WORKSPACE_SCHEMA_VERSION;
 const MIGRATIONS_DDL = 'CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY NOT NULL, name TEXT NOT NULL, checksum TEXT NOT NULL, applied_at INTEGER NOT NULL) STRICT;';
 const GLOBAL_COL_REPAIRS: Array<[number, string, string, string]> = [
   [3, 'global_agents', 'models_json', "TEXT NOT NULL DEFAULT '[]'"],

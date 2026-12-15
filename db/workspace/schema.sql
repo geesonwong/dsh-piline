@@ -1,4 +1,4 @@
--- PiLine SQLite workspace schema v29 (v28 + 029_agent_solo_sessions: 会话表增加直接对话角色 solo，允许不挂任务)
+-- PiLine SQLite workspace schema v30 (v29 + 030_session_archive: agent_sessions.archived_at 会话归档显示标记)
 -- One file per canonical workspace at <workspace>/.piline/db/piline.db.
 -- Global meta/settings/templates live in $DSH_PROFILE_DIR/.piline/db/global.db.
 -- Apply inside one explicit write transaction after PRAGMA foreign_keys=ON and WAL.
@@ -416,6 +416,7 @@ CREATE TABLE agent_sessions (
   is_task_owner     INTEGER NOT NULL DEFAULT 0 CHECK (is_task_owner IN (0,1)),
   spawned_at        INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER) * 1000),
   closed_at         INTEGER,
+  archived_at       INTEGER CHECK (archived_at IS NULL OR archived_at > 0),
   UNIQUE (workspace_id, runtime_name),
   UNIQUE (task_id, session_key),
   FOREIGN KEY (task_id) REFERENCES tasks(id) ON DELETE CASCADE,
