@@ -63,6 +63,49 @@ SQLite 不能原地改 CHECK / NOT NULL，`agent_sessions` 需要**重建表**�
 - 「最近对话」：列出该 Agent 的 solo 会话，状态词取枚举，点击进入会话。
 - 任务页 Agent 树不显示 solo 会话（`buildAgentTreeFromContext` 已按 `task_id IS NOT NULL` 过滤）。
 
-## 4. 验证
+## 4. 实施记录（2026-12-15）
 
-见文末「实施记录」（提交、门禁读数、反向探针、真机验收）在收口时补写。
+### 4.1 提交（分支 `v0.4.0`，基线 `69a8a10`）
+
+| 提交 | 层 | 内容 |
+|---|---|---|
+| `1a3dacd` | 数据 | 迁移 `029_agent_solo_sessions.sql`、`schema.sql` v29、`migrator.ts` 版本常量、`db/verify.mjs` 计数/探针 |
+| `7daca79` | Host | `agent.chat.start` / `agent.chats`、`domain/agent-chat.ts`、`repo/agent-chat-repo.ts`、`prompt-section.ts` solo 分支、`state.ts` / `contracts.ts`、`task-repo.ts` 实例过滤、集成测试 12 项 |
+| `be1c7fb` | Client | `AgentChat.tsx`、`agentChatLogic.ts`、卡片/详情页/两个面板接线、i18n 12 键、样式、Client 守卫 10 项 |
+| fix(client) | Client | autoOpen 认 `agentChats`（见 §4.4 真机发现的缺陷） |
+| 文档 | 文档 | 本文 + `ARCHITECTURE.md` 版本与迁移沿革补 v29 |
+
+### 4.2 与第 0 步设想的两处偏差
+
+- **系统提示词不改走 preset**：用已全局注册的 `piline/project-context` 段（插件级、按 session_id 每次组装重读），solo 行先落库再发首条消息。会话唤醒后重新组装仍注入。免去「每个 Agent 一份 preset」与 preset 开跑后锁定（`agent-preset/locked`）导致 Agent 提示词改了旧会话跟不上。
+- **不调 `sessionController.selectModel`**：它会顺带 `agentDefaultModel.saveSelection` 把所选模型写成宿主默认。改为 `agent.model.select(...)` 只改本会话。宿主取不到在线 Agent 时不设模型，如实返回 `modelApplied:false`。
+
+### 4.3 未做 / 拿不准
+
+- **关闭 / 失败状态**：宿主顶层会话只发 `agent/status` 的 `running` / `idle` 两种；`subagent/end` 只覆盖子代理。`onAgentStatusDomain` 本就按 `session_id` 更新、不看角色，solo 行的运行中 / 空闲已实测落库；`closed` / `failed` 目前没有事件源会让 solo 行进入（枚举与展示词表已支持），未伪造事件。
+- **solo 会话里的任务类工具**：L0 任务类工具对根会话按既有规格「不挂 when、可见但执行期按角色拒绝」，solo 里面也保持可见；`solo` 角色会被 `requireTaskActor` 拒绝。曾试过对 solo 隐藏，撞既有守卫「L0 工具不再挂 when」后撤回，未改既有口径。
+- **注册表**：`agent.chat.start` 只接受工作区通道（`/api/piline/action`），全局面板调用时带当前绑定的工作区 sessionId；未绑定工作区时按钮禁用并提示。
+- **`agent.chats` 返回形状**：`{ agentChats, agentChatModels }`（与工作区 state 同名），列表在 `agentChats`。
+
+### 4.4 真机验收（`http://127.0.0.1:54400`，ego-browser，热重载，宿主 pid 70710 未变）
+
+| 步骤 | 读数 | 截图 |
+|---|---|---|
+| 现网库热重载 v28 → v29 | `schema_version=29`；`agent_sessions` 18 列含 `global_agent_id`；38 条 L1/L2 行原样保留；39 个命名索引（含两条 solo 部分索引）；FK 0 违规；自动备份 `piline-2026-12-15T07-36-25-194Z.db` | — |
+| 全局面板 Agent 页：5 个共享 Agent 卡片均有「默认」模型下拉 +「对话」按钮 | Mike / Tom / Neo / Larry / Luna | `chat-06-global-agent-recent.png` |
+| 点 Mike「对话」 | 新会话出现在 PiLine Plugin 工作区会话列表并选中；标题 `Mike`；solo 行落库 `role=solo, task_id=NULL, global_agent_id=<Mike>, status=idle` | `chat-02-after-start.png` |
+| 点 Tom「对话」→ 发消息「请只回复四个字：收到，你好」 | 状态 `running` → 4 秒后 `idle`；回复「收到，你好」；会话列表显示 Tom 刚刚 | `chat-10-reply.png` |
+| 确认系统提示词 | 宿主会话日志 `system/message` 的 `piline/project-context` 段（contentIndex 27）以共享 Tom 的 `## Agent 提示词`（operator 全文）开头、以 `## 直接对话` 说明结尾；请求头为宿主默认 `minimax-cn/MiniMax-M3.1-Flash` | — |
+| 刷新页面 | 右侧栏自动展开（宽 770），任务页签在 | `chat-04-auto-open-wide.png` |
+| 全局 Agent 页「最近对话」 | Tom：`空闲 刚刚 deepseek-v4.1-flash-1017`、`空闲 1 分钟前 默认`；Mike 两条默认 | `chat-12-after-reload.png` |
+| 模型记忆 | Tom 选 `bailian-gs/deepseek-v4.1-flash-1017` 再点「对话」：新 solo 行 model 同值；`workspace_settings['agent_chat_model.shared:agent:<tom>']` 同值；刷新后下拉回显 | `chat-11-model-remembered.png` / `chat-12-after-reload.png` |
+| 工作区 Agent 页 | Luna/Neo/Larry/Tom 有「对话」；真人 Geeson 无按钮 | `chat-13-workspace-agents.png` |
+| 工作区自有 Tom 点「对话」 | 新 solo 行 `agent_id=<工作区 Tom>, global_agent_id=NULL`；最近对话「空闲 刚刚 默认」 | `chat-15-workspace-tom-recent.png` |
+| 任务 Agent 树 | 5 条 solo 行存在时 `agentTree.flat` 38 节点、0 个 solo | — |
+
+### 4.5 门禁与反向探针
+
+- 最终门禁读数：`npx tsc --noEmit` 0 error；`node scripts/build.mjs` 通过；`node --test tests/*/*.test.mjs` 778/778；`node db/verify.mjs` ALL PASS（基线 756 套件 + Host 12 + Client 10）。
+- Host 反向探针 11 处全部抓红（去真人校验、放过已删除 Agent、改走 `selectModel`、不记模型、行晚于首条消息落库、去掉直接对话说明、共享 Agent 不读全局库、实例列表不过滤 solo、`agent.chats` 不登记只读、全局 id 一律截前缀、solo 行写成 L2）＋ verify 全表不变量探针（绕过 CHECK 插一条 `role='L2'` 且 `task_id` 为空的行 → `violations=1` 抓红）。
+- Client 反向探针 13 处抓红（真人显示、走全局通道、状态词写死中文、去掉卡片/详情页入口、全局页不绑工作区会话、共享 Agent 不归一键、未知状态归运行中、autoOpen 不认 solo、硬编码色值、字典 en 缺键、新增第 7 份 CSS）。其中「真人也显示控件」首测因只断言存在一处而漏网，已把守卫加强为两处都须短路后两个方向分别抓红。
+- autoOpen 缺陷复核：`isPilineSession` 原只认 `agentTree.flat`，而 solo 按需求不进任务树 → 真机发现右侧栏不自动展开；改为还认 `state.agentChats`；反向探针抓红 1 条，真机刷新后右侧栏自动展开。

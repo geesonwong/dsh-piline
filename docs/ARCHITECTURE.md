@@ -1,6 +1,6 @@
 # dsh-piline 架构正典（Architecture）
 
-> 适用版本：`dsh-piline` v0.3.0（SQLite Schema 工作区 v28 / 全局 v24 · D1=A 双库架构）  
+> 适用版本：`dsh-piline` v0.3.0（SQLite Schema 工作区 v29 / 全局 v24 · D1=A 双库架构）  
 > 目标读者：维护或二次开发 `dsh-piline` 的工程师与 AI Agent——拿到本文即可快速定位任意模块、理解关键不变量并按门禁安全改码。
 
 ---
@@ -256,6 +256,8 @@ PiLine 采用 **Global DB + Workspace DB 物理隔离** 的双 SQLite（`STRICT`
 > **v27（v0.4.0）**：`db/workspace/027_status_machine.sql` 把「暂停」升格为独立 Task 状态：`paused` 仅从 `running` 进入（`409 task/not-pausable`）；任务级 `blocked` 取消——旧 `blocked + status_reason='paused'` 行转 `paused` 并清空原因，其余旧 `blocked` 行降级为 `running`；归档改为只写 `archived_at` 标记、不改状态，只允许归档 `completed` / `terminated`。工作区 schema 版本升 27。
 
 > **v28（v0.4.0）**：`db/workspace/028_session_merge.sql` 把 `agent_instances`（已合并）与旧 `agent_sessions` 绑定表合并为单表 `agent_sessions`——一行 = 任务里的一个会话（`role ∈ L1|L2`、`status ∈ planned|running|idle|closed|failed`、`parent_session_id` 成树、`UNIQUE(task_id, session_key)`）；`nodes` / `tasks` / `node_runs` / `task_events` / `task_artifacts` / `human_asks` / `agent_consults` / `task_notices` 的实例外键列统一改名 `*_session_id`，原 DSH 会话串保留在 `*_runtime_session_id`；L0 主对话不进表。迁移期把暂停任务里旧 active 绑定映射出的 `running` 会话校正为 `idle`（暂停任务不可能有在跑会话）。工作区 schema 版本升 28。
+
+> **v29（v0.4.0）**：`db/workspace/029_agent_solo_sessions.sql` 为 `agent_sessions` 增加直接对话角色 `solo`：`task_id` 改可空（仅 solo 行可空），新增可空列 `global_agent_id`（共享 Agent 不复制到工作区时用它，与 `agent_id` 恰一非空），行级 CHECK 要求 solo 行 `task_id` / `parent_session_id` 必空、`is_task_owner=0`；新增两条部分索引 `ix_agent_sessions_solo` / `ix_agent_sessions_solo_global`。方案与验证见 `docs/design/agent-direct-chat.md`。工作区 schema 版本升 29。
 
 ### 3.1 双库数据域结构图
 
