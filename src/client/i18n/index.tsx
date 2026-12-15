@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import I18N_DICT from '../../../docs/i18n-dictionary-v1.json';
 import { PL_LANG_KEY, PL_LANGS, loadLang, saveLang } from '../store/prefs';
-import { LangIcon } from '../components/Icons';
+import { LangIcon } from '../components/icon-base';
 
 export { I18N_DICT, PL_LANG_KEY, PL_LANGS };
 type Dict = { zh: Record<string, string>; en: Record<string, string> };
