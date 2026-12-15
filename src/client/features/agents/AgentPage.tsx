@@ -7,7 +7,7 @@ import { fetchCatalog, skillAction } from '../../store/api';
 import { usePanel } from '../../store/panel-context';
 import { nextOverlayKey, OverlaySlot } from '../../bridge/overlay';
 import { EmptyState, FilterBar, SectionHead } from '../../components/FormKit';
-import { ConfirmButton, Modal, PromptField } from '../../components/Modal';
+import { ConfirmButton, PromptField, TemplateModal } from '../../components/Modal';
 import { Avatar } from '../../components/Avatar';
 import { BackIcon } from '../../components/Icons';
 import { SkillConfigDialog } from '../../components/SkillConfigDialog';
@@ -63,23 +63,22 @@ export function AgentPage(props: any) {
     {scope === 'global' ? <div className="pl-skills-note">{tr('workflows.templateNote')}</div> : null}
     <FilterBar className="pl-agent-toolbar" search={query} onSearchChange={setQuery} searchType="text" searchClassName="pl-agent-search" searchPlaceholder={tr('workflows.palette.searchPlaceholder')} searchAriaLabel={tr('workflows.palette.searchPlaceholder')} countText={<span className="pl-agent-count">{tr('agents.count', { n: scope === 'global' ? global.length : local.length })}</span>}>{createBtns}</FilterBar>
     <div className="pl-agent-body">{groups.map(g => <section className="pl-agent-section" key={g.key}><SectionHead title={g.title} count={g.list.length} />{groupBody(g)}</section>)}</div>
-    {tplOpen ? <Modal onClose={() => setTplOpen(false)} label={tr('agents.templatePickerTitle')} scope={true}>
-      <div className="pl-modal-col"><h2>{tr('agents.templatePickerTitle')}</h2>
-        <div className="pl-modal-body">
-          <p className="pl-ws-desc" style={{ marginTop: 0 }}>{tr('agents.templatePickerDesc')}</p>
-          <div className="pl-wf-agentsel-list" role="listbox" aria-label={tr('agents.templatePickerTitle')}>
-            {tplPool.length ? tplPool.map((a: any) => (
-              <button key={a.id} type="button" role="option" aria-selected={tplPicked === a.id} className={'pl-wf-agentsel-row' + (tplPicked === a.id ? ' on' : '')}
-                onClick={() => setTplPicked(a.id)}>
-                <Avatar agent={a} size={32} />
-                <span className="who"><span className="n">{a.displayName || a.name || '?'}</span><span className="r">{a.name || ''}</span></span>
-                <span className="tag">{tr('workflows.templateTag')}</span></button>))
-              : <div className="empty"><strong>{tr('agents.templateEmpty')}</strong></div>}</div>
-        </div>
-        <div className="pl-modal-actions">
+    {tplOpen ? (
+      <TemplateModal onClose={() => setTplOpen(false)} label={tr('agents.templatePickerTitle')} desc={tr('agents.templatePickerDesc')}
+        footer={<>
           <button className="pl-button" disabled={busy} onClick={() => setTplOpen(false)}>{tr('common.cancel')}</button>
-          <button className="pl-button primary" disabled={busy || !tplAgent} onClick={async () => { if (!tplAgent) return; setTplOpen(false); await copyAgent?.(tplAgent); }}>{tr('agents.templateUse')}</button>
-        </div></div></Modal> : null}{chatDrawer}</div>);
+          <button className="pl-button primary" disabled={busy || !tplAgent} onClick={async () => { if (tplAgent) { setTplOpen(false); await copyAgent?.(tplAgent); } }}>{tr('agents.templateUse')}</button>
+        </>}>
+        <div className="pl-wf-agentsel-list" role="listbox" aria-label={tr('agents.templatePickerTitle')}>
+          {tplPool.length ? tplPool.map((a: any) => (
+            <button key={a.id} type="button" role="option" aria-selected={tplPicked === a.id} className={'pl-wf-agentsel-row' + (tplPicked === a.id ? ' on' : '')}
+              onClick={() => setTplPicked(a.id)}>
+              <Avatar agent={a} size={32} />
+              <span className="who"><span className="n">{a.displayName || a.name || '?'}</span><span className="r">{a.name || ''}</span></span>
+              <span className="tag">{tr('workflows.templateTag')}</span></button>))
+            : <div className="empty"><strong>{tr('agents.templateEmpty')}</strong></div>}</div>
+      </TemplateModal>
+    ) : null}{chatDrawer}</div>);
 }
 
 /* ===== Agent 卡片（原 AgentCard.tsx） ===== */

@@ -158,3 +158,18 @@ export function PromptField({ value, onChange, disabled, height, ariaLabel }: { 
     </div>
   );
 }
+
+
+/** 模板选择弹框外壳（工作流模板 / Agent 模板共用）：标题 + 说明 + 主体 + 底部操作条。 */
+export function TemplateModal({ label, desc, footer, onClose, children }: {
+  label: string; desc?: string; footer?: React.ReactNode; onClose: () => void; children?: React.ReactNode;
+}) {
+  return (
+    <Modal onClose={onClose} label={label} scope wide>
+      <div className="pl-modal-col">
+        <h2>{label}</h2>
+        <div className="pl-modal-body">{desc ? <p className="pl-ws-desc" style={{ marginTop: 0 }}>{desc}</p> : null}{children}</div>
+        <div className="pl-modal-actions">{footer}</div>
+      </div>
+    </Modal>);
+}

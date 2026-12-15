@@ -6,7 +6,7 @@ import { usePanel } from '../../store/panel-context';
 import { adoptState, latestStateOf, latestWorkspaceSessionId } from '../../store/piline-store';
 import { NodeKindIcon } from '../../components/Icons';
 import { Avatar } from '../../components/Avatar';
-import { ConfirmButton, Modal } from '../../components/Modal';
+import { ConfirmButton, TemplateModal } from '../../components/Modal';
 import { EmptyState, FilterBar, SectionHead } from '../../components/FormKit';
 import { toastError } from '../shells/PanelShell';
 import { l1OwnerOf, resolveNodeAgent } from '../../lib/text-utils';
@@ -172,19 +172,27 @@ export function WorkflowWorkspace(props: UiRow) {
               badge={<>{g.publishedVersion != null ? <span className="pl-wf-ver pl-wf-card-ver">{`v${g.publishedVersion}`}</span> : <span className="pl-badge pl-wf-unpub">{tr('workflows.badgeUnpublished')}</span>}{globalCard ? templateBadge : null}</>} />;
           })}</div> : groupEmpty()}</section>))}</div>
       <div className="pl-wf-maincol"><SectionHead title={tr('workflows.previewTitle')} /><div className="pl-wf-maincol-scroll">{renderPreview()}</div></div>
-      {tplOpen && !isGlobal ? <Modal onClose={() => setTplOpen(false)} label={tr('workflows.templatePickerTitle')} scope wide>
-        <div className="pl-modal-col"><h2>{tr('workflows.templatePickerTitle')}</h2>
-          <div className="pl-modal-body">
-            {tplStep === 'pick' ? <>
-              <p className="pl-ws-desc" style={{ marginTop: 0 }}>{tr('workflows.templatePickerDesc')}</p>
-              {templates.length ? <div className="pl-wf-grid">{templates.map((g: UiRow) => (
-                <WorkflowCard key={g.id} g={g} scope={scope} cls={'pl-wf-card' + (tplPicked === g.id ? ' on' : '')}
-                  attrs={{ 'data-tpl': g.id, ...pressable(() => setTplPicked(g.id), { 'aria-pressed': tplPicked === g.id, 'aria-label': g.name }) }}
-                  badge={<>{verBadge(g)}{templateBadge}</>}
-                  extra={<div className="pl-wf-meta" style={{ marginTop: 4 }}><span className="pill">{tr('workflows.nodeCount', { n: (g.nodes || []).length })}</span>
-                    <span className="pill">{tr('workflows.reworkCount', { n: (g.edges || []).filter((e: UiRow) => e.kind === 'rework').length })}</span></div>} />))}</div>
-                : <div className="pl-wf-empty"><strong>{tr('workflows.templateEmpty')}</strong></div>}
-            </> : tplIntro ? <>
+      {tplOpen && !isGlobal ? (
+        <TemplateModal onClose={() => setTplOpen(false)} label={tr('workflows.templatePickerTitle')}
+          desc={tplStep === 'pick' ? tr('workflows.templatePickerDesc') : undefined}
+          footer={tplStep === 'pick' ? (
+            <>
+              <button className="pl-button" disabled={busy} onClick={() => setTplOpen(false)}>{tr('common.cancel')}</button>
+              <button className="pl-button primary" disabled={busy || !tplPicked} onClick={() => setTplStep('confirm')}>{tr('workflows.templateUse')}</button>
+            </>) : (
+            <>
+              <button className="pl-button" disabled={busy} onClick={() => setTplStep('pick')}>{tr('workflows.templateBack')}</button>
+              <button className="pl-button primary" disabled={busy} onClick={confirmTemplate}>{tr('workflows.templateConfirm')}</button>
+            </>)}>
+          {tplStep === 'pick' ? (templates.length ? (
+            <div className="pl-wf-grid">{templates.map((g: UiRow) => (
+              <WorkflowCard key={g.id} g={g} scope={scope} cls={'pl-wf-card' + (tplPicked === g.id ? ' on' : '')}
+                attrs={{ 'data-tpl': g.id, ...pressable(() => setTplPicked(g.id), { 'aria-pressed': tplPicked === g.id, 'aria-label': g.name }) }}
+                badge={<>{verBadge(g)}{templateBadge}</>}
+                extra={<div className="pl-wf-meta" style={{ marginTop: 4 }}><span className="pill">{tr('workflows.nodeCount', { n: (g.nodes || []).length })}</span>
+                  <span className="pill">{tr('workflows.reworkCount', { n: (g.edges || []).filter((e: UiRow) => e.kind === 'rework').length })}</span></div>} />))}</div>
+          ) : <div className="pl-wf-empty"><strong>{tr('workflows.templateEmpty')}</strong></div>) : tplIntro ? (
+            <>
               <div className="pl-ws-subhead" style={{ marginBottom: 0 }}><h3 style={{ margin: 0 }}>{tr('workflows.templateIntroTitle')}</h3></div>
               <div className="pl-card">
                 <div className="pl-ws-subhead" style={{ marginBottom: 4 }}><h4 style={{ margin: 0 }}>{tr('workflows.templateIntroSectionWorkflow')}</h4><span className="pl-badge shared">1</span></div>
@@ -193,23 +201,15 @@ export function WorkflowWorkspace(props: UiRow) {
               <div className="pl-card">
                 <div className="pl-ws-subhead" style={{ marginBottom: 4 }}><h4 style={{ margin: 0 }}>{tr('workflows.templateIntroSectionAgents')}</h4>
                   {tplIntro.missing.length ? <span className="pl-badge shared">{tplIntro.missing.length}</span> : null}</div>
-                {tplIntro.missing.length ? <div className="pl-wf-agentsel-list" role="list">
-                  {tplIntro.missing.map((a: UiRow) => (
-                    <div key={a.id} className="pl-wf-agentsel-row" data-tpl-intro="agent"><Avatar agent={a} size={32} /><span className="who"><span className="n">{a.displayName || a.name || '?'}</span><span className="r">{a.name}</span></span>
-                      <span className="tag">{tr('workflows.templateWillCreate')}</span></div>))}
-                </div> : <div className="pl-agent-note">{tr('workflows.templateIntroNoAgents')}</div>}
+                {tplIntro.missing.length ? (
+                  <div className="pl-wf-agentsel-list" role="list">
+                    {tplIntro.missing.map((a: UiRow) => (
+                      <div key={a.id} className="pl-wf-agentsel-row" data-tpl-intro="agent"><Avatar agent={a} size={32} /><span className="who"><span className="n">{a.displayName || a.name || '?'}</span><span className="r">{a.name}</span></span>
+                        <span className="tag">{tr('workflows.templateWillCreate')}</span></div>))}
+                  </div>) : <div className="pl-agent-note">{tr('workflows.templateIntroNoAgents')}</div>}
                 {tplIntro.reused.length ? <div className="pl-agent-note" style={{ marginTop: 6 }}>{tr('workflows.templateReused', { names: tplIntro.reused.join('、') })}</div> : null}
               </div>
-            </> : null}
-          </div>
-          <div className="pl-modal-actions">
-            {tplStep === 'pick' ? <>
-              <button className="pl-button" disabled={busy} onClick={() => setTplOpen(false)}>{tr('common.cancel')}</button>
-              <button className="pl-button primary" disabled={busy || !tplPicked} onClick={() => setTplStep('confirm')}>{tr('workflows.templateUse')}</button></>
-            : <>
-              <button className="pl-button" disabled={busy} onClick={() => setTplStep('pick')}>{tr('workflows.templateBack')}</button>
-              <button className="pl-button primary" disabled={busy} onClick={confirmTemplate}>{tr('workflows.templateConfirm')}</button></>}
-          </div>
-        </div></Modal> : null}
+            </>) : null}
+        </TemplateModal>) : null}
     </div></div>);
 }

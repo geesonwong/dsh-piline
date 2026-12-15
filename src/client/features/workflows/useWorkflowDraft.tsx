@@ -13,12 +13,24 @@ const CHECK_DEFS: Array<[string, string]> = [
   ['kinds', 'validation.nodeKind.rule'], ['agentNodes', 'validation.assign.rule'], ['collabNodes', 'validation.collab.rule'], ['humanNodes', 'validation.humanAssign.rule'],
   ['defaultL1', 'validation.defaultL1.rule'], ['rework', 'validation.rework.rule'], ['edges', 'validation.nodup.rule'], ['sessions', 'validation.sessions.rule'],
 ];
-const SIMPLE_RULES: Array<[RegExp, string, string, boolean?]> = [
+type ValidationRule = [RegExp, string, string, ((m: RegExpMatchArray, labelOf: (k: string) => string) => Record<string, string>)?];
+const SIMPLE_RULES: ValidationRule[] = [
   [/^Workflow needs exactly one (Start|End)/, 'endpoints', 'validation.startEnd.fail'], [/^Default L1 must be an Agent\.$/, 'defaultL1', 'validation.defaultL1.fail'],
   [/^(Start must not have incoming|End must not have outgoing)/, 'terminals', 'validation.seEdges.fail'], [/^Flow edges must not form a cycle\.$/, 'acyclic', 'validation.acyclic.fail'],
-  [/^Node (.+) is not reachable from Start\.$/, 'connected', 'validation.reach.failUnreachable', true], [/^Node (.+) cannot reach End\.$/, 'connected', 'validation.reach.failNoExit', true],
-  [/^Node (.+) must be an agent, human or collab node\.$/, 'kinds', 'validation.nodeKind.fail', true], [/^Agent node (.+) needs a prompt\.$/, 'agentNodes', 'validation.assign.fail', true],
-  [/^(?:Human node|Node) (.+) needs a (?:matching )?human assignee\.$/, 'humanNodes', 'validation.humanAssign.fail', true], [/^Rework edge /, 'rework', 'validation.rework.fail'],
+  [/^Node (.+) is not reachable from Start\.$/, 'connected', 'validation.reach.failUnreachable', (m, l) => ({ node: l(m[1]) })],
+  [/^Node (.+) cannot reach End\.$/, 'connected', 'validation.reach.failNoExit', (m, l) => ({ node: l(m[1]) })],
+  [/^Node (.+) must be an agent, human or collab node\.$/, 'kinds', 'validation.nodeKind.fail', (m, l) => ({ node: l(m[1]) })],
+  [/^Agent node (.+) needs a prompt\.$/, 'agentNodes', 'validation.assign.fail', (m, l) => ({ node: l(m[1]) })],
+  [/^(?:Human node|Node) (.+) needs a (?:matching )?human assignee\.$/, 'humanNodes', 'validation.humanAssign.fail', (m, l) => ({ node: l(m[1]) })],
+  [/^Rework edge /, 'rework', 'validation.rework.fail'],
+  [/^Node (.+) has no session\.$/, 'sessions', 'validation.session.missing.fail', (m, l) => ({ node: l(m[1]) })],
+  [/^Node (.+) references unknown session (.+)\.$/, 'sessions', 'validation.session.unknown.fail', (m, l) => ({ node: l(m[1]), session: m[2] })],
+  [/^Node (.+) session (.+) kind mismatch\.$/, 'sessions', 'validation.session.kindMismatch.fail', (m, l) => ({ node: l(m[1]), session: m[2] })],
+  [/^Session (.+) \(agent\) must bind an agent\.$/, 'sessions', 'validation.session.bindAgent.fail', m => ({ session: m[1] })],
+  [/^Session (.+) \(l1_owner\) must not bind an agent\.$/, 'sessions', 'validation.session.l1Agent.fail', m => ({ session: m[1] })],
+  [/^Session (.+) model (.+) must be in provider\/model format\.$/, 'sessions', 'validation.session.model.fail', m => ({ session: m[1], model: m[2] })],
+  [/^Exactly one L1 owner session with key 'l1' is required\.$/, 'sessions', 'validation.session.l1.fail'],
+  [/^Session keys must be unique within a version\.$/, 'sessions', 'validation.session.dupKey.fail'],
 ];
 
 export function wfValidate(draft: UiRow, agents: UiRow[]) {
@@ -33,19 +45,10 @@ export function wfValidate(draft: UiRow, agents: UiRow[]) {
   const fail: Record<string, string> = {}, extra: CheckItem[] = [], mark = (k: string, r: string) => { if (!fail[k]) fail[k] = r; };
   for (const msg of rawErrors) {
     const hit = SIMPLE_RULES.find(([re]) => re.test(msg));
-    if (hit) { const m = msg.match(hit[0])!; mark(hit[1], tr(hit[2], hit[3] ? { node: labelOf(m[1]) } : undefined)); continue; }
+    if (hit) { const m = msg.match(hit[0])!; mark(hit[1], tr(hit[2], hit[3]?.(m, labelOf))); continue; }
     const ma = msg.match(/^Node (.+) needs (?:an Agent|a matching agent) assignee\.$/);
     if (ma) { const node = byKey.get(ma[1]), vars = { node: labelOf(ma[1]) }; if (node?.kind === 'collab') { mark('collabNodes', tr('validation.collab.fail', vars)); if (!node.agentId && node.assigneeKind !== 'l1_owner') mark('agentNodes', tr('validation.assign.fail', vars)); } else mark('agentNodes', tr('validation.assign.fail', vars)); continue; }
     if (/^(Edge .+ (?:points at a missing node|is a self-loop)|Duplicate .+ edge )/.test(msg)) { mark('edges', tr('validation.nodup.fail')); if (/is a self-loop/.test(msg) && edges.some((e: UiRow) => (e.kind || 'flow') === 'rework' && e.fromKey === e.toKey)) mark('rework', tr('validation.rework.fail')); continue; }
-    /* v0.4 M5：会话关系校验的可读文案。 */
-    { const m = msg.match(/^Node (.+) has no session\.$/); if (m) { mark('sessions', tr('validation.session.missing.fail', { node: labelOf(m[1]) })); continue; } }
-    { const m = msg.match(/^Node (.+) references unknown session (.+)\.$/); if (m) { mark('sessions', tr('validation.session.unknown.fail', { node: labelOf(m[1]), session: m[2] })); continue; } }
-    { const m = msg.match(/^Node (.+) session (.+) kind mismatch\.$/); if (m) { mark('sessions', tr('validation.session.kindMismatch.fail', { node: labelOf(m[1]), session: m[2] })); continue; } }
-    { const m = msg.match(/^Session (.+) \((agent)\) must bind an agent\.$/); if (m) { mark('sessions', tr('validation.session.bindAgent.fail', { session: m[1] })); continue; } }
-    { const m = msg.match(/^Session (.+) \(l1_owner\) must not bind an agent\.$/); if (m) { mark('sessions', tr('validation.session.l1Agent.fail', { session: m[1] })); continue; } }
-    { const m = msg.match(/^Session (.+) model (.+) must be in provider\/model format\.$/); if (m) { mark('sessions', tr('validation.session.model.fail', { session: m[1], model: m[2] })); continue; } }
-    if (msg === "Exactly one L1 owner session with key 'l1' is required.") { mark('sessions', tr('validation.session.l1.fail')); continue; }
-    if (msg === 'Session keys must be unique within a version.') { mark('sessions', tr('validation.session.dupKey.fail')); continue; }
     extra.push({ key: `extra-${extra.length}`, label: msg, ok: false, reason: msg });
   }
   if (fail.endpoints && !fail.connected) mark('connected', tr('validation.reach.failMissing'));

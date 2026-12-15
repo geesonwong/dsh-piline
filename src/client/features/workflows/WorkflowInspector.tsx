@@ -12,18 +12,25 @@ import { SessionAgentInline, displayAgentForSession, sessionLabelOf, sessionOrde
 
 /* v0.4 M7：Fld 改为 FormKit.Field 别名（label/hint/error 位统一），调用语法保持不变。 */
 const Fld = ({ label, children, hint, error }: UiRow) => <FK.Field label={label} hint={hint} error={error}>{children}</FK.Field>;
-const AgentSelectField = ({ label, agent, fallback, name, desc, placeholder, onOpen, compact }: UiRow) => (
+const AgentFieldControl = ({ label, agent, fallback, name, desc, placeholder, onOpen, compact }: UiRow) => (
   compact
     ? <FK.SearchPick compact onOpen={onOpen} ariaLabel={label} />
     : <Fld label={label}><FK.SearchPick onOpen={onOpen} name={name || ''} desc={desc || ''} placeholder={placeholder || ''}
         ariaLabel={label} avatar={agent ? <Avatar agent={agent} size={18} /> : null} fallback={fallback || '·'} /></Fld>
 );
 
+const FieldControl = ({ label, value, onChange, valueText, options, rows, placeholder }: UiRow) => (
+  <FK.FieldBlock label={label} value={valueText === undefined ? undefined : <FK.ValueText primary={valueText} />}
+    control={options ? <FK.Select value={value} onChange={onChange} ariaLabel={label}>{options}</FK.Select>
+      : rows ? <FK.TextArea value={value} rows={rows} placeholder={placeholder} onChange={onChange} ariaLabel={label} />
+        : <FK.TextInput value={value} onChange={onChange} ariaLabel={label} />} />
+);
 export function WorkflowInspector({ draft, agents, checks, sel, onSelect, mutate, patchNode, patchEdge, addEdge, removeSelection, onOpenPicker, onOpenSkillConfig, onError, onNewSession, onManageSessions }: UiRow) {
   const [addTarget, setAddTarget] = useState(''); useEffect(() => { setAddTarget(''); }, [sel]);
   const list = agents || [], l1Owner = useMemo(() => l1OwnerOf(draft, list), [draft, list]);
   const agentName = (a: UiRow) => a ? (a.displayName || a.name) : '', roleOf = (a: UiRow) => String(a?.name || '').trim() || tr('workflows.inspector.noRole');
   const nodeName = (key: string) => (draft.nodes.find((n: UiRow) => n.key === key) || {}).name || key;
+  const optionsOf = (pred: (n: UiRow) => boolean) => draft.nodes.filter(pred).map((n: UiRow) => <option key={n.key} value={n.key}>{n.name || n.key}</option>);
   const sessions = draft.sessions || [];
   /* v0.4 M9/M10：与 WorkflowCanvas 共用 shared/l1-owner.resolveNodeAgent——换 L1 后双端同步实时更新。 */
   const currentAgent = (n: UiRow) => resolveNodeAgent(n, draft, list, sessions).agent;
@@ -75,26 +82,18 @@ export function WorkflowInspector({ draft, agents, checks, sel, onSelect, mutate
      危险操作（删除边）与「清除选择」同区但 danger 置右。 */
   const renderEdge = (e: UiRow, index: number) => (<>
     <h3>{tr('workflows.inspector.edgeProps')}</h3>
-    <FK.FieldBlock label={tr('canvas.edgeFrom')}
-      value={<FK.ValueText primary={nodeName(e.fromKey)} />}
-      control={<FK.Select value={e.fromKey} onChange={(v: string) => patchEdge(index, { fromKey: v })} ariaLabel={tr('canvas.edgeFrom')}>{draft.nodes.filter((n: UiRow) => n.nodeRole !== 'end').map((n: UiRow) => <option key={n.key} value={n.key}>{n.name || n.key}</option>)}</FK.Select>} />
-    <FK.FieldBlock label={tr('canvas.edgeTo')}
-      value={<FK.ValueText primary={nodeName(e.toKey)} />}
-      control={<FK.Select value={e.toKey} onChange={(v: string) => patchEdge(index, { toKey: v })} ariaLabel={tr('canvas.edgeTo')}>{draft.nodes.filter((n: UiRow) => n.nodeRole !== 'start').map((n: UiRow) => <option key={n.key} value={n.key}>{n.name || n.key}</option>)}</FK.Select>} />
-    <FK.FieldBlock label={tr('workflows.inspector.typeLabel')}
-      value={<FK.ValueText primary={tr((e.kind || 'flow') === 'rework' ? 'workflows.inspector.kindRework' : 'workflows.inspector.kindFlow')} />}
-      control={<FK.Select value={e.kind || 'flow'} onChange={(v: string) => patchEdge(index, v === 'rework' ? { kind: 'rework', maxIterations: Number(e.maxIterations) || 1 } : { kind: 'flow', guardJson: '', maxIterations: 0 })}><option value="flow">{tr('workflows.inspector.kindFlow')}</option><option value="rework">{tr('workflows.inspector.kindRework')}</option></FK.Select>} />
+    <FieldControl label={tr('canvas.edgeFrom')} value={e.fromKey} valueText={nodeName(e.fromKey)} onChange={(v: string) => patchEdge(index, { fromKey: v })} options={optionsOf((n: UiRow) => n.nodeRole !== 'end')} />
+    <FieldControl label={tr('canvas.edgeTo')} value={e.toKey} valueText={nodeName(e.toKey)} onChange={(v: string) => patchEdge(index, { toKey: v })} options={optionsOf((n: UiRow) => n.nodeRole !== 'start')} />
+    <FieldControl label={tr('workflows.inspector.typeLabel')} value={e.kind || 'flow'} valueText={tr((e.kind || 'flow') === 'rework' ? 'workflows.inspector.kindRework' : 'workflows.inspector.kindFlow')}
+      onChange={(v: string) => patchEdge(index, v === 'rework' ? { kind: 'rework', maxIterations: Number(e.maxIterations) || 1 } : { kind: 'flow', guardJson: '', maxIterations: 0 })}
+      options={<><option value="flow">{tr('workflows.inspector.kindFlow')}</option><option value="rework">{tr('workflows.inspector.kindRework')}</option></>} />
     {(e.kind || 'flow') === 'rework' ? (<>
       <FK.FieldBlock label={tr('workflows.inspector.guardField')}
         value={<FK.ValueText primary={wfGuardText(e.guardJson) || tr('common.unset')} />}
         control={<FK.TextArea value={wfGuardText(e.guardJson)} rows={2} placeholder={tr('workflows.inspector.guardPlaceholder')} onChange={(v: string) => patchEdge(index, { guardJson: wfGuardJson(v) })} ariaLabel={tr('workflows.inspector.guardField')} />} />
-      <FK.FieldBlock label={tr('workflows.inspector.maxIterField')}
-        value={<FK.ValueText primary={String(e.maxIterations || 1)} />}
-        control={<FK.TextInput value={e.maxIterations || 1} onChange={(v: string) => patchEdge(index, { maxIterations: Math.max(1, Number(v) || 1) })} ariaLabel={tr('workflows.inspector.maxIterField')} />} />
+      <FieldControl label={tr('workflows.inspector.maxIterField')} value={e.maxIterations || 1} valueText={String(e.maxIterations || 1)} onChange={(v: string) => patchEdge(index, { maxIterations: Math.max(1, Number(v) || 1) })} />
       <div className="pl-fk-hint">{tr('workflows.inspector.reworkHint')}</div></>) : null}
-    <FK.FieldBlock label={tr('workflows.inspector.labelField')}
-      value={<FK.ValueText primary={e.label || tr('common.unset')} />}
-      control={<FK.TextInput value={e.label || ''} onChange={(v: string) => patchEdge(index, { label: v })} ariaLabel={tr('workflows.inspector.labelField')} />} />
+    <FieldControl label={tr('workflows.inspector.labelField')} value={e.label || ''} valueText={e.label || tr('common.unset')} onChange={(v: string) => patchEdge(index, { label: v })} />
     <FK.ButtonRow>
       <button className="pl-mini" onClick={() => onSelect(null)}>{tr('workflows.inspector.clearSelection')}</button>
       <button className="pl-mini danger" onClick={removeSelection}>{tr('workflows.inspector.deleteEdge')}</button></FK.ButtonRow></>);
@@ -123,18 +122,18 @@ export function WorkflowInspector({ draft, agents, checks, sel, onSelect, mutate
     return (<>
       <h3 style={{ display: 'flex', alignItems: 'center', gap: 8 }}>{marker ? tr(n.nodeRole === 'start' ? 'workflows.inspector.startNode' : 'workflows.inspector.endNode') : tr('workflows.inspector.nodeProps')}
         <button className="pl-mini" style={{ marginLeft: 'auto' }} onClick={() => onSelect(null)} title={tr('workflows.inspector.toWorkflowEdit')}>{tr('workflows.inspector.toWorkflowEdit')}</button></h3>
-      <FK.FieldBlock label={tr('agents.nameField')} control={<FK.TextInput value={n.name} onChange={(v: string) => patchNode(n.key, { name: v })} ariaLabel={tr('agents.nameField')} />} />
+      <FieldControl label={tr('agents.nameField')} value={n.name} onChange={(v: string) => patchNode(n.key, { name: v })} />
       {marker ? <div className="hint">{tr(n.nodeRole === 'start' ? 'workflows.inspector.startDesc' : 'workflows.inspector.endDesc')}</div>
         : <FK.FieldBlock label={tr('workflows.inspector.typeLabel')} control={<FK.Segment value={n.kind} ariaLabel={tr('workflows.inspector.typeLabel')} onChange={(v: string) => changeKind(n, v)}
             options={[{ value: 'agent', label: tr('workflows.kind.agent'), icon: <KindAgentIco size={16} /> }, { value: 'human', label: tr('workflows.kind.human'), icon: <KindHumanIco size={16} /> }, { value: 'collab', label: tr('workflows.kind.collab'), icon: <KindCollabIco size={16} /> }]} />} />}
       {n.nodeRole === 'end' ? <Fld label={tr('workflows.inspector.outcomeField')}><FK.Select value={n.outcome || 'success'} onChange={(v: string) => patchNode(n.key, { outcome: v })} ariaLabel={tr('workflows.inspector.outcomeField')}><option value="success">success</option><option value="cancel">cancel</option><option value="abort">abort</option></FK.Select></Fld> : null}
       {!marker && (n.kind === 'agent' || n.kind === 'collab') ? <SessionField n={n} extraControl={!curSession
-        ? (<AgentSelectField label={tr('workflows.inspector.assignField')} agent={isL1 ? l1Agent : assigned} fallback="L1"
+        ? (<AgentFieldControl label={tr('workflows.inspector.assignField')} agent={isL1 ? l1Agent : assigned} fallback="L1"
             name={isL1 ? (l1Owner.name || tr('workflows.editor.currentL1')) : (assigned ? agentName(assigned) : (n.agentName || tr('workflows.inspector.assignedShared')))}
             desc={isL1 ? tr('canvas.l1Badge') : (assigned ? roleOf(assigned) : '')} placeholder={tr('workflows.inspector.assignField')} onOpen={() => onOpenPicker({ mode: 'agent', nodeKey: n.key })} />)
         : null} /> : null}
       {!marker && n.kind === 'human' ? <SessionField n={n} extraControl={!curSession
-        ? (<AgentSelectField label={tr('workflows.inspector.assignHumanLabel')} agent={assigned} fallback="·" name={assigned ? agentName(assigned) : (n.agentName || '')} desc={assigned ? roleOf(assigned) : ''} placeholder={tr('workflows.inspector.humanPlaceholder')} onOpen={() => onOpenPicker({ mode: 'human', nodeKey: n.key })} />)
+        ? (<AgentFieldControl label={tr('workflows.inspector.assignHumanLabel')} agent={assigned} fallback="·" name={assigned ? agentName(assigned) : (n.agentName || '')} desc={assigned ? roleOf(assigned) : ''} placeholder={tr('workflows.inspector.humanPlaceholder')} onOpen={() => onOpenPicker({ mode: 'human', nodeKey: n.key })} />)
         : null} /> : null}
       {/* v0.4 M8 三槽位：提示词（省略值区，200px 大框） */}
       <FK.FieldBlock label={promptLabel} control={<div className="pl-fk-prompt"><PromptField value={n.prompt || ''} height={200} onChange={(v: string) => patchNode(n.key, { prompt: v })} ariaLabel={promptLabel} /></div>} />
@@ -151,7 +150,7 @@ export function WorkflowInspector({ draft, agents, checks, sel, onSelect, mutate
           value={outs.length ? <FK.RowList ariaLabel={tr('workflows.inspector.outEdges')}>{outs.map(({ e, i }: UiRow) => (
             <FK.Row key={i} keyId={i} primary={<button className="edge-row" onClick={() => onSelect({ kind: 'edge', index: i })}>{tr('workflows.inspector.outEdgeItem', { target: nodeName(e.toKey), kind: (e.kind || 'flow') === 'rework' ? tr('gate.rework') + (e.maxIterations ? ` ≤${e.maxIterations}` : '') : 'flow' })}</button>} />))}</FK.RowList>
             : <FK.ValueText primary={tr('workflows.inspector.noOutEdges')} />}
-          control={<><FK.Select value={addTarget} onChange={(v: string) => setAddTarget(v)} ariaLabel={tr('workflows.inspector.addOutEdge')}><option value="">{tr('workflows.inspector.targetPlaceholder')}</option>{draft.nodes.filter((x: UiRow) => x.key !== n.key && x.nodeRole !== 'start').map((x: UiRow) => <option key={x.key} value={x.key}>{x.name || x.key}</option>)}</FK.Select>
+          control={<><FK.Select value={addTarget} onChange={(v: string) => setAddTarget(v)} ariaLabel={tr('workflows.inspector.addOutEdge')}><option value="">{tr('workflows.inspector.targetPlaceholder')}</option>{optionsOf((x: UiRow) => x.key !== n.key && x.nodeRole !== 'start')}</FK.Select>
             <FK.AddAction label={tr('common.add')} disabled={!addTarget} onClick={() => { if (addTarget) addEdge(n.key, addTarget, 'flow'); setAddTarget(''); }} /></>} />)}
       <FK.ButtonRow><button className="pl-mini" onClick={() => onSelect(null)}>{tr('workflows.inspector.clearSelection')}</button>{!marker ? <button className="pl-mini danger" onClick={removeSelection}>{tr('workflows.inspector.deleteNode')}</button> : null}</FK.ButtonRow></>);
   };
@@ -159,8 +158,8 @@ export function WorkflowInspector({ draft, agents, checks, sel, onSelect, mutate
   const ownerAgent = list.find((a: UiRow) => a.id === draft.defaultL1AgentId) || null;
   /* v0.4 M6 排版契约：名称 → 描述 → 任务负责人 → 概览 pills → 会话 → 校验（添加节点入口移回画布工具条）。 */
   const renderGraph = () => (<>
-    <FK.FieldBlock label={tr('agents.nameField')} control={<FK.TextInput value={draft.name} onChange={(v: string) => mutate((d: UiRow) => ({ ...d, name: v }))} ariaLabel={tr('agents.nameField')} />} />
-    <FK.FieldBlock label={tr('tasks.descLabel')} control={<FK.TextArea value={draft.description} rows={8} className="pl-wf-desc" placeholder={tr('workflows.inspector.namePlaceholder')} onChange={(v: string) => mutate((d: UiRow) => ({ ...d, description: v }))} ariaLabel={tr('tasks.descLabel')} />} />
+    <FieldControl label={tr('agents.nameField')} value={draft.name} onChange={(v: string) => mutate((d: UiRow) => ({ ...d, name: v }))} />
+    <FieldControl label={tr('tasks.descLabel')} value={draft.description} rows={8} placeholder={tr('workflows.inspector.namePlaceholder')} onChange={(v: string) => mutate((d: UiRow) => ({ ...d, description: v }))} />
     <FK.FieldBlock label={tr('workflows.inspector.ownerLabel')}
       value={ownerAgent ? <FK.ValueEntity avatar={<Avatar agent={ownerAgent} size={22} />} name={agentName(ownerAgent)} slug={ownerAgent.name} /> : <FK.ValueText primary={tr('workflows.inspector.assignedShared')} />}
       control={<button className="pl-button pl-owner-change" onClick={() => onOpenPicker({ mode: 'owner' })}>{tr('workflows.inspector.changeOwner')}</button>} />

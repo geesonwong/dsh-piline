@@ -96,6 +96,7 @@ export function DecisionPanel(props: UiRow) {
   const last = step >= batch.length - 1;
   const doneText = isBlocked ? tr('dp.resolved') : ignored ? tr('dp.ignoredDone', { name: asker, n: done }) : isGate ? tr('dp.decided') : tr('dp.batchDone', { name: asker, receipt: done });
   const closeBar = (label = tr('dp.close')) => <div className="pl-dp-bar"><button className="pl-button" onClick={close}>{label}</button></div>;
+  const gone = <div className="pl-dp-body">{tr('dp.gone')}{closeBar()}</div>;
   const footer = (<>{error ? <div className="pl-dp-error" role="alert">{error}</div> : null}
     {done ? <div className="pl-dp-done">{doneText}</div> : null}
     <div className="pl-dp-bar">
@@ -118,7 +119,7 @@ export function DecisionPanel(props: UiRow) {
           <div className="pl-dp-bar"><button className="pl-button ghost" onClick={() => { setConfirmIgnore(false); setError(null); }} disabled={busy}>{tr('dp.ignoreCancel')}</button>
             <span className="pl-spacer" /><button className="pl-button warn" onClick={ignore} disabled={busy}>{busy ? tr('dp.working') : tr('dp.ignoreConfirm')}</button></div>
         </div>)
-        : ((isGate || isBlocked) && (!task || !node)) || (isBatch && !batch.length) ? <div className="pl-dp-body">{tr('dp.gone')}{closeBar()}</div>
+        : ((isGate || isBlocked) && (!task || !node)) || (isBatch && !batch.length) ? gone
         : isBlocked ? (<div className="pl-dp-body">
           {node.status !== 'blocked' ? <div className="pl-dp-bg"><span className="pl-dp-q">{tr('dp.resolveGone')}</span></div> : (<>
           <div className="pl-dp-bg"><span className="pl-dp-q">{node.name}</span><span className="pl-dp-qdetail">{target.reason || tr('inbox.blockedGeneric')}</span></div>
@@ -156,7 +157,7 @@ export function DecisionPanel(props: UiRow) {
           {(cur.options || []).length ? <div className="pl-dp-sec">{tr(cur.multi ? 'dp.pickMulti' : 'dp.pick')}</div> : null}
           {(cur.options || []).map((o: UiRow, i: number) => <OptionRow key={'o' + i} label={o.label} desc={o.description} recommended={o.recommended} multi={!!cur.multi} letter={ASK_LETTERS[i]} on={curDraft.selected.includes(o.label)} onClick={() => togglePick(cur.id, o.label, !!cur.multi)} />)}
           <textarea className="pl-dp-text" rows={3} value={curDraft.text} placeholder={tr('dp.freeTextAsk')} disabled={busy || !!done} onChange={e => setText(cur.id, e.target.value)} />{footer}</div>)
-        : <div className="pl-dp-body">{tr('dp.gone')}{closeBar()}</div>}
+        : gone}
     </div></div></>);
 }
 
@@ -170,6 +171,7 @@ const BLOCKED_REASON_KEYS: Record<string, string> = { external: 'inbox.blockedEx
 
 /** 受阻环节：status=blocked 且不是在等人裁决（blockedReason!=='human'）——执行者做不下去了，需要人介入。 */
 const taskNodesStuck = (t: UiRow) => (t?.nodes || []).filter((n: UiRow) => n.status === 'blocked' && n.blockedReason !== 'human');
+const stuckText = (x: UiRow) => /受阻/.test(String(x?.summary || x?.title || ''));
 
 /** **唯一的卡片组装函数**：三类卡片都从这里产出同一形状的数据，渲染组件与角标计数共用。
  *  排序：受阻（流程已停）→ 重决策（等人裁决）→ 轻询问。同类内按时间新到旧。 */
@@ -180,7 +182,8 @@ export function decisionCards(state: UiRow): DecisionCard[] {
   /* 任务已关（终止 / 完成 / 归档）就不再出卡：它的问题已无人可答、环节已无需解除，留着只会像 T010 那样悬在那。
      注意这与 D7「超时问题仍留收件箱可补答」不冲突——D7 说的是仍然开着的任务。 */
   const open = (t: UiRow) => !t?.archivedAt && t?.status !== 'terminated' && t?.status !== 'completed';
-  for (const t of (state?.tasks || [])) {
+  const tasks = state?.tasks || [], taskById: Map<string, UiRow> = new Map(tasks.map((t: UiRow) => [String(t.id), t] as const));
+  for (const t of tasks) {
     if (!open(t)) continue;
     /* v0.4.0 M3：卡片按任务关注标记来源对齐（attention 字段缺失时保持旧行为，兼容缓存/测试夹具）。 */
     const att = Array.isArray(t.attention) ? t.attention : null;
@@ -193,7 +196,6 @@ export function decisionCards(state: UiRow): DecisionCard[] {
        M3 起：受阻卡 ← attention 含「待你处理」或「打回超限」。 */
     if (!att || att.includes('needs_handling') || att.includes('rework_limit')) for (const n of taskNodesStuck(t)) {
       /* 优先按 nodeId 精确匹配该环节的受阻通知；通知没带节点时才退回按文案找（任务里只有一个受阻环节时才可靠）。 */
-      const stuckText = (x: UiRow) => /受阻/.test(String(x?.summary || x?.title || ''));
       const nodeless = (t.notices || []).filter((x: UiRow) => !x.nodeId && stuckText(x));
       const notice = (t.notices || []).find((x: UiRow) => x.nodeId === n.id && stuckText(x)) || (nodeless.length === 1 ? nodeless[0] : undefined);
       cards.push({
@@ -208,7 +210,7 @@ export function decisionCards(state: UiRow): DecisionCard[] {
   const batches = new Map<string, any>();
   for (const m of (Array.isArray(state?.asks) ? state.asks : [])) {
     if (!m?.batchId || m.status === 'answered') continue;
-    const taskOpen = (state?.tasks || []).find((t: UiRow) => t.id === m.taskId);
+    const taskOpen = taskById.get(m.taskId);
     if (taskOpen && !open(taskOpen)) continue;
     /* M3：询问卡 ← attention 含「等你回答」。 */
     if (taskOpen && Array.isArray(taskOpen.attention) && !taskOpen.attention.includes('ask_pending')) continue;
