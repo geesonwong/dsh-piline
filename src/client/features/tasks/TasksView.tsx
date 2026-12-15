@@ -8,15 +8,19 @@ import { StatusIcon, FoldIcon, NodeKindIcon, ChevronsIcon } from '../../componen
 import { Avatar, TaskProgress } from '../../components/Avatar';
 import { EscapeCatch } from '../../components/Modal';
 import { TASK_COLUMN_LABELS, ColumnPicker } from '../../components/ColumnOrderEditor';
+import { StatusFilterMenu } from './StatusFilterMenu';
+import { ZenButton } from './ZenButton';
 import { TaskCanvas } from '../../components/FlowCanvasCore';
 import { copyToast } from '../shells/PanelShell';
 import { DecisionInbox } from '../gate/DecisionInbox';
 import { TASK_COLUMN_IDS } from '../../../shared/contracts';
-import { TASK_STATUS_FILTERS, ATTENTION_FLAGS, ATTENTION_LABEL, TASK_UI_STATUS, statusTone } from '../../../shared/status';
+import { isClosedTaskStatus, taskStatusOf, statusTone } from '../../../shared/status';
+import type { TaskStatus } from '../../../shared/status';
+import { matchesTaskFilter, readTaskFilterPrefs, resetTaskFilter } from '../../../shared/task-filter';
+import type { ZenMode } from '../../../shared/task-filter';
 import { priorityColorKey, bulkExpandState, collapseToTasksState } from '../../../shared/task-view';
 import { taskBreakpoint, metaJoin } from '../../../shared/ui-format';
 
-const FILTERS = TASK_STATUS_FILTERS;
 const ts = (v: any) => Number(new Date(v || 0)), isMarker = (n: any) => n.nodeRole === 'start' || n.nodeRole === 'end';
 const nodeNo = (n: any, i: number) => (n.nodeRole === 'start' ? 'S' : n.nodeRole === 'end' ? 'E' : (n.displayId || String(i + 1)));
 const nodeOwnerOf = (agents: Map<string, any>, n: any) => (n.assigneeAgentId ? agents.get(n.assigneeAgentId) : null) || (n.assigneeName ? { name: n.assigneeName, displayName: n.assigneeName } : null);
@@ -46,9 +50,9 @@ export function TasksView(props: any) {
   const wsId = String(state.workspace?.id || state.workspace?.path || 'default'), bootRef = useRef<any>(null);
   if (bootRef.current === null) bootRef.current = loadWtPrefs(wsId);
   const boot = bootRef.current, bootSet = (v: any) => new Set(Array.isArray(v) ? v : []);
-  const [filter, setFilter] = useState<string>(() => (TASK_STATUS_FILTERS.some(([k]) => k === boot.filter) ? boot.filter : 'all'));
-  const [attFilters, setAttFilters] = useState<string[]>(() => (Array.isArray(boot.attention) ? boot.attention.filter((k: any) => (ATTENTION_FLAGS as readonly string[]).includes(k)) : []));
-  const [zen, setZen] = useState<boolean>(() => boot.zen === true), [query, setQuery] = useState<string>(() => (typeof boot.query === 'string' ? boot.query : ''));
+  /* 筛选状态：状态多选 statusSet + ZEN 档位 zenMode；旧的 filter / attention / zen 只在读入时迁移（readTaskFilterPrefs），写回只写新字段。 */
+  const [statusSet, setStatusSet] = useState<TaskStatus[]>(() => readTaskFilterPrefs(boot).statusSet);
+  const [zenMode, setZenMode] = useState<ZenMode>(() => readTaskFilterPrefs(boot).zenMode), [query, setQuery] = useState<string>(() => (typeof boot.query === 'string' ? boot.query : ''));
   const [colOpen, setColOpen] = useState(false), [pendingCols, setPendingCols] = useState<string[] | null>(null);
   const [openedWfs, setOpenedWfs] = useState<Set<string>>(() => bootSet(boot.opened)), [closedWfs, setClosedWfs] = useState<Set<string>>(() => bootSet(boot.closed));
   const [openNodes, setOpenNodes] = useState<Set<string>>(() => bootSet(boot.tasks)), [mainW, setMainW] = useState(0);
@@ -57,7 +61,7 @@ export function TasksView(props: any) {
   const serverColumns: string[] = rawCols.length ? rawCols : [...TASK_COLUMN_IDS], columns = pendingCols || serverColumns;
   useEffect(() => { setPendingCols(null); }, [serverColumns.join(',')]);
   const applyColumns = async (next: string[]) => { setPendingCols(next); const r = await act('task.columns.set', { columns: next }, false); if (!r.ok) setPendingCols(null); return r.ok; };
-  useEffect(() => { saveWtPrefs(wsId, { filter, attention: attFilters, zen, query, opened: [...openedWfs], closed: [...closedWfs], tasks: [...openNodes] }); }, [wsId, filter, attFilters, zen, query, openedWfs, closedWfs, openNodes]);
+  useEffect(() => { saveWtPrefs(wsId, { statusSet, zenMode, query, opened: [...openedWfs], closed: [...closedWfs], tasks: [...openNodes] }); }, [wsId, statusSet, zenMode, query, openedWfs, closedWfs, openNodes]);
   useEffect(() => () => { if (copyTimerRef.current) clearTimeout(copyTimerRef.current); }, []);
   useLayoutEffect(() => {
     const el = mainRef.current; if (!el) return;
@@ -70,16 +74,10 @@ export function TasksView(props: any) {
   if (canvasTask) return <div ref={mainRef} className={'pl-tv ' + bp}><TaskCanvas task={canvasTask} agents={agents} onClose={() => setCanvasTaskId(null)} backLabel={tr('nav.backTasks')} /></div>;
 
   const tasks = state.tasks || [], q = query.trim().toLowerCase(), tableWide = mainW >= 720;
-  const activeAtt = new Set(attFilters);
-  /* v0.4.0 M3：状态组（全部/进行中/暂停中/已完成/已终止）+ 关注标记可多选叠加（标记之间取并集，再与状态组取交集）。 */
-  const visible = tasks.filter((t: any) => {
-    if (filter !== 'all' && t.status !== (TASK_UI_STATUS as Record<string, string>)[filter]) return false;
-    if (activeAtt.size && !((t.attention || []) as string[]).some((k: string) => activeAtt.has(k))) return false;
-    return taskMatches(t, q);
-  });
-  const toggleAtt = (k: string) => setAttFilters((p: string[]) => (p.includes(k) ? p.filter(x => x !== k) : [...p, k]));
+  /* 状态多选 × ZEN 档位的叠加规则在 shared/task-filter（matchesTaskFilter），再与搜索词取交集。 */
+  const visible = tasks.filter((t: any) => matchesTaskFilter(t, statusSet, zenMode) && taskMatches(t, q));
   const groups = buildGroups(visible);
-  const wfOpen = (grp: any) => (closedWfs.has(grp.gid) ? false : openedWfs.has(grp.gid) ? true : grp.tasks.some((t: any) => t.status !== 'done' && t.status !== 'terminated'));
+  const wfOpen = (grp: any) => (closedWfs.has(grp.gid) ? false : openedWfs.has(grp.gid) ? true : grp.tasks.some((t: any) => !isClosedTaskStatus(taskStatusOf(t))));
   const toggleWf = (gid: string) => {
     const open = wfOpen(groups.find(x => x.gid === gid) || { gid, tasks: [] }), flip = (p: Set<string>, add: boolean) => { const n = new Set(p); add ? n.add(gid) : n.delete(gid); return n; };
     setOpenedWfs(p => flip(p, !open)); setClosedWfs(p => flip(p, open));
@@ -135,30 +133,23 @@ export function TasksView(props: any) {
   const groupHeadProps = (grp: any, cls: string) => ({ className: cls, ...(pressable(() => toggleWf(grp.gid), { 'aria-expanded': wfOpen(grp), 'aria-label': tr(wfOpen(grp) ? 'tasks.collapseGroup' : 'tasks.expandGroup', { name: grp.name }) }) as any) });
   const groupHeadInner = (grp: any) => { const agg = groupAggregate(grp.tasks); return <><span className="pl-chev-btn" aria-hidden="true"><FoldIcon open={wfOpen(grp)} size={13} /></span><span className="pl-wf-name">{grp.name}</span><span className="pl-count">{taskCountText(grp.tasks.length)}</span>{agg ? <span className="pl-agg">{agg}</span> : null}</>; };
 
-  const zenRows = tasks.map((t: any) => ({ t, nodes: (t.nodes || []).filter((n: any) => n.nodeRole === 'normal' && (n.status === 'blocked' || n.status === 'running')) })).filter((x: any) => x.nodes.length).sort((a: any, b: any) => ts(b.t.updatedAt) - ts(a.t.updatedAt));
   const emptyAction = (label: string, primary: boolean, onClick: () => void) => <div style={{ marginTop: 10 }}><button className={'pl-button' + (primary ? ' primary' : '')} onClick={onClick}>{tr(label)}</button></div>;
   const cell = (id: string, node: React.ReactNode) => <td key={id} className={'pl-ttc-' + id}>{node}</td>;
 
   return (<div ref={mainRef} className={'pl-tv ' + bp}>
     <DecisionInbox state={state} act={act} busy={busy} openTask={openTask} />
     <div className="pl-task-toolbar">
-      <div className="pl-seg" role="group">{FILTERS.map(([key, label]) => <button key={key} className={filter === key && !zen ? 'on' : ''} disabled={zen} aria-pressed={filter === key && !zen} onClick={() => setFilter(key)}>{tr(label)}</button>)}</div>
-      <div className="pl-seg pl-attn-seg" role="group" aria-label={tr('tasks.attention.label')}>{ATTENTION_FLAGS.map(k => <button key={k} className={attFilters.includes(k) && !zen ? 'on' : ''} disabled={zen} aria-pressed={attFilters.includes(k) && !zen} title={tr(ATTENTION_LABEL[k])} onClick={() => toggleAtt(k)}>{tr(ATTENTION_LABEL[k])}</button>)}</div>
+      <StatusFilterMenu statusSet={statusSet} onChange={setStatusSet} />
+      <ZenButton mode={zenMode} onChange={setZenMode} />
       <span className="pl-spacer" />
-      <button className={'pl-zen' + (zen ? ' on' : '')} aria-pressed={zen} onClick={() => setZen(v => !v)} title={tr('tasks.zenHintTitle')}><span className="lbl">{tr('tasks.zen')}</span></button>
-      <button className="pl-button pl-icon-btn" disabled={zen} title={tr('common.expandAll')} aria-label={tr('common.expandAll')} onClick={() => applyBulk(bulkExpandState(groups.flatMap(g => g.tasks), groups.map(g => g.gid)))}><ChevronsIcon up={false} /></button>
-      <button className="pl-button pl-icon-btn" disabled={zen} title={tr('tasks.collapseToTasks')} aria-label={tr('tasks.collapseToTasks')} onClick={() => applyBulk(collapseToTasksState(groups.map(g => g.gid)))}><ChevronsIcon up={true} /></button>
+      <button className="pl-button pl-icon-btn" title={tr('common.expandAll')} aria-label={tr('common.expandAll')} onClick={() => applyBulk(bulkExpandState(groups.flatMap(g => g.tasks), groups.map(g => g.gid)))}><ChevronsIcon up={false} /></button>
+      <button className="pl-button pl-icon-btn" title={tr('tasks.collapseToTasks')} aria-label={tr('tasks.collapseToTasks')} onClick={() => applyBulk(collapseToTasksState(groups.map(g => g.gid)))}><ChevronsIcon up={true} /></button>
       {tableWide ? <div className="pl-addwrap"><button className="pl-button pl-coltoggle" aria-haspopup="dialog" aria-expanded={colOpen} title={tr('tasks.colButton')} disabled={busy} onClick={() => setColOpen(v => !v)}>{tr('tasks.colButton')}</button>{colOpen ? <ColumnPicker columns={columns} onApply={applyColumns} onClose={() => setColOpen(false)} /> : null}</div> : null}
       <button className="pl-button primary" disabled={busy} onClick={createTask}>{tr('tasks.newTask')}</button></div>
     {colOpen ? <EscapeCatch onEscape={() => setColOpen(false)} /> : null}
-    {!zen ? <div className="pl-task-searchrow"><input className="pl-input pl-task-search" type="search" value={query} disabled={zen} placeholder={tr('tasks.searchPlaceholder')} aria-label={tr('tasks.searchPlaceholder')} onChange={e => setQuery(e.target.value)} /></div> : null}
-    {zen ? (<><div className="pl-zen-note">{tr('tasks.zenHint')}</div>
-      {zenRows.length ? zenRows.map(({ t, nodes }: any) => (<div className="pl-zen-task" key={t.id}>
-        <button className="pl-zen-task-head" onClick={() => openTask(t)} title={t.title}><span className="pl-id">{t.displayId}</span><span className="t">{t.title}</span><span className="wf">{t.graphName || ''}</span></button>
-        {nodes.map((n: any) => { const a = agents.get(n.assigneeAgentId), st = nodeDisplayStatus(n); return <div className="pl-zen-node" key={n.id}><StatusIcon status={st} size={14} /><span className="nm" title={n.name}>{n.name}</span><span className={'st ' + statusTone(st)}>{nodeStatusText(st)}</span>{a ? owner(a, null) : <span className="pl-muted">{tr('canvas.unassigned')}</span>}<TimeCell at={n.updatedAt} /></div>; })}</div>
-      )) : (<EmptyBox title={tr('tasks.zenEmpty')} hint={tr('tasks.zenHint')}><div className="pl-empty-actions"><button className="pl-button" onClick={() => { setZen(false); setFilter('all'); }}>{tr('tasks.zenShowAll')}</button><button className="pl-button" onClick={() => setZen(false)}>{tr('tasks.zenExit')}</button></div></EmptyBox>)}</>
-    ) : !tasks.length ? <EmptyBox title={tr('empty.tasksAll')} hint={tr('empty.tasksAllHint')}>{emptyAction('tasks.newTask', true, createTask)}</EmptyBox>
-    : !visible.length ? <EmptyBox title={tr('tasks.emptyFilter')} hint={tr('tasks.emptyFilterHint')}>{emptyAction('tasks.clearFilter', false, () => { setFilter('all'); setAttFilters([]); setQuery(''); })}</EmptyBox>
+    <div className="pl-task-searchrow"><input className="pl-input pl-task-search" type="search" value={query} placeholder={tr('tasks.searchPlaceholder')} aria-label={tr('tasks.searchPlaceholder')} onChange={e => setQuery(e.target.value)} /></div>
+    {!tasks.length ? <EmptyBox title={tr('empty.tasksAll')} hint={tr('empty.tasksAllHint')}>{emptyAction('tasks.newTask', true, createTask)}</EmptyBox>
+    : !visible.length ? <EmptyBox title={tr('tasks.emptyFilter')} hint={tr('tasks.emptyFilterHint')}>{emptyAction('tasks.clearFilter', false, () => { setStatusSet(resetTaskFilter().statusSet); setZenMode('off'); setQuery(''); })}</EmptyBox>
     : tableWide ? (<div className="pl-card"><table className="pl-ttable"><colgroup><col className="pl-ttc-exp" />{columns.map(id => <col key={id} className={'pl-ttc-' + id} />)}</colgroup>
       <thead><tr><th className="pl-ttc-exp" aria-hidden="true" />{columns.map(id => <th key={id} className={'pl-ttc-' + id} scope="col">{tr((TASK_COLUMN_LABELS as Record<string, string>)[id])}</th>)}</tr></thead><tbody>
       {groups.map(grp => (<React.Fragment key={'g-' + grp.gid}><tr className="pl-wf"><td colSpan={columns.length + 1}><div {...groupHeadProps(grp, 'pl-flex')}>{groupHeadInner(grp)}</div></td></tr>

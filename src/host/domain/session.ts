@@ -249,8 +249,8 @@ export function buildAgentTreeFromContext(wctx: WorkspaceContext, _state: Sessio
   for (const r of rows) {
     const ag = r.agent_id ? agentsById.get(r.agent_id) : null, task = tasksById.get(r.task_id);
     const planned = !r.session_id || r.status === 'planned';
-    /* 任务已关闭是终态，优先于 running/idle：关闭任务的会话统一显示 done。 */
-    const treeState = planned ? 'planned' : ((['closed', 'failed'].includes(r.status) || taskClosed.has(String(r.task_id))) ? 'done' : r.status === 'running' ? 'running' : 'idle');
+    /* 树状态直接用会话枚举：任务已关闭是终态，优先于 running/idle，该任务的会话统一 closed；会话自身 failed 保留 failed。 */
+    const treeState = planned ? 'planned' : r.status === 'failed' ? 'failed' : (r.status === 'closed' || taskClosed.has(String(r.task_id))) ? 'closed' : r.status === 'running' ? 'running' : 'idle';
     nodes.set(r.id, {
       key: r.id, row: r, name: r.display_name || r.runtime_name || r.session_key || r.id,
       label: r.display_name || r.runtime_name || null, role: r.role, tier: r.role,

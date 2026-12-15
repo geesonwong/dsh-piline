@@ -23,29 +23,38 @@ export type NodeStatus = NodeDisplayStatus | NodeOverlayStatus;
 export const SESSION_STATUSES = ['planned', 'running', 'idle', 'closed', 'failed'] as const;
 export type SessionStatus = (typeof SESSION_STATUSES)[number];
 
-/** Agent 树筛选的四个显示态。 */
-export const TREE_STATES = ['running', 'idle', 'done', 'planned'] as const;
-export type TreeState = (typeof TREE_STATES)[number];
-
+/** Agent 树行文字与筛选键直接用会话枚举 SESSION_STATUSES（计划中 / 运行中 / 空闲 / 已完成 / 失败）。 */
+export const TREE_FILTER_STATES: readonly SessionStatus[] = ['planned', 'running', 'idle', 'closed', 'failed'];
 /** 任务页「需要你关注」的 5 个正交标记（D3）。 */
 export const ATTENTION_FLAGS = ['awaiting_confirm', 'needs_handling', 'ask_pending', 'rework_limit', 'owner_unavailable'] as const;
 export type AttentionFlag = (typeof ATTENTION_FLAGS)[number];
 
-/** Task 的旧 UI 状态名（Host 任务视图 status 字段沿用）：用于任务页筛选把词表状态映射到视图状态。 */
-export const TASK_UI_STATUS: Record<TaskStatus, string> = {
+/* ---- LEGACY 边界（全仓唯一一处）--------------------------------------------
+ * Host 任务视图的 status 字段仍输出旧 UI 名（todo / done），数据库与 Host 输出不改。
+ * 界面层一律用枚举值：判断任务状态只经 taskStatusOf(task)，禁止在别处再写 todo / done。 */
+export const LEGACY_TASK_VIEW_STATUS: Record<TaskStatus, string> = {
   not_started: 'todo',
   running: 'running',
   paused: 'paused',
   completed: 'done',
   terminated: 'terminated',
 };
+const TASK_STATUS_FROM_VIEW: Record<string, TaskStatus> = Object.fromEntries(
+  Object.entries(LEGACY_TASK_VIEW_STATUS).map(([k, v]) => [v, k as TaskStatus]),
+) as Record<string, TaskStatus>;
+/** LEGACY 边界：任务对象的 status（旧 UI 名或枚举值）→ 任务枚举值；未知值原样返回。 */
+export function taskStatusOf(task: any): string {
+  const s = String(task?.status ?? '');
+  return TASK_STATUS_FROM_VIEW[s] || s;
+}
 
+/** 任务状态词：未开始 / 进行中 / 暂停中 / 已完成 / 已终止（任务页状态列、状态多选、ZEN 档位共用）。 */
 export const TASK_STATUS_LABEL: Record<TaskStatus, string> = {
-  not_started: 'canvas.nodeStatus.todo',
-  running: 'canvas.nodeStatus.running',
-  paused: 'canvas.nodeStatus.paused',
-  completed: 'canvas.nodeStatus.done',
-  terminated: 'canvas.nodeStatus.terminated',
+  not_started: 'task.status.not_started',
+  running: 'task.status.running',
+  paused: 'task.status.paused',
+  completed: 'task.status.completed',
+  terminated: 'task.status.terminated',
 };
 
 export const NODE_STATUS_LABEL: Record<NodeStatus, string> = {
@@ -67,13 +76,6 @@ export const SESSION_STATUS_LABEL: Record<SessionStatus, string> = {
   failed: 'agents.tree.st.failed',
 };
 
-export const TREE_STATE_LABEL: Record<TreeState, string> = {
-  running: SESSION_STATUS_LABEL.running,
-  idle: SESSION_STATUS_LABEL.idle,
-  done: SESSION_STATUS_LABEL.closed,
-  planned: SESSION_STATUS_LABEL.planned,
-};
-
 export const ATTENTION_LABEL: Record<AttentionFlag, string> = {
   awaiting_confirm: 'attention.awaitingConfirm',
   needs_handling: 'attention.needsHandling',
@@ -82,32 +84,15 @@ export const ATTENTION_LABEL: Record<AttentionFlag, string> = {
   owner_unavailable: 'attention.ownerUnavailable',
 };
 
-/** Legacy UI status names (todo/done/blocked/terminated) kept for existing consumers. */
+/** LEGACY：Host 视图里环节的旧 UI 状态名（todo/done/blocked）→ 词表键，只用于显示兜底，不作判断键。 */
 export const LEGACY_STATUS_LABEL: Record<string, string> = {
   todo: 'canvas.nodeStatus.todo',
   running: 'canvas.nodeStatus.running',
-  blocked: 'canvas.nodeStatus.blocked',
+  blocked: 'canvas.nodeStatus.stuck',
   paused: 'canvas.nodeStatus.paused',
   done: 'canvas.nodeStatus.done',
   terminated: 'canvas.nodeStatus.terminated',
 };
-
-/** M0 active task-list filters (behaviour unchanged until M3). */
-export const TASK_FILTERS = [
-  ['all', 'common.all'],
-  ['running', TASK_STATUS_LABEL.running],
-  ['pending', 'tasks.filterPending'],
-  ['done', TASK_STATUS_LABEL.completed],
-] as const;
-
-/** Target task-list status groups (M3): 全部 / 进行中 / 暂停中 / 已完成 / 已终止. */
-export const TASK_STATUS_FILTERS = [
-  ['all', 'common.all'],
-  ['running', TASK_STATUS_LABEL.running],
-  ['paused', TASK_STATUS_LABEL.paused],
-  ['completed', TASK_STATUS_LABEL.completed],
-  ['terminated', TASK_STATUS_LABEL.terminated],
-] as const;
 
 /** Task state machine (§3.2). Archive is a marker, not a status transition. */
 export const TASK_TRANSITIONS: Record<TaskStatus, ReadonlySet<TaskStatus>> = {

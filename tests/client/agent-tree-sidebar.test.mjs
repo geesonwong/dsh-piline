@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { readClientFile, readClientSource } from '../fixtures/client-source.mjs';
+import * as status from '../../lib/shared/status.js';
 
 const dictPath = new URL('../../docs/i18n-dictionary-v1.json', import.meta.url);
 const src = readClientSource();
@@ -41,7 +42,13 @@ test('filter bar: one row, status+task left, two chevron icons right', () => {
 test('empty workspace: agentless roots are not listed, empty copy names the case', () => {
   /* v0.4 M4：树根 = 各任务的 L1 负责人会话，即使暂时没有 L2 子会话也必须显示。 */
   assert.match(src, /const roots = nested;/, 'roots are the task L1 sessions themselves');
-  assert.match(src, /const TREE_FILTER_STATES = TREE_STATES;/, 'status filter includes planned');
+  /* 状态筛选键 = 会话枚举顺序：计划中 / 运行中 / 空闲 / 已完成(closed) / 失败(failed)，failed 不并入已完成。 */
+  assert.deepEqual([...status.TREE_FILTER_STATES], ['planned', 'running', 'idle', 'closed', 'failed'], 'tree filter keys are the session enum in display order');
+  const tree = readClientFile('features/agents/AgentTree.tsx');
+  assert.match(tree, /\[\['all', 'agents\.tree\.f\.all'\], \.\.\.TREE_FILTER_STATES\.map/, 'filter buttons are all + TREE_FILTER_STATES');
+  assert.ok(!/done: 0|TREE_STATES|'idle', 'done'/.test(tree), "'done' is no longer a state or filter key in AgentTree");
+  assert.match(tree, /raw === 'done' \? 'closed' : 'all'/, "legacy stored filter 'done' migrates to closed on read");
+  assert.match(tree, /closed: 0, failed: 0/, 'closed and failed are counted separately');
   assert.match(src, /const instBySession = new Map<string, any>\(\(instances \|\| \[\]\)\.map\(\(i: any\) => \[String\(i\.id\), i\]\)\);/, 'instances align by session row id');
   assert.match(src, /t\.sessionRowId \|\| t\.sessionIdRef \|\| '—'/, 'popover shows the session row id');
   assert.match(src, /'agents\.tree\.noAgents'/, 'empty-tree copy uses its own key');

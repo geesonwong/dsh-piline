@@ -7,6 +7,7 @@ export type NodeRole = 'start' | 'normal' | 'end';
 export type NodeKind = 'marker' | 'agent' | 'human' | 'collab';
 export type EdgeKind = 'flow' | 'rework';
 export type TaskDbStatus = 'not_started' | 'running' | 'paused' | 'completed' | 'terminated';
+// LEGACY：Host 任务 / 环节视图沿用的旧 UI 状态名（只描述线上输出）。界面层判断状态一律用 status.ts 的枚举值 + taskStatusOf()。
 export type TaskUiStatus = 'todo' | 'running' | 'blocked' | 'paused' | 'done' | 'terminated';
 export type NodeDbStatus = 'not_started' | 'running' | 'blocked' | 'completed';
 export type NodeUiStatus = 'todo' | 'running' | 'blocked' | 'done';

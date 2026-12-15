@@ -168,7 +168,7 @@ core_storage_layer: 基础设施与双库存储层 (src/host/core/ + db/) {
 |---|---|
 | `src/entry.ts` | DSH Host 插件入口（编译至 `lib/index.js`），仅重导出 `src/host/plugin.ts` 的 `inject` 与 `apply`。 |
 | `src/host/` | Host 后端源码（经 `esbuild` 逐文件转译为 ESM 至 `lib/host/*.js`，不打包，供测试与运行时按模块导入）。 |
-| `src/shared/` | Host 与 Client 共享的纯 TypeScript 契约、校验与工具函数（10 个模块）。 |
+| `src/shared/` | Host 与 Client 共享的纯 TypeScript 契约、校验与工具函数（13 个模块）。 |
 | `src/client/` | Web Client 源码（Classic TSX，经 `esbuild` 单文件打包为 `lib/client.js`）。 |
 | `db/` | Global（v24）与 Workspace（v28）两套 SQLite DDL、种子脚本、历史增量迁移 SQL 与五维验证门禁 `db/verify.mjs`。 |
 | `scripts/` | 构建与代码生成脚本：`build.mjs`（全量构建）、`gen-file-icons.mjs`（从 `assets/file-icons/` 生成 `src/client/file-icons.ts`）、`export-presets.mjs`（从全局库导出内建预置工作流）。 |
@@ -384,7 +384,9 @@ workspace_db: Workspace DB · <workspace>/.piline/db/piline.db (24 表 · 37 索
 
 - **Task 状态（v27 / v0.4.0）**：5 态 `not_started` / `running` / `paused` / `completed` / `terminated`。暂停仅允许从 `running` 进入；暂停后 `pausePhase` 分两段显示——仍有 `running` 环节时为 `draining`（收尾中），否则 `paused`（已暂停）。归档只写 `archived_at`、不改 `status` / `outcome`，只允许 `completed` / `terminated`。任务级 `blocked` 已取消（打回超限降级为环节受阻 + `attention.rework_limit`）。`outcome`（success / cancel / abort）随完成记录。
 - **Node 显示状态（v0.4 M1）**：库内仍 4 态 `not_started` / `running` / `blocked` / `completed`；读取视图派生 7 个 `displayStatus`：`not_started` / `ready` / `running` / `awaiting` / `blocked` / `completed` / `unexecuted`。规则：任务 `completed` / `terminated` 且环节未完成 → `unexecuted`；环节 `blocked` 且 `blocked_reason='human'` → `awaiting`（待确认）；`not_started` 且 `is_ready=1` → `ready`；`blocked`（非 human）保持 `blocked`；任务 `paused` 时，`not_started` / `ready` / `blocked` 再覆盖为 `paused`（已暂停），`running` / `awaiting` / `completed` 不被覆盖。节点执行会话列是 `nodes.assignee_session_id`（指向 `agent_sessions.id`），视图另给 `assigneeRuntimeSessionId` 供打开 DSH 会话。
-- **关注标记（v0.4 M3）**：与状态正交的 `attention` 标记，按任务批量派生、可叠加筛选，来源 5 个：`awaiting_confirm`（有待确认环节）、`needs_handling`（非人工受阻环节）、`ask_pending`（有待答提问）、`rework_limit`（打回超限且环节仍受阻）、`owner_unavailable`（负责人不可用事件 / 派活死信）。
+- **关注标记（v0.4 M3）**：与状态正交的 `attention` 标记，按任务批量派生；任务页不再单设标记筛选，统一由 ZEN「待推进」承载（见下条），来源 5 个：`awaiting_confirm`（有待确认环节）、`needs_handling`（非人工受阻环节）、`ask_pending`（有待答提问）、`rework_limit`（打回超限且环节仍受阻）、`owner_unavailable`（负责人不可用事件 / 派活死信）。
+- **任务页筛选栏（2026-12-15 Geeson 拍板）**：「状态」下拉多选 5 个任务状态（至少保留一个，取消最后一个不生效；全选时按钮只显示「状态」）＋ `ZEN` 三态按钮 `off | todo | focus`（待办 = 只留未开始 / 进行中 / 暂停中；待推进 = 只留带任一关注标记的任务；两者都不受状态多选影响）。控件 `StatusFilterMenu.tsx` / `ZenButton.tsx`，规则真身 `src/shared/task-filter.ts`；偏好只写 `statusSet` / `zenMode`，旧 `filter` / `attention` / `zen` 只在读入时迁移。
+- **状态用词对齐枚举**：界面状态词必须属于枚举且一词一键。任务词 `task.status.*`（未开始 / 进行中 / 暂停中 / 已完成 / 已终止），环节词 `canvas.nodeStatus.*`，会话词 `agents.tree.st.*`（计划中 / 运行中 / 空闲 / 已完成 / 失败）。Host 任务视图的 `status` 仍输出旧名 `todo` / `done`：LEGACY 边界只在 `src/shared/status.ts`（`taskStatusOf()`），客户端其余地方一律用枚举值。
 - **Agent 树（v0.4 M4）**：直接读 `agent_sessions WHERE task_id IS NOT NULL`，以 `parent_session_id` 建树、根为任务的 L1（`parent_session_id IS NULL`）；树状态 `planned` / `running` / `idle` / `done`（`closed` / `failed` 或所属任务已关闭 → `done`，任务关闭优先）。不再有内存 `dshActivity`、`nodesByInst`、`leaseBySession`；`listDescendants` 仅作校对补行（快照有而表里无 `session_id` 的会话补一行 L2，查不到的保持，D19-A）。
 
 ### 3.5 `db/verify.mjs` 五维自动化门禁
@@ -564,7 +566,7 @@ DSH Web 宿主通过 `window.__ModuleLoader__.load({ id, factory(require) { ... 
 - **10 个公共组件（`src/client/components/`）**：统一承载图标（`Icons`）、头像与进度条（`Avatar`）、错误边界（`SlotGuard`）、无障碍焦点弹窗与二次确认按钮（`Modal`）、通用表单/工具条/状态徽章（`FormPrimitives`）、全屏提示词 Markdown+Diff 编辑器（`PromptEditor`）、模型/Skill 资产选择器（`AssetFields`）、双栏 Skill 配置弹框（`SkillConfigDialog`）、任务表列顺序编辑器（`ColumnOrderEditor`）与工作流/任务通用画布引擎（`FlowCanvasCore`）。
 - **7 大业务域（`src/client/features/`）**：
   1. **`shells/`**：`PanelShell` 统一顶栏/Toast/并发变更提醒条/浮层出口；`GlobalPanel`（4 页签：工作流/Agent/Skills/设置）；`WorkspacePanel`（5 页签：任务/工作流/Agent/Skills/设置 + 待决策角标）。
-  2. **`tasks/`**：`TaskWorkspace`（任务表与可拖拽宽度的 `AgentTree` 分栏）、`TasksView`（窄宽自适应卡片/宽屏分组表/Zen 专注视图/列配置）、`TaskDetailDrawer`（三页签 B/C/D：实例画布、产出文件树 `WorkspaceFiles`、时间线与 Note）、`NewTaskDialog`。
+  2. **`tasks/`**：`TaskWorkspace`（任务表与可拖拽宽度的 `AgentTree` 分栏）、 `TasksView`（窄宽自适应卡片/宽屏分组表/列配置）、`TaskDetailDrawer`（三页签 B/C/D：实例画布、产出文件树 `WorkspaceFiles`、时间线与 Note）、`NewTaskDialog`。
   3. **`workflows/`**：`WorkflowWorkspace`（左目录 + 右预览/编辑；工作区只列自有工作流，入口固定「空白创建 / 模板创建 / 导入」；模板创建是两步弹框——选模板后就地展开引入清单「1 个工作流 + n 个 Agent」，按 slug 排除已存在与真人）、`WorkflowEditor`（含全屏模式与草稿脏检查）、`useWorkflowDraft`（草稿状态机、客户端预校验 `wfValidate` 与 `expectedDraftRevision` 提交）、`WorkflowCanvas`、`WorkflowInspector`、`AgentPicker`。
   4. **`agents/`**：`AgentPage`（只列工作区自有 Agent，入口固定「空白创建 → 模板创建」，模板创建弹框选全局 Agent 模板后复制；不再显示全局分组、不再新建真人）、`AgentCard`（副标题显示 slug）、`AgentProfile`（新建/编辑/复制模板/归属 Skill；「Slug ID」输入框新建可填、编辑只读、真人固定 `human`；真人可改名与头像但不可删除）、`AgentTree`（各任务 L1→L2 会话树、planned/running/idle/done 四态筛选与「计划中」按钮、会话跳转）。
   5. **`skills/`**：`SkillsPage`（SS/WS 共用的只读四来源 Skill 统计与右侧固定预览窗，工作区路由失败时全局页自动降级回全局引用）。
