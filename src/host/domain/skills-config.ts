@@ -11,7 +11,7 @@ import { type WorkspaceContext } from '../core/store-manager.js';
 import { PILINE_SKILLS } from '../skills.js';
 import { BINARY_EXTENSIONS, OwnedSkill, RESERVED_SKILL_SOURCES, SKILL_NAME_RE, looksBinary, ownedSkillNames, parseOwnedSkills, parseSkillFrontmatter, skillDescriptionOf, skillFilePathError, validateOwnedSkillRefs, validateOwnedSkills } from '../../shared/owned-skills.js';
 import { sanitizeNodeList } from '../../shared/wf-validate.js';
-import { SCOPE_TABLES, Scope, readVersionExportData } from '../repo/design-repo.js';
+import { Scope, readVersionExportData } from '../repo/design-repo.js';
 import { agentRowAny, agentSkillKeysSorted, liveAgentsOrdered, deleteAgentSkillRow, graphRowOf, graphVersionsOf, liveAgentOwnedJson, liveAgentRowOf, nodeSkillRowsOf, publishedNodePromptOf, recentTaskDirs, scopeOwnerRows, setAgentOwnedJson, setGraphNodeSkills, taskTempDirRow, workspaceGraphsOrdered } from '../repo/skills-repo.js';
 import { deleteSetting, getSetting, insertTaskEvent, setSetting } from '../repo/collab-repo.js';
 import { DEFAULT_TASK_COLUMNS, PROMPT_LAYER_NODE_TITLE, assertInsideTaskDir, normalizeTaskColumns, promptLayers, taskDirRoot } from './task-layout.js';

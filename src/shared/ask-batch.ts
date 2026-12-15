@@ -14,11 +14,11 @@ const clip = (v: any, n: number) => String(v ?? '').trim().slice(0, n);
 /** 把工具入参（单题旧形态或 questions 数组）归一为题目数组；标题与选项文字为空的项由调用方判错。 */
 export function normalizeAskQuestions(p: any): AskQuestion[] {
   const list = Array.isArray(p?.questions) && p.questions.length ? p.questions : [p];
-  return list.map((q: any) => ({
-    title: clip(q?.title ?? q?.question, 500),
-    detail: clip(q?.detail ?? q?.description ?? q?.note, 2000),
-    multi: q?.multi === true || q?.multi === 1,
-    options: (Array.isArray(q?.options) ? q.options : []).map((o: any) => (typeof o === 'string'
+  return list.map((qq: any) => ({
+    title: clip(qq?.title ?? qq?.question, 500),
+    detail: clip(qq?.detail ?? qq?.description ?? qq?.note, 2000),
+    multi: qq?.multi === true || qq?.multi === 1,
+    options: (Array.isArray(qq?.options) ? qq.options : []).map((o: any) => (typeof o === 'string'
       ? { label: clip(o, 200), description: '', recommended: false }
       : { label: clip(o?.label ?? o?.title, 200), description: clip(o?.description, 500), recommended: o?.recommended === true }))
       .filter((o: AskOption) => o.label).slice(0, ASK_MAX_OPTIONS),
@@ -35,7 +35,7 @@ export function parseStoredOptions(json: any): AskOption[] {
 }
 
 /** 组内序号（从 1 起） → 选项字母。 */
-export const letterOf = (q: AskQuestion, index: number) => ASK_LETTERS[index] || String(index + 1);
+export const letterOf = (_q: AskQuestion, index: number) => ASK_LETTERS[index] || String(index + 1);
 /** 选项字母或选项文字 → 选项文字；找不到返回空串。 */
 export function labelOfToken(q: AskQuestion, token: any): string {
   const t = String(token ?? '').trim();
@@ -63,7 +63,7 @@ export function askAnswerText(selected: string[], text: string): string {
   return [sel.length ? sel.join('；') : '', tx ? `补充：${tx}` : ''].filter(Boolean).join('｜');
 }
 /** 答案文字 → { selected, text }（选项文字与「补充：」段分离）。 */
-export function splitAskAnswer(answer: string, multi: boolean): { selected: string[]; text: string } {
+export function splitAskAnswer(answer: string, _multi: boolean): { selected: string[]; text: string } {
   const raw = String(answer ?? ''), [head, ...rest] = raw.split('｜补充：');
   let selected: string[] = [];
   if (head.trim()) { try { const p = JSON.parse(head); if (Array.isArray(p)) selected = p.map(String); } catch { selected = head.split('；').map((x) => x.trim()).filter(Boolean); } }

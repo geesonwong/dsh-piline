@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { call } from './api';
-import { SCOPES, WS_TREE_CACHE, announceChange, cache, cacheFor, latestStateOf, latestWorkspaceSessionId, notify, normalizeState, subscribeStore, adoptRevision, sseState, getSseState, setChannelMessageHandler, selectRefreshTargets, refreshLoadedScopesCore, setScopeLoader } from './store-core';
+import { SCOPES, announceChange, cacheFor, notify, normalizeState, subscribeStore, adoptRevision, sseState, getSseState, setChannelMessageHandler, refreshLoadedScopesCore, setScopeLoader } from './store-core';
 import type { ChangeFrame } from './store-core';
 
 export { WS_TREE_CACHE, cacheFor, latestWorkspaceSessionId, latestStateOf, cachedWorkspaceStates } from './store-core';

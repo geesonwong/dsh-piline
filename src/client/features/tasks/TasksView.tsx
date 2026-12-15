@@ -85,8 +85,6 @@ export function TasksView(props: any) {
     setOpenedWfs(p => flip(p, !open)); setClosedWfs(p => flip(p, open));
   };
   const setRowRef = (id: string) => (el: HTMLElement | null) => { if (el) rowRefs.current.set(id, el); else rowRefs.current.delete(id); };
-  const scrollToTask = (t: any) => t && requestAnimationFrame(() => requestAnimationFrame(() => { try { rowRefs.current.get(t.id)?.scrollIntoView?.({ block: 'nearest' }); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ } }));
-  const isHuman = (t: any) => taskHumanBlocked(t).length > 0, isAny = (t: any) => taskAnyBlocked(t);
   const applyBulk = (st: any) => { setOpenedWfs(new Set(st.openedGroups)); setClosedWfs(new Set(st.closedGroups)); setOpenNodes(new Set(st.openNodes)); };
   const toggleTaskNodes = (t: any, e?: React.MouseEvent) => { if (e) e.stopPropagation(); setOpenNodes(p => { const n = new Set(p); n.has(t.id) ? n.delete(t.id) : n.add(t.id); return n; }); };
   const copyTaskId = (t: any) => { const id = String(t.displayId || ''); return copyToast(id, setToast, tr('toast.taskIdCopied', { id }), tr('toast.taskIdCopyFailed')); };

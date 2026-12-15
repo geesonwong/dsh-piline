@@ -19,7 +19,6 @@ const isOpen = (t: any): boolean => { const s = str(t?.status); return s !== 'do
 
 /** 任务节点对齐列用的模板键：任务节点带 templateKey（= 工作流版本节点 key），回退到 key / id。 */
 export const nodeKeyOf = (n: any): string => str(n?.templateKey || n?.key || n?.id);
-const isMarker = (n: any): boolean => n?.nodeRole === 'start' || n?.nodeRole === 'end';
 
 /** 列顺序的兜底比较：编辑器 x 坐标 → y 坐标 → 原始序号。稳定、不丢节点。 */
 export function fallbackNodes(nodes: PipelineNodeInput[]): PipelineNodeInput[] {

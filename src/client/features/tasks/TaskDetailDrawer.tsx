@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { tr, eventCodeLabel } from '../../i18n';
-import { statusText, statusCell, priorityBadge, friendlyTimeCell, owner, agentById, taskHumanBlocked, taskSegments, nodeDisplayStatus, nodeStatusText, taskStatusExtra } from '../../lib/format';
+import { statusCell, priorityBadge, friendlyTimeCell, owner, agentById, taskHumanBlocked, taskSegments, nodeDisplayStatus, nodeStatusText, taskStatusExtra } from '../../lib/format';
 import { useStoreTick } from '../../store/piline-store';
 import { PL_DRAWER_W, loadDrawerWidth, saveDrawerWidth, loadDrawerTab, saveDrawerTab } from '../../store/prefs';
 import { decisionBus } from '../../store/decision-bus';

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
+import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { tr } from '../../i18n';
 import { agentById, graphSessionKeyOf, isShared, strListOf, wfGuardText } from '../../lib/format';
 import { latestStateOf } from '../../store/piline-store';

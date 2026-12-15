@@ -1,5 +1,5 @@
 import { refreshLoadedScopes } from './piline-store';
-import { sseState, adoptRevision } from './store-core';
+import { sseState } from './store-core';
 import { reportClientError } from './client-errors';
 
 const SSE_STALE_MS = 45000, SSE_WATCHDOG_TICK_MS = 5000, SSE_REBUILD_MIN_GAP_MS = 15000;

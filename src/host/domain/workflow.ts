@@ -21,7 +21,6 @@ export const GLOBAL_DB_OPTS = { schemaPath: resUrl('../../../db/global/schema.sq
 export const WORKSPACE_DB_OPTS = { schemaPath: resUrl('../../../db/workspace/schema.sql'), seedPath: resUrl('../../../db/workspace/seed.sql') };
 export const BUILTIN_PRESETS_DIR = resUrl('../../../presets/');
 
-const bareScopeId = (scope: Scope, raw: any, prefix: string) => (scope === 'global' ? globalBareId(raw, prefix) : String(raw || ''));
 const getGraphRow = (db: any, scope: Scope, rawId: any) => mustGet(graphRowInScope(db, scope, rawId), 'graph/not-found', scope === 'global' ? 'Shared workflow not found.' : 'Workflow not found.');
 const getVersionRow = (db: any, scope: Scope, rawId: any) => mustGet(versionRowInScope(db, scope, rawId), 'version/not-found', scope === 'global' ? 'Shared version not found.' : 'Version not found.');
 
@@ -47,7 +46,7 @@ export function newDraftDomain(db: any, scope: Scope, graphId: string) {
   return cur.status === 'draft' ? { graphId: g.id, versionId: cur.id, created: false } : { graphId: g.id, versionId: withImmediateTx(db, tx => cloneVersionAsDraft(tx, scope, g.id, cur)), created: true };
 }
 export function saveGraphDomain(db: any, scope: Scope, p: any = {}) {
-  const t = SCOPE_TABLES[scope], v = getVersionRow(db, scope, p.versionId);
+  const v = getVersionRow(db, scope, p.versionId);
   assertCond(v.status === 'draft', 'version/published', scope === 'global' ? 'Published shared versions are immutable; create a new draft.' : 'Published versions are immutable; create a new draft.');
   const nodes = (Array.isArray(p.nodes) ? p.nodes : savedVersionNodes(db, scope, v.id).map((n: any) => ({ ...n, skills: sanitizeNodeList(n.skillsJson), ownedSkills: undefined })))
     .map((n: any) => ({ ...n, agentId: n.agentId ?? n.assigneeAgentId }));
@@ -111,7 +110,7 @@ export function validateGraphDomain(db: any, scope: Scope, rawVersionId: string,
   return { versionId: v.id, status: v.status, ok: errors.length === 0, errors, warnings: graphConfigWarnings(def) };
 }
 export function publishWantedSkills(db: any, scope: Scope, versionId: string): Set<string> {
-  const t = SCOPE_TABLES[scope], v = versionRowAny(db, scope, versionId);
+  const v = versionRowAny(db, scope, versionId);
   if (!v) return new Set();
   const wanted = new Set<string>(), embedded = new Set<string>();
   const collect = (json: any) => { for (const s of ownedSkillNamesNeedingCatalog(json)) wanted.add(s); for (const s of embeddedOwnedSkillNames(json)) embedded.add(s); };
@@ -158,7 +157,7 @@ export function archiveGraphDomain(db: any, scope: Scope, p: any = {}) {
 }
 
 export function exportWorkflowDomain(db: any, scope: Scope, graphId: string) {
-  const t = SCOPE_TABLES[scope], g = getGraphRow(db, scope, graphId);
+  const g = getGraphRow(db, scope, graphId);
   const v = mustGet(publishedOrLatestVersion(db, scope, g.id), 'version/not-found', scope === 'global' ? 'No shared workflow version.' : 'No workflow version.', 400);
   const snap = readVersionExportData(db, scope, v);
   return {

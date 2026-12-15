@@ -8,12 +8,11 @@ import { enqueueDispatch, recordRevision } from '../repo/dispatch-repo.js';
 import { getTaskById } from '../repo/task-repo.js';
 import { getAgentSessionById, setAgentSessionArchivedAt } from '../repo/agent-chat-repo.js';
 import { insertTaskEvent, insertToolAudit, upsertSessionBinding } from '../repo/collab-repo.js';
-import { activateInstance, activeNodeOfInstance, sessionRowIdOf, allSessionIndexRows, agentListRows, bindCandidateNodes, bindChildToInstance, bindNodeToInstance, childBelongsToParent, closeOrActivateSession, deleteSessionRow, eventCountOf, instanceBySessionKey, latestL2InstanceOfAgent, liveAgentById, liveAgentByIdOrName, l1RootSessionIds, nodeAssigneeKindOf, nodeBindEventExists, nodeSessionKeyOf, reassignNodeInstance, runningNodesOfInstance, sessionRefRow, sessionRowByIdRow, sessionRowBySessionId, sessionIdExists, setSessionStatus, taskIndexRows, taskSessionRows , nodeOfTaskById, activateSessionRow } from '../repo/session-repo.js';
+import { activateInstance, activeNodeOfInstance, sessionRowIdOf, allSessionIndexRows, agentListRows, bindCandidateNodes, bindChildToInstance, bindNodeToInstance, childBelongsToParent, closeOrActivateSession, deleteSessionRow, eventCountOf, instanceBySessionKey, latestL2InstanceOfAgent, liveAgentById, liveAgentByIdOrName, l1RootSessionIds, nodeAssigneeKindOf, nodeBindEventExists, nodeSessionKeyOf, reassignNodeInstance, runningNodesOfInstance, sessionRefRow, sessionRowByIdRow, sessionRowBySessionId, setSessionStatus, taskIndexRows, taskSessionRows , nodeOfTaskById, activateSessionRow } from '../repo/session-repo.js';
 import { agentBasePrompt, projectPromptOfDb } from './skills-config.js';
 import { blockNodeForHuman, ensureTaskDir, l2HandoffLines, layeredPrompt, nodeDispatchCause } from './task-engine.js';
 
 const SESSION_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const normId = (sid: any) => String(sid || '').replace(/^session-/, '');
 const byIdMap = (rows: any[]) => new Map<string, any>(rows.map(r => [r.id, r]));
 
 export interface SessionRuntimeState {
@@ -45,7 +44,7 @@ export function setSessionArchivedDomain(wctx: WorkspaceContext, p: any, archive
 export const classifyRunEnd = (stopReason: any): 'turn-end' | 'exit' => (['completed', 'max-tokens'].includes(String(stopReason || '')) ? 'turn-end' : 'exit');
 
 /** DSH 报 Agent 状态：直接写 agent_sessions.status（running→running / 其余→idle）与 last_active_at；不再有内存实时活动表。 */
-export function onAgentStatusDomain(state: SessionRuntimeState, timer: { current: any }, payload: any, onChange: () => void, isClosed: () => boolean, storeManager?: StoreManager) {
+export function onAgentStatusDomain(_state: SessionRuntimeState, timer: { current: any }, payload: any, onChange: () => void, isClosed: () => boolean, storeManager?: StoreManager) {
   const id = payload?.agent?.id;
   if (!id) return;
   const key = String(id), running = payload.status === 'running', now = Date.now();
@@ -172,7 +171,7 @@ export function onSubagentStartDomain(storeManager: StoreManager, state: Session
     return void onChange();
   }
 }
-export function onSubagentEndDomain(storeManager: StoreManager, state: SessionRuntimeState, info: any, onChange: () => void) {
+export function onSubagentEndDomain(storeManager: StoreManager, _state: SessionRuntimeState, info: any, onChange: () => void) {
   if (!info?.id) return;
   const childId = String(info.id), kind = classifyRunEnd(info.stopReason), now = Date.now();
   const status = kind === 'turn-end' ? 'idle' : (['error', 'refusal'].includes(info.stopReason) ? 'failed' : 'closed');

@@ -49,6 +49,7 @@ const treeSortPick = (n: any) => ({ title: n.label || n.taskTitle, lastActive: n
 const flatOf = (list: any[], acc: any[] = []) => { for (const n of list) { acc.push(n); flatOf(n.children || [], acc); } return acc; };
 
 export function AgentTree({ treeData, agents, instances, tasks, chats, onOpen, hideTitle, sessionId, setToast }: any) {
+  void agents; /* 客户端守卫（agent-tree-sidebar）锁定此解构签名；任务状态改由 tasks 清单取（2026-12-15 定稿）。 */
   /* v0.4 M4：树直接读 agent_sessions 行——instances 以 sessionRowId（行 id）对齐取会话名。 */
   const instBySession = new Map<string, any>((instances || []).map((i: any) => [String(i.id), i]));
   const ui0 = useRef<any>(null); if (ui0.current === null) ui0.current = loadTreeUi();

@@ -233,7 +233,7 @@ export function autoGraphSessions(tx: SqlDb, scope: Scope, versionId: string) {
   }
   for (const r of tx.prepare(`SELECT DISTINCT na.agent_id aid FROM ${t.assignments} na JOIN ${t.agents} a ON a.id=na.agent_id WHERE na.graph_version_id=? AND na.assignee_kind='human' AND na.agent_id IS NOT NULL`).all(versionId))
     ins.run(randomUUID(), versionId, 'human', 'human', 'human', r.aid, now, now);
-  if (scope === 'global') for (const r of tx.prepare(`SELECT DISTINCT COALESCE(json_extract(agent_snapshot_json,'$.name'),'') name FROM ${t.assignments} WHERE graph_version_id=? AND assignee_kind='human' AND agent_id IS NULL`).all(versionId))
+  if (scope === 'global') for (const _row of tx.prepare(`SELECT DISTINCT COALESCE(json_extract(agent_snapshot_json,'$.name'),'') name FROM ${t.assignments} WHERE graph_version_id=? AND assignee_kind='human' AND agent_id IS NULL`).all(versionId))
     ins.run(randomUUID(), versionId, 'human', 'human', 'human', null, now, now);
 }
 

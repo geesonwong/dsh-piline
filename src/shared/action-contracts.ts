@@ -7,7 +7,6 @@ export interface PayloadFieldSpec { kind: PayloadFieldKind; required?: boolean }
 export type PayloadSchema = Record<string, PayloadFieldSpec>;
 
 const s = (required = false): PayloadFieldSpec => ({ kind: 'string', required });
-const n = (required = false): PayloadFieldSpec => ({ kind: 'number', required });
 const b = (required = false): PayloadFieldSpec => ({ kind: 'boolean', required });
 const a = (required = false): PayloadFieldSpec => ({ kind: 'array', required });
 const o = (required = false): PayloadFieldSpec => ({ kind: 'object', required });

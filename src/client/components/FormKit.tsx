@@ -17,10 +17,10 @@ import React from 'react';
 import { tr } from '../i18n';
 import { PromptField } from './PromptEditor';
 
-export function Field({ label, hint, error, htmlFor, children }: any) {
+export function Field({ label, hint, error, _htmlFor, children }: any) {
   return (
     <div className="pl-fk-field">
-      <label className="pl-fk-label" htmlFor={htmlFor}>{label}</label>
+      <label className="pl-fk-label" _htmlFor={_htmlFor}>{label}</label>
       {children}
       {hint && !error ? <div className="pl-fk-hint">{hint}</div> : null}
       {error ? <div className="pl-fk-error">{error}</div> : null}
@@ -138,7 +138,7 @@ export function ButtonRow({ children }: any) {
 /* ===== v0.4 M8 字段三槽位：label → value → control，永不倒置 =====
    块内间距 6px；块间间距 20px（由 .pl-fk-section margin 承担，块与块之间不加任何分隔线）。
    label 必填；value / control 至少其一；空态是 value 的一种形态（统一空态样式）。 */
-export function FieldBlock({ label, required, htmlFor, value, control, hint, error }: any) {
+export function FieldBlock({ label, required, value, control, hint, error }: any) {
   if (label === undefined || label === null) throw new Error('FieldBlock requires a label');
   if (value === undefined && control === undefined) throw new Error('FieldBlock requires value or control');
   return (

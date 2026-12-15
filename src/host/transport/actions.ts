@@ -1,6 +1,6 @@
 // Declarative workspace/global action routing tables + dual-scope stores.
 import { PilineError, mustGet } from '../core/errors.js';
-import { ACTION_PAYLOAD_SCHEMAS, validateActionPayload, type ActionPayload, type ActionBody } from '../../shared/action-contracts.js';
+import { validateActionPayload, type ActionPayload, type ActionBody } from '../../shared/action-contracts.js';
 import { READONLY_WORKSPACE_ACTIONS, READONLY_GLOBAL_ACTIONS } from '../../shared/contracts.js';
 import type { WorkspaceContext } from '../core/store-manager.js';
 import { sharedVersionStatusOf } from '../repo/prompt-repo.js';

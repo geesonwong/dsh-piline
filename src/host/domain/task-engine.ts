@@ -1,7 +1,7 @@
 // Task & Node execution engine + task-dir/validation/prompt helpers.
 import { randomBytes, randomUUID } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join, resolve, sep } from 'node:path';
+import { join, resolve } from 'node:path';
 import { PilineError, assertCond, mustGet } from '../core/errors.js';
 import { insertRow, withImmediateTx } from '../core/db.js';
 import { sessionKeyOf } from '../repo/design-repo.js';
@@ -11,10 +11,10 @@ import { enqueueDispatch, recordRevision } from '../repo/dispatch-repo.js';
 import { assertInsideTaskDir, normalizeTaskColumns, promptLayers, PROMPT_LAYER_AGENT_TITLE, PROMPT_LAYER_MISSION_TITLE, PROMPT_LAYER_NODE_TITLE, PROMPT_LAYER_PROJECT_TITLE, taskDirRoot, TASK_COLUMN_IDS, TASK_REQUIRED_COLUMNS, DEFAULT_TASK_COLUMNS, withSep } from './task-layout.js';
 import { isProviderModel, mergeSkills, nodeSkills, splitProviderModel } from '../../shared/wf-validate.js';
 import { deriveNodeDisplayStatus, isTaskPaused } from '../../shared/status.js';
-import { getTaskById, insertArtifact, listReworkTargets, loadScopedTaskState, padDisplayId, parseTaskNote, statusOf } from '../repo/task-repo.js';
-import { insertTaskEvent, insertTaskNotice, l1SessionOf, sessionIdOfInstance, upsertSessionBinding } from '../repo/collab-repo.js';
+import { getTaskById, insertArtifact, loadScopedTaskState, padDisplayId, parseTaskNote, statusOf } from '../repo/task-repo.js';
+import { insertTaskEvent, insertTaskNotice, l1SessionOf, sessionIdOfInstance } from '../repo/collab-repo.js';
 import { archiveTopLevelSession, canOpenTopLevelL1, cancelTopLevelSession, isTopLevelL1, openL1TopLevelSession } from './l1-session.js';
-import { assertWorkspaceGraphId, dshSpawnNameOf, firstAvailableAgent, instanceHandleOf, instanceRoleToken, l1DisplayName, templateGuardError } from './agent.js';
+import { assertWorkspaceGraphId, firstAvailableAgent, instanceHandleOf, instanceRoleToken, l1DisplayName, templateGuardError } from './agent.js';
 import { agentBasePrompt, fallbackReservedSkillNames, projectPromptOfDb, requireSkillCatalog } from './skills-config.js';
 import * as TE from '../repo/task-engine-repo.js';
 
@@ -130,7 +130,7 @@ export function blockNodeForHuman(tx: any, taskId: string, node: any, why: strin
 const edgeIterations = (tx: any, taskId: string, nodeId: string) => TE.edgeIterationsOf(tx, taskId, nodeId);
 /** 一个环节派工单的完整内容：环节身份 + 提示词 + 该环节生效的 Skills 与模型（+ 若因被打回而重跑，附原因）。
  *  引擎代为派生 L2 时与 dispatchForTargets 共用这一份，保证两条路派出的活完全同构。 */
-export function nodeReadyPayload(tx: any, globalDb: any, task: any, target: any, rt: any, requires: string) {
+export function nodeReadyPayload(tx: any, _globalDb: any, task: any, target: any, rt: any, requires: string) {
   const rework = reworkInfoOf(tx, task.id, target);
   return { nodeName: target.name, nodeRole: target.node_role, prompt: target.prompt || '', requires, sessionKey: rt.sessionKey, skills: rt.skills, model: rt.model, modelProvider: rt.modelProvider, modelId: rt.modelId, nodeSkills: rt.nodeSkills, ...(rework ? { rework } : {}) };
 }
@@ -257,7 +257,6 @@ export function effectiveNodeRuntime(tx: any, globalDb: any, taskId: string, nod
 export function dispatchForTargets(tx: any, globalDb: any, task: any, targets: any[], { completedNode = null, evidence = '', startNodeId = null, skipRevision = false }: any = {}) {
   /* v0.4.0 M1：暂停冻结：暂停中的任务不派新活（收尾照常由各自路径先落库）。 */
   if (isTaskPaused(task)) return;
-  const l1Session = l1SessionOf(tx, task.id);
   for (const passed of targets) {
     const target = TE.nodeRowByIdAny(tx, passed.id) || passed;
     const isMarker = target.node_role === 'start' || target.node_role === 'end', isHuman = target.kind === 'human' && target.status === 'blocked';
@@ -371,7 +370,7 @@ export function createTaskRowDomain(wctx: WorkspaceContext, p: any) {
     const l1AgentId = liveAgentId(tx, version.default_l1_agent_id) || firstAvailableAgent(tx, 'workspace');
     const seq = TE.nextTaskSeqOf(tx);
     TE.bumpTaskSeq(tx, seq + 1);
-    const displayId = `T${String(seq).padStart(3, '0')}`, rootSession = `piline:${taskId}`, l1Agent = TE.agentRowFull(tx, l1AgentId);
+    const displayId = `T${String(seq).padStart(3, '0')}`, l1Agent = TE.agentRowFull(tx, l1AgentId);
     /* v0.4.0 M4：会话表合并后，任务创建直接落 agent_sessions 行（planned）；L1 会话打开时再回填 session_id 与 parent_session_id。 */
     const addInst = (extra: Record<string, any>) => { const id = randomUUID(); insertRow(tx, 'agent_sessions', { id, workspace_id: wctx.workspaceId, task_id: taskId, session_key: null, role: 'L2', parent_session_id: null, agent_id: null, session_id: null, status: 'planned', last_active_at: null, model: '', display_name: '', runtime_name: '', seq: 0, is_task_owner: 0, spawned_at: Date.now(), closed_at: null, ...extra }); return id; };
     insertRow(tx, 'tasks', { id: taskId, workspace_id: wctx.workspaceId, display_id: displayId, root_session_id: 'piline', graph_id: graph.id, graph_version_id: version.id, title, description, l1_agent_id: l1AgentId, priority, cycle, module });
@@ -772,7 +771,7 @@ export function completeNodeDomain(wctx: WorkspaceContext, actor: any, p: any, r
     withImmediateTx(wctx.db, tx => {
       closeRun(tx, run?.id, 'completed', { verdict: 'pass', evidence: evidence.slice(0, 2000), pendingHuman: true, by }, now);
       setNodeState(tx, n.id, 'blocked', 0, 'human', now, true);
-      const rev = recordRevision(tx, { taskId: t.id, nodeId: n.id, eventType: 'node.collab-wait', from: n.status, to: 'blocked', note: '人机节点交付，等人工确认', payload: { nodeId: n.id, displayId: n.display_id, evidence: evidence.slice(0, 300) }, actorSession: actor.sessionId, actorKind: 'agent' });
+      recordRevision(tx, { taskId: t.id, nodeId: n.id, eventType: 'node.collab-wait', from: n.status, to: 'blocked', note: '人机节点交付，等人工确认', payload: { nodeId: n.id, displayId: n.display_id, evidence: evidence.slice(0, 300) }, actorSession: actor.sessionId, actorKind: 'agent' });
       escalateNotice(tx, t.id, n.id, `人机节点「${n.name}」已交付，等你确认：请在 PiLine 插件页的「待决策」卡片里裁决`);
       /* v0.4.0 消息机制：人机环节交付后不再叫醒 L1 去跑闸门；节点停在人工确认，由插件页的重决策卡片交给人。 */
     });
@@ -788,7 +787,7 @@ export function blockNodeDomain(wctx: WorkspaceContext, actor: any, p: any) {
   assertCond(n.kind !== 'human', 'node/human-gate', 'Human gates cannot be blocked by agents.', 403);
   withImmediateTx(wctx.db, tx => {
     setNodeState(tx, n.id, 'blocked', 0, reason, Date.now(), true);
-    const rev = recordRevision(tx, { taskId: t.id, nodeId: n.id, eventType: 'node.block', from: n.status, to: 'blocked', note: reason, payload: { nodeId: n.id, displayId: n.display_id, reason, note: String(p.note || '').slice(0, 300) }, actorSession: actor.sessionId, actorKind: 'agent' });
+    recordRevision(tx, { taskId: t.id, nodeId: n.id, eventType: 'node.block', from: n.status, to: 'blocked', note: reason, payload: { nodeId: n.id, displayId: n.display_id, reason, note: String(p.note || '').slice(0, 300) }, actorSession: actor.sessionId, actorKind: 'agent' });
     /* v0.4.0 消息机制：执行者受阻不再通知 L1；写通知并出「任务受阻」卡片交给人。 */
     escalateNotice(tx, t.id, n.id, `环节「${n.name}」受阻（${reason}）：${String(p.note || '').slice(0, 160) || '执行者报告无法继续'}`);
   });

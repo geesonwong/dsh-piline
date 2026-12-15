@@ -6,7 +6,7 @@ import { type WorkspaceContext } from '../core/store-manager.js';
 import { enqueueDispatch } from '../repo/dispatch-repo.js';
 import { getTaskById } from '../repo/task-repo.js';
 import { askAnswerText, formatAskList, formatAskReceipt, normalizeAskQuestions, parseOptionTokens, parseStoredOptions } from '../../shared/ask-batch.js';
-import { agentIdOfInstance, insertConsult, insertHumanAsk, insertTaskNotice, l1SessionOf, listConsultsForActor } from '../repo/collab-repo.js';
+import { agentIdOfInstance, insertConsult, insertHumanAsk, insertTaskNotice, listConsultsForActor } from '../repo/collab-repo.js';
 import { answerAskRow, askBatchActorRows, askBatchLabels, askBatchMaxSeq, askBatchOpenCount, askBatchRows, askRowOf, askTaskBatchIds, consultRowOf, expireAskRow, latestCompletedRunSession, nodeNameOf, nodeOfTask, nodeByTemplateKey, openBatchIdOf, pendingConsultExists, replyConsultRow, sessionRefOf, sessionRowById, taskL1SessionIdOf } from '../repo/interaction-repo.js';
 
 const ASK_TIMEOUT_MS = () => (Number(process.env.PILINE_ASK_TIMEOUT_MS) > 0 ? Number(process.env.PILINE_ASK_TIMEOUT_MS) : 86_400_000);
