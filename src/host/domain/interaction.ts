@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { assertCond, mustGet } from '../core/errors.js';
 import { withImmediateTx } from '../core/db.js';
 import { type WorkspaceContext } from '../core/store-manager.js';
-import { enqueueDispatch } from '../dispatch.js';
+import { enqueueDispatch } from '../repo/dispatch-repo.js';
 import { getTaskById } from '../repo/task-repo.js';
 import { askAnswerText, formatAskList, formatAskReceipt, normalizeAskQuestions, parseOptionTokens, parseStoredOptions } from '../../shared/ask-batch.js';
 import { agentIdOfInstance, insertConsult, insertHumanAsk, insertTaskNotice, l1SessionOf, listConsultsForActor } from '../repo/collab-repo.js';

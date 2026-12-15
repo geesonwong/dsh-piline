@@ -4,7 +4,7 @@ import { assertCond } from '../core/errors.js';
 import { insertRow, withImmediateTx } from '../core/db.js';
 import { BoundedMap } from '../core/change-bus.js';
 import { type StoreManager, type WorkspaceContext } from '../core/store-manager.js';
-import { enqueueDispatch, recordRevision } from '../dispatch.js';
+import { enqueueDispatch, recordRevision } from '../repo/dispatch-repo.js';
 import { getTaskById } from '../repo/task-repo.js';
 import { getAgentSessionById, setAgentSessionArchivedAt } from '../repo/agent-chat-repo.js';
 import { insertTaskEvent, insertToolAudit, upsertSessionBinding } from '../repo/collab-repo.js';

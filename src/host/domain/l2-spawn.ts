@@ -3,7 +3,7 @@
 // 现在：引擎巡检发现这类环节 → 自己派生 L2（挂在 L1 的会话树下，L2 仍属 L1 名下）→ 绑定 → 直接派活。
 // L1 全程不被唤醒。
 import { withImmediateTx } from '../core/db.js';
-import { enqueueDispatch, recordRevision } from '../dispatch.js';
+import { enqueueDispatch, recordRevision } from '../repo/dispatch-repo.js';
 import { agentBasePrompt, projectPromptOfDb } from './skills-config.js';
 import { dshSpawnNameOf } from './agent.js';
 import { blockNodeForHuman, effectiveNodeRuntime, l2HandoffLines, layeredPrompt, nodeDispatchCause, nodeReadyPayload, resolveContinuableProvider } from './task-engine.js';

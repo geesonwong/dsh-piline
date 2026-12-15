@@ -7,7 +7,7 @@ import { insertRow, withImmediateTx } from '../core/db.js';
 import { sessionKeyOf } from '../repo/design-repo.js';
 import { ensureWorkspaceDataDir } from '../core/paths.js';
 import { type WorkspaceContext } from '../core/store-manager.js';
-import { enqueueDispatch, recordRevision } from '../dispatch.js';
+import { enqueueDispatch, recordRevision } from '../repo/dispatch-repo.js';
 import { DEFAULT_TASK_COLUMNS as SHARED_DEF_COLS, TASK_COLUMN_IDS as SHARED_COL_IDS, TASK_REQUIRED_COLUMNS as SHARED_REQ_COLS } from '../../shared/contracts.js';
 import { isProviderModel, mergeSkills, nodeSkills, splitProviderModel } from '../../shared/wf-validate.js';
 import { deriveNodeDisplayStatus, isTaskPaused } from '../../shared/status.js';

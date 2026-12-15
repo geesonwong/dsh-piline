@@ -1,7 +1,7 @@
 // Orthogonal collaboration, session, event, settings, and audit repository.
 import { randomUUID } from 'node:crypto';
 import { insertRow } from '../core/db.js';
-import { normalizeActorKind } from '../dispatch.js';
+import { normalizeActorKind } from './dispatch-repo.js';
 
 const putRow = (tx: any, table: string, row: Record<string, any>) => { const id = randomUUID(); insertRow(tx, table, { id, ...row }); return id; };
 /* v0.4.0 M4：actor_session_id 指向 agent_sessions(id)（会话行）；actor_runtime_session_id 存 DSH 会话 id 字符串。 */

@@ -1,40 +1,14 @@
 // Dispatch outbox + unified task_events revision writer + multi-workspace ask expiry loop.
-import { insertRow, withImmediateTx } from './core/db.js';
+import { withImmediateTx } from './core/db.js';
+import { recordRevision } from './repo/dispatch-repo.js';
 import { formatDispatchText } from './domain/dispatch-message.js';
 import { canOpenTopLevelL1, followupTopLevelSession, isTopLevelL1, liveAgentOfSession, promptTopLevelSession } from './domain/l1-session.js';
 import { recoverCrashedL2, sweepSpawnL2 } from './domain/l2-spawn.js';
 
 const envPos = (k: string, def: number) => (Number(process.env[k]) > 0 ? Number(process.env[k]) : def);
 const MAX_ATTEMPTS = envPos('PILINE_DISPATCH_MAX_ATTEMPTS', 5), BASE_BACKOFF_MS = envPos('PILINE_DISPATCH_BACKOFF_MS', 2000), SEND_TIMEOUT_MS = envPos('PILINE_DISPATCH_SEND_TIMEOUT_MS', 8000);
-const ALLOWED_ACTOR_KINDS = new Set(['agent', 'human', 'l0', 'engine', 'system']);
-const randomId = () => globalThis.crypto?.randomUUID?.() || `d-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 const safeParse = (text: any) => { try { return JSON.parse(text || '{}'); } catch { return {}; } };
-
-export function normalizeActorKind(raw: any): string | null {
-  if (raw == null || raw === '') return null;
-  const s = String(raw).trim();
-  return s === 'ui' ? 'human' : (ALLOWED_ACTOR_KINDS.has(s) ? s : null);
-}
-export function enqueueDispatch(tx: any, { taskId, nodeId = null, targetSessionId, targetRole, type, payload = {}, actorSession = null, causeId = null, now = Date.now() }: any = {}) {
-  if (!taskId || !targetSessionId || !targetRole || !type) throw new Error('dispatch requires taskId/targetSessionId/targetRole/type');
-  const cause = causeId != null && String(causeId).trim() !== '' ? String(causeId).trim() : null;
-  const info = insertRow(tx, 'dispatches', {
-    id: String(randomId()), task_id: String(taskId), node_id: nodeId, target_session_id: String(targetSessionId), target_role: String(targetRole),
-    type: String(type), payload_json: JSON.stringify(payload ?? {}), actor_session: actorSession ? String(actorSession) : null, cause_id: cause,
-    dedupe_key: `${taskId}:${nodeId || '-'}:${type}:${targetSessionId}${cause ? `:${cause}` : ''}`, state: 'pending', next_at: 0, created_at: now, updated_at: now,
-  }, true);
-  return info.changes === 1 ? 'enqueued' : 'duplicate';
-}
-export function recordRevision(tx: any, { taskId, eventType, payload = {}, nodeId = null, runId = null, subject = null, from = null, to = null, note = '', actorAgentId = null, actorAgentInstanceId = null, actorSession = null, actorKind = 'engine', now = Date.now() }: any = {}) {
-  const revision = (tx.prepare('SELECT revision FROM tasks WHERE id=?').get(taskId)?.revision || 0) + 1;
-  tx.prepare('UPDATE tasks SET revision=?, updated_at=? WHERE id=?').run(revision, now, taskId);
-  insertRow(tx, 'task_events', {
-    id: randomId(), task_id: String(taskId), seq: revision, node_id: nodeId ?? null, run_id: runId ?? null, subject_kind: String(subject || (nodeId ? 'node' : 'task')),
-    type: String(eventType), from_status: from ?? null, to_status: to ?? null, actor_agent_id: actorAgentId ?? null, actor_session_id: actorAgentInstanceId ?? null,
-    actor_session: actorSession ? String(actorSession) : null, actor_kind: normalizeActorKind(actorKind), note: String(note ?? ''), payload_json: JSON.stringify(payload ?? {}), created_at: now,
-  });
-  return revision;
-}
+export { enqueueDispatch, normalizeActorKind, recordRevision } from './repo/dispatch-repo.js';
 export const envelopeOf = (row: any, taskRevision: number) => ({
   protocol: 'piline/1', dispatchId: row.id, type: row.type, taskId: row.task_id, nodeId: row.node_id, revision: taskRevision,
   actor: 'engine', target: { sessionId: row.target_session_id, role: row.target_role }, payload: safeParse(row.payload_json), createdAt: row.created_at,
