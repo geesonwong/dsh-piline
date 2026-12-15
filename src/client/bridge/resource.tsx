@@ -1,4 +1,4 @@
-import { TAB_ID } from './autoOpen';
+import { TAB_KIND } from './autoOpen';
 
 const svc = (ctx: any, name: string) => (ctx && typeof ctx.get === 'function' ? ctx.get(name) : null) || ctx?.[name] || null;
 const dshFileUri = (absPath: string): string =>
@@ -20,7 +20,7 @@ export const openAgentSession = (ctx: any, sessionId?: string | null): boolean =
     uiWs.openSession(sessionId);
     try {
       const sidebar = svc(ctx, 'sidebarRight');
-      if (typeof sidebar?.openTabIn === 'function') sidebar.openTabIn(sessionId, TAB_ID);
+      if (typeof sidebar?.openTabIn === 'function') sidebar.openTabIn(sessionId, TAB_KIND);
     } catch { /* 侧栏切换失败不影响会话跳转 */ }
     return true;
   } catch { return false; }

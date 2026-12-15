@@ -2,10 +2,11 @@
    覆盖：isPilineSession 的 L1/L2 判定与空值；shouldAutoOpen 的宽屏/展开/当前页签组合；
    createAutoOpenSidebar 的挂载变化去重、延迟取消、dispose 与异步返回后的竞态；
    打开动作的有限重试（宿主面板未 adopt 时 openTabIn 静默空转）：按 retryMs 重试到切到 PiLine 页才停、
-   用尽 maxRetries 静默放弃、重试期间切走或 dispose 立即停、打开成功后才记入 opened（每会话只自动打开一次）。 */
+   用尽 maxRetries 静默放弃、重试期间切走或 dispose 立即停、打开成功后才记入 opened（每会话只自动打开一次）；
+   标签 id（piline.workspace）与 kind（pilineWorkspace）是宿主里两个不同标识符：openTabIn 与 active().kind 只认 kind。 */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { TAB_ID, isPilineSession, shouldAutoOpen, createAutoOpenSidebar } from '../../lib/client/bridge/autoOpen.js';
+import { TAB_ID, TAB_KIND, isPilineSession, shouldAutoOpen, createAutoOpenSidebar } from '../../lib/client/bridge/autoOpen.js';
 
 const S_L1 = 'sess-l1';
 const S_L2 = 'sess-l2';
@@ -36,11 +37,11 @@ function makeSidebarRight({ noopCalls = 0 } = {}) {
     },
     isExpanded: () => view.expanded,
     active: () => (view.activeKind == null ? undefined : { kind: view.activeKind }),
-    openTabIn: (sessionId, tabId) => {
-      opened.push([sessionId, tabId]);
+    openTabIn: (sessionId, tabKind) => {
+      opened.push([sessionId, tabKind]);
       if (noops > 0) { noops -= 1; return; }
       view.expanded = true;
-      view.activeKind = tabId;
+      view.activeKind = tabKind;
     },
   };
   return {
@@ -107,10 +108,10 @@ test('auto open: isPilineSession 仅认 agentTree.flat 中同会话 ID 的 L1/L2
 
 test('auto open: shouldAutoOpen 要求宽屏、已挂载会话，且侧栏未展开或当前不在 PiLine 页', () => {
   assert.equal(shouldAutoOpen({ mounted: S_L1, isExpanded: false, activeKind: undefined, wide: true }), true, '未展开');
-  assert.equal(shouldAutoOpen({ mounted: S_L1, isExpanded: false, activeKind: TAB_ID, wide: true }), true, '未展开即使停在 PiLine 也开');
+  assert.equal(shouldAutoOpen({ mounted: S_L1, isExpanded: false, activeKind: TAB_KIND, wide: true }), true, '未展开即使停在 PiLine 也开');
   assert.equal(shouldAutoOpen({ mounted: S_L1, isExpanded: true, activeKind: 'timeline', wide: true }), true, '展开但停在别的页签');
   assert.equal(shouldAutoOpen({ mounted: S_L1, isExpanded: true, activeKind: undefined, wide: true }), true, '展开但没有激活标签');
-  assert.equal(shouldAutoOpen({ mounted: S_L1, isExpanded: true, activeKind: TAB_ID, wide: true }), false, '已展开且当前就是 PiLine');
+  assert.equal(shouldAutoOpen({ mounted: S_L1, isExpanded: true, activeKind: TAB_KIND, wide: true }), false, '已展开且当前就是 PiLine');
   assert.equal(shouldAutoOpen({ mounted: S_L1, isExpanded: false, activeKind: undefined, wide: false }), false, '窄屏未展开');
   assert.equal(shouldAutoOpen({ mounted: S_L1, isExpanded: true, activeKind: 'timeline', wide: false }), false, '窄屏展开');
   assert.equal(shouldAutoOpen({ mounted: '', isExpanded: false, activeKind: undefined, wide: true }), false, 'mounted 空串');
@@ -125,7 +126,7 @@ test('auto open: PiLine L1 会话挂载后延迟 150ms 打开一次 PiLine 页�
   const handle = createAutoOpenSidebar({
     sidebarRight: fake.sidebarRight,
     loadState: async sid => { loaded.push(sid); return STATE; },
-    tabId: TAB_ID,
+    tabKind: TAB_KIND,
     wideQuery: () => true,
     setTimeoutFn: timers.setTimeoutFn,
     clearTimeoutFn: timers.clearTimeoutFn,
@@ -139,7 +140,7 @@ test('auto open: PiLine L1 会话挂载后延迟 150ms 打开一次 PiLine 页�
   assert.equal(fake.opened.length, 0, '延迟前不切换页签');
 
   await timers.runAll();
-  assert.deepEqual(fake.opened, [[S_L1, TAB_ID]], '延迟后打开一次 PiLine 页签');
+  assert.deepEqual(fake.opened, [[S_L1, TAB_KIND]], '延迟后打开一次 PiLine 页签');
   assert.deepEqual(loaded, [S_L1]);
   assert.deepEqual(timers.scheduled, [150, 100], '调用后仍排一个重试 tick，用于确认是否真的打开');
 
@@ -157,13 +158,13 @@ test('auto open: PiLine L1 会话挂载后延迟 150ms 打开一次 PiLine 页�
   handle.dispose();
 });
 
-test('auto open: L2 会话同样触发，并使用调用方传入的 tabId 与延迟', async () => {
+test('auto open: L2 会话同样触发，并使用调用方传入的 tabKind 与延迟', async () => {
   const fake = makeSidebarRight();
   const timers = makeTimers();
   const handle = createAutoOpenSidebar({
     sidebarRight: fake.sidebarRight,
     loadState: async () => STATE,
-    tabId: 'custom.tab',
+    tabKind: 'custom.tab',
     wideQuery: () => true,
     delayMs: 30,
     setTimeoutFn: timers.setTimeoutFn,
@@ -190,7 +191,7 @@ test('auto open: 非 PiLine 会话、loadState 返回 null 或抛错都不打开
       if (mode === 'reject') throw new Error('not a piline workspace');
       return STATE;
     },
-    tabId: TAB_ID,
+    tabKind: TAB_KIND,
     wideQuery: () => true,
     setTimeoutFn: timers.setTimeoutFn,
     clearTimeoutFn: timers.clearTimeoutFn,
@@ -222,7 +223,7 @@ test('auto open: 窄屏不请求状态也不打开；延迟触发时重新读取
   const handle = createAutoOpenSidebar({
     sidebarRight: fake.sidebarRight,
     loadState: async () => { loads += 1; return STATE; },
-    tabId: TAB_ID,
+    tabKind: TAB_KIND,
     wideQuery: () => wide,
     delayMs: 10,
     setTimeoutFn: timers.setTimeoutFn,
@@ -240,17 +241,17 @@ test('auto open: 窄屏不请求状态也不打开；延迟触发时重新读取
   fake.setMounted(S_L2);
   await timers.runAll();
   assert.equal(loads, 1);
-  assert.deepEqual(fake.opened, [[S_L2, TAB_ID]], '展开但停在别的页签时切到 PiLine');
+  assert.deepEqual(fake.opened, [[S_L2, TAB_KIND]], '展开但停在别的页签时切到 PiLine');
   handle.dispose();
 
   const timers2 = makeTimers();
   const already = makeSidebarRight();
   already.view.expanded = true;
-  already.view.activeKind = TAB_ID;
+  already.view.activeKind = TAB_KIND;
   const handle2 = createAutoOpenSidebar({
     sidebarRight: already.sidebarRight,
     loadState: async () => STATE,
-    tabId: TAB_ID,
+    tabKind: TAB_KIND,
     wideQuery: () => true,
     setTimeoutFn: timers2.setTimeoutFn,
     clearTimeoutFn: timers2.clearTimeoutFn,
@@ -269,7 +270,7 @@ test('auto open: 延迟期间切换会话会取消旧定时器，旧会话不请
   const handle = createAutoOpenSidebar({
     sidebarRight: fake.sidebarRight,
     loadState: async sid => { loaded.push(sid); return STATE; },
-    tabId: TAB_ID,
+    tabKind: TAB_KIND,
     wideQuery: () => true,
     delayMs: 20,
     setTimeoutFn: timers.setTimeoutFn,
@@ -289,7 +290,7 @@ test('auto open: 延迟期间切换会话会取消旧定时器，旧会话不请
   fake.setMounted(S_L2);
   await timers.runAll();
   assert.deepEqual(loaded, [S_L2], '切走后可正常处理新会话');
-  assert.deepEqual(fake.opened, [[S_L2, TAB_ID]]);
+  assert.deepEqual(fake.opened, [[S_L2, TAB_KIND]]);
   handle.dispose();
 });
 
@@ -300,7 +301,7 @@ test('auto open: dispose 取消订阅与待触发定时器，之后挂载变化�
   const handle = createAutoOpenSidebar({
     sidebarRight: fake.sidebarRight,
     loadState: async () => { loads += 1; return STATE; },
-    tabId: TAB_ID,
+    tabKind: TAB_KIND,
     wideQuery: () => true,
     setTimeoutFn: timers.setTimeoutFn,
     clearTimeoutFn: timers.clearTimeoutFn,
@@ -329,7 +330,7 @@ test('auto open: 状态返回前切走会话或 dispose，晚到的结果不会�
   const handle = createAutoOpenSidebar({
     sidebarRight: fake.sidebarRight,
     loadState: () => [first.promise, second.promise, third.promise][calls++],
-    tabId: TAB_ID,
+    tabKind: TAB_KIND,
     wideQuery: () => true,
     setTimeoutFn: timers.setTimeoutFn,
     clearTimeoutFn: timers.clearTimeoutFn,
@@ -349,7 +350,7 @@ test('auto open: 状态返回前切走会话或 dispose，晚到的结果不会�
 
   second.resolve(STATE);
   await flushAsync();
-  assert.deepEqual(fake.opened, [[S_L2, TAB_ID]], '当前会话正常打开');
+  assert.deepEqual(fake.opened, [[S_L2, TAB_KIND]], '当前会话正常打开');
 
   fake.setMounted(S_L1);
   await timers.runAll();
@@ -366,7 +367,7 @@ test('auto open: 面板未 adopt 时 openTabIn 静默空转——按 retryMs 重
   const handle = createAutoOpenSidebar({
     sidebarRight: fake.sidebarRight,
     loadState: async () => STATE,
-    tabId: TAB_ID,
+    tabKind: TAB_KIND,
     wideQuery: () => true,
     setTimeoutFn: timers.setTimeoutFn,
     clearTimeoutFn: timers.clearTimeoutFn,
@@ -386,13 +387,13 @@ test('auto open: 面板未 adopt 时 openTabIn 静默空转——按 retryMs 重
 
   await timers.runNext();
   assert.equal(fake.opened.length, 4, '第 4 次调用生效');
-  assert.equal(fake.view.activeKind, TAB_ID);
+  assert.equal(fake.view.activeKind, TAB_KIND);
 
   await timers.runNext();
   assert.equal(fake.opened.length, 4, '确认已在 PiLine 页后不再调用');
   assert.equal(timers.pending.size, 0, '打开成功后不再排定时器');
   assert.deepEqual(timers.scheduled, [150, 100, 100, 100, 100], '首次延迟 + 4 个重试间隔');
-  assert.ok(fake.opened.every(([sid, tab]) => sid === S_L1 && tab === TAB_ID), '每次都切同一会话的 PiLine 页');
+  assert.ok(fake.opened.every(([sid, tab]) => sid === S_L1 && tab === TAB_KIND), '每次都切同一会话的 PiLine 页');
   handle.dispose();
 });
 
@@ -403,7 +404,7 @@ test('auto open: 重试满 maxRetries 次仍没打开就静默放弃，调用次
   const handle = createAutoOpenSidebar({
     sidebarRight: fake.sidebarRight,
     loadState: async sid => { loads.push(sid); return STATE; },
-    tabId: TAB_ID,
+    tabKind: TAB_KIND,
     wideQuery: () => true,
     retryMs: 40,
     maxRetries: 5,
@@ -431,7 +432,7 @@ test('auto open: 首次 openTabIn 就生效时只调用一次', async () => {
   const handle = createAutoOpenSidebar({
     sidebarRight: fake.sidebarRight,
     loadState: async () => STATE,
-    tabId: TAB_ID,
+    tabKind: TAB_KIND,
     wideQuery: () => true,
     setTimeoutFn: timers.setTimeoutFn,
     clearTimeoutFn: timers.clearTimeoutFn,
@@ -439,7 +440,7 @@ test('auto open: 首次 openTabIn 就生效时只调用一次', async () => {
   handle.observe();
   fake.setMounted(S_L1);
   await timers.runNext();
-  assert.deepEqual(fake.opened, [[S_L1, TAB_ID]], '延迟后调用一次并生效');
+  assert.deepEqual(fake.opened, [[S_L1, TAB_KIND]], '延迟后调用一次并生效');
 
   await timers.runNext();
   assert.equal(fake.opened.length, 1, '下一个 tick 只确认、不再调用');
@@ -454,7 +455,7 @@ test('auto open: 重试期间切走会话立即停止，不再为旧会话调用
   const handle = createAutoOpenSidebar({
     sidebarRight: fake.sidebarRight,
     loadState: async () => STATE,
-    tabId: TAB_ID,
+    tabKind: TAB_KIND,
     wideQuery: () => true,
     setTimeoutFn: timers.setTimeoutFn,
     clearTimeoutFn: timers.clearTimeoutFn,
@@ -474,7 +475,7 @@ test('auto open: 重试期间切走会话立即停止，不再为旧会话调用
 
   fake.setMounted(S_L2);
   await timers.runNext();
-  assert.deepEqual(fake.opened, [[S_L1, TAB_ID], [S_L2, TAB_ID]], '新会话照常开始');
+  assert.deepEqual(fake.opened, [[S_L1, TAB_KIND], [S_L2, TAB_KIND]], '新会话照常开始');
   handle.dispose();
 });
 
@@ -484,7 +485,7 @@ test('auto open: 重试期间 dispose 立即停止，之后不再调用', async 
   const handle = createAutoOpenSidebar({
     sidebarRight: fake.sidebarRight,
     loadState: async () => STATE,
-    tabId: TAB_ID,
+    tabKind: TAB_KIND,
     wideQuery: () => true,
     setTimeoutFn: timers.setTimeoutFn,
     clearTimeoutFn: timers.clearTimeoutFn,
@@ -510,7 +511,7 @@ test('auto open: 状态请求期间 mounted 抖动（会话→空→会话）不
   const handle = createAutoOpenSidebar({
     sidebarRight: fake.sidebarRight,
     loadState: sid => { loads.push(sid); return loads.length === 1 ? first.promise : STATE; },
-    tabId: TAB_ID,
+    tabKind: TAB_KIND,
     wideQuery: () => true,
     setTimeoutFn: timers.setTimeoutFn,
     clearTimeoutFn: timers.clearTimeoutFn,
@@ -535,15 +536,15 @@ test('auto open: 状态请求期间 mounted 抖动（会话→空→会话）不
 
 test('auto open: 重试 tick 里宿主 openTabIn 抛错时静默停止，不产生未捕获异常', async () => {
   const fake = makeSidebarRight({ noopCalls: Infinity });
-  fake.sidebarRight.openTabIn = (sessionId, tabId) => {
-    fake.opened.push([sessionId, tabId]);
+  fake.sidebarRight.openTabIn = (sessionId, tabKind) => {
+    fake.opened.push([sessionId, tabKind]);
     if (fake.opened.length >= 2) throw new Error('host exploded');
   };
   const timers = makeTimers();
   const handle = createAutoOpenSidebar({
     sidebarRight: fake.sidebarRight,
     loadState: async () => STATE,
-    tabId: TAB_ID,
+    tabKind: TAB_KIND,
     wideQuery: () => true,
     setTimeoutFn: timers.setTimeoutFn,
     clearTimeoutFn: timers.clearTimeoutFn,
@@ -554,5 +555,34 @@ test('auto open: 重试 tick 里宿主 openTabIn 抛错时静默停止，不产�
   await timers.runNext();
   assert.equal(fake.opened.length, 2, '第 2 次（重试 tick）抛错');
   assert.equal(timers.pending.size, 0, '抛错后不再排定时器');
+  handle.dispose();
+});
+
+test('auto open: 标签 id 与 kind 是两个不同标识符——kind 传错成 id 时认不出「已在 PiLine 页」', () => {
+  assert.equal(TAB_ID, 'piline.workspace', 'id 用于 register({ id }) 与 slots.register({ key })');
+  assert.equal(TAB_KIND, 'pilineWorkspace', 'kind 用于 openTabIn(sessionId, kind) 与 active()?.kind');
+  assert.notEqual(TAB_ID, TAB_KIND, 'id 与 kind 必须保持为两个不同的值');
+  // 宿主 active().kind 是真正的 kind：调用方若把 kind 写回 id，比较不相等 → 不会被误判成「已在 PiLine 页」
+  assert.equal(shouldAutoOpen({ mounted: S_L1, isExpanded: true, activeKind: TAB_KIND, wide: true, tabKind: TAB_ID }), true, 'kind 传成 id 时认不出自己所在的页');
+  assert.equal(shouldAutoOpen({ mounted: S_L1, isExpanded: true, activeKind: TAB_KIND, wide: true }), false, '默认 kind 能认出已在 PiLine 页');
+  assert.equal(shouldAutoOpen({ mounted: S_L1, isExpanded: true, activeKind: TAB_KIND, wide: true, tabKind: TAB_KIND }), false, '显式传对 kind 同样认得出');
+  assert.equal(shouldAutoOpen({ mounted: S_L1, isExpanded: true, activeKind: TAB_ID, wide: true }), true, '宿主不会把 id 当 kind 返回：active().kind 等于 id 时不认');
+});
+
+test('auto open: 不传 tabKind 时 openTabIn 收到默认的 TAB_KIND（pilineWorkspace），绝不是 TAB_ID', async () => {
+  const fake = makeSidebarRight();
+  const timers = makeTimers();
+  const handle = createAutoOpenSidebar({
+    sidebarRight: fake.sidebarRight,
+    loadState: async () => STATE,
+    wideQuery: () => true,
+    setTimeoutFn: timers.setTimeoutFn,
+    clearTimeoutFn: timers.clearTimeoutFn,
+  });
+  handle.observe();
+  fake.setMounted(S_L1);
+  await timers.runNext();
+  assert.deepEqual(fake.opened, [[S_L1, TAB_KIND]], '默认 kind = TAB_KIND');
+  assert.equal(fake.view.activeKind, TAB_KIND);
   handle.dispose();
 });

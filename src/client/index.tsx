@@ -13,7 +13,7 @@ import { Icon } from './components/Icons';
 import { guarded } from './components/SlotGuard';
 import { WorkspacePanel } from './features/shells/WorkspacePanel';
 import { GlobalPanel } from './features/shells/GlobalPanel';
-import { createAutoOpenSidebar } from './bridge/autoOpen';
+import { createAutoOpenSidebar, TAB_KIND } from './bridge/autoOpen';
 import { TAB_ID, cacheFor, load } from './store/piline-store';
 
 const ALL_STYLES = [tokensCss, primitivesCss, tasksCss, workflowCss, agentsSkillsCss, settingsGateCss].join('\n');
@@ -39,14 +39,14 @@ const plugin = {
           const c = cacheFor('workspace', sid);
           return c.failed ? null : c.state;
         },
-        tabId: TAB_ID,
+        tabKind: TAB_KIND,
         wideQuery: () => (typeof matchMedia === 'function' ? matchMedia('(width > 768px)').matches : false),
       });
       autoOpen.observe();
       return () => autoOpen.dispose();
     }, 'piline: auto open sidebar');
     ctx.effect(() => ctx.sidebarRightTabs.register({
-      id: TAB_ID, kind: 'pilineWorkspace', priority: 'builtin', keepMounted: true,
+      id: TAB_ID, kind: TAB_KIND, priority: 'builtin', keepMounted: true,
       title: () => 'PiLine', icon: () => <Icon size={16} />,
       guide: [{ id: 'workspace', order: 15, title: () => tr('nav.workspaceGuide'), description: () => tr('nav.workspaceGuideDesc'), icon: (props: any) => <Icon size={28} {...(props || {})} /> }],
     }), 'piline: workspace tab type');

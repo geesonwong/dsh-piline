@@ -4,7 +4,11 @@
    宿主的 openTabIn 在该会话的右侧面板尚未 adopt 时静默空转（不抛错），所以打开动作是有限重试：
    每个 tick 先看 PiLine 页是否已打开，没打开再调一次；用尽 maxRetries 次仍没打开就静默放弃。 */
 
+/* 标签类型的 id 与 kind 是宿主里两个不同的标识符，切勿混用：
+   id   用于 sidebarRightTabs.register({ id }) 与 slots.register({ key })；
+   kind 用于 sidebarRight.openTabIn(sessionId, kind) 与 sidebarRight.active()?.kind——宿主按 kind 查已注册的标签类型。 */
 export const TAB_ID = 'piline.workspace';
+export const TAB_KIND = 'pilineWorkspace';
 
 export type AutoOpenState = {
   agentTree?: {
@@ -19,7 +23,7 @@ export type AutoOpenSidebarRight = {
   };
   isExpanded(): boolean;
   active(): { kind?: string | null } | null | undefined;
-  openTabIn(sessionId: string, tabId: string): void;
+  openTabIn(sessionId: string, tabKind: string): void;
 };
 
 export type ShouldAutoOpenInput = {
@@ -27,13 +31,14 @@ export type ShouldAutoOpenInput = {
   isExpanded?: boolean | null;
   activeKind?: string | null;
   wide?: boolean;
-  tabId?: string;
+  tabKind?: string;
 };
 
 export type CreateAutoOpenSidebarOptions = {
   sidebarRight: AutoOpenSidebarRight;
   loadState: (sessionId: string) => Promise<AutoOpenState> | AutoOpenState;
-  tabId?: string;
+  /** 传给宿主 openTabIn 的标签 kind（不是标签 id）；默认 TAB_KIND。 */
+  tabKind?: string;
   wideQuery: () => boolean;
   delayMs?: number;
   /** 首次调用 openTabIn 之后，每隔多少毫秒确认一次、没打开就再调一次。 */
@@ -58,12 +63,12 @@ export function isPilineSession(state: AutoOpenState, sessionId?: string | null)
 export function shouldAutoOpen(input: ShouldAutoOpenInput): boolean {
   const { mounted, isExpanded, activeKind, wide } = input;
   if (!mounted || !wide) return false;
-  return !isExpanded || activeKind !== (input.tabId || TAB_ID);
+  return !isExpanded || activeKind !== (input.tabKind || TAB_KIND);
 }
 
 export function createAutoOpenSidebar(opts: CreateAutoOpenSidebarOptions): { observe(): void; dispose(): void } {
   const { sidebarRight, loadState, wideQuery } = opts;
-  const tabId = opts.tabId || TAB_ID;
+  const tabKind = opts.tabKind || TAB_KIND;
   const delayMs = typeof opts.delayMs === 'number' ? opts.delayMs : DEFAULT_DELAY_MS;
   const retryMs = typeof opts.retryMs === 'number' ? opts.retryMs : DEFAULT_RETRY_MS;
   const maxRetries = Math.max(1, typeof opts.maxRetries === 'number' ? Math.floor(opts.maxRetries) : DEFAULT_MAX_RETRIES);
@@ -87,7 +92,7 @@ export function createAutoOpenSidebar(opts: CreateAutoOpenSidebarOptions): { obs
   };
 
   /* 成功判据：侧栏已展开且当前就是 PiLine 页。 */
-  const isOpen = (): boolean => sidebarRight.isExpanded() && sidebarRight.active()?.kind === tabId;
+  const isOpen = (): boolean => sidebarRight.isExpanded() && sidebarRight.active()?.kind === tabKind;
 
   const cancelRetry = (): void => {
     if (retryTimer !== null) { clearTimeoutFn(retryTimer); retryTimer = null; }
@@ -108,7 +113,7 @@ export function createAutoOpenSidebar(opts: CreateAutoOpenSidebarOptions): { obs
     if (isOpen()) { opened.add(sessionId); cancelRetry(); return; }
     attempts += 1;
     try {
-      sidebarRight.openTabIn(sessionId, tabId);
+      sidebarRight.openTabIn(sessionId, tabKind);
     } catch {
       cancelRetry();
       return;
@@ -131,7 +136,7 @@ export function createAutoOpenSidebar(opts: CreateAutoOpenSidebarOptions): { obs
         isExpanded: sidebarRight.isExpanded(),
         activeKind: sidebarRight.active()?.kind,
         wide: true,
-        tabId,
+        tabKind,
       })) {
         // 到这里只可能是「已展开且就在 PiLine 页」：目的已达成，记入 opened，不再为该会话自动打开。
         if (isOpen()) opened.add(sessionId);
