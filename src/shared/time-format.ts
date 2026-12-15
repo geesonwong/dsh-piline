@@ -18,14 +18,13 @@ function formatDate(ms: number, now: number, mode: 'date' | 'hm' | 'hms'): strin
   return `${dateStr} ${pad(t.h)}:${pad(t.mi)}${mode === 'hms' ? `:${pad(t.s)}` : ''}`;
 }
 
-export function absoluteTime(ms: number, now = Date.now()): string { return formatDate(ms, now, 'hm'); }
-export function absoluteTimeSeconds(ms: number, now = Date.now()): string { return formatDate(ms, now, 'hms'); }
-export function shortDate(ms: number, now = Date.now()): string { return formatDate(ms, now, 'date'); }
+export const absoluteTime = (ms: number, now = Date.now()): string => formatDate(ms, now, 'hm');
+export const absoluteTimeSeconds = (ms: number, now = Date.now()): string => formatDate(ms, now, 'hms');
+export const shortDate = (ms: number, now = Date.now()): string => formatDate(ms, now, 'date');
 
 export function friendlyTime(ms: number, now = Date.now()): FriendlyTime {
   if (!Number.isFinite(ms)) return { kind: 'absolute', absolute: '—' };
-  const absolute = absoluteTime(ms, now);
-  const diff = now - ms;
+  const absolute = absoluteTime(ms, now), diff = now - ms;
   if (diff < 0) return { kind: 'absolute', absolute };
   if (diff < MINUTE) return { kind: 'just_now', absolute };
   if (diff < HOUR) return { kind: 'minutes', amount: Math.floor(diff / MINUTE), absolute };
