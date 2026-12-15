@@ -5,17 +5,17 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameS
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import { PilineError, assertCond, mustGet } from '../core/errors.js';
-import { readSchemaVersion, withImmediateTx } from '../core/db.js';
+import { readSchemaVersion, table, withImmediateTx } from '../core/db.js';
 import { resolveWorkspaceDataDir, resolveWorkspaceDbPath } from '../core/paths.js';
 import { type WorkspaceContext } from '../core/store-manager.js';
 import { PILINE_SKILLS } from '../skills.js';
 import { BINARY_EXTENSIONS, OwnedSkill, RESERVED_SKILL_SOURCES, SKILL_NAME_RE, looksBinary, ownedSkillNames, parseOwnedSkills, parseSkillFrontmatter, skillDescriptionOf, skillFilePathError, validateOwnedSkillRefs, validateOwnedSkills } from '../../shared/owned-skills.js';
 import { sanitizeNodeList } from '../../shared/wf-validate.js';
 import { Scope, readVersionExportData } from '../repo/design-repo.js';
-import { agentRowAny, agentSkillKeysSorted, liveAgentsOrdered, deleteAgentSkillRow, graphRowOf, graphVersionsOf, liveAgentOwnedJson, liveAgentRowOf, nodeSkillRowsOf, publishedNodePromptOf, recentTaskDirs, scopeOwnerRows, setAgentOwnedJson, setGraphNodeSkills, taskTempDirRow, workspaceGraphsOrdered } from '../repo/skills-repo.js';
+import { nodeSkillRowsOf, publishedNodePromptOf, scopeOwnerRows } from '../repo/skills-repo.js';
 import { deleteSetting, getSetting, insertTaskEvent, setSetting } from '../repo/collab-repo.js';
 import { DEFAULT_TASK_COLUMNS, PROMPT_LAYER_NODE_TITLE, assertInsideTaskDir, normalizeTaskColumns, promptLayers, taskDirRoot } from './task-layout.js';
-import { padDisplayId } from '../repo/task-repo.js';
+import { padDisplayId } from '../repo/execution-repo.js';
 
 export * from '../../shared/owned-skills.js';
 export const PROJECT_PROMPT_KEY = 'project_prompt', PROJECT_PROMPT_MAX_CHARS = 131072, DEFAULT_L1_AGENT_KEY = 'default_l1_agent';
@@ -303,12 +303,12 @@ export function deleteWorkspaceSkillDomain(wctx: WorkspaceContext, p: any = {}, 
     assertCond(ownerEntry && !entries.some(e => e !== ownerEntry), 'skills/in-use', `Skill「${name}」仍被引用，不能删除：${[...new Set(entries.map(e => e.label))].join('；')}。`, 409);
     const drop = (json: any) => { try { const arr = JSON.parse(json || '[]'); return JSON.stringify(Array.isArray(arr) ? arr.filter((i: any) => String(typeof i === 'string' ? i : i?.name || '') !== name) : []); } catch { return json; } };
     if (ownerEntry.kind === 'agent') {
-      const a = liveAgentOwnedJson(wctx.db, ownerEntry.agentId);
-      if (a) { setAgentOwnedJson(wctx.db, a.id, drop(a.owned_skills_json)); deleteAgentSkillRow(wctx.db, a.id, name); syncCb.syncAgent(a.id); }
+      const a = table(wctx.db, 'agents').findOne('id=? AND deleted_at IS NULL', ownerEntry.agentId);
+      if (a) { table(wctx.db, 'agents').patch(a.id, { owned_skills_json: drop(a.owned_skills_json) }); table(wctx.db, 'agent_skills').delWhere('agent_id=? AND skill_key=?', a.id, name); syncCb.syncAgent(a.id); }
     } else {
       const gids = new Set<string>();
       for (const r of nodeSkillRowsOf(wctx.db, wctx.workspaceId, ownerEntry.graphName, ownerEntry.nodeKey)) {
-        setGraphNodeSkills(wctx.db, r.id, drop(r.skills_json), drop(r.owned_skills_json));
+        table(wctx.db, 'graph_nodes').patch(r.id, { skills_json: drop(r.skills_json), owned_skills_json: drop(r.owned_skills_json) });
         gids.add(r.graph_id);
       }
       for (const gid of gids) syncCb.syncGraph(gid);
@@ -346,7 +346,7 @@ export function setProjectPromptDomain(wctx: WorkspaceContext, p: any = {}): str
 export function previewProjectPromptDomain(wctx: WorkspaceContext, p: any = {}) {
   const agentId = String(p.agentId ?? '').trim(), nodeId = String(p.nodeId ?? '').trim();
   assertCond(agentId, 'workspace.prompt/invalid', '缺少 agentId。');
-  const agentRow = mustGet(liveAgentRowOf(wctx.db, agentId), 'workspace.prompt/invalid', `Agent 不存在或不可选：${agentId}`, 400);
+  const agentRow = mustGet(table(wctx.db, 'agents').findOne("id=? AND deleted_at IS NULL AND kind='agent'", agentId), 'workspace.prompt/invalid', `Agent 不存在或不可选：${agentId}`, 400);
   const nodePrompt = nodeId ? String(mustGet(publishedNodePromptOf(wctx.db, nodeId, wctx.workspaceId), 'workspace.prompt/invalid', `节点不存在或不属于本工作区已发布工作流：${nodeId}`, 400).prompt || '') : '';
   return { text: promptLayers({ projectPrompt: projectPromptOfDb(wctx.db), agentPrompt: agentBasePrompt(agentRow), mission: nodePrompt, missionTitle: PROMPT_LAYER_NODE_TITLE }) };
 }
@@ -358,7 +358,7 @@ export function buildWorkspaceInfoView(wctx: WorkspaceContext, preloaded: { task
 export function buildTaskDirsView(wctx: WorkspaceContext) {
   let root = '', tasks: any[] = [];
   try { root = wctx.workspace?.path ? taskDirRoot(wctx.workspace.path) : ''; } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ }
-  try { tasks = recentTaskDirs(wctx.db).map((r: any) => { const dir = String(r.temp_dir || ''); let exists = false; try { exists = dir !== '' && existsSync(dir); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ } return { taskId: r.id, displayId: padDisplayId(r.display_id), title: r.title, status: r.status, dir, exists }; }); }
+  try { tasks = table(wctx.db, 'tasks').findAll('archived_at IS NULL ORDER BY created_at DESC LIMIT 10').map((r: any) => { const dir = String(r.temp_dir || ''); let exists = false; try { exists = dir !== '' && existsSync(dir); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ } return { taskId: r.id, displayId: padDisplayId(r.display_id), title: r.title, status: r.status, dir, exists }; }); }
   catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ }
   return { root, tasks };
 }
@@ -376,7 +376,7 @@ export function taskDirListingDomain(wctx: WorkspaceContext, p: any = {}) {
   const SKIP = new Set(['.git', 'node_modules', '.DS_Store']), taskId = String(p.taskId || '').trim(), rel = String(p.path ?? '').trim();
   const depth = Math.max(1, Math.min(5, Number.isFinite(Number(p.depth)) ? Math.floor(Number(p.depth)) : 3));
   const empty = (reason: string) => ({ taskId, root: '', rel, entries: [], truncated: false, total: 0, reason });
-  const row = taskId ? taskTempDirRow(wctx.db, taskId) : null, dir = String(row?.temp_dir || '').trim();
+  const row = taskId ? table(wctx.db, 'tasks').byId(taskId) : null, dir = String(row?.temp_dir || '').trim();
   if (!row) return empty('任务不存在。');
   if (!dir || !existsSync(dir)) return empty('任务尚未分配工作空间目录，或目录不存在。');
   let realBase: string, realTarget: string;
@@ -403,7 +403,7 @@ export function taskDirListingDomain(wctx: WorkspaceContext, p: any = {}) {
 }
 export function fileOpenDomain(wctx: WorkspaceContext, p: any = {}) {
   const taskId = String(p.taskId || '').trim(), raw = String(p.path ?? '').trim(), mode = String(p.mode || 'probe');
-  const row = mustGet(taskId ? taskTempDirRow(wctx.db, taskId) : null, 'file.open/not-found', '任务不存在。');
+  const row = mustGet(taskId ? table(wctx.db, 'tasks').byId(taskId) : null, 'file.open/not-found', '任务不存在。');
   const dir = String(row.temp_dir || '').trim();
   assertCond(dir && existsSync(dir), 'file.open/dir', '任务尚未分配工作空间目录，或目录不存在。');
   assertCond(raw, 'file.open/path', '缺少要打开的路径。');
@@ -452,13 +452,13 @@ const agentFileData = (db: any, a: any) => ({
   format: AGENT_FILE_FORMAT, formatVersion: 1, exportedAt: new Date().toISOString(),
   agent: {
     name: a.name, displayName: a.display_name, role: a.role || '', kind: a.kind, avatarColor: a.avatar_color, avatarSeed: a.avatar_seed, basePrompt: a.base_prompt || '',
-    skills: agentSkillKeysSorted(db, a.id), ownedSkills: ownedSkillNames(a.owned_skills_json),
+    skills: table(db, 'agent_skills').findAll('agent_id=? ORDER BY skill_key', a.id).map((x: { skill_key: string }) => x.skill_key), ownedSkills: ownedSkillNames(a.owned_skills_json),
   },
 });
 /* v0.4 M4：镜像带会话（key/name/kind/agentName），供人工查看、排障与往返导入。 */
 const snapBody = (s: any) => ({ defaultL1Agent: s.defaultL1Agent, nodes: s.nodes, edges: s.edges, assignments: s.assignments, agents: s.agents, sessions: s.sessions || [] });
 export function syncAgentFile(wctx: WorkspaceContext, agentId: string, prevName: string | null = null) {
-  const a = agentRowAny(wctx.db, agentId);
+  const a = table(wctx.db, 'agents').byId(agentId);
   if (!a || a.deleted_at) return;
   const dirs = ensureConfigDirs(wctx.workspace.path), stem = safeFileStem(a.name);
   let file = join(dirs.agents, `${stem}.json`);
@@ -467,9 +467,9 @@ export function syncAgentFile(wctx: WorkspaceContext, agentId: string, prevName:
   if (prevName && safeFileStem(prevName) !== stem) removeJsonFile(join(dirs.agents, `${safeFileStem(prevName)}.json`));
 }
 export function syncGraphFile(wctx: WorkspaceContext, graphId: string) {
-  const g = graphRowOf(wctx.db, graphId);
+  const g = table(wctx.db, 'graphs').byId(graphId);
   if (!g) return;
-  const versions = graphVersionsOf(wctx.db, g.id);
+  const versions = table(wctx.db, 'graph_versions').findAll('graph_id=? ORDER BY version', g.id);
   if (!versions.length) return;
   const base = [...versions].reverse().find((v: any) => v.status === 'published') || versions.at(-1), last = versions.at(-1);
   const baseSnap = readVersionExportData(wctx.db, 'workspace', base), draftSnap = last.status === 'draft' && last.id !== base.id ? readVersionExportData(wctx.db, 'workspace', last) : null;
@@ -480,8 +480,8 @@ export function syncGraphFile(wctx: WorkspaceContext, graphId: string) {
   });
 }
 export function configExportAllDomain(wctx: WorkspaceContext) {
-  const dirs = ensureConfigDirs(wctx.workspace.path), agents = liveAgentsOrdered(wctx.db);
-  const graphs = workspaceGraphsOrdered(wctx.db, wctx.workspaceId);
+  const dirs = ensureConfigDirs(wctx.workspace.path), agents = table(wctx.db, 'agents').findAll("deleted_at IS NULL AND id NOT LIKE 'clone:%' ORDER BY name");
+  const graphs = table(wctx.db, 'graphs').findAll("workspace_id=? AND archived_at IS NULL AND id NOT LIKE 'clone:%' ORDER BY key", wctx.workspaceId);
   for (const a of agents) writeJsonAtomic(join(dirs.agents, `${safeFileStem(a.name)}.json`), agentFileData(wctx.db, a));
   for (const g of graphs) syncGraphFile(wctx, g.id);
   const prune = (dir: string, stems: Set<string>, ownerOf: (d: any) => any, owners: Set<any>) => {

@@ -7,8 +7,8 @@ import { resolveGlobalDbPath, resolveProfileDir, resolveWorkspaceDbPath } from '
 import { StoreManager, type WorkspaceContext } from './core/store-manager.js';
 import { withImmediateTx } from './core/db.js';
 import { globalStateView, listDesignAgents, listDesignGraphs } from './repo/design-repo.js';
-import { runningAgentCountOf } from './repo/prompt-repo.js';
-import { getTaskById, loadScopedTaskState, resolveTaskRef } from './repo/task-repo.js';
+import { runningAgentCountOf } from './repo/session-repo.js';
+import { getTaskById, loadScopedTaskState, resolveTaskRef } from './repo/execution-repo.js';
 import { insertTaskEvent, upsertSessionBinding } from './repo/collab-repo.js';
 import { buildWorkspaceState } from './domain/state.js';
 import * as Agent from './domain/agent.js';

@@ -4,7 +4,8 @@ import { resolve } from 'node:path';
 import { PROMPT_LAYER_AGENT_TITLE, PROMPT_LAYER_NODE_TITLE, PROMPT_LAYER_PROJECT_TITLE } from './domain/task-engine.js';
 import { agentBasePrompt, projectPromptOfDb } from './domain/skills-config.js';
 import { soloPromptText } from './domain/agent-chat.js';
-import { activeNodePromptOf, agentRowOf, globalAgentRowOf, sessionBindingOf } from './repo/prompt-repo.js';
+import { activeNodePromptOf } from './repo/session-repo.js';
+import { table } from './core/db.js';
 
 export const PROJECT_CONTEXT_SECTION_NAME = 'piline/project-context', PROJECT_CONTEXT_SECTION_ORDER = 4000;
 const warned = new Set<string>(), warnOnce = (msg: string) => { if (!warned.has(msg)) { warned.add(msg); console.warn(msg); } };
@@ -29,15 +30,15 @@ export function projectContextSectionText(service: any, assemblyContext: any): s
     if (!hit) return '';
     const parts: string[] = [], pp = projectPromptOfDb(hit.db), sid = String(session.id ?? '');
     if (pp.trim()) parts.push(`${PROMPT_LAYER_PROJECT_TITLE}\n${pp}`);
-    const binding = sid ? sessionBindingOf(hit.db, sid) : null;
+    const binding = sid ? table(hit.db, 'agent_sessions').findOne('session_id=?', sid) : null;
     if (binding?.role === 'solo') {
       /* v29 直接对话：共享 Agent 读全局库配置（不复制）；工作区 Agent 读工作区库。
          文案组装与对话抽屉的提示词预览共用 soloPromptText，避免「预览说一套、实际注一套」。 */
-      const aRow = binding.global_agent_id ? globalAgentRowOf(service.global, binding.global_agent_id) : (binding.agent_id ? agentRowOf(hit.db, binding.agent_id) : null);
+      const aRow = binding.global_agent_id ? table(service.global, 'global_agents').byId(binding.global_agent_id) : (binding.agent_id ? table(hit.db, 'agents').byId(binding.agent_id) : null);
       return soloPromptText(pp, agentBasePrompt(aRow));
     }
     if (binding) {
-      const ap = binding.agent_id ? agentBasePrompt(agentRowOf(hit.db, binding.agent_id)) : '';
+      const ap = binding.agent_id ? agentBasePrompt(table(hit.db, 'agents').byId(binding.agent_id)) : '';
       if (ap) parts.push(`${PROMPT_LAYER_AGENT_TITLE}\n${ap}`);
       /* v0.4.0 M4：agent_sessions 不再记 node_id；按「节点所属会话」反查当前环节提示词。 */
       const nodeRow = binding.task_id ? activeNodePromptOf(hit.db, binding.task_id, binding.id, sid) : null;

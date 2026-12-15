@@ -1,14 +1,13 @@
 // Unified dual-scope Agent domain service + instance naming & scope guards.
 import { randomUUID } from 'node:crypto';
 import { PilineError, assertCond, mustGet } from '../core/errors.js';
-import { insertRow, withImmediateTx } from '../core/db.js';
+import { insertRow, table, withImmediateTx } from '../core/db.js';
 import { syncGlobalSkillPackages } from '../core/migrator.js';
 import { type WorkspaceContext } from '../core/store-manager.js';
 import { compactOwnedSkills, ownedSkillNames } from '../../shared/owned-skills.js';
 import { SCOPE_TABLES, Scope, countAgentReferences, listDesignAgents, replaceAgentSkills } from '../repo/design-repo.js';
 import { deleteSetting, getSetting, insertTaskEvent, setSetting } from '../repo/collab-repo.js';
 import { DEFAULT_L1_AGENT_KEY, validateOwnedSkillListSync } from './skills-config.js';
-import { agentRowInScope, agentSkillKeysOf, firstAvailableAgentId, liveWorkspaceAgentExists, liveWorkspaceAgentKindOf, setAgentAvatar, softDeleteAgent, updateAgentRow } from '../repo/agent-repo.js';
 
 const ROLE_CN_TOKEN: Record<string, string> = { '产品策划': 'pm', '开发': 'dev', '验收': 'aud', '架构': 'arch', '设计': 'design', '调研': 'research' };
 /* v0.3.0 M1：Agent Slug ID 契约——[a-z0-9_]{1,48}，创建后不可变；真人 slug 恒为 human。 */
@@ -17,9 +16,14 @@ const SLUG_RE = AGENT_SLUG_RE;
 const asciiToken = (v: any) => String(v || '').toLowerCase().replace(/[^a-z0-9-]/g, '').replace(/-+/g, '-').replace(/^-+|-+$/g, '');
 const ownedJsonFor = (scope: Scope, owned: any[]) => JSON.stringify(scope === 'workspace' ? compactOwnedSkills(owned) : owned);
 const findAgent = (db: any, scope: Scope, id: any, onlyLive = false) => mustGet(
-  agentRowInScope(db, scope, id, onlyLive),
+  table(db, SCOPE_TABLES[scope].agents).findOne(`id=?${onlyLive ? ' AND deleted_at IS NULL' : ''}`, scope === 'global' ? globalBareId(id, 'shared:agent:') : String(id || '')),
   'agent/not-found', scope === 'global' ? 'Shared agent not found.' : 'Agent not found.',
 );
+const liveWorkspaceAgentKindOf = (db: unknown, id: unknown) => table(db, 'agents').findOne("id=? AND deleted_at IS NULL AND kind='agent'", String(id))?.kind ?? null;
+const liveWorkspaceAgentExists = (db: unknown, id: unknown) => table(db, 'agents').exists("id=? AND deleted_at IS NULL AND kind='agent'", id);
+const firstAvailableAgentId = (db: unknown, scope: Scope = 'workspace') => (scope === 'global'
+  ? table(db, 'global_agents').findOne("deleted_at IS NULL AND kind='agent' ORDER BY created_at, rowid")
+  : table(db, 'agents').findOne("deleted_at IS NULL AND kind='agent' AND id NOT LIKE 'clone:%' ORDER BY created_at, rowid"))?.id ?? null;
 const assertEditableAgent = (scope: Scope, id: any) =>
   assertCond(!(scope === 'workspace' && /^(clone|shared):/.test(String(id))), 'agent/shared', 'Shared agents are read-only; copy them into the workspace first.', 409);
 
@@ -109,9 +113,9 @@ export function saveAgentDomain(db: any, scope: Scope, p: any = {}) {
   const name = String(a.name);
   const owned = p.ownedSkills !== undefined ? validateOwnedSkillListSync(p.ownedSkills, `Agent ${name}`, scope === 'workspace') : null, ownedJson = owned ? ownedJsonFor(scope, owned) : null;
   withImmediateTx(db, tx => {
-    updateAgentRow(tx, t.agents, { name, displayName: p.displayName || name, role: p.role ?? a.role, avatarColor: p.avatarColor || a.avatar_color, avatarSeed: p.avatarSeed || a.avatar_seed, basePrompt: p.basePrompt ?? a.base_prompt, ownedJson, now: Date.now(), id: a.id });
+    table(tx, t.agents).patch(a.id, { name, display_name: p.displayName || name, role: p.role ?? a.role, avatar_color: p.avatarColor || a.avatar_color, avatar_seed: p.avatarSeed || a.avatar_seed, base_prompt: p.basePrompt ?? a.base_prompt, owned_skills_json: ownedJson ?? a.owned_skills_json, updated_at: Date.now() });
     if (Array.isArray(p.skills) || (scope === 'workspace' && owned)) {
-      const base = Array.isArray(p.skills) ? p.skills : agentSkillKeysOf(tx, t.agentSkills, a.id);
+      const base = Array.isArray(p.skills) ? p.skills : table(tx, t.agentSkills).findAll('agent_id=?', a.id).map((r: { skill_key: string }) => r.skill_key);
       replaceAgentSkills(tx, scope, a.id, [...base, ...(scope === 'workspace' ? ownedSkillNames(ownedJson ?? a.owned_skills_json) : [])]);
     }
     if (scope === 'global') syncGlobalSkillPackages(tx);
@@ -121,7 +125,7 @@ export function saveAgentDomain(db: any, scope: Scope, p: any = {}) {
 export function setAvatarDomain(db: any, scope: Scope, p: any = {}) {
   const a = findAgent(db, scope, p.agentId), seed = String(p.seed || '').trim();
   assertCond(seed, 'agent/seed', 'Seed is required.');
-  setAgentAvatar(db, SCOPE_TABLES[scope].agents, seed, a.id);
+  table(db, SCOPE_TABLES[scope].agents).patch(a.id, { avatar_seed: seed, updated_at: Date.now() });
   return { id: a.id };
 }
 export function deleteAgentDomain(db: any, scope: Scope, p: any = {}) {
@@ -133,6 +137,6 @@ export function deleteAgentDomain(db: any, scope: Scope, p: any = {}) {
   assertCond(!refs, 'agent/in-use', scope === 'global'
     ? `仍被 ${refs} 处活动引用使用（未归档共享工作流的默认 L1/节点指派），禁止删除。请先归档相关共享工作流。`
     : `仍被 ${refs} 处活动引用使用（未归档工作流的默认 L1/节点指派，或未结束任务的负责人/节点/会话），禁止删除。已归档工作流与已结束/已归档任务不阻止删除；请先归档相关流程或结束相关任务。`, 409);
-  softDeleteAgent(db, SCOPE_TABLES[scope].agents, a.id);
+  table(db, SCOPE_TABLES[scope].agents).patch(a.id, { deleted_at: Date.now() });
   return { deleted: a.id, name: a.name };
 }

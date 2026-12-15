@@ -1,10 +1,10 @@
-// Orthogonal collaboration, session, event, settings, and audit repository.
+// Collaboration (asks / consults / notices / events), settings KV and tool audit data access.
 import { SqlDb, SqlRow } from './sql-types.js';
 import { randomUUID } from 'node:crypto';
-import { insertRow } from '../core/db.js';
-import { normalizeActorKind } from './dispatch-repo.js';
+import { insertRow, table } from '../core/db.js';
+import { normalizeActorKind } from './session-repo.js';
 
-const putRow = (tx: SqlDb, table: string, row: Record<string, any>) => { const id = randomUUID(); insertRow(tx, table, { id, ...row }); return id; };
+const putRow = (tx: SqlDb, tableName: string, row: Record<string, any>) => { const id = randomUUID(); insertRow(tx, tableName, { id, ...row }); return id; };
 /* v0.4.0 M4：actor_session_id 指向 agent_sessions(id)（会话行）；actor_runtime_session_id 存 DSH 会话 id 字符串。 */
 const actorMeta = (tx: SqlDb, p: SqlRow) => ({
   root_session_id: rootSessionOfTask(tx, p.taskId), task_id: p.taskId ?? null, node_id: p.nodeId ?? null,
@@ -12,12 +12,12 @@ const actorMeta = (tx: SqlDb, p: SqlRow) => ({
   actor_session_id: p.actorInstanceId || null, actor_runtime_session_id: p.actorSessionId ? String(p.actorSessionId) : null,
 });
 
-export const rootSessionOfTask = (tx: SqlDb, taskId: SqlRow): string => (taskId ? tx.prepare('SELECT root_session_id FROM tasks WHERE id=?').get(taskId)?.root_session_id : null) || 'piline';
-export const agentIdOfInstance = (tx: SqlDb, id: SqlRow): string | null => (id ? (tx.prepare('SELECT agent_id FROM agent_sessions WHERE id=?').get(id)?.agent_id || null) : null);
-export const sessionIdOfInstance = (tx: SqlDb, id: SqlRow): string | null => (id ? (tx.prepare('SELECT session_id FROM agent_sessions WHERE id=?').get(id)?.session_id || null) : null);
+export const rootSessionOfTask = (tx: SqlDb, taskId: SqlRow): string => (taskId ? table(tx, 'tasks').byId(taskId)?.root_session_id : null) || 'piline';
+export const agentIdOfInstance = (tx: SqlDb, id: SqlRow): string | null => (id ? (table(tx, 'agent_sessions').byId(id)?.agent_id || null) : null);
+export const sessionIdOfInstance = (tx: SqlDb, id: SqlRow): string | null => (id ? (table(tx, 'agent_sessions').byId(id)?.session_id || null) : null);
 export const l1SessionOf = (db: SqlDb, taskId: string): string | null => {
-  const t = db.prepare('SELECT l1_session_id FROM tasks WHERE id=?').get(taskId);
-  const direct = t?.l1_session_id ? db.prepare('SELECT session_id FROM agent_sessions WHERE id=?').get(t.l1_session_id)?.session_id : null;
+  const t = table(db, 'tasks').byId(taskId);
+  const direct = t?.l1_session_id ? table(db, 'agent_sessions').byId(t.l1_session_id)?.session_id : null;
   if (direct) return direct;
   return db.prepare("SELECT session_id FROM agent_sessions WHERE task_id=? AND role='L1' AND session_id IS NOT NULL ORDER BY spawned_at, seq LIMIT 1").get(taskId)?.session_id || null;
 };
@@ -55,33 +55,51 @@ export const listConsultsForActor = (db: SqlDb, actorInstanceId: string, session
    WHERE (c.from_session_id=? OR c.target_runtime_session_id=?) ${messageId ? 'AND c.id=?' : ''} ORDER BY c.created_at DESC LIMIT 50`,
 ).all(...(messageId ? [actorInstanceId, sessionId, String(messageId)] : [actorInstanceId, sessionId]));
 
-export function getSetting(db: SqlDb, table: 'workspace_settings' | 'global_settings', key: string): string {
-  try { const row = db?.prepare?.(`SELECT value FROM ${table} WHERE key=?`).get(key); return typeof row?.value === 'string' ? row.value : ''; } catch { return ''; }
+export const askBatchLabels = (db: SqlDb, taskId: SqlRow) => db.prepare("SELECT batch_id, MIN(created_at) firstAt FROM human_asks WHERE task_id=? AND batch_id<>'' GROUP BY batch_id ORDER BY firstAt, MIN(rowid)").all(taskId);
+export const askTaskBatchIds = (db: SqlDb, taskId: SqlRow) => db.prepare("SELECT DISTINCT batch_id FROM human_asks WHERE task_id=? AND batch_id<>''").all(taskId).map((r: SqlRow) => r.batch_id);
+
+export function getSetting(db: SqlDb, tableName: 'workspace_settings' | 'global_settings', key: string): string {
+  try { const row = db?.prepare?.(`SELECT value FROM ${tableName} WHERE key=?`).get(key); return typeof row?.value === 'string' ? row.value : ''; } catch { return ''; }
 }
-export const setSetting = (db: SqlDb, table: 'workspace_settings' | 'global_settings', key: string, value: string) =>
-  db.prepare(`INSERT OR REPLACE INTO ${table} (key,value,updated_at) VALUES (?,?,?)`).run(key, value, Date.now());
-export const deleteSetting = (db: SqlDb, table: 'workspace_settings' | 'global_settings', key: string) =>
-  db.prepare(`DELETE FROM ${table} WHERE key=?`).run(key);
+export const setSetting = (db: SqlDb, tableName: 'workspace_settings' | 'global_settings', key: string, value: string) =>
+  db.prepare(`INSERT OR REPLACE INTO ${tableName} (key,value,updated_at) VALUES (?,?,?)`).run(key, value, Date.now());
+export const deleteSetting = (db: SqlDb, tableName: 'workspace_settings' | 'global_settings', key: string) =>
+  db.prepare(`DELETE FROM ${tableName} WHERE key=?`).run(key);
+export const settingsWithPrefix = (db: SqlDb, tableName: 'workspace_settings' | 'global_settings', prefix: string): Array<[string, string]> =>
+  table(db, tableName).findAll('key LIKE ?', `${prefix}%`).map((r: SqlRow) => [String(r.key).slice(prefix.length), String(r.value ?? '')]);
+
+/* 按 Agent 记住上次选的模型 / 思考强度：存 workspace_settings（键值表，无需迁移）。空串＝清除记忆。 */
+export const CHAT_MODEL_KEY_PREFIX = 'agent_chat_model.';
+export const CHAT_EFFORT_KEY_PREFIX = 'agent_chat_effort.';
+export const chatModelKey = (ref: string) => `${CHAT_MODEL_KEY_PREFIX}${ref}`;
+export const chatEffortKey = (ref: string) => `${CHAT_EFFORT_KEY_PREFIX}${ref}`;
+export const chatModelOf = (wctx: { db: SqlDb }, ref: string): string => getSetting(wctx.db, 'workspace_settings', chatModelKey(ref));
+export const chatModelsOf = (wctx: { db: SqlDb }): Record<string, string> => Object.fromEntries(settingsWithPrefix(wctx.db, 'workspace_settings', CHAT_MODEL_KEY_PREFIX));
+export const rememberChatModel = (tx: SqlDb, ref: string, model: string) =>
+  model ? setSetting(tx, 'workspace_settings', chatModelKey(ref), model) : deleteSetting(tx, 'workspace_settings', chatModelKey(ref));
+export const chatEffortOf = (wctx: { db: SqlDb }, ref: string): string => getSetting(wctx.db, 'workspace_settings', chatEffortKey(ref));
+export const chatEffortsOf = (wctx: { db: SqlDb }): Record<string, string> => Object.fromEntries(settingsWithPrefix(wctx.db, 'workspace_settings', CHAT_EFFORT_KEY_PREFIX));
+export const rememberChatEffort = (tx: SqlDb, ref: string, effort: string) =>
+  effort ? setSetting(tx, 'workspace_settings', chatEffortKey(ref), effort) : deleteSetting(tx, 'workspace_settings', chatEffortKey(ref));
 
 /** v0.4.0 M4：把一条 DSH 会话绑定到合并后的 agent_sessions 行。
  *  优先按 agentInstanceId（会话行 id）定位；否则按 session_id；再否则按节点所属会话 / 任务的 L1 行寻找；
- *  都找不到且在任务内（role L1/L2 + taskId）时补一行临时会话行（session_key NULL 不占工作流会话键）。
- *  不再写 node_id / updated_at（会话不记环节；updated_at 由 last_active_at 取代）。 */
+ *  都找不到且在任务内（role L1/L2 + taskId）时补一行临时会话行（session_key NULL 不占工作流会话键）。 */
 export function upsertSessionBinding(tx: SqlDb, workspaceId: string, p: SqlRow): string | null {
   if (!p.sessionId) return null;
-  const sid = String(p.sessionId), now = Date.now();
+  const sid = String(p.sessionId), now = Date.now(), sessions = table(tx, 'agent_sessions');
   let row: SqlRow = null;
-  if (p.agentInstanceId) row = tx.prepare('SELECT * FROM agent_sessions WHERE id=?').get(String(p.agentInstanceId)) || null;
-  if (!row) row = tx.prepare('SELECT * FROM agent_sessions WHERE session_id=?').get(sid) || null;
-  /* v0.4 M4：只按 session_id 或显式 agentInstanceId 合并到既有行；带 nodeId 但没给会话行时
-     不抢占节点现有执行者的会话行，而是新建一条 ad-hoc 会话行（session_key NULL）。 */
-  if (!row && p.taskId && p.role === 'L1') row = tx.prepare("SELECT * FROM agent_sessions WHERE task_id=? AND role='L1' ORDER BY spawned_at, seq LIMIT 1").get(String(p.taskId)) || null;
+  if (p.agentInstanceId) row = sessions.byId(String(p.agentInstanceId)) || null;
+  if (!row) row = sessions.findOne('session_id=?', sid) || null;
+  if (!row && p.taskId && p.role === 'L1') row = sessions.findOne("task_id=? AND role='L1' ORDER BY spawned_at, seq LIMIT 1", String(p.taskId)) || null;
   if (row) {
     const role = p.role === 'L1' || p.role === 'L2' ? p.role : row.role;
     const parent = role === 'L1' ? null : (p.parentSessionId != null ? String(p.parentSessionId) : (row.parent_session_id ?? null));
     const taskId = p.taskId ?? row.task_id ?? null;
-    tx.prepare(`UPDATE agent_sessions SET role=?, task_id=?, parent_session_id=?, agent_id=COALESCE(?, agent_id), session_id=?, status=?, last_active_at=?, closed_at=NULL, is_task_owner=? WHERE id=?`)
-      .run(role, taskId, parent, p.agentId ?? null, sid, 'running', now, role === 'L1' ? 1 : 0, row.id);
+    sessions.patchWhere('id=?', {
+      role, task_id: taskId, parent_session_id: parent, agent_id: p.agentId ?? row.agent_id, session_id: sid, status: 'running',
+      last_active_at: now, closed_at: null, is_task_owner: role === 'L1' ? 1 : 0,
+    }, row.id);
     return row.id;
   }
   const role = p.role === 'L1' ? 'L1' : (p.role === 'L2' ? 'L2' : null);

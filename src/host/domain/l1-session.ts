@@ -5,13 +5,13 @@
 import { randomUUID } from 'node:crypto';
 import { type WorkspaceContext } from '../core/store-manager.js';
 import { createDispatchMessage } from './dispatch-message.js';
-import { isTopLevelL1Session } from '../repo/prompt-repo.js';
+import { table } from '../core/db.js';
 
 const sessionApi = (runtime: any) => runtime?.sessionController || null;
 /** 宿主是否具备「顶层会话」能力：能建会话且能给它发消息。 */
 export const canOpenTopLevelL1 = (runtime: any) => { const sc = sessionApi(runtime); return !!(sc && typeof sc.create === 'function' && typeof sc.prompt === 'function'); };
 /** 该会话是否为顶层 L1（绑定角色 L1 且无父会话）。 */
-export const isTopLevelL1 = (db: any, sessionId: any) => isTopLevelL1Session(db, sessionId);
+export const isTopLevelL1 = (db: any, sessionId: any) => table(db, 'agent_sessions').exists("session_id=? AND role='L1' AND parent_session_id IS NULL", String(sessionId ?? ''));
 
 export interface OpenL1Options { title: string; prompt: string; model?: { provider: string; model: string } | null; signal?: any }
 

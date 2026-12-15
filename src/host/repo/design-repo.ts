@@ -2,7 +2,7 @@
 import { SqlDb, SqlRow } from './sql-types.js';
 import { randomUUID } from 'node:crypto';
 import { PilineError } from '../core/errors.js';
-import { insertRow } from '../core/db.js';
+import { table, insertRow } from '../core/db.js';
 import { syncGlobalSkillPackages } from '../core/migrator.js';
 import { compactOwnedSkills, ownedSkillNames, parseOwnedSkills } from '../../shared/owned-skills.js';
 import { nodeExportView, nodeListJson, nodeView } from '../../shared/wf-validate.js';
@@ -15,6 +15,14 @@ export const SCOPE_TABLES: Record<Scope, ScopeTables> = {
   global: { scope: 'global', agents: 'global_agents', agentSkills: 'global_agent_skills', graphs: 'global_graphs', versions: 'global_graph_versions', nodes: 'global_graph_nodes', edges: 'global_graph_edges', assignments: 'global_node_assignments', sessions: 'global_graph_sessions', hasWorkspaceId: false },
   workspace: { scope: 'workspace', agents: 'agents', agentSkills: 'agent_skills', graphs: 'graphs', versions: 'graph_versions', nodes: 'graph_nodes', edges: 'graph_edges', assignments: 'node_assignments', sessions: 'graph_sessions', hasWorkspaceId: true },
 };
+export const graphRowInScope = (db: SqlDb, scope: Scope, rawId: SqlRow) => table(db, SCOPE_TABLES[scope].graphs).byId(scope === 'global' ? globalBareId(rawId, 'shared:graph:') : String(rawId || ''));
+export const versionRowInScope = (db: SqlDb, scope: Scope, rawId: SqlRow) => table(db, SCOPE_TABLES[scope].versions).byId(scope === 'global' ? globalBareId(rawId, 'shared:version:') : String(rawId || ''));
+export const latestVersionOfGraph = (db: SqlDb, scope: Scope, graphId: string) => table(db, SCOPE_TABLES[scope].versions).findOne('graph_id=? ORDER BY version DESC LIMIT 1', graphId) || null;
+export const savedVersionNodes = (db: SqlDb, scope: Scope, versionId: string) =>
+  db.prepare(`SELECT n.key,n.name,n.kind,n.node_role nodeRole,n.layout_x x,n.layout_y y,n.prompt,n.outcome,n.config_json configJson,n.skills_json skillsJson,a.assignee_kind assigneeKind,a.agent_id agentId,a.session_key sessionKey FROM ${SCOPE_TABLES[scope].nodes} n LEFT JOIN ${SCOPE_TABLES[scope].assignments} a ON a.graph_version_id=n.graph_version_id AND a.node_key=n.key WHERE n.graph_version_id=? ORDER BY n.sort_order, n.id`).all(versionId);
+export const savedVersionEdges = (db: SqlDb, scope: Scope, versionId: string) =>
+  db.prepare(`SELECT from_key fromKey,to_key toKey,kind,guard_json guardJson,max_iterations maxIterations,label FROM ${SCOPE_TABLES[scope].edges} WHERE graph_version_id=?`).all(versionId);
+const globalBareId = (raw: SqlRow, prefix: string) => { const s = String(raw ?? '').trim(); return s.startsWith(prefix) ? s.slice(prefix.length) : s; };
 export const iso = (ms: SqlRow) => (ms ? new Date(Number(ms)).toISOString() : null);
 export function groupBy<T>(rows: SqlRow[], keyOf: (r: SqlRow) => string | null | undefined, mapFn: (r: SqlRow) => T = r => r): Map<string, T[]> {
   const map = new Map<string, T[]>();
@@ -55,49 +63,21 @@ export function listDesignAgents(db: SqlDb, scope: Scope): SqlRow[] {
   }));
 }
 function versionContentSnapshot(defaultL1AgentId: SqlRow, nodes: SqlRow[], edges: SqlRow[], sessions: SqlRow[]): string {
-  const normNodes = [...(nodes || [])]
-    .map((n: SqlRow) => ({
-      key: String(n.key || ''),
-      name: String(n.name || ''),
-      kind: String(n.kind || ''),
-      nodeRole: String(n.nodeRole || ''),
-      x: Number(n.x || 0),
-      y: Number(n.y || 0),
-      prompt: String(n.prompt || ''),
-      outcome: n.outcome ?? null,
-      configJson: String(n.configJson || '{}'),
-      skills: Array.isArray(n.skills) ? n.skills : [],
-      ownedSkills: Array.isArray(n.ownedSkills) ? n.ownedSkills : [],
-      assigneeKind: n.assigneeKind ?? null,
-      agentId: n.agentId ?? null,
-      sessionKey: n.sessionKey ?? null,
-    }))
-    .sort((a, b) => a.key.localeCompare(b.key));
-  const normEdges = [...(edges || [])]
-    .map((e: SqlRow) => ({
-      fromKey: String(e.fromKey || ''),
-      toKey: String(e.toKey || ''),
-      kind: String(e.kind || 'flow'),
-      label: String(e.label || ''),
-      guardJson: e.guardJson ?? null,
-      maxIterations: e.maxIterations ?? null,
-    }))
-    .sort((a, b) => `${a.fromKey}\0${a.toKey}\0${a.kind}`.localeCompare(`${b.fromKey}\0${b.toKey}\0${b.kind}`));
-  const normSessions = [...(sessions || [])]
-    .map((s: SqlRow) => ({
-      key: String(s.key || ''),
-      name: String(s.name || ''),
-      kind: String(s.kind || ''),
-      agentId: s.agentId ?? null,
-      model: String(s.model || ''),
-    }))
-    .sort((a, b) => a.key.localeCompare(b.key));
-  return JSON.stringify({
-    defaultL1AgentId: defaultL1AgentId ?? null,
-    nodes: normNodes,
-    edges: normEdges,
-    sessions: normSessions,
-  });
+  const normNodes = [...(nodes || [])].map((n: SqlRow) => ({
+    key: String(n.key || ''), name: String(n.name || ''), kind: String(n.kind || ''), nodeRole: String(n.nodeRole || ''),
+    x: Number(n.x || 0), y: Number(n.y || 0), prompt: String(n.prompt || ''), outcome: n.outcome ?? null,
+    configJson: String(n.configJson || '{}'), skills: Array.isArray(n.skills) ? n.skills : [],
+    ownedSkills: Array.isArray(n.ownedSkills) ? n.ownedSkills : [], assigneeKind: n.assigneeKind ?? null,
+    agentId: n.agentId ?? null, sessionKey: n.sessionKey ?? null,
+  })).sort((a, b) => a.key.localeCompare(b.key));
+  const normEdges = [...(edges || [])].map((e: SqlRow) => ({
+    fromKey: String(e.fromKey || ''), toKey: String(e.toKey || ''), kind: String(e.kind || 'flow'), label: String(e.label || ''),
+    guardJson: e.guardJson ?? null, maxIterations: e.maxIterations ?? null,
+  })).sort((a, b) => `${a.fromKey}\0${a.toKey}\0${a.kind}`.localeCompare(`${b.fromKey}\0${b.toKey}\0${b.kind}`));
+  const normSessions = [...(sessions || [])].map((s: SqlRow) => ({
+    key: String(s.key || ''), name: String(s.name || ''), kind: String(s.kind || ''), agentId: s.agentId ?? null, model: String(s.model || ''),
+  })).sort((a, b) => a.key.localeCompare(b.key));
+  return JSON.stringify({ defaultL1AgentId: defaultL1AgentId ?? null, nodes: normNodes, edges: normEdges, sessions: normSessions });
 }
 
 export function listDesignGraphs(db: SqlDb, scope: Scope, publishedOnly = false): SqlRow[] {
@@ -327,3 +307,13 @@ export function readVersionExportData(db: SqlDb, scope: Scope, version: SqlRow) 
   const sessions = listGraphSessions(db, scope, version.id).map((s: SqlRow) => ({ key: s.key, name: s.name, kind: s.kind, agentName: s.kind === 'l1_owner' ? null : (s.agentName || null), model: s.model || '' }));
   return { number: version.version, status: version.status, defaultL1Agent: defaultL1Name, nodes, edges, assignments, agents, sessions };
 }
+
+/* —— 跨表投影（设计与 Agent 表） —— */
+export const publishedGraphByName = (db: SqlDb, graphName: string) =>
+  db.prepare("SELECT g.id graphId, gv.default_l1_agent_id l1 FROM graphs g JOIN graph_versions gv ON gv.graph_id=g.id AND gv.status='published' WHERE g.archived_at IS NULL AND (g.name=? OR g.key=?) ORDER BY gv.version DESC LIMIT 1").get(graphName, graphName);
+export const sharedGraphExists = (gdb: SqlDb, graphName: string) =>
+  !!gdb.prepare("SELECT 1 FROM global_graphs gg JOIN global_graph_versions gv ON gv.graph_id=gg.id AND gv.status='published' WHERE gg.archived_at IS NULL AND gg.name=? LIMIT 1").get(graphName);
+export const publishedGraphVersions = (db: SqlDb) =>
+  db.prepare("SELECT g.name,gv.version FROM graphs g JOIN graph_versions gv ON gv.graph_id=g.id AND gv.status='published' WHERE g.archived_at IS NULL ORDER BY g.name").all();
+export const sharedGraphVersions = (gdb: SqlDb) =>
+  gdb.prepare("SELECT gg.name,gv.version FROM global_graphs gg JOIN global_graph_versions gv ON gv.graph_id=gg.id AND gv.status='published' WHERE gg.archived_at IS NULL ORDER BY gg.name").all();

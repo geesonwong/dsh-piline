@@ -1,8 +1,10 @@
 // Six flattened /piline-* slash commands with BoundedMap two-step stop confirmation.
 import { BoundedMap } from '../core/change-bus.js';
 import { type WorkspaceContext } from '../core/store-manager.js';
-import { padDisplayId, resolveTaskRef } from '../repo/task-repo.js';
-import { agentKindRowOf, publishedGraphByName, publishedGraphVersions, recentActiveTasks, runningAgentCountOf, sharedGraphExists, sharedGraphVersions } from '../repo/prompt-repo.js';
+import { table } from '../core/db.js';
+import { padDisplayId, recentActiveTasks, resolveTaskRef } from '../repo/execution-repo.js';
+import { publishedGraphByName, publishedGraphVersions, sharedGraphExists, sharedGraphVersions } from '../repo/design-repo.js';
+import { runningAgentCountOf } from '../repo/session-repo.js';
 
 export const COMMAND_DEFS = [
   { name: 'piline-run', description: '启动 PiLine 任务：/piline-run <工作流名> <需求一句话>；先做启动前校验' },
@@ -25,7 +27,7 @@ export async function runPilineCommand(svc: any, wctx: WorkspaceContext, stopCon
       else if (wctx.globalDb && sharedGraphExists(wctx.globalDb, graphName)) errors.push(`工作流「${graphName}」是全局模板：请先在全局面板点「复制到工作区」，再用本工作区的工作流发起任务。`);
       else if (!errors.length) errors.push(`工作流「${graphName}」不存在或没有已发布版本。`);
     }
-    if (l1Id) { const a = agentKindRowOf(wctx.db, l1Id); if (!a || a.kind !== 'agent' || a.deleted_at) errors.push(`默认 L1 Agent 缺失或不可用：${l1Id}`); }
+    if (l1Id) { const a = table(wctx.db, 'agents').byId(l1Id); if (!a || a.kind !== 'agent' || a.deleted_at) errors.push(`默认 L1 Agent 缺失或不可用：${l1Id}`); }
     try { const cap = agent?.id && svc.runtime?.subagents?.capacityOf?.(agent); if (cap && typeof cap.running === 'number' && typeof cap.limit === 'number' && cap.running >= cap.limit) errors.push(`并发席位已满（${cap.running}/${cap.limit}）：请稍后再试。`); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ }
     if (errors.length) return { kind: 'error', text: '无法启动：\n- ' + errors.join('\n- ') };
     const run = await svc.runTask({ graphId, title: need.slice(0, 80), description: need }, agent, signal, wctx);

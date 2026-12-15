@@ -2,7 +2,7 @@
 import { basename } from 'node:path';
 import { type WorkspaceContext } from '../core/store-manager.js';
 import { iso, listDesignAgents, listDesignGraphs } from '../repo/design-repo.js';
-import { loadWorkspaceSnapshot } from '../repo/task-repo.js';
+import { loadWorkspaceSnapshot } from '../repo/execution-repo.js';
 import { sharedAgentsProjection } from './agent.js';
 import { agentChatsView } from './agent-chat.js';
 import { sharedGraphsProjection } from './workflow.js';

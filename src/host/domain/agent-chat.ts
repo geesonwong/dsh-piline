@@ -4,17 +4,31 @@
 // solo 行在首条消息之前落库，组装时即注入「项目提示词 → Agent 提示词 → 直接对话说明」（见 prompt-section.ts）。
 import { randomUUID } from 'node:crypto';
 import { PilineError, assertCond } from '../core/errors.js';
-import { withImmediateTx } from '../core/db.js';
+import { table, withImmediateTx } from '../core/db.js';
 import { type WorkspaceContext } from '../core/store-manager.js';
 import { splitProviderModel } from '../../shared/wf-validate.js';
-import { reassignSessionId } from '../repo/prompt-repo.js';
 import { agentBasePrompt, projectPromptOfDb } from './skills-config.js';
 import { PROMPT_LAYER_AGENT_TITLE, PROMPT_LAYER_PROJECT_TITLE } from './task-engine.js';
-import {
-  chatAgentRefOf, chatAgentSkills, chatEffortOf, chatEffortsOf, chatModelOf, chatModelsOf, findChatAgent, insertSoloSession, listSoloChats, nextSoloSeq,
-  rememberChatEffort, rememberChatModel,
-} from '../repo/agent-chat-repo.js';
+import { chatEffortOf, chatEffortsOf, chatModelOf, chatModelsOf, rememberChatEffort, rememberChatModel } from '../repo/collab-repo.js';
+import { listSoloChats, nextSoloSeq } from '../repo/session-repo.js';
+import { type SqlRow } from '../repo/sql-types.js';
 
+export const SHARED_AGENT_PREFIX = 'shared:agent:';
+export interface ChatAgentRef { scope: 'workspace' | 'global'; id: string; ref: string; row: SqlRow }
+export function chatAgentRefOf(rawId: SqlRow, rawScope?: SqlRow): { scope: 'workspace' | 'global'; id: string; ref: string } {
+  const id = String(rawId ?? '').trim(), global = String(rawScope ?? '').trim() === 'global' || id.startsWith(SHARED_AGENT_PREFIX);
+  const bare = id.startsWith(SHARED_AGENT_PREFIX) ? id.slice(SHARED_AGENT_PREFIX.length) : id;
+  return { scope: global ? 'global' : 'workspace', id: bare, ref: global ? `${SHARED_AGENT_PREFIX}${bare}` : bare };
+}
+export function findChatAgent(wctx: WorkspaceContext, ref: { scope: 'workspace' | 'global'; id: string; ref: string }): ChatAgentRef | null {
+  if (!ref.id) return null;
+  const db = ref.scope === 'global' ? wctx.globalDb : wctx.db;
+  const row = table(db, ref.scope === 'global' ? 'global_agents' : 'agents').findOne('id=? AND deleted_at IS NULL', ref.id)
+    || (ref.scope === 'workspace' ? table(db, 'agents').findOne('name=? AND deleted_at IS NULL', ref.id) : null);
+  return row ? { ...ref, row } : null;
+}
+export const chatAgentSkills = (wctx: WorkspaceContext, agent: { scope: 'workspace' | 'global'; id: string }): string[] =>
+  table(agent.scope === 'global' ? wctx.globalDb : wctx.db, agent.scope === 'global' ? 'global_agent_skills' : 'agent_skills').findAll('agent_id=? ORDER BY skill_key', agent.id).map((r: SqlRow) => String(r.skill_key));
 /** 直接对话说明：追加在 Agent 提示词之后的一层。 */
 export const SOLO_NOTE_TITLE = '## 直接对话';
 export const SOLO_NOTE = '你是以直接对话方式被调用，没有任务。按需加载技能；简单的单点工作做完即止。';
@@ -91,7 +105,7 @@ export async function startAgentChatDomain(wctx: WorkspaceContext, runtime: any,
   const now = Date.now(), seq = nextSoloSeq(wctx.db, agent.scope === 'workspace' ? agent.id : null, agent.scope === 'global' ? agent.id : null);
   const rowId = randomUUID();
   withImmediateTx(wctx.db, tx => {
-    insertSoloSession(tx, {
+    table(tx, 'agent_sessions').insert({
       id: rowId, workspace_id: wctx.workspaceId, task_id: null, session_key: `solo-${agent.id}-${seq}`, role: 'solo', parent_session_id: null,
       agent_id: agent.scope === 'workspace' ? agent.id : null, global_agent_id: agent.scope === 'global' ? agent.id : null,
       session_id: sessionId, status: message ? 'running' : 'idle', last_active_at: now, model, display_name: displayName,
@@ -108,7 +122,7 @@ export async function startAgentChatDomain(wctx: WorkspaceContext, runtime: any,
     const request: any = { requestId: randomUUID(), sessionId, mode: 'queue', content: [{ type: 'text', text: message }] };
     await sc.prompt(request, p.signal);
     finalSessionId = String(request.sessionId || sessionId);
-    if (finalSessionId !== sessionId) reassignSessionId(wctx.db, finalSessionId, rowId, sessionId);
+    if (finalSessionId !== sessionId) table(wctx.db, 'agent_sessions').patchWhere('id=? AND session_id=?', { session_id: finalSessionId }, rowId, sessionId);
   }
   return { sessionId: finalSessionId, rowId, agentId: agent.ref, agentScope: agent.scope, displayName, model, reasoningEffort: effort, modelApplied, messaged: Boolean(message) };
 }

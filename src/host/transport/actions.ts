@@ -3,7 +3,7 @@ import { PilineError, mustGet } from '../core/errors.js';
 import { validateActionPayload, type ActionPayload, type ActionBody } from '../../shared/action-contracts.js';
 import { READONLY_WORKSPACE_ACTIONS, READONLY_GLOBAL_ACTIONS } from '../../shared/contracts.js';
 import type { WorkspaceContext } from '../core/store-manager.js';
-import { sharedVersionStatusOf } from '../repo/prompt-repo.js';
+import { table } from '../core/db.js';
 import { createAgentDomain, deleteAgentDomain, normalizeScope, saveAgentDomain, setAvatarDomain, setDefaultL1AgentDomain } from '../domain/agent.js';
 import { archiveGraphDomain, commitPublishVersion, configImportAllDomain, createGraphDomain, newDraftDomain, publishSkillsCheck, saveGraphDomain, validateGraphDomain } from '../domain/workflow.js';
 import { archiveTaskDomain, pauseTaskDomain, resumeTaskDomain, taskNoteGetDomain, taskNoteSetDomain } from '../domain/task-engine.js';
@@ -48,7 +48,7 @@ const GLOBAL: Record<string, Handler> = {
   'graph.save': mutateGlobal((g, p) => saveGraphDomain(g, 'global', p)),
   'graph.publish': (s, g, p) => {
     const reserved = Array.isArray(p.reservedSkillNames) ? p.reservedSkillNames : undefined, vid = String(p.versionId || '').replace(/^shared:version:/, '');
-    const v = mustGet(sharedVersionStatusOf(g, vid), 'version/not-found', 'Shared version not found.');
+    const v = mustGet(table(g, 'global_graph_versions').byId(vid), 'version/not-found', 'Shared version not found.');
     if (v.status === 'published') return s.globalDesignState();
     const val = validateGraphDomain(g, 'global', vid, reserved);
     if (!val.ok) throw new PilineError('graph/invalid', val.errors.join('；'));
