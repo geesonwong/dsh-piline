@@ -21,9 +21,8 @@ export function parseSkillFrontmatter(text: any): Record<string, string> | null 
   if (!match) return null;
   const header: Record<string, string> = {};
   for (const line of match[1].split(/\r?\n/)) {
-    const kv = /^([A-Za-z0-9_-]+):\s*(.*)$/.exec(line);
-    if (!kv) continue;
-    const raw = kv[2].trim(), quoted = raw.length >= 2 && ((raw[0] === '"' && raw.at(-1) === '"') || (raw[0] === "'" && raw.at(-1) === "'"));
+    const kv = /^([A-Za-z0-9_-]+):\s*(.*)$/.exec(line); if (!kv) continue;
+    const raw = kv[2].trim(), q = raw[0], quoted = raw.length >= 2 && (q === '"' || q === "'") && raw.at(-1) === q;
     header[kv[1]] = quoted ? raw.slice(1, -1) : raw;
   }
   return header;
@@ -45,10 +44,7 @@ export function parseOwnedSkills(raw: any): OwnedSkill[] {
 
 const collectNames = (raw: any, pred?: (s: OwnedSkill) => boolean): string[] => {
   const seen = new Set<string>();
-  for (const s of parseOwnedSkills(raw)) {
-    const name = String(s.name || '').trim();
-    if (name && (!pred || pred(s))) seen.add(name);
-  }
+  for (const s of parseOwnedSkills(raw)) { const name = String(s.name || '').trim(); if (name && (!pred || pred(s))) seen.add(name); }
   return [...seen];
 };
 export const ownedSkillNames = (raw: any): string[] => collectNames(raw);
@@ -58,14 +54,11 @@ export const embeddedOwnedSkillNames = (raw: any): string[] => collectNames(raw,
 
 export function skillFilePathError(path: string): string | null {
   const v = String(path ?? '');
-  if (!v) return '文件路径不能为空。';
-  if (v.includes('..')) return `文件路径「${v}」含 “..”，禁止路径穿越。`;
-  if (v.startsWith('/')) return `文件路径「${v}」不能以 / 开头，必须是相对路径。`;
-  if (v.includes('\\')) return `文件路径「${v}」不能含反斜杠，路径分隔符统一用 /。`;
-  if (v.includes('\0')) return `文件路径「${v}」不能含空字节。`;
-  if (v.endsWith('/')) return `文件路径「${v}」是目录，不是文件。`;
-  if (v.split('/').some(seg => seg === '' || seg === '.')) return `文件路径「${v}」不合法：不能有空段或 “.”。`;
-  return null;
+  const err = !v ? '文件路径不能为空。' : v.includes('..') ? `文件路径「${v}」含 “..”，禁止路径穿越。`
+    : v.startsWith('/') ? `文件路径「${v}」不能以 / 开头，必须是相对路径。` : v.includes('\\') ? `文件路径「${v}」不能含反斜杠，路径分隔符统一用 /。`
+    : v.includes('\0') ? `文件路径「${v}」不能含空字节。` : v.endsWith('/') ? `文件路径「${v}」是目录，不是文件。`
+    : v.split('/').some(seg => seg === '' || seg === '.') ? `文件路径「${v}」不合法：不能有空段或 “.”。` : null;
+  return err;
 }
 
 function validateSkillList(input: any, opts: { reservedNames?: Iterable<string>; label?: string; allowRefs?: boolean } = {}) {
@@ -87,11 +80,7 @@ function validateSkillList(input: any, opts: { reservedNames?: Iterable<string>;
     if (!isObj(item)) return void fail(`${where} 必须是 ${opts.allowRefs ? '{ name } 或 ' : ''}{ name, files } 对象。`);
     const files = isObj(item.files) ? item.files : null;
     const hasContent = Boolean(files && Object.keys(files).some(k => typeof files[k] === 'string' && files[k].length > 0));
-    if (opts.allowRefs && !hasContent) {
-      const name = String(item.name || '').trim();
-      if (checkName(where, name, 'Skill 名')) skills.push({ name, files: {} });
-      return;
-    }
+    if (opts.allowRefs && !hasContent) { const name = String(item.name || '').trim(); if (checkName(where, name, 'Skill 名')) skills.push({ name, files: {} }); return; }
     const name = item.name;
     if (typeof name !== 'string' || !name.trim()) return void fail(`${where} 缺少 name。`);
     if (!files) return void fail(`${where}（${name}）缺少 files 对象。`);
@@ -143,8 +132,7 @@ export function skillFromUpload(entries: Array<{ path?: string; content?: string
     .map(e => ({ path: String(e?.path ?? '').replace(/\\/g, '/').replace(/^\/+/, ''), content: String(e?.content ?? '') }))
     .filter(e => e.path !== '' && !['.DS_Store', 'Thumbs.db'].includes(e.path.split('/').pop() || ''));
   if (!list.length) return { ok: false, errors: ['没有读到任何文件。'], name: '', files };
-  const segs = list.map(e => e.path.split('/'));
-  const stripRoot = segs[0].length > 1 && segs.every(p => p.length > 1 && p[0] === segs[0][0]);
+  const segs = list.map(e => e.path.split('/')), stripRoot = segs[0].length > 1 && segs.every(p => p.length > 1 && p[0] === segs[0][0]);
   for (const e of list) {
     const rel = stripRoot ? e.path.split('/').slice(1).join('/') : e.path, err = skillFilePathError(rel);
     if (err) errors.push(err);
