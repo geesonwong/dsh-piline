@@ -4,13 +4,17 @@ import { pluralText } from '../../shared/ui-format';
 import { tr } from '../i18n';
 import { Avatar } from '../components/Avatar';
 import { StatusIcon } from '../components/Icons';
-import { LEGACY_STATUS_LABEL, TASK_STATUS_LABEL, NODE_STATUS_LABEL, TASK_OUTCOME_LABEL, PAUSE_PHASE_LABEL } from '../../shared/status';
+import { LEGACY_STATUS_LABEL, TASK_STATUS_LABEL, NODE_STATUS_LABEL, TASK_OUTCOME_LABEL, PAUSE_PHASE_LABEL, taskStatusOf, statusTone } from '../../shared/status';
 
 const h = React.createElement;
-/** 旧 UI 状态名（todo/running/blocked/done/terminated/paused）的标签，引用共享词表。 */
+/** LEGACY：Host 视图里旧 UI 状态名（todo/running/blocked/done/terminated/paused）的标签，只作显示兜底；判断状态一律用枚举值。 */
 export const STATUS_LABEL: Record<string, string> = LEGACY_STATUS_LABEL;
 
-export const statusText = (s: any): string => (s && STATUS_LABEL[s]) ? tr(STATUS_LABEL[s]) : (s || '');
+/** 状态词：枚举值（任务 / 环节）优先，旧 UI 名走 LEGACY 兜底；三张表共用同一字典。 */
+export const statusText = (s: any): string => {
+  const k = s && ((TASK_STATUS_LABEL as Record<string, string>)[s] || (NODE_STATUS_LABEL as Record<string, string>)[s] || STATUS_LABEL[s]);
+  return k ? tr(k) : (s || '');
+};
 export const taskStatusText = (s: any): string => (s && (TASK_STATUS_LABEL as Record<string, string>)[s]) ? tr((TASK_STATUS_LABEL as Record<string, string>)[s]) : tr('ws.taskDirsStatusUnknown');
 /** v0.4.0 M1：环节显示状态（displayStatus 回退旧 status）+ 按词表取标签。 */
 export const nodeDisplayStatus = (n: any): string => (n && (n.displayStatus || n.status)) || '';
@@ -19,11 +23,11 @@ export const nodeStatusText = (s: any): string => { const k = s && ((NODE_STATUS
 export const taskStatusExtra = (t: any): string => {
   if (!t) return '';
   if (t.status === 'paused' && t.pausePhase === 'draining') return tr(PAUSE_PHASE_LABEL.draining);
-  if ((t.status === 'done' || t.status === 'completed') && t.outcome) { const k = TASK_OUTCOME_LABEL[String(t.outcome)]; return k ? tr(k) : ''; }
+  if (taskStatusOf(t) === 'completed' && t.outcome) { const k = TASK_OUTCOME_LABEL[String(t.outcome)]; return k ? tr(k) : ''; }
   return '';
 };
 
-export const statusBadge = (s: any) => h('span', { className: 'pl-sbadge ' + (s || '') }, statusText(s));
+export const statusBadge = (s: any) => h('span', { className: 'pl-sbadge ' + statusTone(s) }, statusText(s));
 export const statusCell = (s: any) => h('span', { className: 'pl-pstatus ' + (s || '') }, h(StatusIcon, { status: s, size: 16 }), statusText(s));
 
 const PRIORITY_LABEL = ['pri.p0', 'pri.p1', 'pri.p2', 'pri.p3', 'pri.p4'];
@@ -88,13 +92,13 @@ export function taskSegments(t: any) {
   const done = count('done'), running = count('running'), blocked = count('blocked');
   return { total: ns.length, done, running, blocked, todo: Math.max(0, ns.length - done - running - blocked) };
 }
-export const taskRank = (t: any): number => taskHumanBlocked(t).length ? 0 : taskAnyBlocked(t) ? 1 : t.status === 'running' ? 2 : t.status === 'todo' ? 3 : 4;
+export const taskRank = (t: any): number => { const st = taskStatusOf(t); return taskHumanBlocked(t).length ? 0 : taskAnyBlocked(t) ? 1 : st === 'running' ? 2 : st === 'not_started' ? 3 : 4; };
 export const taskCountText = (n: number): string => pluralText(n, tr('tasks.groupCountOne'), tr('tasks.groupCount'));
 export function groupAggregate(groupTasks: any[]): string {
   const count = (pred: (t: any) => boolean, key: string) => { const n = groupTasks.filter(pred).length; return n ? tr(key, { n }) : ''; };
   return [
     count(t => taskHumanBlocked(t).length > 0, 'tasks.aggPending'), count(t => !taskHumanBlocked(t).length && taskAnyBlocked(t), 'tasks.aggBlocked'),
-    count(t => !taskAnyBlocked(t) && t.status === 'running', 'tasks.aggRunning'), count(t => !taskAnyBlocked(t) && t.status === 'todo', 'tasks.aggTodo'),
+    count(t => !taskAnyBlocked(t) && taskStatusOf(t) === 'running', 'tasks.aggRunning'), count(t => !taskAnyBlocked(t) && taskStatusOf(t) === 'not_started', 'tasks.aggTodo'),
   ].filter(Boolean).slice(0, 2).join(' · ');
 }
 export const taskMatches = (t: any, q: string): boolean => !q || [t.title, t.displayId, t.graphName].some(v => String(v || '').toLowerCase().includes(q));

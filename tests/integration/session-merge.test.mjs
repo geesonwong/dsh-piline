@@ -125,7 +125,7 @@ test('② planned → running → idle → closed 全链路直接写 agent_sessi
   } finally { close(svc, root); }
 });
 
-test('③ Agent 树四态 planned / running / idle / done 直接读 agent_sessions 表', async () => {
+test('③ Agent 树状态直接读 agent_sessions 表：planned / running / idle / closed / failed（会话枚举）', async () => {
   const { root, ctx } = make(); const svc = newTestService(ctx, {});
   try {
     svc.state(); seedLocalTestWorkflow(svc.db);
@@ -152,16 +152,18 @@ test('③ Agent 树四态 planned / running / idle / done 直接读 agent_sessio
     assert.ok(plannedNode && plannedNode.state === 'planned' && plannedNode.planned === true && plannedNode.sessionId === null, '无 session_id → planned');
     assert.equal(bySid.get('sid-run').state, 'running');
     assert.equal(bySid.get('sid-idle').state, 'idle');
-    assert.equal(bySid.get('sid-done').state, 'done');
-    assert.equal(bySid.get('sid-fail').state, 'done');
+    assert.equal(bySid.get('sid-done').state, 'closed');
+    assert.equal(bySid.get('sid-fail').state, 'failed', 'failed 单独保留，不并入已完成');
     for (const sid of ['sid-run', 'sid-idle', 'sid-done', 'sid-fail']) assert.equal(bySid.get(sid).parentSessionId, 'sid-l1');
     assert.equal(bySid.get('sid-run').parentSessionId, 'sid-l1', 'L2 通过 parent_session_id 挂在 L1 下');
     assert.equal(bySid.get('sid-run').taskId, task.id);
     assert.equal(bySid.get('sid-run').nodeId, null, '树不再拼节点/租约');
-    /* 任务关闭后，仍 idle 的会话也显示 done（状态由「会话状态 OR 任务已关闭」派生）。 */
+    /* 任务关闭后，仍 running/idle 的会话显示 closed（状态由「会话状态 OR 任务已关闭」派生）；failed 行保留 failed。 */
     svc.db.prepare("UPDATE tasks SET status='completed' WHERE id=?").run(task.id);
     const closedTree = svc.state().agentTree;
-    assert.equal(closedTree.flat.find(n => n.sessionId === 'sid-run').state, 'done', '任务已关闭 → 运行/空闲态显示 done');
+    assert.equal(closedTree.flat.find(n => n.sessionId === 'sid-run').state, 'closed', '任务已关闭 → 运行/空闲态显示 closed');
+    assert.equal(closedTree.flat.find(n => n.sessionId === 'sid-fail').state, 'failed', '任务关闭不覆盖 failed');
+    assert.equal(closedTree.flat.find(n => n.sessionId === 'sid-idle').state, 'closed', '任务关闭 → 空闲态显示 closed');
     assert.equal(closedTree.flat.find(n => n.sessionRowId === 'r-plan').state, 'planned', 'planned 不受任务关闭覆盖');
   } finally { close(svc, root); }
 });

@@ -12,6 +12,7 @@ import { ConfirmButton, FOCUSABLE, useDialogFocus, useScopeRect, scopedStyle } f
 import { FitToBox, TaskFlowCanvas, CanvasLegend } from '../../components/FlowCanvasCore';
 import { renderMarkdown } from '../../markdown';
 import { taskFlowLayout } from '../../../shared/canvas-fit';
+import { isClosedTaskStatus, taskStatusOf } from '../../../shared/status';
 import { WorkspaceFiles } from './WorkspaceFiles';
 
 const DYN_PAGE = 20, NOTE_KEY_RE = /^[A-Za-z0-9_.-]{1,64}$/, TAB_KEYS = ['b', 'c', 'd'] as const;
@@ -65,12 +66,12 @@ export function TaskDetailDrawer({ task, agents, act, busy, close, onClose, onEd
   const agentsById = agents instanceof Map ? agents : agentById(agents || []);
   const normal = nodes.filter((n: any) => n.nodeRole === 'normal'), st = taskSegments(task), pri = priorityBadge(task.priority), leadAgent = agentsById.get(task.l1AgentId);
   const humanBlocked = taskHumanBlocked(task), runningNode = normal.find((n: any) => n.status === 'running');
-  const readyNode = normal.find((n: any) => n.status !== 'done' && n.status !== 'terminated' && n.isReady), finished = task.status === 'done' || task.status === 'terminated';
+  const readyNode = normal.find((n: any) => n.status !== 'done' && n.status !== 'terminated' && n.isReady), finished = isClosedTaskStatus(taskStatusOf(task));
   const liveW = dragW || drawerW, panelW = rect ? (rect.width < PL_DRAWER_W.def ? rect.width : Math.min(liveW, rect.width)) : liveW;
 
   const primary = humanBlocked[0]
     ? { label: tr('common.confirmAction'), title: tr('tasks.detail.humanConfirm', { name: humanBlocked[0].name }), run: () => decisionBus.open({ kind: 'gate', taskId: task.id, nodeId: humanBlocked[0].id }) }
-    : task.status === 'todo' ? { label: tr('tasks.actionStart'), run: () => runTask(task.id, ctx, sessionId, task) }
+    : taskStatusOf(task) === 'not_started' ? { label: tr('tasks.actionStart'), run: () => runTask(task.id, ctx, sessionId, task) }
     : task.status === 'running' && (runningNode || readyNode) ? { label: tr('tasks.actionComplete'), run: () => act('task.complete', { taskId: task.id, nodeId: (runningNode || readyNode).id }) } : null;
 
   const applyNoteResult = (r: any) => {
@@ -104,7 +105,7 @@ export function TaskDetailDrawer({ task, agents, act, busy, close, onClose, onEd
   const dynamics = useMemo(() => buildDynamics(task), [task.notices, task.consults, task.events]);
   const focusNode = runningNode || humanBlocked[0] || normal.find((n: any) => n.status === 'blocked') || readyNode || normal[normal.length - 1] || null;
   const summaryText = finished
-    ? tr(task.status === 'done' ? 'tasks.detail.summaryDone' : 'tasks.detail.summaryTerminated', { done: st.done, total: st.total })
+    ? tr(taskStatusOf(task) === 'completed' ? 'tasks.detail.summaryDone' : 'tasks.detail.summaryTerminated', { done: st.done, total: st.total })
     : focusNode ? tr('tasks.detail.summaryNode', { status: nodeStatusText(nodeDisplayStatus(focusNode)), name: `${focusNode.displayId || ''} ${focusNode.name || ''}`.trim() }) : tr('tasks.detail.noEvents');
   const dynItems = dynamics.slice(0, dynLimit), desc = String(task.description || '');
   const descLong = desc.length > 320 || desc.split('\n').length > 8, currentLabel = focusNode ? String(focusNode.name || '') : '', emptyVal = <span className="pl-muted">{tr('tasks.emptyValue')}</span>;

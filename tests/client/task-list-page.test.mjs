@@ -116,22 +116,22 @@ test('breakpoint classes: narrow <520, medium 520-760, wide >760', async () => {
   assert.match(src, /\.pl-tv\.narrow \.pl-group-head\{padding-left:5px/, 'group head text edge aligns with card edge (0px diff)');
 });
 
-/* ⑤ Zen 空态：一句说明 + 两个按钮，不含旧开发者口吻 */
-test('zen empty state has two guide buttons and no developer-voice copy', () => {
-  const zen = sliceBetween(src, '<div className="pl-zen-note">', '</EmptyBox>)}</>');
-  assert.ok(zen.includes("tr('tasks.zenShowAll')"), 'show-all button');
-  assert.ok(zen.includes("tr('tasks.zenExit')"), 'exit-zen button');
-  assert.ok(zen.includes("setFilter('all')") && zen.includes('setZen(false)'), 'both buttons act');
+/* ⑤ ZEN 按钮：三态循环、文案固定大写 ZEN 且不带前置圆点；旧的 Zen 专注列表（空态两按钮）已整体删除 */
+test('zen button cycles three modes; old zen list and its copy are gone', () => {
   assert.ok(!src.includes('Zen: only blocked and running nodes'), 'old developer-voice copy removed');
   assert.ok(!/Zen：仅显示/.test(src), 'old zh developer-voice copy removed');
-  assert.equal(dict.zh['tasks.zenHint'], 'Zen 只显示阻塞与运行中的环节，便于聚焦待处理的工作');
-  assert.equal(dict.zh['tasks.zenShowAll'], '显示全部任务');
-  assert.equal(dict.zh['tasks.zenExit'], '退出 Zen');
+  assert.ok(!src.includes('pl-zen-note') && !src.includes('pl-zen-task') && !src.includes('zenRows'), 'old zen list rendering and styles must be gone');
+  for (const gone of ['tasks.zenHint', 'tasks.zenEmpty', 'tasks.zenShowAll', 'tasks.zenExit']) {
+    assert.ok(!(gone in dict.zh) && !(gone in dict.en), `old zen copy key must be deleted: ${gone}`);
+  }
   // D4=C：Zen 不翻译；2026-12-08 二次反馈——按钮文案固定大写 ZEN，且不再带前置圆点
   assert.equal(dict.zh['tasks.zen'], 'ZEN');
   assert.equal(dict.en['tasks.zen'], 'ZEN');
-  const zenBtn = sliceBetween(src, "className={'pl-zen' + (zen ? ' on' : '')}", '</button>');
+  const zenBtn = sliceBetween(src, "className={'pl-zen' + (on ? ' on ' + mode : '')}", '</button>');
   assert.ok(zenBtn.includes('<span className="lbl">') && !zenBtn.includes('dot'), 'zen button must not render the leading dot');
+  assert.match(zenBtn, /aria-pressed=\{on\}/, 'zen button exposes aria-pressed');
+  assert.match(src, /modeText = on \? tr\(ZEN_MODE_LABEL\[mode\]\) : ''/, 'active mode text comes from the dictionary');
+  assert.match(zenBtn, /aria-label=\{on \? `\$\{tr\('tasks\.zen'\)\} · \$\{modeText\}` : tr\('tasks\.zen'\)\}/, 'aria-label names the active mode');
   assert.ok(!src.includes('.pl-zen .dot'), 'zen dot stylesheet rule must be gone');
 });
 
@@ -145,7 +145,7 @@ test('T1: groups no longer flex-shrink; scroll stays on .pl-task-main', () => {
 /* T4/T5：搜索满宽一行；⋯ 菜单整块删除 */
 test('T4/T5: search full-width row; ⋯ menu deleted from task toolbar', () => {
   assert.match(src, /\.pl-task-search\{flex:1 1 auto;min-width:0;width:100%\}/, 'search input fills the row');
-  assert.match(src, /\{!zen \? <div className="pl-task-searchrow"><input className="pl-input pl-task-search"[\s\S]{0,400}?\/><\/div> : null\}/, 'search row always rendered (outside zen)');
+  assert.match(src, /<div className="pl-task-searchrow"><input className="pl-input pl-task-search"[\s\S]{0,400}?\/><\/div>/, 'search row always rendered');
   const toolbar = sliceBetween(src, '<div className="pl-task-toolbar">', '{colOpen ? <EscapeCatch');
   assert.ok(!toolbar.includes("toolsOpen"), '⋯ button must be gone');
   assert.ok(!toolbar.includes("tr('common.search')"), 'duplicate Search menu item must be gone');

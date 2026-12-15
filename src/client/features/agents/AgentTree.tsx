@@ -4,11 +4,13 @@ import { relativeTime } from '../../lib/format';
 import { loadTreeUi, saveTreeUi } from '../../store/prefs';
 import { ChevronsIcon, FoldIcon } from '../../components/Icons';
 import { Avatar } from '../../components/Avatar';
-import { TREE_STATES, TREE_STATE_LABEL as WORD_TREE_STATE_LABEL } from '../../../shared/status';
+import { SESSION_STATUSES, SESSION_STATUS_LABEL, TREE_FILTER_STATES } from '../../../shared/status';
 
-const TREE_STATE_LABEL: Record<string, string> = WORD_TREE_STATE_LABEL;
-const TREE_FILTER_STATES = TREE_STATES;
-const treeStateOf = (t: any) => TREE_STATES.includes(t.state) ? t.state : (t.status === 'running' ? 'running' : 'idle');
+/* 树行文字与筛选键都用会话枚举：planned / running / idle / closed / failed（closed 显示「已完成」，failed 单列）。 */
+const TREE_STATE_LABEL: Record<string, string> = SESSION_STATUS_LABEL;
+const treeStateOf = (t: any) => ((SESSION_STATUSES as readonly string[]).includes(t.state) ? t.state : (t.status === 'running' ? 'running' : 'idle'));
+/* 偏好迁移：旧版把已关闭记成 done，读入时归到 closed；其余非法值回全部。 */
+const bootStatusF = (raw: unknown): string => ((SESSION_STATUSES as readonly string[]).includes(raw as string) ? raw : raw === 'done' ? 'closed' : 'all') as string;
 const shortTaskLabel = (label: string, id: string) => { const m = String(label || '').match(/^\S+/); return m && /^[A-Za-z]+-?\d+$/.test(m[0]) ? m[0] : (String(label || id || '').trim().slice(0, 10) || tr('agents.tree.f.task')); };
 const flatOf = (list: any[], acc: any[] = []) => { for (const n of list) { acc.push(n); flatOf(n.children || [], acc); } return acc; };
 const prune = (node: any, pred: (n: any) => boolean): any => { const kids = (node.children || []).map((c: any) => prune(c, pred)).filter(Boolean); return pred(node) || kids.length ? { ...node, children: kids } : null; };
@@ -17,7 +19,7 @@ export function AgentTree({ treeData, agents, instances, onOpen, hideTitle }: an
   /* v0.4 M4：树直接读 agent_sessions 行——instances 以 sessionRowId（行 id）对齐取会话名。 */
   const instBySession = new Map<string, any>((instances || []).map((i: any) => [String(i.id), i]));
   const ui0 = useRef<any>(null); if (ui0.current === null) ui0.current = loadTreeUi();
-  const [statusF, setStatusF] = useState(String(ui0.current.status || 'all')), [taskF, setTaskF] = useState(String(ui0.current.task || 'all'));
+  const [statusF, setStatusF] = useState(bootStatusF(ui0.current.status)), [taskF, setTaskF] = useState(String(ui0.current.task || 'all'));
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set(Array.isArray(ui0.current.collapsed) ? ui0.current.collapsed : [])), [pop, setPop] = useState<string | null>(null);
   const popTimer = useRef<any>(null), bootRef = useRef(false);
   useEffect(() => { saveTreeUi({ status: statusF, task: taskF, collapsed: [...collapsed] }); }, [statusF, taskF, collapsed]);
@@ -26,7 +28,7 @@ export function AgentTree({ treeData, agents, instances, onOpen, hideTitle }: an
   const nested = Array.isArray(treeData) ? treeData : [];
   /* v0.4 M4：根就是各任务的 L1 负责人会话（可能暂无 L2 子会话），不再过滤空子树的根。 */
   const roots = nested;
-  const shown = flatOf(roots), counts: Record<string, number> = { all: shown.length, running: 0, idle: 0, done: 0, planned: 0 }, tasks = new Map<string, string>();
+  const shown = flatOf(roots), counts: Record<string, number> = { all: shown.length, planned: 0, running: 0, idle: 0, closed: 0, failed: 0 }, tasks = new Map<string, string>();
   for (const n of shown) { const s = treeStateOf(n); if (s in counts) counts[s]++; if (n.taskId && !tasks.has(n.taskId)) tasks.set(n.taskId, `${n.taskDisplayId || ''} ${n.taskTitle || ''}`.trim()); }
   let items = roots;
   if (statusF !== 'all') items = items.map(n => prune(n, x => treeStateOf(x) === statusF)).filter(Boolean);

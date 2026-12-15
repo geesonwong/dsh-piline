@@ -1,11 +1,13 @@
 /* v0.4.0 M0 状态词表守卫：
    - 词表里每个 i18n 键在字典 zh/en 都有非空值；
    - Task 状态集合 = schema.sql tasks.status CHECK；Node 库状态集合 = nodes.status CHECK；
-   - 允许流转表每个 from/to 都是合法状态，且与方案正本 §3.2 / §4.3 一一对应。 */
+   - 允许流转表每个 from/to 都是合法状态，且与方案正本 §3.2 / §4.3 一一对应；
+   - 界面状态词与枚举一一对应（任务 / 环节 / 会话 三张中英映射表），已核对的 6 处偏差不再出现。 */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import * as status from '../../lib/shared/status.js';
+import { ZEN_MODE_LABEL } from '../../lib/shared/task-filter.js';
 
 const dict = JSON.parse(readFileSync(new URL('../../docs/i18n-dictionary-v1.json', import.meta.url), 'utf8'));
 const schema = readFileSync(new URL('../../db/workspace/schema.sql', import.meta.url), 'utf8');
@@ -26,20 +28,19 @@ test('wordbook: label maps cover exactly the declared status sets', () => {
   assert.deepEqual(Object.keys(status.TASK_STATUS_LABEL).sort(), [...status.TASK_STATUSES].sort());
   assert.deepEqual(Object.keys(status.NODE_STATUS_LABEL).sort(), [...status.NODE_STATUSES].sort());
   assert.deepEqual(Object.keys(status.SESSION_STATUS_LABEL).sort(), [...status.SESSION_STATUSES].sort());
-  assert.deepEqual(Object.keys(status.TREE_STATE_LABEL).sort(), [...status.TREE_STATES].sort());
+  assert.deepEqual([...status.TREE_FILTER_STATES].sort(), [...status.SESSION_STATUSES].sort());
+  assert.deepEqual(Object.keys(status.LEGACY_TASK_VIEW_STATUS).sort(), [...status.TASK_STATUSES].sort());
   assert.deepEqual(Object.keys(status.ATTENTION_LABEL).sort(), [...status.ATTENTION_FLAGS].sort());
   assert.equal(status.ATTENTION_FLAGS.length, 5, 'five orthogonal attention flags');
 });
 
 test('wordbook: every i18n key exists in zh and en with a non-empty value', () => {
   const keys = new Set();
-  for (const map of [status.TASK_STATUS_LABEL, status.NODE_STATUS_LABEL, status.SESSION_STATUS_LABEL, status.TREE_STATE_LABEL, status.ATTENTION_LABEL, status.LEGACY_STATUS_LABEL, status.TASK_OUTCOME_LABEL, status.PAUSE_PHASE_LABEL]) {
+  for (const map of [status.TASK_STATUS_LABEL, status.NODE_STATUS_LABEL, status.SESSION_STATUS_LABEL, status.ATTENTION_LABEL, status.LEGACY_STATUS_LABEL, status.TASK_OUTCOME_LABEL, status.PAUSE_PHASE_LABEL]) {
     for (const k of Object.values(map)) keys.add(k);
   }
-  for (const [key, label] of [...status.TASK_FILTERS, ...status.TASK_STATUS_FILTERS]) keys.add(label);
-  for (const [key] of status.TASK_STATUS_FILTERS) {
-    assert.ok(key === 'all' || status.TASK_STATUSES.includes(key), `filter key ${key} is a task status or all`);
-  }
+  for (const k of ['tasks.filter.status', 'tasks.filter.statusN', 'tasks.filter.statusTitle', 'tasks.filter.keepOne', 'tasks.zen', 'tasks.zenHintTitle']) keys.add(k);
+  for (const label of Object.values(ZEN_MODE_LABEL)) keys.add(label);
   assert.ok(keys.size >= 20, 'wordbook should carry its own label keys');
   for (const key of keys) {
     assert.equal(typeof dict.zh[key], 'string', `missing zh i18n key: ${key}`);
@@ -88,4 +89,87 @@ test('wordbook: transition tables only use legal states and match the design tab
     completed: ['ready'],
     unexecuted: [],
   });
+});
+
+/* 界面状态词 ↔ 枚举一一对应：一个枚举值一个键、一个中文词、一个英文词（zh / en 各一张表）。 */
+const WORDS = {
+  task: {
+    not_started: ['未开始', 'Not started'], running: ['进行中', 'Running'], paused: ['暂停中', 'Paused'],
+    completed: ['已完成', 'Completed'], terminated: ['已终止', 'Terminated'],
+  },
+  node: {
+    not_started: ['未开始', 'Not started'], ready: ['待领取', 'Ready to claim'], running: ['进行中', 'Running'],
+    awaiting: ['待确认', 'Awaiting confirmation'], blocked: ['受阻', 'Blocked'], completed: ['已完成', 'Completed'],
+    unexecuted: ['未执行', 'Not executed'], paused: ['已暂停', 'Paused'],
+  },
+  session: {
+    planned: ['计划中', 'Planned'], running: ['运行中', 'Running'], idle: ['空闲', 'Idle'],
+    closed: ['已完成', 'Completed'], failed: ['失败', 'Failed'],
+  },
+};
+const LABEL_MAPS = { task: status.TASK_STATUS_LABEL, node: status.NODE_STATUS_LABEL, session: status.SESSION_STATUS_LABEL };
+
+test('wordbook: every status word maps one enum value to one key, one zh word and one en word', () => {
+  for (const [entity, words] of Object.entries(WORDS)) {
+    const labels = LABEL_MAPS[entity];
+    assert.deepEqual(Object.keys(words).sort(), Object.keys(labels).sort(), `${entity}: word table covers exactly the label map`);
+    const zhSeen = new Map(), enSeen = new Map();
+    for (const [value, [zh, en]] of Object.entries(words)) {
+      const key = labels[value];
+      assert.equal(dict.zh[key], zh, `${entity}.${value} zh word must be exactly one value`);
+      assert.equal(dict.en[key], en, `${entity}.${value} en word must be exactly one value`);
+      if (zhSeen.has(zh)) assert.equal(zhSeen.get(zh), key, `${entity}: zh word「${zh}」is reused by ${zhSeen.get(zh)} and ${key}`);
+      if (enSeen.has(en)) assert.equal(enSeen.get(en), key, `${entity}: en word「${en}」is reused by ${enSeen.get(en)} and ${key}`);
+      zhSeen.set(zh, key); enSeen.set(en, key);
+    }
+  }
+});
+
+test('wordbook: the six known status-word deviations no longer exist', () => {
+  const allZh = Object.values(dict.zh).join('\n'), allEn = Object.values(dict.en).join('\n');
+  // ① 「被阻塞」旧词删除，受阻只有一个键
+  assert.ok(!Object.hasOwn(dict.zh, 'canvas.nodeStatus.blocked') && !Object.hasOwn(dict.en, 'canvas.nodeStatus.blocked'), 'canvas.nodeStatus.blocked key deleted');
+  assert.ok(!allZh.includes('被阻塞'), '「被阻塞」must not appear anywhere in zh');
+  assert.equal(dict.zh[status.NODE_STATUS_LABEL.blocked], '受阻');
+  assert.equal(dict.en[status.NODE_STATUS_LABEL.blocked], 'Blocked');
+  // ② 计划中
+  assert.equal(dict.zh[status.SESSION_STATUS_LABEL.planned], '计划中');
+  assert.equal(dict.en[status.SESSION_STATUS_LABEL.planned], 'Planned');
+  // ③ Agent 树不再用 done 作筛选键；closed 显示已完成、failed 单列失败
+  const tree = readFileSync(new URL('../../src/client/features/agents/AgentTree.tsx', import.meta.url), 'utf8');
+  assert.ok(!/done: 0|TREE_STATES|'idle', 'done'/.test(tree), "AgentTree must not use 'done' as a state or filter key");
+  assert.deepEqual([...status.TREE_FILTER_STATES], ['planned', 'running', 'idle', 'closed', 'failed']);
+  assert.equal(dict.zh[status.SESSION_STATUS_LABEL.closed], '已完成');
+  assert.equal(dict.en[status.SESSION_STATUS_LABEL.closed], 'Completed');
+  assert.equal(dict.zh[status.SESSION_STATUS_LABEL.failed], '失败');
+  // ④ todo / done 只允许出现在 shared/status.ts 的 LEGACY 边界
+  const client = readdirSync(new URL('../../src/client', import.meta.url), { recursive: true })
+    .filter(p => /\.(ts|tsx)$/.test(String(p))).map(p => readFileSync(new URL(`../../src/client/${p}`, import.meta.url), 'utf8')).join('\n');
+  /* 只管任务：环节的 Host 视图仍输出旧名（todo/done），显示一律走 displayStatus。 */
+  const taskCompare = /\b(t|task)\.status\)?\s*(===|!==)\s*'(todo|done)'|'(todo|done)'\s*(===|!==)\s*(t|task)\.status/;
+  const clientFiles = readdirSync(new URL('../../src/client', import.meta.url), { recursive: true }).filter(p => /\.(ts|tsx)$/.test(String(p)));
+  const offenders = clientFiles.filter(p => taskCompare.test(readFileSync(new URL(`../../src/client/${p}`, import.meta.url), 'utf8')));
+  assert.deepEqual(offenders, [], `client must not compare task status against todo/done: ${offenders.join(', ')}`);
+  assert.ok(client.includes('taskStatusOf('), 'sanity: client uses the boundary helper');
+  assert.ok(!/TASK_UI_STATUS/.test(client), 'TASK_UI_STATUS (enum -> legacy names) must not be used by the client');
+  // ⑤ 英文用词统一
+  for (const key of ['canvas.nodeStatus.done', 'agents.tree.st.completed']) assert.equal(dict.en[key], 'Completed', `${key} en`);
+  // ⑥ Agent 树残留的枚举外状态键删除
+  for (const key of ['agents.tree.st.blocked', 'agents.tree.st.terminated', 'agents.tree.st.unbound', 'tasks.filterPending', 'tasks.attention.label']) {
+    assert.ok(!Object.hasOwn(dict.zh, key) && !Object.hasOwn(dict.en, key), `enum-external key must be deleted: ${key}`);
+  }
+  assert.deepEqual(Object.keys(dict.zh).filter(k => k.startsWith('agents.tree.st.')).sort(), [...status.SESSION_STATUSES].map(s => status.SESSION_STATUS_LABEL[s]).sort(), 'agents.tree.st.* holds exactly the five session enum words');
+  assert.ok(!Object.values(dict.zh).includes('等待中'), 'no enum-external status words');
+});
+
+test('wordbook: legacy boundary maps Host view names to enum values and is the only place that knows todo/done', () => {
+  assert.equal(status.taskStatusOf({ status: 'todo' }), 'not_started');
+  assert.equal(status.taskStatusOf({ status: 'done' }), 'completed');
+  assert.equal(status.taskStatusOf({ status: 'completed' }), 'completed');
+  assert.equal(status.taskStatusOf({ status: 'weird' }), 'weird');
+  assert.equal(status.taskStatusOf(null), '');
+  const sharedDir = readdirSync(new URL('../../src/shared', import.meta.url)).filter(n => /\.ts$/.test(n));
+  const legacyCompare = /status'\)?\s*(===|!==)\s*'(todo|done)'|'(todo|done)'\s*(===|!==)|TASK_UI_STATUS/;
+  const offenders = sharedDir.filter(n => n !== 'status.ts' && legacyCompare.test(readFileSync(new URL(`../../src/shared/${n}`, import.meta.url), 'utf8')));
+  assert.deepEqual(offenders, [], `legacy todo/done literals outside the boundary: ${offenders.join(', ')}`);
 });

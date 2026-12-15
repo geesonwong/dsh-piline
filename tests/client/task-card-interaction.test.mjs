@@ -21,10 +21,12 @@ test('task-page browse state persists per workspace, transients do not', () => {
   assert.ok(src.includes("const PL_WT_PREFS_PREFIX = 'piline.wt.'"), 'workspace-scoped key prefix missing');
   const save = sliceBetween(src, 'saveWtPrefs(wsId, {', 'openNodes]);');
   /* R22-B2（T5）：搜索框常显（独立满宽一行），searchOpen/toolsOpen 已废除不再持久化。 */
-  for (const key of ['filter', 'zen', 'query', 'opened', 'closed', 'tasks']) {
+  /* 筛选只持久化新字段 statusSet / zenMode；旧 filter / attention / zen 只在读入时迁移，不再写回。 */
+  for (const key of ['statusSet', 'zenMode', 'query', 'opened', 'closed', 'tasks']) {
     assert.ok(save.includes(key), `persisted payload must include ${key}`);
   }
   assert.ok(!/detail|dialog|busy|canvasTask/.test(save), 'transient UI must not be persisted');
+  assert.ok(!/\bfilter:|\battention:|\bzen:/.test(save), 'legacy filter/attention/zen fields must not be written back');
   assert.ok(src.includes('bootRef.current = loadWtPrefs(wsId)'), 'boot must read the stored prefs for the workspace');
   /* v0.2 模块化：集合归一化抽成 bootSet(v)，展开分组/展开任务都从存储值起步。 */
   assert.match(src, /const boot = bootRef\.current, bootSet = \(v: any\) => new Set\(Array\.isArray\(v\) \? v : \[\]\);/, 'stored collections are normalised once');
