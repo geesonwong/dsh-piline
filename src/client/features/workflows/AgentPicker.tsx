@@ -1,11 +1,7 @@
-import React, { useState } from 'react';
-import { tr } from '../../i18n';
-import { isShared, srcTagOf } from '../../lib/format';
-import { Avatar } from '../../components/Avatar';
-import { Modal } from '../../components/Modal';
+import React, { useState } from 'react'; import { tr } from '../../i18n'; import { isShared, srcTagOf } from '../../lib/format';
+import { Avatar } from '../../components/Avatar'; import { Modal } from '../../components/Modal';
 
-export function AgentPicker({ title, scope, agents, mode, currentL1, currentKey, onPick, onClose }: any) {
-  const [q, setQ] = useState(''), needle = q.trim().toLowerCase();
+export function AgentPicker({ title, scope, agents, mode, currentL1, currentKey, onPick, onClose }: any) { const [q, setQ] = useState(''), needle = q.trim().toLowerCase();
   const pool = (agents || []).filter((a: any) => !isShared(a.id) && (mode === 'human' ? a.kind === 'human' : a.kind !== 'human'));
   const list = !needle ? pool : pool.filter((a: any) => [a.displayName, a.name, a.role].join(' ').toLowerCase().includes(needle));
   const row = (key: string, agent: any, label: string, desc: string, tag: string | null, on: boolean, pick: () => void) => (
