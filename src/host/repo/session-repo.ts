@@ -4,7 +4,6 @@ export const sessionRefRow = (db: SqlDb, sessionId: SqlRow) => db.prepare('SELEC
 export const activeNodeOfInstance = (db: SqlDb, taskId: SqlRow, instanceRowId: string) =>
   db.prepare("SELECT id FROM nodes WHERE task_id=? AND assignee_session_id=? ORDER BY CASE status WHEN 'running' THEN 0 WHEN 'blocked' THEN 1 WHEN 'not_started' THEN 2 ELSE 3 END, updated_at DESC LIMIT 1").get(taskId, instanceRowId);
 export const sessionRowBySessionId = (db: SqlDb, sessionId: string) => db.prepare('SELECT * FROM agent_sessions WHERE session_id=?').get(sessionId) || null;
-export const sessionIdExists = (db: SqlDb, sessionId: string) => !!db.prepare('SELECT id FROM agent_sessions WHERE session_id=?').get(sessionId);
 export const setSessionStatus = (db: SqlDb, status: string, now: number, rowId: string) => db.prepare('UPDATE agent_sessions SET status=?, last_active_at=? WHERE id=?').run(status, now, rowId);
 export const childBelongsToParent = (db: SqlDb, childId: string, parentSessionId: SqlRow) =>
   !!db.prepare('SELECT 1 FROM agent_sessions WHERE session_id=? AND parent_session_id=?').get(childId, parentSessionId);

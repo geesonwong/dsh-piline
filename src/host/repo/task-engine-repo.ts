@@ -1,6 +1,5 @@
 // Task/node execution data access (repo layer; T014 S2 从 domain/task-engine.ts 收口). SQL 原样搬移，语义/列清单不变。
 import { SqlDb, SqlRow } from './sql-types.js';
-import { SCOPE_TABLES, Scope } from './design-repo.js';
 
 export const taskRowAny = (db: SqlDb, taskId: SqlRow) => db.prepare('SELECT * FROM tasks WHERE id=?').get(String(taskId));
 export const nodeRowsOfTask = (db: SqlDb, taskId: SqlRow) => db.prepare('SELECT * FROM nodes WHERE task_id=?').all(taskId);
@@ -126,7 +125,6 @@ export const assignmentSlugRows = (tx: SqlDb, versionId: string) => tx.prepare(`
       THEN COALESCE((SELECT p.name FROM agents p WHERE p.display_name = ag.display_name AND p.name NOT GLOB 'shared_*' AND p.deleted_at IS NULL ORDER BY p.created_at, p.rowid LIMIT 1), ag.name)
       ELSE ag.name END slug
     FROM node_assignments na LEFT JOIN agents ag ON ag.id=na.agent_id WHERE na.graph_version_id=? ORDER BY na.created_at, na.node_key`).all(versionId);
-export const scopedAgentRow = (db: SqlDb, scope: Scope, id: string) => db.prepare(`SELECT * FROM ${SCOPE_TABLES[scope].agents} WHERE id=?`).get(id);
 export const sessionModelRowOf = (tx: SqlDb, instanceId: string) => tx.prepare('SELECT model FROM agent_sessions WHERE id=?').get(String(instanceId)) || null;
 export const sessionRowById = (db: SqlDb, id: string) => db.prepare('SELECT * FROM agent_sessions WHERE id=?').get(id) || null;
 export const instanceRowOf = (db: SqlDb, id: string) => db.prepare('SELECT * FROM agent_sessions WHERE id=?').get(id) || null;

@@ -174,28 +174,6 @@ export function ValueEntity({ avatar, name, slug, badge, subline }: any) {
     </div>);
 }
 
-/* 值区原子三：多值芯片，支持分组（groups: [{label?, items}]，组间换行）；
-   chip 可带前缀徽标（def）与删除按钮（onRemove）。 */
-export function ValueChips({ groups, emptyText }: any) {
-  const list = (groups || []).filter((g: any) => (g?.items || []).length || g?.label);
-  if (!list.length) return <span className="pl-fk-hint">{emptyText || tr('common.unset')}</span>;
-  return (
-    <div className="pl-fk-valuechips">
-      {list.map((g: any, gi: number) => (
-        <div className="pl-fk-chipgroup" key={g.label || gi}>
-          {g.label ? <div className="pl-fk-chipgroup-label">{g.label}</div> : null}
-          <div className="pl-fk-chips">
-            {(g.items || []).map((it: any) => (
-              <span key={it.key} className={'pl-fk-chip' + (it.owned ? ' owned' : '')} title={it.title || ''}>
-                {it.def ? <span className="def">{it.def}</span> : null}
-                <span className="txt">{it.label}</span>
-                {it.onRemove ? <button type="button" aria-label={it.removeLabel || tr('common.delete')} onClick={it.onRemove}>×</button> : null}
-              </span>))}
-          </div>
-        </div>))}
-    </div>);
-}
-
 /* 平铺单选带图标版（选项可带 icon: 16px inline SVG，currentColor 跟随主题）。 */
 export function Segment({ value, options, onChange, ariaLabel }: any) {
   return <RadioRow value={value} options={options} onChange={onChange} ariaLabel={ariaLabel} />;

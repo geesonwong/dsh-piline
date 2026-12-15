@@ -3,7 +3,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync, unlinkSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { backupDatabase, openDatabase, readSchemaVersion, withImmediateTx } from './db.js';
-import { prepareGlobalDbPath, prepareWorkspaceDbPath } from './paths.js';
+import { prepareWorkspaceDbPath } from './paths.js';
 
 export const GLOBAL_SCHEMA_VERSION = 24, WORKSPACE_SCHEMA_VERSION = 31, SCHEMA_VERSION = WORKSPACE_SCHEMA_VERSION;
 const MIGRATIONS_DDL = 'CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY NOT NULL, name TEXT NOT NULL, checksum TEXT NOT NULL, applied_at INTEGER NOT NULL) STRICT;';
@@ -148,6 +148,5 @@ export function ensureDatabase(dbPath: string, { kind, schemaPath, seedPath, mig
     return { db, created: false, schemaVersion: readSchemaVersion(db, meta) ?? target, upgradedVersions: appliedVersions };
   } catch (error) { try { db.close(); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ } throw error; }
 }
-export const openGlobalLifecycle = (ctx: any, schemaPath: string, opts: any = {}) => ensureDatabase((opts.paths?.prepareGlobalDbPath || prepareGlobalDbPath)(ctx), { ...opts, kind: 'global', schemaPath });
 export const openWorkspaceLifecycle = (workspaceRoot: string, schemaPath: string, seedPath?: string, opts: any = {}) =>
   ensureDatabase((opts.paths?.prepareWorkspaceDbPath || prepareWorkspaceDbPath)(workspaceRoot), { ...opts, kind: 'workspace', schemaPath, seedPath, workspacePath: workspaceRoot, workspaceId: opts.workspaceId || basename(workspaceRoot) });

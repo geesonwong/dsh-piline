@@ -117,7 +117,6 @@ export const AGENT_SLUG_RE = /^[a-z0-9_]{1,48}$/;
 /* v0.4 M3：会话稳定 key 的客户端派生（与 host design-repo.ts sessionKeyOf 同规则，改动必须两边同步）：
    剥 clone:agent: 前缀 → 小写去非 [a-z0-9] → 取前 8 位（空则 x）→ 's_' 前缀。 */
 export const graphSessionKeyOf = (agentId: any): string => 's_' + (String(agentId || '').replace(/^clone:agent:/i, '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 8) || 'x');
-export const modelsOf = (a: any): string[] => [...new Set([...(Array.isArray(a?.models) ? a.models : []), ...(a?.model ? [a.model] : [])].map((x: any) => String(x ?? '').trim()).filter(Boolean))];
 export const strListOf = (v: any): string[] => Array.isArray(v) ? [...new Set(v.map((x: any) => String(x ?? '').trim()).filter(Boolean))] : [];
 export const srcTagOf = (a: any, scope: string): string => (scope === 'global' || isShared(a && a.id)) ? tr('workflows.srcGlobal') : tr('workflows.srcOwn');
 

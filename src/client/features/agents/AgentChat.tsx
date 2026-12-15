@@ -11,7 +11,7 @@ import { scopeRectOf } from '../../bridge/overlay';
 import { useDialogFocus, useScopeRect, scopedStyle } from '../../components/Modal';
 import { SESSION_STATUSES, SESSION_STATUS_LABEL } from '../../../shared/status';
 import {
-  chatEffortOptions, chatModelGroups, chatRefPayload, chatStartPayload, chatsOfAgent, chatStatusOf, effectiveChatEffort, isGlobalChatAgent,
+  chatEffortOptions, chatModelGroups, chatRefPayload, chatStartPayload, chatsOfAgent, chatStatusOf, effectiveChatEffort,
   promptPreview, rememberedChatEffort, rememberedChatModel,
 } from './agentChatLogic';
 import { isArchived } from './treeFilter';
@@ -125,5 +125,3 @@ export function AgentRecentChats({ agent, scope, chats, ctx, limit = 3, title }:
     {title ? <h4>{tr('agents.chat.recent')}</h4> : null}{body}</div>);
 }
 
-/* 供守卫与调用方核对口径：直接对话只对 AI Agent 开放，共享 Agent 不需要先复制。 */
-export const chatEligibility = (agent: any, scope: any) => ({ eligible: Boolean(agent) && agent.kind !== 'human', shared: isGlobalChatAgent(agent, scope), key: chatRefPayload(agent, scope).agentId });

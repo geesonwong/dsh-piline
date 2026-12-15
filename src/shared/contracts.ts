@@ -7,7 +7,6 @@ export type ActorRole = 'L0' | 'L1' | 'L2' | 'solo';
 export type NodeRole = 'start' | 'normal' | 'end';
 export type NodeKind = 'marker' | 'agent' | 'human' | 'collab';
 export type EdgeKind = 'flow' | 'rework';
-export type TaskDbStatus = 'not_started' | 'running' | 'paused' | 'completed' | 'terminated';
 // LEGACY：Host 任务 / 环节视图沿用的旧 UI 状态名（只描述线上输出）。界面层判断状态一律用 status.ts 的枚举值 + taskStatusOf()。
 export type TaskUiStatus = 'todo' | 'running' | 'blocked' | 'paused' | 'done' | 'terminated';
 export type NodeDbStatus = 'not_started' | 'running' | 'blocked' | 'completed';
@@ -84,10 +83,6 @@ export interface SkillStatsEntry {
   name: string; description: string; sources: string[]; path?: string; owners?: Dict[]; refs: Dict[];
   shadowed?: 'by-system' | 'by-workspace'; missing?: boolean;
 }
-export interface SkillStatsResult {
-  system: SkillStatsEntry[]; globalOwned: SkillStatsEntry[];
-  workspace: { projectRoot: string; projectRootFound: boolean; dir: string; skills: SkillStatsEntry[] } | null;
-}
 export interface AgentInstanceView {
   id: string; kind: 'L1' | 'L2'; runtimeName: string; displayName: string; status: string;
   sessionId?: string | null; taskId?: string | null; agentId: string; isTaskOwner: number | boolean;
@@ -100,13 +95,3 @@ export interface AgentChatView {
   lastActiveAt: number | null; spawnedAt: number | null; closedAt: number | null; archivedAt: number | null;
   agentId: string; agentRef: string; scope: Scope; agentName: string; avatarSeed: string | null; avatarColor: string | null; agentGone: boolean;
 }
-export interface WorkspaceState {
-  workspace: { id: string; name: string; path: string };
-  agents: AgentView[]; graphs: GraphView[]; tasks: TaskView[];
-  asks: Dict[]; instances: AgentInstanceView[]; agentTree: Dict;
-  agentChats?: AgentChatView[]; agentChatModels?: Record<string, string>; agentChatEfforts?: Record<string, string>;
-  taskColumns: TaskColumnId[]; taskColumnCatalog: Array<{ id: TaskColumnId; required: boolean }>;
-  workspaceSettings: Dict; workspaceInfo: Dict; configFiles: Dict; serverTime: string | null;
-}
-export interface GlobalDesignState { agents: AgentView[]; graphs: GraphView[]; serverTime?: string | null; }
-export type ActionResponse<T = unknown> = { ok: true; data: T; rev?: number } | { ok: false; error: { code: string; message: string } };

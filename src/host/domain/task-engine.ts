@@ -1,5 +1,5 @@
 // Task & Node execution engine + task-dir/validation/prompt helpers.
-import { randomBytes, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { PilineError, assertCond, mustGet } from '../core/errors.js';
@@ -19,11 +19,8 @@ import { agentBasePrompt, fallbackReservedSkillNames, projectPromptOfDb, require
 import * as TE from '../repo/task-engine-repo.js';
 
 export { padDisplayId };
-const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
-export const PRIORITIES: Record<number, string> = { 0: 'P0', 1: 'P1', 2: 'P2', 3: 'P3', 4: 'P4' };
 export { TASK_COLUMN_IDS, TASK_REQUIRED_COLUMNS, DEFAULT_TASK_COLUMNS, PROMPT_LAYER_AGENT_TITLE, PROMPT_LAYER_MISSION_TITLE, PROMPT_LAYER_NODE_TITLE, PROMPT_LAYER_PROJECT_TITLE, assertInsideTaskDir, normalizeTaskColumns, promptLayers, taskDirRoot };
 export const TASK_EDITABLE_FIELDS = new Set(['title', 'description', 'priority', 'cycle', 'module']);
-export const randomTaskToken = (len = 8) => Array.from(randomBytes(len) as Uint8Array, (b: number) => ALPHABET[b % ALPHABET.length]).join('');
 export function ensureTaskDirIgnored(ws: string): string {
   ensureWorkspaceDataDir(ws);
   const root = taskDirRoot(ws), gi = join(resolve(ws), '.gitignore');

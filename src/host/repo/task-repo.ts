@@ -151,9 +151,6 @@ export function resolveTaskRef(db: SqlDb, ref: SqlRow) {
   return null;
 }
 
-export const listReworkTargets = (db: SqlDb, taskId: string, nodeId: string) =>
-  db.prepare("SELECT no.id AS nodeId, no.name AS name FROM node_edges ne JOIN nodes no ON no.id=ne.to_node_id AND no.task_id=? WHERE ne.task_id=? AND ne.from_node_id=? AND ne.kind='rework' ORDER BY ne.id LIMIT 5").all(taskId, taskId, nodeId);
-
 export function insertArtifact(db: SqlDb, { taskId, nodeId = null, kind = 'evidence', title = '', value, agentInstanceId = null }: SqlRow) {
   const id = randomUUID();
   insertRow(db, 'task_artifacts', { id, task_id: taskId, node_id: nodeId, kind: String(kind || 'evidence').slice(0, 64), title: String(title || '').slice(0, 200), value: String(value).slice(0, 200000), created_by_session_id: agentInstanceId });

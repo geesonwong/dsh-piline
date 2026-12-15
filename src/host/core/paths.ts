@@ -20,7 +20,6 @@ export const resolveGlobalDataDir = (ctx: any, env: any = process.env, home = ho
 export const resolveGlobalDbPath = (ctx: any, env: any = process.env, home = homedir()) => join(resolveGlobalDataDir(ctx, env, home), 'db', 'global.db');
 export function resolveWorkspaceDataDir(ws: string): string { if (typeof ws !== 'string' || !ws.trim()) throw new Error('workspaceRoot is required'); return join(resolve(ws), '.piline'); }
 export const resolveWorkspaceDbPath = (ws: string) => join(resolveWorkspaceDataDir(ws), 'db', 'piline.db');
-export const resolveWorkspaceTasksDir = (ws: string) => join(resolveWorkspaceDataDir(ws), 'tasks');
 export const legacyWorkspaceDbPaths = (ws: string) => { const r = resolve(ws); return [join(r, '.piline', 'piline.db'), join(r, '.dsh', 'dsh-piline', 'piline.db')]; };
 export const legacyGlobalDbPaths = (ctx: any, env: any = process.env, home = homedir()) => { const d = resolveProfileDir(ctx, env, home); return [join(d, '.piline', 'global.db'), join(d, 'dsh-piline', 'global.db')]; };
 export const legacyWorkspaceDbPath = (ws: string) => legacyWorkspaceDbPaths(ws).at(-1)!;

@@ -103,9 +103,6 @@ export const TASK_TRANSITIONS: Record<TaskStatus, ReadonlySet<TaskStatus>> = {
   terminated: new Set<TaskStatus>([]),
 };
 
-/** Only completed / terminated tasks may be archived (D15). */
-export const TASK_ARCHIVABLE_STATUSES: readonly TaskStatus[] = ['completed', 'terminated'];
-
 /** Node display-state transitions (§4.3, union of collab / human / machine tables + cross-table). */
 export const NODE_TRANSITIONS: Record<NodeDisplayStatus, ReadonlySet<NodeDisplayStatus>> = {
   not_started: new Set<NodeDisplayStatus>(['ready', 'awaiting', 'unexecuted']),
