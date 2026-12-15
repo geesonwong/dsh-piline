@@ -58,7 +58,7 @@ test('task card renders two rows in order, no — placeholder, no duplicate work
   /* v0.2 模块化：卡片在 features/tasks/TasksView.tsx 的窄屏分支（TSX）。 */
   const tv = readClientFile('features/tasks/TasksView.tsx');
   const card = sliceBetween(tv, 'className="pl-task-card" key={t.id}', '</div>))}</div>); }');
-  const timeCell = tv.match(/const TimeCell = \(\{ at \}: any\) => <span className="pl-time" title=\{timeTitle\(at\)\}>/);
+  const timeCell = readClientFile('components/TaskCells.tsx').match(/export const TimeCell = \(\{ at \}: any\) => <span className="pl-time" title=\{timeTitle\(at\)\}>/);
   assert.ok(card.includes('className="pl-tc-top"'), 'row 1 container');
   assert.ok(card.includes('className="pl-tc-title"'), 'row 1 title');
   assert.ok(card.includes('statusBadge(t.status)'), 'row 1 status pill');

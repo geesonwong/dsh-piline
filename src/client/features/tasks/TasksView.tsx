@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useLayoutEffect, useRef } from 'react';
 import { tr } from '../../i18n';
-import { statusText, statusBadge, priorityBadge, relativeTime, timeTitle, owner, pressable, taskNormalNodes, taskHumanBlocked, taskAnyBlocked, taskCurrentNode, taskSegments, taskRank, taskCountText, groupAggregate, taskMatches, nodeDisplayStatus, nodeStatusText, taskStatusExtra } from '../../lib/format';
+import { statusBadge, owner, pressable, taskNormalNodes, taskHumanBlocked, taskAnyBlocked, taskCurrentNode, taskSegments, taskRank, taskCountText, groupAggregate, taskMatches, nodeDisplayStatus, taskStatusExtra } from '../../lib/format';
 import { loadWtPrefs, saveWtPrefs } from '../../store/prefs';
 import { appendToComposer } from '../../bridge/composer';
 import { openAgentSession } from '../../bridge/resource';
@@ -8,6 +8,7 @@ import { StatusIcon, FoldIcon, NodeKindIcon, ChevronsIcon } from '../../componen
 import { Avatar, TaskProgress } from '../../components/Avatar';
 import { EscapeCatch } from '../../components/Modal';
 import { TASK_COLUMN_LABELS, ColumnPicker } from '../../components/ColumnOrderEditor';
+import { TimeCell, StatusCell, PriorityCell } from '../../components/TaskCells';
 import { StatusFilterMenu } from './StatusFilterMenu';
 import { ZenButton } from './ZenButton';
 import { TaskCanvas } from '../../components/FlowCanvasCore';
@@ -19,18 +20,13 @@ import { isClosedTaskStatus, taskStatusOf, statusTone } from '../../../shared/st
 import type { TaskStatus } from '../../../shared/status';
 import { matchesTaskFilter, nextFilterOnZenClick, readTaskFilterPrefs, reconcileTaskFilter, resetTaskFilter, zenAfterStatusChange } from '../../../shared/task-filter';
 import type { ZenMode } from '../../../shared/task-filter';
-import { priorityColorKey, bulkExpandState, collapseToTasksState } from '../../../shared/task-view';
+import { bulkExpandState, collapseToTasksState } from '../../../shared/task-view';
 import { taskBreakpoint, metaJoin } from '../../../shared/ui-format';
 
 const ts = (v: any) => Number(new Date(v || 0)), isMarker = (n: any) => n.nodeRole === 'start' || n.nodeRole === 'end';
 const nodeNo = (n: any, i: number) => (n.nodeRole === 'start' ? 'S' : n.nodeRole === 'end' ? 'E' : (n.displayId || String(i + 1)));
 const nodeOwnerOf = (agents: Map<string, any>, n: any) => (n.assigneeAgentId ? agents.get(n.assigneeAgentId) : null) || (n.assigneeName ? { name: n.assigneeName, displayName: n.assigneeName } : null);
 const nameOf = (a: any) => a.displayName || a.name, DASH = <span className="pl-muted">—</span>;
-const TimeCell = ({ at }: any) => <span className="pl-time" title={timeTitle(at)}>{relativeTime(at) || '—'}</span>;
-const StatusCell = ({ row, size }: any) => {
-  const st = row.displayStatus || row.status, extra = row.displayStatus ? '' : taskStatusExtra(row);
-  return <span className={'pl-tt-status ' + statusTone(st)}><StatusIcon status={st} size={size} /><span className="txt">{row.displayStatus ? nodeStatusText(st) : statusText(st)}{extra ? <span className="pl-status-extra">{' · ' + extra}</span> : null}</span></span>;
-};
 const EmptyBox = ({ title, hint, children }: any) => <div className="pl-empty"><strong>{title}</strong>{hint}{children}</div>;
 
 function buildGroups(visible: any[]) {
@@ -114,7 +110,7 @@ export function TasksView(props: any) {
   const taskCell = (id: string, t: any, cur: any, lead: any) => {
     if (id === 'id') return idBtn(t);
     if (id === 'title') return <button className="pl-tt-title" onClick={() => openTask(t)} title={t.title}>{t.title}</button>;
-    if (id === 'priority') { const k = priorityColorKey(t.priority), pri = priorityBadge(t.priority); return k && pri ? <span className={'pl-pri ' + k}>{pri}</span> : DASH; }
+    if (id === 'priority') return PriorityCell({ priority: t.priority }) || DASH;
     if (id === 'module') return (t.module && <span className="pl-module" title={t.module}>{t.module}</span>) || DASH;
     if (id === 'stage') return (cur && <span className={'pl-tt-cur ' + statusTone(nodeDisplayStatus(cur))} title={cur.name}>{cur.name}</span>) || DASH;
     if (id === 'owner') return (lead && owner(lead, null, 22)) || DASH;
@@ -158,7 +154,7 @@ export function TasksView(props: any) {
     {colOpen ? <EscapeCatch onEscape={() => setColOpen(false)} /> : null}
     <div className="pl-task-searchrow"><input className="pl-input pl-task-search" type="search" value={query} placeholder={tr('tasks.searchPlaceholder')} aria-label={tr('tasks.searchPlaceholder')} onChange={e => setQuery(e.target.value)} /></div>
     {!tasks.length ? <EmptyBox title={tr('empty.tasksAll')} hint={tr('empty.tasksAllHint')}>{emptyAction('tasks.newTask', true, createTask)}</EmptyBox>
-    : view === 'pipeline' ? <PipelineView tasks={visible} graphs={state.graphs || []} agents={agents} preferredId={pipeGraph} onSelect={setPipeGraph} openTask={openTask} copyId={copyTaskId} />
+    : view === 'pipeline' ? <PipelineView tasks={visible} graphs={state.graphs || []} agents={agents} columns={columns} preferredId={pipeGraph} onSelect={setPipeGraph} openTask={openTask} copyId={copyTaskId} />
     : !visible.length ? <EmptyBox title={tr(zenMode === 'focus' ? 'tasks.emptyFocus' : 'tasks.emptyFilter')} hint={tr('tasks.emptyFilterHint')}>{emptyAction('tasks.clearFilter', false, () => { setStatusSet(resetTaskFilter().statusSet); setZenMode('off'); setQuery(''); })}</EmptyBox>    : tableWide ? (<div className="pl-card"><table className="pl-ttable"><colgroup><col className="pl-ttc-exp" />{columns.map(id => <col key={id} className={'pl-ttc-' + id} />)}</colgroup>
       <thead><tr><th className="pl-ttc-exp" aria-hidden="true" />{columns.map(id => <th key={id} className={'pl-ttc-' + id} scope="col">{tr((TASK_COLUMN_LABELS as Record<string, string>)[id])}</th>)}</tr></thead><tbody>
       {groups.map(grp => (<React.Fragment key={'g-' + grp.gid}><tr className="pl-wf"><td colSpan={columns.length + 1}><div {...groupHeadProps(grp, 'pl-flex')}>{groupHeadInner(grp)}</div></td></tr>

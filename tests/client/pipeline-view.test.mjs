@@ -14,6 +14,7 @@ const dict = JSON.parse(readFileSync(new URL('../../docs/i18n-dictionary-v1.json
 const bundle = readFileSync(new URL('../../lib/client.js', import.meta.url), 'utf8');
 const tv = readClientFile('features/tasks/TasksView.tsx');
 const pv = readClientFile('features/tasks/PipelineView.tsx');
+const cells = readClientFile('components/TaskCells.tsx');
 const layout = readClientFile('features/tasks/pipelineLayout.ts');
 const tasksCss = readClientFile('styles/tasks.css');
 const PIPELINE_KEYS = Object.keys(dict.zh).filter(k => k.startsWith('pipeline.'));
@@ -32,7 +33,7 @@ test('pipeline bundle: lib/client.js 里有「列表 / 看板」切换、pipelin
   assert.match(bundle, /"aria-pressed": view === "pipeline"/, 'pipeline toggle must expose aria-pressed');
   assert.match(bundle, /pl-pipe-board/, 'pipeline board must be in the bundle');
   assert.match(bundle, /pl-pipe-col/, 'pipeline columns must be in the bundle');
-  assert.match(bundle, /\(PipelineView, \{ tasks: visible, graphs: state\.graphs \|\| \[\], agents, preferredId: pipeGraph/, 'TasksView must hand the filtered `visible` list to PipelineView');
+  assert.match(bundle, /\(PipelineView, \{ tasks: visible, graphs: state\.graphs \|\| \[\], agents, columns, preferredId: pipeGraph/, 'TasksView must hand the filtered `visible` list and the `columns` setting to PipelineView');
   assert.ok(!bundle.includes('"pipeline.viewPipeline": "流水线"') && !bundle.includes('"pipeline.viewPipeline": "Pipeline"'), 'the old 流水线 / Pipeline wording must not be embedded');
 });
 
@@ -42,7 +43,7 @@ test('pipeline source: TasksView 只加切换与渲染分支，视图模式与�
   assert.match(tv, /typeof boot\.pipelineGraph === 'string' \? boot\.pipelineGraph : ''/, 'selected workflow must boot from stored prefs');
   const save = tv.slice(tv.indexOf('saveWtPrefs(wsId, {'), tv.indexOf('openNodes]);'));
   assert.match(save, /\bview, pipelineGraph: pipeGraph/, 'view and selected workflow must be persisted with the other workspace prefs');
-  assert.match(tv, /view === 'pipeline' \? <PipelineView tasks=\{visible\} graphs=\{state\.graphs \|\| \[\]\}/, 'pipeline mode must render on the same filtered task list as list mode');
+  assert.match(tv, /view === 'pipeline' \? <PipelineView tasks=\{visible\} graphs=\{state\.graphs \|\| \[\]\} agents=\{agents\} columns=\{columns\} preferredId=\{pipeGraph\}/, 'pipeline mode must render on the same filtered task list as list mode and receive the same column setting');
   assert.match(tv, /preferredId=\{pipeGraph\} onSelect=\{setPipeGraph\} openTask=\{openTask\}/, 'workflow selection, persisted id and task opening must be wired');
   assert.match(tv, /aria-pressed=\{view === 'pipeline'\} onClick=\{\(\) => setView\('pipeline'\)\}>\{tr\('pipeline\.viewPipeline'\)\}/, 'pipeline segment button must toggle the view');
   assert.match(tv, /aria-pressed=\{view === 'list'\} onClick=\{\(\) => setView\('list'\)\}>\{tr\('pipeline\.viewList'\)\}/, 'list segment button must toggle the view');
@@ -73,8 +74,9 @@ test('pipeline source: 空环节列折叠成窄槽，列头点击展开 / 折叠
 
 test('pipeline source: PipelineView 不另做筛选、不自造状态词，用户可见文案只走字典', () => {
   assert.ok(!/taskMatches\(|TASK_STATUS_FILTERS|attFilters|setQuery\(/.test(pv), 'PipelineView must not re-implement toolbar filtering');
-  assert.match(pv, /\{ statusText, taskStatusExtra, pressable \} from '\.\.\/\.\.\/lib\/format'/, 'status words must come from the shared status wordbook via format helpers');
-  assert.match(pv, /statusTone\(st\)/, 'status tone must come from shared/status statusTone');
+  assert.match(pv, /\{ PriorityCell, StatusCell, TimeCell \} from '\.\.\/\.\.\/components\/TaskCells'/, 'status / priority / time cells are the shared TaskCells, not a pipeline copy');
+  assert.match(pv, /export function PriorityCell|import \{ pressable, nodeDisplayStatus, taskCurrentNode, owner \} from '\.\.\/\.\.\/lib\/format'/, 'stage, owner and the current node come from the shared format helpers');
+  assert.match(pv, /'pl-pipe-card st-' \+ statusTone\(st\)/, 'status tone must come from shared/status statusTone');
   assert.match(pv, /ATTENTION_LABEL\[k as keyof typeof ATTENTION_LABEL\]/, 'attention badge titles must use the shared attention labels');
   /* 注释之外整文件扫中文：字符串字面量与 JSX 文本都算用户可见文案。 */
   assert.ok(!CJK.test(stripComments(pv)), 'hardcoded Chinese outside comments in PipelineView.tsx');
@@ -132,4 +134,49 @@ test('pipeline style: 进 tasks.css，不新增全局样式表；列宽 150–17
   assert.ok(!/font-size:\s*\d+(?:\.\d+)?px/.test(block), 'no hardcoded font-size in the pipeline style block');
   assert.ok(!/rgba?\(/.test(block), 'no raw rgb()/rgba() colors in the pipeline style block');
   assert.ok(readClientCss().includes('.pl-pipe-card'), 'pipeline card style must be part of the client CSS set');
+});
+
+/* 2026-12-15 修正 ④：看板卡片跟随工具栏「显示」列设置 + 紧凑排版。 */
+test('pipeline card: fields come from the column setting, unchecked fields are not rendered, values share the list cells', () => {
+  const card = sliceBetween(pv, "for (const id of columns) {", 'const attTitle =');
+  assert.match(pv, /const rawCols: string\[\] = Array\.isArray\(props\.columns\) \? props\.columns\.filter\(\(id: any\) => \(TASK_COLUMN_IDS as readonly string\[\]\)\.includes\(id\)\) : \[\];\n  const columns: string\[\] = rawCols\.length \? rawCols : \[\.\.\.TASK_COLUMN_IDS\];/, 'columns default to every task column when the setting is empty; unknown ids are dropped');
+  assert.match(pv, /import \{ TASK_COLUMN_IDS \} from '\.\.\/\.\.\/\.\.\/shared\/contracts';/, 'the column ids are the shared contract');
+  /* 九个字段各走同一套取值：编号按钮（复制）、PriorityCell、StatusCell、模块胶囊、环节胶囊（taskCurrentNode）、owner、TaskProgress、TimeCell、标题。 */
+  assert.match(card, /if \(id === 'id'\) chips\.push\(<button key="id" type="button" className="pl-id pl-id-copy pl-pipe-id"/, 'id is the copy button');
+  assert.match(card, /else if \(id === 'priority'\) \{ const pri = PriorityCell\(\{ priority: t\.priority \}\); if \(pri\) chips\.push\(pri\); \}/, 'priority uses the shared PriorityCell and is skipped when empty');
+  assert.match(card, /else if \(id === 'status'\) chips\.push\(<StatusCell key="status" row=\{t\} size=\{13\} \/>\)/, 'status uses the shared StatusCell');
+  assert.match(card, /else if \(id === 'module'\) \{ if \(t\.module\) chips\.push\(<span key="module" className="pl-pipe-chip" title=\{t\.module\}>\{t\.module\}<\/span>\); \}/, 'module is a chip only when present');
+  assert.match(card, /else if \(id === 'stage'\) \{ if \(cur\) chips\.push\(<span key="stage" className=\{'pl-pipe-chip pl-tt-cur ' \+ statusTone\(nodeDisplayStatus\(cur\)\)\} title=\{cur\.name\}>\{cur\.name\}<\/span>\); \}/, 'stage chip comes from taskCurrentNode with the shared tone');
+  assert.match(card, /else if \(id === 'owner'\) \{ if \(lead\) chips\.push\(<span key="owner" className="pl-pipe-owner">\{owner\(lead, null, 14\)\}<\/span>\); \}/, 'owner uses the shared owner() helper');
+  assert.match(card, /else if \(id === 'progress'\) foot\.push\(<TaskProgress key="progress" task=\{t\} \/>\)/, 'progress uses TaskProgress');
+  assert.match(card, /else if \(id === 'updated'\) foot\.push\(<TimeCell key="updated" at=\{t\.updatedAt\} \/>\)/, 'updated uses the shared TimeCell');
+  assert.match(pv, /const st = taskStatusOf\(t\), flags: string\[\] = Array\.isArray\(t\.attention\) \? t\.attention : \[\], lead = leadOf\(t\), cur = taskCurrentNode\(t\);/, 'the current node is the shared taskCurrentNode');
+  /* 三行结构：第一行字段 + 关注标记数；第二行标题（title 未勾时不渲染，标题仍经 aria-label / title 暴露）；第三行仅当勾了进度 / 更新时间。 */
+  assert.match(pv, /\{chips\.length \? <div className="pl-pipe-row">\{chips\}\{flags\.length \? <span className="pl-pipe-att" title=\{attTitle\}>\{flags\.length\}<\/span> : null\}<\/div> : null\}/, 'row 1: the checked chips plus the attention count');
+  assert.match(pv, /\{columns\.includes\('title'\) \? <span className="pl-pipe-title">\{t\.title\}<\/span> : null\}/, 'row 2: the title only when the title column is checked');
+  assert.match(pv, /\{foot\.length \? <div className="pl-pipe-foot">\{foot\}<\/div> : null\}/, 'row 3: progress / updated only when one of them is checked');
+  assert.match(pv, /className=\{'pl-pipe-card st-' \+ statusTone\(st\) \+ \(flags\.length \? ' att' : ''\)\} \{\.\.\.pressable\(\(\) => openTask\(t\), \{ 'aria-label': t\.title \}\)\} title=\{t\.title\}/, 'the card itself always exposes the title through aria-label and title, even when the title column is unchecked');
+  for (const gone of ['className="pl-pipe-row"><span className={\'pl-tt-status', '<Avatar agent={lead} size={16} />']) assert.ok(!pv.includes(gone), `the old fixed three-row card must be gone: ${gone}`);
+  /* 列表行 taskCell 同样改用 TaskCells：两处只保留一份取值。 */
+  assert.match(cells, /export const TimeCell = \(\{ at \}: any\) => <span className="pl-time" title=\{timeTitle\(at\)\}>\{relativeTime\(at\) \|\| '—'\}<\/span>;/, 'TimeCell lives in TaskCells');
+  assert.match(tv, /import \{ TimeCell, StatusCell, PriorityCell \} from '\.\.\/\.\.\/components\/TaskCells';/, 'TasksView imports the shared cells');
+  assert.match(tv, /if \(id === 'priority'\) return PriorityCell\(\{ priority: t\.priority \}\) \|\| DASH;/, 'the list priority cell is the same PriorityCell (with a dash placeholder)');
+  assert.ok(!/const TimeCell =|const StatusCell =/.test(tv), 'TasksView no longer defines its own copies');
+  for (const k of ['pl-pipe-row', 'pl-pipe-title', 'pl-pipe-foot', 'pl-pipe-chip', 'pl-pipe-owner', 'pl-pipe-id', 'pl-pipe-att']) assert.ok(bundle.includes(k), `bundle carries ${k}`);
+});
+
+test('pipeline card style: compact padding / gap / title size, no fixed height, no wrapping, 160px column kept', () => {
+  const block = tasksCss.slice(tasksCss.indexOf('/* 任务页看板视图'));
+  assert.match(block, /\.pl-pipe-card\{display:flex;flex-direction:column;gap:2px;min-width:0;padding:6px var\(--pl-space-2\);/, 'card padding is 6px / space-2 and the row gap is 2px (was 4px / 7px)');
+  assert.match(block, /\.pl-pipe-title\{[^}]*font-size:var\(--pl-font-xs\);font-weight:650;line-height:16px\}/, 'title steps down to font-xs on a 16px line');
+  assert.match(block, /\.pl-pipe-row\{display:flex;align-items:center;gap:4px;min-width:0;flex-wrap:nowrap;overflow:hidden\}/, 'row 1 never wraps and clips instead of growing the card');
+  assert.match(block, /\.pl-pipe-row \.pl-tt-status \.txt\{overflow:hidden;text-overflow:ellipsis;white-space:nowrap\}/, 'long status words ellipsize inside row 1');
+  assert.match(block, /\.pl-pipe-chip\{[^}]*overflow:hidden;text-overflow:ellipsis;white-space:nowrap;[^}]*font-size:var\(--pl-font-micro\)/, 'module / stage chips are single-line micro capsules');
+  assert.match(block, /\.pl-pipe-id\{flex:none;height:16px;padding:0 4px;/, 'the id chip steps down from 20px to 16px');
+  assert.match(block, /\.pl-pipe-owner\{flex:none;margin-left:auto;max-width:45%;min-width:0;display:inline-flex;overflow:hidden\}/, 'the owner is pinned to the right of row 1 and truncates');
+  assert.match(block, /\.pl-pipe-foot \.pl-task-progress\{flex:1 1 auto;flex-direction:row;align-items:center;gap:5px;min-width:0\}/, 'row 3 lays the progress bar out horizontally');
+  assert.match(block, /\.pl-pipe-foot \.pl-task-progress-bar\{height:3px\}/, 'the card progress bar is a thin 3px line');
+  assert.ok(!/\.pl-pipe-card\{[^}]*height:\d/.test(block) && !/\.pl-pipe-(?:card|row|title|foot)\{[^}]*min-height:\d/.test(block), 'the card has no fixed or minimum height: its height follows the rendered rows');
+  assert.match(block, /\.pl-pipe-col\{flex:1 0 160px;min-width:160px;max-width:288px;/, 'column tier unchanged (160 / 160 / 288)');
+  assert.ok(!/#[0-9a-fA-F]{3,8}\b/.test(block) && !/font-size:\s*\d+(?:\.\d+)?px/.test(block), 'tokens only');
 });
