@@ -7,6 +7,8 @@
 }
 [data-pl-theme="dark"]{
   --pl-todo-color:var(--dsw-alias-state-idle-primary);
+  /* 深色下 P0 / P1 用更亮的红与橘红底配深字，保证小字可读。 */
+  --pl-pri-p0-bg:#ff5d5d; --pl-pri-p0-fg:#1b0708; --pl-pri-p1-bg:#ff7a3d; --pl-pri-p1-fg:#200a02;
   --dsw-alias-bg-base:#1e1c1b; --dsw-alias-bg-layer-1:#262322; --dsw-alias-bg-layer-2:#2a2725; --dsw-alias-border-l1:rgba(207,199,189,.1); --dsw-alias-border-l2:rgba(207,199,189,.14);
   --dsw-alias-brand-primary:#6db3a3; --dsw-alias-label-primary:#cfc7bd; --dsw-alias-label-secondary:#b0a89c;
   --dsw-alias-state-error-primary:#c76f5e; --dsw-alias-state-idle-primary:#948d83; --dsw-alias-state-success-primary:#84b489; --dsw-alias-state-warn-primary:#d3a765;
@@ -15,7 +17,7 @@
   --pl-space-1:4px; --pl-space-2:8px; --pl-space-3:12px; --pl-space-4:16px; --pl-space-5:22px; --pl-radius-1:6px; --pl-radius-2:8px; --pl-radius-3:12px;
   --pl-font-micro:9.5px; --pl-font-xs:10.5px; --pl-font-sm:11.5px; --pl-font-md:12.5px; --pl-font-sec:13px; --pl-font-lg:14px; --pl-font-xl:17px; --pl-font-2xl:20px;
   --pl-shadow-1:0 1px 2px rgba(0,0,0,.06),0 1px 3px rgba(0,0,0,.04); --pl-shadow-2:0 6px 18px rgba(0,0,0,.10); --pl-line-height:1.5; --pl-dur-1:120ms; --pl-dur-2:200ms; --pl-indent-step:12px;
-  --pl-pri-p0-bg:color-mix(in srgb,var(--dsw-alias-state-error-primary) 72%,#000); --pl-pri-p0-fg:#fff; --pl-pri-p1-bg:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 62%,#e07a24); --pl-pri-p1-fg:#1a1410;
+  --pl-pri-p0-bg:#de2b3a; --pl-pri-p0-fg:#fff; --pl-pri-p1-bg:#e9561f; --pl-pri-p1-fg:#fff;
   --pl-pri-p2-bg:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 30%,#ffdf6b); --pl-pri-p2-fg:#1a1410; --pl-pri-p3-bg:color-mix(in srgb,#3b6ea5 88%,var(--dsw-alias-label-primary)); --pl-pri-p3-fg:#fff;
   --pl-pri-p4-bg:#fff; --pl-pri-p4-fg:#12100e; --pl-scope-own:var(--dsw-alias-brand-primary); --pl-scope-global:color-mix(in srgb,var(--dsw-alias-brand-primary) 45%,var(--dsw-alias-label-secondary));
   --pl-node-agent:var(--dsw-alias-brand-primary); --pl-node-human:var(--dsw-alias-label-secondary); --pl-node-collab:color-mix(in srgb,var(--dsw-alias-brand-primary) 55%,var(--dsw-alias-label-secondary));

@@ -46,7 +46,7 @@ test('collapseToTasksState keeps groups open and clears every node subrow', asyn
 
 test('priority badge tokens are defined in the token block and used through var()', () => {
   const start = clientSrc.indexOf('.pl-root,.pl-overlay-host{');
-  const end = clientSrc.indexOf('\n}', start);
+  const end = clientSrc.indexOf('}', start);
   assert.ok(start > 0 && end > start, 'token block not found');
   const tokenBlock = clientSrc.slice(start, end);
   for (const p of ['p0', 'p1', 'p2', 'p3', 'p4']) {
@@ -55,6 +55,20 @@ test('priority badge tokens are defined in the token block and used through var(
     }
     const rule = `.pl-pri.${p}{background:var(--pl-pri-${p}-bg);color:var(--pl-pri-${p}-fg)`;
     assert.ok(clientSrc.includes(rule), `badge class must use the tokens: ${rule}`);
+  }
+  /* 2026-12-15 Geeson 拍板：P0 鲜红、P1 橘红，浅色与深色两套主题各给显式色值（不靠 state 令牌混色，深色下会发闷）。 */
+  const darkM = clientSrc.match(/\[data-pl-theme=("?)dark\1\]\{/); const darkStart = darkM ? darkM.index : -1, darkEnd = darkM ? clientSrc.indexOf('}', darkStart) : -1;
+  const darkBlock = clientSrc.slice(darkStart, darkEnd);
+  const HEX = '(#(?:[0-9a-f]{6}|[0-9a-f]{3}))', hex = v => /^#(?:[0-9a-f]{6}|[0-9a-f]{3})$/i.test(v);
+  for (const [p, lightBg, darkBg] of [['p0', '#de2b3a', '#ff5d5d'], ['p1', '#e9561f', '#ff7a3d']]) {
+    for (const part of ['bg', 'fg']) {
+      const light = tokenBlock.match(new RegExp(`--pl-pri-${p}-${part}:${HEX}`));
+      const dark = darkBlock.match(new RegExp(`--pl-pri-${p}-${part}:${HEX}`));
+      assert.ok(light && hex(light[1]), `light theme --pl-pri-${p}-${part} must be an explicit hex`);
+      assert.ok(dark && hex(dark[1]), `dark theme --pl-pri-${p}-${part} must be an explicit hex`);
+    }
+    assert.equal(tokenBlock.match(new RegExp(`--pl-pri-${p}-bg:${HEX}`))[1].toLowerCase(), lightBg);
+    assert.equal(darkBlock.match(new RegExp(`--pl-pri-${p}-bg:${HEX}`))[1].toLowerCase(), darkBg);
   }
   /* 五档徽章之外不允许再出现写死色值的 .pl-pri 规则。 */
   const priRules = [...clientSrc.matchAll(/\.pl-pri\.[a-z0-9]+\{[^}]*\}/g)].map(m => m[0]);
