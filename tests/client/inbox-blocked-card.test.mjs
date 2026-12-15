@@ -1,0 +1,25 @@
+// v0.4.0 同步后保留的新行为守卫（T015 R3 合入同步）。
+// T015 S1 已把原 inbox-blocked-card.test.mjs 的 12 条源码形状断言整体退役（见 R3/shape-guard-ledger.md）；
+// v0.4.0 在 cf7c2bf 之后只新增两条行为：ask/answered 按已处理收尾（c413943）与重决策弹框「验收结论」回退到交付证据（47fea59）。
+// - ask/answered：v0.4.0 自带的 tests/client/refresh-granularity.test.mjs（自动合入，未改）已覆盖两条失败路径与缓存补刷；
+// - 验收结论回退链：组件内部表达式没有可 import 的纯函数，保留最小必要断言；可见效果由 R4 页面走查复核。
+// 其余退役的旧形状断言不再恢复。
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+
+const dict = JSON.parse(readFileSync(new URL('../../docs/i18n-dictionary-v1.json', import.meta.url), 'utf8'));
+const panelSrc = readFileSync(new URL('../../src/client/features/gate/DecisionPanel.tsx', import.meta.url), 'utf8');
+
+test('v0.4.0 重决策弹框「验收结论」回退链：note.verdict → 执行者交付证据（node.collab-wait / node.complete）→ node.prompt，全空给明确提示', () => {
+  assert.match(panelSrc, /const delivered = \(task\?\.events \|\| \[\]\)\.find\(\(e: any\) => e\?\.nodeId === target\.nodeId && \['node\.collab-wait', 'node\.complete'\]\.includes\(e\.type\) && String\(e\?\.payload\?\.evidence \|\| ''\)\.trim\(\)\);/, 'falls back to the delivery evidence of this node');
+  assert.match(panelSrc, /const verdict = String\(task\?\.note\?\.verdict \|\| delivered\?\.payload\?\.evidence \|\| node\?\.prompt \|\| ''\)\.trim\(\)/, 'verdict → evidence → node prompt');
+  assert.match(panelSrc, /<div className="pl-dp-note">\{tr\('dp\.verdictEmpty'\)\}<\/div>/, 'an explicit hint when nothing was recorded');
+});
+
+test('v0.4.0 新增文案 zh/en 成对非空（verdictEmpty / batchAnsweredElsewhere）', () => {
+  for (const k of ['dp.verdictEmpty', 'dp.batchAnsweredElsewhere']) {
+    assert.ok(dict.zh[k] && String(dict.zh[k]).trim(), `${k} zh missing`);
+    assert.ok(dict.en[k] && String(dict.en[k]).trim(), `${k} en missing`);
+  }
+});

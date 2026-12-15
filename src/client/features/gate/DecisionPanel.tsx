@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { tr, useLang, errText, EVENT_LABEL } from '../../i18n';
 import { clockOf, pressable } from '../../lib/format';
 import { postAction } from '../../store/api';
+import { refreshLoadedScopes } from '../../store/piline-store';
 import { decisionBus, isInVisiblePlRoot } from '../../store/decision-bus';
 import { useDialogFocus } from '../../components/Modal';
 import { ASK_LETTERS } from '../../../shared/ask-batch';
@@ -17,6 +18,8 @@ const answered = (d?: AskDraft) => Boolean(d && (d.selected.length || d.text.tri
 /** 插件页统一弹框：重决策（人工环节裁决）与轻询问（一组题逐题作答，最后一次确认提交）。 */
 export function DecisionPanel({ state, sessionId }: any) {
   useLang();
+  /* 这组提问已在别处入账（另一个面板/会话先答了，本面板缓存还没刷新）：不算失败——按已处理收尾并补刷缓存，卡片随之消失。 */
+  const answeredElsewhere = (code: any) => { if (code !== 'ask/answered') return false; refreshLoadedScopes(); setDone(tr('dp.batchAnsweredElsewhere')); return true; };
   const panelRef = useRef<HTMLDivElement>(null), anchorRef = useRef<HTMLSpanElement>(null), [target, setTarget] = useState<any>(null), [choice, setChoice] = useState('approve'), [dest, setDest] = useState<string | null>(null);
   const [comment, setComment] = useState(''), [step, setStep] = useState(0), [drafts, setDrafts] = useState<Record<string, AskDraft>>({});
   const [busy, setBusy] = useState(false), [error, setError] = useState<string | null>(null), [done, setDone] = useState<string | null>(null);
@@ -40,6 +43,7 @@ export function DecisionPanel({ state, sessionId }: any) {
   /* 受阻卡的「解除」（Geeson D1-A）：四类动作。改派只列本任务里**有会话**的 Agent——实例是按会话建的，没有会话的 Agent 无法直接改派（Host 也会拒）。 */
   const RESOLVE_ACTIONS = [
     { id: 'resume', label: 'dp.resolveResume', desc: 'dp.resolveResumeDesc' },
+    { id: 'respawn', label: 'dp.resolveRespawn', desc: 'dp.resolveRespawnDesc' },
     { id: 'reassign', label: 'dp.resolveReassign', desc: 'dp.resolveReassignDesc' },
     { id: 'skip', label: 'dp.resolveSkip', desc: 'dp.resolveSkipDesc' },
     { id: 'terminate', label: 'dp.resolveTerminate', desc: 'dp.resolveTerminateDesc' },
@@ -73,7 +77,7 @@ export function DecisionPanel({ state, sessionId }: any) {
     }
     setBusy(true); setError(null);
     const r: any = await postAction('workspace', type, payload, sessionId); setBusy(false);
-    if (!r.ok) { setError(errText(r.error, r.code)); return; }
+    if (!r.ok) { if (!answeredElsewhere(r.code)) setError(errText(r.error, r.code)); return; }
     setDone(isGate ? choice : String(r.data?.result?.receipt || tr('inbox.answered')));
   };
 
@@ -83,11 +87,14 @@ export function DecisionPanel({ state, sessionId }: any) {
     setBusy(true); setError(null);
     const r: any = await postAction('workspace', 'ask.ignore', { batchId: target.batchId, note: comment.trim() || tr('inbox.ignoredNote') }, sessionId);
     setBusy(false);
-    if (!r.ok) { setError(errText(r.error, r.code)); return; }
+    if (!r.ok) { if (!answeredElsewhere(r.code)) setError(errText(r.error, r.code)); return; }
     setIgnored(true); setDone(String(r.data?.result?.ignored ?? batch.length));
   };
 
-  const verdict = String(task?.note?.verdict || node?.prompt || ''), title = tr(isBlocked ? 'dp.blockedTitle' : isGate ? 'dp.gateTitle' : 'dp.askTitle');
+  /* 验收结论：优先执行者写进 note.verdict 的结论；没写就退回它交付环节时的证据（node.collab-wait / node.complete 的
+     evidence，按时间新到旧找本环节最近一次）；都没有给一句明确提示，不留一块空白让人猜（Creess T004 R1 现场）。 */
+  const delivered = (task?.events || []).find((e: any) => e?.nodeId === target.nodeId && ['node.collab-wait', 'node.complete'].includes(e.type) && String(e?.payload?.evidence || '').trim());
+  const verdict = String(task?.note?.verdict || delivered?.payload?.evidence || node?.prompt || '').trim(), title = tr(isBlocked ? 'dp.blockedTitle' : isGate ? 'dp.gateTitle' : 'dp.askTitle');
   const submitLabel = isBlocked ? (busy ? tr('dp.working') : done ? tr('dp.resolved') : tr('dp.resolveSubmit')) : isGate ? (busy ? tr('dp.working') : done ? tr('dp.decided') : choice === 'approve' ? tr('dp.submitDecision') : choice === 'rework' ? tr('dp.submitRework') : tr('gate.abort')) : (busy ? tr('dp.working') : tr('dp.submitBatch'));
   const last = step >= batch.length - 1;
   const footer = (<>{error ? <div className="pl-dp-error" role="alert">{error}</div> : null}
@@ -133,7 +140,7 @@ export function DecisionPanel({ state, sessionId }: any) {
         : isGate ? (<div className="pl-dp-body">
           <div className="pl-dp-flow">{steps.map((s: any, i: number) => <React.Fragment key={s.id}>{i ? <span className={'ln' + (isStepDone(s.status) ? ' done' : '')} /> : null}<span className={'st' + (isStepDone(s.status) ? ' done' : '') + (s.id === node?.id ? ' cur' : '')}><i />{s.name}</span></React.Fragment>)}</div>
           <div className="pl-dp-grid"><div>
-            <div className="pl-dp-sec">{tr('dp.verdict')}</div>{verdict ? <div className="pl-dp-verdict">{verdict}</div> : null}
+            <div className="pl-dp-sec">{tr('dp.verdict')}</div>{verdict ? <div className={'pl-dp-verdict' + (task?.note?.verdict ? '' : ' pre')}>{verdict}</div> : <div className="pl-dp-note">{tr('dp.verdictEmpty')}</div>}
             {node?.prompt && verdict ? <div className="pl-dp-check">{tr('dp.check')} · {String(node.prompt)}</div> : null}
             <div className="pl-dp-links">{task.note?.report ? <span className="pl-chip">{tr('dp.report')} · {String(task.note.report)}</span> : null}{(['requirements', 'spec', 'worktree'] as const).map((k) => (task.note?.[k] ? <span key={k} className="pl-chip">{tr(k === 'worktree' ? 'dp.branch' : 'dp.' + k)}</span> : null))}</div>
           </div><div>

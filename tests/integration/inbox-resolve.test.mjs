@@ -177,3 +177,24 @@ test('⑥ D3-A：一组必须整组答完；缺答时一次列全所有还缺的
     assert.ok(ok, 'full batch accepted');
   } finally { svc.close(); rmSync(root, { recursive: true, force: true }); }
 });
+
+test('state 事件带 nodeId/payload：重决策弹框能拿到执行者交付环节的 evidence', async () => {
+  const { root, ctx } = make(); const svc = newTestService(ctx, {});
+  svc.attachRuntime(withTopLevelSessions(fakeRuntime()));
+  try {
+    const g = svc.action({ sessionId: SESSION, type: 'graph.create', payload: { name: '交付证据' } }).graphs[0];
+    svc.action({ sessionId: SESSION, type: 'graph.save', payload: { versionId: g.versionId, defaultL1AgentId: TEST_LEAD,
+      nodes: [{ key: 'start', name: 'S', nodeRole: 'start', kind: 'marker' }, { key: 'work', name: '实现', nodeRole: 'normal', kind: 'agent', assigneeKind: 'agent', agentId: TEST_DEV, prompt: 'p' }, { key: 'end', name: 'E', nodeRole: 'end', kind: 'marker' }],
+      edges: [{ fromKey: 'start', toKey: 'work' }, { fromKey: 'work', toKey: 'end' }] } });
+    await svc.action({ sessionId: SESSION, type: 'graph.publish', payload: { versionId: g.versionId } });
+    const run = await svc.runTask({ graphId: g.id, title: 'T', description: 'D' }, { id: SESSION });
+    const work = svc.db.prepare("SELECT * FROM nodes WHERE task_id=? AND template_node_key='work'").get(run.taskId);
+    svc.db.prepare("INSERT INTO task_events (id,task_id,node_id,subject_kind,type,note,payload_json,actor_kind) VALUES ('ev-deliv',?,?,'node','node.collab-wait','人机节点交付，等人工确认',?,'agent')")
+      .run(run.taskId, work.id, JSON.stringify({ nodeId: work.id, evidence: 'R1 完成：基线与范围已定' }));
+    const ev = svc.state(SESSION).tasks.find((t) => t.id === run.taskId).events.find((e) => e.id === 'ev-deliv');
+    assert.ok(ev, 'event is exposed on the task');
+    assert.equal(ev.nodeId, work.id);
+    assert.equal(ev.payload.evidence, 'R1 完成：基线与范围已定');
+    assert.equal(ev.actorKind, 'agent', 'other event fields are unchanged');
+  } finally { svc.close(); rmSync(root, { recursive: true, force: true }); }
+});

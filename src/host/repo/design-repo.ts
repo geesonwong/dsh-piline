@@ -250,10 +250,22 @@ export function replaceAgentSkills(tx: SqlDb, scope: Scope, agentId: string, key
   tx.prepare(`DELETE FROM ${t.agentSkills} WHERE agent_id=?`).run(agentId);
   for (const key of new Set([...keys].map(k => String(k || '').trim()).filter(Boolean))) insertRow(tx, t.agentSkills, { id: randomUUID(), agent_id: agentId, skill_key: key });
 }
+/* Agent 删除前的「仍在使用的引用」计数：只有未归档工作流与未结束任务才阻断删除。
+   已归档工作流、已结束/已归档任务、已关闭/归档会话属于历史，不再阻断——Agent 删除是软删
+   （deleted_at），历史行保留用于回看；活动引用仍在时拒绝，避免正在运行/可启动的流程失去执行者。 */
 export function countAgentReferences(db: SqlDb, scope: Scope, agentId: string): number {
   const queries = scope === 'global'
-    ? ['SELECT count(*) FROM global_graph_versions WHERE default_l1_agent_id=?', 'SELECT count(*) FROM global_node_assignments WHERE agent_id=?']
-    : ['SELECT count(*) FROM graph_versions WHERE default_l1_agent_id=?', 'SELECT count(*) FROM tasks WHERE l1_agent_id=?', 'SELECT count(*) FROM node_assignments WHERE agent_id=?', 'SELECT count(*) FROM nodes WHERE assignee_agent_id=?', 'SELECT count(*) FROM agent_sessions WHERE agent_id=?'];
+    ? [
+        'SELECT count(*) FROM global_graph_versions gv JOIN global_graphs g ON g.id=gv.graph_id WHERE gv.default_l1_agent_id=? AND g.archived_at IS NULL',
+        'SELECT count(*) FROM global_graph_versions gv JOIN global_graphs g ON g.id=gv.graph_id JOIN global_node_assignments na ON na.graph_version_id=gv.id WHERE na.agent_id=? AND g.archived_at IS NULL',
+      ]
+    : [
+        'SELECT count(*) FROM graph_versions gv JOIN graphs g ON g.id=gv.graph_id WHERE gv.default_l1_agent_id=? AND g.archived_at IS NULL',
+        `SELECT count(*) FROM graph_versions gv JOIN graphs g ON g.id=gv.graph_id JOIN node_assignments na ON na.graph_version_id=gv.id WHERE na.agent_id=? AND g.archived_at IS NULL`,
+        "SELECT count(*) FROM tasks WHERE l1_agent_id=? AND archived_at IS NULL AND status IN ('not_started','running','paused')",
+        "SELECT count(*) FROM nodes n JOIN tasks t ON t.id=n.task_id WHERE n.assignee_agent_id=? AND t.archived_at IS NULL AND t.status IN ('not_started','running','paused')",
+        "SELECT count(*) FROM agent_sessions s JOIN tasks t ON t.id=s.task_id WHERE s.agent_id=? AND s.archived_at IS NULL AND s.closed_at IS NULL AND t.archived_at IS NULL AND t.status IN ('not_started','running','paused')",
+      ];
   return db.prepare(`SELECT (${queries.join(')+(')}) n`).get(...queries.map(() => agentId)).n;
 }
 export function writeVersionContents(tx: SqlDb, scope: Scope, versionId: string, { nodes, assignments, edges, sessions }: { nodes: SqlRow[]; assignments: SqlRow[]; edges: SqlRow[]; sessions?: SqlRow[] }) {
