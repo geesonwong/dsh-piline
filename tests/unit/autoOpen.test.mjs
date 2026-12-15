@@ -91,7 +91,7 @@ function deferred() {
   return { promise, resolve };
 }
 
-test('auto open: isPilineSession 仅认 agentTree.flat 中同会话 ID 的 L1/L2/solo 节点', () => {
+test('auto open: isPilineSession 认任务树里同会话 ID 的 L1/L2/solo 节点，以及工作区状态 agentChats 里的 solo 会话', () => {
   assert.equal(isPilineSession(STATE, S_L1), true, 'L1 命中');
   assert.equal(isPilineSession(STATE, S_L2), true, 'L2 命中');
   assert.equal(isPilineSession(STATE, 'sess-l0'), false, 'L0 不是派生执行者会话');
@@ -100,6 +100,11 @@ test('auto open: isPilineSession 仅认 agentTree.flat 中同会话 ID 的 L1/L2
   /* v29：Agent 直接对话（solo，顶层会话）同样自动打开 PiLine 侧栏。 */
   assert.equal(isPilineSession({ agentTree: { flat: [{ sessionId: 'sess-solo', role: 'solo' }] } }, 'sess-solo'), true, 'solo 命中');
   assert.equal(isPilineSession({ agentTree: { flat: [{ sessionId: 'sess-l0', role: 'L0' }, { sessionId: 'x', role: 'solo' }] } }, 'sess-l0'), false, 'solo 不会让别的角色沾光');
+  /* solo 不进任务树：自动打开还要认工作区状态的 agentChats 里的会话 id。 */
+  assert.equal(isPilineSession({ agentTree: { flat: [] }, agentChats: [{ sessionId: 'sess-solo' }] }, 'sess-solo'), true, 'agentChats 里的 solo 会话命中');
+  assert.equal(isPilineSession({ agentChats: [{ sessionId: 'sess-solo' }] }, 'other'), false, '不是本工作区直接对话的会话不命中');
+  assert.equal(isPilineSession({ agentChats: [] }, 'sess-solo'), false, '空 agentChats 不命中');
+  assert.equal(isPilineSession({ agentTree: { flat: [{ sessionId: 'sess-l1', role: 'L1' }] } }, 'sess-l1'), true, '任务树 L1 照旧命中');
   assert.equal(isPilineSession(STATE, null), false, 'null sessionId');
   assert.equal(isPilineSession(STATE, undefined), false, 'undefined sessionId');
   assert.equal(isPilineSession(STATE, ''), false, '空 sessionId');

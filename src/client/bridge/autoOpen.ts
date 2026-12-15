@@ -14,6 +14,8 @@ export type AutoOpenState = {
   agentTree?: {
     flat?: Array<{ sessionId?: string | null; role?: string | null }> | null;
   } | null;
+  /** v29：本工作区的 Agent 直接对话（solo）。solo 不进任务树 agentTree，所以自动打开侧栏还要认这里。 */
+  agentChats?: Array<{ sessionId?: string | null }> | null;
 } | null | undefined;
 
 export type AutoOpenSidebarRight = {
@@ -56,8 +58,9 @@ const DEFAULT_MAX_RETRIES = 20;
 export function isPilineSession(state: AutoOpenState, sessionId?: string | null): boolean {
   if (!state || typeof sessionId !== 'string' || !sessionId) return false;
   const flat = state.agentTree?.flat;
-  if (!Array.isArray(flat)) return false;
-  return flat.some(node => !!node && node.sessionId === sessionId && (node.role === 'L1' || node.role === 'L2' || node.role === 'solo'));
+  if (Array.isArray(flat) && flat.some(node => !!node && node.sessionId === sessionId && (node.role === 'L1' || node.role === 'L2' || node.role === 'solo'))) return true;
+  /* v29 直接对话：solo 行按需求不进任务 Agent 树（agentTree），由工作区状态里的 agentChats 列出。 */
+  return Array.isArray(state.agentChats) && state.agentChats.some(c => !!c && c.sessionId === sessionId);
 }
 
 export function shouldAutoOpen(input: ShouldAutoOpenInput): boolean {
