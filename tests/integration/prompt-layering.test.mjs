@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { layeredPrompt, promptLayers, PROMPT_LAYER_PROJECT_TITLE, PROMPT_LAYER_AGENT_TITLE, PROMPT_LAYER_MISSION_TITLE, PROMPT_LAYER_NODE_TITLE, l2HandoffLines } from '../../lib/host/tasks.js';
+import { layeredPrompt, promptLayers, PROMPT_LAYER_PROJECT_TITLE, PROMPT_LAYER_AGENT_TITLE, PROMPT_LAYER_MISSION_TITLE, PROMPT_LAYER_NODE_TITLE, l2HandoffLines } from '../../lib/host/domain/task-engine.js';
 import { PilineService, agentBasePrompt } from '../../lib/host/service.js';
 import { newTestService, withTopLevelSessions } from '../fixtures/seed-fixture.mjs';
 import { passStartNode } from '../fixtures/lifecycle.mjs';

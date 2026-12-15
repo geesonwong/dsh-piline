@@ -12,7 +12,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { newTestService, withTopLevelSessions, seedLocalTestWorkflow, TEST_DEV } from '../fixtures/seed-fixture.mjs';
 import { passStartNode } from '../fixtures/lifecycle.mjs';
 import { createLegacyWorkspaceDb } from '../fixtures/legacy-db.mjs';
-import { ensureDatabase, SCHEMA_VERSION } from '../../lib/host/lifecycle.js';
+import { ensureDatabase, SCHEMA_VERSION } from '../../lib/host/core/migrator.js';
 
 const here = new URL('../..', import.meta.url).pathname;
 const schemaPath = join(here, 'db/workspace/schema.sql');

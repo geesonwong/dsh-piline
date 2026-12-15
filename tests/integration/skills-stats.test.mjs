@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { newTestService } from '../fixtures/seed-fixture.mjs';
-import { discoverSystemSkills, writeWorkspaceSkill } from '../../lib/host/owned-skills.js';
+import { discoverSystemSkills, writeWorkspaceSkill } from '../../lib/host/domain/skills-config.js';
 
 const SESSION = 'main-1';
 const skillMd = (name, description) => `---\nname: ${name}\ndescription: ${description}\n---\nbody of ${name}`;

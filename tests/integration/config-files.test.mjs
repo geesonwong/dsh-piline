@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { newTestService, TEST_LEAD } from '../fixtures/seed-fixture.mjs';
 import { PilineService } from '../../lib/host/service.js';
-import { safeFileStem, writeJsonAtomic } from '../../lib/host/config-files.js';
+import { safeFileStem, writeJsonAtomic } from '../../lib/host/domain/skills-config.js';
 
 const SESSION = 'main-1';
 

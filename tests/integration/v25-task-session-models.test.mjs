@@ -13,7 +13,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { cpSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ensureDatabase, GLOBAL_SCHEMA_VERSION, WORKSPACE_SCHEMA_VERSION, SCHEMA_VERSION } from '../../lib/host/lifecycle.js';
+import { ensureDatabase, GLOBAL_SCHEMA_VERSION, WORKSPACE_SCHEMA_VERSION, SCHEMA_VERSION } from '../../lib/host/core/migrator.js';
 import { splitProviderModel as sharedSplitProviderModel } from '../../lib/shared/wf-validate.js';
 import { splitProviderModel as serviceSplitProviderModel } from '../../lib/host/service.js';
 import { registerAutomation } from '../../lib/host/tools.js';

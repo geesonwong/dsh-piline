@@ -61,3 +61,5 @@ export function safeVacuumAdopt(legacyPath: string, targetPath: string): { ok: b
     return { ok: true, verified: suffixes.every(s => existsSync(targetPath + s) && readFileSync(legacyPath + s).equals(readFileSync(targetPath + s))), method: 'copy' };
   } catch { rmQuiet(tmpPath); return { ok: false, verified: false, method: 'none' }; }
 }
+
+/* v0.4.0 S5（T014）：host/db.ts 垫片删除；openGlobalDatabase/openWorkspaceDatabase 移至 core/paths.ts。 */

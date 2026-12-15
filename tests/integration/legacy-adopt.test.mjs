@@ -5,7 +5,7 @@ import { mkdtempSync, mkdirSync, rmSync, existsSync, readFileSync } from 'node:f
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { adoptLegacyDatabase, legacyWorkspaceDbPath, legacyGlobalDbPath, resolveGlobalDbPath, resolveWorkspaceDbPath } from '../../lib/host/paths.js';
+import { adoptLegacyDatabase, legacyWorkspaceDbPath, legacyGlobalDbPath, resolveGlobalDbPath, resolveWorkspaceDbPath } from '../../lib/host/core/paths.js';
 
 function tmp() { return mkdtempSync(join(tmpdir(), 'piline-adopt-')); }
 
@@ -81,7 +81,7 @@ test('legacy path resolvers point at the old layout', () => {
 });
 
 test('lifecycle open adopts a legacy workspace db before ensureDatabase', async () => {
-  const { openWorkspaceLifecycle } = await import('../../lib/host/lifecycle.js');
+  const { openWorkspaceLifecycle } = await import('../../lib/host/core/migrator.js');
   const root = tmp();
   try {
     const legacy = join(root, '.dsh', 'dsh-piline', 'piline.db');

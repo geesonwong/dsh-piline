@@ -12,7 +12,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { cpSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ensureDatabase, SCHEMA_VERSION, GLOBAL_SCHEMA_VERSION } from '../../lib/host/lifecycle.js';
+import { ensureDatabase, SCHEMA_VERSION, GLOBAL_SCHEMA_VERSION } from '../../lib/host/core/migrator.js';
 import { validateGraphDefinition } from '../../lib/shared/wf-validate.js';
 import { newTestService, TEST_LEAD, TEST_DEV, withTopLevelSessions } from '../fixtures/seed-fixture.mjs';
 

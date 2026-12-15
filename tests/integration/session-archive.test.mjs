@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { newTestService, TEST_DEV, TEST_LEAD } from '../fixtures/seed-fixture.mjs';
 import { openDemo } from '../fixtures/demo-fixture.mjs';
-import { ensureDatabase, SCHEMA_VERSION, WORKSPACE_SCHEMA_VERSION } from '../../lib/host/lifecycle.js';
+import { ensureDatabase, SCHEMA_VERSION, WORKSPACE_SCHEMA_VERSION } from '../../lib/host/core/migrator.js';
 import { isReadonlyAction, READONLY_WORKSPACE_ACTIONS } from '../../lib/shared/contracts.js';
 
 const here = new URL('../..', import.meta.url).pathname;

@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { PilineService } from '../../lib/host/service.js';
 import { newTestService, withTopLevelSessions } from '../fixtures/seed-fixture.mjs';
-import { ensureDatabase, SCHEMA_VERSION } from '../../lib/host/lifecycle.js';
+import { ensureDatabase, SCHEMA_VERSION } from '../../lib/host/core/migrator.js';
 import { createLegacyWorkspaceDb } from '../fixtures/legacy-db.mjs';
 import { readClientFile, readClientSource, sliceBetween } from '../fixtures/client-source.mjs';
 
@@ -215,7 +215,7 @@ test('editor exposes prompt + skills for start/end and serializes them', () => {
 
 /* L1 派工提示词必须告诉它「开始/结束也归你」，否则真跑时 L1 会跳过 S/E 干等。 */
 test('L1 mission prompt teaches the start/end responsibility', async () => {
-  const { taskMissionPrompt, l1ProtocolLines } = await import('../../lib/host/tasks.js');
+  const { taskMissionPrompt, l1ProtocolLines } = await import('../../lib/host/domain/task-engine.js');
   const text = taskMissionPrompt({ title: 't', description: 'd', priority: 2 }, '/tmp/x', 'L1', 'test_lead', l1ProtocolLines());
   assert.match(text, /开始节点（S）与结束节点（E）也归你/, 'protocol names the start/end responsibility');
   assert.match(text, /S 未完成前业务节点不会就绪/, 'protocol states the blocking rule');

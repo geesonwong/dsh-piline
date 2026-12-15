@@ -7,7 +7,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ensureDatabase } from '../../lib/host/lifecycle.js';
+import { ensureDatabase } from '../../lib/host/core/migrator.js';
 import { newTestService, TEST_DEV, TEST_LEAD } from '../fixtures/seed-fixture.mjs';
 
 const here = new URL('../..', import.meta.url).pathname;

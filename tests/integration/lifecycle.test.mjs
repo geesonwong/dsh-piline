@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync, readdirSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { acquireLock } from '../../lib/host/lock.js';
-import { ensureDatabase, pruneBackups, backupWithRotation, SCHEMA_VERSION } from '../../lib/host/lifecycle.js';
+import { acquireLock } from '../../lib/host/core/lock.js';
+import { ensureDatabase, pruneBackups, backupWithRotation, SCHEMA_VERSION } from '../../lib/host/core/migrator.js';
 
 const here = new URL('../..', import.meta.url).pathname;
 const globalSchema = join(here, 'db/global/schema.sql');

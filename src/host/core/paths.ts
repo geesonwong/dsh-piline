@@ -2,7 +2,7 @@
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { safeVacuumAdopt } from './db.js';
+import { openDatabase, safeVacuumAdopt } from './db.js';
 
 export const WORKSPACE_GITIGNORE_CONTENT = '*\n!.gitignore\n!binding.json\n!config/\n!config/**\n';
 const LEGACY_GITIGNORES = new Set(['*', '*\n!.gitignore\n!binding.json']);
@@ -52,3 +52,7 @@ export const resolvePaths = (ctx: any, workspaceRoot: string, env: any = process
   profileDir: resolveProfileDir(ctx, env, home), globalDataDir: resolveGlobalDataDir(ctx, env, home),
   globalDb: resolveGlobalDbPath(ctx, env, home), workspaceDataDir: resolveWorkspaceDataDir(workspaceRoot), workspaceDb: resolveWorkspaceDbPath(workspaceRoot),
 });
+
+/* v0.4.0 S5（T014）：从 host/db.ts 兼容垫片并入（openGlobalDatabase/openWorkspaceDatabase）。 */
+export const openGlobalDatabase = (ctx: any, env: any = process.env, home?: string) => openDatabase(prepareGlobalDbPath(ctx, env, home));
+export const openWorkspaceDatabase = (ws: string) => { ensureWorkspaceDataDir(ws); return openDatabase(prepareWorkspaceDbPath(ws)); };

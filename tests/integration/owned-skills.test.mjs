@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { PilineService } from '../../lib/host/service.js';
-import { ensureDatabase, SCHEMA_VERSION, GLOBAL_SCHEMA_VERSION } from '../../lib/host/lifecycle.js';
+import { ensureDatabase, SCHEMA_VERSION, GLOBAL_SCHEMA_VERSION } from '../../lib/host/core/migrator.js';
 import { createLegacyWorkspaceDb, createLegacyGlobalDb } from '../fixtures/legacy-db.mjs';
 import { registerAutomation } from '../../lib/host/tools.js';
 import { newTestService, TEST_LEAD } from '../fixtures/seed-fixture.mjs';
@@ -21,7 +21,7 @@ import {
   discoverSystemSkillNames, findProjectRoot, ownedSkillsConflictErrors, parseSkillFrontmatter,
   parseOwnedSkills, validateOwnedSkills, writeOwnedSkills, writeWorkspaceSkill,
   readWorkspaceSkill, discoverWorkspaceSkills,
-} from '../../lib/host/owned-skills.js';
+} from '../../lib/host/domain/skills-config.js';
 import { skillRefsExceptOwners } from '../../lib/shared/owned-skills.js';
 
 const here = fileURLToPath(new URL('.', import.meta.url));

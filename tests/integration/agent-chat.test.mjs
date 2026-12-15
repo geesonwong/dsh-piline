@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { newTestService, TEST_DEV, TEST_LEAD, withTopLevelSessions, ALL_TEST_AGENTS } from '../fixtures/seed-fixture.mjs';
 import { openDemo } from '../fixtures/demo-fixture.mjs';
-import { ensureDatabase, SCHEMA_VERSION, WORKSPACE_SCHEMA_VERSION } from '../../lib/host/lifecycle.js';
+import { ensureDatabase, SCHEMA_VERSION, WORKSPACE_SCHEMA_VERSION } from '../../lib/host/core/migrator.js';
 import { isReadonlyAction, READONLY_WORKSPACE_ACTIONS } from '../../lib/shared/contracts.js';
 import { projectContextSectionText, PROJECT_CONTEXT_SECTION_NAME } from '../../lib/host/prompt-section.js';
 import { SOLO_NOTE, SOLO_NOTE_TITLE } from '../../lib/host/domain/agent-chat.js';

@@ -12,7 +12,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { PilineService } from '../../lib/host/service.js';
 import { newTestService, withTopLevelSessions } from '../fixtures/seed-fixture.mjs';
 import { openDemo, seedDemo } from '../fixtures/demo-fixture.mjs';
-import { ensureDatabase, SCHEMA_VERSION } from '../../lib/host/lifecycle.js';
+import { ensureDatabase, SCHEMA_VERSION } from '../../lib/host/core/migrator.js';
 import { enqueueDispatch, sweepOnce } from '../../lib/host/dispatch.js';
 import { registerAutomation } from '../../lib/host/tools.js';
 

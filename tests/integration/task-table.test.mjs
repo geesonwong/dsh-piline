@@ -13,13 +13,13 @@ import { DatabaseSync } from 'node:sqlite';
 import { PilineService } from '../../lib/host/service.js';
 import { newTestService, seedLocalTestWorkflow, withTopLevelSessions } from '../fixtures/seed-fixture.mjs';
 import { openDemo, seedDemo } from '../fixtures/demo-fixture.mjs';
-import { ensureDatabase, SCHEMA_VERSION, GLOBAL_SCHEMA_VERSION } from '../../lib/host/lifecycle.js';
+import { ensureDatabase, SCHEMA_VERSION, GLOBAL_SCHEMA_VERSION } from '../../lib/host/core/migrator.js';
 import { createLegacyGlobalDb } from '../fixtures/legacy-db.mjs';
 import { registerAutomation } from '../../lib/host/tools.js';
 import {
   DEFAULT_TASK_COLUMNS, TASK_COLUMN_IDS, TASK_REQUIRED_COLUMNS,
   normalizeTaskColumns, pickTaskPatch,
-} from '../../lib/host/tasks.js';
+} from '../../lib/host/domain/task-engine.js';
 
 const here = new URL('../..', import.meta.url).pathname;
 const workspaceSchema = join(here, 'db/workspace/schema.sql');
