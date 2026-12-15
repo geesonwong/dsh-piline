@@ -19,12 +19,12 @@ const WRITE_CASES = [
   { scope: 'global', type: 'agent.avatar', good: { agentId: 'nope', seed: 'x' }, bad: { agentId: 'nope', seed: 9 }, badKind: true },
   { scope: 'global', type: 'agent.save', good: { agentId: 'nope' }, bad: {} },
   { scope: 'global', type: 'agent.create', good: { name: 'probe_agent' }, bad: {} },
-  { scope: 'global', type: 'agent.delete', good: { agentId: 'nope', confirm: true }, bad: { agentId: 'nope' } },
+  { scope: 'global', type: 'agent.delete', good: { agentId: 'nope', confirm: true }, bad: { agentId: 5 } },
   { scope: 'global', type: 'graph.create', good: { name: 'probe graph' }, bad: { name: 5 }, badKind: true },
   { scope: 'global', type: 'graph.newDraft', good: { graphId: 'nope' }, bad: {} },
   { scope: 'global', type: 'graph.save', good: { versionId: 'nope' }, bad: {} },
   { scope: 'global', type: 'graph.publish', good: { versionId: 'nope' }, bad: {} },
-  { scope: 'global', type: 'graph.archive', good: { graphId: 'nope', confirm: true }, bad: {} },
+  { scope: 'global', type: 'graph.archive', good: { graphId: 'nope', confirm: true }, bad: { graphId: 5 } }, // 缺 graphId 走 domain 既有 400（INV-2 文案不变）
   // WORKSPACE 写路由（38 条）
   { scope: 'workspace', type: 'task.create', good: { graphId: 'nope', title: 'probe' }, bad: { title: 'probe' } },
   { scope: 'workspace', type: 'task.run', good: {}, bad: { taskId: 5 }, badKind: true },
@@ -32,9 +32,9 @@ const WRITE_CASES = [
   { scope: 'workspace', type: 'task.update', good: { taskId: 'nope' }, bad: {} },
   { scope: 'workspace', type: 'task.note.set', good: { taskId: 'nope', patch: { k: 'v' } }, bad: { taskId: 'nope', patch: 'x' }, badKind: true },
   { scope: 'workspace', type: 'file.open', good: { taskId: 'nope', path: 'x' }, bad: { path: 'x' } },
-  { scope: 'workspace', type: 'task.columns.set', good: { taskId: 'nope', columns: ['id'] }, bad: { taskId: 'nope' } },
-  { scope: 'workspace', type: 'workspace.prompt.save', good: { prompt: 'x' }, bad: { prompt: 5 }, badKind: true },
-  { scope: 'workspace', type: 'skill.save', good: { name: 'probe-skill', files: { 'SKILL.md': 'x' } }, bad: { name: 'probe-skill' } },
+  { scope: 'workspace', type: 'task.columns.set', good: { taskId: 'nope', columns: ['id'] }, bad: { taskId: 'nope', columns: 5 } },
+  { scope: 'workspace', type: 'workspace.prompt.save', good: { prompt: 'x' }, bad: { prompt: 5 }, badKind: true }, // prompt='' 合法（清空），故 required=false
+  { scope: 'workspace', type: 'skill.save', good: { files: { 'SKILL.md': '---\nname: probe-skill\n---\nbody' } }, bad: { files: 'x' } }, // name 由 SKILL.md 头推导，不要求入参
   { scope: 'workspace', type: 'skill.delete', good: { name: 'probe-skill' }, bad: {} },
   { scope: 'workspace', type: 'config.import', good: {}, bad: { agents: 5 }, badKind: true },
   { scope: 'workspace', type: 'config.export', good: {}, bad: { agents: 5 }, vacuous: true }, // 无入参路由：任意 payload 不触发校验拒绝（判据的空集满足）
@@ -53,16 +53,16 @@ const WRITE_CASES = [
   { scope: 'workspace', type: 'agent.avatar', good: { agentId: 'nope', seed: 'x' }, bad: {} },
   { scope: 'workspace', type: 'agent.save', good: { agentId: 'nope' }, bad: { agentId: 5 }, badKind: true },
   { scope: 'workspace', type: 'agent.create', good: { name: 'probe_agent2' }, bad: {} },
-  { scope: 'workspace', type: 'agent.delete', good: { agentId: 'nope', confirm: true }, bad: {} },
+  { scope: 'workspace', type: 'agent.delete', good: { agentId: 'nope', confirm: true }, bad: { agentId: 5 } },
   { scope: 'workspace', type: 'graph.create', good: { name: 'probe graph 2' }, bad: {} },
   { scope: 'workspace', type: 'graph.save', good: { versionId: 'nope' }, bad: {} },
   { scope: 'workspace', type: 'graph.newDraft', good: { graphId: 'nope' }, bad: {} },
-  { scope: 'workspace', type: 'graph.archive', good: { graphId: 'nope', confirm: true }, bad: {} },
+  { scope: 'workspace', type: 'graph.archive', good: { graphId: 'nope', confirm: true }, bad: { graphId: 5 } },
   { scope: 'workspace', type: 'graph.publish', good: { versionId: 'nope' }, bad: {} },
   { scope: 'workspace', type: 'workflow.instantiate', good: { graphId: 'nope' }, bad: { graphId: 5 }, badKind: true },
   { scope: 'workspace', type: 'agent.chat.start', good: { agentId: 'nope' }, bad: { agentId: 5 }, badKind: true },
-  { scope: 'workspace', type: 'agent.session.archive', good: { id: 'nope' }, bad: {} },
-  { scope: 'workspace', type: 'agent.session.unarchive', good: { id: 'nope' }, bad: {} },
+  { scope: 'workspace', type: 'agent.session.archive', good: { id: 'nope' }, bad: { id: 5 } },
+  { scope: 'workspace', type: 'agent.session.unarchive', good: { id: 'nope' }, bad: { id: 5 } },
   { scope: 'workspace', type: 'agent.instantiate', good: { agentId: 'nope' }, bad: { agentId: 5 }, badKind: true },
 ];
 
