@@ -258,6 +258,8 @@ PiLine 采用 **Global DB + Workspace DB 物理隔离** 的双 SQLite（`STRICT`
 > **v28（v0.4.0）**：`db/workspace/028_session_merge.sql` 把 `agent_instances`（已合并）与旧 `agent_sessions` 绑定表合并为单表 `agent_sessions`——一行 = 任务里的一个会话（`role ∈ L1|L2`、`status ∈ planned|running|idle|closed|failed`、`parent_session_id` 成树、`UNIQUE(task_id, session_key)`）；`nodes` / `tasks` / `node_runs` / `task_events` / `task_artifacts` / `human_asks` / `agent_consults` / `task_notices` 的实例外键列统一改名 `*_session_id`，原 DSH 会话串保留在 `*_runtime_session_id`；L0 主对话不进表。迁移期把暂停任务里旧 active 绑定映射出的 `running` 会话校正为 `idle`（暂停任务不可能有在跑会话）。工作区 schema 版本升 28。
 
 > **v29（v0.4.0）**：`db/workspace/029_agent_solo_sessions.sql` 为 `agent_sessions` 增加直接对话角色 `solo`：`task_id` 改可空（仅 solo 行可空），新增可空列 `global_agent_id`（共享 Agent 不复制到工作区时用它，与 `agent_id` 恰一非空），行级 CHECK 要求 solo 行 `task_id` / `parent_session_id` 必空、`is_task_owner=0`；新增两条部分索引 `ix_agent_sessions_solo` / `ix_agent_sessions_solo_global`。方案与验证见 `docs/design/agent-direct-chat.md`。工作区 schema 版本升 29。
+>
+> **v29 二轮（v0.4.0，2026-12-15）**：直接对话补齐思考强度与入口。无新迁移——按 Agent 记住的选择继续存 `workspace_settings`（`agent_chat_model.<agentRef>` / `agent_chat_effort.<agentRef>`）；模型目录 `/api/piline/catalog` 的每个模型新增可选的 `reasoning: { efforts: [{id,name}], defaultEffort? }`（取自宿主 `llm.resolveModelInfo`，没声明就不给字段）；新增只读动作 `agent.chat.preview`（对话抽屉的提示词与 Skills 预览，提示词与 `piline/project-context` 段共用 `soloPromptText()`）；任务页 Agent 树按 `state.agentChats` 补出与任务根并列的直接对话根行（不进 `agentTree` 数据）。详见 `docs/design/agent-direct-chat.md` §5。
 
 ### 3.1 双库数据域结构图
 
@@ -346,7 +348,7 @@ workspace_db: Workspace DB · <workspace>/.piline/db/piline.db (24 表 · 37 索
 
 | 数据域 | 表清单 | 职责与核心约束 |
 |---|---|---|
-| 元数据与配置（3） | `workspace_meta`、`schema_migrations`、`workspace_settings` | 工作区标识、任务递增发号器 `next_task_seq`、迁移记录、工作区配置（`project_prompt`、`default_l1_agent`、`task_columns`）。 |
+| 元数据与配置（3） | `workspace_meta`、`schema_migrations`、`workspace_settings` | 工作区标识、任务递增发号器 `next_task_seq`、迁移记录、工作区配置（`project_prompt`、`default_l1_agent`、`task_columns`，以及直接对话按 Agent 记住的选择 `agent_chat_model.<agentRef>` / `agent_chat_effort.<agentRef>`，`agentRef` = 工作区 Agent id 或 `shared:agent:<id>`）。 |
 | 工作区设计（8） | `agents`、`agent_skills`、`graphs`、`graph_versions`、`graph_nodes`、`graph_edges`、`node_assignments`（含 `session_key`）、`graph_sessions` | 本工作区可执行的 Agent 与工作流定义。结构与 Global 8 表对称；v18 新增模板血缘列与 `draft_revision`，v21 新增 `graph_sessions`；28 个触发器除与全局对称的设计守卫外，还校验 `tasks.l1_agent_id` 必为机器 Agent、`tasks.graph_version_id` 必为已发布且归属同图、`nodes.assignee_agent_id` 类型匹配与 `node_edges` 同任务端点合法性。 |
 | 任务运行时（5） | `tasks`、`nodes`、`node_edges`、`node_runs`、`task_artifacts` | 任务、运行时节点图、每次环节尝试与产物。创建任务时按工作流会话预生成 `agent_sessions` 行（L1 一行 + 每个 agent 会话一行；human 不建），节点通过 `assignee_session_id` 指向执行会话；`ux_run_active` 保证每节点至多 1 条 `running` 的 `node_runs`；`node_edges.current_iterations <= max_iterations` 兜底返工上限。 |
 | 正交交互与统一事件（4） | `human_asks`、`agent_consults`、`task_notices`、`task_events` | v18 将旧 28 列宽表 `agent_messages` 拆分为 3 张语义正交表，合并旧 `events` + `task_revisions` 为统一 `task_events`（并删除无用表 `reminders`）。 |
@@ -488,6 +490,7 @@ DSH Runtime / Browser HTTP / Agent Tools / Slash Commands
 
 运行时通过两条通道一致拼装：
 - DSH 每次组装会话 System Prompt 时，`piline/project-context`（`order: 4000`, `interpolate: false`）按 `session.header.cwd` 匹配已打开工作区，对主会话注入 Layer 1，对已绑定 `agent_sessions` 的 L1/L2 会话依次追加 Layer 2 与 Layer 3。
+- **直接对话（`role='solo'`）没有环节层**：同一段按 solo 行解析出 Agent，注入 Layer 1 + Layer 2 + 一段 `## 直接对话` 说明，由 `soloPromptText()` 一处拼装；对话抽屉的只读预览动作 `agent.chat.preview` 复用同一函数，保证「预览说一套、实际注一套」不会发生。
 - L1 启动（`runTaskDomain`）、L2 绑定（`bindL2Domain`）、节点领取快照（`node_runs.prompt_snapshot`）与设置页预览（`workspace.prompt.preview`）全部复用 `promptLayers()` 同一拼接函数。
 
 **L1 是顶层会话（v0.4.0，`src/host/domain/l1-session.ts`）**：`piline_run` 不再派生子代理，而是在 L0 所在工作区经宿主 `sessionController` 新建一个会话 → `rename` 为「任务号 标题」→ 有模型则 `selectModel` → 把派工单作为第一条消息 `prompt` 进去。绑定行 `agent_sessions.parent_session_id` 为 NULL 即表示顶层形态。由此带来三处通道变化：

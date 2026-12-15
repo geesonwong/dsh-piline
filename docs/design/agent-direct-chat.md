@@ -61,7 +61,7 @@ SQLite 不能原地改 CHECK / NOT NULL，`agent_sessions` 需要**重建表**�
 
 - Agent 卡片与详情页：「对话」主按钮 + 模型下拉（默认「默认」）；真人不显示。
 - 「最近对话」：列出该 Agent 的 solo 会话，状态词取枚举，点击进入会话。
-- 任务页 Agent 树不显示 solo 会话（`buildAgentTreeFromContext` 已按 `task_id IS NOT NULL` 过滤）。
+- 任务页 Agent 树不显示 solo 会话（`buildAgentTreeFromContext` 已按 `task_id IS NOT NULL` 过滤）。**（2026-12-15 二轮已反转为「显示」，见 §5。）**
 
 ## 4. 实施记录（2026-12-15）
 
@@ -109,3 +109,76 @@ SQLite 不能原地改 CHECK / NOT NULL，`agent_sessions` 需要**重建表**�
 - Host 反向探针 11 处全部抓红（去真人校验、放过已删除 Agent、改走 `selectModel`、不记模型、行晚于首条消息落库、去掉直接对话说明、共享 Agent 不读全局库、实例列表不过滤 solo、`agent.chats` 不登记只读、全局 id 一律截前缀、solo 行写成 L2）＋ verify 全表不变量探针（绕过 CHECK 插一条 `role='L2'` 且 `task_id` 为空的行 → `violations=1` 抓红）。
 - Client 反向探针 13 处抓红（真人显示、走全局通道、状态词写死中文、去掉卡片/详情页入口、全局页不绑工作区会话、共享 Agent 不归一键、未知状态归运行中、autoOpen 不认 solo、硬编码色值、字典 en 缺键、新增第 7 份 CSS）。其中「真人也显示控件」首测因只断言存在一处而漏网，已把守卫加强为两处都须短路后两个方向分别抓红。
 - autoOpen 缺陷复核：`isPilineSession` 原只认 `agentTree.flat`，而 solo 按需求不进任务树 → 真机发现右侧栏不自动展开；改为还认 `state.agentChats`；反向探针抓红 1 条，真机刷新后右侧栏自动展开。
+
+## 5. 二轮：思考强度 + 卡片单按钮 / 对话抽屉 + 任务页树显示直接对话（2026-12-15）
+
+Geeson 真机试用后提的两个问题：① 任务页左栏 Agent 树里看不到直接对话会话；② 卡片上「模型下拉 + 对话按钮」并排难看。下文是二轮落地的最终口径（与 §3.3 冲突处以本节为准）。
+
+### 5.1 思考强度的数据来源（结论）
+
+| 问题 | 结论 |
+|---|---|
+| 插件客户端拿到的 catalog 里有 `reasoning.efforts` 吗 | **原来没有**：`loadCatalog()`（`src/host/domain/skills-config.ts`）只投影 `id/name/description`，而宿主 `LlmModelInfo` 本身不带 reasoning。 |
+| 那从哪取 | **宿主进程内同一份 llm 服务**：`ctx.llm.resolveModelInfo(provider, model).reasoning` → `{ efforts: [{ id, name, description? }], defaultEffort? }`。这条路径与 DSH 自己的 `buildModelCatalog`（`@deepseek-ai/dsh-api-settings-controller/lib/types/models.js`，被 `dsh-client-ui-model-selection` 的 `ctx.remote.models.catalog()` 消费）完全一致，不需要另找 HTTP 路由。 |
+| 怎么给前端 | `/api/piline/catalog` 的每个模型新增可选字段 `reasoning: { efforts, defaultEffort? }`；取不到 / 没声明 / 单模型解析抛错 → 该模型不出这个字段（其它模型照常）。真机读数：10 provider / 34 模型 / **31 个带 reasoning**。 |
+| 前端怎么用 | `chatEffortOptions(catalog, 'provider/model')`：没声明（含模型为空＝宿主默认）返回 `null` → 抽屉**不渲染**思考强度下拉；声明了才渲染，选项 id/name 直接用适配器给的字符串，界面**不自己编「低/中/高」**。记住的强度只在当前模型确实声明该 id 时才回显（`effectiveChatEffort`）。 |
+| 怎么落到会话 | 有模型时 `agent.model.select({ provider, model, ...(effort ? { reasoningEffort: effort } : {}) })`。**强度为空就不下发该字段**（适配器默认值与「显式等于默认值」在会话日志里必须可区分）；**始终不用** `sessionController.selectModel`（它会顺带把所选模型写成宿主默认）。 |
+| 记忆键 | `workspace_settings`：`agent_chat_model.<agentRef>` 与 `agent_chat_effort.<agentRef>`，`agentRef` ＝ 工作区 Agent id 或 `shared:agent:<id>`；值为 `provider/model` 与适配器 effort 字符串；空串即删除该键（回宿主默认 / 适配器默认）。 |
+| 强度与模型的耦合 | 省略两个字段 → 沿用记忆；显式空串 → 清除记忆。模型为空（＝宿主默认）时强度不生效并清掉记忆（默认模型的强度由宿主决定、接口里指定不了）；只有「显式给了强度却没给模型」才 `400 chat/effort-model-required`，避免陈旧强度记忆让「回到默认」失败。强度格式错（含空白、>64 字符）→ `400 chat/effort-invalid`。 |
+
+### 5.2 卡片与对话抽屉
+
+- 卡片与详情页**只剩一个「对话」按钮**，不再有模型下拉；真人无按钮、无抽屉。
+- 点按钮 → `AgentPage` 打开右侧抽屉，经 `OverlaySlot` 挂载（`nextOverlayKey()` 稳定 id），**只有打开时才挂**，Esc / 关闭按钮 / 点遮罩都关；关掉后 `.pl-overlay-host` 随之消失（真机读数）。
+- 抽屉自上而下：① Agent 显示名（`aria-label`「与 X 直接对话」）② 系统提示词只读块（默认 4 行 + 「展开 / 收起」，`aria-expanded`）③ Skills 胶囊 ④ 模型 + 思考强度两个下拉（强度只在有 efforts 时出现）⑤ 「开启对话」主按钮（busy 期间 `aria-busy`，失败在抽屉内 `role=alert`）。
+- 「开启对话」→ `agent.chat.start` → 立刻 `openAgentSession` 切到该会话（AutoOpen 认 solo，右栏自动展开）。
+
+### 5.3 任务页 Agent 树的直接对话根行
+
+- 数据源：`state.agentChats`（Host 已有），**不塞进任务树数据**；`chatTreeRoots()` 补成独立根行，与任务根并列参与同一套排序与筛选。
+- 行名定为 **Agent 显示名**；同一 Agent 多次对话各占一行，靠行内追加的**相对时间**与行尾「**对话**」小标区分（不把易变时间拼进名字，避免排序与 aria-label 抖动）。
+- 排序：「按最近活跃」两类根一起按 `lastActive` 降序；「按标题」直接对话按显示名参与同一套拼音排序（它有 `label`、没有任务编号），无标题 / 无活跃时间的仍排最后，值相同保持原序。
+- 筛选：「全部 / 运行中 / 已完成」对两类行都生效，**直接对话的「已完成」＝会话 `closed` / `failed`**；未勾「显示已完成任务的会话」时已关闭 / 失败的直接对话一并收起。计数按合并后的生效范围算（真机：`全部 (23)` ＝ 23 行，含 7 条直接对话）。
+- 点击行 → `openAgentSession(该会话)`；左栏在「只有直接对话、没有任务」时也照常渲染树。
+- 悬停卡片对直接对话显示「类型 / Agent」，不再谎报任务或环节。
+
+### 5.4 提交与门禁（二轮）
+
+| 提交 | 层 | 内容 |
+|---|---|---|
+| Host | 思考强度 + 记忆 + 预览 | `domain/agent-chat.ts`（`resolveChatSelection` / `soloPromptText` / `chatPreviewDomain`）、`repo/agent-chat-repo.ts`（effort 双键 + `chatAgentSkills`）、`domain/skills-config.ts`（catalog 投影 reasoning）、`prompt-section.ts`（改用 `soloPromptText`）、`service.ts` / `transport/actions.ts`（`agent.chat.preview`）、`shared/contracts.ts`（只读登记 + `agentChatEfforts`）、Host 集成测试 4 组 |
+| Client | 卡片单按钮 + 抽屉 + 树行 | `AgentChat.tsx`（Button / Drawer / RecentChats）、`agentChatLogic.ts`（effort 选项 / 预览裁剪 / 起对话入参）、`AgentCard` / `AgentProfile` / `AgentPage` / 两个 shell、`AgentTree` + `treeFilter` + `TaskWorkspace`、两份 CSS、i18n 15 键、Client 守卫 7 组 + 单测 3 组 |
+| 文档 | 本文 §5 + `ARCHITECTURE.md`（v29 二轮、`workspace_settings` 键、提示词段 solo 分支） | — |
+
+门禁读数：`npx tsc --noEmit` 0 error；`node scripts/build.mjs` 通过；`node --test tests/*/*.test.mjs` **789/789**；`node db/verify.mjs` **ALL PASS**（无迁移，schema 仍 v29）。
+
+### 5.5 真机验收（`http://127.0.0.1:54400`，ego-browser，热重载，宿主 pid 70710 未变，视口 1710×968）
+
+| 步骤 | 读数 | 截图 |
+|---|---|---|
+| Agent 页卡片 | 每张 AI 卡片 `select` 数 **0**、按钮只有「对话」；真人 Geeson 无按钮；卡片保留「最近对话」行 | `chat2-02-cards.png` |
+| 点「对话」 | 抽屉出现：`role=dialog`、`aria-label=与 Luna 直接对话`、标题 `Luna`、分区「系统提示词 / Skills」 | `chat2-03-drawer.png` |
+| 提示词只读块 | 4 行（`## Agent 提示词` 开头 + Luna 角色段），有「展开」；点开后 66 行，按钮转「收起」、`aria-expanded=true` | `chat2-03-drawer.png`、`chat2-09-esc-close.png` |
+| Skills 胶囊 | 5 个真实 Skill：`kit-cross-handoff`、`kit-gate-check`、`kit-git-ops`、`kit-ov-canon`、`kit-proto-craft` | `chat2-03-drawer.png` |
+| 两个下拉 | 模型＝记住的 `bailian-gs/deepseek-v4.1-flash-1017`；思考强度出现（`默认/Low/High/Max`，来自该模型 reasoning）；选 `High` | `chat2-03-drawer.png` |
+| 开启对话 | 抽屉关闭 → 会话切成 `Luna — DeepSeek Harness`；右下模型胶囊 `🐼 GS 百炼 / 🔵 DeepSeek V4.1 Flash` + **High**（＝强度落到本会话选择） | `chat2-04-started.png` |
+| 出回复 | 发「请只回复四个字：收到，你好」→ 4 秒内回复「收到，你好」（用量 74.4K tok，16:19） | `chat2-06-reply.png` |
+| 任务页 Agent 树 | 新增行「Luna · 刚刚 · **对话** · 空闲」，与任务根并列；筛选「全部 (23)」＝ 23 行（含 7 条直接对话） | `chat2-01-tree.png`、`chat2-07-filter.png` |
+| 树行点击 | 点「Tom · 31 分钟前 · 对话」→ 文档标题变 `Tom — DeepSeek Harness`（打开该会话） | `chat2-08-open-from-tree.png` |
+| Esc 关抽屉 | 抽屉消失，`.pl-overlay-host` 同时消失（无空遮罩） | `chat2-09-esc-close.png` |
+
+> 截图由本机 ego-browser 现场拍摄，路径 `/tmp/chat2-0*.png`；本次施工模型无读图能力，**像素级目视复核须由具备读图能力的审计者完成**，以上读数均来自可复跑的 DOM/HTTP 读法。
+
+### 5.6 反向探针（二轮，共 18 处，全部抓红后还原复绿）
+
+Client（13）：卡片按钮重新放下拉、强度下拉无条件渲染、抽屉去 `useDialogFocus`（Esc）、预览不限 4 行、抽屉不对真人短路、抽屉无条件进 `OverlaySlot`（空遮罩）、树行去掉「对话」标记、直接对话不吃「显示已完成」收起、左栏只按任务渲染、排序不认直接对话显示名、抽屉样式硬编码色值、树行时间写死字号、英文字典缺 `agents.chat.open`。
+
+Host（5 组 9 处）：`model.select` 不下发强度、强度不落库、省略强度不沿用记忆、非法强度放行、`agent.chat.preview` 漏登记只读、预览另拼一套提示词、catalog 不投影 reasoning、单模型解析失败不隔离、共享 Agent 的 Skills 读错库。
+
+> 附带修掉一处**空转判据**：`tests/client/agent-tree-sidebar.test.mjs` 里 `treeSortPick` 的正则把 `||` 当成了正则或运算，导致「排序不认直接对话显示名」注入后仍绿；已改为 `\|\|` 字面量匹配，注入后立即抓红。
+
+### 5.7 未做 / 拿不准
+
+- **已关闭 / 失败的直接对话仍无事件源**：`closed` / `failed` 的展示与「显示已完成」收起逻辑已实现并有单测，但宿主顶层会话只发 `running` / `idle`，现网目前不会产生这两个状态（与首轮同一结论）。
+- **思考强度只在选定具体模型时可选**：「模型＝默认」时不下发强度（默认模型的 effort 由宿主决定，接口里指定不了），因此下拉在该状态下隐藏而不是显示一个假的「默认」。若将来要在「宿主默认」上也能显式指定强度，需要宿主提供「默认模型 + effort」的原子选择接口。
+- **抽屉宽度固定 `min(420px,100vw)`**，未做拖拽调宽（任务详情抽屉有，本抽屉按需求只要求「右侧弹出」）。
