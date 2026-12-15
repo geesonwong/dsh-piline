@@ -6,6 +6,7 @@ import { BoundedMap } from '../core/change-bus.js';
 import { type StoreManager, type WorkspaceContext } from '../core/store-manager.js';
 import { enqueueDispatch, recordRevision } from '../dispatch.js';
 import { getTaskById } from '../repo/task-repo.js';
+import { getAgentSessionById, setAgentSessionArchivedAt } from '../repo/agent-chat-repo.js';
 import { insertTaskEvent, insertToolAudit, upsertSessionBinding } from '../repo/collab-repo.js';
 import { agentBasePrompt, projectPromptOfDb } from './skills-config.js';
 import { blockNodeForHuman, ensureTaskDir, l2HandoffLines, layeredPrompt, nodeDispatchCause } from './task-engine.js';
@@ -28,6 +29,17 @@ export function roleOfDb(db: any, sessionId: any) {
   if (!r) return { role: 'L0', sessionId: String(sessionId), taskId: null };
   const nodeRow = r.task_id ? db.prepare("SELECT id FROM nodes WHERE task_id=? AND assignee_session_id=? ORDER BY CASE status WHEN 'running' THEN 0 WHEN 'blocked' THEN 1 WHEN 'not_started' THEN 2 ELSE 3 END, updated_at DESC LIMIT 1").get(r.task_id, r.id) : null;
   return { role: r.role, sessionId: String(sessionId), taskId: r.task_id, nodeId: nodeRow?.id || null, agentId: r.agent_id || null, agentInstanceId: r.id, status: r.status };
+}
+/** v30 会话归档：只是显示标记（archived_at = Date.now() / NULL），不是状态；覆盖 solo / L1 / L2，不限制角色与状态。
+ *  入参 { id } = agent_sessions.id 行 id；校验行存在。返回被归档行 id / 角色 / 新标记。 */
+export function setSessionArchivedDomain(wctx: WorkspaceContext, p: any, archived: boolean) {
+  const id = String(p?.id ?? '').trim();
+  assertCond(id, 'session/required', 'id is required.', 400);
+  const row = getAgentSessionById(wctx, id);
+  assertCond(row, 'session/not-found', `会话不存在：${id}`, 404);
+  const archivedAt = archived ? Date.now() : null;
+  setAgentSessionArchivedAt(wctx, id, archivedAt);
+  return { id: String(row.id), role: String(row.role), archivedAt };
 }
 export const classifyRunEnd = (stopReason: any): 'turn-end' | 'exit' => (['completed', 'max-tokens'].includes(String(stopReason || '')) ? 'turn-end' : 'exit');
 
@@ -259,6 +271,7 @@ export function buildAgentTreeFromContext(wctx: WorkspaceContext, _state: Sessio
       avatarColor: ag?.avatarColor || null, sessionId: r.session_id || null, sessionRowId: r.id,
       bound: !!r.session_id, runtime: !!r.session_id, planned, status: r.status, state: treeState,
       agentRole: ag?.role || null, lastActive: r.last_active_at || null, taskClosed: taskClosed.has(String(r.task_id)),
+      archivedAt: r.archived_at ?? null,
       parentKey: null as string | null, children: [] as any[],
     });
   }
@@ -288,7 +301,7 @@ export function buildAgentTreeFromContext(wctx: WorkspaceContext, _state: Sessio
     sessionRowId: n.sessionRowId, sessionIdRef: n.sessionRowId,
     runtimeName: n.row.runtime_name || null, bound: n.bound, runtime: n.runtime, status: n.status, planned: n.planned,
     childrenCount: n.children.length, state: n.state, agentRole: n.agentRole, lastActive: n.lastActive || null,
-    taskClosed: n.taskClosed, children: n.children.map(serialize),
+    taskClosed: n.taskClosed, archivedAt: n.archivedAt ?? null, children: n.children.map(serialize),
   });
   const flatten = (list: any[]): any[] => list.flatMap(n => [serialize(n), ...flatten(n.children)]);
   return { roots: roots.map(serialize), flat: flatten(roots), builtAt: Date.now(), source: 'sessions' };

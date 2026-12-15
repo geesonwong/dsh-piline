@@ -78,6 +78,7 @@ export function listSoloChats(wctx: WorkspaceContext, limit = SOLO_CHATS_LIMIT) 
   const rows = wctx.db.prepare(`
     SELECT s.id, s.session_id sessionId, s.agent_id agentId, s.global_agent_id globalAgentId, s.session_key sessionKey, s.status,
            s.model, s.display_name displayName, s.runtime_name runtimeName, s.last_active_at lastActiveAt, s.spawned_at spawnedAt, s.closed_at closedAt,
+           s.archived_at archivedAt,
            COALESCE(NULLIF(a.display_name, ''), a.name) agentName, a.avatar_seed avatarSeed, a.avatar_color avatarColor
     FROM agent_sessions s LEFT JOIN agents a ON a.id = s.agent_id
     WHERE s.role = 'solo'
@@ -91,7 +92,7 @@ export function listSoloChats(wctx: WorkspaceContext, limit = SOLO_CHATS_LIMIT) 
   }
   return rows.map((r: any) => ({
     id: r.id, sessionId: r.sessionId, sessionKey: r.sessionKey, status: r.status, model: r.model, displayName: r.displayName, runtimeName: r.runtimeName,
-    lastActiveAt: r.lastActiveAt, spawnedAt: r.spawnedAt, closedAt: r.closedAt,
+    lastActiveAt: r.lastActiveAt, spawnedAt: r.spawnedAt, closedAt: r.closedAt, archivedAt: r.archivedAt ?? null,
     agentId: r.globalAgentId ? `${SHARED_AGENT_PREFIX}${r.globalAgentId}` : r.agentId,
     agentRef: r.globalAgentId ? `${SHARED_AGENT_PREFIX}${r.globalAgentId}` : r.agentId,
     scope: r.globalAgentId ? 'global' : 'workspace',
@@ -101,3 +102,12 @@ export function listSoloChats(wctx: WorkspaceContext, limit = SOLO_CHATS_LIMIT) 
     agentGone: r.globalAgentId ? Boolean(globalById.get(String(r.globalAgentId))?.agentDeleted) : !r.agentName,
   }));
 }
+
+/* ===== v30 会话归档（显示标记，不改 status）：按 agent_sessions.id 行 id 读写 archived_at ===== */
+/** 按行 id 取会话（校验归档入参用；覆盖 L1 / L2 / solo）。 */
+export const getAgentSessionById = (wctx: WorkspaceContext, id: string) =>
+  wctx.db.prepare('SELECT id, role, status, archived_at FROM agent_sessions WHERE id=?').get(id) || null;
+
+/** 写归档标记：archivedAt 为毫秒时间戳或 null（取消归档）。只动 archived_at，不碰 status。 */
+export const setAgentSessionArchivedAt = (wctx: WorkspaceContext, id: string, archivedAt: number | null) =>
+  wctx.db.prepare('UPDATE agent_sessions SET archived_at=? WHERE id=?').run(archivedAt, id);

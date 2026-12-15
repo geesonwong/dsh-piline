@@ -71,6 +71,9 @@ const WORKSPACE: Record<string, Handler> = {
   /* 只读：对话抽屉的提示词与 Skills 预览（不推 revision）。 */
   'agent.chat.preview': (s, w, p) => s.agentChatPreview(p, w),
   'agent.chat.start': (s, w, p) => startAgentChatDomain(w, s.runtime, { agentId: p?.agentId, scope: p?.scope, model: p?.model, reasoningEffort: p?.reasoningEffort, message: p?.message }).then((chat: any) => ({ ...s.stateForContext(w), chat })),
+  /* v30 会话归档：写操作（显示标记 archived_at，不改 status）；入参 { id } = agent_sessions.id 行 id。 */
+  'agent.session.archive': (s, w, p) => s.archiveSession(p, w),
+  'agent.session.unarchive': (s, w, p) => s.unarchiveSession(p, w),
   'agent.instantiate': (s, w, p) => s.instantiateAgent(p.agentId ?? p.globalId, w.sessionId ?? undefined, w).then((result: any) => ({ ...s.stateForContext(w), result })),
 };
 

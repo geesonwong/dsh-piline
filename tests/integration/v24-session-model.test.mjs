@@ -87,8 +87,8 @@ test('v24 迁移：v23 → v24 删 agents/graph_nodes 模型列、加 graph_sess
     // 正常升到 v24
     writeFileSync(p24, orig24);
     const up = ensureDatabase(dbPath, { kind: 'workspace', schemaPath: wsSchemaPath, migrationsDir: faultDir, workspaceId: 'ws', workspacePath: root });
-    assert.equal(up.schemaVersion, 29);
-    assert.equal(SCHEMA_VERSION, 29);
+    assert.equal(up.schemaVersion, 30);
+    assert.equal(SCHEMA_VERSION, 30);
     assert.equal(GLOBAL_SCHEMA_VERSION, 24);
     assert.ok(!colsOf(up.db, 'agents').includes('model') && !colsOf(up.db, 'agents').includes('models_json'), 'agents dropped model & models_json');
     assert.ok(!colsOf(up.db, 'graph_nodes').includes('models_json'), 'graph_nodes dropped models_json');
@@ -103,7 +103,7 @@ test('v24 迁移：v23 → v24 删 agents/graph_nodes 模型列、加 graph_sess
 
     // 幂等双跑：重入 ensureDatabase 零变化
     const again = ensureDatabase(dbPath, { kind: 'workspace', schemaPath: wsSchemaPath, migrationsDir: faultDir, workspaceId: 'ws', workspacePath: root });
-    assert.equal(again.schemaVersion, 29);
+    assert.equal(again.schemaVersion, 30);
     assert.deepEqual(again.db.prepare('SELECT key, model FROM graph_sessions ORDER BY key').all().map(r => [r.key, r.model]), [['l1', ''], ['s_a2', '']], 'idempotent double run zero change');
     again.db.close();
   } finally { rmSync(root, { recursive: true, force: true }); }

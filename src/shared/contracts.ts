@@ -97,7 +97,7 @@ export interface AgentInstanceView {
 /** v29：一条 Agent 直接对话会话。agentRef＝工作区 Agent id 或 `shared:agent:<id>`（与 Agent 页卡片 id 同键）。 */
 export interface AgentChatView {
   id: string; sessionId: string | null; sessionKey: string | null; status: string; model: string; displayName: string;
-  lastActiveAt: number | null; spawnedAt: number | null; closedAt: number | null;
+  lastActiveAt: number | null; spawnedAt: number | null; closedAt: number | null; archivedAt: number | null;
   agentId: string; agentRef: string; scope: Scope; agentName: string; avatarSeed: string | null; avatarColor: string | null; agentGone: boolean;
 }
 export interface WorkspaceState {

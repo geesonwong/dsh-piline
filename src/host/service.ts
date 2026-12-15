@@ -163,6 +163,9 @@ export class PilineService {
   agentChats(wctx?: WorkspaceContext) { return Chat.agentChatsView(this.ctxOf(wctx)); }
   /* 对话抽屉的只读预览：该 Agent 实际生效的系统提示词 ＋ 已挂 Skill。 */
   agentChatPreview(p: any = {}, wctx?: WorkspaceContext) { return Chat.chatPreviewDomain(this.ctxOf(wctx), p); }
+  /* v30 会话归档：薄委托，规则在 domain/session.ts（显示标记，不改 status）。 */
+  archiveSession(p: any, wctx?: WorkspaceContext) { return this.wsMut(wctx, w => Sess.setSessionArchivedDomain(w, p, true)); }
+  unarchiveSession(p: any, wctx?: WorkspaceContext) { return this.wsMut(wctx, w => Sess.setSessionArchivedDomain(w, p, false)); }
   async startAgentChat(p: any, wctx?: WorkspaceContext) { const r = await Chat.startAgentChatDomain(this.ctxOf(wctx), this.runtime, p || {}); this.noteChange(); return r; }
   requireTaskActor(sid: any, roles: string[], taskId: string | null = null) { return this.withActor(sid, roles, taskId, (_w, a) => a); }
   bindTaskSession(p: any, wctx?: WorkspaceContext) { const w = this.ctxOf(wctx); return withImmediateTx(w.db, tx => upsertSessionBinding(tx, w.workspaceId, p)); }
