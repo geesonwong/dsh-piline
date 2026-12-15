@@ -17,7 +17,7 @@ import { PipelineView } from './PipelineView';
 import { TASK_COLUMN_IDS } from '../../../shared/contracts';
 import { isClosedTaskStatus, taskStatusOf, statusTone } from '../../../shared/status';
 import type { TaskStatus } from '../../../shared/status';
-import { matchesTaskFilter, readTaskFilterPrefs, resetTaskFilter } from '../../../shared/task-filter';
+import { matchesTaskFilter, nextFilterOnZenClick, readTaskFilterPrefs, reconcileTaskFilter, resetTaskFilter, zenAfterStatusChange } from '../../../shared/task-filter';
 import type { ZenMode } from '../../../shared/task-filter';
 import { priorityColorKey, bulkExpandState, collapseToTasksState } from '../../../shared/task-view';
 import { taskBreakpoint, metaJoin } from '../../../shared/ui-format';
@@ -51,9 +51,13 @@ export function TasksView(props: any) {
   const wsId = String(state.workspace?.id || state.workspace?.path || 'default'), bootRef = useRef<any>(null);
   if (bootRef.current === null) bootRef.current = loadWtPrefs(wsId);
   const boot = bootRef.current, bootSet = (v: any) => new Set(Array.isArray(v) ? v : []);
-  /* 筛选状态：状态多选 statusSet + ZEN 档位 zenMode；旧的 filter / attention / zen 只在读入时迁移（readTaskFilterPrefs），写回只写新字段。 */
-  const [statusSet, setStatusSet] = useState<TaskStatus[]>(() => readTaskFilterPrefs(boot).statusSet);
-  const [zenMode, setZenMode] = useState<ZenMode>(() => readTaskFilterPrefs(boot).zenMode), [query, setQuery] = useState<string>(() => (typeof boot.query === 'string' ? boot.query : ''));
+  /* 筛选状态：状态多选 statusSet + 聚焦档位 zenMode（两者联动，规则在 shared/task-filter）；
+     旧的 filter / attention / zen 只在读入时迁移（readTaskFilterPrefs）并自洽归一（reconcileTaskFilter），写回只写新字段。 */
+  const [filter0] = useState(() => reconcileTaskFilter(readTaskFilterPrefs(boot)));
+  const [statusSet, setStatusSetRaw] = useState<TaskStatus[]>(filter0.statusSet);
+  const [zenMode, setZenMode] = useState<ZenMode>(filter0.zenMode), [query, setQuery] = useState<string>(() => (typeof boot.query === 'string' ? boot.query : ''));
+  /* 手动改下拉：改成待办三件套 → 聚焦进「待办」，改成别的组合 → 聚焦回「关」。 */
+  const setStatusSet = (next: TaskStatus[]) => { setStatusSetRaw(next); setZenMode(zenAfterStatusChange(zenMode, next)); };
   const [colOpen, setColOpen] = useState(false), [pendingCols, setPendingCols] = useState<string[] | null>(null);
   /* 看板视图（代码内沿用 pipeline 命名）：视图模式与所选工作流按工作区持久化（view 缺省 list）。 */
   const [view, setView] = useState<string>(() => (boot.view === 'pipeline' ? 'pipeline' : 'list')), [pipeGraph, setPipeGraph] = useState<string>(() => (typeof boot.pipelineGraph === 'string' ? boot.pipelineGraph : ''));
@@ -136,15 +140,15 @@ export function TasksView(props: any) {
   const groupHeadInner = (grp: any) => { const agg = groupAggregate(grp.tasks); return <><span className="pl-chev-btn" aria-hidden="true"><FoldIcon open={wfOpen(grp)} size={13} /></span><span className="pl-wf-name">{grp.name}</span><span className="pl-count">{taskCountText(grp.tasks.length)}</span>{agg ? <span className="pl-agg">{agg}</span> : null}</>; };
 
   const emptyAction = (label: string, primary: boolean, onClick: () => void) => <div style={{ marginTop: 10 }}><button className={'pl-button' + (primary ? ' primary' : '')} onClick={onClick}>{tr(label)}</button></div>;
-  /* 列表 / 看板切换：放在 spacer 之后、全部展开按钮左侧（筛选区不再有分段控件）。 */
-  const viewSeg = <div className="pl-seg" role="group" aria-label={tr('pipeline.viewLabel')}><button className={view === 'list' ? 'on' : ''} aria-pressed={view === 'list'} onClick={() => setView('list')}>{tr('pipeline.viewList')}</button><button className={view === 'pipeline' ? 'on' : ''} aria-pressed={view === 'pipeline'} onClick={() => setView('pipeline')}>{tr('pipeline.viewPipeline')}</button></div>;
   const cell = (id: string, node: React.ReactNode) => <td key={id} className={'pl-ttc-' + id}>{node}</td>;
 
+  /* 列表 / 看板切换：放在 spacer 之后、全部展开按钮左侧（筛选区不再有分段控件）。 */
+  const viewSeg = <div className="pl-seg" role="group" aria-label={tr('pipeline.viewLabel')}><button className={view === 'list' ? 'on' : ''} aria-pressed={view === 'list'} onClick={() => setView('list')}>{tr('pipeline.viewList')}</button><button className={view === 'pipeline' ? 'on' : ''} aria-pressed={view === 'pipeline'} onClick={() => setView('pipeline')}>{tr('pipeline.viewPipeline')}</button></div>;
   return (<div ref={mainRef} className={'pl-tv ' + bp + (view === 'pipeline' ? ' pl-tv-pipe' : '')}>
     <DecisionInbox state={state} act={act} busy={busy} openTask={openTask} />
     <div className="pl-task-toolbar">
-      <StatusFilterMenu statusSet={statusSet} onChange={setStatusSet} />
-      <ZenButton mode={zenMode} onChange={setZenMode} />
+      <StatusFilterMenu statusSet={statusSet} onChange={setStatusSet} locked={zenMode === 'focus'} />
+      <ZenButton mode={zenMode} onChange={() => { const n = nextFilterOnZenClick({ statusSet, zenMode }); setStatusSetRaw(n.statusSet); setZenMode(n.zenMode); }} />
       <span className="pl-spacer" />
       {viewSeg}
       <button className="pl-button pl-icon-btn" title={tr('common.expandAll')} aria-label={tr('common.expandAll')} onClick={() => applyBulk(bulkExpandState(groups.flatMap(g => g.tasks), groups.map(g => g.gid)))}><ChevronsIcon up={false} /></button>
@@ -155,7 +159,7 @@ export function TasksView(props: any) {
     <div className="pl-task-searchrow"><input className="pl-input pl-task-search" type="search" value={query} placeholder={tr('tasks.searchPlaceholder')} aria-label={tr('tasks.searchPlaceholder')} onChange={e => setQuery(e.target.value)} /></div>
     {!tasks.length ? <EmptyBox title={tr('empty.tasksAll')} hint={tr('empty.tasksAllHint')}>{emptyAction('tasks.newTask', true, createTask)}</EmptyBox>
     : view === 'pipeline' ? <PipelineView tasks={visible} graphs={state.graphs || []} agents={agents} preferredId={pipeGraph} onSelect={setPipeGraph} openTask={openTask} copyId={copyTaskId} />
-    : !visible.length ? <EmptyBox title={tr('tasks.emptyFilter')} hint={tr('tasks.emptyFilterHint')}>{emptyAction('tasks.clearFilter', false, () => { setStatusSet(resetTaskFilter().statusSet); setZenMode('off'); setQuery(''); })}</EmptyBox>    : tableWide ? (<div className="pl-card"><table className="pl-ttable"><colgroup><col className="pl-ttc-exp" />{columns.map(id => <col key={id} className={'pl-ttc-' + id} />)}</colgroup>
+    : !visible.length ? <EmptyBox title={tr(zenMode === 'focus' ? 'tasks.emptyFocus' : 'tasks.emptyFilter')} hint={tr('tasks.emptyFilterHint')}>{emptyAction('tasks.clearFilter', false, () => { setStatusSet(resetTaskFilter().statusSet); setZenMode('off'); setQuery(''); })}</EmptyBox>    : tableWide ? (<div className="pl-card"><table className="pl-ttable"><colgroup><col className="pl-ttc-exp" />{columns.map(id => <col key={id} className={'pl-ttc-' + id} />)}</colgroup>
       <thead><tr><th className="pl-ttc-exp" aria-hidden="true" />{columns.map(id => <th key={id} className={'pl-ttc-' + id} scope="col">{tr((TASK_COLUMN_LABELS as Record<string, string>)[id])}</th>)}</tr></thead><tbody>
       {groups.map(grp => (<React.Fragment key={'g-' + grp.gid}><tr className="pl-wf"><td colSpan={columns.length + 1}><div {...groupHeadProps(grp, 'pl-flex')}>{groupHeadInner(grp)}</div></td></tr>
         {wfOpen(grp) ? grp.tasks.map(t => {

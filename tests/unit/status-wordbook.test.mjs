@@ -39,7 +39,7 @@ test('wordbook: every i18n key exists in zh and en with a non-empty value', () =
   for (const map of [status.TASK_STATUS_LABEL, status.NODE_STATUS_LABEL, status.SESSION_STATUS_LABEL, status.ATTENTION_LABEL, status.LEGACY_STATUS_LABEL, status.TASK_OUTCOME_LABEL, status.PAUSE_PHASE_LABEL]) {
     for (const k of Object.values(map)) keys.add(k);
   }
-  for (const k of ['tasks.filter.status', 'tasks.filter.statusN', 'tasks.filter.statusTitle', 'tasks.filter.keepOne', 'tasks.zen', 'tasks.zenHintTitle']) keys.add(k);
+  for (const k of ['tasks.filter.status', 'tasks.filter.statusN', 'tasks.filter.statusTitle', 'tasks.filter.keepOne', 'tasks.filter.selectAll', 'tasks.filter.lockedHint', 'tasks.emptyFocus', 'tasks.zen', 'tasks.zenHintTitle']) keys.add(k);
   for (const label of Object.values(ZEN_MODE_LABEL)) keys.add(label);
   assert.ok(keys.size >= 20, 'wordbook should carry its own label keys');
   for (const key of keys) {

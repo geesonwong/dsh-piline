@@ -116,17 +116,17 @@ test('breakpoint classes: narrow <520, medium 520-760, wide >760', async () => {
   assert.match(src, /\.pl-tv\.narrow \.pl-group-head\{padding-left:5px/, 'group head text edge aligns with card edge (0px diff)');
 });
 
-/* ⑤ ZEN 按钮：三态循环、文案固定大写 ZEN 且不带前置圆点；旧的 Zen 专注列表（空态两按钮）已整体删除 */
-test('zen button cycles three modes; old zen list and its copy are gone', () => {
+/* ⑤ 聚焦按钮（代码内沿用 zen 命名）：三态循环、中文「聚焦」/ 英文 Focus 且不带前置圆点；旧的 Zen 专注列表（空态两按钮）已整体删除 */
+test('focus button cycles three modes; old zen list and its copy are gone', () => {
   assert.ok(!src.includes('Zen: only blocked and running nodes'), 'old developer-voice copy removed');
   assert.ok(!/Zen：仅显示/.test(src), 'old zh developer-voice copy removed');
   assert.ok(!src.includes('pl-zen-note') && !src.includes('pl-zen-task') && !src.includes('zenRows'), 'old zen list rendering and styles must be gone');
   for (const gone of ['tasks.zenHint', 'tasks.zenEmpty', 'tasks.zenShowAll', 'tasks.zenExit']) {
     assert.ok(!(gone in dict.zh) && !(gone in dict.en), `old zen copy key must be deleted: ${gone}`);
   }
-  // D4=C：Zen 不翻译；2026-12-08 二次反馈——按钮文案固定大写 ZEN，且不再带前置圆点
-  assert.equal(dict.zh['tasks.zen'], 'ZEN');
-  assert.equal(dict.en['tasks.zen'], 'ZEN');
+  // 2026-12-15 反馈：ZEN 改名「聚焦」（en：Focus），不再带前置圆点
+  assert.equal(dict.zh['tasks.zen'], '聚焦');
+  assert.equal(dict.en['tasks.zen'], 'Focus');
   const zenBtn = sliceBetween(src, "className={'pl-zen' + (on ? ' on ' + mode : '')}", '</button>');
   assert.ok(zenBtn.includes('<span className="lbl">') && !zenBtn.includes('dot'), 'zen button must not render the leading dot');
   assert.match(zenBtn, /aria-pressed=\{on\}/, 'zen button exposes aria-pressed');
