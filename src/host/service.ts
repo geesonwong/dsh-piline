@@ -236,7 +236,7 @@ export class PilineService {
   onAgentStatus(payload: any) { Sess.onAgentStatusDomain(this.sessionState, this._statusTimer, payload, () => this.noteChange(), () => this.closed, this.storeManager); }
   auditWrite(sid: any, tool: string, args: any, ok: boolean, error = '', callId: any = null) {
     let role = '', db: any = null;
-    try { const w = this.resolveContext(sid || undefined); db = w.db; role = Sess.roleOfDb(w.db, sid || w.sessionId)?.role || ''; } catch {}
+    try { const w = this.resolveContext(sid || undefined); db = w.db; role = Sess.roleOfDb(w.db, sid || w.sessionId)?.role || ''; } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ }
     if (db) Sess.auditWriteDomain(this.sessionState, db, role, sid, tool, args, ok, error, callId);
     else if (callId) this.sessionState.auditSeen.set(callId, true);
   }
@@ -244,7 +244,7 @@ export class PilineService {
     if (this.closed) return;
     this.closed = true;
     if (this.statusPushTimer) { clearTimeout(this.statusPushTimer); this.statusPushTimer = null; }
-    try { this.dispatcher?.stop(); } catch {}
+    try { this.dispatcher?.stop(); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ }
     this.changeBus.close(); this.storeManager.close(); this._lastCtx = null;
   }
 }

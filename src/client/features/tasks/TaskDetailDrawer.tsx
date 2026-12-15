@@ -48,7 +48,7 @@ export function TaskDetailDrawer({ task, agents, act, busy, close, onClose, onEd
   useEffect(() => { setDynLimit(DYN_PAGE); setNoteEdit(null); }, [task.id]);
   useEffect(() => { setNote(serverNote); }, [task.id, serverNoteSig]);
   useEffect(() => () => { dragCleanupRef.current?.(); }, []);
-  useEffect(() => { if (rect && panelRef.current) try { ((panelRef.current.querySelector(FOCUSABLE) as HTMLElement | null) || panelRef.current).focus(); } catch {} }, [rect]);
+  useEffect(() => { if (rect && panelRef.current) try { ((panelRef.current.querySelector(FOCUSABLE) as HTMLElement | null) || panelRef.current).focus(); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ } }, [rect]);
   useEffect(() => { if (liveTick === seenTick.current) return; seenTick.current = liveTick; setFresh(true); const t = setTimeout(() => setFresh(false), 2000); return () => clearTimeout(t); }, [liveTick]);
   useEffect(() => {
     if (!menuOpen) return;
@@ -88,7 +88,7 @@ export function TaskDetailDrawer({ task, agents, act, busy, close, onClose, onEd
   const onTabsKey = (e: React.KeyboardEvent) => {
     if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
     e.preventDefault(); selectTab(TAB_KEYS[(TAB_KEYS.indexOf(tab as any) + (e.key === 'ArrowRight' ? 1 : TAB_KEYS.length - 1)) % TAB_KEYS.length]);
-    requestAnimationFrame(() => { try { (panelRef.current?.querySelector('[role="tab"][aria-selected="true"]') as HTMLElement | null)?.focus(); } catch {} });
+    requestAnimationFrame(() => { try { (panelRef.current?.querySelector('[role="tab"][aria-selected="true"]') as HTMLElement | null)?.focus(); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ } });
   };
   const startDrag = (e: React.PointerEvent) => {
     if (!rect || rect.width < PL_DRAWER_W.def) return;

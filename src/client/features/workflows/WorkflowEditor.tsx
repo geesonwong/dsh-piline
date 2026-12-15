@@ -30,7 +30,7 @@ export function WorkflowEditor({ scope, graph, agents, act, setToast, onClose, o
     const ro = new ResizeObserver(apply); ro.observe(el); return () => ro.disconnect();
   }, []);
   const layoutApi = typeof ctx?.layout?.openRightbar === 'function' ? ctx.layout : null;
-  const toggleFs = (next: boolean) => { if (layoutApi) try { layoutApi.openRightbar(!next, next); } catch {} fsRef.current = next; setFullscreen(next); };
+  const toggleFs = (next: boolean) => { if (layoutApi) try { layoutApi.openRightbar(!next, next); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ } fsRef.current = next; setFullscreen(next); };
   useEffect(() => () => { if (fsRef.current) toggleFs(false); }, []);
   useEffect(() => { if (!fullscreen) return; const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !picker && !skillTarget && !sessionModalOpen) { e.stopPropagation(); toggleFs(false); } }; window.addEventListener('keydown', onKey, true); return () => window.removeEventListener('keydown', onKey, true); }, [fullscreen, picker, skillTarget, sessionModalOpen]);
   useEffect(() => { setPicker(null); }, [sel]);

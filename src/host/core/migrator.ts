@@ -21,7 +21,7 @@ const hasColumn = (db: any, table: string, col: string) => tableExists(db, table
 export function pruneBackups(backupDir: string, keep = 5): string[] {
   if (!existsSync(backupDir)) return [];
   const files = readdirSync(backupDir).filter((n: string) => n.endsWith('.db')).sort(), remove = files.slice(0, Math.max(0, files.length - keep));
-  for (const name of remove) { try { unlinkSync(join(backupDir, name)); } catch {} }
+  for (const name of remove) { try { unlinkSync(join(backupDir, name)); } catch (e: any) { console.warn('[piline] migration best-effort step failed:', e?.message || e); } }
   return remove;
 }
 export function backupWithRotation(db: any, dataDir: string, keep = 5): string {
@@ -144,9 +144,9 @@ export function ensureDatabase(dbPath: string, { kind, schemaPath, seedPath, mig
       if (kind === 'workspace' && appliedVersions.includes(WORKSPACE_SCHEMA_VERSION)) {
         withImmediateTx(db, tx => tx.prepare("INSERT OR REPLACE INTO workspace_settings (key,value,updated_at) VALUES ('v19_config_mirror_pending','1',?)").run(Date.now()));
       }
-    } finally { if (fkOn) { try { db.exec('PRAGMA foreign_keys=ON'); } catch {} } }
+    } finally { if (fkOn) { try { db.exec('PRAGMA foreign_keys=ON'); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ } } }
     return { db, created: false, schemaVersion: readSchemaVersion(db, meta) ?? target, upgradedVersions: appliedVersions };
-  } catch (error) { try { db.close(); } catch {} throw error; }
+  } catch (error) { try { db.close(); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ } throw error; }
 }
 export const openGlobalLifecycle = (ctx: any, schemaPath: string, opts: any = {}) => ensureDatabase((opts.paths?.prepareGlobalDbPath || prepareGlobalDbPath)(ctx), { ...opts, kind: 'global', schemaPath });
 export const openWorkspaceLifecycle = (workspaceRoot: string, schemaPath: string, seedPath?: string, opts: any = {}) =>

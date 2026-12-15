@@ -58,7 +58,7 @@ export async function sweepOnce(service: any) {
               if (ownerUnavailableExists(tx, row.task_id)) return;
               recordRevision(tx, { taskId: row.task_id, nodeId: row.node_id || null, eventType: 'owner.unavailable', note: `派活投递失败：${msg}`, payload: { reason: 'dispatch-dead', dispatchId: row.id }, actorKind: 'engine' });
             });
-          } catch {}
+          } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ }
         } else dispatchBackoff(db, now + BASE_BACKOFF_MS * attempts, msg, now, row.id);
       }
     }
@@ -80,11 +80,11 @@ export function createDispatcher(service: any) {
   const tick = async () => {
     if (sweeping) return;
     sweeping = true;
-    try { await sweepExpiredAsks(service); } catch {}
-    try { await sweepOnce(service); } catch {}
+    try { await sweepExpiredAsks(service); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ }
+    try { await sweepOnce(service); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ }
     /* v0.4.0 消息机制：执行者没有在线会话的环节由引擎代为派生 L2，不再叫醒 L1。 */
-    try { if (recoverCrashedL2(service)) service.noteChange(); } catch {}
-    try { if (await sweepSpawnL2(service)) service.noteChange(); } catch {}
+    try { if (recoverCrashedL2(service)) service.noteChange(); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ }
+    try { if (await sweepSpawnL2(service)) service.noteChange(); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ }
     finally { sweeping = false; }
   };
   return { start() { if (!timer) { timer = setInterval(tick, envPos('PILINE_DISPATCH_INTERVAL_MS', 1500)); timer.unref?.(); } }, stop() { if (timer) { clearInterval(timer); timer = null; } }, sweep: tick };

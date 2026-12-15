@@ -44,7 +44,7 @@ export function writeJsonAtomic(file: string, data: any, hooks: any = {}) {
   mkdirSync(dirname(file), { recursive: true });
   const temp = `${file}.tmp-${randomUUID()}`;
   (hooks.writeFileSync || writeFileSync)(temp, JSON.stringify(data, null, 2) + '\n', 'utf8');
-  try { (hooks.renameSync || renameSync)(temp, file); } catch (e) { try { unlinkSync(temp); } catch {} throw e; }
+  try { (hooks.renameSync || renameSync)(temp, file); } catch (e) { try { unlinkSync(temp); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ } throw e; }
 }
 export const removeJsonFile = (file: string) => { try { unlinkSync(file); return true; } catch { return false; } };
 export const listConfigFiles = (dir: string) => { try { return readdirSync(dir).filter((f: string) => f.endsWith('.json') && !f.includes('.tmp-')).sort(); } catch { return []; } };
@@ -151,7 +151,7 @@ export function writeSkillDirAtomic(base: string, skill: OwnedSkill, hooks: any 
     }
     const moved = existsSync(target);
     if (moved) rename(target, backup);
-    try { rename(temp, target); } catch (e) { if (moved) try { rename(backup, target); } catch {} throw e; }
+    try { rename(temp, target); } catch (e) { if (moved) try { rename(backup, target); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ } throw e; }
     if (moved) rmSync(backup, { recursive: true, force: true });
     return target;
   } catch (e) { rmSync(temp, { recursive: true, force: true }); throw e; }
@@ -195,13 +195,13 @@ export function readWorkspaceSkillForUi(wctx: WorkspaceContext, p: any = {}) {
 // ===== Host catalog & 4-source skill stats / read / CRUD =====
 export async function listHostSkills(ctx: any, sessionId?: string, cwd?: string): Promise<any[]> {
   let svc: any = null, scope: any, lease: any = null;
-  try { const s = ctx?.get?.('skills') || ctx?.skills; if (s?.list) svc = s; } catch {}
+  try { const s = ctx?.get?.('skills') || ctx?.skills; if (s?.list) svc = s; } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ }
   assertCond(svc, 'skills/catalog-unavailable', '无法取得宿主 Skill 清单（宿主 Skill 服务缺失），不能继续。请重启宿主或检查插件状态后重试。', 503);
   const agents = ctx?.get?.('agents') || ctx?.agents;
-  if (sessionId && agents?.get) try { const live = agents.get(sessionId); if (live !== undefined) scope = live; } catch {}
-  if (scope === undefined) { const presets = ctx?.get?.('agentPresets') || ctx?.agentPresets; if (presets?.acquireScope) try { lease = await presets.acquireScope(); scope = lease?.key; } catch {} }
+  if (sessionId && agents?.get) try { const live = agents.get(sessionId); if (live !== undefined) scope = live; } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ }
+  if (scope === undefined) { const presets = ctx?.get?.('agentPresets') || ctx?.agentPresets; if (presets?.acquireScope) try { lease = await presets.acquireScope(); scope = lease?.key; } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ } }
   try { return await svc.list({ cwd, scope }); }
-  finally { const sym = (Symbol as any).asyncDispose; if (lease && sym && typeof lease[sym] === 'function') try { await lease[sym](); } catch {} }
+  finally { const sym = (Symbol as any).asyncDispose; if (lease && sym && typeof lease[sym] === 'function') try { await lease[sym](); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ } }
 }
 export async function requireSkillCatalog(ctx: any, purpose: string, args: any = {}): Promise<Set<string>> {
   try { return new Set(((await listHostSkills(ctx, args?.sessionId, args?.cwd)) || []).map(e => String(e?.name || '')).filter(Boolean)); }
@@ -333,7 +333,7 @@ export function readTaskColumns(wctx: WorkspaceContext, settingsMap?: Map<string
   let raw = settingsMap ? (settingsMap.get('task_columns') || '') : getSetting(wctx.db, 'workspace_settings', 'task_columns');
   if (!raw && wctx.globalDb) {
     const legacyKey = `task.columns.${wctx.workspaceId}`, legacy = getSetting(wctx.globalDb, 'global_settings', legacyKey);
-    if (legacy) { raw = legacy; try { setSetting(wctx.db, 'workspace_settings', 'task_columns', legacy); deleteSetting(wctx.globalDb, 'global_settings', legacyKey); } catch {} }
+    if (legacy) { raw = legacy; try { setSetting(wctx.db, 'workspace_settings', 'task_columns', legacy); deleteSetting(wctx.globalDb, 'global_settings', legacyKey); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ } }
   }
   try { return raw ? normalizeTaskColumns(JSON.parse(raw)) : DEFAULT_TASK_COLUMNS.slice(); } catch { return DEFAULT_TASK_COLUMNS.slice(); }
 }
@@ -341,7 +341,7 @@ export function writeTaskColumns(wctx: WorkspaceContext, p: any = {}): string[] 
   let columns: string[];
   try { columns = normalizeTaskColumns(p && p.columns !== undefined ? p.columns : p); } catch (e: any) { throw new PilineError('task.columns/invalid', e?.message || 'invalid task columns', 400); }
   setSetting(wctx.db, 'workspace_settings', 'task_columns', JSON.stringify(columns));
-  if (wctx.globalDb) try { deleteSetting(wctx.globalDb, 'global_settings', `task.columns.${wctx.workspaceId}`); } catch {}
+  if (wctx.globalDb) try { deleteSetting(wctx.globalDb, 'global_settings', `task.columns.${wctx.workspaceId}`); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ }
   return columns;
 }
 export function setProjectPromptDomain(wctx: WorkspaceContext, p: any = {}): string {
@@ -360,7 +360,7 @@ export function previewProjectPromptDomain(wctx: WorkspaceContext, p: any = {}) 
   return { text: promptLayers({ projectPrompt: projectPromptOfDb(wctx.db), agentPrompt: agentBasePrompt(agentRow), mission: nodePrompt, missionTitle: PROMPT_LAYER_NODE_TITLE }) };
 }
 export function buildWorkspaceInfoView(wctx: WorkspaceContext, preloaded: { tasks: any[]; graphs: any[]; agents: any[] }) {
-  let schemaVersion: any = null; try { schemaVersion = readSchemaVersion(wctx.db); } catch {}
+  let schemaVersion: any = null; try { schemaVersion = readSchemaVersion(wctx.db); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ }
   return {
     workspacePath: wctx.workspace?.path || '', dbPath: wctx.workspace?.path ? resolveWorkspaceDbPath(wctx.workspace.path) : '', schemaVersion,
     taskCount: preloaded.tasks.filter(t => !t.archivedAt).length, graphCount: preloaded.graphs.length,
@@ -369,14 +369,14 @@ export function buildWorkspaceInfoView(wctx: WorkspaceContext, preloaded: { task
 }
 export function buildTaskDirsView(wctx: WorkspaceContext) {
   let root = '', tasks: any[] = [];
-  try { root = wctx.workspace?.path ? taskDirRoot(wctx.workspace.path) : ''; } catch {}
+  try { root = wctx.workspace?.path ? taskDirRoot(wctx.workspace.path) : ''; } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ }
   try {
     tasks = recentTaskDirs(wctx.db).map((r: any) => {
       const dir = String(r.temp_dir || '');
-      let exists = false; try { exists = dir !== '' && existsSync(dir); } catch {}
+      let exists = false; try { exists = dir !== '' && existsSync(dir); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ }
       return { taskId: r.id, displayId: padDisplayId(r.display_id), title: r.title, status: r.status, dir, exists };
     });
-  } catch {}
+  } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ }
   return { root, tasks };
 }
 function resolveSafeTaskPath(dir: string, raw: string, allowAbs: boolean, errCode: string) {
@@ -409,7 +409,7 @@ export function taskDirListingDomain(wctx: WorkspaceContext, p: any = {}) {
       try {
         const absPath = join(abs, it.name), st = statSync(absPath), real = realpathSync(absPath);
         if (real === realBase || real.startsWith(realBase + '/')) list.push({ name: it.name, kind: st.isDirectory() ? 'dir' : 'file', size: st.size, mtime: new Date(st.mtimeMs).toISOString(), absPath });
-      } catch {}
+      } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ }
     }
     list.sort((a, b) => (a.kind !== b.kind ? (a.kind === 'dir' ? -1 : 1) : (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)));
     const out: any[] = [];
@@ -436,9 +436,9 @@ export function fileOpenDomain(wctx: WorkspaceContext, p: any = {}) {
 export async function loadCatalog(hostCtx: any, sessionId: string | undefined, workspacePath: string) {
   const llm = hostCtx.get?.('llm') || hostCtx.llm, providers: any[] = [];
   if (llm?.listProviders) {
-    let list: any[] = []; try { list = llm.listProviders() || []; } catch {}
+    let list: any[] = []; try { list = llm.listProviders() || []; } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ }
     for (const p of list) {
-      let models: any[] = []; try { models = await llm.listModels(p.id); } catch {}
+      let models: any[] = []; try { models = await llm.listModels(p.id); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ }
       /* v29 直接对话的思考强度下拉：efforts 只在适配器声明时才有（宿主 LlmModelInfo 不带，须逐模型 resolveModelInfo）。
          取不到 / 没声明 → 不下这个字段，前端据此隐藏强度下拉；绝不自己编「低/中/高」。 */
       const entries = await Promise.all((models || []).map(async (m: any) => {
@@ -453,8 +453,8 @@ export async function loadCatalog(hostCtx: any, sessionId: string | undefined, w
     }
   }
   let skills: any[] = [], ownedSkills: any[] = [];
-  try { skills = ((await listHostSkills(hostCtx, sessionId, workspacePath || undefined)) || []).map((s: any) => ({ name: s.name, description: s.description || '', source: s.source || '', whenToUse: s.whenToUse || '' })); } catch {}
-  if (workspacePath) try { ownedSkills = discoverWorkspaceSkills(findProjectRoot(workspacePath).root); } catch {}
+  try { skills = ((await listHostSkills(hostCtx, sessionId, workspacePath || undefined)) || []).map((s: any) => ({ name: s.name, description: s.description || '', source: s.source || '', whenToUse: s.whenToUse || '' })); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ }
+  if (workspacePath) try { ownedSkills = discoverWorkspaceSkills(findProjectRoot(workspacePath).root); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ }
   return { providers, skills, ownedSkills };
 }
 
@@ -479,7 +479,7 @@ export function syncAgentFile(wctx: WorkspaceContext, agentId: string, prevName:
   if (!a || a.deleted_at) return;
   const dirs = ensureConfigDirs(wctx.workspace.path), stem = safeFileStem(a.name);
   let file = join(dirs.agents, `${stem}.json`);
-  try { if (readConfigFile(dirs.agents, `${stem}.json`)?.agent?.name !== a.name) file = join(dirs.agents, `${stem}-${shortHash(a.name)}.json`); } catch {}
+  try { if (readConfigFile(dirs.agents, `${stem}.json`)?.agent?.name !== a.name) file = join(dirs.agents, `${stem}-${shortHash(a.name)}.json`); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ }
   writeJsonAtomic(file, agentFileData(wctx.db, a));
   if (prevName && safeFileStem(prevName) !== stem) removeJsonFile(join(dirs.agents, `${safeFileStem(prevName)}.json`));
 }
@@ -502,7 +502,7 @@ export function configExportAllDomain(wctx: WorkspaceContext) {
   for (const a of agents) writeJsonAtomic(join(dirs.agents, `${safeFileStem(a.name)}.json`), agentFileData(wctx.db, a));
   for (const g of graphs) syncGraphFile(wctx, g.id);
   const prune = (dir: string, stems: Set<string>, ownerOf: (d: any) => any, owners: Set<any>) => {
-    for (const f of listConfigFiles(dir)) if (!stems.has(f.replace(/\.json$/, ''))) try { const d = readConfigFile(dir, f); if (ownerOf(d) && !owners.has(ownerOf(d))) removeJsonFile(join(dir, f)); } catch {}
+    for (const f of listConfigFiles(dir)) if (!stems.has(f.replace(/\.json$/, ''))) try { const d = readConfigFile(dir, f); if (ownerOf(d) && !owners.has(ownerOf(d))) removeJsonFile(join(dir, f)); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ }
   };
   prune(dirs.agents, new Set(agents.map((a: any) => safeFileStem(a.name))), d => d?.agent?.name, new Set(agents.map((a: any) => a.name)));
   prune(dirs.workflows, new Set(graphs.map((g: any) => safeFileStem(g.key))), d => d?.graph?.key, new Set(graphs.map((g: any) => g.key)));

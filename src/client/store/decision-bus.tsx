@@ -8,7 +8,7 @@ export const decisionBus = {
   },
   subscribe(fn: (target: any) => void): () => void {
     this.listeners.add(fn);
-    if (this.pendingTarget !== null) { const q = this.pendingTarget; this.pendingTarget = null; try { fn(q); } catch {} }
+    if (this.pendingTarget !== null) { const q = this.pendingTarget; this.pendingTarget = null; try { fn(q); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ } }
     return () => { this.listeners.delete(fn); };
   },
   clearPending() { this.pendingTarget = null; },

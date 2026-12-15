@@ -33,7 +33,7 @@ export function ensureTaskDirIgnored(ws: string): string {
     const raw = existsSync(gi) ? readFileSync(gi, 'utf8') : '', lines = new Set((raw ? raw.split(/\r?\n/) : []).map((l: string) => l.trim()));
     const missing = ['.piline/db/', '.piline/tasks/'].filter(e => !lines.has(e) && !lines.has('/' + e));
     if (missing.length) appendFileSync(gi, `${raw && !raw.endsWith('\n') ? '\n' : ''}${missing.join('\n')}\n`);
-  } catch {}
+  } catch (e: any) { console.warn('[piline] task-engine best-effort step failed:', e?.message || e); }
   return root;
 }
 export function ensureTaskDir(ws: string, task: any): string {
@@ -442,10 +442,10 @@ export function resolveContinuableProvider(runtime: any): string | null {
   if (!sub) return null;
   const candidates = [...new Set([runtime.continuableProvider, 'spawn', 'local', 'default', 'anthropic'].filter(Boolean))] as string[];
   for (const name of candidates) {
-    try { if (isContinuableSpawnProvider(sub.getProvider?.(name))) { runtime.continuableProvider = name; return name; } } catch {}
+    try { if (isContinuableSpawnProvider(sub.getProvider?.(name))) { runtime.continuableProvider = name; return name; } } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ }
   }
   for (const name of candidates) {
-    try { if (isContinuableProvider(sub.getProvider?.(name))) { runtime.continuableProvider = name; return name; } } catch {}
+    try { if (isContinuableProvider(sub.getProvider?.(name))) { runtime.continuableProvider = name; return name; } } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ }
   }
   return null;
 }
@@ -603,7 +603,7 @@ export function terminateTaskDomain(wctx: WorkspaceContext, runtime: any, p: any
      终止不归档 L1 会话：人需要回看它的最终状态，归档只在任务完成时做（见 completeTaskDomain）。 */
   for (const sid of sessionsToStop) {
     if (isTopLevelL1(wctx.db, sid)) void cancelTopLevelSession(runtime, sid).catch(() => {});
-    else try { interrupt?.(sid, { kind: 'user' }); } catch {}
+    else try { interrupt?.(sid, { kind: 'user' }); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ }
   }
 }
 export function applyTaskPatchDomain(wctx: WorkspaceContext, task: any, patch: any, by: string) {

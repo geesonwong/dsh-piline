@@ -35,8 +35,8 @@ export function registerRoutes(ctx: any, service: any) {
       disposers.push(webServer.register({
         kind: 'exact', path: '/api/piline/events/v2', auth: 'required',
         handler: (req: any, res: any, peer: any) => {
-          if (req?.method && String(req.method).toUpperCase() !== 'GET') { res.writeHead(405, { ...JSON_HEADERS, allow: 'GET' }); try { res.end(JSON.stringify({ ok: false, error: { code: 'method/not-allowed', message: 'GET required.' } })); } catch {} return; }
-          if (peer?.signal?.aborted || service.closed) { try { res.end(); } catch {} return; }
+          if (req?.method && String(req.method).toUpperCase() !== 'GET') { res.writeHead(405, { ...JSON_HEADERS, allow: 'GET' }); try { res.end(JSON.stringify({ ok: false, error: { code: 'method/not-allowed', message: 'GET required.' } })); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ } return; }
+          if (peer?.signal?.aborted || service.closed) { try { res.end(); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ } return; }
           let closed = false;
           const pingMs = Number(process.env.PILINE_SSE_PING_MS) > 0 ? Number(process.env.PILINE_SSE_PING_MS) : 15000;
           res.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-store', connection: 'keep-alive', 'x-accel-buffering': 'no' });
@@ -49,13 +49,13 @@ export function registerRoutes(ctx: any, service: any) {
             if (closed) return;
             closed = true; clearInterval(ping);
             peer?.signal?.removeEventListener?.('abort', cleanup); res.off?.('close', cleanup); res.off?.('error', cleanup);
-            unsub(); try { res.end(); } catch {}
+            unsub(); try { res.end(); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ }
           }
           peer?.signal?.addEventListener?.('abort', cleanup, { once: true }); res.on('close', cleanup); res.on('error', cleanup);
           emit({ rev: service.currentRevision() });
         },
       }));
     } else console.warn('[piline] ctx.webServer unavailable; /api/piline/events/v2 SSE push not registered (writes still work, clients fall back to write-response refresh)');
-  } catch (e) { for (const d of disposers.reverse()) { try { d(); } catch {} } throw e; }
-  return () => { for (const d of disposers) { try { d(); } catch {} } };
+  } catch (e) { for (const d of disposers.reverse()) { try { d(); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ } } throw e; }
+  return () => { for (const d of disposers) { try { d(); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ } } };
 }

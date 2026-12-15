@@ -11,7 +11,7 @@ const PL_WS_SORT_KEY = 'piline.wsSort';
 export const PL_DRAWER_W = { min: 560, max: 960, def: 720 };
 
 const readRaw = (key: string): string => { try { return String(localStorage.getItem(key) || ''); } catch { return ''; } };
-const writeRaw = (key: string, value: string) => { try { localStorage.setItem(key, value); } catch {} };
+const writeRaw = (key: string, value: string) => { try { localStorage.setItem(key, value); } catch (e: any) { console.warn('[piline] prefs best-effort step failed:', e?.message || e); } };
 const pick = <T extends string>(raw: string, allowed: readonly T[], fallback: T): T => (allowed.includes(raw as T) ? (raw as T) : fallback);
 const loadJson = <T = any>(key: string, fallback: T = {} as T): T => {
   try { const raw = localStorage.getItem(key); if (!raw) return fallback; const v = JSON.parse(raw); return v && typeof v === 'object' ? v : fallback; } catch { return fallback; }

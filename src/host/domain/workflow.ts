@@ -292,7 +292,7 @@ export async function instantiateWorkflowDomain(hostCtx: any, wctx: WorkspaceCon
       if (a.assignee_kind === 'l1_owner') { assignments.push({ ...base, assignee_kind: 'l1_owner', agent_id: null, session_key: a.session_key || 'l1', agent_snapshot_json: '{}' }); continue; }
       const ga = a.agent_id ? globalAgentRef(wctx.globalDb, a.agent_id) : null;
       if (ga?.kind === 'human' || a.assignee_kind === 'human') {
-        let gname = ga?.name || ''; if (!gname) try { gname = JSON.parse(a.agent_snapshot_json || '{}').name || ''; } catch {}
+        let gname = ga?.name || ''; if (!gname) try { gname = JSON.parse(a.agent_snapshot_json || '{}').name || ''; } catch (e: any) { console.warn('[piline] workflow best-effort step failed:', e?.message || e); }
         const disp = ga?.display_name || gname, findH = (c: 'id' | 'display_name' | 'name', arg: any) => workspaceHumanBy(tx, wctx.workspaceId, c, arg);
         /* v0.3.0 M1：真人 slug 恒为 human——既有 clone/display_name/name 匹配链之外，
            兜底映射到工作区唯一的存活真人（真人必然存在且不可新增/删除）。 */
@@ -355,10 +355,10 @@ export function bootstrapGlobalDb(globalDb: any, instanceId: string, presetsDir:
 }
 export function openWorkspaceDomain(storeManager: any, ws: any) {
   const store = storeManager.openWorkspace(ws, { ...WORKSPACE_DB_OPTS, onOpened: (s: any) => { reconcileTasks(s.db); s.configDiag = { dir: resolveConfigDirs(ws.path).dir, agentFiles: 0, workflowFiles: 0, errors: [], lastExportAt: null, lastImportAt: null, bootstrappedAt: null }; } });
-  try { bootstrapConfigImportDomain(storeManager.contextFor(store, null)); } catch {}
+  try { bootstrapConfigImportDomain(storeManager.contextFor(store, null)); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ }
   /* v0.3.0 M1.5：本次升级跨过 019（真人 slug 改名）的工作区，首次打开自动重建一次配置镜像；
      幂等（只跑一次），失败只记日志不阻断打开，pending 标记保留待下次重试。 */
-  try { rebuildConfigMirrorDomain(storeManager.contextFor(store, null)); } catch {}
+  try { rebuildConfigMirrorDomain(storeManager.contextFor(store, null)); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ }
   return store;
 }
 

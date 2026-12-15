@@ -32,8 +32,8 @@ export function adoptLegacyDatabase(legacyPath: string, targetPath: string): { a
     const res = safeVacuumAdopt(legacyPath, targetPath);
     if (!res.ok) return { adopted: false };
     if (res.verified) {
-      for (const f of [legacyPath, `${legacyPath}-wal`, `${legacyPath}-shm`]) if (existsSync(f)) try { unlinkSync(f); } catch {}
-      try { rmdirSync(dirname(legacyPath)); try { rmdirSync(dirname(dirname(legacyPath))); } catch {} } catch {}
+      for (const f of [legacyPath, `${legacyPath}-wal`, `${legacyPath}-shm`]) if (existsSync(f)) try { unlinkSync(f); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ }
+      try { rmdirSync(dirname(legacyPath)); try { rmdirSync(dirname(dirname(legacyPath))); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ } } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ }
     }
     return { adopted: true, from: legacyPath, to: targetPath };
   } catch { return { adopted: false }; }

@@ -81,7 +81,7 @@ export async function sweepSpawnL2(service: any): Promise<number> {
             if (ownerUnavailableForNodeExists(tx, task.id, c.node_id)) return;
             recordRevision(tx, { taskId: task.id, nodeId: c.node_id, eventType: 'owner.unavailable', note: '派活时发现负责人（L1）会话不可用，无法派生 L2', payload: { reason: 'l1-session-unavailable', nodeId: c.node_id }, actorKind: 'engine' });
           });
-        } catch {}
+        } catch (e: any) { console.warn('[piline] l2-spawn best-effort step failed:', e?.message || e); }
         continue;
       }
       const agent = agentRowById(db, c.agent_id);
@@ -107,7 +107,7 @@ export async function sweepSpawnL2(service: any): Promise<number> {
         spawned += 1;
       } catch (e: any) {
         /* 派生失败不重试到死：记一条事件，节点保持就绪，下一轮巡检再试；连续失败由人工从卡片看到。 */
-        try { withImmediateTx(db, tx => recordRevision(tx, { taskId: task.id, nodeId: c.node_id, eventType: 'node.spawn-failed', note: `引擎派生 L2 失败：${String(e?.message || e).slice(0, 200)}`, actorKind: 'engine' })); } catch {}
+        try { withImmediateTx(db, tx => recordRevision(tx, { taskId: task.id, nodeId: c.node_id, eventType: 'node.spawn-failed', note: `引擎派生 L2 失败：${String(e?.message || e).slice(0, 200)}`, actorKind: 'engine' })); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ }
       } finally { inFlight.delete(c.node_id); }
     }
   }

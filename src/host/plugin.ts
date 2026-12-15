@@ -8,7 +8,7 @@ export const inject = ['connection', 'workspaceRegistry', 'subagents', 'agents',
 
 export function apply(ctx: any, config: any) {
   const service = new PilineService(ctx, config || {});
-  const unwind = (list: Array<() => void>) => { for (const d of list.reverse()) { try { d(); } catch {} } };
+  const unwind = (list: Array<() => void>) => { for (const d of list.reverse()) { try { d(); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ } } };
   ctx.effect(() => {
     const disposers: Array<() => void> = [];
     for (const [label, fn] of [

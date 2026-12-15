@@ -101,7 +101,7 @@ export const taskMatches = (t: any, q: string): boolean => !q || [t.title, t.dis
 
 export function wfGuardText(raw: any): string {
   if (!raw) return '';
-  try { const v = JSON.parse(raw); if (v && typeof v === 'object') return String(v.condition || v.reason || v.when || v.text || ''); } catch {}
+  try { const v = JSON.parse(raw); if (v && typeof v === 'object') return String(v.condition || v.reason || v.when || v.text || ''); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ }
   return String(raw);
 }
 export const wfGuardJson = (text: any): string => String(text || '').trim() ? JSON.stringify({ condition: String(text).trim() }) : '';

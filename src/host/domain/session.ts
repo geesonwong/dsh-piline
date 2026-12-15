@@ -54,12 +54,12 @@ export function onAgentStatusDomain(state: SessionRuntimeState, timer: { current
     if (row) setSessionStatus(store.db, running ? 'running' : 'idle', now, row.id);
   }
   if (timer.current || isClosed()) return;
-  timer.current = setTimeout(() => { timer.current = null; if (!isClosed()) try { onChange(); } catch {} }, 1000);
+  timer.current = setTimeout(() => { timer.current = null; if (!isClosed()) try { onChange(); } catch (e: any) { console.warn('[piline] session best-effort step failed:', e?.message || e); } }, 1000);
   timer.current?.unref?.();
 }
 export function auditWriteDomain(state: SessionRuntimeState, db: any, role: string, sessionId: any, tool: string, args: any, ok: boolean, error = '', callId: any = null) {
   if (callId) state.auditSeen.set(callId, true);
-  try { insertToolAudit(db, { sessionId: sessionId || '', role: role || '', tool, args, ok, error }); } catch {}
+  try { insertToolAudit(db, { sessionId: sessionId || '', role: role || '', tool, args, ok, error }); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ }
 }
 export function requireTaskActorInDb(db: any, sessionId: any, roles: string[], taskId: string | null = null) {
   const actor = roleOfDb(db, sessionId);
@@ -80,10 +80,10 @@ export async function bindL2Domain(wctx: WorkspaceContext, actor: any, p: any, c
   if (!runtimeKids.some(c => c.id === childId) && !(SESSION_UUID_RE.test(childId) && childBelongsToParent(wctx.db, childId, actor.sessionId))) {
     const sub = runtime?.subagents;
     let resolved: any = null;
-    if (sub?.resolveName && callerAgent) try { resolved = await sub.resolveName(callerAgent, childId); } catch {}
-    if (!resolved && sub?.listDescendants) for (const root of [...new Set([actor.sessionId, wctx.workspace.sessionIds?.[0]].filter(Boolean))]) { try { resolved = (await sub.listDescendants(root)).find((d: any) => String(d.id) === childId || String(d.name || '') === childId)?.id || null; } catch {} if (resolved) break; }
+    if (sub?.resolveName && callerAgent) try { resolved = await sub.resolveName(callerAgent, childId); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ }
+    if (!resolved && sub?.listDescendants) for (const root of [...new Set([actor.sessionId, wctx.workspace.sessionIds?.[0]].filter(Boolean))]) { try { resolved = (await sub.listDescendants(root)).find((d: any) => String(d.id) === childId || String(d.name || '') === childId)?.id || null; } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ } if (resolved) break; }
     if (!resolved) {
-      let names = ''; try { const nm = sub?.namesOf?.(callerAgent); if (nm) names = JSON.stringify(nm); } catch {}
+      let names = ''; try { const nm = sub?.namesOf?.(callerAgent); if (nm) names = JSON.stringify(nm); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ }
       assertCond(false, 'bind/unknown-child', 'childSessionId 不是本 L1 的已知子会话；可用子 Agent：' + (names || '(运行时未提供名单)') + '。如果传的是名字（如 luna-t002），请改传派生子会话的 id，不是名字。', 403);
     }
     state.dshChildren.set(actor.sessionId, [...runtimeKids.filter(c => c.id !== resolved), { id: String(resolved), name: childId, at: Date.now() }]);
@@ -210,7 +210,7 @@ export async function refreshAgentTreeDomain(wctx: WorkspaceContext, runtime: an
   slot.refreshing = true;
   try {
     const next = new Map<string, any[]>();
-    for (const rootId of rootIds) try { next.set(rootId, (await sub.listDescendants(rootId)) || []); } catch {}
+    for (const rootId of rootIds) try { next.set(rootId, (await sub.listDescendants(rootId)) || []); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ }
     let added = 0;
     try { withImmediateTx(wctx.db, tx => {
       const rows = allSessionIndexRows(tx);

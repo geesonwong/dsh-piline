@@ -38,7 +38,7 @@ const warned = new Set<string>();
 const warn = (what: string, detail: string) => {
   if (!WARN_ENABLED || warned.has(what + ':' + detail)) return;
   warned.add(what + ':' + detail);
-  try { console.warn('[piline:i18n] ' + what, detail); } catch {}
+  try { console.warn('[piline:i18n] ' + what, detail); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ }
 };
 
 const langStore = { lang: loadLang(), listeners: new Set<() => void>() };
@@ -85,8 +85,8 @@ export const langAttr = (): string => (langStore.lang === 'en' ? 'en' : 'zh-CN')
 export function setLang(next: string): string {
   const v = PL_LANGS.includes(next) ? next : 'zh';
   if (v !== langStore.lang) { langStore.lang = v; saveLang(v); }
-  try { for (const el of Array.from(document.querySelectorAll('.pl-root, .pl-overlay-host'))) el.setAttribute('lang', langAttr()); } catch {}
-  for (const fn of Array.from(langStore.listeners)) { try { fn(); } catch {} }
+  try { for (const el of Array.from(document.querySelectorAll('.pl-root, .pl-overlay-host'))) el.setAttribute('lang', langAttr()); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ }
+  for (const fn of Array.from(langStore.listeners)) { try { fn(); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ } }
   return v;
 }
 export function useLang(): string {

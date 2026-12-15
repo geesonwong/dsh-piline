@@ -100,7 +100,7 @@ const COLLAPSE_KEY = 'piline.inbox.collapsed';
 export function DecisionInbox({ state, openTask }: any) {
   const cards = decisionCards(state);
   const [collapsed, setCollapsed] = useState<boolean>(() => { try { return localStorage.getItem(COLLAPSE_KEY) === '1'; } catch { return false; } });
-  const toggle = () => setCollapsed((v) => { const n = !v; try { localStorage.setItem(COLLAPSE_KEY, n ? '1' : '0'); } catch {} return n; });
+  const toggle = () => setCollapsed((v) => { const n = !v; try { localStorage.setItem(COLLAPSE_KEY, n ? '1' : '0'); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ } return n; });
   if (!cards.length) return null;
   const expanded = !collapsed;
   return (<div className={'pl-inbox' + (expanded ? '' : ' collapsed')} role="region" aria-label={tr('inbox.title')}>

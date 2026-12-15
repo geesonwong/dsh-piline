@@ -11,7 +11,7 @@ export const setOverlayLive = (live: boolean): void => { overlayLive = Boolean(l
 export const nextOverlayKey = (): string => 'pl-overlay-' + (++overlayKeySeq);
 function setOverlay(key: string, node: any): void {
   if (node) overlayStore.items.set(key, node); else overlayStore.items.delete(key);
-  for (const fn of Array.from(overlayStore.listeners)) { try { fn(); } catch {} }
+  for (const fn of Array.from(overlayStore.listeners)) { try { fn(); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ } }
 }
 function useOverlay(): any[] {
   const [, force] = React.useState(0);

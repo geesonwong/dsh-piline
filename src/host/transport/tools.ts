@@ -25,7 +25,7 @@ export function buildDiagnostics(service: any, sessionId: any = null) {
   if (service.commandsInstanceInfo) outAny.commandsInstanceInfo = service.commandsInstanceInfo;
   if (sessionId) {
     const reg = service.commandRegistry;
-    let agent: any = null; try { agent = service.runtime?.agents?.get?.(String(sessionId)) || null; } catch {}
+    let agent: any = null; try { agent = service.runtime?.agents?.get?.(String(sessionId)) || null; } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ }
     if (!reg?.list) outAny.commandsForSession = { error: 'commands registry not captured by the plugin' };
     else if (!agent) outAny.commandsForSession = { error: `no agent resolved for session ${sessionId} (runtime.agents unavailable or unknown session)` };
     else try { outAny.commandsForSession = { sessionId: String(sessionId), agentId: agent?.id != null ? String(agent.id) : null, commands: (reg.list(agent) || []).map((r: any) => r?.name ?? r?.descriptor?.name).filter(Boolean) }; }
@@ -67,12 +67,12 @@ export function registerAutomation(ctx: any, service: any) {
     service.commandsInstanceInfo = { hasRootCtx: !!rootCtx, usedRootInstance: !!(rootCmds && cmds === rootCmds), sameInstanceAsInjected: cmds === injected };
     registerItems('commands', COMMAND_DEFS, typeof ctx.effect === 'function' ? ctx : scope, def => () => cmds.register({ name: def.name, description: def.description, handler: (inv: any) => service.pilineCommand(def.name, inv.agent, inv.rawInput, inv.signal) }));
   });
-  const on = (ev: string, fn: any) => { try { track(ctx.on?.(ev, fn)); } catch {} };
+  const on = (ev: string, fn: any) => { try { track(ctx.on?.(ev, fn)); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ } };
   on('subagent/provider-added', (p: any) => { if (isContinuableSpawnProvider(p) && service.runtime && (!service.runtime.continuableProvider || p.name === 'spawn')) service.runtime.continuableProvider = p.name; });
-  on('subagent/start', (i: any) => { try { service.onSubagentStart(i); } catch {} });
-  on('subagent/end', (i: any) => { try { service.onSubagentEnd(i); } catch {} });
-  on('agent/status', (p: any) => { try { service.onAgentStatus(p); } catch {} });
-  on('tools/result', (exec: any, res: any) => { try { if (String(exec?.name || '').startsWith('piline_') && !service.auditSeen.has(exec.callId)) service.auditWrite(exec?.agent?.id ? String(exec.agent.id) : undefined, exec.name, exec.arguments, !res?.isError, res?.error?.message || '', exec.callId); } catch {} });
+  on('subagent/start', (i: any) => { try { service.onSubagentStart(i); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ } });
+  on('subagent/end', (i: any) => { try { service.onSubagentEnd(i); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ } });
+  on('agent/status', (p: any) => { try { service.onAgentStatus(p); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ } });
+  on('tools/result', (exec: any, res: any) => { try { if (String(exec?.name || '').startsWith('piline_') && !service.auditSeen.has(exec.callId)) service.auditWrite(exec?.agent?.id ? String(exec.agent.id) : undefined, exec.name, exec.arguments, !res?.isError, res?.error?.message || '', exec.callId); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ } });
 
   const dispatcher = createDispatcher(service);
   service.dispatcher = dispatcher; dispatcher.start();
@@ -88,7 +88,7 @@ export function registerAutomation(ctx: any, service: any) {
             const sid = exec?.agent?.id ? String(exec.agent.id) : undefined;
             try {
               if (roles.includes('L0')) {
-                let role: ActorRole = 'L0'; try { role = service.roleOf(sid).role; } catch {}
+                let role: ActorRole = 'L0'; try { role = service.roleOf(sid).role; } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ }
                 if (!roles.includes(role)) throw new PilineError('actor/role', `此工具仅限 ${roles.join('/')} 会话使用；当前角色 ${role}。`, 403);
               }
               const val = await handler(args || {}, exec, sid);
@@ -167,5 +167,5 @@ export function registerAutomation(ctx: any, service: any) {
     ]);
   });
 
-  return () => { try { dispatcher.stop(); } catch {} for (const dispose of disposers.reverse()) { try { dispose(); } catch {} } service.dispatcher = null; };
+  return () => { try { dispatcher.stop(); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ } for (const dispose of disposers.reverse()) { try { dispose(); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ } } service.dispatcher = null; };
 }

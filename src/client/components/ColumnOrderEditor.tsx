@@ -37,7 +37,7 @@ export function ColumnOrderList({ columns, onApply, variant = 'inline' }: { colu
     return (
       <div key={id} role={inline ? 'listitem' : undefined} draggable={shown}
         className={(inline ? 'pl-ws-colitem' : 'pl-colpop-row') + (overId === id ? ' over' : '') + (dragId === id ? ' dragging' : '')}
-        onDragStart={e => { if (!shown) return; setDragId(id); try { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', id); } catch {} }}
+        onDragStart={e => { if (!shown) return; setDragId(id); try { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', id); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ } }}
         onDragOver={e => { if (!shown || dragId === null) return; e.preventDefault(); if (overId !== id) setOverId(id); }}
         onDragLeave={() => setOverId(v => (v === id ? null : v))}
         onDrop={e => { if (!shown) return; e.preventDefault(); drop(id); }}

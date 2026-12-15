@@ -55,9 +55,9 @@ export const subscribeStore = (scope: string, fn: () => void): () => void => { (
 export function notify(scope: string, sessionId?: string): void {
   cacheFor(scope, sessionId).updatedAt = new Date().toISOString();
   const bucket = listeners[scope];
-  if (bucket) for (const fn of Array.from(bucket)) { try { fn(); } catch {} }
+  if (bucket) for (const fn of Array.from(bucket)) { try { fn(); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ } }
 }
-export const announceChange = (meta?: ChangeFrame): void => { ensureChannel(); try { channel?.postMessage({ t: Date.now(), ...(meta || {}) }); } catch {} };
+export const announceChange = (meta?: ChangeFrame): void => { ensureChannel(); try { channel?.postMessage({ t: Date.now(), ...(meta || {}) }); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ } };
 
 /* C1（ST-08/09）：按变更帧挑要刷新的 scope——帧带 scopes 只刷受影响项；同 rev 去重（每 scope 记 rev）。无帧 = 全量（兼容回退）。 */
 type ScopeLoader = (scope: string, sessionId?: string, opts?: { silent?: boolean }) => Promise<void>;
@@ -80,7 +80,7 @@ export function selectRefreshTargets(entries: ScopeCacheEntry[], frame?: ChangeF
 export function normalizeState(prev: any, incoming: any, scope: any) {
   const base = (prev && typeof prev === 'object') ? prev : {}, merged: any = { ...base, ...((incoming && typeof incoming === 'object') ? incoming : {}) };
   const missing = STATE_ARRAY_KEYS.filter(key => { if (Array.isArray(merged[key])) return false; merged[key] = Array.isArray(base[key]) ? base[key] : []; return true; });
-  if (missing.length) { try { console.warn('[piline] state payload missing arrays:', scope, missing.join(',')); } catch {} }
+  if (missing.length) { try { console.warn('[piline] state payload missing arrays:', scope, missing.join(',')); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ } }
   return merged;
 }
 

@@ -29,7 +29,7 @@ export const openAgentSession = (ctx: any, sessionId?: string | null): boolean =
 export async function copyToClipboard(text: string): Promise<boolean> {
   const value = String(text ?? '');
   if (!value) return false;
-  try { if (navigator.clipboard?.writeText) { await navigator.clipboard.writeText(value); return true; } } catch {}
+  try { if (navigator.clipboard?.writeText) { await navigator.clipboard.writeText(value); return true; } } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ }
   try {
     const ta = document.createElement('textarea');
     ta.value = value; ta.setAttribute('readonly', ''); ta.style.cssText = 'position:fixed;left:-9999px;opacity:0';
