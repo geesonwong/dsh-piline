@@ -1,4 +1,5 @@
 /* FormKit：统一表单字段、基础件（Toast/LiveBadge/ThemeButton/FilterBar/EmptyState/SectionHead）与可搜索分组下拉。 */
+import type { UiRow } from '../lib/types';
 import React, { useState, useMemo, useRef } from 'react';
 import { tr } from '../i18n';
 import { useTick, refreshLoadedScopes, sseState, useOutsideClose } from '../store/piline-store';
@@ -7,7 +8,7 @@ import { ageText } from '../lib/format';
 import { ThemeIcon } from './Icons';
 
 /* 旧调用形状（id/label/children/className/style → pl-field）与 FieldBlock 形状（label/hint/error）由同一函数兼容。 */
-export function Field({ id, label, hint, error, className, style, children }: any) {
+export function Field({ id, label, hint, error, className, style, children }: UiRow) {
   const classic = className !== undefined || style !== undefined || (id !== undefined && hint === undefined && error === undefined);
   if (classic) return <div className={'pl-field' + (className ? ' ' + className : '')} style={style}><label htmlFor={id}>{label}</label>{children}</div>;
   return (
@@ -17,39 +18,39 @@ export function Field({ id, label, hint, error, className, style, children }: an
     </div>);
 }
 
-export function TextInput({ value, onChange, placeholder, disabled, ariaLabel, id, maxLength }: any) {
+export function TextInput({ value, onChange, placeholder, disabled, ariaLabel, id, maxLength }: UiRow) {
   return <input id={id} className="pl-fk-input" value={value ?? ''} placeholder={placeholder} disabled={disabled} maxLength={maxLength}
-    aria-label={ariaLabel || placeholder} onChange={(e: any) => onChange?.(e.target.value)} />;
+    aria-label={ariaLabel || placeholder} onChange={(e: React.ChangeEvent) => onChange?.(e.target.value)} />;
 }
 
-export function TextArea({ value, onChange, placeholder, rows = 3, disabled, ariaLabel, id, className }: any) {
+export function TextArea({ value, onChange, placeholder, rows = 3, disabled, ariaLabel, id, className }: UiRow) {
   return <textarea id={id} className={'pl-fk-area' + (className ? ' ' + className : '')} rows={rows} value={value ?? ''} placeholder={placeholder} disabled={disabled}
-    aria-label={ariaLabel || placeholder} onChange={(e: any) => onChange?.(e.target.value)} />;
+    aria-label={ariaLabel || placeholder} onChange={(e: React.ChangeEvent) => onChange?.(e.target.value)} />;
 }
 
-export function RadioRow({ value, options, onChange, ariaLabel }: any) {
+export function RadioRow({ value, options, onChange, ariaLabel }: UiRow) {
   return (
     <div className="pl-fk-radio" role="radiogroup" aria-label={ariaLabel}
-      onKeyDown={(e: any) => {
+      onKeyDown={(e: React.KeyboardEvent) => {
         if (!['ArrowLeft', 'ArrowRight'].includes(e.key)) return; e.preventDefault();
-        const vs = options.map((o: any) => o.value), i = vs.indexOf(value);
+        const vs = options.map((o: UiRow) => o.value), i = vs.indexOf(value);
         const next = vs[(i + (e.key === 'ArrowLeft' ? vs.length - 1 : 1)) % vs.length];
         onChange?.(next); e.currentTarget.querySelector(`[data-value="${next}"]`)?.focus();
       }}>
-      {options.map((o: any) => (
+      {options.map((o: UiRow) => (
         <button key={o.value} type="button" role="radio" aria-checked={value === o.value} data-value={o.value} tabIndex={value === o.value ? 0 : -1}
           className={'pl-fk-radio-opt' + (value === o.value ? ' on' : '')} onClick={() => onChange?.(o.value)}>{o.icon || null}{o.label}</button>))}
     </div>);
 }
 
-export function Select({ value, onChange, children, ariaLabel, disabled, id }: any) {
+export function Select({ value, onChange, children, ariaLabel, disabled, id }: UiRow) {
   return <select id={id} className="pl-fk-select" value={value ?? ''} disabled={disabled} aria-label={ariaLabel}
-    onChange={(e: any) => onChange?.(e.target.value)}>{children}</select>;
+    onChange={(e: React.ChangeEvent) => onChange?.(e.target.value)}>{children}</select>;
 }
 
 const Caret = () => <svg className="pl-fk-caret" width="10" height="6" viewBox="0 0 10 6" aria-hidden="true"><path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" /></svg>;
 
-export function SearchPick({ onOpen, avatar, name, desc, placeholder, fallback, ariaLabel, compact }: any) {
+export function SearchPick({ onOpen, avatar, name, desc, placeholder, fallback, ariaLabel, compact }: UiRow) {
   if (compact) return (
     <button type="button" className="pl-fk-searchpick pl-fk-action" aria-haspopup="dialog" aria-label={ariaLabel || tr('common.change')} onClick={onOpen}>
       <span className="n">{tr('common.change')}</span><Caret /></button>);
@@ -61,10 +62,10 @@ export function SearchPick({ onOpen, avatar, name, desc, placeholder, fallback, 
     </button>);
 }
 
-export function Chips({ items, emptyText }: any) {
+export function Chips({ items, emptyText }: UiRow) {
   return (
     <div className="pl-fk-chips">
-      {items.length ? items.map((it: any) => (
+      {items.length ? items.map((it: UiRow) => (
         <span key={it.key} className={'pl-fk-chip' + (it.owned ? ' owned' : '')} title={it.title || ''}>
           {it.def ? <span className="def">{it.def}</span> : null}<span className="txt">{it.label}</span>
           {it.onRemove ? <button type="button" aria-label={it.removeLabel || tr('common.delete')} onClick={it.onRemove}>×</button> : null}
@@ -72,9 +73,9 @@ export function Chips({ items, emptyText }: any) {
     </div>);
 }
 
-export const RowList = ({ children, ariaLabel }: any) => <div className="pl-fk-rows" role="list" aria-label={ariaLabel}>{children}</div>;
+export const RowList = ({ children, ariaLabel }: UiRow) => <div className="pl-fk-rows" role="list" aria-label={ariaLabel}>{children}</div>;
 
-export function Row({ keyId, primary, secondary, trailing, className }: any) {
+export function Row({ keyId, primary, secondary, trailing, className }: UiRow) {
   return (
     <div className={'pl-fk-row' + (className ? ' ' + className : '')} role="listitem" data-row={keyId}>
       <div className="pl-fk-row-main">{primary}</div>
@@ -83,17 +84,17 @@ export function Row({ keyId, primary, secondary, trailing, className }: any) {
     </div>);
 }
 
-export function Section({ title, actions, children, ariaLabel }: any) {
+export function Section({ title, actions, children, ariaLabel }: UiRow) {
   return (
     <section className="pl-fk-section" aria-label={ariaLabel || title}>
       {title !== undefined ? <div className="pl-fk-section-head"><h4>{title}</h4>{actions || null}</div> : null}{children}
     </section>);
 }
 
-export const ButtonRow = ({ children }: any) => <div className="pl-fk-btnrow">{children}</div>;
+export const ButtonRow = ({ children }: UiRow) => <div className="pl-fk-btnrow">{children}</div>;
 
 /* 字段三槽位：label → value → control，块内间距 6px、块间 20px。 */
-export function FieldBlock({ label, required, value, control, hint, error }: any) {
+export function FieldBlock({ label, required, value, control, hint, error }: UiRow) {
   if (label === undefined || label === null) throw new Error('FieldBlock requires a label');
   if (value === undefined && control === undefined) throw new Error('FieldBlock requires value or control');
   return (
@@ -105,11 +106,11 @@ export function FieldBlock({ label, required, value, control, hint, error }: any
     </div>);
 }
 
-export function ValueText({ primary, secondary }: any) {
+export function ValueText({ primary, secondary }: UiRow) {
   return <div className="pl-fk-valuetext"><span className="pl-fk-valuetext-primary">{primary}</span>{secondary ? <span className="pl-fk-valuetext-sec">{secondary}</span> : null}</div>;
 }
 
-export function ValueEntity({ avatar, name, slug, badge, subline }: any) {
+export function ValueEntity({ avatar, name, slug, badge, subline }: UiRow) {
   return (
     <div className="pl-fk-valueentity">
       <div className="pl-fk-card-row">{avatar || null}<span className="pl-fk-card-name">{name}</span>
@@ -120,7 +121,7 @@ export function ValueEntity({ avatar, name, slug, badge, subline }: any) {
 
 export const Segment = RadioRow;
 
-export function AddAction({ label, onClick, disabled, ariaLabel }: any) {
+export function AddAction({ label, onClick, disabled, ariaLabel }: UiRow) {
   return <button type="button" className="pl-fk-addaction" disabled={disabled} aria-label={ariaLabel || label} onClick={onClick}>{label}</button>;
 }
 
@@ -181,7 +182,7 @@ export const EmptyState = ({ title, hint, description, actions, className = 'pl-
   </div>);
 
 export const SectionHead = ({ title, count, note, actions, className = 'pl-agent-section-head', as: Tag = 'div', children }: {
-  title: React.ReactNode; count?: React.ReactNode; note?: React.ReactNode; actions?: React.ReactNode; className?: string; as?: any; children?: React.ReactNode;
+  title: React.ReactNode; count?: React.ReactNode; note?: React.ReactNode; actions?: React.ReactNode; className?: string; as?: 'div' | 'span'; children?: React.ReactNode;
 }) => (
   <Tag className={className}><h3>{title}</h3>{count != null ? <span className="count">{count}</span> : null}{note != null ? <span className="note">{note}</span> : null}{actions ? <span className="pl-spacer" /> : null}{actions}{children}</Tag>
 );

@@ -5,6 +5,7 @@ import { basename, dirname, join } from 'node:path';
 import { backupDatabase, openDatabase, readSchemaVersion, withImmediateTx } from './db.js';
 import { prepareWorkspaceDbPath } from './paths.js';
 import { parseSkillFrontmatter } from '../../shared/owned-skills.js';
+type Row = Record<string, any>;
 
 export const GLOBAL_SCHEMA_VERSION = 24, WORKSPACE_SCHEMA_VERSION = 31, SCHEMA_VERSION = WORKSPACE_SCHEMA_VERSION;
 const MIGRATIONS_DDL = 'CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY NOT NULL, name TEXT NOT NULL, checksum TEXT NOT NULL, applied_at INTEGER NOT NULL) STRICT;';
@@ -16,38 +17,38 @@ const GLOBAL_COL_REPAIRS: Array<[number, string, string, string]> = [
   [17, 'global_graph_nodes', 'owned_skills_json', "TEXT NOT NULL DEFAULT '[]'"],
 ];
 const sha256Short = (s: string) => createHash('sha256').update(s).digest('hex').slice(0, 16);
-const tableExists = (db: any, name: string) => Boolean(db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name=?").get(name));
-const hasColumn = (db: any, table: string, col: string) => tableExists(db, table) && db.prepare(`PRAGMA table_info(${table})`).all().some((r: any) => r.name === col);
+const tableExists = (db: Row, name: string) => Boolean(db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name=?").get(name));
+const hasColumn = (db: Row, table: string, col: string) => tableExists(db, table) && db.prepare(`PRAGMA table_info(${table})`).all().some((r: Row) => r.name === col);
 
 export function pruneBackups(backupDir: string, keep = 5): string[] {
   if (!existsSync(backupDir)) return [];
   const files = readdirSync(backupDir).filter((n: string) => n.endsWith('.db')).sort(), remove = files.slice(0, Math.max(0, files.length - keep));
-  for (const name of remove) { try { unlinkSync(join(backupDir, name)); } catch (e: any) { console.warn('[piline] migration best-effort step failed:', e?.message || e); } }
+  for (const name of remove) { try { unlinkSync(join(backupDir, name)); } catch (e) { console.warn('[piline] migration best-effort step failed:', (e as { message?: string })?.message || e); } }
   return remove;
 }
-export function backupWithRotation(db: any, dataDir: string, keep = 5): string {
+export function backupWithRotation(db: Row, dataDir: string, keep = 5): string {
   const backupDir = join(dataDir, 'backup'), target = join(backupDir, `piline-${new Date().toISOString().replace(/[:.]/g, '-')}.db`);
   backupDatabase(db, target); pruneBackups(backupDir, keep);
   return target;
 }
-function recordMigration(tx: any, version: number, name: string, checksum: string, meta?: string) {
+function recordMigration(tx: Row, version: number, name: string, checksum: string, meta?: string) {
   tx.exec(MIGRATIONS_DDL);
   tx.prepare('INSERT OR REPLACE INTO schema_migrations (version, name, checksum, applied_at) VALUES (?,?,?,?)').run(version, name, checksum, Date.now());
   if (meta) tx.prepare(`UPDATE ${meta} SET schema_version=?, updated_at=? WHERE id=1`).run(version, Date.now());
 }
-function seedBaselineMigration(tx: any, current: number) {
+function seedBaselineMigration(tx: Row, current: number) {
   tx.exec(MIGRATIONS_DDL);
   if (!tx.prepare('SELECT 1 FROM schema_migrations LIMIT 1').get()) tx.prepare('INSERT OR IGNORE INTO schema_migrations (version, name, checksum, applied_at) VALUES (?,?,?,?)').run(current, 'legacy_baseline', '', Date.now());
 }
 
-export function syncGlobalSkillPackages(tx: any): number {
+export function syncGlobalSkillPackages(tx: Row): number {
   if (!tableExists(tx, 'skill_packages') || !tableExists(tx, 'skill_package_files')) return 0;
   let synced = 0;
   const now = Date.now(), insFile = tx.prepare('INSERT INTO skill_package_files (package_id, rel_path, content, is_binary) VALUES (?,?,?,0)');
   for (const tbl of ['global_agents', 'global_graph_nodes']) {
     if (!hasColumn(tx, tbl, 'owned_skills_json')) continue;
     for (const row of tx.prepare(`SELECT owned_skills_json FROM ${tbl} WHERE owned_skills_json IS NOT NULL AND owned_skills_json <> '[]'`).all()) {
-      let list: any; try { list = JSON.parse(String(row.owned_skills_json || '[]')); } catch { continue; }
+      let list: unknown; try { list = JSON.parse(String(row.owned_skills_json || '[]')); } catch { continue; }
       if (!Array.isArray(list)) continue;
       for (const item of list) {
         const name = typeof item?.name === 'string' ? item.name.trim() : '';
@@ -70,7 +71,7 @@ export function syncGlobalSkillPackages(tx: any): number {
   return synced;
 }
 
-function preflightGlobal(db: any, current: number, schemaPath: string) {
+function preflightGlobal(db: Row, current: number, schemaPath: string) {
   let effectiveCurrent = current, createdDesignTables = false;
   withImmediateTx(db, tx => {
     seedBaselineMigration(tx, current);
@@ -88,13 +89,13 @@ function preflightGlobal(db: any, current: number, schemaPath: string) {
   });
   return { effectiveCurrent, createdDesignTables };
 }
-function legacyGlobalStepApplied(tx: any, ver: number): boolean {
+function legacyGlobalStepApplied(tx: Row, ver: number): boolean {
   if (ver === 12) return hasColumn(tx, 'global_graph_nodes', 'sort_order');
   const cols = GLOBAL_COL_REPAIRS.filter(([v]) => v === ver);
   return cols.length > 0 && cols.every(([, tbl, col]) => hasColumn(tx, tbl, col));
 }
 
-export function ensureDatabase(dbPath: string, { kind, schemaPath, seedPath, migrationsDir, instanceId, workspaceId, workspacePath, pluginVersion = __PLUGIN_VERSION__, keepBackups = 5 }: any = {}) {
+export function ensureDatabase(dbPath: string, { kind, schemaPath, seedPath, migrationsDir, instanceId, workspaceId, workspacePath, pluginVersion = __PLUGIN_VERSION__, keepBackups = 5 }: Row = {}) {
   if (kind !== 'global' && kind !== 'workspace') throw new Error('kind must be global or workspace');
   if (!schemaPath) throw new Error('schemaPath is required');
   const target = kind === 'global' ? GLOBAL_SCHEMA_VERSION : WORKSPACE_SCHEMA_VERSION, meta = kind === 'global' ? 'global_meta' : 'workspace_meta', db = openDatabase(dbPath);
@@ -149,5 +150,5 @@ export function ensureDatabase(dbPath: string, { kind, schemaPath, seedPath, mig
     return { db, created: false, schemaVersion: readSchemaVersion(db, meta) ?? target, upgradedVersions: appliedVersions };
   } catch (error) { try { db.close(); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ } throw error; }
 }
-export const openWorkspaceLifecycle = (workspaceRoot: string, schemaPath: string, seedPath?: string, opts: any = {}) =>
+export const openWorkspaceLifecycle = (workspaceRoot: string, schemaPath: string, seedPath?: string, opts: Row = {}) =>
   ensureDatabase((opts.paths?.prepareWorkspaceDbPath || prepareWorkspaceDbPath)(workspaceRoot), { ...opts, kind: 'workspace', schemaPath, seedPath, workspacePath: workspaceRoot, workspaceId: opts.workspaceId || basename(workspaceRoot) });

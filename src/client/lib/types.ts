@@ -9,7 +9,7 @@ export interface UiNode extends UiRow {
   id?: string; key?: string; templateKey?: string; displayId?: string; name?: string; nodeRole?: string; kind?: string;
   status?: string; displayStatus?: string; prompt?: string; outcome?: string; assigneeKind?: string; assigneeAgentId?: string;
   assigneeName?: string; assigneeRuntimeSessionId?: string; agentId?: string; agentName?: string; sessionKey?: string | null;
-  skills?: string[]; ownedSkills?: UiRow[]; x?: number; y?: number; blockedReason?: string; isReady?: boolean; updatedAt?: any;
+  skills?: string[]; ownedSkills?: UiRow[]; x?: number; y?: number; blockedReason?: string; isReady?: boolean; updatedAt?: string | number | null;
 }
 
 export interface UiEdge extends UiRow {
@@ -19,13 +19,13 @@ export interface UiEdge extends UiRow {
 
 export interface UiAgent extends UiRow {
   id: string; name?: string; displayName?: string; kind?: string; role?: string; basePrompt?: string; skills?: string[]; ownedSkills?: UiRow[];
-  avatarSeed?: string; avatarColor?: string; sourceId?: string; agentId?: string; createdAt?: any;
+  avatarSeed?: string; avatarColor?: string; sourceId?: string; agentId?: string; createdAt?: string | number | null;
 }
 
 export interface UiGraph extends UiRow {
   id: string; name?: string; description?: string; versionId?: string; version?: number; publishedVersion?: number; versionStatus?: string;
   publishedVersionId?: string; defaultL1AgentId?: string; defaultL1Name?: string; nodes?: UiNode[]; edges?: UiEdge[]; sessions?: UiSession[];
-  updatedAt?: any; taskCount?: number; hasUnpublishedChanges?: boolean; sourceId?: string; key?: string;
+  updatedAt?: string | number | null; taskCount?: number; hasUnpublishedChanges?: boolean; sourceId?: string; key?: string;
 }
 
 export interface UiSession extends UiRow {
@@ -33,10 +33,10 @@ export interface UiSession extends UiRow {
 }
 
 export interface UiTask extends UiRow {
-  id: string; displayId?: string; title?: string; description?: string; status?: string; priority?: any; module?: string; cycle?: string;
+  id: string; displayId?: string; title?: string; description?: string; status?: string; priority?: number | string | null; module?: string; cycle?: string;
   graphId?: string; graphName?: string; graphVersion?: string; graphVersionId?: string; nodes?: UiNode[]; edges?: UiEdge[];
-  l1AgentId?: string; ownerName?: string; createdAt?: any; updatedAt?: any; note?: UiRow; events?: UiRow[]; notices?: UiRow[];
-  instances?: UiRow[]; attention?: string[]; archivedAt?: any; tempDir?: string;
+  l1AgentId?: string; ownerName?: string; createdAt?: string | number | null; updatedAt?: string | number | null; note?: UiRow; events?: UiRow[]; notices?: UiRow[];
+  instances?: UiRow[]; attention?: string[]; archivedAt?: string | number | null; tempDir?: string;
 }
 
 export interface UiState extends UiRow {
@@ -46,10 +46,10 @@ export interface UiState extends UiRow {
 
 export type ToastKind = 'error' | 'info' | string;
 
-export type PanelToast = { text?: any; kind?: ToastKind; sticky?: boolean } | string | null | undefined;
+export type PanelToast = { text?: string; kind?: ToastKind; sticky?: boolean } | string | null | undefined;
 
-export type SetToast = (toast: any) => void;
+export type SetToast = (toast: PanelToast) => void;
 
 export type ActionResult<T = any> = { ok: true; data: T } | { ok: false; error?: string; code?: string };
 
-export type PanelAct = (type: string, payload?: any, doneMsg?: any) => Promise<ActionResult>;
+export type PanelAct = (type: string, payload?: UiRow, doneMsg?: unknown) => Promise<ActionResult>;

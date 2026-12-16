@@ -1,3 +1,4 @@
+type Row = Record<string, any>;
 // Workspace panel state projection: batch-hydrates task tables, merges shared projections & settings.
 import { basename } from 'node:path';
 import { type WorkspaceContext } from '../core/store-manager.js';
@@ -6,11 +7,11 @@ import { loadWorkspaceSnapshot } from '../repo/execution-repo.js';
 import { sharedAgentsProjection } from './agent.js';
 import { agentChatsView } from './agent-chat.js';
 import { sharedGraphsProjection } from './workflow.js';
-import { buildAgentTreeFromContext, refreshAgentTreeDomain } from './session.js';
+import { buildAgentTreeFromContext, refreshAgentTreeDomain, type SessionRuntimeState } from './session.js';
 import { DEFAULT_L1_AGENT_KEY, PROJECT_PROMPT_KEY, buildWorkspaceInfoView, configStatusView, readTaskColumns } from './skills-config.js';
 import { TASK_COLUMN_IDS, TASK_REQUIRED_COLUMNS } from './task-engine.js';
 
-export function buildWorkspaceState(wctx: WorkspaceContext, view: { runtime: any; sessionState: any; onChange: () => void }) {
+export function buildWorkspaceState(wctx: WorkspaceContext, view: { runtime: Row | null; sessionState: SessionRuntimeState; onChange: () => void }) {
   const localAgents = listDesignAgents(wctx.db, 'workspace');
   const localGraphs = listDesignGraphs(wctx.db, 'workspace', false);
   const snap = loadWorkspaceSnapshot(wctx.db);

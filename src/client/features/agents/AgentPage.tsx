@@ -1,4 +1,5 @@
 import React, { useRef, useState, useEffect, useMemo } from 'react';
+import type { UiRow } from '../../lib/types';
 import { tr, errText } from '../../i18n';
 import { agentKeyOf, AGENT_SLUG_RE, avatarBg, isShared, MACARON_COLORS, macaronFor, pressable, randomSeed, slugifyName, usageOf } from '../../lib/format';
 import { latestWorkspaceSessionId } from '../../store/piline-store';
@@ -14,13 +15,13 @@ import { SkillConfigDialog } from '../../components/SkillConfigDialog';
 import { parseOwnedSkills } from '../../../shared/owned-skills';
 import { AgentChatButton, AgentChatDrawer, AgentRecentChats } from './AgentChat';
 
-export function AgentPage(props: any) {
+export function AgentPage(props: UiRow) {
   const panel = usePanel(), { graphs, copyAgent, chats, models, efforts } = props;
   const scope = props.scope ?? panel?.scope ?? 'workspace', sessionId = props.sessionId ?? panel?.sessionId, chatSessionId = props.chatSessionId ?? panel?.sessionId;
   const agents = props.agents ?? (panel?.agents ? (panel.agents instanceof Map ? [...panel.agents.values()] : panel.agents) : []);
   const act = props.act ?? panel?.act, busy = props.busy ?? panel?.busy ?? false, ctx = props.ctx ?? panel?.ctx;
-  const [query, setQuery] = useState(''), [detail, setDetail] = useState<{ agent: any; isNew: boolean; initialKind: string } | null>(null);
-  const [catalog, setCatalog] = useState<{ providers: any[]; skills: any[] }>({ providers: [], skills: [] }), [tplOpen, setTplOpen] = useState(false), [tplPicked, setTplPicked] = useState<string | null>(null);
+  const [query, setQuery] = useState(''), [detail, setDetail] = useState<{ agent: UiRow | null; isNew: boolean; initialKind: string } | null>(null);
+  const [catalog, setCatalog] = useState<{ providers: UiRow[]; skills: UiRow[] }>({ providers: [], skills: [] }), [tplOpen, setTplOpen] = useState(false), [tplPicked, setTplPicked] = useState<string | null>(null);
   /* v29 直接对话抽屉：数据源在本页（catalog / 模型记忆 / 思考强度 / 绑定会话）。浮层经 OverlaySlot 挂载，
      只有抽屉真的打开时才挂（R7：不留空遮罩）；Esc 与关闭按钮都在抽屉内。 */
   const [chatAgent, setChatAgent] = useState<any>(null);
@@ -31,31 +32,31 @@ export function AgentPage(props: any) {
     <AgentChatDrawer agent={chatAgent} scope={scope} sessionId={chatSessionId} models={models} efforts={efforts} catalog={catalog} ctx={ctx} busy={busy} cannot={chatDisabled} onClose={() => setChatAgent(null)} />
   </OverlaySlot> : null;
 
-  const all = Array.isArray(agents) ? agents : [], local = scope === 'global' ? [] : all.filter((a: any) => !isShared(a.id)), global = all.filter((a: any) => scope === 'global' || isShared(a.id));
+  const all = Array.isArray(agents) ? agents : [], local = scope === 'global' ? [] : all.filter((a: UiRow) => !isShared(a.id)), global = all.filter((a: UiRow) => scope === 'global' || isShared(a.id));
   /* v0.3.0 M2：模板创建弹框的数据源＝全局 Agent 模板。 */
   /* 真人不是模板：v20 起全局库已无真人，这里再挡一道，避免旧库或投影残留把真人列进来。 */
-  const tplPool = all.filter((a: any) => isShared(a.id) && a.kind !== 'human'), tplAgent = tplPool.find((a: any) => a.id === tplPicked) || null;
-  const needle = query.trim().toLowerCase(), match = (a: any) => !needle || [a.displayName, a.name, a.role, ...(a.skills || [])].join(' ').toLowerCase().includes(needle);
-  const sortList = (list: any[]) => [...list].sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')) || String(a.displayName || a.name || '').localeCompare(String(b.displayName || b.name || '')));
+  const tplPool = all.filter((a: UiRow) => isShared(a.id) && a.kind !== 'human'), tplAgent = tplPool.find((a: UiRow) => a.id === tplPicked) || null;
+  const needle = query.trim().toLowerCase(), match = (a: UiRow) => !needle || [a.displayName, a.name, a.role, ...(a.skills || [])].join(' ').toLowerCase().includes(needle);
+  const sortList = (list: UiRow[]) => [...list].sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')) || String(a.displayName || a.name || '').localeCompare(String(b.displayName || b.name || '')));
   const localList = sortList(local.filter(match)), globalList = sortList(global.filter(match));
-  const open = (agent: any, isNew = false, initialKind = 'agent') => setDetail({ agent, isNew, initialKind }), onCopy = (agent: any) => copyAgent?.(agent);
+  const open = (agent: UiRow | null, isNew = false, initialKind = 'agent') => setDetail({ agent, isNew, initialKind }), onCopy = (agent: UiRow) => copyAgent?.(agent);
   if (detail) return <div className="pl-agent-page"><div className="pl-agent-body"><AgentProfile agent={detail.agent} isNew={detail.isNew} initialKind={detail.initialKind} scope={scope} graphs={graphs} act={act} busy={busy} catalog={catalog} sessionId={chatSessionId || sessionId} onClose={() => setDetail(null)} onCopy={onCopy} chats={chats} ctx={ctx} onChat={setChatAgent} /></div>{chatDrawer}</div>;
 
   /* v0.3.0 M2 / v0.4 M10：工作区只列自有 Agent，分组标题为 Agents（不误用工作流的 workflows.groupOwn）。 */
   const groups = scope === 'global' ? [{ key: 'global', title: tr('workflows.templateGroup'), list: globalList }] : [{ key: 'local', title: tr('agents.groupOwn'), list: localList }];
-  const grid = (list: any[]) => <div className="pl-agent-grid">{list.map((a: any) => <AgentCard key={a.id} agent={a} scope={scope} usage={usageOf(a.id, graphs).length} busy={busy} onOpen={() => open(a)} onCopy={onCopy} chats={chats} ctx={ctx} onChat={setChatAgent} chatDisabled={chatDisabled} />)}</div>;
+  const grid = (list: UiRow[]) => <div className="pl-agent-grid">{list.map((a: UiRow) => <AgentCard key={a.id} agent={a} scope={scope} usage={usageOf(a.id, graphs).length} busy={busy} onOpen={() => open(a)} onCopy={onCopy} chats={chats} ctx={ctx} onChat={setChatAgent} chatDisabled={chatDisabled} />)}</div>;
   /* 真人只能有一个：工作区种子已带一个，界面不再提供新建入口（2026-12-12 Geeson）。
      既有真人的改名、头像与删除仍走 AgentProfile；Host 的 agent.create 能力保留。 */
   const blankBtn = <button className="pl-button primary" disabled={busy} onClick={() => open(null, true, 'agent')}>{tr(scope === 'global' ? 'agents.newShared' : 'agents.newAgent')}</button>;
   /* v0.3.0 M2：工作区 Agent 页两个入口＝空白创建 → 模板创建（无导入）。 */
   const tplBtn = scope === 'global' ? null : <button className="pl-button" disabled={busy} onClick={() => { setTplPicked(null); setTplOpen(true); }} aria-haspopup="dialog">{tr('agents.newFromTemplate')}</button>;
   const createBtns = <>{blankBtn}{tplBtn}</>;
-  const groupBody = (g: { key: string; list: any[] }) => {
+  const groupBody = (g: { key: string; list: UiRow[] }) => {
     if (!g.list.length) return (<EmptyState className="pl-agent-empty"
       title={tr(g.key === 'local' ? 'empty.agentsOwn' : (scope === 'global' ? 'empty.agentsShared' : 'empty.agentsGlobal'))}
       hint={<span>{tr(g.key === 'local' ? 'empty.agentsOwnHint' : (scope === 'global' ? 'empty.agentsSharedHint' : 'empty.agentsGlobalHint'))}</span>}
       actions={g.key === 'local' || scope === 'global' ? createBtns : null} />);
-    const ai = g.list.filter((a: any) => a.kind !== 'human'), humans = g.list.filter((a: any) => a.kind === 'human');
+    const ai = g.list.filter((a: UiRow) => a.kind !== 'human'), humans = g.list.filter((a: UiRow) => a.kind === 'human');
     return !humans.length ? grid(ai) : !ai.length ? grid(humans) : <>{grid(ai)}<div className="pl-agent-human-sep" role="presentation" />{grid(humans)}</>;
   };
 
@@ -70,7 +71,7 @@ export function AgentPage(props: any) {
           <button className="pl-button primary" disabled={busy || !tplAgent} onClick={async () => { if (tplAgent) { setTplOpen(false); await copyAgent?.(tplAgent); } }}>{tr('agents.templateUse')}</button>
         </>}>
         <div className="pl-wf-agentsel-list" role="listbox" aria-label={tr('agents.templatePickerTitle')}>
-          {tplPool.length ? tplPool.map((a: any) => (
+          {tplPool.length ? tplPool.map((a: UiRow) => (
             <button key={a.id} type="button" role="option" aria-selected={tplPicked === a.id} className={'pl-wf-agentsel-row' + (tplPicked === a.id ? ' on' : '')}
               onClick={() => setTplPicked(a.id)}>
               <Avatar agent={a} size={32} />
@@ -83,7 +84,7 @@ export function AgentPage(props: any) {
 
 /* ===== Agent 卡片（原 AgentCard.tsx） ===== */
 
-export function AgentCard({ agent, scope, usage, onOpen, onCopy, busy, chats, ctx, onChat, chatDisabled }: any) {
+export function AgentCard({ agent, scope, usage, onOpen, onCopy, busy, chats, ctx, onChat, chatDisabled }: UiRow) {
   const human = agent.kind === 'human', shared = scope !== 'global' && isShared(agent.id), globalScope = shared || scope === 'global';
   const source = tr(globalScope ? 'workflows.srcGlobal' : 'workflows.srcOwn'), canCopy = scope === 'global' ? !human : shared, noSession = scope === 'global' && !latestWorkspaceSessionId();
   return (<div className={'pl-agent-card' + (globalScope ? ' shared' : '')} title={`${agent.displayName || agent.name} · ${source} · ${agent.id}`} {...pressable(onOpen, { 'aria-label': tr('agents.openChat', { name: agent.displayName || agent.name }) })}>
@@ -104,10 +105,10 @@ export function AgentCard({ agent, scope, usage, onOpen, onCopy, busy, chats, ct
 export function AssetFields({
   skills, ownedSkills, readOnly, busy, emptySkillsText, skillsLabel, onChangeSkills, onOpenSkillConfig, wrapped = false,
 }: {
-  skills: string[]; ownedSkills?: any[]; readOnly?: boolean; busy?: boolean; emptySkillsText?: string; skillsLabel?: string;
+  skills: string[]; ownedSkills?: UiRow[]; readOnly?: boolean; busy?: boolean; emptySkillsText?: string; skillsLabel?: string;
   onChangeSkills: (next: string[]) => void; onOpenSkillConfig?: () => void; wrapped?: boolean;
 }) {
-  const owned = Array.isArray(ownedSkills) ? ownedSkills : [], ownedNames = new Set(owned.map((i: any) => i.name));
+  const owned = Array.isArray(ownedSkills) ? ownedSkills : [], ownedNames = new Set(owned.map((i: UiRow) => i.name));
   const refNames = skills.filter(name => !ownedNames.has(name));
   const field = (
     <div className="field">
@@ -119,14 +120,14 @@ export function AssetFields({
             {readOnly ? null : <button type="button" aria-label={tr('agents.removeSkill', { s: name })} onClick={() => onChangeSkills(skills.filter(x => x !== name))}>×</button>}
           </span>)) : <span className="pl-agent-note">{emptySkillsText || tr('empty.skills')}</span>}
       </div>
-      {owned.length ? <div className="pl-agent-note">{tr('skills.ownNames', { names: owned.map((i: any) => i.name).join('、') })}</div> : null}
+      {owned.length ? <div className="pl-agent-note">{tr('skills.ownNames', { names: owned.map((i: UiRow) => i.name).join('、') })}</div> : null}
     </div>
   );
   return wrapped ? <div className="pl-agent-form">{field}</div> : field;
 }
 
 /* ===== Agent 详情编辑（原 AgentProfile.tsx） ===== */
-export function AgentProfile({ agent, isNew, scope, graphs, act, busy, catalog, onClose, onCopy, initialKind, sessionId, chats, ctx, onChat }: any) {
+export function AgentProfile({ agent, isNew, scope, graphs, act, busy, catalog, onClose, onCopy, initialKind, sessionId, chats, ctx, onChat }: UiRow) {
   const shared = scope !== 'global' && agent && isShared(agent.id), readOnly = Boolean(shared);
   const [f, setF] = useState(() => {
     const displayName = agent?.displayName || agent?.name || '', avatarSeed = agent?.avatarSeed || agent?.name || '';
@@ -134,7 +135,7 @@ export function AgentProfile({ agent, isNew, scope, graphs, act, busy, catalog, 
   });
   const human = f.kind === 'human', [skillDialog, setSkillDialog] = useState(false), [error, setError] = useState<string | null>(null), [slugTouched, setSlugTouched] = useState(false);
   const [dirty, setDirty] = useState(false), [leave, setLeave] = useState(false), usage = useMemo(() => agent ? usageOf(agent.id, graphs) : [], [agent, graphs]);
-  const set = (k: string, v: any) => { setF(p => ({ ...p, [k]: v })); setDirty(true); };
+  const set = (k: string, v: unknown) => { setF(p => ({ ...p, [k]: v })); setDirty(true); };
   const shuffleAvatar = () => { setF(p => ({ ...p, avatarSeed: randomSeed(), avatarColor: MACARON_COLORS[Math.floor(Math.random() * MACARON_COLORS.length)] })); setDirty(true); };
 
   const slugInvalid = !human && !AGENT_SLUG_RE.test(String(f.slug || ''));
@@ -142,7 +143,7 @@ export function AgentProfile({ agent, isNew, scope, graphs, act, busy, catalog, 
     if (readOnly) return;
     if (!String(f.displayName).trim()) { setError(tr('agents.nameEmpty')); return; }
     if (slugInvalid) { setError(tr('agents.slugInvalid')); return; }
-    const payload: any = {
+    const payload: UiRow = {
       name: human ? 'human' : (f.slug || agent?.name || agentKeyOf(f.displayName)), displayName: f.displayName.trim(), role: f.role, basePrompt: f.basePrompt,
       avatarSeed: f.avatarSeed || agentKeyOf(f.displayName), avatarColor: f.avatarColor || macaronFor(f.avatarSeed || f.displayName),
       ...(!human ? { skills: f.skills, ownedSkills: f.ownedSkills } : {}), ...(isNew ? { kind: human ? 'human' : 'agent' } : { agentId: agent.agentId || agent.id }),
@@ -187,12 +188,12 @@ export function AgentProfile({ agent, isNew, scope, graphs, act, busy, catalog, 
             <div className="field"><label>{tr('agents.promptField')}</label><PromptField value={f.basePrompt} onChange={(v: string) => set('basePrompt', v)} disabled={readOnly} height={180} ariaLabel={tr('agents.promptField')} /></div></>)}</div></div>
       <div className="pl-agent-block">
         <h4>{tr('agents.usedByTitle')}</h4><p className="pl-agent-hint">{tr('agents.usedByHint')}</p>
-        {usage.length ? usage.map((u: any, i: number) => <div className="pl-agent-usage-row" key={i}><span className="u"><strong>{u.graph}</strong><span className="pl-muted"> / </span>{u.node}</span></div>) : <div className="pl-agent-note">{tr('empty.usedBy')}</div>}
+        {usage.length ? usage.map((u: UiRow, i: number) => <div className="pl-agent-usage-row" key={i}><span className="u"><strong>{u.graph}</strong><span className="pl-muted"> / </span>{u.node}</span></div>) : <div className="pl-agent-note">{tr('empty.usedBy')}</div>}
         {isNew ? null : <AgentRecentChats agent={agent} scope={scope} chats={chats} ctx={ctx} limit={10} title />}
         <h4 style={{ marginTop: 14 }}>{tr('agents.semanticsTitle')}</h4><div className="pl-agent-note">{tr(human ? 'agents.humanSemantics' : 'agents.agentSemantics')}</div>
         {error ? <div className="pl-error" style={{ marginTop: 12 }}>{error}</div> : null}</div></div>
     {skillDialog ? <SkillConfigDialog scope={scope} skills={f.skills} ownedSkills={f.ownedSkills} catalog={catalog} ownerRef={ws && agent ? { kind: 'agent', name: agent.name } : null}
-      getWorkspaceSkill={ws ? (name: string) => skillAction('workspace', 'skill.get', { name }, sessionId) : undefined} saveWorkspaceSkill={ws ? (payload: any) => skillAction('workspace', 'skill.save', payload, sessionId) : undefined}
+      getWorkspaceSkill={ws ? (name: string) => skillAction('workspace', 'skill.get', { name }, sessionId) : undefined} saveWorkspaceSkill={ws ? (payload: UiRow) => skillAction('workspace', 'skill.save', payload, sessionId) : undefined}
       deleteWorkspaceSkill={ws && agent ? (name: string) => skillAction('workspace', 'skill.delete', { name, owner: { kind: 'agent', name: agent.name } }, sessionId) : undefined}
-      onApply={(r: any) => { setF(prev => ({ ...prev, skills: r.skills, ownedSkills: r.ownedSkills })); setDirty(true); }} onClose={() => setSkillDialog(false)} /> : null}</div>);
+      onApply={(r: UiRow) => { setF(prev => ({ ...prev, skills: r.skills, ownedSkills: r.ownedSkills })); setDirty(true); }} onClose={() => setSkillDialog(false)} /> : null}</div>);
 }

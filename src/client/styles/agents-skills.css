@@ -21,7 +21,7 @@
 .pl-agent-form{display:grid;gap:10px} .pl-agent-form .field input:disabled,.pl-agent-form .field select:disabled,.pl-agent-form .field textarea:disabled{opacity:.65;cursor:not-allowed}
 .pl-agent-usage-row{display:flex;align-items:center;gap:6px;padding:6px 0;border-bottom:1px dashed var(--dsw-alias-border-l1);font-size:var(--pl-font-sm);min-width:0} .pl-agent-note,.pl-global-note{font-size:var(--pl-font-xs);line-height:1.6;color:var(--dsw-alias-label-secondary)}
 .pl-root.narrow .pl-agent-detail-grid > .pl-agent-block:last-child{border-left:0;border-top:1px solid var(--dsw-alias-border-l1)} .pl-root.compact .pl-agent-detail .pl-agent-block:last-child{padding:12px;word-break:break-word;overflow-wrap:anywhere}
-.pl-root.compact .pl-agent-detail .pl-agent-usage-row{white-space:normal;flex-wrap:wrap} .pl-model-chip{display:inline-flex;align-items:center;gap:5px;height:24px;padding:0 7px;border:1px solid var(--dsw-alias-border-l1);border-radius:6px;background:var(--dsw-alias-bg-layer-2);font-family:ui-monospace,Menlo,monospace;font-size:var(--pl-font-xs);color:var(--dsw-alias-label-primary);max-width:100%}
+.pl-root.compact .pl-agent-detail .pl-agent-usage-row{white-space:normal;flex-wrap:wrap}
 .pl-skill-chip button{border:0;background:none;color:var(--dsw-alias-label-secondary);cursor:pointer;font-size:var(--pl-font-xs);padding:0;line-height:1}
 .pl-skill-chip{display:inline-flex;align-items:center;gap:var(--pl-space-1);font-size:var(--pl-font-xs);border:1px solid var(--dsw-alias-border-l1);border-radius:var(--pl-radius-1);padding:2px 6px;color:var(--dsw-alias-label-secondary)}
 /* v0.4.4.2 配置 Skill 弹框（双栏）：左栏「可选 Skill（项目+系统，纯搜索框+单一勾选框）」，右栏「已选 Skill（专属置顶+引用）」，上传移至弹框左下角。

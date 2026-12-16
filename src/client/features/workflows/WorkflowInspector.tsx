@@ -19,10 +19,10 @@ const AgentFieldControl = ({ label, agent, fallback, name, desc, placeholder, on
         ariaLabel={label} avatar={agent ? <Avatar agent={agent} size={18} /> : null} fallback={fallback || '·'} /></Fld>
 );
 
-const FieldControl = ({ label, value, onChange, valueText, options, rows, placeholder }: UiRow) => (
+const FieldControl = ({ label, value, onChange, valueText, options, rows, placeholder, areaClass }: UiRow) => (
   <FK.FieldBlock label={label} value={valueText === undefined ? undefined : <FK.ValueText primary={valueText} />}
     control={options ? <FK.Select value={value} onChange={onChange} ariaLabel={label}>{options}</FK.Select>
-      : rows ? <FK.TextArea value={value} rows={rows} placeholder={placeholder} onChange={onChange} ariaLabel={label} />
+      : rows ? <FK.TextArea value={value} rows={rows} placeholder={placeholder} className={areaClass} onChange={onChange} ariaLabel={label} />
         : <FK.TextInput value={value} onChange={onChange} ariaLabel={label} />} />
 );
 export function WorkflowInspector({ draft, agents, checks, sel, onSelect, mutate, patchNode, patchEdge, addEdge, removeSelection, onOpenPicker, onOpenSkillConfig, onError, onNewSession, onManageSessions }: UiRow) {
@@ -159,7 +159,7 @@ export function WorkflowInspector({ draft, agents, checks, sel, onSelect, mutate
   /* v0.4 M6 排版契约：名称 → 描述 → 任务负责人 → 概览 pills → 会话 → 校验（添加节点入口移回画布工具条）。 */
   const renderGraph = () => (<>
     <FieldControl label={tr('agents.nameField')} value={draft.name} onChange={(v: string) => mutate((d: UiRow) => ({ ...d, name: v }))} />
-    <FieldControl label={tr('tasks.descLabel')} value={draft.description} rows={8} placeholder={tr('workflows.inspector.namePlaceholder')} onChange={(v: string) => mutate((d: UiRow) => ({ ...d, description: v }))} />
+    <FieldControl label={tr('tasks.descLabel')} value={draft.description} rows={8} areaClass="pl-wf-desc" placeholder={tr('workflows.inspector.namePlaceholder')} onChange={(v: string) => mutate((d: UiRow) => ({ ...d, description: v }))} />
     <FK.FieldBlock label={tr('workflows.inspector.ownerLabel')}
       value={ownerAgent ? <FK.ValueEntity avatar={<Avatar agent={ownerAgent} size={22} />} name={agentName(ownerAgent)} slug={ownerAgent.name} /> : <FK.ValueText primary={tr('workflows.inspector.assignedShared')} />}
       control={<button className="pl-button pl-owner-change" onClick={() => onOpenPicker({ mode: 'owner' })}>{tr('workflows.inspector.changeOwner')}</button>} />

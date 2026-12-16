@@ -1,3 +1,4 @@
+type Row = Record<string, any>;
 // 提问成组（工作区 v26）：题目结构、清单正文与回执文本。Host 与测试共用，Client 不依赖。
 // 文字补充属于回答（answer 中的「补充：」段），不属于题目。
 /* 题数不设上限（Geeson 2026-12-13 S1：实际会一次问 9、10 道）。此前 ASK_MAX_QUESTIONS=5 且是静默 slice——
@@ -11,7 +12,7 @@ export interface AskOption { label: string; description: string; recommended: bo
 
 export interface AskQuestion { title: string; detail: string; multi: boolean; options: AskOption[] }
 
-const clip = (v: any, n: number) => String(v ?? '').trim().slice(0, n);
+const clip = (v: unknown, n: number) => String(v ?? '').trim().slice(0, n);
 /* Agent 有时把选项序号也写进标题（「A. 收口」「B、xxx」），插件又按位置统一生成 A–H 字母，
    原文照排会变成「- A. A. 收口」。只剥掉与本项应得字母一致的前缀；裸字母（「A 股」）和异位前缀是正文，不动。 */
 
@@ -24,33 +25,33 @@ export function stripOptionLetter(label: string, index: number): string {
 }
 /** 把工具入参（单题旧形态或 questions 数组）归一为题目数组；标题与选项文字为空的项由调用方判错。 */
 
-export function normalizeAskQuestions(p: any): AskQuestion[] {
+export function normalizeAskQuestions(p: Row): AskQuestion[] {
   const list = Array.isArray(p?.questions) && p.questions.length ? p.questions : [p];
-  return list.map((qq: any) => ({
+  return list.map((qq: Row) => ({
     title: clip(qq?.title ?? qq?.question, 500),
     detail: clip(qq?.detail ?? qq?.description ?? qq?.note, 2000),
     multi: qq?.multi === true || qq?.multi === 1,
-    options: (Array.isArray(qq?.options) ? qq.options : []).map((o: any, i: number) => (typeof o === 'string'
+    options: (Array.isArray(qq?.options) ? qq.options : []).map((o: string | Row, i: number) => (typeof o === 'string'
       ? { label: stripOptionLetter(clip(o, 200), i), description: '', recommended: false }
-      : { label: stripOptionLetter(clip(o?.label ?? o?.title, 200), i), description: clip(o?.description, 500), recommended: o?.recommended === true }))
+      : { label: stripOptionLetter(clip((o as Row)?.label ?? (o as Row)?.title, 200), i), description: clip((o as Row)?.description, 500), recommended: (o as Row)?.recommended === true }))
       .filter((o: AskOption) => o.label).slice(0, ASK_MAX_OPTIONS),
   }));
 }
 /** 读取落库的 options_json：v26 起为对象数组，历史行为字符串数组。 */
 
-export function parseStoredOptions(json: any): AskOption[] {
-  let raw: any = json;
+export function parseStoredOptions(json: unknown): AskOption[] {
+  let raw: unknown = json;
   if (typeof raw === 'string') { try { raw = JSON.parse(raw || '[]'); } catch { return []; } }
   if (!Array.isArray(raw)) return [];
-  return raw.map((o: any, i: number) => (typeof o === 'string' ? { label: stripOptionLetter(String(o).trim(), i), description: '', recommended: false }
-    : { label: stripOptionLetter(String(o?.label ?? '').trim(), i), description: String(o?.description ?? ''), recommended: o?.recommended === true })).filter((o: AskOption) => o.label);
+  return raw.map((o: string | Row, i: number) => (typeof o === 'string' ? { label: stripOptionLetter(String(o).trim(), i), description: '', recommended: false }
+    : { label: stripOptionLetter(String((o as Row)?.label ?? '').trim(), i), description: String((o as Row)?.description ?? ''), recommended: (o as Row)?.recommended === true })).filter((o: AskOption) => o.label);
 }
 /** 组内序号（从 1 起） → 选项字母。 */
 
 export const letterOf = (_q: AskQuestion, index: number) => ASK_LETTERS[index] || String(index + 1);
 /** 选项字母或选项文字 → 选项文字；找不到返回空串。 */
 
-export function labelOfToken(q: AskQuestion, token: any): string {
+export function labelOfToken(q: AskQuestion, token: unknown): string {
   const t = String(token ?? '').trim();
   if (!t) return '';
   const up = t.toUpperCase();
@@ -59,7 +60,7 @@ export function labelOfToken(q: AskQuestion, token: any): string {
 }
 /** 回复里的选项串 → 选项文字数组：字母（多选连写 AC）、选项文字、单字选项连写（如「大小」）皆可，分隔符可有可无。 */
 
-export function parseOptionTokens(q: AskQuestion, raw: any): string[] {
+export function parseOptionTokens(q: AskQuestion, raw: unknown): string[] {
   const whole = String(raw ?? '').trim();
   if (!whole) return [];
   /* 整串先按完整标签匹配：标签本身可能含空格、顿号、逗号（如「B. 继续攻 30%：授权…」），

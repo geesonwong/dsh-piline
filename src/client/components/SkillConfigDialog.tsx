@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useRef } from 'react';
+import type { UiRow } from '../lib/types';
 import { tr } from '../i18n';
 import { useOutsideClose } from '../store/piline-store';
 import { Modal } from './Modal';
@@ -10,9 +11,9 @@ type PoolItem = { name: string; description: string; source: string; origin: 'pr
 const SYSTEM_SOURCES = new Set([...RESERVED_SKILL_SOURCES.filter(s => s !== 'runtime'), 'custom']);
 const PROJECT_SOURCES = new Set(['project-agents', 'project-dsh', 'project', 'workspace', 'ws']);
 const byName = <T extends { name: string }>(a: T, b: T) => a.name.localeCompare(b.name);
-const wsIndex = (data: any) => (data?.skills || []).map((i: any) => ({ name: String(i.name || ''), description: String(i.description || '') }));
+const wsIndex = (data: UiRow | null | undefined) => (data?.skills || []).map((i: UiRow) => ({ name: String(i.name || ''), description: String(i.description || '') }));
 
-function skillPoolList(catalog: any, workspace: boolean, wsSkills: Array<{ name: string; description: string }>): PoolItem[] {
+function skillPoolList(catalog: UiRow | null | undefined, workspace: boolean, wsSkills: Array<{ name: string; description: string }>): PoolItem[] {
   const byKey = new Map<string, PoolItem>();
   const add = (name: string, description: string, source: string, origin: 'project' | 'system') => {
     if (!name) return;
@@ -28,8 +29,8 @@ function skillPoolList(catalog: any, workspace: boolean, wsSkills: Array<{ name:
   if (workspace) for (const i of wsSkills || []) add(String(i.name || '').trim(), String(i.description || '').trim(), 'project-agents', 'project');
   return [...byKey.values()].sort((a, b) => (a.origin === 'project' ? 0 : 1) - (b.origin === 'project' ? 0 : 1) || byName(a, b));
 }
-const skillReservedNames = (catalog: any): string[] =>
-  [...new Set<string>((catalog?.skills || []).filter((i: any) => String(i?.name || '').trim() && RESERVED_SKILL_SOURCES.includes(String(i?.source || ''))).map((i: any) => String(i.name).trim()))];
+const skillReservedNames = (catalog: UiRow | null | undefined): string[] =>
+  [...new Set<string>((catalog?.skills || []).filter((i: UiRow) => String(i?.name || '').trim() && RESERVED_SKILL_SOURCES.includes(String(i?.source || ''))).map((i: UiRow) => String(i.name).trim()))];
 const CheckSvg = () => (
   <svg viewBox="0 0 12 12" width={11} height={11} fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M2.2 6.3 4.8 9 9.8 3.2" /></svg>
 );
@@ -55,12 +56,12 @@ function SkillRow({ row, expKey, expanded, onExpand, className, dataAttrs, leadi
 }
 
 export function SkillConfigDialog({ scope, skills, ownedSkills, catalog, getWorkspaceSkill, saveWorkspaceSkill, deleteWorkspaceSkill, onApply, onClose }: {
-  scope: string; skills: string[]; ownedSkills: any[]; catalog: any; ownerRef?: any;
+  scope: string; skills: string[]; ownedSkills: UiRow[]; catalog: UiRow | null; ownerRef?: UiRow | null;
   getWorkspaceSkill?: (name: string) => Promise<any>; saveWorkspaceSkill?: (payload: any) => Promise<any>; deleteWorkspaceSkill?: (name: string) => Promise<any>;
-  onApply: (r: { skills: string[]; ownedSkills: any[] }) => void; onClose: () => void;
+  onApply: (r: { skills: string[]; ownedSkills: UiRow[] }) => void; onClose: () => void;
 }) {
   const workspace = scope !== 'global', dirRef = useRef<HTMLInputElement | null>(null), pickRef = useRef<HTMLDivElement | null>(null);
-  const [wsSkills, setWsSkills] = useState<Array<{ name: string; description: string }>>(() => (catalog?.ownedSkills || []).map((i: any) => ({ name: String(i.name || ''), description: String(i.description || '') })));
+  const [wsSkills, setWsSkills] = useState<Array<{ name: string; description: string }>>(() => (catalog?.ownedSkills || []).map((i: UiRow) => ({ name: String(i.name || ''), description: String(i.description || '') })));
   const poolSkills = useMemo(() => skillPoolList(catalog, workspace, wsSkills), [catalog, workspace, wsSkills]);
   const poolNames = useMemo(() => poolSkills.map(i => i.name), [poolSkills]), poolByName = useMemo(() => new Map(poolSkills.map(i => [i.name, i])), [poolSkills]);
   const reservedNames = useMemo(() => skillReservedNames(catalog), [catalog]);
@@ -79,7 +80,7 @@ export function SkillConfigDialog({ scope, skills, ownedSkills, catalog, getWork
 
   const q = skillQuery.trim().toLowerCase();
   const matches = (item: PoolItem) => !q || String(item.name || '').toLowerCase().includes(q) || String(item.description || '').toLowerCase().includes(q);
-  const hl = (text: any) => {
+  const hl = (text: string) => {
     const raw = String(text || '');
     if (!q || !raw.toLowerCase().includes(q)) return raw;
     const i = raw.toLowerCase().indexOf(q);
@@ -94,7 +95,7 @@ export function SkillConfigDialog({ scope, skills, ownedSkills, catalog, getWork
     setOwned(p => [...p.filter(i => i.name !== name && i.name !== skill.name), skill].sort(byName));
     setRefs(p => { if (!p.has(skill.name)) return p; const n = new Set(p); n.delete(skill.name); return n; });
   };
-  const runApi = async (fn: ((arg: any) => Promise<any>) | undefined, arg: any) => {
+  const runApi = async <T,>(fn: ((arg: T) => Promise<any>) | undefined, arg: T) => {
     if (!fn) { setError(tr('skills.unavailable')); return null; }
     setBusy(true); const r = await fn(arg); setBusy(false);
     if (!r.ok) { setError(r.error); return null; }
@@ -115,7 +116,7 @@ export function SkillConfigDialog({ scope, skills, ownedSkills, catalog, getWork
       const built = skillFromUpload(await Promise.all(files.map(async f => ({ path: f.webkitRelativePath || f.name, content: await f.text() }))));
       if (!built.ok) { setError(built.errors.join('；')); return; }
       setEditing({ originalName: '', name: built.name, files: built.files }); setError(null);
-    } catch (err: any) { setError(String(err?.message || err)); } finally { setBusy(false); }
+    } catch (err: unknown) { setError(String((err as UiRow)?.message || err)); } finally { setBusy(false); }
   };
   const setFileContent = (path: string, value: string) => setEditing(p => p ? { ...p, files: { ...p.files, [path]: value } } : p);
   const removeFile = (path: string) => setEditing(p => { if (!p || path === 'SKILL.md') return p; const files = { ...p.files }; delete files[path]; return { ...p, files }; });

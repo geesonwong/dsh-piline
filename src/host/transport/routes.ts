@@ -1,17 +1,18 @@
 // Thin HTTP JSON + SSE routes over PilineService.
 import { PilineError } from '../core/errors.js';
 import { isReadonlyAction } from '../../shared/contracts.js';
+type Row = Record<string, any>;
 
 const JSON_HEADERS = { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' };
 const ok = (data: unknown) => Response.json({ ok: true, data }, { headers: JSON_HEADERS });
-const writeOk = (service: any, data: unknown, scopes?: string[]) => Response.json({ ok: true, data, rev: service.noteChange(scopes) }, { headers: JSON_HEADERS });
-const q = (req: any, key: string) => new URL(req.url).searchParams.get(key) || undefined;
+const writeOk = (service: Row, data: unknown, scopes?: string[]) => Response.json({ ok: true, data, rev: service.noteChange(scopes) }, { headers: JSON_HEADERS });
+const q = (req: Row, key: string) => new URL(req.url).searchParams.get(key) || undefined;
 const fail = (error: unknown) => Response.json({ ok: false, error: { code: error instanceof PilineError ? error.code : 'internal', message: error instanceof Error ? error.message : String(error) } }, { status: error instanceof PilineError ? error.status : 500, headers: JSON_HEADERS });
-const readJson = async (req: any) => { try { return await req.json(); } catch { throw new PilineError('request/json', 'Request body must be JSON.'); } };
+const readJson = async (req: Row) => { try { return await req.json(); } catch { throw new PilineError('request/json', 'Request body must be JSON.'); } };
 
-export function registerRoutes(ctx: any, service: any) {
+export function registerRoutes(ctx: Row, service: Row) {
   const disposers: Array<() => void> = [];
-  const route = (path: string, method: string, handler: (req: any) => Promise<any>) => disposers.push(ctx.connection.fetch.register({ path, methods: [method], requestBody: 'buffered', fetch: async (req: any) => { try { return await handler(req); } catch (e) { return fail(e); } } }));
+  const route = (path: string, method: string, handler: (req: Row) => Promise<unknown>) => disposers.push(ctx.connection.fetch.register({ path, methods: [method], requestBody: 'buffered', fetch: async (req: Row) => { try { return await handler(req); } catch (e) { return fail(e); } } }));
   const actionRoute = (path: string, scope: 'global' | 'workspace') => route(path, 'POST', async req => {
     const body = await readJson(req);
     /* T014 S3（ST-11）：客户端可随任意既有 action 顺带上报错误（body.clientErrors），不新增路由。 */
@@ -34,7 +35,7 @@ export function registerRoutes(ctx: any, service: any) {
     if (webServer?.register) {
       disposers.push(webServer.register({
         kind: 'exact', path: '/api/piline/events/v2', auth: 'required',
-        handler: (req: any, res: any, peer: any) => {
+        handler: (req: Row, res: Row, peer: Row) => {
           const method = req?.method ? String(req.method).toUpperCase() : 'GET';
           if (method !== 'GET') { res.writeHead(405, { ...JSON_HEADERS, allow: 'GET' }); try { res.end(JSON.stringify({ ok: false, error: { code: 'method/not-allowed', message: 'GET required.' } })); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ } return; }
           if (peer?.signal?.aborted || service.closed) { try { res.end(); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ } return; }

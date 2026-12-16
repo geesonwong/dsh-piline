@@ -10,6 +10,7 @@ export type ChangeFrame = { rev: number; scopes?: string[] };
 /* BoundedMap 唯一真身在 src/shared/bounded-map.ts（T014 S6 · ST-25 合一）。 */
 export { BoundedMap } from '../../shared/bounded-map';
 import { BoundedMap } from '../../shared/bounded-map';
+import type { UiRow } from '../lib/types';
 
 export const WS_TREE_CACHE = new BoundedMap<string, any>(50);
 
@@ -41,7 +42,7 @@ export const latestWorkspaceSessionId = (): string | undefined => newest(c => c.
 
 export const latestStateOf = (scope: string): any => newest(c => c.scope === scope && !!c.state)?.state ?? null;
 
-export const cachedWorkspaceStates = (): any[] => [...cache.values()].filter(c => c.scope === 'workspace' && c.state).map(c => c.state);
+export const cachedWorkspaceStates = (): UiRow[] => [...cache.values()].filter(c => c.scope === 'workspace' && !!c.state).map(c => c.state!);
 
 export const subscribeStore = (scope: string, fn: () => void): () => void => { (listeners[scope] ||= new Set()).add(fn); ensureChannel(); return () => { listeners[scope].delete(fn); }; };
 

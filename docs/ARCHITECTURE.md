@@ -21,7 +21,7 @@
 
 **自动守卫（新增/修改后必跑；反向探针见各测试头注释）**
 
-- `tests/integration/import-graph.test.mjs` — `src` 相对 import 图 **SCC>1 = 0**；`repo` 不向上 import；`core` 不 import repo/domain/transport；`: any` ≤600、`as any` ≤26 棘轮。
+- `tests/integration/import-graph.test.mjs` — `src` 相对 import 图 **SCC>1 = 0**；`repo` 不向上 import；`core` 不 import repo/domain/transport；`: any` ≤180、`as any` ≤26 棘轮。
 - `tests/integration/sql-boundary.test.mjs` — `.prepare(` 只出现在 `src/host/repo/**` 与 `src/host/core/**`（其它 0）。
 - `tests/integration/action-contracts.test.mjs` + `action-validation.test.mjs` — 62 条 action 路由全部在共享契约表有 payload 规格；47 条写路由入口校验（缺必填/错类型 → `action/invalid` 400）。
 - `tests/client/failure-visibility.test.mjs`、`tests/client/refresh-granularity.test.mjs` — 空 catch 0、客户端错误进诊断、SSE 按 scope 刷新。
@@ -215,7 +215,7 @@ node --test --experimental-test-coverage tests/*/*.test.mjs   # 覆盖率（当�
 ```
 
 - **改源码必须重建 `lib/` 并一起提交**（`lib/` 入仓；R11）。改守卫必须做反向探针：注入违规→红→还原→绿。禁止放宽断言/白名单/skip。
-- **本轮（v0.5 架构重构，`refactor/v05-vertical-arch`）收口实测**：`src` **101 文件**（95 TS/TSX + 6 CSS，较基线 130 文件 **−22.3%**），**SLOC 11,293**（基线 12,214，**−921 / −7.54%**），**avgLineLen 84.0**（≤85.0 可读性红线通过）；全量测试 **720 pass / 0 fail / 0 skipped**（`node --test tests/*/*.test.mjs`）；`node db/verify.mjs` ALL PASS（EQP 9/9）；**`: any` 1,519 → 546（−64.1%，棘轮收紧至 ≤600）**、`as any` 27 → 25（棘轮收紧至 ≤26）；`import-graph` SCC=0；`.prepare(` 仅在 5 聚合根 repo + core。
+- **本轮（v0.5 架构重构，`refactor/v05-vertical-arch`）收口实测**：`src` **101 文件**（95 TS/TSX + 6 CSS，较基线 130 文件 **−22.3%**），**SLOC 11,311**（基线 12,214，**−903 / −7.39%**），**avgLineLen 84.1**（≤85.0 可读性红线通过）；全量测试 **720 pass / 0 fail / 0 skipped**（`node --test tests/*/*.test.mjs`）；`node db/verify.mjs` ALL PASS（EQP 9/9）；**`: any` 1,519 → 157（−89.7%，棘轮收紧至 ≤180）**、`as any` 27 → 25（棘轮收紧至 ≤26）；`import-graph` SCC=0；`.prepare(` 仅在 5 聚合根 repo + core。
 - **v0.5 实际交付**：① `core/db.ts` 泛型 `table()` 底座 + 14 薄壳 repo 收口为 5 聚合根 Repository（repo SLOC −33.75%）；② 只读 action 白名单收口至 `shared/action-contracts.ts` 单一真身 + 删 27 个冗余 service 转发方法 + `service/tools/commands/plugin/host/domain` 几乎全量清零 `: any`；③ 合流 L1/Solo 顶层会话 `openTopLevelSession`、表驱动 `dispatch-message`/`status`/`wfValidate`、合并任务推进/受阻清理公共骨架；④ 净化 8 个假 shared 迁回 `client/lib/`、合并 18 个碎片文件、引入 `PilinePanelContext`/`useAsyncAction`、合流双画布 `FlowCanvasCore` 与 `SearchableCombo`/`SkillRow`/`SessionGridRow`/`TemplateModal`。
 - **已知边界/债务（诚实记录）**：在「零功能损失 + 保留 `.piline/config/` 镜像 + 不压行（avgLineLen ≤ 85）」三重硬约束下，SLOC 实降 **−7.54%（−921 行）**，未触及原 −20% 目标（差额主要来自 62 条 action/48 个 tool 字面量与测试直调接口、`.piline/config/` 镜像、及既有 83+ 字符高密度基线）；后续若要继续减重，需经人拍板裁剪历史功能（如 `.piline/config/` 镜像）或退役 84 个绑定源码结构的集成测试直调入口。
 - **延伸阅读**：`docs/DETAIL.md`（归属 Skill 等细节）、`docs/automation-protocol.md`（action/tool/协议）、`docs/runtime-protocol-v1.md`（RP v1）、`docs/i18n-dictionary-v1.json`（双语正本）；`docs/design/*.md` 是历史设计稿（实现以代码+本文件为准）。

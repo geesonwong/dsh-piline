@@ -2,22 +2,23 @@
 import { linkSync, mkdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
+type Row = Record<string, any>;
 
 const WAIT = new Int32Array(new SharedArrayBuffer(4)), RECLAIM_STALE_MS = 5000;
-const rmQuiet = (p: string) => { try { unlinkSync(p); } catch (e: any) { console.warn('[piline] lock best-effort step failed:', e?.message || e); } };
+const rmQuiet = (p: string) => { try { unlinkSync(p); } catch (e) { console.warn('[piline] lock best-effort step failed:', (e as { message?: string })?.message || e); } };
 const renameUnlink = (src: string, dst: string) => { try { renameSync(src, dst); rmQuiet(dst); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ } };
-function alive(pid: any): boolean {
-  if (!Number.isInteger(pid) || pid <= 0) return false;
-  try { process.kill(pid, 0); return true; } catch (e: any) { return e?.code === 'EPERM'; }
+function alive(pid: unknown): boolean {
+  if (!Number.isInteger(pid) || Number(pid) <= 0) return false;
+  try { process.kill(Number(pid), 0); return true; } catch (e) { return (e as { code?: string })?.code === 'EPERM'; }
 }
-function readLockInfo(path: string): { stat: any; data: any } | null {
-  try { const stat = statSync(path); let data: any = null; try { data = JSON.parse(readFileSync(path, 'utf8')); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ } return { stat, data }; } catch { return null; }
+function readLockInfo(path: string): { stat: ReturnType<typeof statSync>; data: Row | null } | null {
+  try { const stat = statSync(path); let data: Row | null = null; try { data = JSON.parse(readFileSync(path, 'utf8')); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ } return { stat, data }; } catch { return null; }
 }
 function atomicCreateJson(dataDir: string, targetPath: string, payload: string): boolean {
   const tmpPath = join(dataDir, `.piline.lock.${process.pid}.${randomUUID()}.tmp`);
   writeFileSync(tmpPath, payload, { mode: 0o600 });
   try { linkSync(tmpPath, targetPath); return true; }
-  catch (e: any) { if (e?.code === 'EEXIST') return false; throw e; }
+  catch (e) { if ((e as { code?: string })?.code === 'EEXIST') return false; throw e; }
   finally { rmQuiet(tmpPath); }
 }
 function tryReclaimDeadLock(dataDir: string, lockPath: string, expectedIno: number, expectedToken: string | null) {

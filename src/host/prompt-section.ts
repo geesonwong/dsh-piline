@@ -6,27 +6,28 @@ import { agentBasePrompt, projectPromptOfDb } from './domain/skills-config.js';
 import { soloPromptText } from './domain/agent-chat.js';
 import { activeNodePromptOf } from './repo/session-repo.js';
 import { table } from './core/db.js';
+type Row = Record<string, any>;
 
 export const PROJECT_CONTEXT_SECTION_NAME = 'piline/project-context', PROJECT_CONTEXT_SECTION_ORDER = 4000;
 const warned = new Set<string>(), warnOnce = (msg: string) => { if (!warned.has(msg)) { warned.add(msg); console.warn(msg); } };
 
-export function registerProjectPromptSection(ctx: any, service: any) {
-  const fail = (state: string, err: any, warn: string) => { service?.recordPromptSection?.(state, err); warnOnce(warn); return null; };
-  let sp: any;
-  try { sp = ctx?.systemPrompt; } catch (e: any) { return fail('unavailable', `ctx.systemPrompt 读取失败：${e?.message || e}`, '[piline] systemPrompt service unreadable; piline/project-context section not registered'); }
+export function registerProjectPromptSection(ctx: Row, service: Row) {
+  const fail = (state: string, err: unknown, warn: string) => { service?.recordPromptSection?.(state, err); warnOnce(warn); return null; };
+  let sp: Row;
+  try { sp = ctx?.systemPrompt; } catch (e) { return fail('unavailable', `ctx.systemPrompt 读取失败：${(e as Row)?.message || e}`, '[piline] systemPrompt service unreadable; piline/project-context section not registered'); }
   if (!sp?.section) return fail('unavailable', '宿主没有可用的 ctx.systemPrompt 服务（或签名不符）', '[piline] systemPrompt service unavailable; piline/project-context section not registered');
   try {
-    const dispose = sp.section({ name: PROJECT_CONTEXT_SECTION_NAME, order: PROJECT_CONTEXT_SECTION_ORDER, interpolate: false, text: (ac: any) => projectContextSectionText(service, ac) });
+    const dispose = sp.section({ name: PROJECT_CONTEXT_SECTION_NAME, order: PROJECT_CONTEXT_SECTION_ORDER, interpolate: false, text: (ac: Row) => projectContextSectionText(service, ac) });
     service?.recordPromptSection?.('registered');
     return typeof dispose === 'function' ? dispose : null;
-  } catch (e: any) { return fail('failed', e?.message || e, `[piline] piline/project-context section registration failed: ${e?.message || e}`); }
+  } catch (e) { return fail('failed', (e as Row)?.message || e, `[piline] piline/project-context section registration failed: ${(e as Row)?.message || e}`); }
 }
 
-export function projectContextSectionText(service: any, assemblyContext: any): string {
+export function projectContextSectionText(service: Row, assemblyContext: Row): string {
   try {
     const session = assemblyContext?.session, cwd = session?.header?.cwd;
     if (typeof cwd !== 'string' || !cwd.trim()) return '';
-    const abs = resolve(cwd), hit = [...service.stores.values()].find((s: any) => { const r = resolve(String(s?.workspace?.path ?? '')); return r && (abs === r || abs.startsWith(r + '/')); });
+    const abs = resolve(cwd), hit = [...service.stores.values()].find((s: Row) => { const r = resolve(String(s?.workspace?.path ?? '')); return r && (abs === r || abs.startsWith(r + '/')); });
     if (!hit) return '';
     const parts: string[] = [], pp = projectPromptOfDb(hit.db), sid = String(session.id ?? '');
     if (pp.trim()) parts.push(`${PROMPT_LAYER_PROJECT_TITLE}\n${pp}`);
@@ -46,9 +47,9 @@ export function projectContextSectionText(service: any, assemblyContext: any): s
       if (np.trim()) parts.push(`${PROMPT_LAYER_NODE_TITLE}\n${np}`);
     }
     return parts.join('\n\n');
-  } catch (e: any) {
-    warnOnce(`[piline] piline/project-context section text failed: ${e?.message || e}`);
-    service?.recordPromptSectionTextError?.(e?.message || e);
+  } catch (e) {
+    warnOnce(`[piline] piline/project-context section text failed: ${(e as Row)?.message || e}`);
+    service?.recordPromptSectionTextError?.((e as Row)?.message || e);
     return '';
   }
 }

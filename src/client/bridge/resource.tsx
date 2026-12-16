@@ -1,18 +1,19 @@
 import { TAB_KIND } from './autoOpen';
 import { tr } from '../i18n';
+import type { UiRow } from '../lib/types';
 
-const svc = (ctx: any, name: string) => (ctx && typeof ctx.get === 'function' ? ctx.get(name) : null) || ctx?.[name] || null;
+const svc = (ctx: UiRow, name: string) => (ctx && typeof ctx.get === 'function' ? ctx.get(name) : null) || ctx?.[name] || null;
 const dshFileUri = (absPath: string): string =>
   'dsh-resource://file/absolute/' + String(absPath || '').split('/').filter(Boolean).map(encodeURIComponent).join('/');
 
-export const openWorkspaceResource = (ctx: any, absPath: string): boolean => {
+export const openWorkspaceResource = (ctx: UiRow, absPath: string): boolean => {
   try {
     const sidebar = svc(ctx, 'sidebarRight'); if (!absPath || typeof sidebar?.openResource !== 'function') return false;
     sidebar.openResource(dshFileUri(absPath)); return true;
   } catch { return false; }
 };
 
-export const openAgentSession = (ctx: any, sessionId?: string | null): boolean => {
+export const openAgentSession = (ctx: UiRow, sessionId?: string | null): boolean => {
   try {
     const uiWs = svc(ctx, 'uiWorkspace'); if (!sessionId || typeof uiWs?.openSession !== 'function') return false;
     uiWs.openSession(sessionId);
@@ -39,13 +40,13 @@ const FROZEN_PHASES = ['adjudicating', 'submitting', 'sending'];
 type ComposerResult = { ok: true } | { ok: false; reason: 'no-session' | 'refused' };
 const NO_SESSION: ComposerResult = { ok: false, reason: 'no-session' };
 const REFUSED: ComposerResult = { ok: false, reason: 'refused' };
-const ctxSvc = (ctx: any, name: string) => { try { return ctx && typeof ctx.get === 'function' ? ctx.get(name) : null; } catch { return null; } };
-const focus = (input: any) => { try { input.focus(); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ } };
+const ctxSvc = (ctx: UiRow, name: string) => { try { return ctx && typeof ctx.get === 'function' ? ctx.get(name) : null; } catch { return null; } };
+const focus = (input: UiRow) => { try { input.focus(); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ } };
 
-function detectAppendOffset(snapshot: any): number {
-  const draft = String(snapshot?.draft || ''), occ: any[] = Array.isArray(snapshot?.occurrences) ? snapshot.occurrences : [];
+function detectAppendOffset(snapshot: UiRow): number {
+  const draft = String(snapshot?.draft || ''), occ: UiRow[] = Array.isArray(snapshot?.occurrences) ? snapshot.occurrences : [];
   const token = snapshot?.phase === 'claimed' && snapshot.claim && draft.indexOf(String(snapshot.claim.token)) === 0 ? String(snapshot.claim.token) : '';
-  const fold = (text: string, list: any[], offset: number) => {
+  const fold = (text: string, list: UiRow[], offset: number) => {
     const target = Math.max(0, Math.min(offset, text.length)); let shrink = 0;
     for (const item of list) {
       if (target >= item.offset + item.length) { shrink += item.length - 1; continue; }
@@ -53,10 +54,10 @@ function detectAppendOffset(snapshot: any): number {
     }
     return target - shrink; };
   if (!token) return fold(draft, occ, draft.length); const rest = draft.slice(token.length);
-  return 1 + fold(rest, occ.filter((i: any) => i.offset >= token.length).map((i: any) => ({ offset: i.offset - token.length, length: i.length })), rest.length);
+  return 1 + fold(rest, occ.filter((i: UiRow) => i.offset >= token.length).map((i: UiRow) => ({ offset: i.offset - token.length, length: i.length })), rest.length);
 }
 
-function resolveComposer(ctx: any, sessionId: any): { actx: any; input: any; snapshot: any } | null {
+function resolveComposer(ctx: UiRow, sessionId: UiRow): { actx: UiRow; input: UiRow; snapshot: UiRow } | null {
   if (!sessionId) return null;
   const sessions = ctxSvc(ctx, 'sessions') || ctx?.sessions || null, conversation = ctxSvc(ctx, 'conversation') || null;
   if (!sessions || !conversation || typeof sessions.scope !== 'function') return null;
@@ -69,7 +70,7 @@ function resolveComposer(ctx: any, sessionId: any): { actx: any; input: any; sna
   return { actx, input, snapshot };
 }
 
-export function appendToComposer(ctx: any, sessionId: any, text: string): ComposerResult {
+export function appendToComposer(ctx: UiRow, sessionId: UiRow, text: string): ComposerResult {
   const resolved = resolveComposer(ctx, sessionId); if (!resolved) return NO_SESSION;
   const { actx, input, snapshot } = resolved, draft = String(snapshot.draft || '');
   const appended = (draft.trim() === '' || /\s$/.test(draft) ? '' : ' ') + text;
@@ -89,7 +90,7 @@ export function appendToComposer(ctx: any, sessionId: any, text: string): Compos
   } catch { return REFUSED; }
 }
 
-export function insertPathReference(ctx: any, sessionId: any, info: any): ComposerResult {
+export function insertPathReference(ctx: UiRow, sessionId: UiRow, info: UiRow): ComposerResult {
   const resolved = resolveComposer(ctx, sessionId); if (!resolved) return NO_SESSION;
   const rel = String(info.rel || '');
   const ref = { source: 'piline', ref: String(info.abs || rel), label: String(info.label || rel.split('/').pop() || rel), appearance: info.kind === 'dir' ? 'folder' : 'file', clipboardText: rel };

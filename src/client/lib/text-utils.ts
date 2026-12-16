@@ -53,11 +53,11 @@ export const pluralText = (n: number, one: string, other: string): string =>
   String(Number(n) === 1 ? one : other).replace(/\{n\}/g, String(n));
 
 /* ===== Agent resolution (L1 owner / session / node view) ===== */
-type AgentLike = Record<string, any> & { id?: any; name?: any; displayName?: any; kind?: any; avatarSeed?: any; avatarColor?: any };
+type AgentLike = Record<string, any> & { id?: string; name?: string; displayName?: string; kind?: string; avatarSeed?: string; avatarColor?: string };
 type AgentCollection = Map<string, AgentLike> | AgentLike[] | null | undefined;
-type GraphLike = Record<string, any> & { defaultL1AgentId?: any; defaultL1Name?: any; sessions?: SessionLike[] } | null | undefined;
-type SessionLike = Record<string, any> & { key?: any; kind?: any; agentId?: any; agentName?: any; name?: any } | null | undefined;
-type NodeLike = Record<string, any> & { key?: any; kind?: any; sessionKey?: any; assigneeKind?: any; agentId?: any; agentName?: any };
+type GraphLike = Record<string, any> & { defaultL1AgentId?: string; defaultL1Name?: string; sessions?: SessionLike[] } | null | undefined;
+type SessionLike = Record<string, any> & { key?: string; kind?: string; agentId?: string; agentName?: string; name?: string } | null | undefined;
+type NodeLike = Record<string, any> & { key?: string; kind?: string; sessionKey?: string; assigneeKind?: string; agentId?: string; agentName?: string };
 
 export function stripSharedId(id: unknown): string {
   return String(id || '').replace(/^shared:(agent|graph|version):/, '');
@@ -71,7 +71,7 @@ export function l1OwnerOf(graph: GraphLike, agents: AgentCollection): { agent: A
     : null; return { agent, name: agent ? (agent.displayName || agent.name || '') : String(graph?.defaultL1Name || '') };
 }
 
-function findAgentIn(agents: AgentCollection, id: any): AgentLike | null {
+function findAgentIn(agents: AgentCollection, id: string | null | undefined): AgentLike | null {
   if (!id) return null; if (agents instanceof Map) return agents.get(id) || agents.get(stripSharedId(id)) || null;
   const list = Array.isArray(agents) ? agents : []; const raw = stripSharedId(id);
   return list.find(a => a?.id === id) || list.find(a => a?.id && stripSharedId(a.id) === raw) || null;

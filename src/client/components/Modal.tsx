@@ -8,15 +8,15 @@ import { useResize } from '../store/piline-store';
 export const FOCUSABLE = 'input,textarea,select,button,[href],[tabindex]:not([tabindex="-1"])';
 type Rect = { left: number; top: number; width: number; height: number };
 
-export function useDialogFocus(panelRef: any, onClose: () => void, active = true) {
+export function useDialogFocus(panelRef: React.RefObject<HTMLElement | null>, onClose: () => void, active = true) {
   useEffect(() => {
     if (!active) return;
-    const panel: any = panelRef.current, prev: any = document.activeElement, focusIn = (el: any) => { try { el?.focus(); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ } };
+    const panel: HTMLElement | null = panelRef.current, prev: Element | null = document.activeElement, focusIn = (el: Element | null | undefined) => { try { (el as HTMLElement | null)?.focus(); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ } };
     focusIn(panel?.querySelector(FOCUSABLE));
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') { e.preventDefault(); onClose(); return; }
       if (e.key !== 'Tab' || !panel) return;
-      const items: any[] = Array.from(panel.querySelectorAll(FOCUSABLE)).filter((x: any) => !x.disabled); if (!items.length) return;
+      const items: HTMLElement[] = Array.from(panel.querySelectorAll<HTMLElement>(FOCUSABLE)).filter((x: HTMLElement) => !(x as HTMLButtonElement).disabled); if (!items.length) return;
       const first = items[0], last = items[items.length - 1];
       if (e.shiftKey && document.activeElement === first) { e.preventDefault(); focusIn(last); }
       else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); focusIn(first); }
@@ -29,9 +29,9 @@ export function EscapeCatch({ onEscape }: { onEscape: () => void }) {
   return null;
 }
 
-export function useScopeRect(ref: React.RefObject<any>, scopeOf: (el: any) => Rect, hostSelector: string, enabled = true) {
+export function useScopeRect(ref: React.RefObject<HTMLElement | null>, scopeOf: (el: HTMLElement) => Rect, hostSelector: string, enabled = true) {
   const [rect, setRect] = useState<Rect | null>(null);
-  useResize(ref, () => setRect(scopeOf(ref.current)), [enabled], el => enabled ? [el, el.closest?.(hostSelector)] : []); return rect;
+  useResize(ref, () => setRect(scopeOf(ref.current as HTMLElement)), [enabled], el => enabled ? [el, el.closest?.(hostSelector)] : []); return rect;
 }
 
 export const scopedStyle = (rect: Rect | null): React.CSSProperties => ({
@@ -65,7 +65,7 @@ export function ConfirmButton({
       if (!armed) { setArmed(true); return; } setArmed(false); onConfirm(); }} {...rest}>{armed ? confirmLabel : label}</button>);
 }
 
-type PromptFieldSpec = { key: string; label: string; type?: 'text' | 'textarea' | 'select'; value?: any; required?: boolean; placeholder?: string; options?: Array<{ value: string; label: string }> };
+type PromptFieldSpec = { key: string; label: string; type?: 'text' | 'textarea' | 'select'; value?: string; required?: boolean; placeholder?: string; options?: Array<{ value: string; label: string }> };
 
 export function PromptDialog({ heading, fields, confirmText, busy, onClose, onSubmit }: {
   heading: string; fields: PromptFieldSpec[]; confirmText?: string; busy?: boolean; onClose: () => void; onSubmit: (values: Record<string, any>) => any;
@@ -79,7 +79,7 @@ export function PromptDialog({ heading, fields, confirmText, busy, onClose, onSu
     <Modal onClose={onClose} label={heading}>
       <h2>{heading}</h2>
       {fields.map((f, i) => {
-        const id = `pl-f-${f.key}-${i}`, props = { id, value: values[f.key], onChange: (e: any) => setValues(prev => ({ ...prev, [f.key]: e.target.value })) };
+        const id = `pl-f-${f.key}-${i}`, props = { id, value: values[f.key], onChange: (e: React.ChangeEvent) => setValues(prev => ({ ...prev, [f.key]: e.target.value })) };
         return (
           <div className="pl-field" key={f.key}><label htmlFor={id}>{f.label}</label>
             {f.type === 'select' ? <select {...props} className="pl-select">{(f.options || []).map(o => <option key={o.value} value={o.value}>{o.label}</option>)}</select>
@@ -103,7 +103,7 @@ function PromptEditorDialog({ title, original, value, onApply, onClose }: { titl
   const rect = useScopeRect(maskRef, promptScopeRect, '.pl-root, .pl-ov-scope, .pl-modal-scope, .pl-wf-editor.fs');
   useDialogFocus(panelRef, onClose); const applyNow = () => { onApply(draft); onClose(); };
   const diff = useMemo(() => diffLines(original, draft), [original, draft]);
-  const syncBackdrop = (e: any) => { if (backdropRef.current) backdropRef.current.style.transform = `translateY(${-e.currentTarget.scrollTop}px)`; };
+  const syncBackdrop = (e: { currentTarget: HTMLElement }) => { if (backdropRef.current) backdropRef.current.style.transform = `translateY(${-e.currentTarget.scrollTop}px)`; };
   return (
     <div ref={maskRef} className="pl-pe-mask" style={scopedStyle(rect)} onClick={onClose} role="presentation">
       <div className="pl-pe-panel" ref={panelRef} onClick={e => e.stopPropagation()} role="dialog" aria-modal="true" aria-label={title}>

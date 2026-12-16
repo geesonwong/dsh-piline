@@ -1,3 +1,4 @@
+type Row = Record<string, any>;
 // Shared ownedSkills rules (Host + Web Client, zero Node/DOM deps).
 
 export interface OwnedSkill { name: string; files: Record<string, string>; }
@@ -18,11 +19,11 @@ export const BINARY_EXTENSIONS = new Set([
   'mp3', 'mp4', 'mov', 'sqlite', 'db',
 ]);
 
-const isObj = (v: any): v is Record<string, any> => Boolean(v && typeof v === 'object' && !Array.isArray(v));
+const isObj = (v: unknown): v is Row => Boolean(v && typeof v === 'object' && !Array.isArray(v));
 
 const hasFiles = (s: OwnedSkill) => Boolean(s.files && Object.keys(s.files).length);
 
-export function parseSkillFrontmatter(text: any): Record<string, string> | null {
+export function parseSkillFrontmatter(text: unknown): Record<string, string> | null {
   const match = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(String(text ?? ''));
   if (!match) return null;
   const header: Record<string, string> = {};
@@ -36,10 +37,10 @@ export function parseSkillFrontmatter(text: any): Record<string, string> | null 
   return header;
 }
 
-export const skillDescriptionOf = (files: any): string =>
+export const skillDescriptionOf = (files: unknown): string =>
   (isObj(files) ? String(parseSkillFrontmatter(files['SKILL.md'])?.description || '').trim() : '');
 
-export function parseOwnedSkills(raw: any): OwnedSkill[] {
+export function parseOwnedSkills(raw: unknown): OwnedSkill[] {
   let value = raw;
   if (typeof value === 'string') {
     try { value = value.trim() ? JSON.parse(value) : []; } catch { return []; }
@@ -58,7 +59,7 @@ export function parseOwnedSkills(raw: any): OwnedSkill[] {
   return out;
 }
 
-function collectNames(raw: any, pred?: (s: OwnedSkill) => boolean): string[] {
+function collectNames(raw: unknown, pred?: (s: OwnedSkill) => boolean): string[] {
   const seen = new Set<string>();
   for (const s of parseOwnedSkills(raw)) {
     const name = String(s.name || '').trim();
@@ -67,13 +68,13 @@ function collectNames(raw: any, pred?: (s: OwnedSkill) => boolean): string[] {
   return [...seen];
 }
 
-export const ownedSkillNames = (raw: any): string[] => collectNames(raw);
+export const ownedSkillNames = (raw: unknown): string[] => collectNames(raw);
 
-export const ownedSkillsNameJson = (raw: any): string => JSON.stringify(collectNames(raw).map(name => ({ name })));
+export const ownedSkillsNameJson = (raw: unknown): string => JSON.stringify(collectNames(raw).map(name => ({ name })));
 
-export const ownedSkillNamesNeedingCatalog = (raw: any): string[] => collectNames(raw, s => !hasFiles(s));
+export const ownedSkillNamesNeedingCatalog = (raw: unknown): string[] => collectNames(raw, s => !hasFiles(s));
 
-export const embeddedOwnedSkillNames = (raw: any): string[] => collectNames(raw, hasFiles);
+export const embeddedOwnedSkillNames = (raw: unknown): string[] => collectNames(raw, hasFiles);
 
 export function skillFilePathError(path: string): string | null {
   const v = String(path ?? '');
@@ -87,7 +88,7 @@ export function skillFilePathError(path: string): string | null {
   return null;
 }
 
-function validateSkillList(input: any, opts: { reservedNames?: Iterable<string>; label?: string; allowRefs?: boolean } = {}) {
+function validateSkillList(input: unknown, opts: { reservedNames?: Iterable<string>; label?: string; allowRefs?: boolean } = {}) {
   const label = opts.label ? `${opts.label}：` : '';
   const reserved = new Set(opts.reservedNames || []);
   const errors: string[] = [];
@@ -138,10 +139,10 @@ function validateSkillList(input: any, opts: { reservedNames?: Iterable<string>;
   return { ok: errors.length === 0, errors, skills };
 }
 
-export const validateOwnedSkills = (input: any, options: { reservedNames?: Iterable<string>; label?: string } = {}) =>
+export const validateOwnedSkills = (input: unknown, options: { reservedNames?: Iterable<string>; label?: string } = {}) =>
   validateSkillList(input, { ...options, allowRefs: false });
 
-export const validateOwnedSkillRefs = (input: any, options: { label?: string; reservedNames?: Iterable<string> } = {}) =>
+export const validateOwnedSkillRefs = (input: unknown, options: { label?: string; reservedNames?: Iterable<string> } = {}) =>
   validateSkillList(input, { ...options, allowRefs: true });
 
 export const compactOwnedSkills = (skills: OwnedSkill[]): Array<{ name: string; files?: Record<string, string> }> =>
@@ -164,12 +165,7 @@ export function ownedSkillsConflictErrors(owners: Array<{ label: string; skills:
 export function looksBinary(path: string, content: string): boolean {
   if (content.includes('\0') || BINARY_EXTENSIONS.has(String(path || '').split('.').pop()?.toLowerCase() || '')) return true;
   if (!content.length) return false;
-  let ctrl = 0;
-  for (let i = 0; i < content.length; i++) {
-    const c = content.charCodeAt(i);
-    if (c < 32 && c !== 9 && c !== 10 && c !== 13) ctrl++;
-  }
-  return ctrl / content.length > 0.1;
+  return ((content.match(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g) || []).length / content.length) > 0.1;
 }
 
 export function skillFromUpload(entries: Array<{ path?: string; content?: string }>) {
@@ -200,33 +196,33 @@ export function mergeSkillSelection(input: { skills?: string[]; selectedBase?: s
   return [...new Set([...keep, ...(input.selectedBase || []), ...(input.ownedNames || [])].map(n => String(n || '').trim()).filter(Boolean))];
 }
 
-export const normalizeSkillSources = (raw: any): SkillSource[] => {
+export const normalizeSkillSources = (raw: unknown): SkillSource[] => {
   const set = new Set((Array.isArray(raw) ? raw : [raw]).map(i => String(i ?? '').trim().toUpperCase()));
   return SKILL_SOURCES.filter(s => set.has(s));
 };
 
-export const skillMatchesSource = (entry: any, source: string): boolean => source === 'all' || normalizeSkillSources(entry?.sources).includes(source as SkillSource);
+export const skillMatchesSource = (entry: Row, source: string): boolean => source === 'all' || normalizeSkillSources(entry?.sources).includes(source as SkillSource);
 
-export const filterSkillEntriesBySource = (entries: any[], source: string): any[] => (Array.isArray(entries) ? entries : []).filter(e => skillMatchesSource(e, source));
+export const filterSkillEntriesBySource = (entries: Row[], source: string): Row[] => (Array.isArray(entries) ? entries : []).filter(e => skillMatchesSource(e, source));
 
-export const searchSkillEntries = (entries: any[], query: string): any[] => {
+export const searchSkillEntries = (entries: Row[], query: string): Row[] => {
   const list = Array.isArray(entries) ? entries : [];
   const needle = String(query || '').trim().toLowerCase();
   return needle ? list.filter(e => `${String(e?.name || '')} ${String(e?.description || '')}`.toLowerCase().includes(needle)) : [...list];
 };
 
-export const sortSkillEntries = (entries: any[], mode: string): any[] =>
+export const sortSkillEntries = (entries: Row[], mode: string): Row[] =>
   [...(Array.isArray(entries) ? entries : [])].sort((a, b) => (mode === 'refs' ? ((b?.refs?.length || 0) - (a?.refs?.length || 0)) : 0) || String(a?.name || '').localeCompare(String(b?.name || '')));
 
-export const skillRefIdentity = (ref: any): string =>
+export const skillRefIdentity = (ref: Row): string =>
   `${String(ref?.scope || '')}:${String(ref?.kind || '')}:${ref?.kind === 'agent' ? String(ref?.name || '') : `${String(ref?.graphName || '')}/${String(ref?.nodeKey || '')}`}`;
 
-export const skillRefsExceptOwners = (refs: any[], owners: any[]): SkillStatsRef[] => {
+export const skillRefsExceptOwners = (refs: Row[], owners: Row[]): SkillStatsRef[] => {
   const ownerKeys = new Set((Array.isArray(owners) ? owners : []).map(skillRefIdentity));
-  return (Array.isArray(refs) ? refs : []).filter(item => isObj(item) && !ownerKeys.has(skillRefIdentity(item)));
+  return ((Array.isArray(refs) ? refs : []).filter(item => isObj(item) && !ownerKeys.has(skillRefIdentity(item))) as SkillStatsRef[]);
 };
 
-export const countSkillSources = (entries: any[], scope: string): Record<string, number> => {
+export const countSkillSources = (entries: Row[], scope: string): Record<string, number> => {
   const list = Array.isArray(entries) ? entries : [];
   const keys = scope === 'workspace' ? ['all', 'A', 'B', 'C', 'D'] : ['all', 'A', 'C', 'D'];
   return Object.fromEntries(keys.map(k => [k, k === 'all' ? list.length : list.filter(e => skillMatchesSource(e, k)).length]));
@@ -241,7 +237,7 @@ export async function resolveSkillsStats(input: {
     try {
       if (!input.globalStats) throw new Error('skills.stats failed');
       return { ok: true, data: await input.globalStats(), workspaceFallback };
-    } catch (e: any) { return { ok: false, workspaceFallback, error: String(e?.message || e) }; }
+    } catch (e: unknown) { return { ok: false, workspaceFallback, error: String((e as Row)?.message || e) }; }
   };
   const runWs = async () => {
     if (!input.workspaceStats) throw new Error('skills.stats failed');
@@ -250,7 +246,7 @@ export async function resolveSkillsStats(input: {
     return { ok: true, data: r.data, workspaceFallback: false };
   };
   if (input.scope === 'workspace' && input.boundSessionId) {
-    try { return await runWs(); } catch (e: any) { return { ok: false, workspaceFallback: false, error: String(e?.message || e) }; }
+    try { return await runWs(); } catch (e: unknown) { return { ok: false, workspaceFallback: false, error: String((e as Row)?.message || e) }; }
   }
   if (input.boundSessionId && input.workspaceStats) {
     try { return await runWs(); } catch { return runGlobal(true); }

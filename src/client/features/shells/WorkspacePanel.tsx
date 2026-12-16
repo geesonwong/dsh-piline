@@ -13,11 +13,12 @@ import { WorkflowWorkspace } from '../workflows/WorkflowWorkspace';
 import { AgentPage } from '../agents/AgentPage';
 import { SkillsPage } from '../skills/SkillsPage';
 import { PanelShell, TabButton, usePanelAct } from './PanelShell';
+import type { UiRow } from '../../lib/types';
 
 const TABS = ['tasks', 'workflows', 'agents', 'skills', 'settings'];
 const TAB_I18N: Record<string, string> = { workflows: 'nav.tabWorkflows', agents: 'nav.tabAgents', skills: 'nav.tabSkills', settings: 'nav.tabSettings' };
 
-export function WorkspacePanel({ sessionId, compact = false, ctx }: any) {
+export function WorkspacePanel({ sessionId, compact = false, ctx }: UiRow) {
   useLang();
   const { state, error, reload, updatedAt } = usePiline('workspace', sessionId), tick = useStoreTick();
   const [tab, setTab] = useState('tasks'), [toast, setToast] = useState<any>(null), [selectedGraph, setSelectedGraph] = useState<string | null>(null);
@@ -27,12 +28,12 @@ export function WorkspacePanel({ sessionId, compact = false, ctx }: any) {
 
   const agents = state ? agentById(state.agents) : new Map();
   const panel = { scope: 'workspace' as const, sessionId, act, busy, setToast, ctx, state: state || undefined, agents };
-  const startTask = (id: string) => runTaskFromPanel(act, id, setToast, ctx, sessionId, (state?.tasks || []).find((t: any) => t.id === id) || null);
+  const startTask = (id: string) => runTaskFromPanel(act, id, setToast, ctx, sessionId, (state?.tasks || []).find((t: UiRow) => t.id === id) || null);
   /* v0.3.0 M4：能否建任务看「有没有已发布版本」，而不是当前版本状态——发布过又开出草稿的工作流依然可选。 */
-  const publishedGraphs = (state?.graphs || []).filter((g: any) => g.publishedVersion != null);
+  const publishedGraphs = (state?.graphs || []).filter((g: UiRow) => g.publishedVersion != null);
 
-  const submitNewTask = async (v: any) => {
-    const before = new Set((state?.tasks || []).map((t: any) => t.id));
+  const submitNewTask = async (v: UiRow) => {
+    const before = new Set((state?.tasks || []).map((t: UiRow) => t.id));
     const hasSessionModels = v.sessionModels && typeof v.sessionModels === 'object' && Object.keys(v.sessionModels).length > 0;
     const r = await act('task.create', {
       graphId: v.graphId, title: v.title, description: v.description,
@@ -41,18 +42,18 @@ export function WorkspacePanel({ sessionId, compact = false, ctx }: any) {
       ...(v.module ? { module: v.module } : {}),
       ...(hasSessionModels ? { sessionModels: v.sessionModels } : {}),
     }, tr('toast.taskCreated'));
-    if (r.ok) { setNewTaskOpen(false); const created = (r.data?.tasks || []).find((t: any) => !before.has(t.id)); if (created) setDetail(created); }
+    if (r.ok) { setNewTaskOpen(false); const created = (r.data?.tasks || []).find((t: UiRow) => !before.has(t.id)); if (created) setDetail(created); }
     return r;
   };
-  const saveTaskEdit = async (v: any) => {
+  const saveTaskEdit = async (v: UiRow) => {
     const r = await act('task.update', { taskId: editTask.id, title: v.title, description: v.description, priority: v.priority !== '' ? Number(v.priority) : null, cycle: v.cycle || null }, tr('toast.taskUpdated'));
     if (!r.ok && /Unknown action/i.test(r.error || '')) { setToast({ text: tr('toast.updateUnsupported'), kind: 'error' }); return { ok: false }; }
     if (r.ok) setEditTask(null); return r;
   };
 
   const tasks = state?.tasks || [], decisionCount = state ? decisionCards(state).length : 0;
-  const detailTask = state && detail ? (tasks.find((t: any) => t.id === detail.id) || detail) : null, canvasTask = state && canvasTaskId ? tasks.find((t: any) => t.id === canvasTaskId) : null;
-  const leaderSessionId = state && detailTask ? ((state.instances || []).find((i: any) => i.taskId === detailTask.id && i.isTaskOwner)?.sessionId || null) : null;
+  const detailTask = state && detail ? (tasks.find((t: UiRow) => t.id === detail.id) || detail) : null, canvasTask = state && canvasTaskId ? tasks.find((t: UiRow) => t.id === canvasTaskId) : null;
+  const leaderSessionId = state && detailTask ? ((state.instances || []).find((i: UiRow) => i.taskId === detailTask.id && i.isTaskOwner)?.sessionId || null) : null;
   const switchTab = (key: string) => { setTab(key); setDetail(null); setCanvasTaskId(null); setEditTask(null); setDialog(null); setNewTaskOpen(false); if (key === 'workflows' && !selectedGraph && state) setSelectedGraph(state.graphs[0]?.id || null); };
 
   return (<PanelShell panel={panel} className={'pl-root' + (compact ? ' compact' : '')} subtitle={tr('nav.pageTasks')} tabsAriaLabel={tr('nav.viewPiLine')}
@@ -70,7 +71,7 @@ export function WorkspacePanel({ sessionId, compact = false, ctx }: any) {
       {dialog ? <PromptDialog {...dialog} busy={busy} onClose={() => setDialog(null)} /> : null}</> : null}>
     {tab === 'tasks' && state ? <div className="pl-page pl-page-tasks"><TaskWorkspace state={state} agents={agents} openTask={setDetail} openWorkflow={(id: string) => { setSelectedGraph(id); setTab('workflows'); }} createTask={() => setNewTaskOpen(true)} runTask={startTask} canvasTaskId={canvasTaskId} setCanvasTaskId={setCanvasTaskId} canvasTask={canvasTask} treeW={treeW} setTreeW={setTreeW} /></div> : null}
     {tab === 'workflows' && state ? <div className="pl-page pl-page-workflows"><WorkflowWorkspace graphs={state.graphs || []} setDialog={setDialog} selectedId={selectedGraph} onSelect={setSelectedGraph} surface="sidebar" /></div> : null}
-    {tab === 'agents' && state ? <div className="pl-page pl-page-agents"><AgentPage graphs={state.graphs || []} chats={state.agentChats || []} models={state.agentChatModels || {}} efforts={state.agentChatEfforts || {}} copyAgent={(a: any) => act('agent.instantiate', { agentId: a.sourceId || String(a.id).slice('shared:agent:'.length) }, tr('toast.copiedWorkspace'))} /></div> : null}
+    {tab === 'agents' && state ? <div className="pl-page pl-page-agents"><AgentPage graphs={state.graphs || []} chats={state.agentChats || []} models={state.agentChatModels || {}} efforts={state.agentChatEfforts || {}} copyAgent={(a: UiRow) => act('agent.instantiate', { agentId: a.sourceId || String(a.id).slice('shared:agent:'.length) }, tr('toast.copiedWorkspace'))} /></div> : null}
     {tab === 'skills' ? <div className="pl-page pl-page-skills"><SkillsPage /></div> : null}
     {tab === 'settings' && state ? <div className="pl-page pl-page-settings"><WorkspaceSettingsPage /></div> : null}
     {detailTask && state ? <TaskDetailDrawer task={detailTask} agents={agents} tick={tick} workspacePath={state.workspace?.path || ''} close={() => setDetail(null)} onEdit={setEditTask} editOpen={Boolean(editTask && editTask.id === detailTask.id)} runTask={startTask} leaderSessionId={leaderSessionId} /> : null}</PanelShell>);

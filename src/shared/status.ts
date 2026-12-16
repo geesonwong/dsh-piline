@@ -1,3 +1,4 @@
+type Row = Record<string, any>;
 export const TASK_STATUSES = ['not_started', 'running', 'paused', 'completed', 'terminated'] as const;
 
 export type TaskStatus = (typeof TASK_STATUSES)[number];
@@ -45,7 +46,7 @@ const TASK_STATUS_FROM_VIEW: Record<string,
   k as TaskStatus]));
 /** LEGACY 边界：任务对象的 status（旧 UI 名或枚举值）→ 任务枚举值；未知值原样返回。 */
 
-export const taskStatusOf = (task: any): string => { const s = String(task?.status ?? '');
+export const taskStatusOf = (task: Row): string => { const s = String(task?.status ?? '');
   return TASK_STATUS_FROM_VIEW[s] || s; };
 
 export const TASK_STATUS_LABEL: Record<TaskStatus, string> = { not_started: 'task.status.not_started',
@@ -92,10 +93,10 @@ export const NODE_TRANSITIONS: Record<NodeDisplayStatus, ReadonlySet<NodeDisplay
 export const isClosedTaskStatus = (s: unknown): boolean => s === 'completed' || s === 'terminated';
 /** v0.4.0 M2：暂停是 Task 的一等状态（迁移 027 起不再用 blocked + status_reason='paused'）。 */
 
-export const isTaskPaused = (task: any): boolean => task?.status === 'paused';
+export const isTaskPaused = (task: Row): boolean => task?.status === 'paused';
 /** Node 显示状态推导（M1）：库状态 + is_ready + blocked_reason + 所属任务状态 → displayStatus。 */
 
-export function deriveNodeDisplayStatus(node: any, task: any): NodeStatus {
+export function deriveNodeDisplayStatus(node: Row, task: Row): NodeStatus {
   const taskStatus = String(task?.status ?? ''), s = node?.status;
   if ((taskStatus === 'completed' || taskStatus === 'terminated') &&
     s !== 'completed') return 'unexecuted';

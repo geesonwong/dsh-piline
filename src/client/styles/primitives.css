@@ -1,6 +1,6 @@
 /* Shared UI primitives, semantic utilities, forms, modals, markdown, prompt editor & combobox */.pl-spacer,.pl-agent-leave .spacer{flex:1} .pl-flex{display:flex;align-items:center;gap:7px;min-width:0;overflow:hidden}.pl-flex > button,.pl-theme-btn svg,.pl-task-main .pl-card,.pl-subrow .pl-time,.pl-subrow.compact .who .pl-avatar,.pl-tc-meta .pl-id,.pl-instance-band .pl-id,.pl-wf-node .pl-kind-badge,.pl-wfws-bar,.pl-tv.narrow .pl-task-toolbar .pl-button,.pl-agent-toolbar .pl-button,.pl-agent-card .badge,.pl-agent-card .copy,.pl-skill-kv span{flex:none}.pl-kv:last-child,.pl-global-ws-row:last-child,.pl-ttable tbody tr:last-child td,.pl-subrow.compact:last-child,.pl-wf-node:last-child,.pl-agent-usage-row:last-child,.pl-fk-row:last-child,.pl-session-table tbody tr:last-child td,.pl-session-modal-row:last-child{border-bottom:0}
 .pl-task-card:first-of-type,.pl-taskdirs-row:first-child{border-top:0}
-.pl-combo-option.on,.pl-combo-option:hover,.pl-md th,.pl-ttable tbody tr.pl-task-row:hover td,.pl-task-card:hover,.pl-tree-row[role=button]:hover,.pl-tree-row .pl-tree-fold:hover,.pl-wf-agentsel-row:hover,.pl-dp-opt:hover{background:var(--dsw-alias-bg-layer-2)}.pl-tt-status .txt,.pl-tsub-agent .nm2,.pl-tree-row .n,.pl-tree-pop .v,.pl-wf-agentsel-row .who .n,.pl-wf-agentsel-row .who .r,.pl-agent-card .name .txt,.pl-agent-detail-head .title .txt,.pl-agent-usage-row .u,.pl-model-chip .txt,.pl-sk-subject .t,.pl-fk-searchpick .n,.pl-fk-searchpick .d,.pl-fk-card-name,.pl-session-tr-name .txt{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pl-combo-option.on,.pl-combo-option:hover,.pl-md th,.pl-ttable tbody tr.pl-task-row:hover td,.pl-task-card:hover,.pl-tree-row[role=button]:hover,.pl-tree-row .pl-tree-fold:hover,.pl-wf-agentsel-row:hover,.pl-dp-opt:hover{background:var(--dsw-alias-bg-layer-2)}.pl-tt-status .txt,.pl-tsub-agent .nm2,.pl-tree-row .n,.pl-tree-pop .v,.pl-wf-agentsel-row .who .n,.pl-wf-agentsel-row .who .r,.pl-agent-card .name .txt,.pl-agent-detail-head .title .txt,.pl-agent-usage-row .u,.pl-sk-subject .t,.pl-fk-searchpick .n,.pl-fk-searchpick .d,.pl-fk-card-name,.pl-session-tr-name .txt{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pl-dyn-ev,.pl-dyn-code,.pl-ws-name{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pl-wf-card .meta,.pl-agent-card .role,.pl-skill-from,.pl-ws-stat .k,.pl-subrow .who .nm2{font-size:var(--pl-font-xs);color:var(--dsw-alias-label-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pl-combo-option .s,.pl-wfc-card .wfc-who .w{font-size:var(--pl-font-micro);color:var(--dsw-alias-label-secondary);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -109,7 +109,7 @@
 .pl-kv strong,.pl-kv code{font-size:var(--pl-font-xs);font-weight:550;max-width:65%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pl-skel{display:grid;gap:var(--pl-space-3);padding:var(--pl-space-2) 0} .pl-skel-row{height:38px;border-radius:var(--pl-radius-2);background:var(--dsw-alias-bg-layer-2);position:relative;overflow:hidden}
 .pl-skel-row::after{content:'';position:absolute;inset:0;background:linear-gradient(90deg,transparent,color-mix(in srgb,var(--dsw-alias-label-primary) 7%,transparent),transparent);animation:plshimmer 1.4s ease-in-out infinite}
-.pl-combo{position:relative;margin-top:6px} .pl-combo-empty{padding:6px 8px;font-size:var(--pl-font-xs);color:var(--dsw-alias-label-secondary)}
+.pl-combo-empty{padding:6px 8px;font-size:var(--pl-font-xs);color:var(--dsw-alias-label-secondary)}
 .pl-combo-input,.pl-wf-agentsel-search{width:100%;height:30px;padding:0 9px;border:1px solid var(--dsw-alias-border-l1);border-radius:8px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary);font:inherit;font-size:var(--pl-font-sm);outline:none}
 .pl-combo-menu{position:absolute;left:0;right:0;top:calc(100% + 4px);max-height:220px;overflow:auto;background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l1);border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.14);z-index:30;padding:4px}
 /* v0.4.3 修复：下方空间不足时向上弹出（由 SessionModelPicker 按裁切祖先实测可用高度决定），不再靠底部留白硬撑 */
@@ -158,7 +158,6 @@
 .pl-fk-radio-opt:focus-visible{outline:2px solid var(--pl-scope-own);outline-offset:1px}
 .pl-fk-searchpick{display:flex;align-items:center;gap:8px;width:100%;height:30px;padding:0 10px;border:1px solid var(--dsw-alias-border-l1);border-radius:var(--pl-radius-1);background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font-family:inherit;font-size:var(--pl-font-sm);cursor:pointer;text-align:left}
 .pl-fk-searchpick .d{color:var(--dsw-alias-label-secondary);font-size:var(--pl-font-micro)}
-.pl-fk-searchpick .caret{margin-left:auto;color:var(--dsw-alias-label-secondary)}
 .pl-fk-chips{display:flex;flex-wrap:wrap;gap:6px}
 .pl-fk-chip{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 8px;border-radius:7px;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1);font-size:var(--pl-font-xs)}.pl-fk-chip .def,.pl-session-used{font-size:var(--pl-font-micro);color:var(--dsw-alias-label-secondary)}
 .pl-fk-chip button{border:0;background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer;padding:0 2px;font-size:var(--pl-font-micro)}
@@ -175,7 +174,7 @@
 /* 兜底：任何遗漏 className 的原生 select 也套统一箭头/内边距（防回归）。 */
 .pl-root select:not(.pl-fk-select){appearance:none;-webkit-appearance:none;height:25px;padding:0 26px 0 var(--pl-space-2);border:1px solid var(--dsw-alias-border-l1);border-radius:var(--pl-radius-1);background:var(--dsw-alias-bg-base);background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%237c8797' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 8px center;color:var(--dsw-alias-label-primary);font-family:inherit;font-size:var(--pl-font-sm);max-width:100%}/* ===== v0.4 M8 字段三槽位（尺寸规范：控件高 30 / 描述 96 / 提示词 200 / 块内 6 / 块间 20 / chip 24,6）===== */
 .pl-fk-block,.pl-fk-block > .pl-fk-value,.pl-fk-block > .pl-fk-control{display:flex;flex-direction:column;gap:6px;min-width:0}/* Geeson 2026-12-13 规则：块内 6px、块间 20px、只用间距不加分隔线。
-   块间用兄弟 margin 精确定义 20px，宿主容器需 gap:0（见 .pl-wf-editor-body / .pl-fk-stack）。 */
+   块间用兄弟 margin 精确定义 20px，宿主容器需 gap:0（见 .pl-wf-editor-body）。 */
 .pl-fk-block + .pl-fk-block,.pl-fk-btnrow + .pl-fk-block,.pl-fk-block + .pl-fk-btnrow,/* Section 之后接字段块（如「会话」→「校验」）同样保持 20px，不留 0px 塌陷。 */
 .pl-fk-section + .pl-fk-block{margin-top:20px}
 /* 概览 pills 属于块级元素，前后都要保持 20px 节奏（否则会出现 0px 的塌陷）。 */
@@ -188,7 +187,7 @@
 .pl-fk-addaction:disabled{opacity:.5;cursor:default}
 .pl-fk-valuetext{display:flex;flex-direction:column;gap:2px}
 .pl-fk-valuetext-primary{font-size:var(--pl-font-sm);color:var(--dsw-alias-label-primary);line-height:1.45}
-.pl-fk-radio-opt .pl-kind-ico,.pl-fk-radio-opt svg{vertical-align:-3px;margin-right:5px}
+.pl-fk-radio-opt svg{vertical-align:-3px;margin-right:5px}
 /* 提示词多行框加大：min-height 200px、垂直可拖。 */
 .pl-fk-prompt textarea{min-height:200px;resize:vertical}
 /* 紧凑动作型选择入口（值区已展示实体，控件区只留「更换」）：不要占满整行。 */
