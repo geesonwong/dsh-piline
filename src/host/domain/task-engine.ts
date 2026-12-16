@@ -8,7 +8,7 @@ import { sessionKeyOf } from '../repo/design-repo.js';
 import { ensureWorkspaceDataDir } from '../core/paths.js';
 import { type WorkspaceContext } from '../core/store-manager.js';
 import { enqueueDispatch, recordRevision } from '../repo/session-repo.js';
-import { assertInsideTaskDir, normalizeTaskColumns, promptLayers, PROMPT_LAYER_AGENT_TITLE, PROMPT_LAYER_MISSION_TITLE, PROMPT_LAYER_NODE_TITLE, PROMPT_LAYER_PROJECT_TITLE, taskDirRoot, TASK_COLUMN_IDS, TASK_REQUIRED_COLUMNS, DEFAULT_TASK_COLUMNS, withSep } from './task-layout.js';
+import { assertInsideTaskDir, normalizeTaskColumns, promptLayers, OUTPUT_LAYOUT_LINES, PROMPT_LAYER_AGENT_TITLE, PROMPT_LAYER_MISSION_TITLE, PROMPT_LAYER_NODE_TITLE, PROMPT_LAYER_PROJECT_TITLE, taskDirRoot, TASK_COLUMN_IDS, TASK_REQUIRED_COLUMNS, DEFAULT_TASK_COLUMNS, withSep } from './task-layout.js';
 import { isProviderModel, mergeSkills, nodeSkills, splitProviderModel } from '../../shared/wf-validate.js';
 import { deriveNodeDisplayStatus, isTaskPaused } from '../../shared/status.js';
 import { getTaskById, insertArtifact, loadScopedTaskState, padDisplayId, parseTaskNote, statusOf, artifactListRows, taskArtifactRows } from '../repo/execution-repo.js';
@@ -92,6 +92,7 @@ const taskTempPrompt = (task: Row, dir: string, role: string, agentName: string)
   'Task 内容、状态、证据必须通过 piline_* Tools 更新，不要直接改数据库。',
   '人工 Node 只能由用户确认，Agent 不得代替。',
   '完成后必须调用 piline_node_complete 提报；不要只在聊天里说"完成了"。',
+  ...OUTPUT_LAYOUT_LINES,
 ].join('\n');
 
 export const taskMissionPrompt = (task: Row, dir: string, role: string, agentName: string, extraLines: string[] = []) =>

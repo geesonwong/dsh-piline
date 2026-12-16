@@ -31,3 +31,20 @@ export function normalizeTaskColumns(value: unknown): string[] {
 }
 export const promptLayers = ({ projectPrompt = '', agentPrompt = '', mission = '', missionTitle = PROMPT_LAYER_MISSION_TITLE }: Row): string =>
   [String(projectPrompt ?? '').trim() && `${PROMPT_LAYER_PROJECT_TITLE}\n${projectPrompt}`, String(agentPrompt ?? '').trim() && `${PROMPT_LAYER_AGENT_TITLE}\n${agentPrompt}`, String(mission ?? '').trim() && `${missionTitle}\n${mission}`].filter(Boolean).join('\n\n');
+
+/* L1 与引擎代派 L2 统一使用的 DSH preset：显示名在宿主侧可改（如 GS Coding），id 保持不变。 */
+export const PILINE_AGENT_PRESET = 'geeson-coding';
+
+/* 输出排版契约：面向人的正文与卡片字段一律 Markdown；Host 提示词层与工具自述引用同一份，避免口径漂移。 */
+const MD_OUTPUT_BASICS = '面向人的所有正文与卡片字段使用 Markdown；段落之间空行；并列要点用 - 或 1. 分点，一事一行；禁止把多个要点挤成一段；使用真实换行。';
+export const OUTPUT_LAYOUT_LINES: string[] = [
+  `输出排版（硬要求）：${MD_OUTPUT_BASICS}`,
+  'piline_ask_user：title 一行说清问题；detail 用 Markdown 分段分点；选项 label 短句，description 可换行。',
+  'piline_note：值必须是 Markdown（短状态一行，多项用列表/小标题并真实换行）。piline_notify_user：body 同样。',
+  'Task Note 仅放短状态与路径，长正文进文档。',
+];
+export const OUTPUT_LAYOUT_SOLO = `输出排版（硬要求）：${MD_OUTPUT_BASICS}piline_ask_user 的 title 一行说清问题，detail 用 Markdown 分段分点；piline_note 的值与 piline_notify_user 的 body 同样用 Markdown；Task Note 仅放短状态与路径，长正文进文档。`;
+export const ASK_USER_LAYOUT_HINT = '排版：title 一行说清问题；detail 用 Markdown 分段分点；选项 label 短句，description 可换行；全部使用真实换行。';
+export const NOTE_LAYOUT_HINT = '值必须是 Markdown：短状态一行；多项用列表或小标题并真实换行。Task Note 仅放短状态与路径，长正文进文档。';
+export const NOTIFY_LAYOUT_HINT = 'body 用 Markdown：段落之间空行；并列要点用 - 或 1. 分点，一事一行，使用真实换行。';
+export const COMPLETE_LAYOUT_HINT = 'evidence / reason 用 Markdown：段落之间空行；并列要点用 - 或 1. 分点，一事一行，使用真实换行。';

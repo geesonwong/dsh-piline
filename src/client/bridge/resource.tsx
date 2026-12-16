@@ -98,16 +98,13 @@ export function insertPathReference(ctx: UiRow, sessionId: UiRow, info: UiRow): 
   return appendToComposer(ctx, sessionId, rel);
 }
 
-export async function runTask(act: any, taskId: string, setToast: any = null, ctx: any = null, sessionId: any = null, task: any = null) {
-  const label = task ? `${task.displayId || ''} ${task.title || ''}`.trim() : '';
-  const instruction = tr('tasks.startInstruction', { id: taskId, label: label || taskId });
-  if (ctx && sessionId) {
-    const put = appendToComposer(ctx, sessionId, instruction);
-    if (put.ok) { if (setToast) setToast({ text: tr('toast.taskStartFilled') }); return { ok: true, filled: true }; }
-  }
+export async function runTask(act: any, taskId: string, setToast: any = null, _ctx: any = null, _sessionId: any = null, _task: any = null) {
+  /* 点「启动」即直达 Host：直接 task.run 建任务并派生 L1，不再把启动指令回填输入框。
+     ctx/sessionId/task 仅为兼容既有调用签名保留；appendToComposer 仍供 insertPathReference 使用。 */
   const r = await act('task.run', { taskId }, null);
   if (!r.ok && /Unknown action/i.test(r.error || '')) return act('task.start', { taskId }, tr('toast.taskStartedFallback'));
-  if (r.ok && setToast) setToast({ text: tr('toast.taskStarted') }); return r;
+  if (r.ok && setToast) setToast({ text: tr('toast.taskStarted') });
+  return r;
 }
 
 export const runTaskFromPanel = runTask;

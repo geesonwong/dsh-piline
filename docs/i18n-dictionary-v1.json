@@ -10,8 +10,8 @@
     "excluded": "品牌名 PiLine、DSH、Start/End/flow/rework 等协议词保留原文不设键；动态数据（Agent 名、任务标题、工作流名、模型名、Skill 名、工作区名、Cycle 名）不翻译",
     "combos": "组合行由键以 “ · ” 拼接，不单设键：工作流元信息「{n} 节点 · {n} 返工边 · {n} 个任务 · 更新 {age}」= workflows.nodeCount + workflows.reworkCount + workflows.taskCount + common.updatedAge；出边行「{target} · {kind}」= workflows.inspector.outEdgeItem；共享后缀 = common.sharedSuffix",
     "totals": {
-      "zh": 1033,
-      "en": 1033
+      "zh": 1031,
+      "en": 1031
     }
   },
   "zh": {
@@ -683,8 +683,6 @@
     "workflows.preview.startRow": "开始节点",
     "workflows.preview.endRow": "结束节点",
     "tasks.emptyValue": "-",
-    "tasks.startInstruction": "启动 PiLine 任务 {label}（taskId={id}）：请调用 piline_run 并把 taskId 传给 {id}，由你派生 L1 执行。",
-    "toast.taskStartFilled": "启动指令已填入输入框，回车即启动",
     "workflows.inspector.startPromptPlaceholder": "开始时要做什么？例如：建 work/ 与 spec/ 目录，把目标写进 Task Note 的 goal",
     "workflows.inspector.endPromptPlaceholder": "收尾时要做什么？例如：把结论写进 Task Note 的 outcome，清理临时文件",
     "workflows.inspector.markerRunsByL1": "这个节点由任务负责人（L1）执行：就绪后会派给它，它完成后流程才继续。Skill 与模型和普通节点一致。",
@@ -1718,8 +1716,6 @@
     "workflows.preview.startRow": "Start node",
     "workflows.preview.endRow": "End node",
     "tasks.emptyValue": "-",
-    "tasks.startInstruction": "Start PiLine task {label} (taskId={id}): call piline_run with taskId {id} so you can spawn its L1.",
-    "toast.taskStartFilled": "Start instruction added to the input — press Enter to run",
     "workflows.inspector.startPromptPlaceholder": "What happens at the start? e.g. create work/ and spec/, write the goal into the task note",
     "workflows.inspector.endPromptPlaceholder": "What happens at the end? e.g. write the outcome into the task note and clean up temp files",
     "workflows.inspector.markerRunsByL1": "The task owner (L1) runs this node: it is dispatched when ready, and the flow continues after it reports completion. Skills and models work the same as any other node.",

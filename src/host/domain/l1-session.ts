@@ -5,6 +5,7 @@ import { type WorkspaceContext } from '../core/store-manager.js';
 import { table, type Row } from '../core/db.js';
 import { splitProviderModel } from '../../shared/wf-validate.js';
 import { createDispatchMessage } from './dispatch-message.js';
+import { PILINE_AGENT_PRESET } from './task-layout.js';
 type Runtime = Row | null | undefined;
 
 const sessionApi = (runtime: Runtime) => runtime?.sessionController || null;
@@ -17,6 +18,7 @@ export interface TopLevelSessionOptions {
   signal?: unknown;
   model?: string | null;
   effort?: string;
+  agentPreset?: string;
   viaAgentModel?: boolean;
   beforePrompt?: (sessionId: string) => void | Promise<void>;
   afterPrompt?: (finalSessionId: string, initialSessionId: string) => void | Promise<void>;
@@ -27,7 +29,7 @@ export async function openTopLevelSession(wctx: WorkspaceContext, runtime: Runti
   const sc = sessionApi(runtime);
   if (!sc || typeof sc.create !== 'function' || typeof sc.prompt !== 'function') throw new Error('宿主未提供顶层会话接口');
   /* 宿主约束：workspaceId 与 cwd 二选一；优先 workspaceId，没有 id 时退回 cwd。 */
-  const created = await sc.create(wctx.workspace.id ? { workspaceId: wctx.workspace.id } : { cwd: wctx.workspace.path });
+  const created = await sc.create({ ...(wctx.workspace.id ? { workspaceId: wctx.workspace.id } : { cwd: wctx.workspace.path }), ...(opts.agentPreset ? { agentPreset: opts.agentPreset } : {}) });
   const sessionId = String(created?.sessionId || '');
   if (!sessionId) { if (opts.onMissingSessionId) opts.onMissingSessionId(); throw new Error('宿主未返回新会话 id'); }
   let modelApplied = false;
@@ -53,9 +55,10 @@ export async function openTopLevelSession(wctx: WorkspaceContext, runtime: Runti
   }
   return { sessionId: finalSessionId, modelApplied };
 }
-export interface OpenL1Options { title: string; prompt: string; model?: { provider: string; model: string } | null; signal?: unknown }
+export interface OpenL1Options { title: string; prompt: string; model?: { provider: string; model: string } | null; signal?: unknown; agentPreset?: string }
+/* L1 统一使用 DSH preset（显示名可改，id 固定）；直接对话不经过这里，保持宿主默认。 */
 export const openL1TopLevelSession = (wctx: WorkspaceContext, runtime: Runtime, p: OpenL1Options) =>
-  openTopLevelSession(wctx, runtime, { title: p.title, prompt: p.prompt, signal: p.signal, model: p.model?.provider && p.model?.model ? `${p.model.provider}/${p.model.model}` : null });
+  openTopLevelSession(wctx, runtime, { title: p.title, prompt: p.prompt, signal: p.signal, agentPreset: p.agentPreset ?? PILINE_AGENT_PRESET, model: p.model?.provider && p.model?.model ? `${p.model.provider}/${p.model.model}` : null });
 /** 给顶层 L1 会话投递一条消息（引擎派发用）：会话不在线时由宿主先唤醒。 */
 export async function promptTopLevelSession(runtime: Runtime, sessionId: string, text: string, signal?: unknown): Promise<boolean> {
   const sc = sessionApi(runtime);

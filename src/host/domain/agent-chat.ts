@@ -9,6 +9,7 @@ import { type WorkspaceContext } from '../core/store-manager.js';
 import { splitProviderModel } from '../../shared/wf-validate.js';
 import { agentBasePrompt, projectPromptOfDb } from './skills-config.js';
 import { PROMPT_LAYER_AGENT_TITLE, PROMPT_LAYER_PROJECT_TITLE } from './task-engine.js';
+import { OUTPUT_LAYOUT_SOLO } from './task-layout.js';
 import { canOpenTopLevelL1, openTopLevelSession } from './l1-session.js';
 import { chatEffortOf, chatEffortsOf, chatModelOf, chatModelsOf, rememberChatEffort, rememberChatModel } from '../repo/collab-repo.js';
 import { listSoloChats, nextSoloSeq } from '../repo/session-repo.js';
@@ -38,7 +39,7 @@ export const chatAgentSkills = (wctx: WorkspaceContext, agent: { scope: 'workspa
 
 export const SOLO_NOTE_TITLE = '## 直接对话';
 
-export const SOLO_NOTE = '你是以直接对话方式被调用，没有任务。按需加载技能；简单的单点工作做完即止。';
+export const SOLO_NOTE = `你是以直接对话方式被调用，没有任务。按需加载技能；简单的单点工作做完即止。\n\n${OUTPUT_LAYOUT_SOLO}`;
 /** 直接对话会话实际生效的系统提示词：项目提示词 → Agent 提示词 → 直接对话说明（无环节层）。
  *  宿主 `piline/project-context` 段与「对话抽屉预览」共用本函数，避免两处各拼一遍。 */
 
