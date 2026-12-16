@@ -14,11 +14,24 @@ const pathFor = (scope: string, sid?: string) => scope === 'workspace'
 export async function load(scope: string, sessionId?: string, opts: { silent?: boolean } = {}): Promise<void> {
   const c = cacheFor(scope, sessionId), token = (c.reqToken || 0) + 1; c.reqToken = token;
   if (!opts.silent) { c.loading = true; c.failed = false; notify(scope, sessionId); }
+  let catchUp = false;
   try {
     const res = await call(pathFor(scope, sessionId)); if (c.reqToken !== token) return;
-    c.state = normalizeState(c.state, res.data, scope); c.error = null; c.failed = false;
+    const serverRev = typeof res.rev === 'number' ? res.rev : null;
+    /* 快照带 rev：旧于本缓存已应用状态的快照（如动作响应之后才回来的静默刷新）直接丢弃，不能覆盖新数据。 */
+    if (serverRev === null || c.rev === null || serverRev >= c.rev) {
+      c.state = normalizeState(c.state, res.data, scope);
+      if (serverRev !== null) c.rev = serverRev;
+    }
+    c.error = null; c.failed = false;
+    if (serverRev !== null) {
+      adoptRevision(serverRev);
+      /* 加载期间 SSE 已到的更高 rev 帧可能因为当时 c.state 为空被跳过：补一次刷新追平，避免初始加载永远停在旧快照。 */
+      catchUp = sseState.lastRev !== null && c.rev !== null && sseState.lastRev > c.rev;
+    }
   } catch (e: any) { if (c.reqToken !== token) return; c.error = e?.message || String(e); c.failed = true; }
   if (c.reqToken !== token) return; c.loading = false; notify(scope, sessionId);
+  if (catchUp) void load(scope, sessionId, { silent: true });
 }
 
 export const refreshLoadedScopes = (frame?: ChangeFrame | null): void => refreshLoadedScopesCore(frame);
@@ -26,9 +39,17 @@ setScopeLoader(load);
 setChannelMessageHandler((payload: any) => refreshLoadedScopes(payload && typeof payload === 'object' ? payload : null));
 
 export function adoptState(scope: string, envelope: any, sessionId?: string): void {
-  const c = cacheFor(scope, sessionId); c.state = normalizeState(c.state, envelope?.data, scope); c.error = null; c.failed = false;
-  if (typeof envelope?.rev === 'number') c.rev = envelope.rev;
-  adoptRevision(envelope?.rev); notify(scope, sessionId); announceChange(typeof envelope?.rev === 'number' ? { rev: envelope.rev, scopes: [scope] } : undefined);
+  const c = cacheFor(scope, sessionId), rev = typeof envelope?.rev === 'number' ? envelope.rev : null;
+  if (rev === null || c.rev === null || rev >= c.rev) {
+    c.state = normalizeState(c.state, envelope?.data, scope);
+    if (rev !== null) c.rev = rev;
+  }
+  c.error = null; c.failed = false; notify(scope, sessionId);
+  if (rev !== null) {
+    /* 不抢先推进 sseState.lastRev：同 rev 的 SSE 帧还要负责刷新本页其它已加载 scope；目标 scope 靠 c.rev 去重。 */
+    refreshLoadedScopes({ rev, scopes: [scope] });
+    announceChange({ rev, scopes: [scope] });
+  }
 }
 
 export function usePiline(scope: string, sessionId?: string) {

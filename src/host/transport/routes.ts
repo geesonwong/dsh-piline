@@ -5,6 +5,8 @@ import type { Row } from '../../shared/action-contracts.js';
 
 const JSON_HEADERS = { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' };
 const ok = (data: unknown) => Response.json({ ok: true, data }, { headers: JSON_HEADERS });
+/* 状态 GET 必须带上与快照同一时刻的 rev：客户端据此丢弃“动作响应之后才返回的旧快照”，并识别加载期间漏掉的 SSE 帧。 */
+const stateOk = (service: Row, build: () => unknown) => { const data = build(); return Response.json({ ok: true, data, rev: service.currentRevision() }, { headers: JSON_HEADERS }); };
 const writeOk = (service: Row, data: unknown, scopes?: string[]) => Response.json({ ok: true, data, rev: service.noteChange(scopes) }, { headers: JSON_HEADERS });
 const q = (req: Row, key: string) => new URL(req.url).searchParams.get(key) || undefined;
 const fail = (error: unknown) => Response.json({ ok: false, error: { code: error instanceof PilineError ? error.code : 'internal', message: error instanceof Error ? error.message : String(error) } }, { status: error instanceof PilineError ? error.status : 500, headers: JSON_HEADERS });
@@ -21,10 +23,10 @@ export function registerRoutes(ctx: Row, service: Row) {
     return isReadonlyAction(scope, body?.type, body?.payload) ? ok(data) : writeOk(service, data, scope === 'global' ? ['global', 'globalDesign'] : ['workspace']);
   });
   try {
-    route('/api/piline/state', 'GET', async req => ok(service.state(q(req, 'sessionId'))));
+    route('/api/piline/state', 'GET', async req => stateOk(service, () => service.state(q(req, 'sessionId'))));
     route('/api/piline/catalog', 'GET', async req => ok(await service.catalog(q(req, 'sessionId'))));
-    route('/api/piline/global/state', 'GET', async () => ok(service.globalDesignState()));
-    route('/api/piline/global', 'GET', async () => ok(service.globalState()));
+    route('/api/piline/global/state', 'GET', async () => stateOk(service, () => service.globalDesignState()));
+    route('/api/piline/global', 'GET', async () => stateOk(service, () => service.globalState()));
     route('/api/piline/global/export', 'GET', async req => ok(service.exportGlobalWorkflow({ graphId: q(req, 'graphId') })));
     route('/api/piline/export', 'GET', async req => ok(service.exportWorkflow({ graphId: q(req, 'graphId'), sessionId: q(req, 'sessionId') })));
     route('/api/piline/global/import', 'POST', async req => writeOk(service, service.importGlobalWorkflow(await readJson(req)), ['global', 'globalDesign']));

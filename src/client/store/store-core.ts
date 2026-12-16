@@ -62,7 +62,11 @@ export const setScopeLoader = (fn: ScopeLoader | null): void => { scopeLoader = 
 export function refreshLoadedScopesCore(frame?: ChangeFrame | null): void {
   if (!scopeLoader) return;
   for (const c of selectRefreshTargets([...cache.values()], frame || null)) {
-    if (typeof frame?.rev === 'number') c.rev = frame.rev; void scopeLoader(c.scope, c.sessionId, { silent: true });
+    const prevRev = c.rev;
+    if (typeof frame?.rev === 'number') c.rev = frame.rev;
+    /* 先占住目标 rev 防同帧重复刷；请求失败时退回旧 rev，让后续同帧（另一通道/重连）还能再试。 */
+    const done = () => { if (c.failed && c.rev === frame?.rev) c.rev = prevRev; };
+    try { Promise.resolve(scopeLoader(c.scope, c.sessionId, { silent: true })).then(done, done); } catch { done(); }
   }
 }
 

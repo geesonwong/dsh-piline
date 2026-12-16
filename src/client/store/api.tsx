@@ -1,5 +1,5 @@
 import { isReadonlyAction } from '../../shared/contracts';
-import { cacheFor, normalizeState, adoptRevision, notify, announceChange } from './store-core';
+import { cacheFor, normalizeState, notify, announceChange, refreshLoadedScopesCore } from './store-core';
 import { reportClientError } from './client-errors';
 import type { ActionPayload } from '../../shared/action-contracts.js';
 
@@ -31,8 +31,18 @@ export async function postAction(scope: string, type: string, payload?: ActionPa
   try {
     const res = await post(scope, type, payload, sessionId); if (readonly) return { ok: true, data: res.data };
     const sid = target === 'workspace' ? sessionId : undefined, c = cacheFor(target, sid);
-    c.state = normalizeState(c.state, res.data, target);
-    c.error = null; adoptRevision(res.rev); if (typeof res.rev === 'number') c.rev = res.rev; notify(target, sid); announceChange(typeof res.rev === 'number' ? { rev: res.rev, scopes: [target] } : undefined);
+    const rev = typeof res.rev === 'number' ? res.rev : null;
+    if (rev === null || c.rev === null || rev >= c.rev) {
+      c.state = normalizeState(c.state, res.data, target);
+      if (rev !== null) c.rev = rev;
+    }
+    c.error = null; notify(target, sid);
+    if (rev !== null) {
+      const scopes = scope === 'global' ? ['global', 'globalDesign'] : ['workspace'];
+      /* 不抢先把 rev 写进 sseState.lastRev：同页其它已加载缓存（别的会话面板/global/globalDesign）也要刷新；本缓存靠 c.rev 去重。 */
+      refreshLoadedScopesCore({ rev, scopes });
+      announceChange({ rev, scopes });
+    }
     return { ok: true, data: res.data };
   } catch (e: any) { return failed(e); }
 }
@@ -42,7 +52,12 @@ export async function skillAction(scopeOrType: string, typeOrPayload?: any, payl
   const scope = hasScope ? scopeOrType : 'workspace', type = hasScope ? String(typeOrPayload || '') : scopeOrType;
   const payload = hasScope ? payloadOrSessionId : typeOrPayload, sessionId = hasScope ? maybeSessionId : payloadOrSessionId;
   try {
-    const res = await post(scope, type, payload, sessionId); if (!isReadonlyAction(scope, type, payload)) adoptRevision(res.rev);
+    const res = await post(scope, type, payload, sessionId);
+    if (!isReadonlyAction(scope, type, payload) && typeof res.rev === 'number') {
+      const scopes = scope === 'global' ? ['global', 'globalDesign'] : ['workspace'];
+      refreshLoadedScopesCore({ rev: res.rev, scopes });
+      announceChange({ rev: res.rev, scopes });
+    }
     return { ok: true, data: res.data };
   } catch (e: any) { return failed(e); }
 }
