@@ -251,3 +251,29 @@ Host（5 组 9 处）：`model.select` 不下发强度、强度不落库、省�
 - 归档不限制会话状态（运行中也可归档）：归档只改显示标记，不影响会话运行与任务调度；Host 不因归档修改任何运行态。
 - 「最近对话」没有单独的「显示已归档」开关：按口径「默认不显示」，树筛选勾选只作用于 Agent 树；已归档对话的取消归档入口在树里。
 - `agentTree` 仍不包含 solo 行（沿用 v29 口径，solo 行由 `state.agentChats` 补齐），因此 `agentTree.flat` 的 `archivedAt` 覆盖 L1 / L2 / 嵌套 L2；solo 的 `archivedAt` 在 `agentChats` 上。
+
+## 7. 第三轮：卡片右下浮动按钮 + 居中对话弹框（2026-12-16）
+
+Geeson 真机复查提出 4 个问题：① 任务页「模板创建」出现 10 个 Agent 模板（系统内置的 5 个重复两次）；② 「对话」遮罩盖住整个视口，而不是只盖 PiLine 插件页；③ 卡片上的「对话」按钮独占一行、不好看；④ 要求点「对话」改居中弹框，直接展示 Markdown 提示词与 Skills，不再用右侧抽屉。
+
+### 7.1 根因与修复
+
+| 问题 | 根因 | 修复 |
+|---|---|---|
+| 模板创建 10 个 | `agentById()` 为每个 shared Agent 再挂一个 `clone:agent:<id>` 兼容别名；同一对象在 Map 的 `values()` 里出现两次，`[...map.values()]` 把 11 个 Agent 变成 16 个 → `tplPool` 5 变 10 | 新增 `agentListOf()`：Map 形态按**对象身份**去重（数组原样）；`AgentPage` 与 `WorkflowWorkspace` 的 agents 均改走它；新增回归单测（同一对象挂两键 → 铺平后 1 个） |
+| 遮罩盖住整个视口 | 对话浮层经 `OverlaySlot` 挂载在 `.pl-ov-scope`（不在 `.pl-root` 的 DOM 子树里），`scopeRectOf` 只认 `.pl-root` → 找不到回退到 viewport | `scopeRectOf` 的 scope 选择器加入 `.pl-ov-scope`，`Modal` 的 `useScopeRect` hostSelector 同步（不能把 `Modal` 自身的 `.pl-modal-scope` 加进 `closest`，否则量到 0×0 又回退） |
+| 按钮独占一行 | `.pl-agent-card > .pl-agent-chat` 是 `grid-column:1 / -1` 的独立 grid 行 | 改为卡片内 `position:absolute; right:10px; bottom:8px`；卡片 `position:relative`，`:has(> .pl-agent-chat)` 的卡片加 `padding-bottom:40px` 留位；按钮做成胶囊并加轻阴影。真人卡无 `:has` 命中、不多留白 |
+| 抽屉 → 弹框 | 原 `AgentChatDrawer` 是右侧 `.pl-drawer`；提示词是 `<pre>` 4 行截断 + 展开/收起 | `AgentChatDrawer` → `AgentChatModal`：`<Modal scope wide>`（宽上限 720，高上限沿用 760）；提示词用 `renderMarkdown()` 注入 `.pl-md` 只读 DOM，直接展示全文；Skills 胶囊、模型、思考强度、开启对话、关闭原样保留；删除 `<pre>` 截断与 `expanded` 状态 |
+
+### 7.2 真机验收读数（ego-browser，`http://127.0.0.1:54400`，视口 1710×968，`.pl-root` = 769.5×930）
+
+| 检查 | 读数 |
+|---|---|
+| 模板创建 | 行数 **10 → 5**（Mike / Tom / Neo / Larry / Luna 各一次）；页内 Agent 卡 6 张（5 个本地 AI + 真人），无重复 |
+| 弹框遮罩 | `.pl-modal.pl-modal-scope` 矩形 = `(940.5, 38, 769.5, 930)` = `.pl-root` 矩形（不再 1710×968）；弹框面板宽 **720**、高 760，居中于 `.pl-root` |
+| 提示词 | `DIV.pl-md.pl-agent-chat-prompt`，首个元素 `H2`（`## Agent 提示词` 正常渲染）；弹框内 `textarea` 数 = **0** |
+| Skills | 5 个胶囊（`kit-cross-handoff` / `kit-db-evolve` / `kit-gate-check` / `kit-git-ops` / `kit-ov-canon`） |
+| 卡片按钮 | 实测 `position:absolute`；右距 11、下距 9、距上一内容 6、与任何内容无重叠；卡片高度 145 → 143 |
+| 关闭 | Esc 关闭后弹框与 `.pl-overlay-host` 同时消失；点遮罩、关闭按钮同样关闭 |
+
+门禁：`npx tsc --noEmit` 0 error；`node scripts/build.mjs` OK；`node --test tests/*/*.test.mjs` **721/721 PASS**；`node db/verify.mjs` ALL PASS。
