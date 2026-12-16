@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useRef } from 'react';
 import { PL_THEME_MODES, loadThemeMode, saveThemeMode } from './prefs';
 import { useLang, langAttr } from '../i18n';
 import { useStoreSync, useResize } from './piline-store';
@@ -16,35 +16,30 @@ const themeStore: { mode: string; resolved: 'light' | 'dark'; listeners: Set<() 
 themeStore.resolved = resolveThemeMode(themeStore.mode);
 
 export function setPluginTheme(mode: string): string {
-  themeStore.mode = PL_THEME_MODES.includes(mode) ? mode : 'auto';
-  themeStore.resolved = resolveThemeMode(themeStore.mode);
-  saveThemeMode(themeStore.mode);
-  paintAndNotify();
+  themeStore.mode = PL_THEME_MODES.includes(mode) ? mode : 'auto'; themeStore.resolved = resolveThemeMode(themeStore.mode);
+  saveThemeMode(themeStore.mode); paintAndNotify();
   return themeStore.mode;
 }
+
 export const cyclePluginTheme = (): string => setPluginTheme(PL_THEME_MODES[(PL_THEME_MODES.indexOf(themeStore.mode) + 1) % PL_THEME_MODES.length]);
 
 export function usePluginTheme() {
-  useStoreSync(themeStore);
-  return themeStore;
+  useStoreSync(themeStore); return themeStore;
 }
 
 export function syncHostTheme(): () => void {
   themeStore.mode = loadThemeMode(); themeStore.resolved = resolveThemeMode(themeStore.mode); paintAndNotify();
   const onSystemTheme = () => {
-    if (themeStore.mode !== 'auto') return;
-    const next = resolveThemeMode('auto');
+    if (themeStore.mode !== 'auto') return; const next = resolveThemeMode('auto');
     if (next !== themeStore.resolved) { themeStore.resolved = next; paintAndNotify(); }
-  };
-  let mql: MediaQueryList | null = null;
+  }; let mql: MediaQueryList | null = null;
   try { if (typeof matchMedia === 'function') { mql = matchMedia('(prefers-color-scheme: dark)'); mql?.addEventListener?.('change', onSystemTheme); } } catch { mql = null; }
   try { (window as any).__pilineTheme = themeStore; } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ }
   return () => { try { mql?.removeEventListener?.('change', onSystemTheme); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ } };
 }
 
 export function PlRoot({ className, domRef, children }: { className?: string; domRef?: any; children?: any }) {
-  const theme = usePluginTheme(); useLang();
-  const localRef = useRef<HTMLDivElement | null>(null), hostRef = domRef || localRef;
+  const theme = usePluginTheme(); useLang(); const localRef = useRef<HTMLDivElement | null>(null), hostRef = domRef || localRef;
   const [narrow, setNarrow] = useState(false);
   useResize(hostRef, () => { const el = hostRef.current; if (el) setNarrow(el.clientWidth < 620); }, []);
   return h('div', { ref: hostRef, className: (className || 'pl-root') + (narrow ? ' narrow' : ''), 'data-pl-theme': theme.resolved, lang: langAttr() }, children);

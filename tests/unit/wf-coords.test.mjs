@@ -5,7 +5,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { wfNormalizeCoords, wfSizeOf, wfHasPos, wfLayout } from '../../lib/shared/wf-coords.js';
+import { wfNormalizeCoords, wfSizeOf, wfHasPos, wfLayout } from '../../lib/client/lib/canvas-math.js';
 
 const normal = wfSizeOf('normal');
 const nodes = [
@@ -78,7 +78,7 @@ test('wfNormalizeCoords: nodes without coords get layout coords but do not mark 
 });
 
 /* §8.7（D1=A）：保存即整图重排——wfRelayoutAll 覆盖全部手动坐标。 */
-import { wfRelayoutAll } from '../../lib/shared/wf-coords.js';
+import { wfRelayoutAll } from '../../lib/client/lib/canvas-math.js';
 
 const flowEdges = [
   { fromKey: 'start', toKey: 'n1', kind: 'flow' },
@@ -134,7 +134,7 @@ test('wfRelayoutAll: rework edges do not affect layering or coords', () => {
 });
 
 /* 2026-12-11 Geeson：只靠打回边进入的节点要紧挨来源排，不被扔到末尾；多条打回边按跨度分档弧度。 */
-import { wfRows, wfReworkBulge } from '../../lib/shared/wf-coords.js';
+import { wfRows, wfReworkBulge } from '../../lib/client/lib/canvas-math.js';
 
 const releaseNodes = [
   { key: 'start', nodeRole: 'start' }, { key: 'r1', nodeRole: 'normal' }, { key: 'r2', nodeRole: 'normal' }, { key: 'g2', nodeRole: 'normal' },

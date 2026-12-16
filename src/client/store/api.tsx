@@ -10,8 +10,7 @@ export async function call(path: string, options: ActionPayload = {}): Promise<a
     credentials: 'same-origin',
     headers: { accept: 'application/json', ...(options?.body ? { 'content-type': 'application/json' } : {}) },
     ...options,
-  });
-  let body: any = null;
+  }); let body: any = null;
   try { body = await response.json(); } catch { throw new Error(`HTTP ${response.status}`); }
   if (!body.ok) { const err: any = new Error(body.error?.message || `HTTP ${response.status}`); err.code = body.error?.code; throw err; }
   return body;
@@ -30,8 +29,7 @@ export async function postAction(scope: string, type: string, payload?: ActionPa
   const target = scope === 'global' ? 'globalDesign' : scope;
   const readonly = isReadonlyAction(scope === 'global' ? 'global' : 'workspace', type, payload);
   try {
-    const res = await post(scope, type, payload, sessionId);
-    if (readonly) return { ok: true, data: res.data };
+    const res = await post(scope, type, payload, sessionId); if (readonly) return { ok: true, data: res.data };
     const sid = target === 'workspace' ? sessionId : undefined, c = cacheFor(target, sid);
     c.state = normalizeState(c.state, res.data, target);
     c.error = null; adoptRevision(res.rev); if (typeof res.rev === 'number') c.rev = res.rev; notify(target, sid); announceChange(typeof res.rev === 'number' ? { rev: res.rev, scopes: [target] } : undefined);
@@ -44,8 +42,7 @@ export async function skillAction(scopeOrType: string, typeOrPayload?: any, payl
   const scope = hasScope ? scopeOrType : 'workspace', type = hasScope ? String(typeOrPayload || '') : scopeOrType;
   const payload = hasScope ? payloadOrSessionId : typeOrPayload, sessionId = hasScope ? maybeSessionId : payloadOrSessionId;
   try {
-    const res = await post(scope, type, payload, sessionId);
-    if (!isReadonlyAction(scope, type, payload)) adoptRevision(res.rev);
+    const res = await post(scope, type, payload, sessionId); if (!isReadonlyAction(scope, type, payload)) adoptRevision(res.rev);
     return { ok: true, data: res.data };
   } catch (e: any) { return failed(e); }
 }
@@ -62,7 +59,6 @@ export async function fetchCatalog(sessionId?: string, opts: { force?: boolean }
   }
   const req = call('/api/piline/catalog' + (key ? `?sessionId=${encodeURIComponent(key)}` : ''))
     .then(r => { const data = (r && r.data) || { providers: [], skills: [] }; catalogCache.set(key, { data, at: Date.now() }); return data; })
-    .catch(() => EMPTY_CATALOG).finally(() => { catalogInflight.delete(key); });
-  catalogInflight.set(key, req);
+    .catch(() => EMPTY_CATALOG).finally(() => { catalogInflight.delete(key); }); catalogInflight.set(key, req);
   return req;
 }

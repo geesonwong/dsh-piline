@@ -4,40 +4,41 @@ import { resolve } from 'node:path';
 import { PROMPT_LAYER_AGENT_TITLE, PROMPT_LAYER_NODE_TITLE, PROMPT_LAYER_PROJECT_TITLE } from './domain/task-engine.js';
 import { agentBasePrompt, projectPromptOfDb } from './domain/skills-config.js';
 import { soloPromptText } from './domain/agent-chat.js';
-import { activeNodePromptOf, agentRowOf, globalAgentRowOf, sessionBindingOf } from './repo/prompt-repo.js';
+import { activeNodePromptOf } from './repo/session-repo.js';
+import { table, type Row } from './core/db.js';
 
 export const PROJECT_CONTEXT_SECTION_NAME = 'piline/project-context', PROJECT_CONTEXT_SECTION_ORDER = 4000;
 const warned = new Set<string>(), warnOnce = (msg: string) => { if (!warned.has(msg)) { warned.add(msg); console.warn(msg); } };
 
-export function registerProjectPromptSection(ctx: any, service: any) {
-  const fail = (state: string, err: any, warn: string) => { service?.recordPromptSection?.(state, err); warnOnce(warn); return null; };
-  let sp: any;
-  try { sp = ctx?.systemPrompt; } catch (e: any) { return fail('unavailable', `ctx.systemPrompt 读取失败：${e?.message || e}`, '[piline] systemPrompt service unreadable; piline/project-context section not registered'); }
+export function registerProjectPromptSection(ctx: Row, service: Row) {
+  const fail = (state: string, err: unknown, warn: string) => { service?.recordPromptSection?.(state, err); warnOnce(warn); return null; };
+  let sp: Row;
+  try { sp = ctx?.systemPrompt; } catch (e) { return fail('unavailable', `ctx.systemPrompt 读取失败：${(e as Row)?.message || e}`, '[piline] systemPrompt service unreadable; piline/project-context section not registered'); }
   if (!sp?.section) return fail('unavailable', '宿主没有可用的 ctx.systemPrompt 服务（或签名不符）', '[piline] systemPrompt service unavailable; piline/project-context section not registered');
   try {
-    const dispose = sp.section({ name: PROJECT_CONTEXT_SECTION_NAME, order: PROJECT_CONTEXT_SECTION_ORDER, interpolate: false, text: (ac: any) => projectContextSectionText(service, ac) });
+    const dispose = sp.section({ name: PROJECT_CONTEXT_SECTION_NAME, order: PROJECT_CONTEXT_SECTION_ORDER, interpolate: false, text: (ac: Row) => projectContextSectionText(service, ac) });
     service?.recordPromptSection?.('registered');
     return typeof dispose === 'function' ? dispose : null;
-  } catch (e: any) { return fail('failed', e?.message || e, `[piline] piline/project-context section registration failed: ${e?.message || e}`); }
+  } catch (e) { return fail('failed', (e as Row)?.message || e, `[piline] piline/project-context section registration failed: ${(e as Row)?.message || e}`); }
 }
 
-export function projectContextSectionText(service: any, assemblyContext: any): string {
+export function projectContextSectionText(service: Row, assemblyContext: Row): string {
   try {
     const session = assemblyContext?.session, cwd = session?.header?.cwd;
     if (typeof cwd !== 'string' || !cwd.trim()) return '';
-    const abs = resolve(cwd), hit = [...service.stores.values()].find((s: any) => { const r = resolve(String(s?.workspace?.path ?? '')); return r && (abs === r || abs.startsWith(r + '/')); });
+    const abs = resolve(cwd), hit = [...service.stores.values()].find((s: Row) => { const r = resolve(String(s?.workspace?.path ?? '')); return r && (abs === r || abs.startsWith(r + '/')); });
     if (!hit) return '';
     const parts: string[] = [], pp = projectPromptOfDb(hit.db), sid = String(session.id ?? '');
     if (pp.trim()) parts.push(`${PROMPT_LAYER_PROJECT_TITLE}\n${pp}`);
-    const binding = sid ? sessionBindingOf(hit.db, sid) : null;
+    const binding = sid ? table(hit.db, 'agent_sessions').findOne('session_id=?', sid) : null;
     if (binding?.role === 'solo') {
       /* v29 直接对话：共享 Agent 读全局库配置（不复制）；工作区 Agent 读工作区库。
          文案组装与对话抽屉的提示词预览共用 soloPromptText，避免「预览说一套、实际注一套」。 */
-      const aRow = binding.global_agent_id ? globalAgentRowOf(service.global, binding.global_agent_id) : (binding.agent_id ? agentRowOf(hit.db, binding.agent_id) : null);
+      const aRow = binding.global_agent_id ? table(service.global, 'global_agents').byId(binding.global_agent_id) : (binding.agent_id ? table(hit.db, 'agents').byId(binding.agent_id) : null);
       return soloPromptText(pp, agentBasePrompt(aRow));
     }
     if (binding) {
-      const ap = binding.agent_id ? agentBasePrompt(agentRowOf(hit.db, binding.agent_id)) : '';
+      const ap = binding.agent_id ? agentBasePrompt(table(hit.db, 'agents').byId(binding.agent_id)) : '';
       if (ap) parts.push(`${PROMPT_LAYER_AGENT_TITLE}\n${ap}`);
       /* v0.4.0 M4：agent_sessions 不再记 node_id；按「节点所属会话」反查当前环节提示词。 */
       const nodeRow = binding.task_id ? activeNodePromptOf(hit.db, binding.task_id, binding.id, sid) : null;
@@ -45,9 +46,9 @@ export function projectContextSectionText(service: any, assemblyContext: any): s
       if (np.trim()) parts.push(`${PROMPT_LAYER_NODE_TITLE}\n${np}`);
     }
     return parts.join('\n\n');
-  } catch (e: any) {
-    warnOnce(`[piline] piline/project-context section text failed: ${e?.message || e}`);
-    service?.recordPromptSectionTextError?.(e?.message || e);
+  } catch (e) {
+    warnOnce(`[piline] piline/project-context section text failed: ${(e as Row)?.message || e}`);
+    service?.recordPromptSectionTextError?.((e as Row)?.message || e);
     return '';
   }
 }

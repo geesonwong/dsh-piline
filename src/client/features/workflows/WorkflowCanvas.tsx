@@ -3,12 +3,12 @@ import { tr } from '../../i18n';
 import { agentById } from '../../lib/format';
 import { Avatar } from '../../components/Avatar';
 import { NodeKindIcon } from '../../components/Icons';
-import { wfPlace, wfEdgePath } from '../../components/FlowCanvasCore';
-import { wfSizeOf, wfRows, wfReworkBulge } from '../../../shared/wf-coords';
-import { resolveNodeAgent } from '../../../shared/l1-owner';
+import { CanvasArrows, CanvasEdgeLayer, CanvasNodeFrame } from '../../components/FlowCanvasCore';
+import type { CanvasWire } from '../../components/FlowCanvasCore';
+import { wfPlace, wfEdgePath, wfSizeOf, wfRows, wfReworkBulge } from '../../lib/canvas-math';
+import { resolveNodeAgent } from '../../lib/text-utils';
 
 const EDGE = 24;
-const ArrowMarker = ({ id, color }: { id: string; color: string }) => <marker id={id} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill={color} /></marker>;
 
 export function WorkflowCanvas({ nodes, edges, agents, defaultL1, sessions, selected, onSelect, editable, onMoveStart, onMove, onConnect, onAvatarPick }: any) {
   const agentMap = useMemo(() => agents instanceof Map ? agents : agentById(agents || []), [agents]);
@@ -58,32 +58,33 @@ export function WorkflowCanvas({ nodes, edges, agents, defaultL1, sessions, sele
   };
   const selectNode = (e: React.MouseEvent, key: string) => { e.stopPropagation(); if (movedRef.current) { movedRef.current = false; return; } onSelect?.({ kind: 'node', key }); };
   const linkPath = useMemo(() => { const a = link && pos.get(link.fromKey); if (!a || !link) return null; const s = wfSizeOf(a.nodeRole), x1 = a.x + s.w / 2, y1 = a.y + s.h, my = (y1 + link.y) / 2; return `M${x1},${y1} C${x1},${my} ${link.x},${my} ${link.x},${link.y}`; }, [link, pos]);
+  const wires: CanvasWire[] = [];
+  (edges || []).forEach((e: any, i: number) => {
+    const a = pos.get(e.fromKey), b = pos.get(e.toKey); if (!a || !b) return;
+    const kind = e.kind || 'flow', g = wfEdgePath(a, b, kind, kind === 'rework' ? wfReworkBulge(rowOf, edges, e.fromKey, e.toKey) : 0);
+    const label = e.label || (kind === 'rework' && e.maxIterations ? tr('canvas.reworkTag', { n: e.maxIterations }) : '');
+    wires.push({ key: 'e' + i, d: g.d, className: 'wire' + (kind === 'rework' ? ' rework' : '') + (selEdge === i ? ' sel' : ''),
+      markerEnd: kind === 'rework' ? 'url(#pl-wf-arrow-rework)' : 'url(#pl-wf-arrow)', hit: ev => { ev.stopPropagation(); onSelect?.({ kind: 'edge', index: i }); },
+      ...(label ? { label, labelClass: 'elabel' + (kind === 'rework' ? ' rework' : ''), labelX: g.lx, labelY: g.ly } : {}) });
+  });
 
   return (<div className={'pl-wfc-wrap' + (editable ? '' : ' readonly')} ref={wrapRef} onClick={() => onSelect?.(null)} role="application" aria-label={tr(editable ? 'workflows.editor.canvasTitle' : 'workflows.editor.previewCanvasTitle')}>
     <div className="pl-wfc-inner" style={{ width: Math.round(span.w * scale), height: Math.round(span.h * scale) }}>
       <div className="pl-wfc" style={{ width: span.w, height: span.h, transform: `scale(${scale})`, transformOrigin: 'top left' }}>
         <div className="pl-wfc-frame" ref={canvasRef} style={{ position: 'absolute', left: -span.minX, top: -span.minY, width: size.w, height: size.h }}>
           <svg viewBox={`0 0 ${size.w} ${size.h}`} preserveAspectRatio="none" aria-hidden="true">
-            <defs><ArrowMarker id="pl-wf-arrow" color="var(--dsw-alias-label-secondary)" /><ArrowMarker id="pl-wf-arrow-rework" color="var(--dsw-alias-state-warn-primary)" /></defs>
-            {(edges || []).map((e: any, i: number) => {
-              const a = pos.get(e.fromKey), b = pos.get(e.toKey); if (!a || !b) return null;
-              const kind = e.kind || 'flow', g = wfEdgePath(a, b, kind, kind === 'rework' ? wfReworkBulge(rowOf, edges, e.fromKey, e.toKey) : 0), label = e.label || (kind === 'rework' && e.maxIterations ? tr('canvas.reworkTag', { n: e.maxIterations }) : '');
-              return (<React.Fragment key={'e' + i}>
-                <path className={'wire' + (kind === 'rework' ? ' rework' : '') + (selEdge === i ? ' sel' : '')} d={g.d} markerEnd={kind === 'rework' ? 'url(#pl-wf-arrow-rework)' : 'url(#pl-wf-arrow)'} />
-                <path className="hit" d={g.d} onClick={ev => { ev.stopPropagation(); onSelect?.({ kind: 'edge', index: i }); }} />
-                {label ? <text className={'elabel' + (kind === 'rework' ? ' rework' : '')} x={g.lx} y={g.ly} textAnchor="middle">{label}</text> : null}
-              </React.Fragment>);
-            })}{linkPath ? <path className="wire sel" d={linkPath} markerEnd="url(#pl-wf-arrow)" /> : null}</svg>
+            <CanvasArrows arrow="pl-wf-arrow" loop="pl-wf-arrow-rework" width={7} /><CanvasEdgeLayer wires={wires} />
+            {linkPath ? <path className="wire sel" d={linkPath} markerEnd="url(#pl-wf-arrow)" /> : null}</svg>
           {display.map((n: any) => {
             const marker = n.nodeRole === 'start' || n.nodeRole === 'end', sel = selNode === n.key, btnProps = editable ? { role: 'button', tabIndex: 0 } : {};
-            if (marker) return (<div key={n.key} className={'pl-wfc-node pl-wfc-marker' + (n.nodeRole === 'end' ? ' end' : '') + (sel ? ' sel' : '')} style={{ left: n.x, top: n.y, width: 46, height: 46 }} onClick={e => selectNode(e, n.key)} onMouseDown={e => down(e, n)} {...btnProps}>
+            if (marker) return (<CanvasNodeFrame key={n.key} className={'pl-wfc-node pl-wfc-marker' + (n.nodeRole === 'end' ? ' end' : '') + (sel ? ' sel' : '')} style={{ left: n.x, top: n.y, width: 46, height: 46 }} attrs={btnProps} onClick={e => selectNode(e, n.key)} onMouseDown={e => down(e, n)}>
               <span className="ic">{n.nodeRole === 'start' ? '▶' : '■'}</span><span className="lb">{n.name || tr(n.nodeRole === 'start' ? 'canvas.startLabel' : 'canvas.endLabel')}</span>
-              {editable && n.nodeRole === 'start' ? <span className="pl-wfc-anchor" title={tr('workflows.editor.dragToConnect')} onMouseDown={e => anchorDown(e, n)} /> : null}</div>);
+              {editable && n.nodeRole === 'start' ? <span className="pl-wfc-anchor" title={tr('workflows.editor.dragToConnect')} onMouseDown={e => anchorDown(e, n)} /> : null}</CanvasNodeFrame>);
             /* v0.4 M10：与 Inspector 共用 resolveNodeAgent——l1_owner 及绑定 l1 会话的节点随 defaultL1AgentId 实时更新。 */
             const resolved = resolveNodeAgent(n, defaultL1, agentMap, sessions);
             const l1Node = resolved.isL1; const agent = resolved.agent;
             const who = l1Node ? (resolved.name || tr('workflows.editor.currentL1')) : (resolved.name || tr('common.unassigned'));
-            return (<div key={n.key} className={'pl-wfc-node' + (sel ? ' sel' : '')} style={{ left: n.x, top: n.y }} onClick={e => selectNode(e, n.key)} onMouseDown={e => down(e, n)} {...btnProps}>
+            return (<CanvasNodeFrame key={n.key} className={'pl-wfc-node' + (sel ? ' sel' : '')} style={{ left: n.x, top: n.y }} attrs={btnProps} onClick={e => selectNode(e, n.key)} onMouseDown={e => down(e, n)}>
               <div className={'pl-wfc-card' + (n.kind === 'human' ? ' human' : n.kind === 'collab' ? ' collab' : '')}>
                 <div className="wfc-who">
                   {agent ? <span className="pl-wfc-ava" title={editable ? tr('workflows.inspector.assignField') : undefined} onDoubleClick={editable && onAvatarPick ? ev => { ev.stopPropagation(); ev.preventDefault(); onAvatarPick(n.key); } : undefined}><Avatar agent={agent} size={32} /></span>
@@ -92,7 +93,7 @@ export function WorkflowCanvas({ nodes, edges, agents, defaultL1, sessions, sele
                 <div className="n">{n.name || tr('workflows.editor.unnamedNode')}</div>
                 <div className="badges"><NodeKindIcon kind={n.kind} size={10} />{l1Node ? <span className="l1">{tr('canvas.l1Badge')}</span> : null}</div>
                 <div className={'p' + (n.kind !== 'human' && !String(n.prompt || '').trim() ? ' miss' : '')}>{String(n.prompt || '').trim() || tr(n.kind === 'human' ? 'workflows.editor.humanGate' : 'canvas.noPrompt')}</div></div>
-              {editable && n.nodeRole !== 'end' ? <span className="pl-wfc-anchor" title={tr('workflows.editor.dragToConnect')} onMouseDown={e => anchorDown(e, n)} /> : null}</div>);
+              {editable && n.nodeRole !== 'end' ? <span className="pl-wfc-anchor" title={tr('workflows.editor.dragToConnect')} onMouseDown={e => anchorDown(e, n)} /> : null}</CanvasNodeFrame>);
           })}</div></div></div>
     <div className="pl-wfc-foot" style={{ padding: '6px 2px 0' }} onClick={e => e.stopPropagation()}><button className="pl-mini" onClick={fit} title={tr('workflows.editor.fitAria')}>{tr('workflows.editor.fitWindow')}</button><span>{tr(editable ? 'workflows.editor.editHint' : 'workflows.editor.previewHint')}</span>{editable ? <span className="pl-wf-foot-hint">{tr('workflows.editor.autoLayoutHint')}</span> : null}</div></div>);
 }

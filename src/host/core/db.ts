@@ -1,8 +1,11 @@
-// Host SQLite primitives: open, immediate tx, schema version, backup, WAL-safe VACUUM adoption, and insertRow.
+// Host SQLite primitives: open, immediate tx, schema version, backup, WAL-safe VACUUM adoption, insertRow, table.
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, unlinkSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
+type Db = any;
+import type { Row } from '../../shared/action-contracts.js';
+export type { Row };
 const META_TABLES = new Set(['global_meta', 'workspace_meta']);
 const rmQuiet = (p: string) => { try { if (existsSync(p)) unlinkSync(p); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ } };
 
@@ -32,9 +35,35 @@ export function backupDatabase(db: any, targetPath: string): string {
   db.prepare('VACUUM INTO ?').run(targetPath);
   return targetPath;
 }
-export function insertRow(tx: any, table: string, row: Record<string, any>, orIgnore = false) {
+const ident = (s: string) => {
+  if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(s)) throw new Error(`invalid SQL identifier: ${s}`);
+  return s;
+};
+export function insertRow(tx: Db, name: string, row: Row, orIgnore = false) {
   const keys = Object.keys(row).filter(k => row[k] !== undefined);
-  return tx.prepare(`${orIgnore ? 'INSERT OR IGNORE INTO' : 'INSERT INTO'} ${table} (${keys.join(',')}) VALUES (${keys.map(() => '?').join(',')})`).run(...keys.map(k => row[k]));
+  return tx.prepare(`${orIgnore ? 'INSERT OR IGNORE INTO' : 'INSERT INTO'} ${ident(name)} (${keys.map(ident).join(',')}) VALUES (${keys.map(() => '?').join(',')})`).run(...keys.map(k => row[k]));
+}
+/* 微型查询底座：单表参数化读写，消灭 repo 里的单行 SELECT/UPDATE/DELETE 薄壳。 */
+export function table(db: Db, name: string) {
+  const t = ident(name), get = (sql: string, ...p: unknown[]) => db.prepare(sql).get(...p);
+  const setClause = (fields: Row) => {
+    const keys = Object.keys(fields).filter(k => fields[k] !== undefined);
+    if (!keys.length) throw new Error('patch requires at least one field');
+    return { keys, sql: keys.map(k => `${ident(k)}=?`).join(',') };
+  };
+  const update = (where: string, fields: Row, params: unknown[]) => { const s = setClause(fields); return db.prepare(`UPDATE ${t} SET ${s.sql} WHERE ${where}`).run(...s.keys.map(k => fields[k]), ...params); };
+  return {
+    byId: (id: unknown) => get(`SELECT * FROM ${t} WHERE id=?`, id),
+    findOne: (where = '1=1', ...p: unknown[]) => get(`SELECT * FROM ${t} WHERE ${where}`, ...p),
+    findAll: (where = '1=1', ...p: unknown[]) => db.prepare(`SELECT * FROM ${t} WHERE ${where}`).all(...p),
+    exists: (where = '1=1', ...p: unknown[]) => !!get(`SELECT 1 FROM ${t} WHERE ${where}`, ...p),
+    count: (where = '1=1', ...p: unknown[]) => Number(get(`SELECT count(*) n FROM ${t} WHERE ${where}`, ...p)?.n || 0),
+    insert: (row: Row, orIgnore = false) => insertRow(db, t, row, orIgnore),
+    patch: (id: unknown, fields: Row) => update('id=?', fields, [id]),
+    patchWhere: (where: string, fields: Row, ...p: unknown[]) => update(where, fields, p),
+    delById: (id: unknown) => db.prepare(`DELETE FROM ${t} WHERE id=?`).run(id),
+    delWhere: (where: string, ...p: unknown[]) => db.prepare(`DELETE FROM ${t} WHERE ${where}`).run(...p),
+  };
 }
 function tryVacuumCopy(legacyPath: string, tmpPath: string): boolean {
   for (const readOnly of [false, true]) {

@@ -2,7 +2,7 @@
 import { SqlDb, SqlRow } from './sql-types.js';
 import { randomUUID } from 'node:crypto';
 import { PilineError } from '../core/errors.js';
-import { insertRow } from '../core/db.js';
+import { table, insertRow } from '../core/db.js';
 import { syncGlobalSkillPackages } from '../core/migrator.js';
 import { compactOwnedSkills, ownedSkillNames, parseOwnedSkills } from '../../shared/owned-skills.js';
 import { nodeExportView, nodeListJson, nodeView } from '../../shared/wf-validate.js';
@@ -15,12 +15,26 @@ export const SCOPE_TABLES: Record<Scope, ScopeTables> = {
   global: { scope: 'global', agents: 'global_agents', agentSkills: 'global_agent_skills', graphs: 'global_graphs', versions: 'global_graph_versions', nodes: 'global_graph_nodes', edges: 'global_graph_edges', assignments: 'global_node_assignments', sessions: 'global_graph_sessions', hasWorkspaceId: false },
   workspace: { scope: 'workspace', agents: 'agents', agentSkills: 'agent_skills', graphs: 'graphs', versions: 'graph_versions', nodes: 'graph_nodes', edges: 'graph_edges', assignments: 'node_assignments', sessions: 'graph_sessions', hasWorkspaceId: true },
 };
+export const graphRowInScope = (db: SqlDb, scope: Scope, rawId: SqlRow) => table(db, SCOPE_TABLES[scope].graphs).byId(scope === 'global' ? globalBareId(rawId, 'shared:graph:') : String(rawId || ''));
+export const versionRowInScope = (db: SqlDb, scope: Scope, rawId: SqlRow) => table(db, SCOPE_TABLES[scope].versions).byId(scope === 'global' ? globalBareId(rawId, 'shared:version:') : String(rawId || ''));
+export const latestVersionOfGraph = (db: SqlDb, scope: Scope, graphId: string) => table(db, SCOPE_TABLES[scope].versions).findOne('graph_id=? ORDER BY version DESC LIMIT 1', graphId) || null;
+export const savedVersionNodes = (db: SqlDb, scope: Scope, versionId: string) =>
+  db.prepare(`SELECT n.key,n.name,n.kind,n.node_role nodeRole,n.layout_x x,n.layout_y y,n.prompt,n.outcome,n.config_json configJson,n.skills_json skillsJson,a.assignee_kind assigneeKind,a.agent_id agentId,a.session_key sessionKey FROM ${SCOPE_TABLES[scope].nodes} n LEFT JOIN ${SCOPE_TABLES[scope].assignments} a ON a.graph_version_id=n.graph_version_id AND a.node_key=n.key WHERE n.graph_version_id=? ORDER BY n.sort_order, n.id`).all(versionId);
+export const savedVersionEdges = (db: SqlDb, scope: Scope, versionId: string) =>
+  db.prepare(`SELECT from_key fromKey,to_key toKey,kind,guard_json guardJson,max_iterations maxIterations,label FROM ${SCOPE_TABLES[scope].edges} WHERE graph_version_id=?`).all(versionId);
+const globalBareId = (raw: SqlRow, prefix: string) => { const s = String(raw ?? '').trim(); return s.startsWith(prefix) ? s.slice(prefix.length) : s; };
 export const iso = (ms: SqlRow) => (ms ? new Date(Number(ms)).toISOString() : null);
 export function groupBy<T>(rows: SqlRow[], keyOf: (r: SqlRow) => string | null | undefined, mapFn: (r: SqlRow) => T = r => r): Map<string, T[]> {
   const map = new Map<string, T[]>();
   for (const r of rows) { const k = keyOf(r); if (!k) continue; const list = map.get(k); if (list) list.push(mapFn(r)); else map.set(k, [mapFn(r)]); }
   return map;
 }
+/** SQL fragment：克隆件（shared_*）沿 display_name 解析到主 Agent 的 slug；找不到退回自身 name。 */
+export const agentSlugExpr = (agentsTable: string, alias = 'a') => `CASE WHEN ${alias}.name GLOB 'shared_*'
+      THEN COALESCE((SELECT p.name FROM ${agentsTable} p WHERE p.display_name = ${alias}.display_name AND p.name NOT GLOB 'shared_*' AND p.deleted_at IS NULL ORDER BY p.created_at, p.rowid LIMIT 1), ${alias}.name)
+      ELSE ${alias}.name END`;
+const inClause = (ids: string[]) => ids.map(() => '?').join(',');
+
 export function toDbNodeRow(n: SqlRow, sortOrder: number, overrides: Record<string, any> = {}) {
   const role = n.nodeRole ?? n.node_role ?? 'normal';
   return {
@@ -55,49 +69,21 @@ export function listDesignAgents(db: SqlDb, scope: Scope): SqlRow[] {
   }));
 }
 function versionContentSnapshot(defaultL1AgentId: SqlRow, nodes: SqlRow[], edges: SqlRow[], sessions: SqlRow[]): string {
-  const normNodes = [...(nodes || [])]
-    .map((n: SqlRow) => ({
-      key: String(n.key || ''),
-      name: String(n.name || ''),
-      kind: String(n.kind || ''),
-      nodeRole: String(n.nodeRole || ''),
-      x: Number(n.x || 0),
-      y: Number(n.y || 0),
-      prompt: String(n.prompt || ''),
-      outcome: n.outcome ?? null,
-      configJson: String(n.configJson || '{}'),
-      skills: Array.isArray(n.skills) ? n.skills : [],
-      ownedSkills: Array.isArray(n.ownedSkills) ? n.ownedSkills : [],
-      assigneeKind: n.assigneeKind ?? null,
-      agentId: n.agentId ?? null,
-      sessionKey: n.sessionKey ?? null,
-    }))
-    .sort((a, b) => a.key.localeCompare(b.key));
-  const normEdges = [...(edges || [])]
-    .map((e: SqlRow) => ({
-      fromKey: String(e.fromKey || ''),
-      toKey: String(e.toKey || ''),
-      kind: String(e.kind || 'flow'),
-      label: String(e.label || ''),
-      guardJson: e.guardJson ?? null,
-      maxIterations: e.maxIterations ?? null,
-    }))
-    .sort((a, b) => `${a.fromKey}\0${a.toKey}\0${a.kind}`.localeCompare(`${b.fromKey}\0${b.toKey}\0${b.kind}`));
-  const normSessions = [...(sessions || [])]
-    .map((s: SqlRow) => ({
-      key: String(s.key || ''),
-      name: String(s.name || ''),
-      kind: String(s.kind || ''),
-      agentId: s.agentId ?? null,
-      model: String(s.model || ''),
-    }))
-    .sort((a, b) => a.key.localeCompare(b.key));
-  return JSON.stringify({
-    defaultL1AgentId: defaultL1AgentId ?? null,
-    nodes: normNodes,
-    edges: normEdges,
-    sessions: normSessions,
-  });
+  const normNodes = [...(nodes || [])].map((n: SqlRow) => ({
+    key: String(n.key || ''), name: String(n.name || ''), kind: String(n.kind || ''), nodeRole: String(n.nodeRole || ''),
+    x: Number(n.x || 0), y: Number(n.y || 0), prompt: String(n.prompt || ''), outcome: n.outcome ?? null,
+    configJson: String(n.configJson || '{}'), skills: Array.isArray(n.skills) ? n.skills : [],
+    ownedSkills: Array.isArray(n.ownedSkills) ? n.ownedSkills : [], assigneeKind: n.assigneeKind ?? null,
+    agentId: n.agentId ?? null, sessionKey: n.sessionKey ?? null,
+  })).sort((a, b) => a.key.localeCompare(b.key));
+  const normEdges = [...(edges || [])].map((e: SqlRow) => ({
+    fromKey: String(e.fromKey || ''), toKey: String(e.toKey || ''), kind: String(e.kind || 'flow'), label: String(e.label || ''),
+    guardJson: e.guardJson ?? null, maxIterations: e.maxIterations ?? null,
+  })).sort((a, b) => `${a.fromKey}\0${a.toKey}\0${a.kind}`.localeCompare(`${b.fromKey}\0${b.toKey}\0${b.kind}`));
+  const normSessions = [...(sessions || [])].map((s: SqlRow) => ({
+    key: String(s.key || ''), name: String(s.name || ''), kind: String(s.kind || ''), agentId: s.agentId ?? null, model: String(s.model || ''),
+  })).sort((a, b) => a.key.localeCompare(b.key));
+  return JSON.stringify({ defaultL1AgentId: defaultL1AgentId ?? null, nodes: normNodes, edges: normEdges, sessions: normSessions });
 }
 
 export function listDesignGraphs(db: SqlDb, scope: Scope, publishedOnly = false): SqlRow[] {
@@ -112,17 +98,17 @@ export function listDesignGraphs(db: SqlDb, scope: Scope, publishedOnly = false)
   let nodesByVer = new Map<string, any[]>(), edgesByVer = new Map<string, any[]>(), sessionsByVer = new Map<string, any[]>();
   const pubMetaByVer = new Map<string, { defaultL1AgentId: string | null; defaultL1Name: string | null }>();
   if (nodeEdgeVids.length) {
-    const ph = nodeEdgeVids.map(() => '?').join(',');
+    const ph = inClause(nodeEdgeVids);
     nodesByVer = groupBy(db.prepare(`SELECT n.id,n.graph_version_id versionId,n.key,n.name,n.kind,n.node_role nodeRole,n.layout_x x,n.layout_y y,n.prompt,n.outcome,n.config_json configJson,n.skills_json skillsJson,n.owned_skills_json ownedSkillsJson,a.assignee_kind assigneeKind,a.agent_id agentId,a.session_key sessionKey,ag.display_name agentName FROM ${t.nodes} n LEFT JOIN ${t.assignments} a ON a.graph_version_id=n.graph_version_id AND a.node_key=n.key LEFT JOIN ${t.agents} ag ON ag.id=a.agent_id WHERE n.graph_version_id IN (${ph}) ORDER BY n.sort_order, n.id`).all(...nodeEdgeVids), r => r.versionId, ({ versionId: _v, ...rest }) => nodeView(rest));
     edgesByVer = groupBy(db.prepare(`SELECT id,graph_version_id versionId,from_key fromKey,to_key toKey,kind,label,guard_json guardJson,max_iterations maxIterations FROM ${t.edges} WHERE graph_version_id IN (${ph}) ORDER BY created_at`).all(...nodeEdgeVids), r => r.versionId, ({ versionId: _v, ...rest }) => rest);
   }
   if (sessionVids.length) {
-    const ph = sessionVids.map(() => '?').join(',');
+    const ph = inClause(sessionVids);
     const sessRows = db.prepare(`SELECT gs.id,gs.graph_version_id versionId,gs.key,gs.name,gs.kind,gs.agent_id agentId,gs.model,ag.display_name agentName,gs.created_at FROM ${t.sessions} gs LEFT JOIN ${t.agents} ag ON ag.id=gs.agent_id WHERE gs.graph_version_id IN (${ph}) ORDER BY (gs.kind='l1_owner') DESC, gs.created_at, gs.key`).all(...sessionVids);
     sessionsByVer = groupBy(sessRows, (r: SqlRow) => r.versionId, ({ versionId: _v, ...r }: SqlRow) => ({ ...r, model: String(r.model || ''), agentName: r.agentName || r.agentId || null }));
   }
   if (extraPubVids.length) {
-    const ph = extraPubVids.map(() => '?').join(',');
+    const ph = inClause(extraPubVids);
     for (const r of db.prepare(`SELECT gv.id versionId,gv.default_l1_agent_id defaultL1AgentId,ag.display_name defaultL1Name FROM ${t.versions} gv LEFT JOIN ${t.agents} ag ON ag.id=gv.default_l1_agent_id WHERE gv.id IN (${ph})`).all(...extraPubVids)) {
       pubMetaByVer.set(r.versionId, { defaultL1AgentId: r.defaultL1AgentId ?? null, defaultL1Name: r.defaultL1Name ?? null });
     }
@@ -210,9 +196,7 @@ export function autoGraphSessions(tx: SqlDb, scope: Scope, versionId: string) {
   const t = SCOPE_TABLES[scope], now = Date.now();
   const ins = tx.prepare(`INSERT OR IGNORE INTO ${t.sessions} (id,graph_version_id,key,name,kind,agent_id,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?)`);
   /* v0.4 M5（Geeson 拍板）：会话默认名 = 层级 + Agent slug id，重复加「 空格 + N」。 */
-  const l1 = tx.prepare(`SELECT CASE WHEN a.name GLOB 'shared_*'
-      THEN COALESCE((SELECT p.name FROM ${t.agents} p WHERE p.display_name = a.display_name AND p.name NOT GLOB 'shared_*' AND p.deleted_at IS NULL ORDER BY p.created_at, p.rowid LIMIT 1), a.name)
-      ELSE a.name END slug FROM ${t.versions} gv LEFT JOIN ${t.agents} a ON a.id=gv.default_l1_agent_id AND a.deleted_at IS NULL WHERE gv.id=?`).get(versionId);
+  const l1 = tx.prepare(`SELECT ${agentSlugExpr(t.agents)} slug FROM ${t.versions} gv LEFT JOIN ${t.agents} a ON a.id=gv.default_l1_agent_id AND a.deleted_at IS NULL WHERE gv.id=?`).get(versionId);
   ins.run(randomUUID(), versionId, 'l1', l1?.slug ? `L1 ${l1.slug}` : 'L1', 'l1_owner', null, now, now);
   /* 撞名兜底：前 8 位相同的 Agent 依次追加 _2/_3…，绝不静默丢会话（与迁移的 ROW_NUMBER 同序：按 agent_id）。 */
   const taken = new Set(tx.prepare(`SELECT key FROM ${t.sessions} WHERE graph_version_id=?`).all(versionId).map((r: SqlRow) => r.key));
@@ -222,9 +206,7 @@ export function autoGraphSessions(tx: SqlDb, scope: Scope, versionId: string) {
   const nameCount = new Map<string, number>();
   /* slug 解析（与 022 迁移 -- slug-resolve 同规则）：克隆件（shared_ 前缀）解析到同 display_name
      的主 Agent slug；找不到退回自身 name。 */
-  for (const r of tx.prepare(`SELECT DISTINCT na.agent_id aid, CASE WHEN a.name GLOB 'shared_*'
-      THEN COALESCE((SELECT p.name FROM ${t.agents} p WHERE p.display_name = a.display_name AND p.name NOT GLOB 'shared_*' AND p.deleted_at IS NULL ORDER BY p.created_at, p.rowid LIMIT 1), a.name)
-      ELSE a.name END slug
+  for (const r of tx.prepare(`SELECT DISTINCT na.agent_id aid, ${agentSlugExpr(t.agents)} slug
     FROM ${t.assignments} na JOIN ${t.agents} a ON a.id=na.agent_id AND a.deleted_at IS NULL
     WHERE na.graph_version_id=? AND na.assignee_kind='agent' AND na.agent_id IS NOT NULL AND na.agent_id <> ? ORDER BY na.agent_id`).all(versionId, l1Id)) {
     const n = (nameCount.get(r.slug) || 0) + 1; nameCount.set(r.slug, n);
@@ -327,3 +309,27 @@ export function readVersionExportData(db: SqlDb, scope: Scope, version: SqlRow) 
   const sessions = listGraphSessions(db, scope, version.id).map((s: SqlRow) => ({ key: s.key, name: s.name, kind: s.kind, agentName: s.kind === 'l1_owner' ? null : (s.agentName || null), model: s.model || '' }));
   return { number: version.version, status: version.status, defaultL1Agent: defaultL1Name, nodes, edges, assignments, agents, sessions };
 }
+
+/* —— 跨表投影（设计与 Agent 表） —— */
+export const publishedGraphByName = (db: SqlDb, graphName: string) =>
+  db.prepare("SELECT g.id graphId, gv.default_l1_agent_id l1 FROM graphs g JOIN graph_versions gv ON gv.graph_id=g.id AND gv.status='published' WHERE g.archived_at IS NULL AND (g.name=? OR g.key=?) ORDER BY gv.version DESC LIMIT 1").get(graphName, graphName);
+export const sharedGraphExists = (gdb: SqlDb, graphName: string) =>
+  !!gdb.prepare("SELECT 1 FROM global_graphs gg JOIN global_graph_versions gv ON gv.graph_id=gg.id AND gv.status='published' WHERE gg.archived_at IS NULL AND gg.name=? LIMIT 1").get(graphName);
+export const publishedGraphVersions = (db: SqlDb) =>
+  db.prepare("SELECT g.name,gv.version FROM graphs g JOIN graph_versions gv ON gv.graph_id=g.id AND gv.status='published' WHERE g.archived_at IS NULL ORDER BY g.name").all();
+export const sharedGraphVersions = (gdb: SqlDb) =>
+  gdb.prepare("SELECT gg.name,gv.version FROM global_graphs gg JOIN global_graph_versions gv ON gv.graph_id=gg.id AND gv.status='published' WHERE gg.archived_at IS NULL ORDER BY gg.name").all();
+
+/* Skills/config export data access: owner projections and cross-table skill queries. */
+export const scopeOwnerRows = (db: SqlDb, scope: Scope, wsId: string | null) => {
+  const t = SCOPE_TABLES[scope], params = t.hasWorkspaceId ? [wsId] : [];
+  const agents = db.prepare(`SELECT id,name,display_name,owned_skills_json FROM ${t.agents} WHERE ${t.hasWorkspaceId ? 'workspace_id=? AND ' : ''}deleted_at IS NULL ORDER BY name`).all(...params);
+  const nodes = db.prepare(`SELECT g.name graphName,n.key nodeKey,n.name nodeName,n.skills_json,n.owned_skills_json FROM ${t.nodes} n JOIN ${t.versions} v ON v.id=n.graph_version_id JOIN ${t.graphs} g ON g.id=v.graph_id WHERE ${t.hasWorkspaceId ? 'g.workspace_id=? AND ' : ''}g.archived_at IS NULL ORDER BY g.name, n.sort_order, n.id`).all(...params);
+  const skillsByAgent = new Map<string, string[]>();
+  for (const r of db.prepare(`SELECT agent_id,skill_key FROM ${t.agentSkills}`).all()) { const arr = skillsByAgent.get(r.agent_id) || []; arr.push(String(r.skill_key)); skillsByAgent.set(r.agent_id, arr); }
+  return { agents, nodes, skillsByAgent };
+};
+export const nodeSkillRowsOf = (db: SqlDb, wsId: SqlRow, graphName: string, nodeKey: string) =>
+  db.prepare('SELECT n.id,n.skills_json,n.owned_skills_json,v.graph_id FROM graph_nodes n JOIN graph_versions v ON v.id=n.graph_version_id JOIN graphs g ON g.id=v.graph_id WHERE g.workspace_id=? AND g.archived_at IS NULL AND g.name=? AND n.key=?').all(wsId, graphName, nodeKey);
+export const publishedNodePromptOf = (db: SqlDb, nodeId: string, wsId: SqlRow) =>
+  db.prepare("SELECT n.prompt FROM graph_nodes n JOIN graph_versions gv ON gv.id=n.graph_version_id JOIN graphs g ON g.id=gv.graph_id WHERE n.id=? AND gv.status='published' AND g.workspace_id=? AND g.archived_at IS NULL").get(nodeId, wsId);

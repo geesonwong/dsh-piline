@@ -85,10 +85,12 @@ await build({
   logLevel: 'info',
 });
 
-/* Agent 树根节点排序的纯逻辑，同样单独产出供 tests/unit 引用。 */
+/* 客户端纯逻辑三合一份：画布几何、任务筛选/视图/diff、文本/时间/归属解析。 */
 await build({
-  entryPoints: ['src/client/features/agents/treeSort.ts'],
-  outfile: 'lib/client/features/agents/treeSort.js',
+  entryPoints: ['src/client/lib/canvas-math.ts', 'src/client/lib/task-logic.ts', 'src/client/lib/text-utils.ts'],
+  outdir: 'lib',
+  outbase: 'src',
+  entryNames: '[dir]/[name]',
   format: 'esm',
   target: 'es2022',
   charset: 'utf8',

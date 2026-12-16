@@ -3,12 +3,14 @@ import { acquireLock, type LockHandle } from './lock.js';
 import { ensureDatabase } from './migrator.js';
 import { canonicalPath, ensureGlobalDataDir, ensureWorkspaceDataDir, prepareGlobalDbPath, prepareWorkspaceDbPath, resolveWorkspaceDataDir } from './paths.js';
 import { PilineError } from './errors.js';
+import type { Row } from '../../shared/action-contracts.js';
+type Db = { prepare(sql: string): { get(...p: unknown[]): Row | undefined; all(...p: unknown[]): Row[]; run(...p: unknown[]): unknown }; close(): unknown };
 
-export interface WorkspaceStore { db: any; workspace: any; workspaceId: string; canonicalRoot: string; configDiag?: any; [key: string]: any; }
-export interface WorkspaceContext { readonly db: any; readonly workspaceId: string; readonly workspace: any; readonly globalDb: any; readonly sessionId: string | null; readonly canonicalRoot: string; readonly store: WorkspaceStore; }
+export interface WorkspaceStore { db: Db; workspace: Row; workspaceId: string; canonicalRoot: string; configDiag?: Row; [key: string]: any; }
+export interface WorkspaceContext { readonly db: Db; readonly workspaceId: string; readonly workspace: Row; readonly globalDb: Db; readonly sessionId: string | null; readonly canonicalRoot: string; readonly store: WorkspaceStore; }
 
 export class StoreManager {
-  globalDb: any = null; globalReady = false; closed = false;
+  globalDb: Db | null = null; globalReady = false; closed = false;
   stores = new Map<string, WorkspaceStore>();
   locks = new Map<string, LockHandle>();
 
@@ -21,7 +23,7 @@ export class StoreManager {
       throw error;
     }
   }
-  openGlobal(ctx: any, { schemaPath, seedPath, instanceId, pluginVersion = __PLUGIN_VERSION__ }: any) {
+  openGlobal(ctx: Row, { schemaPath, seedPath, instanceId, pluginVersion = __PLUGIN_VERSION__ }: Row) {
     if (this.closed) throw new Error('StoreManager is closed');
     if (this.globalReady && this.globalDb) return { db: this.globalDb, created: false };
     return this.withDirLock(ensureGlobalDataDir(ctx), { owner: 'piline-global' }, () => {
@@ -31,15 +33,15 @@ export class StoreManager {
     });
   }
   getStore(workspacePath: string): WorkspaceStore | null { return workspacePath ? (this.stores.get(canonicalPath(workspacePath)) || null) : null; }
-  resolveWorkspace(ctx: any, sessionId?: string | null) {
-    const valid = (ctx.workspaceRegistry?.list?.() || []).filter((w: any) => typeof w?.path === 'string' && w.path.trim() !== '');
+  resolveWorkspace(ctx: Row, sessionId?: string | null) {
+    const valid = (ctx.workspaceRegistry?.list?.() || []).filter((w: Row) => typeof w?.path === 'string' && w.path.trim() !== '');
     if (!valid.length) throw new PilineError('workspace/none', 'Open a workspace first; PiLine needs a workspace for task data.', 503);
     if (!sessionId) return valid[0];
-    const hit = valid.find((w: any) => Array.isArray(w.sessionIds) && w.sessionIds.includes(sessionId)) || this.findStoreBySession(sessionId)?.workspace;
+    const hit = valid.find((w: Row) => Array.isArray(w.sessionIds) && w.sessionIds.includes(sessionId)) || this.findStoreBySession(sessionId)?.workspace;
     if (hit) return hit;
     throw new PilineError('workspace/session', 'This session is not attached to a workspace.', 404);
   }
-  openWorkspace(ws: any, { schemaPath, seedPath, onOpened }: any): WorkspaceStore {
+  openWorkspace(ws: Row, { schemaPath, seedPath, onOpened }: Row): WorkspaceStore {
     if (this.closed) throw new Error('StoreManager is closed');
     const canonicalRoot = canonicalPath(ws.path), existing = this.stores.get(canonicalRoot);
     if (existing) { existing.workspace = ws; return existing; }
@@ -59,7 +61,7 @@ export class StoreManager {
     return null;
   }
   contextFor(store: WorkspaceStore, sessionId: string | null = null): WorkspaceContext {
-    return Object.freeze({ db: store.db, workspaceId: store.workspaceId, workspace: store.workspace, globalDb: this.globalDb, sessionId: sessionId ?? null, canonicalRoot: store.canonicalRoot, store });
+    return Object.freeze({ db: store.db, workspaceId: store.workspaceId, workspace: store.workspace, globalDb: this.globalDb as Db, sessionId: sessionId ?? null, canonicalRoot: store.canonicalRoot, store });
   }
   close(): void {
     if (this.closed) return;

@@ -17,7 +17,7 @@ import { newTestService } from '../fixtures/seed-fixture.mjs';
 import { openDemo, seedDemo } from '../fixtures/demo-fixture.mjs';
 import { ensureDatabase, SCHEMA_VERSION } from '../../lib/host/core/migrator.js';
 import { createLegacyWorkspaceDb } from '../fixtures/legacy-db.mjs';
-import { fitCenter, taskFlowLayout, FIT_MIN_SCALE } from '../../lib/shared/canvas-fit.js';
+import { fitCenter, taskFlowLayout, FIT_MIN_SCALE } from '../../lib/client/lib/canvas-math.js';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 const workspaceSchema = readFileSync(`${here}../../db/workspace/schema.sql`, 'utf8');

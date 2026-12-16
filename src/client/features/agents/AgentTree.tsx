@@ -4,13 +4,14 @@ import { useOutsideClose } from '../../store/piline-store';
 import { relativeTime } from '../../lib/format';
 import { loadTreeUi, saveTreeUi } from '../../store/prefs';
 import { postAction } from '../../store/api';
+import { useAsyncAction } from '../../store/panel-context';
 import { ArchiveIcon, ChevronsIcon, DotIcon, FoldIcon, FunnelIcon, SortIcon, StatusIcon, UnarchiveIcon } from '../../components/Icons';
 import { EscapeCatch } from '../../components/Modal';
 import { Avatar } from '../../components/Avatar';
 import { SESSION_STATUSES, SESSION_STATUS_LABEL, TREE_FILTER_STATES } from '../../../shared/status';
-import { TREE_SORTS, normalizeTreeSort, sortTreeRoots } from './treeSort';
-import type { TreeSort } from './treeSort';
-import { chatTreeRoots, countTreeStates, hasArchivedRows, isArchived, matchesTreeState, normalizeTreeShowArchived, normalizeTreeShowClosed, pruneTree, visibleChatRoots, visibleTreeRoots } from './treeFilter';
+import { chatTreeRoots, countTreeStates, hasArchivedRows, isArchived, matchesTreeState, normalizeTreeShowArchived, normalizeTreeShowClosed, normalizeTreeSort, pruneTree, sortTreeRoots, TREE_SORTS, visibleChatRoots, visibleTreeRoots } from './treeFilter';
+import type { TreeSort } from './treeFilter';
+import type { UiRow } from '../../lib/types';
 
 /* 筛选 / 排序下拉按钮（2026-12-15 Geeson 定稿）：筛选条只留两个纯图标按钮（先筛选、后排序），点击开合面板；外部 pointerdown 关、Esc 关；不挂遮罩（R7）。
    选中即关面板；按钮只显示图标，当前项在面板里高亮打 ✓，名称走 aria-label / title。宿主 React 类型里没有 useId，用模块级计数生成面板 id（aria-controls 用）。 */
@@ -37,17 +38,17 @@ const TREE_STATE_LABEL: Record<string, string> = SESSION_STATUS_LABEL;
 const SORT_LABEL: Record<TreeSort, string> = { recent: 'agents.tree.sort.recent', title: 'agents.tree.sort.title' };
 const FILTER_KEYS = ['all', ...TREE_FILTER_STATES] as const;
 const FILTER_LABEL: Record<string, string> = { all: 'agents.tree.f.all', ...Object.fromEntries(TREE_FILTER_STATES.map(s => [s, TREE_STATE_LABEL[s]])) };
-const treeStateOf = (t: any) => ((SESSION_STATUSES as readonly string[]).includes(t.state) ? t.state : (t.status === 'running' ? 'running' : 'idle'));
+const treeStateOf = (t: UiRow) => ((SESSION_STATUSES as readonly string[]).includes(t.state) ? t.state : (t.status === 'running' ? 'running' : 'idle'));
 /* 偏好迁移：旧偏好里存的其它筛选值（planned / idle / done …）读入时归到「全部」；排序缺省「按最近活跃」。 */
 const bootStatusF = (raw: unknown): string => (raw === 'running' || raw === 'closed' ? raw : 'all');
 /* 「按标题」按根行显示的文字排（任务编号 + 标题，如「011-待决策卡片样式预览」），编号按数值比较；没有显示名时退回任务标题。 */
-const treeSortPick = (n: any) => ({ title: n.label || n.taskTitle, lastActive: n.lastActive });
-const flatOf = (list: any[], acc: any[] = []) => { for (const n of list) { acc.push(n); flatOf(n.children || [], acc); } return acc; };
+const treeSortPick = (n: UiRow) => ({ title: n.label || n.taskTitle, lastActive: n.lastActive });
+const flatOf = (list: UiRow[], acc: UiRow[] = []) => { for (const n of list) { acc.push(n); flatOf(n.children || [], acc); } return acc; };
 
-export function AgentTree({ treeData, agents, instances, tasks, chats, onOpen, hideTitle, sessionId, setToast }: any) {
+export function AgentTree({ treeData, agents, instances, tasks, chats, onOpen, hideTitle, sessionId, setToast }: UiRow) {
   void agents; /* 客户端守卫（agent-tree-sidebar）锁定此解构签名；任务状态改由 tasks 清单取（2026-12-15 定稿）。 */
   /* v0.4 M4：树直接读 agent_sessions 行——instances 以 sessionRowId（行 id）对齐取会话名。 */
-  const instBySession = new Map<string, any>((instances || []).map((i: any) => [String(i.id), i]));
+  const instBySession = new Map<string, any>((instances || []).map((i: UiRow) => [String(i.id), i]));
   const ui0 = useRef<any>(null); if (ui0.current === null) ui0.current = loadTreeUi();
   /* 旧偏好里的 task 字段（任务下拉）已废弃：读入时直接忽略，不再写回。 */
   const [statusF, setStatusF] = useState(bootStatusF(ui0.current.status));
@@ -57,7 +58,8 @@ export function AgentTree({ treeData, agents, instances, tasks, chats, onOpen, h
   const [showArchived, setShowArchived] = useState(() => normalizeTreeShowArchived(ui0.current.showArchived));
   const [sort, setSort] = useState<TreeSort>(() => normalizeTreeSort(ui0.current.sort));
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set(Array.isArray(ui0.current.collapsed) ? ui0.current.collapsed : [])), [pop, setPop] = useState<string | null>(null);
-  const [pendingId, setPendingId] = useState<string | null>(null), [actionError, setActionError] = useState<string | null>(null);
+  const [pendingId, setPendingId] = useState<string | null>(null);
+  const { error: actionError, setError: setActionError, run } = useAsyncAction();
   const popTimer = useRef<any>(null), bootRef = useRef(false);
   useEffect(() => { saveTreeUi({ status: statusF, sort, collapsed: [...collapsed], showClosed, showArchived }); }, [statusF, sort, collapsed, showClosed, showArchived]);
   useEffect(() => () => clearTimeout(popTimer.current), []);
@@ -65,7 +67,7 @@ export function AgentTree({ treeData, agents, instances, tasks, chats, onOpen, h
   const nested = Array.isArray(treeData) ? treeData : [];
   /* v0.4 M4：根就是各任务的 L1 负责人会话（可能暂无 L2 子会话），不再过滤空子树的根。 */
   /* 生效范围：所属任务在 state.tasks 里（已归档任务的会话不漏进来）且任务未收口；勾选后才加上已收口任务的会话。 */
-  const taskById = new Map<string, any>((Array.isArray(tasks) ? tasks : []).map((t: any) => [String(t?.id), t]));
+  const taskById = new Map<string, any>((Array.isArray(tasks) ? tasks : []).map((t: UiRow) => [String(t?.id), t]));
   /* v30 会话归档只是显示标记：archived 且未勾 showArchived → 不显示（含 L1 根整棵子树与归档的 L2 子行）；L1 根归档隐藏整棵子树。 */
   const scoped = visibleTreeRoots(nested, { showClosed, showArchived, taskById });
   /* v29 直接对话：solo 会话按设计不进任务树数据（agentTree），这里按 state.agentChats 补成与任务根并列的独立根行。
@@ -84,19 +86,19 @@ export function AgentTree({ treeData, agents, instances, tasks, chats, onOpen, h
 
   /* v30 归档 / 取消归档：调 Host 写动作（agent.session.archive / unarchive），成功后 postAction 把返回的完整 state 合并进缓存，树自动刷新。
      行号取 sessionRowId（agent_sessions.id）；失败在行内与 toast 提示，不留假成功。 */
-  const toggleArchived = async (t: any) => {
+  const toggleArchived = async (t: UiRow) => {
     const id = String(t.sessionRowId || '');
     if (!id || pendingId) return;
-    setPendingId(id); setActionError(null);
-    const r = await postAction('workspace', isArchived(t) ? 'agent.session.unarchive' : 'agent.session.archive', { id }, sessionId);
+    setPendingId(id);
+    const r = await run(() => postAction('workspace', isArchived(t) ? 'agent.session.unarchive' : 'agent.session.archive', { id }, sessionId));
     setPendingId(null);
-    if (!r.ok) { const msg = errText(r.error, r.code); setActionError(msg); if (typeof setToast === 'function') setToast({ text: msg, kind: 'error' }); }
+    if (r && !r.ok) { const msg = errText(r.error, r.code); setActionError(msg); if (typeof setToast === 'function') setToast({ text: msg, kind: 'error' }); }
   };
 
   /* 全部折叠：所有带子节点的行（按当前显示的树）一起收起；不提供「全部展开」。 */
   const collapseAll = () => setCollapsed(new Set(items.flatMap(n => (n.children || []).length ? [String(n.key || n.sessionId)] : [])));
   const toggle = (key: string) => setCollapsed(prev => { const next = new Set(prev); next.has(key) ? next.delete(key) : next.add(key); return next; });
-  const renderRow = (t: any) => {
+  const renderRow = (t: UiRow) => {
     const short = String(t.sessionId || '').replace(/^session-/, '').slice(0, 8), isRoot = !t.depth, kids = t.children || [], open = !collapsed.has(t.key);
     const name = t.label || t.name || short || t.key, when = t.lastActive ? relativeTime(new Date(Number(t.lastActive)).toISOString()) : '';
     const state = treeStateOf(t), stateWord = tr(TREE_STATE_LABEL[state]);
@@ -129,7 +131,7 @@ export function AgentTree({ treeData, agents, instances, tasks, chats, onOpen, h
           {t.depth >= 1 ? <><span className="k">{tr('agents.tree.popNode')}</span><span className="v">{t.nodeName || '—'}</span></> : null}</>}
         <span className="k">{tr('agents.tree.popLastActive')}</span><span className="v">{when || tr('agents.tree.noActivity')}</span></span> : null}</div>);
   };
-  const renderTree = (node: any): React.ReactNode[] => [renderRow(node), ...(collapsed.has(node.key) ? [] : (node.children || [])).flatMap(renderTree)];
+  const renderTree = (node: UiRow): React.ReactNode[] => [renderRow(node), ...(collapsed.has(node.key) ? [] : (node.children || [])).flatMap(renderTree)];
 
   return (<div className="pl-tree">
     {hideTitle ? null : <h4>{tr('agents.tree.title')}</h4>}

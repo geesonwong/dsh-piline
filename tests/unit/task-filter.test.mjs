@@ -5,7 +5,7 @@
    - 待推进 = 只看带任一关注标记的任务，下拉保持原勾选但被锁定，回关后恢复可改。 */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import * as f from '../../lib/shared/task-filter.js';
+import * as f from '../../lib/client/lib/task-logic.js';
 import { TASK_STATUSES, taskStatusOf } from '../../lib/shared/status.js';
 
 const task = (status, attention = []) => ({ status, attention });

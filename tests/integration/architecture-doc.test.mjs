@@ -35,7 +35,7 @@ test('S7 文档守卫：architecture 文件自身存在且含边界/模块地图
 test('S7 文档守卫：源码文件数与 schema 表/索引/触发器计数与实测一致', () => {
   const tsx = list(join(ROOT, 'src'), /\.(ts|tsx)$/);
   const css = list(join(ROOT, 'src'), /\.css$/);
-  assert.equal(tsx.length, 124, `src TS/TSX 文件数桩 ${tsx.length}`);
+  assert.equal(tsx.length, 94, `src TS/TSX 文件数桩 ${tsx.length}`);
   assert.equal(css.length, 6, `src CSS 文件数 ${css.length}`);
   assert.ok(doc.includes(`${tsx.length} TS/TSX`), `文档必须写 TS/TSX=${tsx.length}`);
   assert.ok(doc.includes(`${css.length} CSS`), `文档必须写 CSS=${css.length}`);

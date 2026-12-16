@@ -5,12 +5,11 @@ import tasksCss from './styles/tasks.css';
 import workflowCss from './styles/workflow.css';
 import agentsSkillsCss from './styles/agents-skills.css';
 import settingsGateCss from './styles/settings-gate.css';
-import { tr } from './i18n';
-import { syncHostTheme } from './store/theme';
+import { tr, useLang } from './i18n';
+import { syncHostTheme, usePluginTheme } from './store/theme';
 import { startSse } from './store/sse';
 import { OverlayMount, setOverlayLive } from './bridge/overlay';
 import { Icon } from './components/Icons';
-import { guarded } from './components/SlotGuard';
 import { WorkspacePanel } from './features/shells/WorkspacePanel';
 import { GlobalPanel } from './features/shells/GlobalPanel';
 import { createAutoOpenSidebar, TAB_KIND } from './bridge/autoOpen';
@@ -19,6 +18,41 @@ import { TAB_ID, cacheFor, load } from './store/piline-store';
 const ALL_STYLES = [tokensCss, primitivesCss, tasksCss, workflowCss, agentsSkillsCss, settingsGateCss].join('\n');
 const WorkspaceSidebar = (props: any) => <WorkspacePanel sessionId={props?.sessionId} compact ctx={props?.ctx} />;
 const TabTitle = () => <span className="pl-rt-title"><Icon size={16} />PiLine</span>;
+
+
+type SlotGuardProps = { label?: string; children?: React.ReactNode };
+
+export class SlotGuard extends React.Component<SlotGuardProps, { error: any }> {
+  state = { error: null as any };
+  static getDerivedStateFromError(error: any) { return { error }; }
+  componentDidCatch(error: any, info: any) {
+    const key = 'plCrash_' + (this.props.label || 'slot');
+    try { (window as any)[key] = String(error?.stack || error).replace(/https?:\/\/[^\s)]+/g, 'URL').slice(0, 1600); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ }
+    try { (window as any)[key + '_tree'] = String(info?.componentStack || '').slice(0, 1600); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ }
+  }
+  render() {
+    if (!this.state.error) return this.props.children as React.ReactElement;
+    return <CrashRoot label={this.props.label} error={this.state.error} onRetry={() => this.setState({ error: null })} />;
+  }
+}
+
+function CrashRoot({ label, error, onRetry }: { label?: string; error: any; onRetry: () => void }) {
+  const lang = useLang(), theme = usePluginTheme();
+  return (
+    <div className="pl-root" data-pl-theme={theme.resolved} lang={lang === 'en' ? 'en' : 'zh-CN'}>
+      <div className="pl-error">
+        {tr('guard.error', { label: label ? tr(label) : tr('nav.viewPiLine'), error: String(error?.message || error) })}
+        <div style={{ marginTop: 8 }}><button type="button" className="pl-button" onClick={onRetry}>{tr('common.retry')}</button></div>
+      </div>
+    </div>
+  );
+}
+
+export function guarded(label: string, target: any): any {
+  if (typeof target !== 'function') return <SlotGuard label={label}>{target}</SlotGuard>;
+  const Component = target;
+  return function Guarded(props: any) { return <SlotGuard label={label}><Component {...props} /></SlotGuard>; };
+}
 
 const plugin = {
   inject: ['slots', 'sidebarRight', 'sidebarRightTabs', 'theme', 'uiWorkspace', 'layout'],

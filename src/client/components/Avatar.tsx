@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { avatarBg, taskSegments } from '../lib/task-format';
+import { avatarBg, taskSegments } from '../lib/task-logic';
 
 export function Avatar({ agent, size }: { agent?: any; size?: 'big' | number }) {
   const big = size === 'big', px = typeof size === 'number' ? size : null;

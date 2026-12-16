@@ -1,6 +1,5 @@
 // Shared host/client domain contracts (single source of truth, zero deps).
 
-type Dict = Record<string, any>;
 export type Scope = 'workspace' | 'global';
 /** v29：solo＝Agent 直接对话会话（顶层、不挂任务）。任务类工具的执行守卫拒绝 solo。 */
 export type ActorRole = 'L0' | 'L1' | 'L2' | 'solo';
@@ -12,18 +11,7 @@ export type TaskColumnId = (typeof TASK_COLUMN_IDS)[number];
 export const TASK_REQUIRED_COLUMNS: readonly TaskColumnId[] = ['id', 'title', 'stage', 'status'];
 export const DEFAULT_TASK_COLUMNS: TaskColumnId[] = [...TASK_COLUMN_IDS];
 
-export const READONLY_WORKSPACE_ACTIONS: ReadonlySet<string> = new Set([
-  'skills.stats', 'skill.read', 'skill.get', 'skill.list', 'task.dir', 'task.note.get',
-  'task.columns.get', 'workspace.prompt.preview', 'config.status', 'piline.diagnostics', 'workspace.taskDirs.get', 'agent.chats', 'agent.chat.preview',
-]);
-export const READONLY_GLOBAL_ACTIONS: ReadonlySet<string> = new Set(['skills.stats', 'skill.read']);
-
-export function isReadonlyAction(scope: Scope, type: string | undefined | null, payload?: Dict | null): boolean {
-  const t = String(type || '');
-  if (scope === 'global') return READONLY_GLOBAL_ACTIONS.has(t);
-  if (READONLY_WORKSPACE_ACTIONS.has(t)) return true;
-  return t === 'file.open' && (Boolean(payload?.probe) || !payload?.mode || payload.mode === 'probe');
-}
+export { READONLY_WORKSPACE_ACTIONS, READONLY_GLOBAL_ACTIONS, isReadonlyAction } from './action-contracts.js';
 
 /** v29：一条 Agent 直接对话会话。agentRef＝工作区 Agent id 或 `shared:agent:<id>`（与 Agent 页卡片 id 同键）。 */
 

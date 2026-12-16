@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import * as status from '../../lib/shared/status.js';
-import { ZEN_MODE_LABEL } from '../../lib/shared/task-filter.js';
+import { ZEN_MODE_LABEL } from '../../lib/client/lib/task-logic.js';
 
 const dict = JSON.parse(readFileSync(new URL('../../docs/i18n-dictionary-v1.json', import.meta.url), 'utf8'));
 const schema = readFileSync(new URL('../../db/workspace/schema.sql', import.meta.url), 'utf8');

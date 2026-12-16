@@ -1,7 +1,7 @@
 // 任务视图纯逻辑守卫（A6 校准：源码/CSS 形状断言已退役，见 R3/shape-guard-ledger.md）。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { priorityColorKey, bulkExpandState, collapseToTasksState } from '../../lib/shared/task-view.js';
+import { priorityColorKey, bulkExpandState, collapseToTasksState } from '../../lib/client/lib/task-logic.js';
 
 test('priorityColorKey maps P0..P4 to p0..p4 and rejects everything else', () => {
   for (let p = 0; p <= 4; p += 1) assert.equal(priorityColorKey(p), `p${p}`);
