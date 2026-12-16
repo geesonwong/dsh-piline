@@ -97,6 +97,7 @@ export function DecisionPanel(props: UiRow) {
   const doneText = isBlocked ? tr('dp.resolved') : ignored ? tr('dp.ignoredDone', { name: asker, n: done }) : isGate ? tr('dp.decided') : tr('dp.batchDone', { name: asker, receipt: done });
   const closeBar = (label = tr('dp.close')) => <div className="pl-dp-bar"><button className="pl-button" onClick={close}>{label}</button></div>;
   const gone = <div className="pl-dp-body">{tr('dp.gone')}{closeBar()}</div>;
+  const area = (rows: number, placeholder: string, disabled: boolean, value: string, onChange: (v: string) => void) => <textarea className="pl-dp-text" rows={rows} value={value} placeholder={placeholder} disabled={disabled} onChange={e => onChange(e.target.value)} />;
   const footer = (<>{error ? <div className="pl-dp-error" role="alert">{error}</div> : null}
     {done ? <div className="pl-dp-done">{doneText}</div> : null}
     <div className="pl-dp-bar">
@@ -114,7 +115,7 @@ export function DecisionPanel(props: UiRow) {
           <div className="pl-dp-sec">{tr('dp.ignoreConfirmTitle')}</div>
           <div className="pl-dp-bg"><span className="pl-dp-qdetail pre">{tr('dp.ignoreConfirmBody', { name: asker, n: batch.length })}</span></div>
           <div className="pl-dp-opt static" role="presentation"><span className="tx"><span className="l">{tr('dp.ignoreNoteLabel', { name: asker })}</span></span></div>
-          <textarea className="pl-dp-text" rows={2} value={comment} placeholder={tr('dp.resolveNote')} disabled={busy} onChange={e => setComment(e.target.value)} />
+          {area(2, tr('dp.resolveNote'), busy, comment, setComment)}
           {error ? <div className="pl-dp-error" role="alert">{error}</div> : null}
           <div className="pl-dp-bar"><button className="pl-button ghost" onClick={() => { setConfirmIgnore(false); setError(null); }} disabled={busy}>{tr('dp.ignoreCancel')}</button>
             <span className="pl-spacer" /><button className="pl-button warn" onClick={ignore} disabled={busy}>{busy ? tr('dp.working') : tr('dp.ignoreConfirm')}</button></div>
@@ -129,7 +130,7 @@ export function DecisionPanel(props: UiRow) {
             <OptionRow label={tr(label)} desc={id === 'reassign' && !reassignable.length ? tr('dp.noReassignable') : tr(desc)} on={choice === id} onClick={() => { setChoice(id); setDest(id === 'reassign' ? (reassignable[0]?.agentId || null) : null); }} />
             {id === 'reassign' && choice === 'reassign' && reassignable.length ? <div className="pl-dp-dest">{tr('dp.pickAgent')}{reassignable.map((s: UiRow) => <button key={s.agentId} className={'pl-button sm' + (dest === s.agentId ? ' primary' : '')} onClick={() => setDest(s.agentId)}>{s.name}</button>)}</div> : null}
           </React.Fragment>))}
-          <textarea className="pl-dp-text" rows={2} value={comment} placeholder={tr('dp.resolveNote')} disabled={busy || !!done} onChange={e => setComment(e.target.value)} />{footer}</>)}
+          {area(2, tr('dp.resolveNote'), busy || !!done, comment, setComment)}{footer}</>)}
         </div>)
         : isGate ? (<div className="pl-dp-body">
           <div className="pl-dp-flow">{steps.map((s: UiRow, i: number) => <React.Fragment key={s.id}>{i ? <span className={'ln' + (isStepDone(s.status) ? ' done' : '')} /> : null}<span className={'st' + (isStepDone(s.status) ? ' done' : '') + (s.id === node?.id ? ' cur' : '')}><i />{s.name}</span></React.Fragment>)}</div>
@@ -145,7 +146,7 @@ export function DecisionPanel(props: UiRow) {
             {choice === 'rework' && targets.length === 1 ? <div className="pl-dp-dest one">→ {targets[0].name} {tr('dp.reworkCount', { n: targets[0].used, max: targets[0].max })}</div> : null}
             <OptionRow label={tr('gate.abort')} desc={tr('dp.abortDesc')} on={choice === 'abort'} onClick={() => setChoice('abort')} />
             {choice === 'rework' ? <div className="pl-dp-sec">{tr('dp.reworkComment')}</div> : null}
-            <textarea className="pl-dp-text" rows={3} value={comment} placeholder={tr('dp.reworkPlaceholder')} disabled={busy} onChange={e => setComment(e.target.value)} />{footer}
+            {area(3, tr('dp.reworkPlaceholder'), busy, comment, setComment)}{footer}
             {history.length ? <div className="pl-dp-history"><div className="pl-dp-sec">{tr('dp.history')}</div>
               {history.map((e: UiRow, i: number) => <div key={i} className="h"><span className="pl-chip">{clockOf(e.createdAt)}</span>
                 <span>{EVENT_LABEL[e.type] ? tr(EVENT_LABEL[e.type]) : String(e.type || '')}</span>{e.note ? <span className="note">{String(e.note).slice(0, 80)}</span> : null}</div>)}</div> : null}
@@ -156,7 +157,7 @@ export function DecisionPanel(props: UiRow) {
           <div className="pl-dp-bg"><span className="pl-dp-q">{String(cur.question || '')}</span>{cur.detail ? <span className="pl-dp-qdetail">{String(cur.detail)}</span> : null}</div>
           {(cur.options || []).length ? <div className="pl-dp-sec">{tr(cur.multi ? 'dp.pickMulti' : 'dp.pick')}</div> : null}
           {(cur.options || []).map((o: UiRow, i: number) => <OptionRow key={'o' + i} label={o.label} desc={o.description} recommended={o.recommended} multi={!!cur.multi} letter={ASK_LETTERS[i]} on={curDraft.selected.includes(o.label)} onClick={() => togglePick(cur.id, o.label, !!cur.multi)} />)}
-          <textarea className="pl-dp-text" rows={3} value={curDraft.text} placeholder={tr('dp.freeTextAsk')} disabled={busy || !!done} onChange={e => setText(cur.id, e.target.value)} />{footer}</div>)
+          {area(3, tr('dp.freeTextAsk'), busy || !!done, curDraft.text, v => setText(cur.id, v))}{footer}</div>)
         : gone}
     </div></div></>);
 }

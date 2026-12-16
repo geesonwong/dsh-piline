@@ -4,7 +4,8 @@ import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
 type Db = any;
-type Row = Record<string, any>;
+import type { Row } from '../../shared/action-contracts.js';
+export type { Row };
 const META_TABLES = new Set(['global_meta', 'workspace_meta']);
 const rmQuiet = (p: string) => { try { if (existsSync(p)) unlinkSync(p); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ } };
 

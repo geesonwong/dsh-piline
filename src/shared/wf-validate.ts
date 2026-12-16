@@ -2,7 +2,7 @@
 import { ownedSkillsConflictErrors, parseOwnedSkills, validateOwnedSkillRefs,
   validateOwnedSkills, type OwnedSkill } from './owned-skills.js';
 
-type Row = Record<string, any>;
+import type { Row } from './action-contracts.js';
 
 const NODE_ITEM_MAX = 120;
 

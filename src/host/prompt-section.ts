@@ -5,8 +5,7 @@ import { PROMPT_LAYER_AGENT_TITLE, PROMPT_LAYER_NODE_TITLE, PROMPT_LAYER_PROJECT
 import { agentBasePrompt, projectPromptOfDb } from './domain/skills-config.js';
 import { soloPromptText } from './domain/agent-chat.js';
 import { activeNodePromptOf } from './repo/session-repo.js';
-import { table } from './core/db.js';
-type Row = Record<string, any>;
+import { table, type Row } from './core/db.js';
 
 export const PROJECT_CONTEXT_SECTION_NAME = 'piline/project-context', PROJECT_CONTEXT_SECTION_ORDER = 4000;
 const warned = new Set<string>(), warnOnce = (msg: string) => { if (!warned.has(msg)) { warned.add(msg); console.warn(msg); } };

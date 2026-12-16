@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { parseStoredOptions } from '../../shared/ask-batch.js';
 import { mustGet } from '../core/errors.js';
 import { insertRow, table } from '../core/db.js';
+import { agentSlugExpr } from './design-repo.js';
 
 /* ST-25：复用 shared/status 的 LEGACY_TASK_VIEW_STATUS，不再抄一份旧 UI 状态映射。 */
 export const statusOf = (s: string) => (LEGACY_TASK_VIEW_STATUS as Record<string, string>)[s] || s;
@@ -181,12 +182,8 @@ export const sessionRowsOfTask = (db: SqlDb, versionId: SqlRow, taskId: string) 
      LEFT JOIN agents a ON a.id=ai.agent_id
      WHERE ai.task_id=?
      ORDER BY (ai.role='L1') DESC, ai.seq, ai.spawned_at`).all(versionId, taskId);
-export const l1SlugRowOf = (tx: SqlDb, l1AgentId: string | null) => tx.prepare(`SELECT CASE WHEN a.name GLOB 'shared_*'
-      THEN COALESCE((SELECT p.name FROM agents p WHERE p.display_name = a.display_name AND p.name NOT GLOB 'shared_*' AND p.deleted_at IS NULL ORDER BY p.created_at, p.rowid LIMIT 1), a.name)
-      ELSE a.name END n FROM agents a WHERE a.id=?`).get(l1AgentId)?.n || null;
-export const assignmentSlugRows = (tx: SqlDb, versionId: string) => tx.prepare(`SELECT na.*, CASE WHEN ag.name GLOB 'shared_*'
-      THEN COALESCE((SELECT p.name FROM agents p WHERE p.display_name = ag.display_name AND p.name NOT GLOB 'shared_*' AND p.deleted_at IS NULL ORDER BY p.created_at, p.rowid LIMIT 1), ag.name)
-      ELSE ag.name END slug
+export const l1SlugRowOf = (tx: SqlDb, l1AgentId: string | null) => tx.prepare(`SELECT ${agentSlugExpr('agents')} n FROM agents a WHERE a.id=?`).get(l1AgentId)?.n || null;
+export const assignmentSlugRows = (tx: SqlDb, versionId: string) => tx.prepare(`SELECT na.*, ${agentSlugExpr('agents', 'ag')} slug
     FROM node_assignments na LEFT JOIN agents ag ON ag.id=na.agent_id WHERE na.graph_version_id=? ORDER BY na.created_at, na.node_key`).all(versionId);
 
 export const recentActiveTasks = (db: SqlDb) => table(db, 'tasks').findAll("status IN ('running','paused') ORDER BY created_at DESC LIMIT 10").map((r: SqlRow) => ({ displayId: r.display_id, title: r.title }));

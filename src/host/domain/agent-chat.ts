@@ -4,7 +4,7 @@
 // solo 行在首条消息之前落库，组装时即注入「项目提示词 → Agent 提示词 → 直接对话说明」（见 prompt-section.ts）。
 import { randomUUID } from 'node:crypto';
 import { PilineError, assertCond } from '../core/errors.js';
-import { table, withImmediateTx } from '../core/db.js';
+import { table, withImmediateTx, type Row } from '../core/db.js';
 import { type WorkspaceContext } from '../core/store-manager.js';
 import { splitProviderModel } from '../../shared/wf-validate.js';
 import { agentBasePrompt, projectPromptOfDb } from './skills-config.js';
@@ -13,7 +13,6 @@ import { canOpenTopLevelL1, openTopLevelSession } from './l1-session.js';
 import { chatEffortOf, chatEffortsOf, chatModelOf, chatModelsOf, rememberChatEffort, rememberChatModel } from '../repo/collab-repo.js';
 import { listSoloChats, nextSoloSeq } from '../repo/session-repo.js';
 import { type SqlRow } from '../repo/sql-types.js';
-type Row = Record<string, any>;
 
 export const SHARED_AGENT_PREFIX = 'shared:agent:';
 

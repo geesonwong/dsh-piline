@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { assertCond, mustGet } from '../core/errors.js';
-import { insertRow, table, withImmediateTx } from '../core/db.js';
+import { insertRow, table, withImmediateTx, type Row } from '../core/db.js';
 import { syncGlobalSkillPackages } from '../core/migrator.js';
 import { type WorkspaceContext } from '../core/store-manager.js';
 import { embeddedOwnedSkillNames, ownedSkillNames, ownedSkillNamesNeedingCatalog, ownedSkillsConflictErrors, parseOwnedSkills, type OwnedSkill } from '../../shared/owned-skills.js';
@@ -13,7 +13,6 @@ import { deleteSetting, getSetting, setSetting } from '../repo/collab-repo.js';
 import { assertWorkspaceAgentId, createAgentDomain, firstAvailableAgent, globalBareId, resolveCreateGraphDefaultL1, saveAgentDomain } from './agent.js';
 import { AGENT_FILE_FORMAT, WORKFLOW_FILE_FORMAT, configExportAllDomain, discoverWorkspaceSkills, fallbackReservedSkillNames, findProjectRoot, listConfigFiles, readConfigFile, recordConfigError, requireSkillCatalog, resolveConfigDirs, validateOwnedSkillListAsync, validateOwnedSkillListSync, writeOwnedSkills } from './skills-config.js';
 import { reconcileTasks } from './task-engine.js';
-type Row = Record<string, any>;
 
 const KEY_RE = /^[A-Za-z0-9_-]{1,64}$/, BUILTIN_PRESETS_KEY = 'builtin_presets';
 

@@ -1,7 +1,7 @@
 // Thin HTTP JSON + SSE routes over PilineService.
 import { PilineError } from '../core/errors.js';
 import { isReadonlyAction } from '../../shared/contracts.js';
-type Row = Record<string, any>;
+import type { Row } from '../../shared/action-contracts.js';
 
 const JSON_HEADERS = { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' };
 const ok = (data: unknown) => Response.json({ ok: true, data }, { headers: JSON_HEADERS });

@@ -105,6 +105,7 @@ export function TasksView(props: UiRow) {
     return <button className={cls} aria-expanded={open} disabled={!hasNodes} aria-label={aria} title={aria} onClick={e => toggleTaskNodes(t, e)}><FoldIcon open={open} size={14} /></button>;
   };
 
+  const nodeWho = (n: UiRow) => { const who = nodeOwnerOf(agents, n); return { who, label: who ? nameOf(who) : '' }; };
   const taskCell = (id: string, t: UiRow, cur: UiRow, lead: UiRow) => {
     if (id === 'id') return idBtn(t);
     if (id === 'title') return <button className="pl-tt-title" onClick={() => openTask(t)} title={t.title}>{t.title}</button>;
@@ -121,8 +122,8 @@ export function TasksView(props: UiRow) {
     if (id === 'id') return <span className="pl-tsub-no">{nodeNo(n, i)}</span>;
     if (id === 'title') return <span className="pl-tsub-name" title={n.name}>{n.name}{isMarker(n) ? null : <NodeKindIcon kind={n.kind} size={10} />}</span>;
     if (id === 'owner') {
-      const who = nodeOwnerOf(agents, n); if (!who) return DASH;
-      const sid = n.assigneeRuntimeSessionId || '', label = nameOf(who);
+      const { who, label } = nodeWho(n); if (!who) return DASH;
+      const sid = n.assigneeRuntimeSessionId || '';
       return <button className="pl-tsub-agent" type="button" disabled={!sid} title={tr(sid ? 'tasks.detail.openSession' : 'tasks.nodeNoSession')} aria-label={sid ? tr('tasks.openNodeSession', { name: label }) : tr('tasks.nodeNoSession')} onClick={e => { e.stopPropagation(); openAgentSession(ctx, sid); }}><Avatar agent={who} size={22} /><span className="nm2">{label}</span></button>;
     }
     if (id === 'status') return <StatusCell row={n} size={13} />;
@@ -168,7 +169,7 @@ export function TasksView(props: UiRow) {
           <button className="pl-tc-title" onClick={() => openTask(t)} title={t.title}>{t.title}</button><div className="pl-tc-top">{statusBadge(t.status)}{taskStatusExtra(t) ? <span className="pl-status-extra">{taskStatusExtra(t)}</span> : null}<TimeCell at={t.updatedAt} /></div>
           <div className="pl-tc-meta" title={metaJoin([cur ? cur.name : '', lead ? nameOf(lead) : ''])}>{idBtn(t)}{cur ? <><span className="sep">·</span><span className="cur" title={cur.name}>{cur.name}</span></> : null}{lead ? <><span className="sep">·</span>{owner(lead, null, 18)}</> : null}</div><span className="pl-tc-prog">{`${st.done}/${st.total}`}</span>
           {open && hasNodes ? <div className="pl-tc-subs">{nodes.map((n: UiRow, i: number) => {
-            const who = nodeOwnerOf(agents, n), label = who ? nameOf(who) : '', st = nodeDisplayStatus(n);
+            const { who, label } = nodeWho(n), st = nodeDisplayStatus(n);
             return <div key={n.id || i} className={'pl-subrow compact' + (st === 'completed' || st === 'unexecuted' ? ' dim' : '')}>
               <span className="no">{nodeNo(n, i)}</span><span className="nm" title={n.name}>{n.name}</span><span className="kind">{isMarker(n) ? null : <NodeKindIcon kind={n.kind} size={12} iconOnly />}</span>
               {who ? <span className="who" title={label}><Avatar agent={who} size={18} /><span className="nm2">{label}</span></span> : <span className="who" />}

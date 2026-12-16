@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { PilineError, assertCond, mustGet } from '../core/errors.js';
-import { insertRow, table, withImmediateTx } from '../core/db.js';
+import { insertRow, table, withImmediateTx, type Row } from '../core/db.js';
 import { sessionKeyOf } from '../repo/design-repo.js';
 import { ensureWorkspaceDataDir } from '../core/paths.js';
 import { type WorkspaceContext } from '../core/store-manager.js';
@@ -18,7 +18,6 @@ import { archiveTopLevelSession, canOpenTopLevelL1, cancelTopLevelSession, isTop
 import { assertWorkspaceGraphId, firstAvailableAgent, instanceHandleOf, instanceRoleToken, l1DisplayName, templateGuardError } from './agent.js';
 import { agentBasePrompt, fallbackReservedSkillNames, projectPromptOfDb, requireSkillCatalog } from './skills-config.js';
 import { assignmentSlugRows, closeAllTaskSessionsKeep, edgeIterationsOf, flowSourceStatuses, flowTargetsOf, incEdgeIteration, l1SessionIdJoined, l1SlugRowOf, maxRunIterationOf, nodesWithAssigneeName, reopenTaskSessions, reworkSumOf, sessionRowsOfTask } from '../repo/execution-repo.js';
-type Row = Record<string, any>;
 export { padDisplayId };
 export { TASK_COLUMN_IDS, TASK_REQUIRED_COLUMNS, DEFAULT_TASK_COLUMNS, PROMPT_LAYER_AGENT_TITLE, PROMPT_LAYER_MISSION_TITLE, PROMPT_LAYER_NODE_TITLE, PROMPT_LAYER_PROJECT_TITLE, assertInsideTaskDir, normalizeTaskColumns, promptLayers, taskDirRoot };
 

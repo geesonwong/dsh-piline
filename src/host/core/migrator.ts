@@ -2,10 +2,9 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync, unlinkSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
-import { backupDatabase, openDatabase, readSchemaVersion, withImmediateTx } from './db.js';
+import { backupDatabase, openDatabase, readSchemaVersion, withImmediateTx, type Row } from './db.js';
 import { prepareWorkspaceDbPath } from './paths.js';
 import { parseSkillFrontmatter } from '../../shared/owned-skills.js';
-type Row = Record<string, any>;
 
 export const GLOBAL_SCHEMA_VERSION = 24, WORKSPACE_SCHEMA_VERSION = 31, SCHEMA_VERSION = WORKSPACE_SCHEMA_VERSION;
 const MIGRATIONS_DDL = 'CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY NOT NULL, name TEXT NOT NULL, checksum TEXT NOT NULL, applied_at INTEGER NOT NULL) STRICT;';

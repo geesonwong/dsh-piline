@@ -23,7 +23,7 @@
 
 | 事实 | 说明 |
 |---|---|
-| 类型系统 | 全仓 `tsconfig.json` **`strict: true`**，95 个 TS/TSX 源文件 0 error（另有 6 份 CSS）。禁 `any` 兜底、禁 `@ts-ignore`（确需时须在提交说明写明理由）。 |
+| 类型系统 | 全仓 `tsconfig.json` **`strict: true`**，94 个 TS/TSX 源文件 0 error（另有 6 份 CSS）。禁 `any` 兜底、禁 `@ts-ignore`（确需时须在提交说明写明理由）。 |
 | 构建 | `node scripts/build.mjs`：清空重建 `lib/`。逐文件编译 `src/shared/**`、`src/host/**`、`src/entry.ts` → `lib/index.js`；用 `single-host-react` 插件打包 `src/client/index.tsx` → `lib/client.js`。 |
 | 前端形态 | **Classic JSX**（非 automatic runtime）。全包只允许 **1 次 `require('react')`**，由构建插件保证；新增组件一律 `import React from 'react'` 走同一入口。 |
 | CSS | 6 份独立 CSS（`tokens / primitives / tasks / workflow / agents-skills / settings-gate`），由构建脚本以 text loader 内联。禁新增第 7 份全局样式表。 |
@@ -40,7 +40,7 @@
 |---|---|---|
 | `src/shared/` | 双端契约：`contracts.ts`（类型/常量/只读 action 白名单）、`wf-validate.ts`（工作流校验）、`owned-skills.ts` | 双端唯一真身，**禁在 Host 或 Client 各写一份** |
 | `src/host/core/` | 底座：`store-manager`（不可变 `WorkspaceContext`）、`db`、`migrator`、`change-bus`、`lock`、`paths`、`errors` | 只被上层依赖；**禁 import repo/domain/transport**；允许 `.prepare(`（底座豁免） |
-| `src/host/repo/` | 数据访问（6 个模块：5 聚合根 `design/execution/session/collab/skills-repo.ts` + `sql-types.ts`）。**SQL 只许出现在 repo/ 与 core/（db/migrator/store-manager 三件底座）** | 入参一律 `WorkspaceContext`，禁全局可变状态 |
+| `src/host/repo/` | 数据访问（5 个模块：4 聚合根 `design/execution/session/collab-repo.ts` + `sql-types.ts`）。**SQL 只许出现在 repo/ 与 core/（db/migrator/store-manager 三件底座）** | 入参一律 `WorkspaceContext`，禁全局可变状态 |
 | `src/host/domain/` | 业务规则：`task-engine`、`workflow`、`agent`、`session`、`interaction`、`state`、`skills-config` | 不写 SQL，只调 repo |
 | `src/host/transport/` | 接入层：`tools.ts`（48 个原生工具）、`actions.ts`（HTTP action 路由）、`routes.ts`、`commands.ts`（斜杠命令） | **禁写 `.prepare(`**；只做参数解析与委托 |
 | `src/host/service.ts` | 组合根 ＋ 薄门面（224 行）。宿主只认它 | 只做装配与委托，禁写业务逻辑 |

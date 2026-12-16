@@ -51,15 +51,14 @@
 | `change-bus.ts` | `noteChange(scopes?)` 版本号递增 + 订阅；`lastChangeMeta.scopes` 供 SSE 帧 |
 | `errors.ts` | `PilineError(code,message,status)`、`mustGet`、`assertCond` |
 
-### 2.2 `src/host/repo/`（6 文件：5 聚合根 Repository + `sql-types.ts`）— 唯一 SQL 归属地
+### 2.2 `src/host/repo/`（5 文件：4 聚合根 Repository + `sql-types.ts`）— 唯一 SQL 归属地
 
 | 文件 | 职责（归属表与导出） |
 |---|---|
-| `design-repo.ts` | 双作用域设计表（agents/agent_skills/graphs/graph_versions/graph_nodes/graph_edges/node_assignments/graph_sessions）：读写、草稿差量保存、版本快照、导出、引用计数、`SCOPE_TABLES` |
+| `design-repo.ts` | 双作用域设计表与跨表 Skill 拥有者查询（agents/agent_skills/graphs/graph_versions/graph_nodes/graph_edges/node_assignments/graph_sessions）：读写、草稿差量保存、版本快照、导出、引用计数、`SCOPE_TABLES`、`scopeOwnerRows`/`nodeSkillRowsOf`/`publishedNodePromptOf`、`agentSlugExpr`/`inClause` |
 | `execution-repo.ts` | 任务执行聚合根（tasks/nodes/node_edges/node_runs/node_leases/task_artifacts）：统一 `loadWorkspaceSnapshot`（O(1) 批量水合）与 `loadScopedTaskState`、关注标记/暂停态派生、`resolveTaskRef`、`insertArtifact` |
 | `session-repo.ts` | 会话与派发聚合根（`agent_sessions` 与 `dispatches` 唯一归属地）：L1/L2/Solo 会话读写、L2 派生/崩溃恢复查询、outbox 写入与事件修订号（`enqueueDispatch`/`recordRevision`/`normalizeActorKind`） |
 | `collab-repo.ts` | 人机协作与设置聚合根（`human_asks`/`agent_consults`/`task_notices`/`task_events`/`workspace_settings`/`agent_tool_audit`）：提问成组、咨询、通知、事件、KV 设置（含 chat model/effort 前缀存取）、工具审计 |
-| `skills-repo.ts` | 跨表 Skill 拥有者/引用统计与已发布节点提示词只读查询（`scopeOwnerRows`/`nodeSkillRowsOf`/`publishedNodePromptOf`） |
 | `sql-types.ts` | `SqlDb`、`SqlStatement`、`SqlRow`（=any 的动态行边界别名） |
 
 ### 2.3 `src/host/domain/`（12 文件）— 规则（禁 SQL）
@@ -191,7 +190,7 @@
 | 加页面/弹窗/交互 | `src/client/features/<域>/<组件>.tsx`；公共组件进 `src/client/components/`；样式进对应域 CSS 或 `primitives.css`（只用 `--pl-*` 令牌，禁新增 CSS 文件）；文案进 `docs/i18n-dictionary-v1.json`（zh/en 成对，`tr('key')`） | `tests/client/*`（18 套）、typo/token/i18n 守卫、R4 ego 走查 |
 | 改 SSE/写后刷新 | `store-core.ts`（selectRefreshTargets/refreshLoadedScopesCore）→ `piline-store.tsx` 的 `refreshLoadedScopes`/loader 接线 → `sse.tsx` 的 onmessage | `tests/client/refresh-granularity.test.mjs`、`wave0-regression` P0-4a/4b |
 | 改提示词/协议 Skill | 内建 Skill 原文 `src/host/skills.ts`；注入 `prompt-section.ts`；分层常量 `domain/task-layout.ts` | `prompt-layering.test`、`rp-*` 协议套件 |
-| 加/改 Skill 管理 | `domain/skills-config.ts` + `repo/skills-repo.ts` + `shared/owned-skills.ts`；前端 `features/skills/SkillsPage.tsx`、`components/SkillConfigDialog.tsx` | `skill-read`、`skill-scope`、`skills-stats`、`owned-skills` |
+| 加/改 Skill 管理 | `domain/skills-config.ts` + `repo/design-repo.ts` + `shared/owned-skills.ts`；前端 `features/skills/SkillsPage.tsx`、`components/SkillConfigDialog.tsx` | `skill-read`、`skill-scope`、`skills-stats`、`owned-skills` |
 | 改 outbox/派工/会话 | `repo/session-repo.ts`（outbox 与会话唯一原语）+ `dispatch.ts`（巡检）+ `domain/l1-session.ts`/`l2-spawn.ts` | `dispatch-source`、`agent-messaging`、`e2e-flow`、`lifecycle-nodes` |
 | 改主题/字号/间距 | 只改 `src/client/styles/tokens.css` 的 `--pl-*` 令牌；样式重排进对应域 CSS | `typography.test`、`tests/client/*-ui` |
 | 改双语文案 | 只改 `docs/i18n-dictionary-v1.json`（zh/en 成对） | `tests/client/i18n.test.mjs` |
@@ -215,7 +214,7 @@ node --test --experimental-test-coverage tests/*/*.test.mjs   # 覆盖率（当�
 ```
 
 - **改源码必须重建 `lib/` 并一起提交**（`lib/` 入仓；R11）。改守卫必须做反向探针：注入违规→红→还原→绿。禁止放宽断言/白名单/skip。
-- **本轮（v0.5 架构重构，`refactor/v05-vertical-arch`）收口实测**：`src` **101 文件**（95 TS/TSX + 6 CSS，较基线 130 文件 **−22.3%**），**SLOC 11,311**（基线 12,214，**−903 / −7.39%**），**avgLineLen 84.1**（≤85.0 可读性红线通过）；全量测试 **720 pass / 0 fail / 0 skipped**（`node --test tests/*/*.test.mjs`）；`node db/verify.mjs` ALL PASS（EQP 9/9）；**`: any` 1,519 → 157（−89.7%，棘轮收紧至 ≤180）**、`as any` 27 → 25（棘轮收紧至 ≤26）；`import-graph` SCC=0；`.prepare(` 仅在 5 聚合根 repo + core。
+- **本轮（v0.5 架构重构，`refactor/v05-vertical-arch`）收口实测**：`src` **100 文件**（94 TS/TSX + 6 CSS，较基线 130 文件 **−23.1%**），**SLOC 11,295**（基线 12,214，**−919 / −7.52%**），**avgLineLen 84.1**（≤85.0 可读性红线通过）；全量测试 **720 pass / 0 fail / 0 skipped**（`node --test tests/*/*.test.mjs`）；`node db/verify.mjs` ALL PASS（EQP 9/9）；**`: any` 1,519 → 156（−89.7%，棘轮收紧至 ≤180）**、`as any` 27 → 25（棘轮收紧至 ≤26）；`import-graph` SCC=0；`.prepare(` 仅在 4 聚合根 repo + core。
 - **v0.5 实际交付**：① `core/db.ts` 泛型 `table()` 底座 + 14 薄壳 repo 收口为 5 聚合根 Repository（repo SLOC −33.75%）；② 只读 action 白名单收口至 `shared/action-contracts.ts` 单一真身 + 删 27 个冗余 service 转发方法 + `service/tools/commands/plugin/host/domain` 几乎全量清零 `: any`；③ 合流 L1/Solo 顶层会话 `openTopLevelSession`、表驱动 `dispatch-message`/`status`/`wfValidate`、合并任务推进/受阻清理公共骨架；④ 净化 8 个假 shared 迁回 `client/lib/`、合并 18 个碎片文件、引入 `PilinePanelContext`/`useAsyncAction`、合流双画布 `FlowCanvasCore` 与 `SearchableCombo`/`SkillRow`/`SessionGridRow`/`TemplateModal`。
 - **已知边界/债务（诚实记录）**：在「零功能损失 + 保留 `.piline/config/` 镜像 + 不压行（avgLineLen ≤ 85）」三重硬约束下，SLOC 实降 **−7.54%（−921 行）**，未触及原 −20% 目标（差额主要来自 62 条 action/48 个 tool 字面量与测试直调接口、`.piline/config/` 镜像、及既有 83+ 字符高密度基线）；后续若要继续减重，需经人拍板裁剪历史功能（如 `.piline/config/` 镜像）或退役 84 个绑定源码结构的集成测试直调入口。
 - **延伸阅读**：`docs/DETAIL.md`（归属 Skill 等细节）、`docs/automation-protocol.md`（action/tool/协议）、`docs/runtime-protocol-v1.md`（RP v1）、`docs/i18n-dictionary-v1.json`（双语正本）；`docs/design/*.md` 是历史设计稿（实现以代码+本文件为准）。

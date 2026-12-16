@@ -2,10 +2,9 @@
 // 宿主不提供该接口时降级为子代理形态，两种形态由 agent_sessions.parent_session_id 区分。
 import { randomUUID } from 'node:crypto';
 import { type WorkspaceContext } from '../core/store-manager.js';
-import { table } from '../core/db.js';
+import { table, type Row } from '../core/db.js';
 import { splitProviderModel } from '../../shared/wf-validate.js';
 import { createDispatchMessage } from './dispatch-message.js';
-type Row = Record<string, any>;
 type Runtime = Row | null | undefined;
 
 const sessionApi = (runtime: Runtime) => runtime?.sessionController || null;

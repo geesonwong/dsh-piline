@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { assertCond } from '../core/errors.js';
-import { insertRow, table, withImmediateTx } from '../core/db.js';
+import { insertRow, table, withImmediateTx, type Row } from '../core/db.js';
 import { BoundedMap } from '../core/change-bus.js';
 import { type StoreManager, type WorkspaceContext } from '../core/store-manager.js';
 import { enqueueDispatch, recordRevision } from '../repo/session-repo.js';
@@ -15,7 +15,6 @@ const liveAgentByIdOrName = (db: unknown, key: string) => table(db, 'agents').fi
 import { agentBasePrompt, projectPromptOfDb } from './skills-config.js';
 import { blockNodeForHuman, ensureTaskDir, l2HandoffLines, layeredPrompt, nodeDispatchCause } from './task-engine.js';
 import { type SqlDb } from '../repo/sql-types.js';
-type Row = Record<string, any>;
 
 const SESSION_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 

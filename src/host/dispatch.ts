@@ -1,10 +1,9 @@
 // Dispatch outbox + unified task_events revision writer + multi-workspace ask expiry loop.
-import { table, withImmediateTx } from './core/db.js';
+import { table, withImmediateTx, type Row } from './core/db.js';
 import { recordRevision } from './repo/session-repo.js';
 import { formatDispatchText } from './domain/dispatch-message.js';
 import { canOpenTopLevelL1, followupTopLevelSession, isTopLevelL1, liveAgentOfSession, promptTopLevelSession } from './domain/l1-session.js';
 import { blockReactivationFailure, recoverCrashedL2, sweepSpawnL2, sweepSupersededDiscoverySessions } from './domain/l2-spawn.js';
-type Row = Record<string, any>;
 
 const envPos = (k: string, def: number) => (Number(process.env[k]) > 0 ? Number(process.env[k]) : def);
 const MAX_ATTEMPTS = envPos('PILINE_DISPATCH_MAX_ATTEMPTS', 5), BASE_BACKOFF_MS = envPos('PILINE_DISPATCH_BACKOFF_MS', 2000), SEND_TIMEOUT_MS = envPos('PILINE_DISPATCH_SEND_TIMEOUT_MS', 8000);

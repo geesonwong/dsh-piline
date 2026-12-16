@@ -2,11 +2,10 @@
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { openDatabase, safeVacuumAdopt } from './db.js';
+import { openDatabase, safeVacuumAdopt, type Row } from './db.js';
 
 export const WORKSPACE_GITIGNORE_CONTENT = '*\n!.gitignore\n!binding.json\n!config/\n!config/**\n';
 const LEGACY_GITIGNORES = new Set(['*', '*\n!.gitignore\n!binding.json']);
-type Row = Record<string, any>;
 type Ctx = Row | null | undefined;
 type Env = Record<string, string | undefined>;
 

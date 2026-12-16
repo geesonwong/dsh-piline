@@ -1,4 +1,4 @@
-type Row = Record<string, any>;
+import type { Row } from './action-contracts.js';
 // Shared ownedSkills rules (Host + Web Client, zero Node/DOM deps).
 
 export interface OwnedSkill { name: string; files: Record<string, string>; }

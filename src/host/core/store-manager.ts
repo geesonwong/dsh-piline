@@ -3,7 +3,7 @@ import { acquireLock, type LockHandle } from './lock.js';
 import { ensureDatabase } from './migrator.js';
 import { canonicalPath, ensureGlobalDataDir, ensureWorkspaceDataDir, prepareGlobalDbPath, prepareWorkspaceDbPath, resolveWorkspaceDataDir } from './paths.js';
 import { PilineError } from './errors.js';
-type Row = Record<string, any>;
+import type { Row } from '../../shared/action-contracts.js';
 type Db = { prepare(sql: string): { get(...p: unknown[]): Row | undefined; all(...p: unknown[]): Row[]; run(...p: unknown[]): unknown }; close(): unknown };
 
 export interface WorkspaceStore { db: Db; workspace: Row; workspaceId: string; canonicalRoot: string; configDiag?: Row; [key: string]: any; }

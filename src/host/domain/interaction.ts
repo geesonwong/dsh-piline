@@ -1,13 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { assertCond, mustGet } from '../core/errors.js';
-import { table, withImmediateTx } from '../core/db.js';
+import { table, withImmediateTx, type Row } from '../core/db.js';
 import { type WorkspaceContext } from '../core/store-manager.js';
 import { enqueueDispatch } from '../repo/session-repo.js';
 import { getTaskById } from '../repo/execution-repo.js';
 import { askAnswerText, formatAskList, formatAskReceipt, normalizeAskQuestions, parseOptionTokens, parseStoredOptions } from '../../shared/ask-batch.js';
 import { agentIdOfInstance, askBatchLabels, askTaskBatchIds, insertConsult, insertHumanAsk, insertTaskNotice, listConsultsForActor } from '../repo/collab-repo.js';
 import { type SqlDb } from '../repo/sql-types.js';
-type Row = Record<string, any>;
 
 const answerAskRow = (tx: unknown, answer: string, now: number, answeredBy: string | null, id: string) => table(tx, 'human_asks').patch(id, { status: 'answered', answer, answered_at: now, answered_by_session: answeredBy });
 

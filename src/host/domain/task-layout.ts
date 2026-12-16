@@ -1,4 +1,4 @@
-type Row = Record<string, any>;
+import type { Row } from '../../shared/action-contracts.js';
 // Task dir/columns/prompt low-level primitives (no upward imports; shared by task-engine & skills-config).
 // 破环（T014 S1）：从 task-engine.ts 下沉，skills-config 改依此处，不再与 task-engine 互引。
 import { join, resolve, sep } from 'node:path';

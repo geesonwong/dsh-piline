@@ -1,4 +1,4 @@
-type Row = Record<string, any>;
+import type { Row } from './action-contracts.js';
 export const TASK_STATUSES = ['not_started', 'running', 'paused', 'completed', 'terminated'] as const;
 
 export type TaskStatus = (typeof TASK_STATUSES)[number];

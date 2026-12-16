@@ -161,6 +161,7 @@ export function SkillConfigDialog({ scope, skills, ownedSkills, catalog, getWork
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [refs, owned, ownedNameSet, poolByName, wsSkills]);
   const poolRows = useMemo(() => poolSkills.filter(i => !ownedNameSet.has(i.name) && matches(i)), [poolSkills, ownedNameSet, q]);
+  const expandOnKey = (expKey: string) => (e: React.KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setExpanded(expanded === expKey ? null : expKey); } };
 
   return (
     <Modal onClose={onClose} label={tr('skills.configTitle')} scope wide>
@@ -202,10 +203,7 @@ export function SkillConfigDialog({ scope, skills, ownedSkills, catalog, getWork
                         dataAttrs={{ 'data-skill-pool': item.name, 'data-skill-origin': item.origin }}
                         leading={<button type="button" role="checkbox" aria-checked={on} aria-label={item.name} className="pl-skill-check"
                           onClick={e => { e.stopPropagation(); toggleRef(item.name, !on); }}>{on ? <CheckSvg /> : null}</button>}
-                        onKeyDown={e => {
-                          if (e.key === 'Enter') { e.preventDefault(); setExpanded(expanded === expKey ? null : expKey); }
-                          else if (e.key === ' ') { e.preventDefault(); toggleRef(item.name, !on); }
-                        }}>
+                        onKeyDown={e => { if (e.key === ' ') { e.preventDefault(); toggleRef(item.name, !on); } else expandOnKey(expKey)(e); }}>
                         <div className="pl-skill-row-top"><span className="pl-skill-name">{hl(item.name)}</span>
                           {item.origin === 'project' ? <span className="pl-skill-origin">{tr('skills.tagProject')}</span> : null}</div>
                       </SkillRow>);
@@ -220,7 +218,7 @@ export function SkillConfigDialog({ scope, skills, ownedSkills, catalog, getWork
                     return (
                       <SkillRow key={row.name} row={row} className={'sel' + (isOwn ? ' own' : '')} expKey={expKey} expanded={expanded} onExpand={setExpanded}
                         dataAttrs={{ 'data-skill-sel': row.name, 'data-skill-kind': row.kind }}
-                        onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setExpanded(expanded === expKey ? null : expKey); } }}
+                        onKeyDown={expandOnKey(expKey)}
                         trailing={!isOwn ? (
                           <button type="button" className="pl-skill-rm" disabled={busy} title={tr('skills.removeRef')} aria-label={tr('skills.removeRef')}
                             onClick={e => { e.stopPropagation(); toggleRef(row.name, false); }}>×</button>) : null}>

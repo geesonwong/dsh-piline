@@ -87,6 +87,7 @@ export function validateActionPayload(type: string, payload: unknown, schema = A
 
 /* ST-15：契约面共享类型——Handler 的 p/body 参数用这两个别名，不再写裸 any。 */
 export type ActionPayload = Record<string, any>;
+export type Row = ActionPayload;
 export interface ActionBody { sessionId?: string; type?: string; payload?: ActionPayload; clientErrors?: unknown }
 
 /* 只读白名单与作用域元信息唯一真身：contracts.ts 直接 re-export 给 Host / Client / 测试。 */

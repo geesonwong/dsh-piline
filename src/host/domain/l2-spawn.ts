@@ -2,7 +2,7 @@
 // 以前：下一环节没有在线会话 → 叫醒 L1 → L1 用 subagent 派生 L2 → piline_agent_bind 转交 l2Prompt。
 // 现在：引擎巡检发现这类环节 → 自己派生 L2（挂在 L1 的会话树下，L2 仍属 L1 名下）→ 绑定 → 直接派活。
 // L1 全程不被唤醒。
-import { table, withImmediateTx } from '../core/db.js';
+import { table, withImmediateTx, type Row } from '../core/db.js';
 import { enqueueDispatch, recordRevision } from '../repo/session-repo.js';
 import { agentBasePrompt, projectPromptOfDb } from './skills-config.js';
 import { dshSpawnNameOf } from './agent.js';
@@ -11,7 +11,6 @@ import { absorbDiscoveryRow, idleDiscoveryRows, l2SpawnCandidateRows, reactivate
 import { liveAgentOfSession } from './l1-session.js';
 import { isTaskPaused } from '../../shared/status.js';
 import { type SqlDb } from '../repo/sql-types.js';
-type Row = Record<string, any>;
 /* 一次巡检最多派生几个 L2：留有余量，避免一次性占满宿主的子代理并发位。 */
 
 const SPAWN_BUDGET_PER_SWEEP = 3;

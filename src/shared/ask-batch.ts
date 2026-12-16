@@ -1,4 +1,4 @@
-type Row = Record<string, any>;
+import type { Row } from './action-contracts.js';
 // 提问成组（工作区 v26）：题目结构、清单正文与回执文本。Host 与测试共用，Client 不依赖。
 // 文字补充属于回答（answer 中的「补充：」段），不属于题目。
 /* 题数不设上限（Geeson 2026-12-13 S1：实际会一次问 9、10 道）。此前 ASK_MAX_QUESTIONS=5 且是静默 slice——

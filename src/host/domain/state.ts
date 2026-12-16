@@ -1,4 +1,4 @@
-type Row = Record<string, any>;
+import type { Row } from '../../shared/action-contracts.js';
 // Workspace panel state projection: batch-hydrates task tables, merges shared projections & settings.
 import { basename } from 'node:path';
 import { type WorkspaceContext } from '../core/store-manager.js';

@@ -7,10 +7,10 @@ const statusText = (s: any): string => { const k = (s && NODE_STATUS_LABEL[s]) |
 
 export function Icon({ size = 16, className }: { size?: number; className?: string }) {
   return (
-    <svg className={className ? `pl-nav-icon ${className}` : 'pl-nav-icon'} width={size} height={size} viewBox="8 6 19 22" fill="none" style={{ width: size, height: size, flex: 'none', display: 'block' }} aria-hidden="true">
+    <Svg size={size} viewBox="8 6 19 22" strokeWidth={3.4} className={className ? `pl-nav-icon ${className}` : 'pl-nav-icon'}>
       <path d="M10 26V8h7.4a5.2 5.2 0 0 1 0 10.4H10" stroke="currentColor" strokeWidth={3.4} strokeLinecap="round" strokeLinejoin="round" />
       <circle cx={22.4} cy={24.4} r={2.6} fill="currentColor" />
-    </svg>
+    </Svg>
   );
 }
 
@@ -50,7 +50,7 @@ export function FoldIcon({ open, size = 14 }: { open?: boolean; size?: number })
 
 /** Agent 树 solo 根行符号槽：直径 6px 的实心小圆点（与 L1 折叠三角符区分，颜色走 --pl-node-agent / currentColor）。 */
 export function DotIcon({ size = 6, className }: { size?: number; className?: string }) {
-  return <svg width={size} height={size} viewBox="0 0 6 6" className={className} style={{ width: size, height: size, display: 'block', flex: 'none' }} aria-hidden="true" focusable="false"><circle cx="3" cy="3" r="3" fill="currentColor" /></svg>;
+  return <Svg size={size} viewBox="0 0 6 6" className={className} stroke="none" fill="currentColor"><circle cx="3" cy="3" r="3" fill="currentColor" /></Svg>;
 }
 
 export function NodeKindIcon({ kind, size = 11, iconOnly }: { kind?: any; size?: number; iconOnly?: boolean }) {

@@ -2,7 +2,7 @@
 import { linkSync, mkdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
-type Row = Record<string, any>;
+import type { Row } from '../../shared/action-contracts.js';
 
 const WAIT = new Int32Array(new SharedArrayBuffer(4)), RECLAIM_STALE_MS = 5000;
 const rmQuiet = (p: string) => { try { unlinkSync(p); } catch (e) { console.warn('[piline] lock best-effort step failed:', (e as { message?: string })?.message || e); } };

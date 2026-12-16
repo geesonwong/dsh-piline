@@ -1,7 +1,7 @@
 // Unified dual-scope Agent domain service + instance naming & scope guards.
 import { randomUUID } from 'node:crypto';
 import { PilineError, assertCond, mustGet } from '../core/errors.js';
-import { insertRow, table, withImmediateTx } from '../core/db.js';
+import { insertRow, table, withImmediateTx, type Row } from '../core/db.js';
 import { syncGlobalSkillPackages } from '../core/migrator.js';
 import { type WorkspaceContext } from '../core/store-manager.js';
 import { compactOwnedSkills, ownedSkillNames, type OwnedSkill } from '../../shared/owned-skills.js';
@@ -9,7 +9,6 @@ import { SCOPE_TABLES, Scope, countAgentReferences, listDesignAgents, replaceAge
 import { deleteSetting, getSetting, insertTaskEvent, setSetting } from '../repo/collab-repo.js';
 import { DEFAULT_L1_AGENT_KEY, validateOwnedSkillListSync } from './skills-config.js';
 import { type SqlDb } from '../repo/sql-types.js';
-type Row = Record<string, any>;
 
 const ROLE_CN_TOKEN: Record<string, string> = { '产品策划': 'pm', '开发': 'dev', '验收': 'aud', '架构': 'arch', '设计': 'design', '调研': 'research' };
 /* v0.3.0 M1：Agent Slug ID 契约——[a-z0-9_]{1,48}，创建后不可变；真人 slug 恒为 human。 */

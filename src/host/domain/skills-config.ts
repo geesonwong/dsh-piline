@@ -4,19 +4,18 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameS
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import { PilineError, assertCond, mustGet } from '../core/errors.js';
-import { readSchemaVersion, table, withImmediateTx } from '../core/db.js';
+import { readSchemaVersion, table, withImmediateTx, type Row } from '../core/db.js';
 import { resolveWorkspaceDataDir, resolveWorkspaceDbPath } from '../core/paths.js';
 import { type WorkspaceContext } from '../core/store-manager.js';
 import { PILINE_SKILLS } from '../skills.js';
 import { BINARY_EXTENSIONS, OwnedSkill, RESERVED_SKILL_SOURCES, SKILL_NAME_RE, looksBinary, ownedSkillNames, parseOwnedSkills, parseSkillFrontmatter, skillDescriptionOf, skillFilePathError, validateOwnedSkillRefs, validateOwnedSkills } from '../../shared/owned-skills.js';
 import { sanitizeNodeList } from '../../shared/wf-validate.js';
 import { Scope, readVersionExportData } from '../repo/design-repo.js';
-import { nodeSkillRowsOf, publishedNodePromptOf, scopeOwnerRows } from '../repo/skills-repo.js';
+import { nodeSkillRowsOf, publishedNodePromptOf, scopeOwnerRows } from '../repo/design-repo.js';
 import { deleteSetting, getSetting, insertTaskEvent, setSetting } from '../repo/collab-repo.js';
 import { DEFAULT_TASK_COLUMNS, PROMPT_LAYER_NODE_TITLE, assertInsideTaskDir, normalizeTaskColumns, promptLayers, taskDirRoot } from './task-layout.js';
 import { padDisplayId } from '../repo/execution-repo.js';
 import { type SqlDb } from '../repo/sql-types.js';
-type Row = Record<string, any>;
 export * from '../../shared/owned-skills.js';
 
 export const PROJECT_PROMPT_KEY = 'project_prompt', PROJECT_PROMPT_MAX_CHARS = 131072, DEFAULT_L1_AGENT_KEY = 'default_l1_agent';
@@ -42,9 +41,8 @@ export const projectPromptOfDb = (db: SqlDb) => getSetting(db, 'workspace_settin
 
 export const agentBasePrompt = (a: Row) => (typeof (a?.base_prompt ?? a?.basePrompt) === 'string' ? String(a.base_prompt ?? a.basePrompt).trim() : '');
 
-export const resolveConfigDir = (wsRoot: string) => join(resolveWorkspaceDataDir(wsRoot), 'config');
 
-export const resolveConfigDirs = (wsRoot: string) => { const dir = resolveConfigDir(wsRoot); return { dir, agents: join(dir, 'agents'), workflows: join(dir, 'workflows') }; };
+export const resolveConfigDirs = (wsRoot: string) => { const dir = join(resolveWorkspaceDataDir(wsRoot), 'config'); return { dir, agents: join(dir, 'agents'), workflows: join(dir, 'workflows') }; };
 
 export const ensureConfigDirs = (wsRoot: string) => { const d = resolveConfigDirs(wsRoot); for (const p of [d.dir, d.agents, d.workflows]) mkdirSync(p, { recursive: true }); return d; };
 
