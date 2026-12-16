@@ -1,19 +1,19 @@
-/* Agent 直接对话（v0.4.0）界面：卡片 / 详情页上的一个「对话」按钮，以及点开后右侧的对话抽屉。
-   抽屉里自上而下是：Agent 显示名 → 系统提示词（只读，默认 4 行）→ 已挂 Skill → 模型 / 思考强度 → 开启对话。
+/* Agent 直接对话（v0.4.0）界面：卡片 / 详情页上的一个「对话」按钮，以及点开后居中的对话弹框。
+   弹框里自上而下是：Agent 显示名 → 系统提示词（只读 Markdown）→ 已挂 Skill → 模型 / 思考强度 → 开启对话。
    点「开启对话」→ agent.chat.start 建一个不挂任务的顶层会话 → 切到该会话并打开 PiLine 侧栏。
-   真人不显示按钮、也不开抽屉；共享 Agent 不必先复制到工作区。 */
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+   真人不显示按钮、也不开弹框；共享 Agent 不必先复制到工作区。 */
+import React, { useEffect, useMemo, useState } from 'react';
 import { tr, errText } from '../../i18n';
 import { catalogModelOptions, modelDisplayLabel, relativeTime } from '../../lib/format';
 import { postAction, queryAction } from '../../store/api';
 import { useAsyncAction } from '../../store/panel-context';
 import { openAgentSession } from '../../bridge/resource';
-import { scopeRectOf } from '../../bridge/overlay';
-import { useDialogFocus, useScopeRect, scopedStyle } from '../../components/Modal';
+import { Modal } from '../../components/Modal';
+import { renderMarkdown } from '../../lib/text-utils';
 import { SESSION_STATUSES, SESSION_STATUS_LABEL } from '../../../shared/status';
 import {
   chatEffortOptions, chatModelGroups, chatRefPayload, chatStartPayload, chatsOfAgent, chatStatusOf, effectiveChatEffort,
-  promptPreview, rememberedChatEffort, rememberedChatModel,
+  rememberedChatEffort, rememberedChatModel,
 } from './agentChatLogic';
 import { isArchived } from './treeFilter';
 import type { UiRow } from '../../lib/types';
@@ -27,16 +27,13 @@ export function AgentChatButton({ agent, busy, disabled, cannot, onOpen }: UiRow
   </div>);
 }
 
-/** 右侧对话抽屉：只读预览该 Agent 实际生效的系统提示词与已挂 Skill，选定模型 / 思考强度后开启对话。
- *  浮层由 AgentPage 经 OverlaySlot 挂载（R7：只有抽屉真的打开时才挂，没有空遮罩）。 */
+/** 居中的对话弹框：只读预览该 Agent 实际生效的系统提示词（Markdown）与已挂 Skill，选定模型 / 思考强度后开启对话。
+ *  浮层由 AgentPage 经 OverlaySlot 挂载（R7：只有弹框真的打开时才挂，没有空遮罩）；Modal 的 scope 遮罩限定在 PiLine 面板内。 */
 
-export function AgentChatDrawer({ agent, scope, sessionId, models, efforts, catalog, ctx, busy, cannot, onClose }: UiRow) {
-  const boxRef = useRef<HTMLDivElement | null>(null), panelRef = useRef<HTMLDivElement | null>(null);
+export function AgentChatModal({ agent, scope, sessionId, models, efforts, catalog, ctx, busy, cannot, onClose }: UiRow) {
   const [picked, setPicked] = useState<string | null>(null), [pickedEffort, setPickedEffort] = useState<string | null>(null);
-  const [expanded, setExpanded] = useState(false), { busy: pending, error, setError, run } = useAsyncAction();
+  const { busy: pending, error, setError, run } = useAsyncAction();
   const [preview, setPreview] = useState<{ text: string; skills: string[] } | null>(null), [previewFailed, setPreviewFailed] = useState(false);
-  const rect = useScopeRect(boxRef, scopeRectOf, '.pl-root');
-  useDialogFocus(panelRef, onClose, Boolean(agent) && agent.kind !== 'human');
 
   const ref = useMemo(() => chatRefPayload(agent, scope), [agent?.id, scope]);
   useEffect(() => {
@@ -49,7 +46,7 @@ export function AgentChatDrawer({ agent, scope, sessionId, models, efforts, cata
   if (!agent || agent.kind === 'human') return null;
   const name = agent.displayName || agent.name, model = picked === null ? rememberedChatModel(models, agent, scope) : picked;
   const option = chatEffortOptions(catalog, model), effort = option ? effectiveChatEffort(option, pickedEffort === null ? rememberedChatEffort(efforts, agent, scope) : pickedEffort) : '';
-  const disabled = Boolean(busy) || pending || Boolean(cannot), shown = preview ? promptPreview(preview.text, 4) : null;
+  const disabled = Boolean(busy) || pending || Boolean(cannot);
 
   const start = async () => {
     if (disabled) return;
@@ -61,18 +58,14 @@ export function AgentChatDrawer({ agent, scope, sessionId, models, efforts, cata
     onClose?.(); };
 
   const skillList = preview?.skills || [];
-  return (<div ref={boxRef} className="pl-drawer pl-agent-chat-drawer" style={scopedStyle(rect)} onClick={onClose} role="presentation">
-    <div className="pl-drawer-panel pl-agent-chat-panel" ref={panelRef} role="dialog" aria-modal="true" aria-label={tr('agents.chat.drawerLabel', { name })} onClick={e => e.stopPropagation()}>
-      <div className="pl-agent-chat-head">
-        <h2 className="pl-agent-chat-title">{name}</h2>
-        <button type="button" className="pl-drawer-close pl-iconbtn" onClick={onClose} aria-label={tr('common.close')} title={tr('common.close')}>✕</button>
-      </div>
-      <div className="pl-agent-chat-body">
+  return (<Modal onClose={onClose} label={tr('agents.chat.drawerLabel', { name })} scope wide>
+    <div className="pl-modal-col pl-agent-chat-modal">
+      <h2>{name}</h2>
+      <div className="pl-modal-body">
         <section className="pl-agent-chat-sec">
           <h4>{tr('agents.chat.promptTitle')}</h4>
-          {preview ? (shown && shown.text.trim()
-            ? <><pre className="pl-agent-chat-prompt">{expanded ? preview.text : shown.text}</pre>
-              {shown.clipped ? <button type="button" className="pl-mini" aria-expanded={expanded} onClick={() => setExpanded(v => !v)}>{tr(expanded ? 'agents.chat.collapse' : 'agents.chat.expand')}</button> : null}</>
+          {preview ? (String(preview.text ?? '').trim()
+            ? <div className="pl-md pl-agent-chat-prompt" dangerouslySetInnerHTML={{ __html: renderMarkdown(preview.text) }} />
             : <div className="pl-agent-note">{tr('agents.chat.promptEmpty')}</div>)
             : <div className="pl-agent-note">{tr(previewFailed ? 'agents.chat.previewFailed' : 'common.loading')}</div>}
         </section>
@@ -96,10 +89,13 @@ export function AgentChatDrawer({ agent, scope, sessionId, models, efforts, cata
             {option.efforts.map(e => <option key={e.id} value={e.id}>{e.name}</option>)}
           </select></label> : null}
         {error ? <div className="pl-error pl-agent-chat-error" role="alert">{error}</div> : null}
+      </div>
+      <div className="pl-modal-actions">
+        <button type="button" className="pl-button" onClick={onClose}>{tr('common.close')}</button>
         <button type="button" className="pl-button primary pl-agent-chat-open" disabled={disabled} aria-busy={pending} onClick={start}>{tr(pending ? 'agents.chat.starting' : 'agents.chat.open')}</button>
       </div>
     </div>
-  </div>);
+  </Modal>);
 }
 
 /** 「最近对话」：某 Agent 的直接对话，最新在前；状态词取会话枚举；点击进入该会话。 */
@@ -122,4 +118,3 @@ export function AgentRecentChats({ agent, scope, chats, ctx, limit = 3, title }:
   return (<div className="pl-agent-chat-block" onClick={e => e.stopPropagation()}>
     {title ? <h4>{tr('agents.chat.recent')}</h4> : null}{body}</div>);
 }
-

@@ -40,7 +40,7 @@ export const scopedStyle = (rect: Rect | null): React.CSSProperties => ({
 
 export function Modal({ onClose, children, label, scope, wide }: { onClose: () => void; children?: React.ReactNode; label?: string; scope?: boolean; wide?: boolean }) {
   const panelRef = useRef<HTMLDivElement | null>(null), modalRef = useRef<HTMLDivElement | null>(null);
-  const rect = useScopeRect(modalRef, scopeRectOf, '.pl-root', !!scope); useDialogFocus(panelRef, onClose);
+  const rect = useScopeRect(modalRef, scopeRectOf, '.pl-root, .pl-ov-scope', !!scope); useDialogFocus(panelRef, onClose);
   useEffect(() => { if (scope && rect && panelRef.current) try { (panelRef.current.querySelector<HTMLElement>(FOCUSABLE) || panelRef.current).focus(); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ } }, [scope, rect]);
   return (
     <div ref={modalRef} className={'pl-modal' + (scope ? ' pl-modal-scope' : '')} style={scope ? scopedStyle(rect) : undefined} onClick={onClose} role="presentation">

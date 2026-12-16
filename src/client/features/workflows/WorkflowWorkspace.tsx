@@ -9,7 +9,7 @@ import { Avatar } from '../../components/Avatar';
 import { ConfirmButton, TemplateModal } from '../../components/Modal';
 import { EmptyState, FilterBar, SectionHead } from '../../components/FormKit';
 import { toastError } from '../shells/PanelShell';
-import { l1OwnerOf, resolveNodeAgent } from '../../lib/text-utils';
+import { agentListOf, l1OwnerOf, resolveNodeAgent } from '../../lib/text-utils';
 import { wfValidate } from './useWorkflowDraft';
 import { WorkflowEditor } from './WorkflowEditor';
 import type { UiRow } from '../../lib/types';
@@ -30,7 +30,7 @@ const templateBadge = <span className="pl-badge shared">{tr('workflows.templateT
 export function WorkflowWorkspace(props: UiRow) {
   const panel = usePanel(), { graphs, setDialog, selectedId, onSelect, copyToWorkspace, surface } = props;
   const scope = props.scope ?? panel?.scope ?? 'workspace', sessionId = props.sessionId ?? panel?.sessionId;
-  const agents = props.agents ?? (panel?.agents ? (panel.agents instanceof Map ? [...panel.agents.values()] : panel.agents) : []);
+  const agents = agentListOf(props.agents ?? panel?.agents);
   const act = props.act ?? panel?.act, busy = props.busy ?? panel?.busy ?? false, setToast = props.setToast ?? panel?.setToast, ctx = props.ctx ?? panel?.ctx;
   const isGlobal = scope === 'global', scopeKey = isGlobal ? 'globalDesign' : 'workspace';
   const inputRef = useRef<HTMLInputElement>(null), libColRef = useRef<HTMLDivElement>(null);

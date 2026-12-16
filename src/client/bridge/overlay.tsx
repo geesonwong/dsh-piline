@@ -29,7 +29,9 @@ const rectOf = (el: any, selector: string): Rect | null => {
   return r && r.width > 0 && r.height > 0 ? { left: r.left, top: r.top, width: r.width, height: r.height } : null; };
 const scopeRect = (el: any, selector: string): Rect => (el?.closest?.('.pl-wf-editor.fs') ? viewport() : rectOf(el, selector) ?? viewport());
 
-export const scopeRectOf = (el: any): Rect => scopeRect(el, '.pl-root');
+/* OverlaySlot 渲染的 .pl-ov-scope 已不在 .pl-root 的 DOM 子树里；量作用域时必须认它。
+   Modal 自身带 .pl-modal-scope 不列进来（closest 会命中自己，量到的 0×0 又回退 viewport）。 */
+export const scopeRectOf = (el: any): Rect => scopeRect(el, '.pl-root, .pl-ov-scope');
 
 export const promptScopeRect = (el: any): Rect => scopeRect(el, '.pl-root, .pl-ov-scope, .pl-modal-scope');
 const overlayScopeVars = (anchorRef: any): Record<string, string> => {

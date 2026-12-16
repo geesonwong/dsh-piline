@@ -59,6 +59,12 @@ type GraphLike = Record<string, any> & { defaultL1AgentId?: string; defaultL1Nam
 type SessionLike = Record<string, any> & { key?: string; kind?: string; agentId?: string; agentName?: string; name?: string } | null | undefined;
 type NodeLike = Record<string, any> & { key?: string; kind?: string; sessionKey?: string; assigneeKind?: string; agentId?: string; agentName?: string };
 
+/** Agent 集合铺平为列表：agentById() 为旧 `clone:agent:` 引用给同一对象再挂了一个键，Map 的 values 要按对象身份去重。 */
+export function agentListOf(agents: AgentCollection): AgentLike[] {
+  if (agents instanceof Map) return [...new Set(agents.values())];
+  return Array.isArray(agents) ? agents : [];
+}
+
 export function stripSharedId(id: unknown): string {
   return String(id || '').replace(/^shared:(agent|graph|version):/, '');
 }

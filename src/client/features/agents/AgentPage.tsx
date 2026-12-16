@@ -3,7 +3,7 @@ import type { UiRow } from '../../lib/types';
 import { tr, errText } from '../../i18n';
 import { agentKeyOf, AGENT_SLUG_RE, avatarBg, isShared, MACARON_COLORS, macaronFor, pressable, randomSeed, slugifyName, usageOf } from '../../lib/format';
 import { latestWorkspaceSessionId } from '../../store/piline-store';
-import { pluralText } from '../../lib/text-utils';
+import { agentListOf, pluralText } from '../../lib/text-utils';
 import { fetchCatalog, skillAction } from '../../store/api';
 import { usePanel } from '../../store/panel-context';
 import { nextOverlayKey, OverlaySlot } from '../../bridge/overlay';
@@ -13,23 +13,23 @@ import { Avatar } from '../../components/Avatar';
 import { BackIcon } from '../../components/Icons';
 import { SkillConfigDialog } from '../../components/SkillConfigDialog';
 import { parseOwnedSkills } from '../../../shared/owned-skills';
-import { AgentChatButton, AgentChatDrawer, AgentRecentChats } from './AgentChat';
+import { AgentChatButton, AgentChatModal, AgentRecentChats } from './AgentChat';
 
 export function AgentPage(props: UiRow) {
   const panel = usePanel(), { graphs, copyAgent, chats, models, efforts } = props;
   const scope = props.scope ?? panel?.scope ?? 'workspace', sessionId = props.sessionId ?? panel?.sessionId, chatSessionId = props.chatSessionId ?? panel?.sessionId;
-  const agents = props.agents ?? (panel?.agents ? (panel.agents instanceof Map ? [...panel.agents.values()] : panel.agents) : []);
+  const agents = agentListOf(props.agents ?? panel?.agents);
   const act = props.act ?? panel?.act, busy = props.busy ?? panel?.busy ?? false, ctx = props.ctx ?? panel?.ctx;
   const [query, setQuery] = useState(''), [detail, setDetail] = useState<{ agent: UiRow | null; isNew: boolean; initialKind: string } | null>(null);
   const [catalog, setCatalog] = useState<{ providers: UiRow[]; skills: UiRow[] }>({ providers: [], skills: [] }), [tplOpen, setTplOpen] = useState(false), [tplPicked, setTplPicked] = useState<string | null>(null);
-  /* v29 直接对话抽屉：数据源在本页（catalog / 模型记忆 / 思考强度 / 绑定会话）。浮层经 OverlaySlot 挂载，
-     只有抽屉真的打开时才挂（R7：不留空遮罩）；Esc 与关闭按钮都在抽屉内。 */
+  /* v29 直接对话弹框：数据源在本页（catalog / 模型记忆 / 思考强度 / 绑定会话）。浮层经 OverlaySlot 挂载，
+     只有弹框真的打开时才挂（R7：不留空遮罩）；Esc 与关闭按钮都在弹框内，遮罩只盖 PiLine 面板。 */
   const [chatAgent, setChatAgent] = useState<any>(null);
   const chatOverlayRef = useRef<string | null>(null); if (chatOverlayRef.current === null) chatOverlayRef.current = nextOverlayKey();
   const chatDisabled = !chatSessionId;
   useEffect(() => { let alive = true; fetchCatalog(sessionId).then(d => { if (alive && d) setCatalog(d); }).catch(() => {}); return () => { alive = false; }; }, [sessionId]);
-  const chatDrawer = chatAgent ? <OverlaySlot id={chatOverlayRef.current}>
-    <AgentChatDrawer agent={chatAgent} scope={scope} sessionId={chatSessionId} models={models} efforts={efforts} catalog={catalog} ctx={ctx} busy={busy} cannot={chatDisabled} onClose={() => setChatAgent(null)} />
+  const chatModal = chatAgent ? <OverlaySlot id={chatOverlayRef.current}>
+    <AgentChatModal agent={chatAgent} scope={scope} sessionId={chatSessionId} models={models} efforts={efforts} catalog={catalog} ctx={ctx} busy={busy} cannot={chatDisabled} onClose={() => setChatAgent(null)} />
   </OverlaySlot> : null;
 
   const all = Array.isArray(agents) ? agents : [], local = scope === 'global' ? [] : all.filter((a: UiRow) => !isShared(a.id)), global = all.filter((a: UiRow) => scope === 'global' || isShared(a.id));
@@ -40,7 +40,7 @@ export function AgentPage(props: UiRow) {
   const sortList = (list: UiRow[]) => [...list].sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')) || String(a.displayName || a.name || '').localeCompare(String(b.displayName || b.name || '')));
   const localList = sortList(local.filter(match)), globalList = sortList(global.filter(match));
   const open = (agent: UiRow | null, isNew = false, initialKind = 'agent') => setDetail({ agent, isNew, initialKind }), onCopy = (agent: UiRow) => copyAgent?.(agent);
-  if (detail) return <div className="pl-agent-page"><div className="pl-agent-body"><AgentProfile agent={detail.agent} isNew={detail.isNew} initialKind={detail.initialKind} scope={scope} graphs={graphs} act={act} busy={busy} catalog={catalog} sessionId={chatSessionId || sessionId} onClose={() => setDetail(null)} onCopy={onCopy} chats={chats} ctx={ctx} onChat={setChatAgent} /></div>{chatDrawer}</div>;
+  if (detail) return <div className="pl-agent-page"><div className="pl-agent-body"><AgentProfile agent={detail.agent} isNew={detail.isNew} initialKind={detail.initialKind} scope={scope} graphs={graphs} act={act} busy={busy} catalog={catalog} sessionId={chatSessionId || sessionId} onClose={() => setDetail(null)} onCopy={onCopy} chats={chats} ctx={ctx} onChat={setChatAgent} /></div>{chatModal}</div>;
 
   /* v0.3.0 M2 / v0.4 M10：工作区只列自有 Agent，分组标题为 Agents（不误用工作流的 workflows.groupOwn）。 */
   const groups = scope === 'global' ? [{ key: 'global', title: tr('workflows.templateGroup'), list: globalList }] : [{ key: 'local', title: tr('agents.groupOwn'), list: localList }];
@@ -79,7 +79,7 @@ export function AgentPage(props: UiRow) {
               <span className="tag">{tr('workflows.templateTag')}</span></button>))
             : <div className="empty"><strong>{tr('agents.templateEmpty')}</strong></div>}</div>
       </TemplateModal>
-    ) : null}{chatDrawer}</div>);
+    ) : null}{chatModal}</div>);
 }
 
 /* ===== Agent 卡片（原 AgentCard.tsx） ===== */
@@ -95,7 +95,7 @@ export function AgentCard({ agent, scope, usage, onOpen, onCopy, busy, chats, ct
       {human ? null : <span className="pill">{pluralText((agent.skills || []).length, tr('plural.skillOne'), tr('plural.skill'))}</span>}
       <span className="pill" title={tr('agents.usedByHint')}>{pluralText(usage, tr('plural.usedByOne'), tr('plural.usedBy'))}</span>
       {canCopy ? <button className="pl-mini copy" disabled={busy || noSession} title={tr(noSession ? 'workflows.templateNeedWorkspace' : 'workflows.copyToWorkspace')} onClick={e => { e.stopPropagation(); onCopy?.(agent); }}>{tr('workflows.copyToWorkspace')}</button> : null}
-      {/* v29 直接对话：AI Agent 卡片只留一个「对话」按钮（模型与思考强度移进抽屉）；真人不显示。 */}</div>
+      {/* v29 直接对话：AI Agent 卡片只留一个「对话」按钮（模型与思考强度移进弹框）；真人不显示。 */}</div>
     <AgentRecentChats agent={agent} scope={scope} chats={chats} ctx={ctx} limit={3} />
     <AgentChatButton agent={agent} busy={busy} cannot={chatDisabled} onOpen={onChat} /></div>);
 }
@@ -161,7 +161,7 @@ export function AgentProfile({ agent, isNew, scope, graphs, act, busy, catalog, 
       <button className="pl-button pl-icon-btn" onClick={() => dirty ? setLeave(true) : onClose()} aria-label={tr('nav.backAgents')} title={tr('nav.backAgents')}><BackIcon /></button>
       <div className="title"><span className="txt">{title}</span>{human ? <span className="pl-badge human">{tr('agents.kindHuman')}</span> : <span className="pl-badge agent">Agent</span>}<span className="pl-badge shared">{source}</span></div>
       <div className="pl-spacer" />
-      {/* v29 直接对话：详情页与卡片同一个「对话」按钮，模型 / 思考强度在抽屉里选（共享 Agent 也不必先复制）。 */}
+      {/* v29 直接对话：详情页与卡片同一个「对话」按钮，模型 / 思考强度在弹框里选（共享 Agent 也不必先复制）。 */}
       {isNew ? null : <AgentChatButton agent={agent} busy={busy} cannot={!sessionId} onOpen={onChat} />}
       {canCopy ? <button className="pl-button" disabled={busy || noSession} title={tr(noSession ? 'workflows.templateNeedWorkspace' : 'workflows.copyToWorkspace')} onClick={() => onCopy?.(agent)}>{tr('workflows.copyToWorkspace')}</button> : null}
       {canDelete ? <ConfirmButton label={tr('common.delete')} confirmLabel={tr('agents.deleteConfirm')} className="pl-button danger" armedClassName="" resetMs={3000} disabled={busy || usage.length > 0} title={usage.length ? tr('agents.deleteBlocked', { n: usage.length }) : tr('agents.softDeleteHint')} onConfirm={remove} /> : null}

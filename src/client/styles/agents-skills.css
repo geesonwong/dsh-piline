@@ -5,7 +5,7 @@
 .pl-agent-section-head h3{margin:0;font-size:var(--pl-font-md);font-weight:650;color:var(--dsw-alias-label-secondary);letter-spacing:.02em}
 .pl-agent-section-head .count{font-size:var(--pl-font-xs);color:var(--dsw-alias-label-secondary);opacity:.8} .pl-agent-section-head .note{font-size:var(--pl-font-xs);color:var(--dsw-alias-label-secondary);font-weight:400;letter-spacing:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pl-agent-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,320px));justify-content:start;gap:8px;min-width:0;align-items:stretch}
-.pl-agent-card{display:grid;grid-template-columns:40px minmax(0,1fr);align-items:start;gap:8px 10px;padding:10px 12px;border:1px solid var(--dsw-alias-border-l1);border-left:3px solid var(--pl-scope-own);border-radius:10px;background:var(--dsw-alias-bg-layer-1);min-width:0;cursor:pointer;transition:border-color .12s,background .12s}
+.pl-agent-card{position:relative;display:grid;grid-template-columns:40px minmax(0,1fr);align-items:start;gap:8px 10px;padding:10px 12px;border:1px solid var(--dsw-alias-border-l1);border-left:3px solid var(--pl-scope-own);border-radius:10px;background:var(--dsw-alias-bg-layer-1);min-width:0;cursor:pointer;transition:border-color .12s,background .12s}
 .pl-agent-card:hover{border-color:color-mix(in srgb,var(--dsw-alias-brand-primary) 38%,var(--dsw-alias-border-l1));border-left-color:var(--pl-scope-own);background:var(--dsw-alias-bg-layer-2)}
 .pl-wf-card.shared,.pl-agent-card.shared{background:var(--dsw-alias-bg-layer-2);border-left-color:var(--pl-scope-global)} .pl-agent-card.shared:hover{border-left-color:var(--pl-scope-global)}
 .pl-agent-card .av{grid-column:1;grid-row:1;align-self:start;display:flex} .pl-agent-card .idn{grid-column:2;grid-row:1;min-width:0;display:flex;flex-direction:column;gap:2px}
@@ -86,9 +86,12 @@
 .pl-sk-desc{margin:0;font-size:var(--pl-font-sm);color:var(--dsw-alias-label-primary);line-height:1.55;word-break:break-word} .pl-sk-sec-label{font-size:var(--pl-font-micro);font-weight:650;color:var(--dsw-alias-label-secondary);letter-spacing:.04em}
 .pl-sk-refs,.pl-sk-from-list,.pl-sk-files{margin:0;padding-left:18px;color:var(--dsw-alias-label-secondary);font-size:var(--pl-font-sm);line-height:1.5} .pl-sk-files{max-height:160px;overflow:auto}
 
-/* v29 Agent 直接对话：卡片 / 详情页只留一个「对话」按钮（模型与思考强度进抽屉），与「最近对话」行。只用令牌。 */
-.pl-agent-card > .pl-agent-chat,.pl-agent-card > .pl-agent-chat-block{grid-column:1 / -1;min-width:0}
-.pl-agent-card > .pl-agent-chat{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:6px}
+/* v29 Agent 直接对话：卡片 / 详情页只留一个「对话」按钮（模型与思考强度进弹框），与「最近对话」行。只用令牌。 */
+.pl-agent-card > .pl-agent-chat-block{grid-column:1 / -1;min-width:0}
+/* v0.4.0（2026-12-16）：「对话」不再占独立一行，右对齐浮动在卡片右下角；卡片留出底部内边距，不与内容重叠。 */
+.pl-agent-card:has(> .pl-agent-chat){padding-bottom:40px}
+.pl-agent-card > .pl-agent-chat{position:absolute;right:10px;bottom:8px;z-index:1;display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:6px}
+.pl-agent-card > .pl-agent-chat .pl-agent-chat-start{height:26px;padding:0 12px;border-radius:999px;box-shadow:0 2px 8px color-mix(in srgb,var(--dsw-alias-brand-primary) 28%,transparent)}
 .pl-agent-chat{display:flex;align-items:center;flex-wrap:wrap;gap:6px;min-width:0}
 .pl-agent-chat .pl-agent-chat-start{height:24px;padding:0 10px;white-space:nowrap}
 .pl-agent-chat-error{flex-basis:100%}
@@ -100,16 +103,12 @@
 .pl-agent-chat-link:hover .u{color:var(--dsw-alias-brand-primary)}
 .pl-agent-chat-link .when,.pl-agent-chat-link .model{color:var(--dsw-alias-label-secondary);font-size:var(--pl-font-xs);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 
-/* v29 对话抽屉：右侧浮层，自上而下＝标题 → 系统提示词（只读 4 行）→ Skills 胶囊 → 模型 / 思考强度 → 开启对话。 */
-.pl-agent-chat-panel{width:min(420px,100vw)}
-.pl-agent-chat-head{flex:none;display:flex;align-items:center;gap:8px;padding:12px 18px;border-bottom:1px solid var(--dsw-alias-border-l1)}
-.pl-agent-chat-title{margin:0;min-width:0;font-size:var(--pl-font-lg);font-weight:650;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.pl-agent-chat-head .pl-drawer-close{position:static;flex:none;margin-left:auto}
-.pl-agent-chat-body{flex:1 1 auto;min-height:0;overflow:auto;padding:14px 18px;display:flex;flex-direction:column;gap:14px}
+/* v0.4.0 对话弹框（2026-12-16）：居中、宽 720 上限；系统提示词直接按 Markdown 只读展示，不截断。 */
+.pl-modal.pl-modal-scope .pl-modal-panel.pl-modal-wide:has(.pl-agent-chat-modal){width:min(720px,calc(100% - 24px))}
+.pl-agent-chat-modal .pl-modal-body{gap:14px}
 .pl-agent-chat-sec h4{margin:0 0 6px;font-size:var(--pl-font-sm);font-weight:650;color:var(--dsw-alias-label-secondary)}
-.pl-agent-chat-prompt{margin:0;padding:8px 10px;max-height:220px;overflow:auto;white-space:pre-wrap;word-break:break-word;font-family:ui-monospace,Menlo,monospace;font-size:var(--pl-font-xs);line-height:1.55;color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-layer-2);border:1px solid var(--dsw-alias-border-l1);border-radius:var(--pl-radius-1)}
-.pl-agent-chat-sec .pl-mini{margin-top:6px}
-.pl-agent-chat-foot{flex:none;display:flex;flex-direction:column;gap:8px;padding:12px 18px;border-top:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1)}
+.pl-agent-chat-prompt{margin:0;padding:12px 14px;word-break:break-word;background:var(--dsw-alias-bg-layer-2);border:1px solid var(--dsw-alias-border-l1);border-radius:var(--pl-radius-1)}
+.pl-agent-chat-foot{flex:none;display:flex;flex-direction:column;gap:8px;padding:12px 0 0;border-top:1px solid var(--dsw-alias-border-l1)}
 .pl-agent-chat-field{display:flex;align-items:center;gap:8px;min-width:0}
 .pl-agent-chat-field .k{flex:none;width:64px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--pl-font-xs);color:var(--dsw-alias-label-secondary)}
 

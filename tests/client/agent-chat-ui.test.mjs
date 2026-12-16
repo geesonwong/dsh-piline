@@ -8,10 +8,21 @@ import {
   chatAgentKey, chatEffortOptions, chatModelGroups, chatRefPayload, chatStartPayload, chatsOfAgent, chatStatusOf, effectiveChatEffort,
   isGlobalChatAgent, promptPreview, rememberedChatEffort, rememberedChatModel,
 } from '../../lib/client/features/agents/agentChatLogic.js';
+import { agentListOf } from '../../lib/client/lib/text-utils.js';
 import { SESSION_STATUSES, SESSION_STATUS_LABEL } from '../../lib/shared/status.js';
 
 const here = new URL('../..', import.meta.url).pathname;
 const dict = JSON.parse(readFileSync(`${here}docs/i18n-dictionary-v1.json`, 'utf8'));
+
+test('agent list: agentById 的 clone:agent 别名不会让同一 Agent 在模板列表里出现两次', () => {
+  const a = { id: 'shared:agent:luna', name: 'luna', displayName: 'Luna' };
+  const byId = new Map([['shared:agent:luna', a], ['clone:agent:luna', a]]);
+  assert.equal([...byId.values()].length, 2, 'Map 里同一个对象挂在两个键下（agentById 的兼容别名）');
+  assert.equal(agentListOf(byId).length, 1, '铺成列表按对象身份去重 → 5 个模板不会变 10 个');
+  assert.equal(agentListOf(byId)[0], a);
+  assert.deepEqual(agentListOf([a]), [a], '数组形态原样返回');
+  assert.deepEqual(agentListOf(undefined), []);
+});
 
 test('chat logic: agentRef 归一——工作区自有 Agent 用 id，共享 Agent 用 shared:agent:<id>（两种页面写法同键）', () => {
   assert.equal(chatAgentKey({ id: 'larry' }, 'workspace'), 'larry');
