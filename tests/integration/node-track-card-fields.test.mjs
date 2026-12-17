@@ -20,8 +20,8 @@ test('v0.5 调整 16：节点行带头像字段；人工节点带真人头像与
   try {
     openDemo(svc);
     const wsId = svc.resolveContext('main-1').workspaceId;
-    svc.db.prepare(`INSERT OR IGNORE INTO agents (id,workspace_id,kind,name,display_name,role,avatar_color,avatar_seed,base_prompt)
-      VALUES (?,?,?,?,?,?,?,?,?)`).run('Boss', wsId, 'human', 'Boss', 'Geeson', '', '#7DD3FC', 'bossseed', '');
+    svc.db.prepare(`INSERT OR IGNORE INTO agents (id,workspace_id,kind,name,display_name,avatar_color,avatar_seed,base_prompt)
+      VALUES (?,?,?,?,?,?,?,?)`).run('Boss', wsId, 'human', 'Boss', 'Geeson', '#7DD3FC', 'bossseed', '');
     svc.db.prepare("UPDATE agents SET display_name='Geeson', avatar_seed='bossseed', avatar_color='#7DD3FC' WHERE id='Boss'").run();
     svc.db.prepare(`INSERT INTO agent_sessions
       (id,workspace_id,task_id,session_key,role,parent_session_id,agent_id,global_agent_id,session_id,status,last_active_at,model,display_name,runtime_name,seq,is_task_owner)

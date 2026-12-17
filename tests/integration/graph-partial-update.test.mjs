@@ -78,7 +78,7 @@ test('global graph: assigneeAgentId from the tool layer is honoured on save', ()
   try {
     const created = svc.globalAction({ type: 'graph.create', payload: { name: '全局指派映射图' } });
     const graph = created.graphs.find(g => g.name === '全局指派映射图');
-    const ops = svc.globalAction({ type: 'agent.create', payload: { name: 'tom_x', displayName: 'Tom（Ops）', kind: 'agent', role: '运维·Ops' } });
+    const ops = svc.globalAction({ type: 'agent.create', payload: { name: 'tom_x', displayName: 'Tom（Ops）', kind: 'agent' } });
     const opsId = ops.agents.find(a => a.name === 'tom_x').id;
 
     const toolShaped = [

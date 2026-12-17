@@ -133,7 +133,6 @@
     {
       "name": "pilot",
       "displayName": "PiLine 助手",
-      "role": "通用助手",
       "kind": "agent",
       "model": "",
       "models": [],

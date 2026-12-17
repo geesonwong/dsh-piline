@@ -21,7 +21,7 @@ test('M4 模板复制带会话：同 Agent 两个会话复制后仍是两个，�
   const svc = newTestService(ctx, {});
   try {
     svc.ensure('main-1');
-    const dev = svc.globalAction({ type: 'agent.create', payload: { name: 'tmpl_dev', displayName: '模板开发', role: '开发' } }).agents.find(a => a.name === 'tmpl_dev');
+    const dev = svc.globalAction({ type: 'agent.create', payload: { name: 'tmpl_dev', displayName: '模板开发' } }).agents.find(a => a.name === 'tmpl_dev');
     const g0 = svc.globalAction({ type: 'graph.create', payload: { name: '会话模板流' } });
     const g = g0.graphs.find(x => x.name === '会话模板流');
     svc.globalAction({ type: 'graph.save', payload: {

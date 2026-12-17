@@ -20,7 +20,7 @@ export interface UiEdge extends UiRow {
 }
 
 export interface UiAgent extends UiRow {
-  id: string; name?: string; displayName?: string; kind?: string; role?: string; basePrompt?: string; skills?: string[]; ownedSkills?: UiRow[];
+  id: string; name?: string; displayName?: string; kind?: string; basePrompt?: string; skills?: string[]; ownedSkills?: UiRow[];
   avatarSeed?: string; avatarColor?: string; sourceId?: string; agentId?: string; createdAt?: string | number | null;
 }
 

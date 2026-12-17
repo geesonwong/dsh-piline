@@ -169,7 +169,7 @@ test('migration v13 adds nodes.skills_json and keeps old rows at []', () => {
     mkdirSync(join(root, '.piline'), { recursive: true });
     const up = ensureDatabase(dbPath, { kind: 'workspace', schemaPath: workspaceSchema, workspaceId: 'ws-1', workspacePath: root });
     assert.equal(up.schemaVersion, SCHEMA_VERSION);
-    assert.equal(SCHEMA_VERSION, 31, 'schema bumped to v31');
+    assert.equal(SCHEMA_VERSION, 32, 'schema bumped to v32');
     const col = up.db.prepare("SELECT * FROM pragma_table_info('nodes') WHERE name='skills_json'").get();
     assert.ok(col, 'nodes.skills_json exists');
     assert.equal(col.dflt_value, "'[]'");

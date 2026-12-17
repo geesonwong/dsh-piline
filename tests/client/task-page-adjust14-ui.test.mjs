@@ -40,7 +40,7 @@ test('调整 16(b)：默认/悬停/激活下前两行 DOM 相同、无状态分�
   const firstTwo = nodeTrackTsx.slice(headStart, extraStart);
   assert.ok(!/activeId|hoveredId|focusedId|is-active|is-live/.test(firstTwo), '前两行不依赖状态分支');
   assert.match(firstTwo, /pl-track-seq[\s\S]*?pl-track-name/, '第一行：序号+名称');
-  assert.match(firstTwo, /pl-track-sub[\s\S]*?pl-track-status[\s\S]*?pl-track-dot[\s\S]*?pl-track-status-txt[\s\S]*?〔\{statusWord\}〕[\s\S]*?pl-track-last[\s\S]*?<TimeCell/, '第二行：括号状态+直接时间');
+  assert.match(firstTwo, /pl-track-sub[\s\S]*?pl-track-status[\s\S]*?pl-track-dot[\s\S]*?pl-track-status-txt[\s\S]*?\{statusWord\}[\s\S]*?pl-track-last[\s\S]*?<TimeCell/, '第二行：状态标签+直接时间');
   assert.ok(!/pl-track-role|pl-track-sess|pl-track-desc|pl-track-pill/.test(firstTwo), '角色/会话标记/说明/药丸不得出现在前两行');
   assert.ok(!/\.pl-track-cell(:hover|:focus-within|\.is-active)[^{]*\{[^}]*padding-right/.test(tasksCss), '悬停不得改变 padding-right 挤压前两行');
   assert.ok(!/\.pl-track-cell(:hover|:focus-within|\.is-active)[^{]*\{[^}]*(height:var\(--pl-track-card-h-expanded\)[^}]*)?line-height/.test(tasksCss), '悬停不得改变行高');
@@ -60,7 +60,8 @@ test('调整 16(c)：倾斜角由卡片宽度纯函数算出，左右两端高�
     assert.ok(Math.abs(box.width * Math.tan(box.tiltDeg * Math.PI / 180) - TRACK_TILT_RISE) < 1e-9, `${box.width}px 卡高低差恒为 10`);
   }
   assert.match(nodeTrackTsx, /'--pl-track-tilt': `\$\{box\.tiltDeg\}deg`/);
-  assert.match(rule('pl-track-cell'), /transform:rotate\(var\(--pl-track-tilt\)\)/);
+  assert.match(rule('pl-track-cell'), /transform:rotate\(0deg\)/, '调整 17：默认正面');
+  assert.match(tasksCss, /\.pl-track-cell:hover,\.pl-track-cell:focus-within,\.pl-track-cell\.is-active\{[^}]*transform:rotate\(var\(--pl-track-tilt\)\)/, '悬停/聚焦/激活才倾斜');
   assert.match(rule('pl-track-cell'), /transition:[^}]*height var\(--pl-dur-2\)[^}]*transform var\(--pl-dur-2\) ease/);
   assert.match(tasksCss, /@media \(prefers-reduced-motion: reduce\)\{\.pl-track-cell,\.pl-track-extra\{transition:none\}\}/);
   assert.ok(!tokensCss.includes('--pl-track-tilt:5deg'), '旧固定 5deg 令牌已删除');
@@ -75,7 +76,7 @@ test('调整 16(d)：人工节点渲染真人头像与名字，非活跃只变�
   const base = rule('pl-track-cell');
   assert.match(base, /background:var\(--pl-track-card-muted-bg\)/, '非活跃底色调浅一档');
   assert.match(base, /color:var\(--dsw-alias-label-secondary\)/, '非活跃名字/说明用次级文字色');
-  assert.match(rule('pl-track-status'), /color:var\(--pl-track-tone\)/, '状态括号与文字用状态色');
+  assert.match(rule('pl-track-status'), /color:var\(--pl-track-tone\)/, '状态标签文字用状态色');
   assert.match(rule('pl-track-dot'), /background:var\(--pl-track-tone\)/, '状态点用状态色');
   assert.match(tasksCss, /\.pl-track-cell::before\{[^}]*background:var\(--pl-track-tone\)/, '色带用完整状态色');
   assert.ok(!/color-mix\(in srgb,var\(--pl-track-tone\) 30%/.test(tasksCss), '色带不再淡化到 30%');
@@ -101,8 +102,8 @@ test('调整 16(e)：仓库源码不再出现 assigneeRole / assigneeSessionStat
   assert.equal(dict.zh['session.status.closed'], '已关闭');
   assert.equal(dict.en['session.status.closed'], 'Closed');
   assert.equal(dict.zh['tasks.track.started'], '{t} 开始');
-  assert.equal(dict.meta.totals.zh, 1003);
-  assert.equal(dict.meta.totals.en, 1003);
+  assert.equal(dict.meta.totals.zh, 999);
+  assert.equal(dict.meta.totals.en, 999);
 });
 
 test('调整 16：悬停追加开始时间与耗时（保留已用/耗时标签），字典总数与历史键同步', () => {

@@ -1,5 +1,5 @@
-// 5-Dimensional Automated Database Gate for dsh-piline (Global v24 / Workspace v31 / D1=A):
-//   Dim 1: Dual-path schema equivalence (fresh vs legacy v1/v10/v15/v17/v24 upgrades)
+// 5-Dimensional Automated Database Gate for dsh-piline (Global v25 / Workspace v32 / D1=A):
+//   Dim 1: Dual-path schema equivalence (fresh vs legacy v1/v10/v15/v17/v24/v31 upgrades)
 //   Dim 2: Global <-> Workspace constraint & trigger symmetry (reverse probes)
 //   Dim 3: Zero duplicate B-Tree indexes across every table in both databases
 //   Dim 4: Hot query EXPLAIN QUERY PLAN index verification (zero accidental SCAN)
@@ -50,7 +50,7 @@ async function loadHostModules() {
       fromHost: true,
     };
   }
-  return { ensureDatabase: null, GLOBAL_SCHEMA_VERSION: 24, WORKSPACE_SCHEMA_VERSION: 30, enqueueDispatch: null, fromHost: false };
+  return { ensureDatabase: null, GLOBAL_SCHEMA_VERSION: 25, WORKSPACE_SCHEMA_VERSION: 32, enqueueDispatch: null, fromHost: false };
 }
 
 function tableNames(db) {
@@ -150,7 +150,7 @@ function assertZeroDuplicateIndexes(label, db) {
   }
 }
 
-// Build authentic legacy workspace DB up to `ver` (1..17) from real SQL files.
+// Build authentic legacy workspace DB up to `ver` (1..31) from real SQL files.
 function buildLegacyWorkspace(dbPath, ver) {
   mkdirSync(dirname(dbPath), { recursive: true });
   const db = new DatabaseSync(dbPath);
@@ -312,6 +312,19 @@ function buildLegacyGlobal(dbPath, ver, { twoTableOnly = false, missingSortOrder
   return db;
 }
 
+// Build a v24 legacy global DB: final v25 schema plus agents.role and meta=24.
+// Only migration 025 differs between v24 and v25, so this snapshot is schema-exact.
+function buildLegacyGlobalV24(dbPath) {
+  mkdirSync(dirname(dbPath), { recursive: true });
+  const db = new DatabaseSync(dbPath);
+  db.exec('PRAGMA foreign_keys=ON');
+  db.exec(readFileSync(globalSchemaPath, 'utf8'));
+  db.exec("ALTER TABLE global_agents ADD COLUMN role TEXT NOT NULL DEFAULT ''");
+  db.prepare('INSERT INTO global_meta (id,schema_version,instance_id,plugin_version) VALUES (1,24,?,?)')
+    .run('verify-instance', PKG_VERSION);
+  return db;
+}
+
 const host = await loadHostModules();
 const scratch = mkdtempSync(join(tmpdir(), 'piline-verify-'));
 
@@ -320,14 +333,14 @@ try {
   const freshGlobal = new DatabaseSync(':memory:');
   freshGlobal.exec('PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000');
   freshGlobal.exec(readFileSync(globalSchemaPath, 'utf8'));
-  freshGlobal.prepare('INSERT INTO global_meta (id,schema_version,instance_id,plugin_version) VALUES (1,24,?,?)')
+  freshGlobal.prepare('INSERT INTO global_meta (id,schema_version,instance_id,plugin_version) VALUES (1,25,?,?)')
     .run('verify-instance', PKG_VERSION);
   freshGlobal.exec(readFileSync(globalSeedPath, 'utf8'));
 
   const freshWs = new DatabaseSync(':memory:');
   freshWs.exec('PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000');
   freshWs.exec(readFileSync(workspaceSchemaPath, 'utf8'));
-  freshWs.prepare('INSERT INTO workspace_meta (id,schema_version,workspace_id,workspace_path,next_task_seq) VALUES (1,30,?,?,1)')
+  freshWs.prepare('INSERT INTO workspace_meta (id,schema_version,workspace_id,workspace_path,next_task_seq) VALUES (1,32,?,?,1)')
     .run('piline', '/tmp/piline-verify');
   freshWs.exec(readFileSync(workspaceSeedPath, 'utf8'));
 
@@ -347,6 +360,10 @@ try {
 
   // v24 column probes: model moved to graph_sessions; removed from agents & graph_nodes in both DBs
   const colNames = (db, tbl) => db.prepare(`PRAGMA table_info("${tbl}")`).all().map(c => c.name);
+  // v32/v25 column probes: agents.role and global_agents.role removed; all other columns remain.
+  assert(colNames(freshWs, 'agents').length === 14 && !colNames(freshWs, 'agents').includes('role'), 'v32 workspace agents dropped role and keeps 14 columns');
+  assert(colNames(freshGlobal, 'global_agents').length === 11 && !colNames(freshGlobal, 'global_agents').includes('role'), 'v25 global_agents dropped role and keeps 11 columns');
+  assert(colNames(freshWs, 'agent_sessions').includes('role') && colNames(freshWs, 'nodes').includes('node_role'), 'v32 unrelated role columns remain');
   assert(!colNames(freshWs, 'agents').includes('model') && !colNames(freshWs, 'agents').includes('models_json'), 'v24 workspace agents dropped model/models_json');
   assert(!colNames(freshWs, 'graph_nodes').includes('models_json'), 'v24 workspace graph_nodes dropped models_json');
   assert(colNames(freshWs, 'graph_sessions').includes('model'), 'v24 workspace graph_sessions has model');
@@ -390,11 +407,11 @@ try {
   assert(freshWs.prepare("SELECT count(*) n FROM sqlite_master WHERE type='trigger' AND sql LIKE '%global_%'").get().n === 0, 'workspace triggers reference only workspace tables');
 
   // =========================================================================
-  // DIM 1: Dual-path schema equivalence (fresh Global v24 / Workspace v30 vs legacy upgrades)
+  // DIM 1: Dual-path schema equivalence (fresh Global v25 / Workspace v32 vs legacy upgrades)
   // =========================================================================
   if (host.ensureDatabase) {
-    // Workspace upgrades: v1, v15, v17 (legacy tables), v24 (instance model backfill), v26 (paused rows -> 027), v28 (session rows -> 029 solo rebuild), v29 (archive column -> 030)
-    for (const ver of [1, 15, 17, 24, 26, 28, 29]) {
+    // Workspace upgrades: v1, v15, v17 (legacy tables), v24 (instance model backfill), v26 (paused rows -> 027), v28 (session rows -> 029 solo rebuild), v29 (archive column -> 030), v31 (agent role column -> 032 drop)
+    for (const ver of [1, 15, 17, 24, 26, 28, 29, 31]) {
       const p = join(scratch, `ws-v${ver}.db`);
       const legacy = buildLegacyWorkspace(p, ver);
       if (ver === 17) {
@@ -458,11 +475,15 @@ try {
         legacy.prepare("INSERT INTO agent_sessions (id,workspace_id,task_id,session_key,role,parent_session_id,agent_id,session_id,status,model,display_name,runtime_name,seq,is_task_owner) VALUES ('ai-l2','verify-ws','t1','s_a2','L2','sess-l1','a2','sess-l2','running','bailian/qwen-max','L2','t001-a2',1,0)").run();
         legacy.prepare("INSERT INTO agent_sessions (id,workspace_id,task_id,session_key,role,parent_session_id,agent_id,global_agent_id,session_id,status,model,display_name,runtime_name,seq,is_task_owner) VALUES ('ai-solo','verify-ws',NULL,'solo-a1-1','solo',NULL,'a1',NULL,'sess-solo','idle','','A1','solo-a1-1',0,0)").run();
       }
+      if (ver === 31) {
+        legacy.prepare("INSERT INTO agents (id,workspace_id,kind,name,display_name,role,avatar_seed,base_prompt) VALUES ('a-role','verify-ws','agent','architect','Mike','架构·Arch','seed31','keep prompt')").run();
+        legacy.prepare("INSERT INTO agents (id,workspace_id,kind,name,display_name,role,avatar_seed) VALUES ('h-role','verify-ws','human','human','Boss','真人','seed32')").run();
+      }
       legacy.close();
       const up = host.ensureDatabase(p, { kind: 'workspace', schemaPath: workspaceSchemaPath, workspaceId: 'verify-ws', workspacePath: '/tmp/piline-verify' });
-      assert(up.schemaVersion === 31, `workspace v${ver} -> v31 schemaVersion`);
-      assertSchemaEquivalent(`workspace v${ver}->v31`, freshWs, up.db);
-      assertZeroDuplicateIndexes(`workspace v${ver}->v31`, up.db);
+      assert(up.schemaVersion === 32, `workspace v${ver} -> v32 schemaVersion`);
+      assertSchemaEquivalent(`workspace v${ver}->v32`, freshWs, up.db);
+      assertZeroDuplicateIndexes(`workspace v${ver}->v32`, up.db);
       assert(up.db.prepare("SELECT value FROM workspace_settings WHERE key='v19_config_mirror_pending'").get()?.value === '1',
         `workspace v${ver}->v19 leaves config-mirror pending flag`);
       if (ver === 28) {
@@ -479,6 +500,14 @@ try {
         assert(rows.length === 3 && rows.every(r => r.archived_at === null), `v29->v30 rows keep archived_at NULL: ${JSON.stringify(rows)}`);
         assert(rows.map(r => r.role).join(',') === 'L1,L2,solo', 'v29->v30 keeps L1 / L2 / solo rows');
         assert(rows.find(r => r.id === 'ai-l2').status === 'running' && rows.find(r => r.id === 'ai-l1').status === 'idle', 'v29->v30 leaves status untouched');
+      }
+      if (ver === 31) {
+        assert(!colNames(up.db, 'agents').includes('role'), 'v31->v32 drops agents.role');
+        assert(colNames(up.db, 'agents').length === 14, 'v31->v32 keeps all other agent columns');
+        const kept = up.db.prepare("SELECT id,name,display_name,avatar_seed,base_prompt FROM agents ORDER BY id").all();
+        assert(kept.length === 2 && kept[0].name === 'architect' && kept[0].display_name === 'Mike' && kept[0].base_prompt === 'keep prompt' && kept[1].name === 'human' && kept[1].display_name === 'Boss',
+          `v31->v32 preserves agent rows/data: ${JSON.stringify(kept)}`);
+        assert(colNames(up.db, 'agent_sessions').includes('role'), 'v31->v32 keeps agent_sessions.role');
       }
       if (ver === 17) {
         // Verify lossless data migration
@@ -511,16 +540,21 @@ try {
       up.db.close();
     }
 
-    // Global upgrades: v1 (2-table), v10, v15 (missing sort_order), v17 (with duplicate agent names & owned_skills_json)
+    // Global upgrades: v1 (2-table), v10, v15 (missing sort_order), v17 (with duplicate agent names & owned_skills_json), v24 (role column -> 025 drop)
     const globalCases = [
-      { label: 'global v1(2-table)->v24', ver: 1, opts: { twoTableOnly: true } },
-      { label: 'global v10->v24', ver: 10, opts: {} },
-      { label: 'global v15(missing sort_order)->v24', ver: 15, opts: { missingSortOrder: true } },
-      { label: 'global v17->v24', ver: 17, opts: {} },
+      { label: 'global v1(2-table)->v25', ver: 1, opts: { twoTableOnly: true } },
+      { label: 'global v10->v25', ver: 10, opts: {} },
+      { label: 'global v15(missing sort_order)->v25', ver: 15, opts: { missingSortOrder: true } },
+      { label: 'global v17->v25', ver: 17, opts: {} },
+      { label: 'global v24->v25', ver: 24, opts: {} },
     ];
     for (const c of globalCases) {
       const p = join(scratch, `${c.label.replace(/[^a-z0-9]/gi, '_')}.db`);
-      const legacy = buildLegacyGlobal(p, c.ver, c.opts);
+      const legacy = c.ver === 24 ? buildLegacyGlobalV24(p) : buildLegacyGlobal(p, c.ver, c.opts);
+      if (c.ver === 24) {
+        legacy.prepare("INSERT INTO global_agents (id,kind,name,display_name,role,avatar_seed,base_prompt) VALUES ('ga-role','agent','architect','Mike','架构·Arch','seed24','keep prompt')").run();
+        legacy.prepare("INSERT INTO global_agents (id,kind,name,display_name,role,avatar_seed) VALUES ('gh-role','human','human','Boss','真人','seed25')").run();
+      }
       if (c.ver === 15) {
         legacy.prepare("INSERT INTO global_agents (id,kind,name,avatar_seed) VALUES ('ga1','agent','ga1','seed01')").run();
         legacy.prepare("INSERT INTO global_graphs (id,key,name) VALUES ('gg1','k1','G')").run();
@@ -552,7 +586,7 @@ try {
       }
       legacy.close();
       const up = host.ensureDatabase(p, { kind: 'global', schemaPath: globalSchemaPath, seedPath: globalSeedPath, instanceId: 'verify-instance' });
-    assert(up.schemaVersion === 24, `${c.label} schemaVersion`);
+    assert(up.schemaVersion === 25, `${c.label} schemaVersion`);
       assertSchemaEquivalent(c.label, freshGlobal, up.db);
       assertZeroDuplicateIndexes(c.label, up.db);
       if (c.ver === 15) {
@@ -585,9 +619,16 @@ try {
         assert(up.db.prepare("SELECT count(*) n FROM sqlite_master WHERE type='trigger' AND sql LIKE '%graph_versions%' AND sql NOT LIKE '%global_graph_versions%'").get().n === 0, 'v23 global trigger bodies reference only global tables');
         assert(up.db.prepare('PRAGMA foreign_key_check').all().length === 0, 'v17->v20 zero FK violations');
       }
+      if (c.ver === 24) {
+        assert(!colNames(up.db, 'global_agents').includes('role'), 'v24->v25 drops global_agents.role');
+        assert(colNames(up.db, 'global_agents').length === 11, 'v24->v25 keeps all other global agent columns');
+        const kept = up.db.prepare("SELECT id,name,display_name,avatar_seed,base_prompt FROM global_agents ORDER BY id").all();
+        assert(kept.length === 2 && kept[0].id === 'ga-role' && kept[0].name === 'architect' && kept[0].display_name === 'Mike' && kept[0].base_prompt === 'keep prompt' && kept[1].id === 'gh-role' && kept[1].name === 'human' && kept[1].display_name === 'Boss',
+          `v24->v25 preserves global agent rows/data: ${JSON.stringify(kept)}`);
+      }
       up.db.close();
     }
-  console.log('PASS [Dim 1] Dual-path schema equivalence (Workspace v1/v15/v17/v24/v26/v28/v29 -> v30 & Global v1/v10/v15-no-sort/v17 -> v24)');
+  console.log('PASS [Dim 1] Dual-path schema equivalence (Workspace v1/v15/v17/v24/v26/v28/v29/v31 -> v32 & Global v1/v10/v15-no-sort/v17/v24 -> v25)');
   } else {
     console.log('PASS [Dim 1] Fresh schema shape verified (standalone db/ mode)');
   }
@@ -830,7 +871,7 @@ try {
   // DIM 5: Migration step rollback & Rework round 2/3 outbox probe
   // =========================================================================
   if (host.ensureDatabase && host.enqueueDispatch) {
-    // 5a. Fault injection at step k=17 -> rolls back cleanly to k-1=16, then resumes idempotently to 30
+    // 5a. Fault injection at step k=17 -> rolls back cleanly to k-1=16, then resumes idempotently to 32
     const migDir = join(scratch, 'fault-migs');
     cpSync(join(here, 'workspace'), migDir, { recursive: true });
     const step17Path = join(migDir, '017_owned_skills.sql');
@@ -861,11 +902,11 @@ try {
     const leakedCol = checkDb.prepare("SELECT count(*) n FROM pragma_table_info('agents') WHERE name='owned_skills_json'").get().n;
     checkDb.close();
     assert(verAfterFail === 16, `expected schema_version=16 after step 17 fault, got ${verAfterFail}`);
-    assert(migsAfterFail.includes(16) && !migsAfterFail.includes(17) && !migsAfterFail.includes(18) && !migsAfterFail.includes(19) && !migsAfterFail.includes(20) && !migsAfterFail.includes(21) && !migsAfterFail.includes(22) && !migsAfterFail.includes(23) && !migsAfterFail.includes(24) && !migsAfterFail.includes(25) && !migsAfterFail.includes(26) && !migsAfterFail.includes(27) && !migsAfterFail.includes(28) && !migsAfterFail.includes(29) && !migsAfterFail.includes(30),
+    assert(migsAfterFail.includes(16) && !migsAfterFail.includes(17) && !migsAfterFail.includes(18) && !migsAfterFail.includes(19) && !migsAfterFail.includes(20) && !migsAfterFail.includes(21) && !migsAfterFail.includes(22) && !migsAfterFail.includes(23) && !migsAfterFail.includes(24) && !migsAfterFail.includes(25) && !migsAfterFail.includes(26) && !migsAfterFail.includes(27) && !migsAfterFail.includes(28) && !migsAfterFail.includes(29) && !migsAfterFail.includes(30) && !migsAfterFail.includes(31) && !migsAfterFail.includes(32),
       `schema_migrations stopped at 16: [${migsAfterFail.join(',')}]`);
     assert(leakedCol === 0, 'step 17 ALTER TABLE rolled back completely (no leaked owned_skills_json column)');
 
-    // Restore step 17 and resume idempotently to v30
+    // Restore step 17 and resume idempotently to v32
     writeFileSync(step17Path, originalStep17);
     const resumed = host.ensureDatabase(faultDbPath, {
       kind: 'workspace',
@@ -874,13 +915,13 @@ try {
       workspaceId: 'verify-rb',
       workspacePath: '/tmp/piline-rb',
     });
-    assert(resumed.schemaVersion === 31, `resumed migration reaches 31, got ${resumed.schemaVersion}`);
+    assert(resumed.schemaVersion === 32, `resumed migration reaches 32, got ${resumed.schemaVersion}`);
     const migsAfterResume = resumed.db.prepare('SELECT version FROM schema_migrations ORDER BY version').all().map(r => r.version);
-    assert(migsAfterResume.includes(16) && migsAfterResume.includes(17) && migsAfterResume.includes(18) && migsAfterResume.includes(19) && migsAfterResume.includes(20) && migsAfterResume.includes(21) && migsAfterResume.includes(22) && migsAfterResume.includes(23) && migsAfterResume.includes(24) && migsAfterResume.includes(25) && migsAfterResume.includes(26) && migsAfterResume.includes(27) && migsAfterResume.includes(28) && migsAfterResume.includes(29) && migsAfterResume.includes(30),
-      `schema_migrations contains 16..30 after resume: [${migsAfterResume.join(',')}]`);
-    assertSchemaEquivalent('rollback-resumed v15->v31', freshWs, resumed.db);
+    assert(migsAfterResume.includes(16) && migsAfterResume.includes(17) && migsAfterResume.includes(18) && migsAfterResume.includes(19) && migsAfterResume.includes(20) && migsAfterResume.includes(21) && migsAfterResume.includes(22) && migsAfterResume.includes(23) && migsAfterResume.includes(24) && migsAfterResume.includes(25) && migsAfterResume.includes(26) && migsAfterResume.includes(27) && migsAfterResume.includes(28) && migsAfterResume.includes(29) && migsAfterResume.includes(30) && migsAfterResume.includes(31) && migsAfterResume.includes(32),
+      `schema_migrations contains 16..32 after resume: [${migsAfterResume.join(',')}]`);
+    assertSchemaEquivalent('rollback-resumed v15->v32', freshWs, resumed.db);
     resumed.db.close();
-    console.log('PASS [Dim 5a] Migration step k=17 fault rolls back to k-1=16 and resumes idempotently to 30');
+    console.log('PASS [Dim 5a] Migration step k=17 fault rolls back to k-1=16 and resumes idempotently to 32');
 
     // 5b. Rework round 1/2/3 causal outbox probe (enqueueDispatch with distinct causeId)
     const r1 = host.enqueueDispatch(freshWs, {

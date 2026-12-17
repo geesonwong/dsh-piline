@@ -208,7 +208,7 @@ export function importWorkflowDomain(db: SqlDb, scope: Scope, workspaceId: strin
          靠 assignee_kind='human' + agent_snapshot_json 表达，复制到工作区时再映射。 */
       if (scope === 'global' && kind === 'human') return null;
       const name = snap.name || `${scope === 'global' ? 'shared-' : ''}agent-${id.slice(-6)}`;
-      insertRow(tx, t.agents, { id, ...(t.hasWorkspaceId ? { workspace_id: workspaceId } : {}), kind, name, display_name: snap.displayName || name, role: snap.role || '', avatar_color: snap.avatarColor || '#64748b', avatar_seed: snap.avatarSeed || name, base_prompt: snap.basePrompt || '', owned_skills_json: JSON.stringify(parseOwnedSkills(snap.ownedSkills)) });
+      insertRow(tx, t.agents, { id, ...(t.hasWorkspaceId ? { workspace_id: workspaceId } : {}), kind, name, display_name: snap.displayName || name, avatar_color: snap.avatarColor || '#64748b', avatar_seed: snap.avatarSeed || name, base_prompt: snap.basePrompt || '', owned_skills_json: JSON.stringify(parseOwnedSkills(snap.ownedSkills)) });
       const created = table(tx, SCOPE_TABLES[scope].agents).byId(id);
       return (byName.set(name, created), created);
     };
@@ -260,7 +260,7 @@ export function instantiateGlobalAgentInTx(tx: SqlDb, globalDb: SqlDb, workspace
     let name = a.name, n = 2;
     while (table(tx, 'agents').exists('workspace_id=? AND name=? AND deleted_at IS NULL', workspaceId, name)) name = `${a.name}_copy${n++}`;
     targetId = randomUUID();
-    insertRow(tx, 'agents', { id: targetId, workspace_id: workspaceId, kind: a.kind, name, display_name: a.display_name || name, role: a.role || '', avatar_color: a.avatar_color || '#64748b', avatar_seed: a.avatar_seed || name, base_prompt: a.base_prompt || '', owned_skills_json: JSON.stringify(ownedNames.map(on => ({ name: on }))), origin_template_id: globalAgentId, origin_synced_at: now });
+    insertRow(tx, 'agents', { id: targetId, workspace_id: workspaceId, kind: a.kind, name, display_name: a.display_name || name, avatar_color: a.avatar_color || '#64748b', avatar_seed: a.avatar_seed || name, base_prompt: a.base_prompt || '', owned_skills_json: JSON.stringify(ownedNames.map(on => ({ name: on }))), origin_template_id: globalAgentId, origin_synced_at: now });
   }
   for (const sk of new Set([...gSkillKeys, ...ownedNames])) insertRow(tx, 'agent_skills', { id: randomUUID(), agent_id: targetId, skill_key: sk }, true);
   return { agent: table(tx, 'agents').byId(targetId), reused };
@@ -382,7 +382,7 @@ function importConfigAgent(wctx: WorkspaceContext, data: Row, overwrite = false)
   const a = data.agent || {}, name = String(a.name || '').trim();
   assertCond(name, 'config/agent-name', 'Agent config file has no name.');
   const fields = {
-    name, displayName: a.displayName || name, role: a.role || '', kind: a.kind === 'human' ? 'human' : 'agent',
+    name, displayName: a.displayName || name, kind: a.kind === 'human' ? 'human' : 'agent',
     avatarColor: a.avatarColor || undefined, avatarSeed: a.avatarSeed || undefined, basePrompt: a.basePrompt || '',
     skills: (Array.isArray(a.skills) ? a.skills : []).map((s: Row) => (typeof s === 'string' ? s : s?.skillKey)).filter(Boolean),
     ownedSkills: Array.isArray(a.ownedSkills) ? a.ownedSkills : [],

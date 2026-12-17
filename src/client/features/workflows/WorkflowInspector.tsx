@@ -28,7 +28,7 @@ const FieldControl = ({ label, value, onChange, valueText, options, rows, placeh
 export function WorkflowInspector({ draft, agents, checks, sel, onSelect, mutate, patchNode, patchEdge, addEdge, removeSelection, onOpenPicker, onOpenSkillConfig, onError, onNewSession, onManageSessions }: UiRow) {
   const [addTarget, setAddTarget] = useState(''); useEffect(() => { setAddTarget(''); }, [sel]);
   const list = agents || [], l1Owner = useMemo(() => l1OwnerOf(draft, list), [draft, list]);
-  const agentName = (a: UiRow) => a ? (a.displayName || a.name) : '', roleOf = (a: UiRow) => String(a?.name || '').trim() || tr('workflows.inspector.noRole');
+  const agentName = (a: UiRow) => a ? (a.displayName || a.name) : '', roleOf = (a: UiRow) => String(a?.name || '').trim() || '—';
   const nodeName = (key: string) => (draft.nodes.find((n: UiRow) => n.key === key) || {}).name || key;
   const optionsOf = (pred: (n: UiRow) => boolean) => draft.nodes.filter(pred).map((n: UiRow) => <option key={n.key} value={n.key}>{n.name || n.key}</option>);
   const sessions = draft.sessions || [];

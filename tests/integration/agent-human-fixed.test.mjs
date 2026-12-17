@@ -18,8 +18,8 @@ function make() {
 function close(svc, root) { try { svc.close(); } finally { rmSync(root, { recursive: true, force: true }); } }
 
 function seedHuman(svc, id = 'the-human') {
-  svc.db.prepare(`INSERT INTO agents (id,workspace_id,kind,name,display_name,role) VALUES (?,?,'human',?,?,?)`)
-    .run(id, svc.workspaceId, id, id, '真人裁决');
+  svc.db.prepare(`INSERT INTO agents (id,workspace_id,kind,name,display_name) VALUES (?,?,'human',?,?)`)
+    .run(id, svc.workspaceId, id, id);
   return id;
 }
 
@@ -46,7 +46,7 @@ test('agent.delete 拒绝删除真人（agent/human-fixed），库中行与 stat
     assert.ok(inState(), 'human still visible in state() after the refused delete');
 
     // 全局 scope 的真人同样拒绝（fake human inserted into global table）
-    svc.global.prepare(`INSERT INTO global_agents (id,kind,name,display_name,role) VALUES (?, 'human', 'g-human', 'g-human', '真人裁决')`).run('g-human');
+    svc.global.prepare(`INSERT INTO global_agents (id,kind,name,display_name) VALUES (?, 'human', 'g-human', 'g-human')`).run('g-human');
     assert.throws(() => svc.globalAction({ type: 'agent.delete', payload: { agentId: 'g-human', confirm: true } }),
       (e) => e.code === 'agent/human-fixed', 'global human delete refused too');
   } finally { close(svc, root); }

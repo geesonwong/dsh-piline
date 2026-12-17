@@ -131,7 +131,7 @@ export function loadScopedTaskState(db: SqlDb, taskId: string, serverTime: strin
   const notices = db.prepare("SELECT id,node_id nodeId,title summary,body,level,created_at createdAt FROM task_notices WHERE task_id=? AND kind IN ('notify','escalate') ORDER BY created_at DESC LIMIT 8").all(id);
   const consults = db.prepare(`${CONSULT_SELECT} WHERE c.task_id=? ORDER BY c.created_at DESC LIMIT 10`).all(id).map(({ taskId: _tid, ...r }: SqlRow) => r);
   const agentIds = [...new Set([t.l1_agent_id, ...nodes.map((n: SqlRow) => n.assigneeAgentId), ...instances.map((i: SqlRow) => i.agentId)].filter(Boolean))];
-  const agents = agentIds.length ? db.prepare(`SELECT id,name,display_name displayName,kind,role FROM agents WHERE id IN (${agentIds.map(() => '?').join(',')})`).all(...agentIds) : [];
+  const agents = agentIds.length ? db.prepare(`SELECT id,name,display_name displayName,kind FROM agents WHERE id IN (${agentIds.map(() => '?').join(',')})`).all(...agentIds) : [];
   const st = statusOf(t.status), marks = attentionSets(db, id);
   return {
     scope: 'task', taskId: id, instances, agents, serverTime,

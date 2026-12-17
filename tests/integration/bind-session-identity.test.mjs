@@ -130,8 +130,8 @@ test('实例命名（2026-12-10）：L1＝任务号-标题，L2＝Agent 名，id
   try {
     /* 克隆的全局 Agent：内部名形如 shared-<uuid>，display_name 可读。 */
     const cloneId = 'cloned-agent-1';
-    svc.db.prepare(`INSERT INTO agents (id,workspace_id,kind,name,display_name,role,base_prompt)
-      VALUES (?, 'ws-1', 'agent', 'shared-2f35b399-1c7d-4e43-bccb-86cbf41f23f9', 'Luna 施工', 'dev', 'p')`).run(cloneId);
+    svc.db.prepare(`INSERT INTO agents (id,workspace_id,kind,name,display_name,base_prompt)
+      VALUES (?, 'ws-1', 'agent', 'shared-2f35b399-1c7d-4e43-bccb-86cbf41f23f9', 'Luna 施工（Dev）', 'p')`).run(cloneId);
     const graph = publishGraph(svc, '克隆名流', [
       { key: 'start', name: '开始', nodeRole: 'start', kind: 'marker' },
       { key: 'n2', name: '施工', nodeRole: 'normal', kind: 'agent', assigneeKind: 'agent', agentId: cloneId, prompt: 'p' },
@@ -143,7 +143,7 @@ test('实例命名（2026-12-10）：L1＝任务号-标题，L2＝Agent 名，id
     assert.ok(!/shared-/.test(inst.runtime_name), `runtime_name has no shared-: ${inst.runtime_name}`);
     assert.ok(!/clone:/.test(inst.runtime_name), 'runtime_name has no clone:');
     assert.equal(inst.runtime_name, 'T001-dev', 'id = T + task number + role token');
-    assert.equal(inst.display_name, 'Luna 施工', 'L2 display name is the Agent name');
+    assert.equal(inst.display_name, 'Luna 施工（Dev）', 'L2 display name is the Agent name');
     const l1 = svc.db.prepare('SELECT runtime_name, display_name FROM agent_sessions WHERE task_id=? AND role=?').get(run.taskId, 'L1');
     /* 夹具 Agent test_lead（role「测试负责人」无 ASCII/中文映射）→ 角色令牌取名字；
        v0.3.0 M1 后名字是 slug（下划线），asciiToken 会去掉下划线得 testlead。 */
@@ -151,6 +151,7 @@ test('实例命名（2026-12-10）：L1＝任务号-标题，L2＝Agent 名，id
     assert.equal(l1.display_name, '001-克隆名', 'L1 display name = task number + title');
     assert.equal(dshSpawnNameOf(inst.runtime_name), 't001-dev', 'spawn name starts with a letter');
     assert.equal(instanceRoleToken({ display_name: 'Neo（Aud）' }), 'aud');
-    assert.equal(instanceRoleToken({ role: '产品策划·PM' }), 'pm');
+    assert.equal(instanceRoleToken({ name: 'pm' }), 'pm');
+    assert.equal(instanceRoleToken({ role: '产品策划·PM' }), 'agent', 'Agent role column is gone; instance token never reads role');
   } finally { close(svc, root); }
 });

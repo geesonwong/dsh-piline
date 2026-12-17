@@ -28,14 +28,14 @@ test('config files: 保存 Agent 后文件出现且内容完整，删除后消�
   try {
     const { svc, close } = open(root);
     svc.state(SESSION);
-    svc.action({ sessionId: SESSION, type: 'agent.create', payload: { name: 'cfg_writer', displayName: '写手', role: '写作', basePrompt: '写清楚。', skills: ['kit-git-ops'] } });
+    svc.action({ sessionId: SESSION, type: 'agent.create', payload: { name: 'cfg_writer', displayName: '写手', basePrompt: '写清楚。', skills: ['kit-git-ops'] } });
     const file = join(agentsDir(root), 'cfg_writer.json');
     assert.ok(existsSync(file), 'agent file written on create');
     const data = JSON.parse(readFileSync(file, 'utf8'));
     assert.equal(data.format, 'piline.agent');
     assert.equal(data.agent.name, 'cfg_writer');
     assert.equal(data.agent.displayName, '写手');
-    assert.equal(data.agent.role, '写作');
+    assert.equal('role' in data.agent, false, 'agent config no longer carries the removed role field');
     assert.equal(data.agent.basePrompt, '写清楚。');
     assert.equal('models' in data.agent, false, 'v24: agent config no longer carries models');
     assert.deepEqual(data.agent.skills, ['kit-git-ops']);

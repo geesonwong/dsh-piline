@@ -58,9 +58,9 @@ const colsOf = (db, tbl) => db.prepare(`PRAGMA table_info("${tbl}")`).all().map(
 test('1. v24 → v25 迁移：回填 agent_instances.model、故障回滚、重入幂等，全局库保持 v24', () => {
   const root = mkdtempSync(join(tmpdir(), 'piline-v25-mig-'));
   try {
-    assert.equal(GLOBAL_SCHEMA_VERSION, 24);
-    assert.equal(WORKSPACE_SCHEMA_VERSION, 31);
-    assert.equal(SCHEMA_VERSION, 31);
+    assert.equal(GLOBAL_SCHEMA_VERSION, 25);
+    assert.equal(WORKSPACE_SCHEMA_VERSION, 32);
+    assert.equal(SCHEMA_VERSION, 32);
 
     const dbPath = join(root, 'ws.db');
     const db = buildLegacyWorkspaceV24(dbPath);
@@ -102,7 +102,7 @@ test('1. v24 → v25 迁移：回填 agent_instances.model、故障回滚、重�
     // 恢复并正常升到 v25
     writeFileSync(p25, orig25);
     const up = ensureDatabase(dbPath, { kind: 'workspace', schemaPath: wsSchemaPath, migrationsDir: faultDir, workspaceId: 'ws', workspacePath: root });
-    assert.equal(up.schemaVersion, 31);
+    assert.equal(up.schemaVersion, 32);
     const col = up.db.prepare("PRAGMA table_info('agent_sessions')").all().find(c => c.name === 'model');
     assert.ok(col && col.notnull === 1 && col.dflt_value === "''", 'v28 agent_sessions.model NOT NULL DEFAULT empty string');
     const rows = Object.fromEntries(up.db.prepare('SELECT id, model FROM agent_sessions').all().map(r => [r.id, r.model]));
@@ -119,7 +119,7 @@ test('1. v24 → v25 迁移：回填 agent_instances.model、故障回滚、重�
 
     // 重入幂等：再跑 ensureDatabase 零变化
     const again = ensureDatabase(dbPath, { kind: 'workspace', schemaPath: wsSchemaPath, migrationsDir: faultDir, workspaceId: 'ws', workspacePath: root });
-    assert.equal(again.schemaVersion, 31);
+    assert.equal(again.schemaVersion, 32);
     const rowsAgain = Object.fromEntries(again.db.prepare('SELECT id, model FROM agent_sessions').all().map(r => [r.id, r.model]));
     assert.deepEqual(rowsAgain, rows, 're-entry is idempotent');
     again.db.close();

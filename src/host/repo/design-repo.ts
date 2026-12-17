@@ -60,10 +60,10 @@ export function listDesignAgents(db: SqlDb, scope: Scope): SqlRow[] {
   /* 工作区：克隆形态的机器 Agent 是模板复制残留，不进列表；但真人必须显示——
      v19 迁移把保留下来的真人沿用旧克隆 id（clone:agent:...），不豁免会被整条过滤掉。 */
   const t = SCOPE_TABLES[scope], where = scope === 'workspace' ? "deleted_at IS NULL AND (id NOT LIKE 'clone:%' OR kind='human')" : 'deleted_at IS NULL';
-  const rows = db.prepare(`SELECT id,name,display_name,role,kind,avatar_color,avatar_seed,base_prompt,owned_skills_json ownedSkillsJson,created_at createdAt FROM ${t.agents} WHERE ${where} ORDER BY created_at DESC, name`).all();
+  const rows = db.prepare(`SELECT id,name,display_name,kind,avatar_color,avatar_seed,base_prompt,owned_skills_json ownedSkillsJson,created_at createdAt FROM ${t.agents} WHERE ${where} ORDER BY created_at DESC, name`).all();
   const skillsByAgent = groupBy<string>(db.prepare(`SELECT agent_id, skill_key FROM ${t.agentSkills} ORDER BY skill_key`).all(), r => r.agent_id, r => r.skill_key);
   return rows.map((a: SqlRow) => ({
-    id: a.id, name: a.name, displayName: a.display_name, role: a.role, kind: a.kind, avatarColor: a.avatar_color, avatarSeed: a.avatar_seed,
+    id: a.id, name: a.name, displayName: a.display_name, kind: a.kind, avatarColor: a.avatar_color, avatarSeed: a.avatar_seed,
     basePrompt: a.base_prompt, createdAt: iso(a.createdAt), ownedSkills: parseOwnedSkills(a.ownedSkillsJson),
     skills: skillsByAgent.get(a.id) || [], ...(scope === 'global' ? { scope: 'global', shared: true } : {}),
   }));
@@ -302,7 +302,7 @@ export function readVersionExportData(db: SqlDb, scope: Scope, version: SqlRow) 
   const defaultL1Name = db.prepare(`SELECT name FROM ${t.agents} WHERE id=?`).get(version.default_l1_agent_id)?.name || '';
   const names = new Set<string>([...assignments.map((a: SqlRow) => a.agentName), defaultL1Name].filter(Boolean));
   const agents = [...names].map(name => db.prepare(`SELECT * FROM ${t.agents} WHERE name=? AND deleted_at IS NULL`).get(name)).filter(Boolean).map((a: SqlRow) => ({
-    name: a.name, displayName: a.display_name, role: a.role, kind: a.kind, avatarColor: a.avatar_color, avatarSeed: a.avatar_seed, basePrompt: a.base_prompt,
+    name: a.name, displayName: a.display_name, kind: a.kind, avatarColor: a.avatar_color, avatarSeed: a.avatar_seed, basePrompt: a.base_prompt,
     skills: db.prepare(`SELECT skill_key skillKey, required FROM ${t.agentSkills} WHERE agent_id=? ORDER BY skill_key`).all(a.id), ownedSkills: parseOwnedSkills(a.owned_skills_json),
   }));
   /* v0.4 M4/M10：导出带会话与默认模型（agentId 是库内 id，导出用 agentName 供导入侧重新映射）。 */

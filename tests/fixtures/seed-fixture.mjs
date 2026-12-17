@@ -17,11 +17,11 @@ export const ALL_TEST_AGENTS = [TEST_LEAD, TEST_DEV, 'test_arch', 'test_designer
 export const SHARED_TEST_GRAPH = 'g-test-flow';
 
 const AGENT_META = {
-  [TEST_LEAD]: { role: '测试负责人', color: '#0b7285', seed: 'lead01', prompt: '你是测试负责人：领取并完成指派给你的节点。' },
-  [TEST_DEV]: { role: '测试开发', color: '#2b6cb0', seed: 'dev001', prompt: '你是测试开发：按节点提示词施工并汇报。' },
-  'test_arch': { role: '测试架构', color: '#0891b2', seed: 'arch01', prompt: '你是测试架构：给出约束与意见。' },
-  'test_designer': { role: '测试设计', color: '#7c3aed', seed: 'design01', prompt: '你是测试设计：给出方案。' },
-  'test_researcher': { role: '测试调研', color: '#0f766e', seed: 'research01', prompt: '你是测试调研：收集证据并给结论。' },
+  [TEST_LEAD]: { color: '#0b7285', seed: 'lead01', prompt: '你是测试负责人：领取并完成指派给你的节点。' },
+  [TEST_DEV]: { color: '#2b6cb0', seed: 'dev001', prompt: '你是测试开发：按节点提示词施工并汇报。' },
+  'test_arch': { color: '#0891b2', seed: 'arch01', prompt: '你是测试架构：给出约束与意见。' },
+  'test_designer': { color: '#7c3aed', seed: 'design01', prompt: '你是测试设计：给出方案。' },
+  'test_researcher': { color: '#0f766e', seed: 'research01', prompt: '你是测试调研：收集证据并给结论。' },
 };
 
 export function seedTestAgents(db, workspaceId, ids = [TEST_LEAD, TEST_DEV]) {
@@ -29,8 +29,8 @@ export function seedTestAgents(db, workspaceId, ids = [TEST_LEAD, TEST_DEV]) {
   for (const id of ids) {
     const m = AGENT_META[id];
     if (!m) throw new Error(`unknown test agent: ${id}`);
-    db.prepare(`INSERT OR IGNORE INTO agents (id,workspace_id,kind,name,display_name,role,avatar_color,avatar_seed,base_prompt)
-      VALUES (?,?,'agent',?,?,?,?,?,?)`).run(id, ws, id, id, m.role, m.color, m.seed, m.prompt);
+    db.prepare(`INSERT OR IGNORE INTO agents (id,workspace_id,kind,name,display_name,avatar_color,avatar_seed,base_prompt)
+      VALUES (?,?,'agent',?,?,?,?,?)`).run(id, ws, id, id, m.color, m.seed, m.prompt);
   }
   return ids;
 }
@@ -39,8 +39,8 @@ export function seedSharedTestAgents(globalDb, ids = ALL_TEST_AGENTS) {
   for (const id of ids) {
     const m = AGENT_META[id];
     if (!m) throw new Error(`unknown test agent: ${id}`);
-    globalDb.prepare(`INSERT OR IGNORE INTO global_agents (id,kind,name,display_name,role,avatar_color,avatar_seed,base_prompt)
-      VALUES (?,'agent',?,?,?,?,?,?)`).run(id, id, id, m.role, m.color, m.seed, m.prompt);
+    globalDb.prepare(`INSERT OR IGNORE INTO global_agents (id,kind,name,display_name,avatar_color,avatar_seed,base_prompt)
+      VALUES (?,'agent',?,?,?,?,?)`).run(id, id, id, m.color, m.seed, m.prompt);
   }
   return ids;
 }

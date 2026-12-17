@@ -144,7 +144,7 @@ test('migration v17->v18: 两库都新增 owned_skills_json，默认 []，数据
     wsDb.close();
     const upWs = ensureDatabase(wsPath, { kind: 'workspace', schemaPath: workspaceSchemaPath, workspaceId: 'ws-1', workspacePath: join(root, 'ws') });
     assert.equal(upWs.schemaVersion, SCHEMA_VERSION);
-    assert.equal(SCHEMA_VERSION, 31, 'schema bumped to v31 (drop unused columns)');
+    assert.equal(SCHEMA_VERSION, 32, 'schema bumped to v32 (drop agents.role)');
     for (const table of ['agents', 'graph_nodes']) {
       const col = upWs.db.prepare(`SELECT dflt_value d FROM pragma_table_info('${table}') WHERE name='owned_skills_json'`).get();
       assert.ok(col, `${table}.owned_skills_json exists after migration`);
@@ -230,10 +230,10 @@ function makeHarness({ projectRoot = true } = {}) {
    ga-dev 自带 agent-skill 与 base-skill；默认 L1 是 ga-lead。 */
 function seedGlobalTemplate(h, { nodeSkill = owned('node-skill', { 'references/x.md': 'ref' }), agentSkill = owned('agent-skill'), conflict = false } = {}) {
   const g = h.svc.global;
-  g.prepare(`INSERT INTO global_agents (id,kind,name,display_name,role,avatar_color,avatar_seed,base_prompt,owned_skills_json)
-    VALUES ('ga-lead','agent','ga-lead','全局负责人','负责人','#123456','leadseed','你是负责人','[]')`).run();
-  g.prepare(`INSERT INTO global_agents (id,kind,name,display_name,role,avatar_color,avatar_seed,base_prompt,owned_skills_json)
-    VALUES ('ga-dev','agent','ga-dev','全局开发','开发','#654321','devseed','你是开发',?)`)
+  g.prepare(`INSERT INTO global_agents (id,kind,name,display_name,avatar_color,avatar_seed,base_prompt,owned_skills_json)
+    VALUES ('ga-lead','agent','ga-lead','全局负责人','#123456','leadseed','你是负责人','[]')`).run();
+  g.prepare(`INSERT INTO global_agents (id,kind,name,display_name,avatar_color,avatar_seed,base_prompt,owned_skills_json)
+    VALUES ('ga-dev','agent','ga-dev','全局开发','#654321','devseed','你是开发',?)`)
     .run(JSON.stringify([agentSkill]));
   g.prepare("INSERT INTO global_agent_skills (id,agent_id,skill_key) VALUES ('gas-dev-base','ga-dev','base-skill')").run();
   g.prepare("INSERT INTO global_graphs (id,key,name,description) VALUES ('gg-1','gg','全局模板','测试')").run();
@@ -275,7 +275,6 @@ test('piline_workflow_instantiate: 复制 Agent/指派/归属技能，工作区�
     const dev = h.svc.db.prepare('SELECT * FROM agents WHERE id=?').get(devCopyId);
     assert.equal(dev.name, 'ga-dev', '名字照搬');
     assert.equal(dev.display_name, '全局开发');
-    assert.equal(dev.role, '开发');
     assert.equal(dev.avatar_color, '#654321');
     assert.equal(dev.base_prompt, '你是开发');
     assert.deepEqual(JSON.parse(dev.owned_skills_json), [{ name: 'agent-skill' }], '工作区副本只记名字，不存内容');
@@ -382,8 +381,8 @@ test('发布校验：主人自带且内容嵌入的技能豁免清单核验；�
     /* 全局模板（草稿）：节点自带 node-skill、默认 L1 自带 agent-skill（内容都嵌在 ownedSkills 里），
        宿主清单里没有这两个名字——它们天然存在，不进核验集合；L1 引用的 base-skill 仍要核验。 */
     const g = h.svc.global;
-    g.prepare(`INSERT INTO global_agents (id,kind,name,display_name,role,base_prompt,owned_skills_json)
-      VALUES ('ga-lead','agent','tpl-lead','模板负责人','负责人','x',?)`).run(JSON.stringify([{ name: 'agent-skill', files: { 'SKILL.md': skillFile('agent-skill') } }]));
+    g.prepare(`INSERT INTO global_agents (id,kind,name,display_name,base_prompt,owned_skills_json)
+      VALUES ('ga-lead','agent','tpl-lead','模板负责人','x',?)`).run(JSON.stringify([{ name: 'agent-skill', files: { 'SKILL.md': skillFile('agent-skill') } }]));
     g.prepare("INSERT INTO global_agent_skills (id,agent_id,skill_key) VALUES ('gas-lead-base','ga-lead','base-skill')").run();
     g.prepare("INSERT INTO global_graphs (id,key,name,description) VALUES ('gg-ex','gg-ex','豁免模板','测试')").run();
     g.prepare(`INSERT INTO global_graph_versions (id,graph_id,version,status,default_l1_agent_id)
@@ -428,8 +427,8 @@ test('发布校验：嵌入的自带技能名与 skills 引用同名并存也豁
   const h = makeHarness();
   try {
     const g = h.svc.global;
-    g.prepare(`INSERT INTO global_agents (id,kind,name,display_name,role,base_prompt,owned_skills_json)
-      VALUES ('ga-lead','agent','tpl-lead2','模板负责人','负责人','x','[]')`).run();
+    g.prepare(`INSERT INTO global_agents (id,kind,name,display_name,base_prompt,owned_skills_json)
+      VALUES ('ga-lead','agent','tpl-lead2','模板负责人','x','[]')`).run();
     g.prepare("INSERT INTO global_graphs (id,key,name,description) VALUES ('gg-dup','gg-dup','并存模板','测试')").run();
     g.prepare(`INSERT INTO global_graph_versions (id,graph_id,version,status,default_l1_agent_id)
       VALUES ('gg-dup-v1','gg-dup',1,'draft','ga-lead')`).run();

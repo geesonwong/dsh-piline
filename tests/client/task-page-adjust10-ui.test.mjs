@@ -34,7 +34,7 @@ test('调整 10/16：卡片高度走令牌、无 opacity，活跃/非活跃只�
 
 test('调整 10/16：头像左上角、左右上边距同令牌；人工节点渲染真人头像与名字；右栏只两行', () => {
   const base = /\.pl-track-cell\{([^}]*)\}/.exec(tasksCss)?.[1] || '';
-  assert.match(base, /padding:var\(--pl-track-pad\) calc\(var\(--pl-track-cover,0px\) \+ 8px\) 8px var\(--pl-track-pad\)/, '卡片上/左同一个 10px 令牌，右留叠压让位区');
+  assert.match(base, /padding:var\(--pl-track-pad\) 8px 8px var\(--pl-track-pad\)/, '调整 17：上/左同一个 10px 令牌，右不再为遮挡预留空白');
   assert.match(base, /align-items:flex-start/, '头像行贴卡片上沿');
   const left = /\.pl-track-left\{([^}]*)\}/.exec(tasksCss)?.[1] || '';
   assert.match(left, /align-items:center/, '头像与名字在左栏内居中');
@@ -59,7 +59,7 @@ test('调整 16：两行定版——序号+名称、括号状态+直接时间；
   assert.match(right, /overflow:visible/, '悬停追加内容不被右栏裁切');
   assert.match(tasksCss, /\.pl-track-head\{[^}]*height:19px/, '标题行高 19px');
   assert.match(tasksCss, /\.pl-track-sub\{[^}]*height:17px/, '状态/时间行高 17px');
-  assert.match(tasksCss, /\.pl-track-status\{[^}]*color:var\(--pl-track-tone\)/, '状态括号与文字走状态色');
+  assert.match(tasksCss, /\.pl-track-status\{[^}]*color:var\(--pl-track-tone\)/, '状态标签与文字走状态色');
   assert.match(tasksCss, /\.pl-track-dot\{[^}]*background:var\(--pl-track-tone\)/, '状态点走状态色');
   assert.match(tasksCss, /\.pl-track-cell::before\{[^}]*background:var\(--pl-track-tone\)/, '色带走完整状态色（非活跃不去色）');
   assert.match(tasksCss, /\.pl-track-extra\{[^}]*height:17px;max-height:0/, '追加信息默认隐藏');
@@ -67,12 +67,13 @@ test('调整 16：两行定版——序号+名称、括号状态+直接时间；
   assert.ok(!/\.pl-track-cell:hover,\.pl-track-cell:focus-within,\.pl-track-cell\.is-active\{[^}]*padding-right/.test(tasksCss), '悬停不改变右内边距（前两行不被挤压）');
   assert.ok(!/\.pl-track-cell:hover \.pl-track-(head|sub)/.test(tasksCss), '首两行不因悬停改排版');
   assert.match(nodeTrackTsx, /className="pl-track-head"[\s\S]*?pl-track-seq[\s\S]*?pl-track-name[\s\S]*?<\/div>\s*<div className="pl-track-sub">/, '第一行只有序号与名称');
-  assert.match(nodeTrackTsx, /className="pl-track-sub"[\s\S]*?pl-track-status[\s\S]*?pl-track-dot[\s\S]*?pl-track-status-txt[\s\S]*?〔\{statusWord\}〕[\s\S]*?pl-track-last[\s\S]*?<TimeCell/, '第二行是〔状态〕+ 直接时间');
+  assert.match(nodeTrackTsx, /className="pl-track-sub"[\s\S]*?pl-track-status[\s\S]*?pl-track-dot[\s\S]*?pl-track-status-txt[\s\S]*?\{statusWord\}[\s\S]*?pl-track-last[\s\S]*?<TimeCell/, '第二行是状态标签 + 直接时间');
   assert.match(nodeTrackTsx, /className="pl-track-extra"[\s\S]*?startedText[\s\S]*?durText/, '追加行展示开始时间与耗时');
   assert.ok(!nodeTrackTsx.includes('pl-track-role') && !nodeTrackTsx.includes('pl-track-sess') && !nodeTrackTsx.includes('pl-track-desc') && !nodeTrackTsx.includes('pl-track-pill'), '角色/会话标记/说明/药丸均删除');
   assert.ok(!tokensCss.includes('--pl-track-tilt:5deg'), '不再固定 5deg 倾斜角');
   assert.match(nodeTrackTsx, /'--pl-track-tilt': `\$\{box\.tiltDeg\}deg`/, '每张卡的角度来自 trackCardLayout 输出');
-  assert.match(tasksCss, /\.pl-track-cell\{[^}]*transform:rotate\(var\(--pl-track-tilt\)\)/, '默认倾斜使用每卡角度变量');
+  assert.match(tasksCss, /\.pl-track-cell\{[^}]*transform:rotate\(0deg\)/, '调整 17：默认正面不倾斜');
+  assert.match(tasksCss, /\.pl-track-cell:hover,\.pl-track-cell:focus-within,\.pl-track-cell\.is-active\{[^}]*transform:rotate\(var\(--pl-track-tilt\)\)/, '悬停/聚焦/激活才按每卡角度倾斜');
   assert.match(tasksCss, /transition:[^}]*transform var\(--pl-dur-2\) ease/, '倾斜↔摆正有 transform 过渡');
   assert.match(tokensCss, /--pl-track-card-h-expanded:78px/, '悬停高度令牌 78px');
   assert.match(tokensCss, /--pl-track-card-shadow-rest:0 1px 2px/, '两套主题都有默认轻阴影令牌');
@@ -109,7 +110,7 @@ test('调整 10：进度格无边框、统一灰底，亮灯为状态色实心+�
   assert.ok(!/\.pl-track-pcell[^{]*\{[^}]*opacity\s*:/.test(tasksCss), '进度格不使用 opacity');
 });
 
-test('调整 16：开始/耗时数据来源保留，角色/会话状态/说明/旧文案键清理，字典总数 1003', () => {
+test('调整 16：开始/耗时数据来源保留，角色/会话状态/说明/旧文案键清理，字典总数 999', () => {
   assert.match(repo, /n\.assigneeRuntimeStatus/, 'SELECT 取运行时状态以决定会话 id 是否可打开');
   assert.ok(repo.includes('n.prompt'), 'SELECT 仍取 nodes.prompt：决策弹框仍读它');
   assert.ok(!repo.includes('assigneeRole') && repo.includes('assigneeSessionStatus') && repo.includes('assigneeSessionName') && repo.includes('assigneeRuntimeName'), '节点行不再投影已删除字段');
@@ -133,6 +134,6 @@ test('调整 16：开始/耗时数据来源保留，角色/会话状态/说明/�
     assert.equal(dict.en[gone], undefined, `${gone} en deleted`);
     assert.ok(!nodeTrackTsx.includes(gone), `${gone} not referenced`);
   }
-  assert.equal(dict.meta.totals.zh, 1003);
-  assert.equal(dict.meta.totals.en, 1003);
+  assert.equal(dict.meta.totals.zh, 999);
+  assert.equal(dict.meta.totals.en, 999);
 });

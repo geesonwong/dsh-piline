@@ -70,9 +70,8 @@ test('global graph design can create, save and publish its own version', () => {
 test('global agent edits persist in the shared profile', () => {
   const { root, ctx } = make(); const svc = newTestService(ctx, {}, SHARED);
   try {
-    const r = svc.globalAction({ type: 'agent.save', payload: { agentId: 'test_dev', role: 'L2 · 施工', basePrompt: '共享提示词' } });
+    const r = svc.globalAction({ type: 'agent.save', payload: { agentId: 'test_dev', basePrompt: '共享提示词' } });
     const a = r.agents.find(x => x.id === 'test_dev');
-    assert.equal(a.role, 'L2 · 施工');
     assert.equal(a.basePrompt, '共享提示词');
   } finally { close(svc, root); }
 });
@@ -423,13 +422,13 @@ test('publish enforces prompt/assignment/cycle/rework rules while save allows ha
 
 /* ===== 真人指派模板复制（缺陷修复：真人节点不再走 Agent 复制路径）===== *//* ===== 真人指派模板复制（缺陷修复：真人节点不再走 Agent 复制路径）===== */
 function seedGlobalHuman(globalDb, name) {
-  globalDb.prepare(`INSERT OR IGNORE INTO global_agents (id,kind,name,display_name,role,avatar_color,avatar_seed,base_prompt)
-    VALUES (?,'human',?,?,?,'人工裁决','#c92a2a','')`).run(name, name, name, name);
+  globalDb.prepare(`INSERT OR IGNORE INTO global_agents (id,kind,name,display_name,avatar_color,avatar_seed,base_prompt)
+    VALUES (?,'human',?,?,'#c92a2a','seed01','')`).run(name, name, name);
 }
 function seedWorkspaceHuman(db, { id, name, displayName }) {
   const ws = db.prepare('SELECT workspace_id FROM workspace_meta WHERE id=1').get()?.workspace_id;
-  db.prepare(`INSERT OR IGNORE INTO agents (id,workspace_id,kind,name,display_name,role,avatar_color,avatar_seed,base_prompt)
-    VALUES (?,?,'human',?,?,?,'人工裁决','human01','')`).run(id, ws, name, displayName, name);
+  db.prepare(`INSERT OR IGNORE INTO agents (id,workspace_id,kind,name,display_name,avatar_color,avatar_seed,base_prompt)
+    VALUES (?,?,'human',?,?,'#c92a2a','human01','')`).run(id, ws, name, displayName);
 }
 /* 一张已发布全局模板：n1 真人节点（v20：不指派全局真人，快照带名字）→ n2 Agent 节点（test_dev）。 */
 async function publishHumanTemplate(svc) {
