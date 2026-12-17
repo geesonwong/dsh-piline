@@ -35,7 +35,7 @@ export const RUNNER_JOINT_KEYS = [
 
 export type RunnerJointKey = (typeof RUNNER_JOINT_KEYS)[number];
 export type RunnerSide = 'near' | 'far';
-export type RunnerActionName = 'run' | 'jump' | 'drink' | 'wipe' | 'pant';
+export type RunnerActionName = 'run' | 'doubleJump' | 'drink' | 'wipe' | 'rest' | 'squat';
 
 export interface RunnerPoseFrame {
   id: string;
@@ -193,21 +193,38 @@ const WIPE_REST: RunnerPose = {
   farHip: pt(14.7, 20.3), farKnee: pt(15.2, 25.7), farAnkle: pt(14.3, 31.0),
 };
 
-/* 喘气：双手撑膝、身体前俯；两帧肩膀起伏循环。 */
-const PANT_LOW: RunnerPose = {
-  head: pt(25.7, 10.9), neck: pt(22.9, 13.1), hip: pt(15.5, 19.8),
-  nearShoulder: pt(24.2, 14.6), nearElbow: pt(22.8, 19.8), nearWrist: pt(19.4, 24.3),
-  farShoulder: pt(22.6, 15.0), farElbow: pt(21.2, 20.0), farWrist: pt(18.0, 24.6),
-  nearHip: pt(16.2, 20.3), nearKnee: pt(19.0, 25.0), nearAnkle: pt(17.0, 31.0),
-  farHip: pt(14.8, 20.3), farKnee: pt(17.8, 25.2), farAnkle: pt(15.6, 31.0),
+/* 停下来休息：站立双手叉腰，两帧轻微呼吸；躯干不前倾。 */
+const REST_STAND: RunnerPose = {
+  head: pt(18.7, 6.8), neck: pt(15.9, 10.2), hip: pt(15.5, 19.8),
+  nearShoulder: pt(17.2, 12.0), nearElbow: pt(21.0, 14.8), nearWrist: pt(17.0, 19.0),
+  farShoulder: pt(15.2, 12.4), farElbow: pt(11.2, 15.0), farWrist: pt(14.2, 19.0),
+  nearHip: pt(16.3, 20.3), nearKnee: pt(17.2, 25.7), nearAnkle: pt(16.3, 31.0),
+  farHip: pt(14.7, 20.3), farKnee: pt(15.2, 25.7), farAnkle: pt(14.3, 31.0),
 };
 
-const PANT_HEAVE: RunnerPose = {
-  head: pt(25.4, 10.0), neck: pt(22.5, 12.2), hip: pt(15.5, 19.8),
-  nearShoulder: pt(23.8, 13.7), nearElbow: pt(22.4, 19.4), nearWrist: pt(19.4, 24.3),
-  farShoulder: pt(22.2, 14.1), farElbow: pt(20.8, 19.7), farWrist: pt(18.0, 24.6),
-  nearHip: pt(16.2, 20.3), nearKnee: pt(19.0, 25.0), nearAnkle: pt(17.0, 31.0),
-  farHip: pt(14.8, 20.3), farKnee: pt(17.8, 25.2), farAnkle: pt(15.6, 31.0),
+const REST_BREATHE: RunnerPose = {
+  head: pt(18.7, 6.5), neck: pt(15.9, 9.8), hip: pt(15.5, 19.8),
+  nearShoulder: pt(17.2, 11.4), nearElbow: pt(21.0, 14.2), nearWrist: pt(17.0, 19.0),
+  farShoulder: pt(15.2, 11.8), farElbow: pt(11.2, 14.4), farWrist: pt(14.2, 19.0),
+  nearHip: pt(16.3, 20.3), nearKnee: pt(17.2, 25.7), nearAnkle: pt(16.3, 31.0),
+  farHip: pt(14.7, 20.3), farKnee: pt(15.2, 25.7), farAnkle: pt(14.3, 31.0),
+};
+
+/* 蹲着：下蹲抱膝，髋部明显低于站立，双手扶膝，两帧轻微起伏。 */
+const SQUAT_CROUCH: RunnerPose = {
+  head: pt(20.2, 13.0), neck: pt(17.8, 16.0), hip: pt(15.5, 25.2),
+  nearShoulder: pt(18.8, 17.4), nearElbow: pt(21.6, 20.2), nearWrist: pt(20.8, 24.6),
+  farShoulder: pt(17.2, 17.8), farElbow: pt(15.4, 21.0), farWrist: pt(17.8, 25.0),
+  nearHip: pt(16.3, 25.7), nearKnee: pt(21.0, 27.6), nearAnkle: pt(17.2, 31.0),
+  farHip: pt(14.7, 25.7), farKnee: pt(19.4, 27.8), farAnkle: pt(15.8, 31.0),
+};
+
+const SQUAT_HOLD: RunnerPose = {
+  head: pt(20.2, 12.6), neck: pt(17.8, 15.8), hip: pt(15.5, 25.2),
+  nearShoulder: pt(18.8, 17.2), nearElbow: pt(21.4, 20.0), nearWrist: pt(20.8, 24.6),
+  farShoulder: pt(17.2, 17.6), farElbow: pt(15.6, 20.8), farWrist: pt(17.8, 25.0),
+  nearHip: pt(16.3, 25.7), nearKnee: pt(21.0, 27.6), nearAnkle: pt(17.2, 31.0),
+  farHip: pt(14.7, 25.7), farKnee: pt(19.4, 27.8), farAnkle: pt(15.8, 31.0),
 };
 
 export const RUNNER_POSES: Record<RunnerActionName, RunnerActionPoses> = {
@@ -221,13 +238,16 @@ export const RUNNER_POSES: Record<RunnerActionName, RunnerActionPoses> = {
       { id: 'flight', durationMs: 120, pose: RUN_FLIGHT },
     ],
   },
-  jump: {
-    action: 'jump',
+  doubleJump: {
+    action: 'doubleJump',
     loop: false,
     frames: [
-      { id: 'load', durationMs: 110, pose: JUMP_LOAD },
-      { id: 'air', durationMs: 240, pose: JUMP_AIR },
-      { id: 'land', durationMs: 110, pose: JUMP_LAND },
+      { id: 'load1', durationMs: 100, pose: JUMP_LOAD },
+      { id: 'air1', durationMs: 220, pose: JUMP_AIR },
+      { id: 'land1', durationMs: 100, pose: JUMP_LAND },
+      { id: 'load2', durationMs: 100, pose: JUMP_LOAD },
+      { id: 'air2', durationMs: 220, pose: JUMP_AIR },
+      { id: 'land2', durationMs: 100, pose: JUMP_LAND },
     ],
   },
   drink: {
@@ -250,12 +270,20 @@ export const RUNNER_POSES: Record<RunnerActionName, RunnerActionPoses> = {
       { id: 'rest', durationMs: 120, pose: WIPE_REST },
     ],
   },
-  pant: {
-    action: 'pant',
+  rest: {
+    action: 'rest',
     loop: true,
     frames: [
-      { id: 'low', durationMs: 500, pose: PANT_LOW },
-      { id: 'heave', durationMs: 500, pose: PANT_HEAVE },
+      { id: 'stand', durationMs: 500, pose: REST_STAND },
+      { id: 'breathe', durationMs: 500, pose: REST_BREATHE },
+    ],
+  },
+  squat: {
+    action: 'squat',
+    loop: false,
+    frames: [
+      { id: 'crouch', durationMs: 400, pose: SQUAT_CROUCH },
+      { id: 'hold', durationMs: 600, pose: SQUAT_HOLD },
     ],
   },
 };
@@ -264,7 +292,7 @@ export function runnerActionDuration(action: RunnerActionName): number {
   return RUNNER_POSES[action].frames.reduce((sum, f) => sum + f.durationMs, 0);
 }
 
-/** 按动作内经过毫秒取当前关键帧；奔跑/喘气循环，其余动作在总时长后停在末帧。 */
+/** 按动作内经过毫秒取当前关键帧；奔跑/休息循环，其余动作在总时长后停在末帧。 */
 export function runnerPoseAt(action: RunnerActionName, elapsedMs: number): RunnerPoseFrame {
   const spec = RUNNER_POSES[action];
   const total = runnerActionDuration(action);

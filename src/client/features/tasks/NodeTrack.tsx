@@ -6,7 +6,7 @@ import { TimeCell, nodeDisplayStatus, nodeOwnerOf, nodeStatusText, taskSegments 
 import { absoluteTime } from '../../lib/text-utils';
 import { openAgentSession } from '../../bridge/resource';
 import { useResize } from '../../store/piline-store';
-import { TRACK_CELL_MIN_WIDTH, runnerAnchor, runnerX, trackCardLayout, trackCells, trackDuration, trackGrassPercent, trackToneClass } from '../../lib/node-track';
+import { TRACK_CELL_MIN_WIDTH, TRACK_CELL_OVERLAP, runnerAnchor, runnerX, trackCardLayout, trackCells, trackDuration, trackGrassPercent, trackToneClass } from '../../lib/node-track';
 import type { TrackDurationUnit } from '../../lib/node-track';
 import type { CellBox, TrackCell } from '../../lib/node-track';
 import { nextRunnerMove, runnerMoveState } from '../../lib/runner-moves';
@@ -123,7 +123,7 @@ export function NodeTrack({ task, agents, ctx, openTask, setToast }: {
   const [runnerPos, setRunnerPos] = useState<number | null>(null);
   const [move, setMove] = useState<RunnerMoveState>(() => runnerMoveState('run', Math.random));
   const [hoveredId, setHoveredId] = useState<string | null>(null);
-  const [viewport, setViewport] = useState({ width: 0, min: TRACK_CELL_MIN_WIDTH });
+  const [viewport, setViewport] = useState({ width: 0, min: TRACK_CELL_MIN_WIDTH, overlap: TRACK_CELL_OVERLAP });
   const [now, setNow] = useState(() => Date.now());
   const cellsRef = useRef<HTMLDivElement>(null);
   const cellRefs = useRef<Array<HTMLDivElement | null>>([]);
@@ -149,12 +149,14 @@ export function NodeTrack({ task, agents, ctx, openTask, setToast }: {
       const width = el.clientWidth;
       const raw = parseFloat(getComputedStyle(el).getPropertyValue('--pl-track-cell-min'));
       const min = Number.isFinite(raw) && raw > 0 ? raw : TRACK_CELL_MIN_WIDTH;
-      setViewport(prev => (prev.width === width && prev.min === min ? prev : { width, min }));
+      const rawOverlap = parseFloat(getComputedStyle(el).getPropertyValue('--pl-track-cell-overlap'));
+      const overlap = Number.isFinite(rawOverlap) && rawOverlap >= 0 ? rawOverlap : TRACK_CELL_OVERLAP;
+      setViewport(prev => (prev.width === width && prev.min === min && prev.overlap === overlap ? prev : { width, min, overlap }));
     }
     recalcRunner();
   };
 
-  useResize(cellsRef, applyLayout, [task.id, task.status, task.updatedAt, cellsKey, anchorKey, viewport.width, viewport.min]);
+  useResize(cellsRef, applyLayout, [task.id, task.status, task.updatedAt, cellsKey, anchorKey, viewport.width, viewport.min, viewport.overlap]);
 
   const running = !!anchor?.running;
   /* 动作调度：奔跑常态 → 随机特殊动作 → 回落奔跑；暂停/结束回到奔跑初始态，定时器随卸载与切换清理。 */
@@ -190,7 +192,7 @@ export function NodeTrack({ task, agents, ctx, openTask, setToast }: {
   };
 
   if (!cells.length) return null;
-  const layout = trackCardLayout(viewport.width, cells.length, viewport.min);
+  const layout = trackCardLayout(viewport.width, cells.length, viewport.min, viewport.overlap);
   const fullGrass = taskStatus === 'completed' || taskStatus === 'terminated' || anchor?.mode === 'end';
   const grassPercent = trackGrassPercent(viewport.width, runnerPos, fullGrass);
   const soft = grassPercent > 0 && grassPercent < 100 ? 2 : 0;

@@ -98,21 +98,24 @@ export function trackToneClass(status: string | null | undefined): string {
 }
 
 export const TRACK_CELL_MIN_WIDTH = 200;
+/** 每张卡片在基础宽度上额外加宽的重叠量（与 CSS 令牌 --pl-track-cell-overlap 同步）。 */
+export const TRACK_CELL_OVERLAP = 20;
 
-/** 平铺叠放几何：够宽时均分整行；不够宽时每张 200px、按 (W-min)/(n-1) 步进叠放，末张右缘对齐行末。 */
-export function trackCardLayout(containerWidth: number, count: number, minWidth: number = TRACK_CELL_MIN_WIDTH): TrackCardLayout {
+/** 叠放几何：左边缘按原规则（够宽均分 / 不够宽按 min 与步进），每张在基础宽度上再加 overlap，保证相邻卡片至少叠压 overlap。 */
+export function trackCardLayout(containerWidth: number, count: number, minWidth: number = TRACK_CELL_MIN_WIDTH, overlap: number = TRACK_CELL_OVERLAP): TrackCardLayout {
   const n = Math.max(0, Math.floor(Number(count) || 0));
   const min = Number.isFinite(minWidth) && minWidth > 0 ? minWidth : TRACK_CELL_MIN_WIDTH;
+  const extra = Number.isFinite(overlap) && overlap >= 0 ? overlap : TRACK_CELL_OVERLAP;
   if (!n) return { boxes: [], topZ: 1, overlap: false };
   let w = Number(containerWidth);
   if (!Number.isFinite(w) || w <= 0) w = n * min;
   if (w >= n * min) {
     const each = w / n;
-    return { boxes: Array.from({ length: n }, (_, i) => ({ width: each, left: each * i, z: i + 1 })), topZ: n + 1, overlap: false };
+    return { boxes: Array.from({ length: n }, (_, i) => ({ width: each + extra, left: each * i, z: i + 1 })), topZ: n + 1, overlap: n > 1 };
   }
-  if (n === 1) return { boxes: [{ width: min, left: 0, z: 1 }], topZ: 2, overlap: true };
+  if (n === 1) return { boxes: [{ width: min + extra, left: 0, z: 1 }], topZ: 2, overlap: true };
   const step = (w - min) / (n - 1);
-  return { boxes: Array.from({ length: n }, (_, i) => ({ width: min, left: step * i, z: i + 1 })), topZ: n + 1, overlap: true };
+  return { boxes: Array.from({ length: n }, (_, i) => ({ width: min + extra, left: step * i, z: i + 1 })), topZ: n + 1, overlap: true };
 }
 
 export const isCurrentTrackStatus = (status: string | null | undefined): boolean => {

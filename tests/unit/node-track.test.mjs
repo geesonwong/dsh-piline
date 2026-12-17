@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { runnerAnchor, runnerX, trackCardLayout, trackCells, trackDuration, trackGrassPercent, trackToneClass, trackToneOf } from '../../lib/client/lib/node-track.js';
+import { TRACK_CELL_OVERLAP, runnerAnchor, runnerX, trackCardLayout, trackCells, trackDuration, trackGrassPercent, trackToneClass, trackToneOf } from '../../lib/client/lib/node-track.js';
 
 const statusOf = n => String(n.displayStatus || n.status || '');
 const node = (id, displayId, status, extra = {}) => ({ id, displayId, name: 'n-' + id, kind: 'agent', nodeRole: 'normal', status, ...extra });
@@ -51,32 +51,40 @@ test('trackToneOf: every display status maps to the shared color tier (lit vs of
   assert.equal(trackToneClass('unexecuted'), 'tone-skip');
 });
 
-test('trackCardLayout: wide container splits evenly with no overlap', () => {
+test('trackCardLayout: wide container splits evenly and every adjacent pair overlaps at least 20px', () => {
   const out = trackCardLayout(900, 4, 200);
-  assert.equal(out.overlap, false);
+  assert.equal(out.overlap, true);
   assert.equal(out.topZ, 5);
   assert.deepEqual(out.boxes, [
-    { width: 225, left: 0, z: 1 },
-    { width: 225, left: 225, z: 2 },
-    { width: 225, left: 450, z: 3 },
-    { width: 225, left: 675, z: 4 },
+    { width: 225 + TRACK_CELL_OVERLAP, left: 0, z: 1 },
+    { width: 225 + TRACK_CELL_OVERLAP, left: 225, z: 2 },
+    { width: 225 + TRACK_CELL_OVERLAP, left: 450, z: 3 },
+    { width: 225 + TRACK_CELL_OVERLAP, left: 675, z: 4 },
   ]);
+  for (let i = 0; i < out.boxes.length - 1; i++) {
+    const overlap = out.boxes[i].left + out.boxes[i].width - out.boxes[i + 1].left;
+    assert.ok(overlap >= 20, `wide adjacent cards ${i}/${i + 1} overlap=${overlap}`);
+  }
 });
 
-test('trackCardLayout: narrow container stacks 200px cards with increasing z and last right edge at row end', () => {
+test('trackCardLayout: narrow container steps 200px left edges, keeps +20px widths and increasing z', () => {
   const out = trackCardLayout(600, 4, 200);
   assert.equal(out.overlap, true);
   assert.equal(out.topZ, 5);
-  assert.deepEqual(out.boxes.map(b => b.width), [200, 200, 200, 200]);
+  assert.deepEqual(out.boxes.map(b => b.width), [200 + TRACK_CELL_OVERLAP, 200 + TRACK_CELL_OVERLAP, 200 + TRACK_CELL_OVERLAP, 200 + TRACK_CELL_OVERLAP]);
   assert.deepEqual(out.boxes.map(b => b.z), [1, 2, 3, 4]);
   const step = (600 - 200) / 3;
   out.boxes.forEach((b, i) => assert.ok(Math.abs(b.left - step * i) < 1e-9, `left ${i}`));
-  assert.ok(Math.abs(out.boxes[3].left + out.boxes[3].width - 600) < 1e-9, 'last card right edge aligns to row end');
+  assert.ok(Math.abs(out.boxes[3].left + out.boxes[3].width - 600 - TRACK_CELL_OVERLAP) < 1e-9, 'last card right edge extends by overlap');
+  for (let i = 0; i < out.boxes.length - 1; i++) {
+    const overlap = out.boxes[i].left + out.boxes[i].width - out.boxes[i + 1].left;
+    assert.ok(overlap >= 20, `narrow adjacent cards ${i}/${i + 1} overlap=${overlap}`);
+  }
 });
 
 test('trackCardLayout: single card and empty/unmeasured edges', () => {
-  assert.deepEqual(trackCardLayout(320, 1, 200), { boxes: [{ width: 320, left: 0, z: 1 }], topZ: 2, overlap: false });
-  assert.deepEqual(trackCardLayout(0, 3, 200).overlap, false, 'unmeasured width falls back to non-overlap');
+  assert.deepEqual(trackCardLayout(320, 1, 200), { boxes: [{ width: 320 + TRACK_CELL_OVERLAP, left: 0, z: 1 }], topZ: 2, overlap: false });
+  assert.equal(trackCardLayout(0, 3, 200).overlap, true, 'unmeasured width still overlaps adjacent cards');
   assert.deepEqual(trackCardLayout(900, 0, 200), { boxes: [], topZ: 1, overlap: false });
 });
 

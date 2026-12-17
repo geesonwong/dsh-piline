@@ -1,7 +1,8 @@
 /* v0.5 调整 8：跑道小人的动作调度纯逻辑（零依赖，随机源由调用方注入以便测试）。
-   五种动作：奔跑（常态）/ 跳跃 / 擦汗 / 喘气 / 喝水；停下类动作原地约一秒，跳跃与奔跑照常前进。 */
+   随机动作：连续跳跃两次 / 擦汗 / 喝水 / 停下来休息 / 蹲着；
+   奔跑是常态；停下类动作原地约一秒，跳跃与奔跑照常前进。 */
 
-export type RunnerMoveName = 'run' | 'jump' | 'wipe' | 'pant' | 'drink';
+export type RunnerMoveName = 'run' | 'doubleJump' | 'wipe' | 'drink' | 'rest' | 'squat';
 
 export type RandomSource = () => number;
 
@@ -10,13 +11,13 @@ export interface RunnerMoveParams {
   runMin: number;
   /** 奔跑常态持续时间的随机上界（ms）。 */
   runMax: number;
-  /** 跳跃时长（ms）。 */
-  jumpMs: number;
-  /** 擦汗 / 喘气 / 喝水的原地停下时长（ms）。 */
+  /** 连续跳跃两次（两段跳跃）的总时长（ms）。 */
+  doubleJumpMs: number;
+  /** 擦汗 / 喝水 / 休息 / 蹲着的原地停下时长（ms）。 */
   haltMs: number;
 }
 
-export const RUNNER_MOVE_PARAMS: RunnerMoveParams = { runMin: 2600, runMax: 5800, jumpMs: 460, haltMs: 1000 };
+export const RUNNER_MOVE_PARAMS: RunnerMoveParams = { runMin: 2600, runMax: 5800, doubleJumpMs: 840, haltMs: 1000 };
 
 export interface RunnerMoveState {
   move: RunnerMoveName;
@@ -24,14 +25,14 @@ export interface RunnerMoveState {
   duration: number;
 }
 
-const SPECIAL_MOVES: readonly RunnerMoveName[] = ['jump', 'wipe', 'pant', 'drink'];
+const SPECIAL_MOVES: readonly RunnerMoveName[] = ['doubleJump', 'wipe', 'drink', 'rest', 'squat'];
 
 const clamp01 = (v: number): number => (!Number.isFinite(v) ? 0 : v < 0 ? 0 : v > 1 ? 1 : v);
 
 export function runnerMoveDuration(move: RunnerMoveName, params: RunnerMoveParams = RUNNER_MOVE_PARAMS): number {
-  if (move === 'jump') return params.jumpMs;
-  if (move === 'wipe' || move === 'pant' || move === 'drink') return params.haltMs;
-  return params.runMin;
+  if (move === 'doubleJump') return params.doubleJumpMs;
+  if (move === 'run') return params.runMin;
+  return params.haltMs;
 }
 
 /** 生成某个动作的初始状态；奔跑的间隔从 [runMin, runMax] 随机取。 */
@@ -56,12 +57,12 @@ export function nextRunnerMove(state: RunnerMoveState, elapsed: number, random: 
   return runnerMoveState('run', random, params);
 }
 
-/** 擦汗 / 喘气 / 喝水：原地停下，水平位置不前进。 */
+/** 擦汗 / 喝水 / 休息 / 蹲着：原地停下，水平位置不前进。 */
 export function runnerMoveIsHalt(move: RunnerMoveName): boolean {
-  return move === 'wipe' || move === 'pant' || move === 'drink';
+  return move === 'wipe' || move === 'drink' || move === 'rest' || move === 'squat';
 }
 
-/** 奔跑与跳跃照常前进；停下类动作不前进。 */
+/** 奔跑、跳跃与连续跳跃照常前进；停下类动作不前进。 */
 export function runnerMoveAdvancesX(move: RunnerMoveName): boolean {
   return !runnerMoveIsHalt(move);
 }
