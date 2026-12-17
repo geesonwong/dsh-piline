@@ -59,8 +59,10 @@ test('trackCardLayout: wide container splits evenly and every adjacent pair over
     { width: 225 + TRACK_CELL_OVERLAP, left: 0, z: 1, tiltDeg: trackTiltDeg(225 + TRACK_CELL_OVERLAP) },
     { width: 225 + TRACK_CELL_OVERLAP, left: 225, z: 2, tiltDeg: trackTiltDeg(225 + TRACK_CELL_OVERLAP) },
     { width: 225 + TRACK_CELL_OVERLAP, left: 450, z: 3, tiltDeg: trackTiltDeg(225 + TRACK_CELL_OVERLAP) },
-    { width: 225 + TRACK_CELL_OVERLAP, left: 675, z: 4, tiltDeg: trackTiltDeg(225 + TRACK_CELL_OVERLAP) },
+    { width: 225, left: 675, z: 4, tiltDeg: trackTiltDeg(225) },
   ]);
+  const last = out.boxes[out.boxes.length - 1];
+  assert.ok(Math.abs(last.left + last.width - 900) < 1e-9, '调整 20：末张右缘 = 容器宽');
   for (let i = 0; i < out.boxes.length - 1; i++) {
     const overlap = out.boxes[i].left + out.boxes[i].width - out.boxes[i + 1].left;
     assert.ok(overlap >= 20, `wide adjacent cards ${i}/${i + 1} overlap=${overlap}`);
@@ -71,11 +73,11 @@ test('trackCardLayout: narrow container steps 200px left edges, keeps +20px widt
   const out = trackCardLayout(600, 4, 200);
   assert.equal(out.overlap, true);
   assert.equal(out.topZ, 5);
-  assert.deepEqual(out.boxes.map(b => b.width), [200 + TRACK_CELL_OVERLAP, 200 + TRACK_CELL_OVERLAP, 200 + TRACK_CELL_OVERLAP, 200 + TRACK_CELL_OVERLAP]);
+  assert.deepEqual(out.boxes.map(b => b.width), [200 + TRACK_CELL_OVERLAP, 200 + TRACK_CELL_OVERLAP, 200 + TRACK_CELL_OVERLAP, 200]);
   assert.deepEqual(out.boxes.map(b => b.z), [1, 2, 3, 4]);
   const step = (600 - 200) / 3;
   out.boxes.forEach((b, i) => assert.ok(Math.abs(b.left - step * i) < 1e-9, `left ${i}`));
-  assert.ok(Math.abs(out.boxes[3].left + out.boxes[3].width - 600 - TRACK_CELL_OVERLAP) < 1e-9, 'last card right edge extends by overlap');
+  assert.ok(Math.abs(out.boxes[3].left + out.boxes[3].width - 600) < 1e-9, '调整 20：末张右缘 = 容器宽，不再超出 overlap');
   for (let i = 0; i < out.boxes.length - 1; i++) {
     const overlap = out.boxes[i].left + out.boxes[i].width - out.boxes[i + 1].left;
     assert.ok(overlap >= 20, `narrow adjacent cards ${i}/${i + 1} overlap=${overlap}`);
@@ -83,7 +85,8 @@ test('trackCardLayout: narrow container steps 200px left edges, keeps +20px widt
 });
 
 test('trackCardLayout: single card and empty/unmeasured edges', () => {
-  assert.deepEqual(trackCardLayout(320, 1, 200), { boxes: [{ width: 320 + TRACK_CELL_OVERLAP, left: 0, z: 1, tiltDeg: trackTiltDeg(320 + TRACK_CELL_OVERLAP) }], topZ: 2, overlap: false });
+  assert.deepEqual(trackCardLayout(320, 1, 200), { boxes: [{ width: 320, left: 0, z: 1, tiltDeg: trackTiltDeg(320) }], topZ: 2, overlap: false });
+  assert.deepEqual(trackCardLayout(100, 1, 200), { boxes: [{ width: 200, left: 0, z: 1, tiltDeg: trackTiltDeg(200) }], topZ: 2, overlap: false }, '单卡不加 overlap');
   assert.equal(trackCardLayout(0, 3, 200).overlap, true, 'unmeasured width still overlaps adjacent cards');
   assert.deepEqual(trackCardLayout(900, 0, 200), { boxes: [], topZ: 1, overlap: false });
 });
@@ -134,13 +137,17 @@ test('runnerX: aligns to cell center; start/end lines are the centers of the fir
   for (const st of ['paused', 'awaiting', 'blocked']) assert.doesNotMatch(trackToneClass(st), /is-running/, st);
 });
 
-test('trackDuration: picks the smallest full unit and rejects invalid input', () => {
-  assert.deepEqual(trackDuration(0), { unit: 'sec', n: 0 });
-  assert.deepEqual(trackDuration(59_999), { unit: 'sec', n: 59 });
-  assert.deepEqual(trackDuration(60_000), { unit: 'min', n: 1 });
-  assert.deepEqual(trackDuration(3_599_999), { unit: 'min', n: 59 });
-  assert.deepEqual(trackDuration(3_600_000), { unit: 'hour', n: 1 });
-  assert.deepEqual(trackDuration(86_400_000), { unit: 'day', n: 1 });
+test('trackDuration (调整 20): 复合单位——≥1 天 d+h、≥1 小时 h+m、≥1 分钟 m、<1 分钟 s；非法返回 null', () => {
+  const u = (unit, n) => ({ unit, n });
+  assert.deepEqual(trackDuration(0), { major: u('sec', 0), minor: null });
+  assert.deepEqual(trackDuration(37_000), { major: u('sec', 37), minor: null });
+  assert.deepEqual(trackDuration(59_999), { major: u('sec', 59), minor: null });
+  assert.deepEqual(trackDuration(48 * 60_000), { major: u('min', 48), minor: null });
+  assert.deepEqual(trackDuration(3_600_000), { major: u('hour', 1), minor: u('min', 0) });
+  const t008 = trackDuration((2 * 60 + 48) * 60_000);
+  assert.deepEqual(t008, { major: u('hour', 2), minor: u('min', 48) }, 'T008 的 S3：2h 48m');
+  assert.deepEqual(trackDuration(86_400_000 + 5 * 3_600_000), { major: u('day', 1), minor: u('hour', 5) });
+  assert.deepEqual(trackDuration(2 * 86_400_000 + 5 * 3_600_000 + 30 * 60_000), { major: u('day', 2), minor: u('hour', 5) }, '天档只到小时');
   assert.equal(trackDuration(-1), null);
   assert.equal(trackDuration(Number.NaN), null);
 });

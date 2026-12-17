@@ -15,7 +15,7 @@ test('调整 10/16：卡片高度走令牌、无 opacity，活跃/非活跃只�
   const hm = /--pl-track-card-h:(\d+(?:\.\d+)?)px/.exec(tokensCss);
   assert.ok(hm, '卡片高度令牌存在');
   assert.ok(Number(hm[1]) <= 84, `卡片高度必须 ≤84px，当前 ${hm[1]}px`);
-  assert.match(tasksCss, /\.pl-track-cells\{[^}]*height:var\(--pl-track-card-h\)/);
+  assert.match(tasksCss, /\.pl-track-cells\{[^}]*height:calc\(var\(--pl-track-card-h\) \+ var\(--pl-track-lift\) \+ var\(--pl-track-card-grow\)\)/, '调整 20：行高 = 卡片高度 + 下沉量 + 展开增量');
   assert.match(tasksCss, /\.pl-track-cell\{[^}]*line-height:1\.07/, '卡片行高压缩到 1.07');
   assert.ok(!tokensCss.includes('--pl-track-dim-opacity'), '不透明度令牌已删除');
   assert.ok(!tasksCss.includes('--pl-track-dim-opacity'), 'CSS 不再引用不透明度令牌');
@@ -55,7 +55,7 @@ test('调整 10/16：头像左上角、左右上边距同令牌；人工节点�
   assert.ok(!nodeTrackTsx.includes('assigneeRole'), '卡片不引用角色');
 });
 
-test('调整 16：两行定版——序号+名称、括号状态+直接时间；悬停只追加开始/耗时，不改前两行布局', () => {
+test('调整 16/20：两行定版——名称、状态标签+直接时间；悬停只追加耗时/开始，不改前两行布局', () => {
   const right = /\.pl-track-right\{([^}]*)\}/.exec(tasksCss)?.[1] || '';
   assert.match(right, /gap:2px/, '右栏两行间距 2px');
   assert.match(right, /overflow:visible/, '悬停追加内容不被右栏裁切');
@@ -71,7 +71,8 @@ test('调整 16：两行定版——序号+名称、括号状态+直接时间；
   assert.match(nodeTrackTsx, /className="pl-track-head"[\s\S]*?pl-track-name[\s\S]*?<\/div>\s*<div className="pl-track-sub">/, '调整 19：第一行只有环节名称');
   assert.ok(!nodeTrackTsx.includes('pl-track-seq"'), '右栏不再显示序号');
   assert.match(nodeTrackTsx, /className="pl-track-sub"[\s\S]*?pl-track-status[\s\S]*?pl-track-dot[\s\S]*?pl-track-status-txt[\s\S]*?\{statusWord\}[\s\S]*?pl-track-last[\s\S]*?<TimeCell/, '第二行是状态标签 + 直接时间');
-  assert.match(nodeTrackTsx, /className="pl-track-extra"[\s\S]*?startedText[\s\S]*?durText/, '追加行展示开始时间与耗时');
+  assert.match(nodeTrackTsx, /className="pl-track-extra">\s*\{durText[^\n]*\n\s*\{startedAt[^\n]*startedText/, '调整 20：追加行先耗时、后开始时间');
+  assert.match(tasksCss, /\.pl-track-extra\{position:absolute;left:var\(--pl-track-pad\);right:8px/, '追加区对齐卡片左内边距');
   assert.ok(!nodeTrackTsx.includes('pl-track-role') && !nodeTrackTsx.includes('pl-track-sess') && !nodeTrackTsx.includes('pl-track-desc') && !nodeTrackTsx.includes('pl-track-pill'), '角色/会话标记/说明/药丸均删除');
   assert.ok(!tokensCss.includes('--pl-track-tilt:5deg'), '不再固定 5deg 倾斜角');
   assert.match(nodeTrackTsx, /'--pl-track-tilt': `\$\{box\.tiltDeg\}deg`/, '每张卡的角度来自 trackCardLayout 输出');
@@ -113,7 +114,7 @@ test('调整 10：进度格无边框、统一灰底，亮灯为状态色实心+�
   assert.ok(!/\.pl-track-pcell[^{]*\{[^}]*opacity\s*:/.test(tasksCss), '进度格不使用 opacity');
 });
 
-test('调整 16：开始/耗时数据来源保留，角色/会话状态/说明/旧文案键清理，字典总数 999', () => {
+test('调整 16/20：开始/耗时数据来源保留，角色/会话状态/说明/旧文案键清理，字典总数 995', () => {
   assert.match(repo, /n\.assigneeRuntimeStatus/, 'SELECT 取运行时状态以决定会话 id 是否可打开');
   assert.ok(repo.includes('n.prompt'), 'SELECT 仍取 nodes.prompt：决策弹框仍读它');
   assert.ok(!repo.includes('assigneeRole') && repo.includes('assigneeSessionStatus') && repo.includes('assigneeSessionName') && repo.includes('assigneeRuntimeName'), '节点行不再投影已删除字段');
@@ -125,18 +126,19 @@ test('调整 16：开始/耗时数据来源保留，角色/会话状态/说明/�
   assert.match(nodeTrackTsx, /const startedAt = Number\.isFinite\(startedNum\) && startedNum > 0 \? startedNum : null/);
   assert.match(nodeTrackTsx, /const durationMs = startedAt == null/, '没开工不显示耗时');
   assert.match(nodeTrackTsx, /trackDuration\(durationMs\)/, '耗时由纯函数取整');
-  assert.match(nodeTrackTsx, /const durKey = dur \? \(isCompleted \? DURATION_LABEL\[dur\.unit\] : ELAPSED_LABEL\[dur\.unit\]\) : ''/, '未完成使用已用，完成使用耗时');
-  assert.match(nodeTrackTsx, /const ELAPSED_LABEL: Record<TrackDurationUnit, string> = \{[\s\S]*?day: 'tasks\.track\.elapsedDay'/, '已用词表存在');
-  for (const key of ['tasks.track.started', 'tasks.track.durationSec', 'tasks.track.durationMin', 'tasks.track.durationHour', 'tasks.track.durationDay', 'tasks.track.elapsedSec', 'tasks.track.elapsedMin', 'tasks.track.elapsedHour', 'tasks.track.elapsedDay', 'session.status.closed']) {
+  assert.match(nodeTrackTsx, /const durText = durationText\(dur\);/, '调整 20：耗时文字由复合单位拼出');
+  for (const key of ['tasks.track.started', 'tasks.track.durSec', 'tasks.track.durMin', 'tasks.track.durHour', 'tasks.track.durDay', 'session.status.closed']) {
     assert.equal(typeof dict.zh[key], 'string', `zh ${key}`);
     assert.equal(typeof dict.en[key], 'string', `en ${key}`);
   }
   assert.equal(dict.zh['tasks.track.started'], '{t} 开始');
+  assert.deepEqual([dict.zh['tasks.track.durDay'], dict.en['tasks.track.durSec']], ['{n}d', '{n}s']);
+  for (const gone of ['tasks.track.durationSec', 'tasks.track.durationDay', 'tasks.track.elapsedSec', 'tasks.track.elapsedDay']) assert.equal(dict.zh[gone], undefined, `${gone} 删除（调整 20 复合单位）`);
   for (const gone of ['tasks.track.humanSelf', 'tasks.track.sessionStatus', 'tasks.track.lastActive']) {
     assert.equal(dict.zh[gone], undefined, `${gone} zh deleted`);
     assert.equal(dict.en[gone], undefined, `${gone} en deleted`);
     assert.ok(!nodeTrackTsx.includes(gone), `${gone} not referenced`);
   }
-  assert.equal(dict.meta.totals.zh, 999);
-  assert.equal(dict.meta.totals.en, 999);
+  assert.equal(dict.meta.totals.zh, 995);
+  assert.equal(dict.meta.totals.en, 995);
 });

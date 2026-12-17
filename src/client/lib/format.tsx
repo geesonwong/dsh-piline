@@ -47,7 +47,7 @@ const TIME_KEYS: Record<string, string> = { just_now: 'time.just_now', minutes: 
 const PLURAL_KEYS: Record<string, [string, string]> = { minutes: ['time.minutes_ago_one', 'time.minutes_ago'], hours: ['time.hours_ago_one', 'time.hours_ago'], days: ['time.days_ago_one', 'time.days_ago'] };
 const friendlyLabel = (f: ReturnType<typeof friendlyTime>): string => PLURAL_KEYS[f.kind]
   ? pluralText(f.amount ?? 0, tr(PLURAL_KEYS[f.kind][0]), tr(PLURAL_KEYS[f.kind][1]))
-  : f.kind === 'yesterday' ? tr(TIME_KEYS.yesterday, { clock: f.clock }) : tr(TIME_KEYS[f.kind] || TIME_KEYS.absolute, { t: f.absolute });
+  : f.kind === 'yesterday' ? tr(TIME_KEYS.yesterday, { clock: f.clock }) : tr(TIME_KEYS[f.kind] || TIME_KEYS.absolute, { t: f.date }); /* 调整 20：正文只显示日期，带时分的 f.absolute 留给悬浮提示 */
 
 export const timeLabel = (iso: string | number | Date | null | undefined): string => { if (!iso) return ''; const ms = toMs(iso); return Number.isFinite(ms) ? friendlyLabel(friendlyTime(ms)) : ''; };
 
@@ -55,7 +55,7 @@ export const relativeTime = (iso: string | number | Date | null | undefined) => 
 
 export const timeTitle = (value: string | number | Date | null | undefined) => { const ms = value ? new Date(value).getTime() : NaN; return Number.isFinite(ms) ? absoluteTime(ms) : ''; };
 
-export const friendlyTimeText = (value: string | number | Date | null | undefined): string => { const f = friendlyTime(toMs(value)); return tr(TIME_KEYS[f.kind], { n: f.amount ?? '', clock: f.clock || '', absolute: f.absolute }); };
+export const friendlyTimeText = (value: string | number | Date | null | undefined): string => { const f = friendlyTime(toMs(value)); return tr(TIME_KEYS[f.kind], { n: f.amount ?? '', clock: f.clock || '', absolute: f.absolute, t: f.date }); };
 
 export const friendlyTimeCell = (value: string | number | Date | null | undefined) => h('span', { className: 'pl-time', title: friendlyTime(toMs(value)).absolute }, friendlyTimeText(value));
 

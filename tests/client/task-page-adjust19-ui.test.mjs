@@ -58,8 +58,8 @@ test('调整 19 ③：默认状态头像位显示序号，展示状态切换为 
   assert.match(rule('pl-track-head'), /height:19px/, '标题行不变');
   assert.ok(!/pl-track-seq\{/.test(tasksCss), '旧的右栏序号样式已删除');
   const seq = rule('pl-track-seq-ava');
-  assert.match(seq, /position:absolute;left:50%;top:0;width:var\(--pl-track-avatar\);height:var\(--pl-track-avatar\);margin-left:calc\(var\(--pl-track-avatar\) \/ -2\)/, '序号占据头像区域同尺寸同位');
-  assert.match(seq, /font-size:var\(--pl-font-sm\)/, '字号用令牌');
+  assert.match(seq, /position:absolute;left:50%;top:0;box-sizing:border-box;width:var\(--pl-track-avatar\);height:var\(--pl-track-avatar\);margin-left:calc\(var\(--pl-track-avatar\) \/ -2\)/, '序号占据头像区域同尺寸同位');
+  assert.match(seq, /font-size:var\(--pl-font-lg\)/, '字号用令牌（调整 20：放大）');
   assert.match(seq, /opacity:1;transform:scale\(1\)/, '默认状态序号可见');
   const ava = rule('pl-track-ava');
   assert.match(ava, /width:var\(--pl-track-avatar\);height:var\(--pl-track-avatar\)/);

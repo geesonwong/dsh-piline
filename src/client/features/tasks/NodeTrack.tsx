@@ -1,12 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { tr } from '../../i18n';
 import { Avatar } from '../../components/Avatar';
-import { TimeCell, nodeDisplayStatus, nodeOwnerOf, nodeStatusText, taskSegments } from '../../lib/format';
-import { absoluteTime } from '../../lib/text-utils';
+import { TimeCell, nodeDisplayStatus, nodeOwnerOf, nodeStatusText, taskSegments, timeLabel } from '../../lib/format';
 import { openAgentSession } from '../../bridge/resource';
 import { useInViewport, useResize } from '../../store/piline-store';
 import { TRACK_CELL_MIN_WIDTH, TRACK_CELL_OVERLAP, runnerAnchor, runnerX, trackCardLayout, trackCells, trackDuration, trackGrassPercent, trackTiltDeg, trackToneClass } from '../../lib/node-track';
-import type { TrackDurationUnit } from '../../lib/node-track';
+import type { TrackDuration, TrackDurationUnit } from '../../lib/node-track';
 import type { CellBox, TrackCell } from '../../lib/node-track';
 import { nextRunnerMove, runnerClipStatusFor, runnerLoopMoveFor, runnerMoveState } from '../../lib/runner-moves';
 import type { RunnerMoveState } from '../../lib/runner-moves';
@@ -18,17 +17,12 @@ const agentName = (a: { displayName?: unknown; name?: unknown } | null | undefin
 
 type AgentLike = { name?: string; displayName?: string; avatarSeed?: string; avatarColor?: string; [key: string]: unknown };
 
-const DURATION_LABEL: Record<TrackDurationUnit, string> = {
-  sec: 'tasks.track.durationSec',
-  min: 'tasks.track.durationMin',
-  hour: 'tasks.track.durationHour',
-  day: 'tasks.track.durationDay',
-};
-const ELAPSED_LABEL: Record<TrackDurationUnit, string> = {
-  sec: 'tasks.track.elapsedSec',
-  min: 'tasks.track.elapsedMin',
-  hour: 'tasks.track.elapsedHour',
-  day: 'tasks.track.elapsedDay',
+/** 调整 20：耗时用复合单位（trackDuration 的主量 + 可选次量），中英同一套紧凑写法（2d 5h / 3h 21m / 48m / 37s）。 */
+const DURATION_LABEL: Record<TrackDurationUnit, string> = { sec: 'tasks.track.durSec', min: 'tasks.track.durMin', hour: 'tasks.track.durHour', day: 'tasks.track.durDay' };
+const durationText = (d: TrackDuration | null): string => {
+  if (!d) return '';
+  const major = tr(DURATION_LABEL[d.major.unit], { n: d.major.n });
+  return d.minor ? `${major} ${tr(DURATION_LABEL[d.minor.unit], { n: d.minor.n })}` : major;
 };
 
 /* 环节状态词与会话状态词一律取共享词表（src/shared/status.ts），卡片不自造同义词。 */
@@ -180,9 +174,9 @@ export function NodeTrack({ task, agents, ctx, openTask, setToast }: {
                   ? (completedAt == null ? null : Math.max(0, completedAt - startedAt))
                   : Math.max(0, now - startedAt);
               const dur = durationMs == null ? null : trackDuration(durationMs);
-              const durKey = dur ? (isCompleted ? DURATION_LABEL[dur.unit] : ELAPSED_LABEL[dur.unit]) : '';
-              const durText = dur && durKey ? tr(durKey, { n: dur.n }) : '';
-              const startedText = startedAt != null ? tr('tasks.track.started', { t: absoluteTime(startedAt, now) }) : '';
+              const durText = durationText(dur);
+              /* 调整 20：开始时间走友好时间；落到「绝对时间」档时只显示日期（见 friendlyTime().date）。 */
+              const startedText = startedAt != null ? tr('tasks.track.started', { t: timeLabel(startedAt) }) : '';
               const aria = tr('tasks.track.cellAria', { seq: c.seq, name: String(c.node.name || ''), status: statusWord || c.status, owner: label });
               const person = isHuman ? (
                 <span className="pl-track-person is-human">
@@ -242,10 +236,11 @@ export function NodeTrack({ task, agents, ctx, openTask, setToast }: {
                       </span>
                       <span className="pl-track-last"><TimeCell at={c.node.assigneeLastActiveAt as string | number | Date | null | undefined} /></span>
                     </div>
-                    <div className="pl-track-extra">
-                      {startedAt != null ? <span className="pl-track-tag">{startedText}</span> : null}
-                      {durText ? <span className="pl-track-tag">{durText}</span> : null}
-                    </div>
+                  </div>
+                  {/* 调整 20：追加区是卡片的直接子元素，绝对定位到卡片左内边距（不再对齐头像右侧）；最左是耗时，其后是开始时间。 */}
+                  <div className="pl-track-extra">
+                    {durText ? <span className="pl-track-tag">{durText}</span> : null}
+                    {startedAt != null ? <span className="pl-track-tag">{startedText}</span> : null}
                   </div>
                 </div>
               );

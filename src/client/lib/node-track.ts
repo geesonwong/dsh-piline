@@ -111,7 +111,8 @@ export function trackTiltDeg(width: number): number {
   return Math.atan2(TRACK_TILT_RISE, w) * 180 / Math.PI;
 }
 
-/** 叠放几何：左边缘按原规则（够宽均分 / 不够宽按 min 与步进），每张在基础宽度上再加 overlap，保证相邻卡片至少叠压 overlap。 */
+/** 叠放几何：左边缘按原规则（够宽均分 / 不够宽按 min 与步进），除末张外每张在基础宽度上再加 overlap，保证相邻卡片至少叠压 overlap；
+ *  末张不再加 overlap，右缘恰好等于容器宽（调整 20：此前末张也加 overlap，整排固定超出容器 20px）。 */
 export function trackCardLayout(containerWidth: number, count: number, minWidth: number = TRACK_CELL_MIN_WIDTH, overlap: number = TRACK_CELL_OVERLAP): TrackCardLayout {
   const n = Math.max(0, Math.floor(Number(count) || 0));
   const min = Number.isFinite(minWidth) && minWidth > 0 ? minWidth : TRACK_CELL_MIN_WIDTH;
@@ -122,11 +123,11 @@ export function trackCardLayout(containerWidth: number, count: number, minWidth:
   if (!Number.isFinite(w) || w <= 0) w = n * min;
   if (w >= n * min) {
     const each = w / n;
-    return { boxes: Array.from({ length: n }, (_, i) => box(each + extra, each * i, i + 1)), topZ: n + 1, overlap: n > 1 };
+    return { boxes: Array.from({ length: n }, (_, i) => box(i === n - 1 ? each : each + extra, each * i, i + 1)), topZ: n + 1, overlap: n > 1 };
   }
-  if (n === 1) return { boxes: [box(min + extra, 0, 1)], topZ: 2, overlap: true };
+  if (n === 1) return { boxes: [box(min, 0, 1)], topZ: 2, overlap: false };
   const step = (w - min) / (n - 1);
-  return { boxes: Array.from({ length: n }, (_, i) => box(min + extra, step * i, i + 1)), topZ: n + 1, overlap: true };
+  return { boxes: Array.from({ length: n }, (_, i) => box(i === n - 1 ? min : min + extra, step * i, i + 1)), topZ: n + 1, overlap: true };
 }
 
 export const isCurrentTrackStatus = (status: string | null | undefined): boolean => {
@@ -183,14 +184,17 @@ export function runnerX(anchor: RunnerAnchor | null, boxes: readonly CellBox[]):
 
 export type TrackDurationUnit = 'sec' | 'min' | 'hour' | 'day';
 
-/** 耗时展示取整到最小的完整单位（秒/分/小时/天）；非法或负值返回 null。 */
-export function trackDuration(ms: number): { unit: TrackDurationUnit; n: number } | null {
+/** 耗时的复合单位（调整 20）：主量 + 可选次量——≥1 天「2d 5h」、≥1 小时「3h 21m」、≥1 分钟「48m」、<1 分钟「37s」。 */
+export interface TrackDuration { major: { unit: TrackDurationUnit; n: number }; minor: { unit: TrackDurationUnit; n: number } | null }
+
+export function trackDuration(ms: number): TrackDuration | null {
   const v = Number(ms);
   if (!Number.isFinite(v) || v < 0) return null;
-  if (v < 60_000) return { unit: 'sec', n: Math.floor(v / 1000) };
-  if (v < 3_600_000) return { unit: 'min', n: Math.floor(v / 60_000) };
-  if (v < 86_400_000) return { unit: 'hour', n: Math.floor(v / 3_600_000) };
-  return { unit: 'day', n: Math.floor(v / 86_400_000) };
+  const u = (unit: TrackDurationUnit, n: number) => ({ unit, n });
+  if (v < 60_000) return { major: u('sec', Math.floor(v / 1000)), minor: null };
+  if (v < 3_600_000) return { major: u('min', Math.floor(v / 60_000)), minor: null };
+  if (v < 86_400_000) return { major: u('hour', Math.floor(v / 3_600_000)), minor: u('min', Math.floor((v % 3_600_000) / 60_000)) };
+  return { major: u('day', Math.floor(v / 86_400_000)), minor: u('hour', Math.floor((v % 86_400_000) / 3_600_000)) };
 }
 
 /** 跑道草地/沙土分界百分比：完成或终止整条草地；未开工小人站在起点前为 0；其余按小人位置夹在 0..100。 */

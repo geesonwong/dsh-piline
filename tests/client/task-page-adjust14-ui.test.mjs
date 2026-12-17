@@ -104,14 +104,15 @@ test('调整 16(e)：仓库源码不再出现 assigneeRole / assigneeSessionStat
   assert.equal(dict.zh['session.status.closed'], '已关闭');
   assert.equal(dict.en['session.status.closed'], 'Closed');
   assert.equal(dict.zh['tasks.track.started'], '{t} 开始');
-  assert.equal(dict.meta.totals.zh, 999);
-  assert.equal(dict.meta.totals.en, 999);
+  assert.equal(dict.meta.totals.zh, 995);
+  assert.equal(dict.meta.totals.en, 995);
 });
 
-test('调整 16：悬停追加开始时间与耗时（保留已用/耗时标签），字典总数与历史键同步', () => {
-  assert.match(nodeTrackTsx, /className="pl-track-extra"[\s\S]*?startedText[\s\S]*?durText/, '追加两行标签');
-  assert.match(nodeTrackTsx, /const startedText = startedAt != null \? tr\('tasks\.track\.started', \{ t: absoluteTime\(startedAt, now\) \}\) : ''/);
-  assert.match(nodeTrackTsx, /const durKey = dur \? \(isCompleted \? DURATION_LABEL\[dur\.unit\] : ELAPSED_LABEL\[dur\.unit\]\) : ''/);
+test('调整 16/20：悬停追加耗时与开始时间（复合单位、友好时间），字典总数与历史键同步', () => {
+  assert.match(nodeTrackTsx, /className="pl-track-extra">\s*\{durText[^\n]*\n\s*\{startedAt[^\n]*startedText/, '调整 20：追加行先耗时、后开始时间');
+  assert.match(nodeTrackTsx, /const startedText = startedAt != null \? tr\('tasks\.track\.started', \{ t: timeLabel\(startedAt\) \}\) : ''/, '调整 20：开始时间走友好时间');
+  assert.match(nodeTrackTsx, /const durText = durationText\(dur\);/, '调整 20：复合单位耗时');
+  assert.equal(nodeTrackTsx.includes('ELAPSED_LABEL'), false, '旧的「已用/耗时」单单位词表删除');
   assert.match(rule('pl-track-extra'), /max-height:0/);
   assert.match(tasksCss, /\.pl-track-cell:hover \.pl-track-extra,\.pl-track-cell:focus-within \.pl-track-extra,\.pl-track-cell\.is-active \.pl-track-extra\{[^}]*max-height:17px;margin-top:1px/);
   for (const gone of ['tasks.track.humanSelf', 'tasks.track.sessionStatus', 'tasks.track.lastActive']) {
