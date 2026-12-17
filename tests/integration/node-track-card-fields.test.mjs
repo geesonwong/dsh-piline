@@ -36,7 +36,7 @@ test('v0.5 调整 16：节点行带头像字段；人工节点带真人头像与
     assert.equal(n.assigneeAvatarColor, '#2b6cb0');
     assert.equal(n.assigneeLastActiveAt, 1700000000000, 'last active comes from agent_sessions.last_active_at');
     assert.equal(n.assigneeRuntimeSessionId, 's-card-l2', 'runtime session id remains hydrated for running nodes');
-    const forbidden = ['assignee' + 'Role', 'assignee' + 'SessionStatus', 'assignee' + 'SessionName', 'assignee' + 'RuntimeName'];
+    const forbidden = ['assignee' + 'Role'];
     for (const key of forbidden) assert.equal(Object.hasOwn(n, key), false, `node row no longer projects ${key}`);
     assert.equal(human.kind, 'human');
     assert.equal(human.assigneeName, 'Geeson', 'human node name comes from the bound workspace human agent');

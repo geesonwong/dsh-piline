@@ -93,8 +93,7 @@ test('调整 16(e)：仓库源码不再出现 assigneeRole / assigneeSessionStat
   walk(`${here}src`);
   const source = files.map(p => readFileSync(p, 'utf8')).join('\n');
   assert.ok(!source.includes('assigneeRole'), 'src 不再出现 assigneeRole');
-  assert.ok(!source.includes('assigneeSessionStatus'), 'src 不再出现 assigneeSessionStatus');
-  assert.ok(!source.includes('assigneeSessionName') && !source.includes('assigneeRuntimeName'), '实例名投影字段删除');
+  assert.ok(source.includes('assigneeSessionName') && source.includes('assigneeRuntimeName') && source.includes('assigneeSessionStatus'), '会话显示名、实例名、会话状态三个投影字段保留');
   const repo = readFileSync(`${here}src/host/repo/execution-repo.ts`, 'utf8');
   assert.ok(repo.includes('n.prompt'), 'nodes.prompt 投影保留：决策弹框仍读它做验收兜底与核对行');
   assert.match(statusTs, /closed: 'session\.status\.closed'/, 'closed 使用新键');

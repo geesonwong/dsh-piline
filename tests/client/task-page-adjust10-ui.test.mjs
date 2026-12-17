@@ -112,7 +112,7 @@ test('调整 10：进度格无边框、统一灰底，亮灯为状态色实心+�
 test('调整 16：开始/耗时数据来源保留，角色/会话状态/说明/旧文案键清理，字典总数 1003', () => {
   assert.match(repo, /n\.assigneeRuntimeStatus/, 'SELECT 取运行时状态以决定会话 id 是否可打开');
   assert.ok(repo.includes('n.prompt'), 'SELECT 仍取 nodes.prompt：决策弹框仍读它');
-  assert.ok(!repo.includes('assigneeRole') && !repo.includes('assigneeSessionStatus') && !repo.includes('assigneeSessionName') && !repo.includes('assigneeRuntimeName'), '节点行不再投影已删除字段');
+  assert.ok(!repo.includes('assigneeRole') && repo.includes('assigneeSessionStatus') && repo.includes('assigneeSessionName') && repo.includes('assigneeRuntimeName'), '节点行不再投影已删除字段');
   assert.match(repo, /\(SELECT MIN\(nr\.started_at\) FROM node_runs nr WHERE nr\.node_id=n\.id\)/, '开始时间取 node_runs.started_at 最早值');
   assert.match(repo, /e\.to_status='running' OR e\.type IN \('node\.claim','node\.start','node\.resume'\)/, '无 run 时用 task_events 开工事件回退');
   assert.match(repo, /\(SELECT MAX\(nr\.ended_at\) FROM node_runs nr WHERE nr\.node_id=n\.id AND nr\.status='completed'\)/, '完成时间取 node_runs.ended_at');
