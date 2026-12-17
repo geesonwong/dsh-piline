@@ -20,7 +20,8 @@ const rule = (name) => {
 
 test('调整 16(a)：卡片样式无 opacity、无 grayscale；两套主题各有默认/悬停阴影令牌', () => {
   assert.ok(cardCss.length > 0, 'card CSS block found');
-  assert.ok(!/\bopacity\s*:/.test(cardCss), '卡片样式不得出现 opacity');
+  const cardCssNoSwitch = cardCss.replace(/\.pl-track-ava\{[^}]*\}/g, '').replace(/\.pl-track-seq-ava\{[^}]*\}/g, '').replace(/\.pl-track-cell:hover \.pl-track-(?:person\.no-session )?\w+[\s\S]*?\{[^}]*\}/g, '');
+  assert.ok(!/\bopacity\s*:/.test(cardCssNoSwitch), '卡片本体样式不得出现 opacity（调整 19 的序号/头像切换除外）');
   assert.ok(!/grayscale/.test(cardCss), '卡片样式不得出现 grayscale');
   assert.ok(!nodeTrackTsx.includes('pl-track-ava.dim') && !nodeTrackTsx.includes("' dim'"), '头像不再置灰');
   const light = /\[data-pl-theme="light"\]\{([^}]*)\}/.exec(tokensCss)?.[1] || '';
@@ -39,7 +40,8 @@ test('调整 16(b)：默认/悬停/激活下前两行 DOM 相同、无状态分�
   assert.ok(headStart > 0 && extraStart > headStart);
   const firstTwo = nodeTrackTsx.slice(headStart, extraStart);
   assert.ok(!/activeId|hoveredId|focusedId|is-active|is-live/.test(firstTwo), '前两行不依赖状态分支');
-  assert.match(firstTwo, /pl-track-seq[\s\S]*?pl-track-name/, '第一行：序号+名称');
+  assert.ok(!firstTwo.includes('pl-track-seq'), '调整 19：右栏不再有序号');
+  assert.match(nodeTrackTsx, /<div className="pl-track-left">\s*<span className="pl-track-seq-ava" aria-hidden="true">\{c\.seq\}<\/span>\s*\{person\}/, '调整 19：序号在左栏头像位');
   assert.match(firstTwo, /pl-track-sub[\s\S]*?pl-track-status[\s\S]*?pl-track-dot[\s\S]*?pl-track-status-txt[\s\S]*?\{statusWord\}[\s\S]*?pl-track-last[\s\S]*?<TimeCell/, '第二行：状态标签+直接时间');
   assert.ok(!/pl-track-role|pl-track-sess|pl-track-desc|pl-track-pill/.test(firstTwo), '角色/会话标记/说明/药丸不得出现在前两行');
   assert.ok(!/\.pl-track-cell(:hover|:focus-within|\.is-active)[^{]*\{[^}]*padding-right/.test(tasksCss), '悬停不得改变 padding-right 挤压前两行');
@@ -50,20 +52,20 @@ test('调整 16(b)：默认/悬停/激活下前两行 DOM 相同、无状态分�
   assert.ok(!nodeTrackTsx.includes('tasks.track.lastActive'), '最后活跃时间不再带前缀');
 });
 
-test('调整 16(c)：倾斜角由卡片宽度纯函数算出，左右两端高低差恒为 10px', () => {
+test('调整 16(c)/19：倾斜角由卡片宽度纯函数算出，左右两端高低差恒为 5px', () => {
   const d200 = trackTiltDeg(200), d400 = trackTiltDeg(400);
-  assert.ok(Math.abs(d200 - 2.8624) < 0.001, `200px 约 2.86°，实际 ${d200}`);
-  assert.ok(Math.abs(d400 - 1.4321) < 0.001, `400px 约 1.43°，实际 ${d400}`);
+  assert.ok(Math.abs(d200 - 1.4321) < 0.001, `200px 约 1.43°，实际 ${d200}`);
+  assert.ok(Math.abs(d400 - 0.7162) < 0.001, `400px 约 0.72°，实际 ${d400}`);
   const layout = trackCardLayout(900, 4, 200);
   for (const box of layout.boxes) {
     assert.equal(typeof box.tiltDeg, 'number', '每张卡输出 tiltDeg');
-    assert.ok(Math.abs(box.width * Math.tan(box.tiltDeg * Math.PI / 180) - TRACK_TILT_RISE) < 1e-9, `${box.width}px 卡高低差恒为 10`);
+    assert.ok(Math.abs(box.width * Math.tan(box.tiltDeg * Math.PI / 180) - TRACK_TILT_RISE) < 1e-9, `${box.width}px 卡高低差恒为 5`);
   }
   assert.match(nodeTrackTsx, /'--pl-track-tilt': `\$\{box\.tiltDeg\}deg`/);
-  assert.match(rule('pl-track-cell'), /transform:rotate\(0deg\)/, '调整 17：默认正面');
-  assert.match(tasksCss, /\.pl-track-cell:hover,\.pl-track-cell:focus-within,\.pl-track-cell\.is-active\{[^}]*transform:rotate\(var\(--pl-track-tilt\)\)/, '悬停/聚焦/激活才倾斜');
+  assert.match(rule('pl-track-cell'), /transform:translateY\(var\(--pl-track-lift\)\) rotate\(0deg\)/, '调整 19：默认正面且下沉');
+  assert.match(tasksCss, /\.pl-track-cell:hover,\.pl-track-cell:focus-within,\.pl-track-cell\.is-active\{[^}]*transform:translateY\(0\) rotate\(var\(--pl-track-tilt\)\)/, '悬停/聚焦/激活：归零并倾斜');
   assert.match(rule('pl-track-cell'), /transition:[^}]*height var\(--pl-dur-2\)[^}]*transform var\(--pl-dur-2\) ease/);
-  assert.match(tasksCss, /@media \(prefers-reduced-motion: reduce\)\{\.pl-track-cell,\.pl-track-extra\{transition:none\}\}/);
+  assert.match(tasksCss, /@media \(prefers-reduced-motion: reduce\)\{\.pl-track-cell,\.pl-track-extra,\.pl-track-ava,\.pl-track-seq-ava\{transition:none\}\}/, '调整 19：减少动态下卡片与序号/头像切换都不过渡');
   assert.ok(!tokensCss.includes('--pl-track-tilt:5deg'), '旧固定 5deg 令牌已删除');
 });
 
@@ -74,7 +76,7 @@ test('调整 16(d)：人工节点渲染真人头像与名字，非活跃只变�
   assert.match(nodeTrackTsx, /avatarColor: c\.node\.assigneeAvatarColor/, '头像颜色取 assigneeAvatarColor');
   assert.ok(!nodeTrackTsx.includes('KindHumanIco') && !nodeTrackTsx.includes('humanSelf'), '人工节点无占位图标与旧文案');
   const base = rule('pl-track-cell');
-  assert.match(base, /background:var\(--pl-track-card-muted-bg\)/, '非活跃底色调浅一档');
+  assert.match(base, /background:color-mix\(in srgb,var\(--pl-track-tone\) var\(--pl-track-tint\),var\(--dsw-alias-bg-layer-1\)\)/, '调整 19：非活跃底色是自身状态色的浅底，不冲灰');
   assert.match(base, /color:var\(--dsw-alias-label-secondary\)/, '非活跃名字/说明用次级文字色');
   assert.match(rule('pl-track-status'), /color:var\(--pl-track-tone\)/, '状态标签文字用状态色');
   assert.match(rule('pl-track-dot'), /background:var\(--pl-track-tone\)/, '状态点用状态色');

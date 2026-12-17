@@ -44,7 +44,7 @@ export interface TrackCardBox {
   width: number;
   left: number;
   z: number;
-  /** 默认倾斜角（度）：固定左右高低差 10px，按卡片宽度换算。 */
+  /** 展示状态倾斜角（度）：固定左右高低差 5px，按卡片宽度换算。 */
   tiltDeg: number;
 }
 
@@ -93,16 +93,18 @@ export const isLiveTrackStatus = (status: string | null | undefined): boolean =>
 export function trackToneClass(status: string | null | undefined): string {
   const t = trackToneOf(status);
   const live = isLiveTrackStatus(status);
-  return `tone-${t.tone}${t.lit ? ' lit' : ''}${t.dim ? ' is-dim' : ''}${live ? ' is-live' : ''}`;
+  /* 调整 19：进行中（running）另外带 is-running——底色用更亮的橙色，其余运行状态（paused/awaiting/blocked）用自己的状态色。 */
+  const running = String(status || '') === 'running';
+  return `tone-${t.tone}${t.lit ? ' lit' : ''}${t.dim ? ' is-dim' : ''}${live ? ' is-live' : ''}${running ? ' is-running' : ''}`;
 }
 
-export const TRACK_CELL_MIN_WIDTH = 200;
+export const TRACK_CELL_MIN_WIDTH = 170;
 /** 每张卡片在基础宽度上额外加宽的重叠量（与 CSS 令牌 --pl-track-cell-overlap 同步）。 */
 export const TRACK_CELL_OVERLAP = 20;
-/** 卡片默认倾斜时左右两端固定高低差（px），角度随宽度变化。 */
-export const TRACK_TILT_RISE = 10;
+/** 展示状态倾斜时左右两端固定高低差（px），角度随宽度变化。 */
+export const TRACK_TILT_RISE = 5;
 
-/** 固定高低差 10px 的倾斜角：atan(10 / 卡片宽度)，单位度；非法宽度返回 0。 */
+/** 固定高低差 5px 的倾斜角：atan(5 / 卡片宽度)，单位度；非法宽度返回 0。 */
 export function trackTiltDeg(width: number): number {
   const w = Number(width);
   if (!Number.isFinite(w) || w <= 0) return 0;
@@ -170,11 +172,11 @@ export function runnerAnchor(taskStatus: string | null | undefined, cells: reado
   return { mode: 'cell', cellIndex: 0, cellId: cells[0].id, running: st !== 'paused' };
 }
 
-/** 把锚点换算成跑道内横坐标（格子的 offsetLeft/offsetWidth 由组件用 ref 读取）。edgeGap 是起点线/终点线距首尾格子边缘的间距。 */
-export function runnerX(anchor: RunnerAnchor | null, boxes: readonly CellBox[], edgeGap = 10): number | null {
+/** 把锚点换算成跑道内横坐标（格子的 offsetLeft/offsetWidth 由组件用 ref 读取）。调整 19：起点线 = 第一张卡片的水平中心，终点线 = 最后一张卡片的水平中心。 */
+export function runnerX(anchor: RunnerAnchor | null, boxes: readonly CellBox[]): number | null {
   if (!anchor || !boxes.length) return null;
-  if (anchor.mode === 'start') return boxes[0].left - edgeGap;
-  if (anchor.mode === 'end') { const last = boxes[boxes.length - 1]; return last.left + last.width + edgeGap; }
+  if (anchor.mode === 'start') return boxes[0].left + boxes[0].width / 2;
+  if (anchor.mode === 'end') { const last = boxes[boxes.length - 1]; return last.left + last.width / 2; }
   const box = boxes[anchor.cellIndex];
   return box ? box.left + box.width / 2 : null;
 }

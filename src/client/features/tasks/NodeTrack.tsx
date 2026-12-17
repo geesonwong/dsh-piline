@@ -227,10 +227,12 @@ export function NodeTrack({ task, agents, ctx, openTask, setToast }: {
                     }
                   }}
                 >
-                  <div className="pl-track-left">{person}</div>
+                  <div className="pl-track-left">
+                    <span className="pl-track-seq-ava" aria-hidden="true">{c.seq}</span>
+                    {person}
+                  </div>
                   <div className="pl-track-right">
                     <div className="pl-track-head">
-                      <span className="pl-track-seq">{c.seq}</span>
                       <span className="pl-track-name" title={String(c.node.name || '')}>{String(c.node.name || '')}</span>
                     </div>
                     <div className="pl-track-sub">

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { TRACK_CELL_OVERLAP, TRACK_TILT_RISE, runnerAnchor, runnerX, trackCardLayout, trackCells, trackDuration, trackGrassPercent, trackTiltDeg, trackToneClass, trackToneOf } from '../../lib/client/lib/node-track.js';
+import { TRACK_CELL_MIN_WIDTH, TRACK_CELL_OVERLAP, TRACK_TILT_RISE, runnerAnchor, runnerX, trackCardLayout, trackCells, trackDuration, trackGrassPercent, trackTiltDeg, trackToneClass, trackToneOf } from '../../lib/client/lib/node-track.js';
 
 const statusOf = n => String(n.displayStatus || n.status || '');
 const node = (id, displayId, status, extra = {}) => ({ id, displayId, name: 'n-' + id, kind: 'agent', nodeRole: 'normal', status, ...extra });
@@ -88,10 +88,10 @@ test('trackCardLayout: single card and empty/unmeasured edges', () => {
   assert.deepEqual(trackCardLayout(900, 0, 200), { boxes: [], topZ: 1, overlap: false });
 });
 
-test('trackTiltDeg: fixed 10px end-to-end rise, angle shrinks as card grows', () => {
+test('trackTiltDeg: fixed 5px end-to-end rise (调整 19), angle shrinks as card grows', () => {
   const deg200 = trackTiltDeg(200), deg400 = trackTiltDeg(400);
-  assert.ok(Math.abs(deg200 - 2.8624) < 0.001, `200px card is about 2.86deg, got ${deg200}`);
-  assert.ok(Math.abs(deg400 - 1.4321) < 0.001, `400px card is about 1.43deg, got ${deg400}`);
+  assert.ok(Math.abs(deg200 - 1.4321) < 0.001, `200px card is about 1.43deg, got ${deg200}`);
+  assert.ok(Math.abs(deg400 - 0.7162) < 0.001, `400px card is about 0.72deg, got ${deg400}`);
   for (const width of [200, 245, 340, 400, 900]) {
     const deg = trackTiltDeg(width);
     const rise = width * Math.tan(deg * Math.PI / 180);
@@ -120,16 +120,18 @@ test('runnerAnchor: first current cell, multiple running picks first, paused sto
   assert.deepEqual(runnerAnchor('paused', paused), { mode: 'cell', cellIndex: 1, cellId: 'b', running: false });
 });
 
-test('runnerX: aligns to cell center and start/end lines with configurable edge gap', () => {
+test('runnerX: aligns to cell center; start/end lines are the centers of the first/last card (调整 19)', () => {
   const boxes = [{ left: 20, width: 80 }, { left: 110, width: 200 }, { left: 320, width: 80 }];
-  assert.equal(runnerX({ mode: 'start', cellIndex: -1, cellId: null, running: true }, boxes), 10);
+  assert.equal(runnerX({ mode: 'start', cellIndex: -1, cellId: null, running: true }, boxes), 60, '起点 = 第一张卡片水平中心');
   assert.equal(runnerX({ mode: 'cell', cellIndex: 1, cellId: 'b', running: true }, boxes), 210);
-  assert.equal(runnerX({ mode: 'end', cellIndex: 3, cellId: null, running: false }, boxes), 410);
-  assert.equal(runnerX({ mode: 'cell', cellIndex: 2, cellId: 'c', running: true }, boxes, 4), 360);
-  assert.equal(runnerX({ mode: 'start', cellIndex: -1, cellId: null, running: true }, boxes, 4), 16);
+  assert.equal(runnerX({ mode: 'end', cellIndex: 3, cellId: null, running: false }, boxes), 360, '终点 = 最后一张卡片水平中心');
   assert.equal(runnerX(null, boxes), null);
   assert.equal(runnerX({ mode: 'cell', cellIndex: 9, cellId: 'x', running: true }, boxes), null);
   assert.equal(runnerX({ mode: 'start', cellIndex: -1, cellId: null, running: true }, []), null);
+  assert.equal(TRACK_CELL_MIN_WIDTH, 170, '调整 19：最小宽度 170px');
+  assert.equal(TRACK_TILT_RISE, 5, '调整 19：倾斜高低差 5px');
+  assert.equal(trackToneClass('running'), 'tone-current lit is-live is-running', '进行中带 is-running');
+  for (const st of ['paused', 'awaiting', 'blocked']) assert.doesNotMatch(trackToneClass(st), /is-running/, st);
 });
 
 test('trackDuration: picks the smallest full unit and rejects invalid input', () => {
