@@ -84,6 +84,10 @@ export function agentById(agents: UiRow[] | UiRow | null | undefined) {
   return m;
 }
 
+/** 环节负责人：优先按 assigneeAgentId 查 Agent 表，否则退回环节上记录的 assigneeName（人工环节常用）。 */
+export const nodeOwnerOf = <T,>(agents: Map<string, T>, n: { assigneeAgentId?: unknown; assigneeName?: unknown }): T | { name: string; displayName: string } | null =>
+  (n.assigneeAgentId ? agents.get(String(n.assigneeAgentId)) : null) || (n.assigneeName ? { name: String(n.assigneeName), displayName: String(n.assigneeName) } : null);
+
 export const isShared = (id: unknown): boolean => String(id || '').startsWith('shared:');
 
 export const instantiateSummary = (result: UiRow | null | undefined, trFn: (k: string, v?: Record<string, string>) => string = tr): string =>

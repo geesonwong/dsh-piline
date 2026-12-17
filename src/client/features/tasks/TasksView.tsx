@@ -4,8 +4,7 @@ import { statusBadge, owner, pressable, TimeCell, StatusCell, PriorityCell, task
 import { loadWtPrefs, saveWtPrefs, loadTreeUi, saveTreeUi } from '../../store/prefs';
 import { appendToComposer } from '../../bridge/resource';
 import { openAgentSession } from '../../bridge/resource';
-import { StatusIcon, FoldIcon, NodeKindIcon, ChevronsIcon, WsChevron, FocusIcon } from '../../components/Icons';
-import { Avatar, TaskProgress } from '../../components/Avatar';
+import { StatusIcon, FoldIcon, ChevronsIcon, WsChevron, FocusIcon } from '../../components/Icons';
 import { EscapeCatch } from '../../components/Modal';
 import { TASK_COLUMN_LABELS, ColumnPicker } from '../../components/ColumnOrderEditor';
 import { useResize, useOutsideClose } from '../../store/piline-store';
@@ -23,10 +22,9 @@ import { readOpenTaskId, toggleOpenTaskId } from '../agents/treeFilter';
 import type { TaskScopeGroup } from '../agents/treeFilter';
 import { taskBreakpoint, metaJoin } from '../../lib/text-utils';
 import type { UiRow } from '../../lib/types';
+import { NodeTrack, TrackProgress } from './NodeTrack';
 
-const ts = (v: any) => Number(new Date(v || 0)), isMarker = (n: any) => n.nodeRole === 'start' || n.nodeRole === 'end';
-const nodeNo = (n: UiRow, i: number) => (n.nodeRole === 'start' ? 'S' : n.nodeRole === 'end' ? 'E' : (n.displayId || String(i + 1)));
-const nodeOwnerOf = (agents: Map<string, any>, n: UiRow) => (n.assigneeAgentId ? agents.get(n.assigneeAgentId) : null) || (n.assigneeName ? { name: n.assigneeName, displayName: n.assigneeName } : null);
+const ts = (v: any) => Number(new Date(v || 0));
 const nameOf = (a: UiRow) => a.displayName || a.name, DASH = <span className="pl-muted">—</span>;
 const EmptyBox = ({ title, hint, children }: UiRow) => <div className="pl-empty"><strong>{title}</strong>{hint}{children}</div>;
 
@@ -96,7 +94,7 @@ export function TasksView(props: UiRow) {
     setToast?.(r.ok ? { text: tr('toast.taskIdInserted', { id: t.displayId }) } : { text: tr(r.reason === 'no-session' ? 'tasks.insertNoSession' : 'toast.taskIdInsertFailed'), kind: 'error' });
   };
   const onRowActivate = (t: UiRow, hasNodes: boolean) => (e: React.MouseEvent) => {
-    if (hasNodes && !(e.target as HTMLElement | null)?.closest?.('.pl-tt-title,.pl-tc-title,.pl-tt-exp,.pl-id-copy,.pl-tsub-agent')) toggleTaskOpen(t, e);
+    if (hasNodes && !(e.target as HTMLElement | null)?.closest?.('.pl-tt-title,.pl-tc-title,.pl-tt-exp,.pl-id-copy')) toggleTaskOpen(t, e);
   };
 
   const leadOf = (t: UiRow) => agents.get(t.l1AgentId) || agents.get(taskNormalNodes(t).find((n: UiRow) => n.assigneeAgentId)?.assigneeAgentId);
@@ -106,7 +104,6 @@ export function TasksView(props: UiRow) {
     return <button className={cls} aria-expanded={open} disabled={!hasNodes} aria-label={aria} title={aria} onClick={e => toggleTaskOpen(t, e)}><FoldIcon open={open} size={14} /></button>;
   };
 
-  const nodeWho = (n: UiRow) => { const who = nodeOwnerOf(agents, n); return { who, label: who ? nameOf(who) : '' }; };
   const taskCell = (id: string, t: UiRow, cur: UiRow, lead: UiRow) => {
     if (id === 'id') return idBtn(t);
     if (id === 'title') return <button className="pl-tt-title" onClick={() => openTask(t)} title={t.title}>{t.title}</button>;
@@ -114,24 +111,11 @@ export function TasksView(props: UiRow) {
     if (id === 'module') return (t.module && <span className="pl-module" title={t.module}>{t.module}</span>) || DASH;
     if (id === 'stage') return (cur && <span className={'pl-tt-cur ' + statusTone(nodeDisplayStatus(cur))} title={cur.name}>{cur.name}</span>) || DASH;
     if (id === 'owner') return (lead && owner(lead, null, 22)) || DASH;
-    if (id === 'progress') return <TaskProgress task={t} />;
+    if (id === 'progress') return <TrackProgress task={t} />;
     if (id === 'updated') return <TimeCell at={t.updatedAt} />;
     if (id === 'status') return <StatusCell row={t} size={16} />;
     return null;
   };
-  const nodeTableCell = (id: string, n: UiRow, i: number) => {
-    if (id === 'id') return <span className="pl-tsub-no">{nodeNo(n, i)}</span>;
-    if (id === 'title') return <span className="pl-tsub-name" title={n.name}>{n.name}{isMarker(n) ? null : <NodeKindIcon kind={n.kind} size={10} />}</span>;
-    if (id === 'owner') {
-      const { who, label } = nodeWho(n); if (!who) return DASH;
-      const sid = n.assigneeRuntimeSessionId || '';
-      return <button className="pl-tsub-agent" type="button" disabled={!sid} title={tr(sid ? 'tasks.detail.openSession' : 'tasks.nodeNoSession')} aria-label={sid ? tr('tasks.openNodeSession', { name: label }) : tr('tasks.nodeNoSession')} onClick={e => { e.stopPropagation(); openAgentSession(ctx, sid); }}><Avatar agent={who} size={22} /><span className="nm2">{label}</span></button>;
-    }
-    if (id === 'status') return <StatusCell row={n} size={13} />;
-    if (id === 'updated') return <TimeCell at={n.updatedAt} />;
-    return null;
-  };
-
   const groupHeadProps = (grp: UiRow, cls: string) => ({ className: cls, ...(pressable(() => toggleWf(grp.gid), { 'aria-expanded': wfOpen(grp), 'aria-label': tr(wfOpen(grp) ? 'tasks.collapseGroup' : 'tasks.expandGroup', { name: grp.name }) }) as any) });
   const groupHeadInner = (grp: UiRow) => { const agg = groupAggregate(grp.tasks); return <><span className="pl-chev-btn" aria-hidden="true"><FoldIcon open={wfOpen(grp)} size={13} /></span><span className="pl-wf-name">{grp.name}</span><span className="pl-count">{taskCountText(grp.tasks.length)}</span>{agg ? <span className="pl-agg">{agg}</span> : null}</>; };
 
@@ -157,22 +141,17 @@ export function TasksView(props: UiRow) {
       <thead><tr><th className="pl-ttc-exp" aria-hidden="true" />{columns.map(id => <th key={id} className={'pl-ttc-' + id} scope="col">{tr((TASK_COLUMN_LABELS as Record<string, string>)[id])}</th>)}</tr></thead><tbody>
       {groups.map(grp => (<React.Fragment key={'g-' + grp.gid}><tr className="pl-wf"><td colSpan={columns.length + 1}><div {...groupHeadProps(grp, 'pl-flex')}>{groupHeadInner(grp)}</div></td></tr>
         {wfOpen(grp) ? grp.tasks.map(t => {
-          const cur = taskCurrentNode(t), lead = leadOf(t), open = openTaskId === String(t.id), hasNodes = (t.nodes || []).length > 0;
+          const cur = taskCurrentNode(t), lead = leadOf(t), open = openTaskId === String(t.id), hasNodes = taskNormalNodes(t).length > 0;
           return <React.Fragment key={t.id}><tr className="pl-task-row" ref={setRowRef(t.id)} onClick={onRowActivate(t, hasNodes)}><td className="pl-ttc-exp">{expBtn(t, open, hasNodes)}</td>{columns.map(id => cell(id, taskCell(id, t, cur, lead)))}</tr>
-            {open && hasNodes ? (t.nodes || []).map((n: UiRow, i: number) => { const st = nodeDisplayStatus(n); return <tr key={n.id || i} className={'pl-tsub-row' + (st === 'running' || st === 'blocked' || st === 'awaiting' ? ' on' : '') + (st === 'completed' || st === 'unexecuted' ? ' dim' : '')}><td className="pl-ttc-exp" />{columns.map(id => cell(id, nodeTableCell(id, n, i)))}</tr>; }) : null}</React.Fragment>;
+            {open && hasNodes ? <tr className="pl-track-row"><td className="pl-track-td" colSpan={columns.length + 1}><NodeTrack task={t} agents={agents} ctx={ctx} openTask={openTask} /></td></tr> : null}</React.Fragment>;
         }) : null}</React.Fragment>))}</tbody></table></div>
     ) : groups.map(grp => (<div className="pl-task-group" key={grp.gid}><div {...groupHeadProps(grp, 'pl-group-head')}>{groupHeadInner(grp)}</div>
       {wfOpen(grp) ? grp.tasks.map(t => {
-        const cur = taskCurrentNode(t), lead = leadOf(t), open = openTaskId === String(t.id), nodes = t.nodes || [], hasNodes = nodes.length > 0, st = taskSegments(t);
+        const cur = taskCurrentNode(t), lead = leadOf(t), open = openTaskId === String(t.id), hasNodes = taskNormalNodes(t).length > 0, st = taskSegments(t);
         return <div className="pl-task-card" key={t.id} ref={setRowRef(t.id)} onClick={onRowActivate(t, hasNodes)}>{expBtn(t, open, hasNodes, 'pl-tt-exp pl-tc-exp')}
           <button className="pl-tc-title" onClick={() => openTask(t)} title={t.title}>{t.title}</button><div className="pl-tc-top">{statusBadge(t.status)}{taskStatusExtra(t) ? <span className="pl-status-extra">{taskStatusExtra(t)}</span> : null}<TimeCell at={t.updatedAt} /></div>
           <div className="pl-tc-meta" title={metaJoin([cur ? cur.name : '', lead ? nameOf(lead) : ''])}>{idBtn(t)}{cur ? <><span className="sep">·</span><span className="cur" title={cur.name}>{cur.name}</span></> : null}{lead ? <><span className="sep">·</span>{owner(lead, null, 18)}</> : null}</div><span className="pl-tc-prog">{`${st.done}/${st.total}`}</span>
-          {open && hasNodes ? <div className="pl-tc-subs">{nodes.map((n: UiRow, i: number) => {
-            const { who, label } = nodeWho(n), st = nodeDisplayStatus(n);
-            return <div key={n.id || i} className={'pl-subrow compact' + (st === 'completed' || st === 'unexecuted' ? ' dim' : '')}>
-              <span className="no">{nodeNo(n, i)}</span><span className="nm" title={n.name}>{n.name}</span><span className="kind">{isMarker(n) ? null : <NodeKindIcon kind={n.kind} size={12} iconOnly />}</span>
-              {who ? <span className="who" title={label}><Avatar agent={who} size={18} /><span className="nm2">{label}</span></span> : <span className="who" />}
-              <span className={'stt ' + statusTone(st)}><StatusIcon status={st} size={12} /></span><TimeCell at={n.updatedAt} /></div>; })}</div> : null}</div>; }) : null}</div>))}</div>); }
+          {open && hasNodes ? <div className="pl-tc-track"><NodeTrack task={t} agents={agents} ctx={ctx} openTask={openTask} /></div> : null}</div>; }) : null}</div>))}</div>); }
 
 /* ===== 任务状态多选（原 StatusFilterMenu.tsx） ===== */
 const OPEN_DELAY = 120, CLOSE_DELAY = 260;

@@ -22,10 +22,11 @@ test('status icon ①: statusTone maps the five session states to distinct tone 
    2026-12-18：v0.5 任务页筛选改造——删除 tasks.zen / tasks.zenMode.todo / tasks.zenMode.focus / tasks.zenHintTitle / tasks.filter.lockedHint / tasks.emptyFocus（-6），新增 tasks.filter.incomplete / tasks.filter.focusOnly / tasks.filter.restoreAll（+3），totals 同步为 1027。
    2026-12-18：v0.5 里程碑 2（Agent 树标签页与联动）——删除 tasks.collapseToTasks（-1），新增 agents.tree.tab.tasks / agents.tree.tab.solo / agents.tree.scopeEmpty / agents.tree.groupTasks（+4），totals 同步为 1030。
    2026-12-18：v0.5 里程碑 2 验收补删 common.expandAll（「全部展开」按钮已随行手风琴移除，-1），totals 同步为 1029。
+   2026-12-18：v0.5 里程碑 3（跑道格子 + 进度条）——新增 tasks.track.cellAria / tasks.track.runnerAria（+2），totals 同步为 1031。
    保留其行为侧契约：字典键数与 meta.totals 同步。 */
-test('i18n totals: zh/en 键数与 meta.totals 一致，当前定稿值 1029', () => {
+test('i18n totals: zh/en 键数与 meta.totals 一致，当前定稿值 1031', () => {
   assert.equal(Object.keys(dict.zh).length, dict.meta.totals.zh, 'zh totals synced');
   assert.equal(Object.keys(dict.en).length, dict.meta.totals.en, 'en totals synced');
-  assert.equal(dict.meta.totals.zh, 1029);
-  assert.equal(dict.meta.totals.en, 1029);
+  assert.equal(dict.meta.totals.zh, 1031);
+  assert.equal(dict.meta.totals.en, 1031);
 });
