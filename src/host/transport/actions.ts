@@ -62,7 +62,9 @@ const GLOBAL: Record<string, Handler> = {
 const WORKSPACE: Record<string, Handler> = {
   'piline.diagnostics': (s, _w, p, b) => buildDiagnostics(s, p?.sessionId || b?.sessionId || null),
   'task.create': (s, w, p) => { Task.createTaskRowDomain(w, p); return s.stateForContext(w); },
-  'task.run': (s, w, p, b) => s.runTask(p, s.runtime?.agents?.get?.(b?.sessionId) || null, null, w).then((run: ActionPayload) => ({ ...s.stateForContext(w), run })),
+  /* 2026-12-17：task.run 同时承载「会话里 Agent 调工具」与「插件页人点按钮」两条入口，
+   * origin 由入口决定：工具 / 斜杠命令走 'agent'（L1/L2 调用 403），页面 Action 走 'human'（面板挂在哪个会话上不限角色）。 */
+  'task.run': (s, w, p, b) => s.runTask(p, s.runtime?.agents?.get?.(b?.sessionId) || null, null, w, 'human').then((run: ActionPayload) => ({ ...s.stateForContext(w), run })),
   'task.start': (s, w, p) => (Task.pendingSkillsForTask(w.db, w.globalDb, p.taskId).length ? Task.assertTaskSkillsAvailableDomain(s.ctx, w, p.taskId).then(() => { Task.startTaskDomain(w, p.taskId); return s.stateForContext(w); }) : (Task.startTaskDomain(w, p.taskId), s.stateForContext(w))),
   'task.update': (s, w, p) => { const { taskId, sessionId: _s, type: _t, ...rest } = p; Task.applyTaskPatchDomain(w, getTaskById(w.db, String(taskId)), Task.pickTaskPatch(rest), 'ui'); return s.stateForContext(w); }, 'task.dir': (_s, w, p) => Sc.taskDirListingDomain(w, p), 'task.note.get': (_s, w, p) => Task.taskNoteGetDomain(w, p), 'task.note.set': (_s, w, p) => Task.taskNoteSetDomain(w, p),
   'file.open': (_s, w, p) => Sc.fileOpenDomain(w, p), 'task.columns.get': (s, w) => s.stateForContext(w), 'task.columns.set': mutateWs(Sc.writeTaskColumns),

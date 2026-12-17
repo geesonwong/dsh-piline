@@ -165,9 +165,11 @@ export class PilineService {
   runningAgentCount(taskId: string, wctx?: WorkspaceContext) { return runningAgentCountOf(this.ctxOf(wctx).db, taskId); }
   resolveTaskRef(ref: ActionPayload, wctx?: WorkspaceContext) { return resolveTaskRef(this.ctxOf(wctx).db, ref); }
   createTaskRow(p: ActionPayload, wctx?: WorkspaceContext) { return Task.createTaskRowDomain(this.ctxOf(wctx), p); }
-  async runTask(p: ActionPayload = {}, callerAgent: ActionPayload | null = null, signal: unknown = null, wctx?: WorkspaceContext) {
+  /* origin：'agent' = piline_run 工具 / 斜杠命令（会话里的 Agent 在调用，L1/L2 不得启动任务）；
+   * 'human' = 插件页「开始任务」按钮（人在操作，面板当时挂在哪个会话上与权限无关，2026-12-17）。 */
+  async runTask(p: ActionPayload = {}, callerAgent: ActionPayload | null = null, signal: unknown = null, wctx?: WorkspaceContext, origin: 'agent' | 'human' = 'agent') {
     const w = wctx || this.resolveContext(callerAgent?.id ?? this.currentSessionId);
-    if (callerAgent?.id && Sess.roleOfDb(w.db, callerAgent.id).role !== 'L0') throw new PilineError('actor/role', 'piline_run requires the L0/main session; L1/L2 cannot start tasks.', 403);
+    if (origin === 'agent' && callerAgent?.id && Sess.roleOfDb(w.db, callerAgent.id).role !== 'L0') throw new PilineError('actor/role', 'piline_run requires the L0/main session; L1/L2 cannot start tasks.', 403);
     const res = await Task.runTaskDomain(this.ctx, w, this.runtime, p, callerAgent, signal);
     this.noteChange(); return res;
   }

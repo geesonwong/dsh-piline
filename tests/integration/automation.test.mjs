@@ -356,6 +356,11 @@ test('tools register with role gates and enforce human/confirm semantics end-to-
 
     const runTool = registered.get('piline_run');
     await assert.rejects(() => runTool.def.execute({ title: 'x', description: 'y' }, { agent: { id: run.l1SessionId }, callId: 'c1' }), /L0/);
+    /* 2026-12-17：插件页「开始任务」按钮（task.run Action，origin='human'）面板挂在 L1 会话上也不能被角色守卫拒绝；
+     * 工具入口（origin 默认 'agent'）同一会话仍 403。 */
+    await assert.rejects(() => svc.runTask({ graphId: graph.id, title: '工具入口', description: 'x' }, { id: run.l1SessionId }), e => e.code === 'actor/role' && e.status === 403, 'agent origin still gated');
+    const humanRun = await svc.runTask({ graphId: graph.id, title: '页面按钮入口', description: 'x' }, { id: run.l1SessionId }, null, undefined, 'human');
+    assert.ok(humanRun.taskId && humanRun.taskId !== run.taskId, 'human origin from an L1 panel starts a new task');
 
     const review = svc.db.prepare("SELECT * FROM nodes WHERE task_id=? AND template_node_key='review'").get(run.taskId);
     const gateTool = registered.get('piline_human_gate');
