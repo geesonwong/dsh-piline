@@ -1,21 +1,13 @@
-// Task page pure logic: filters & focus modes, view state, avatar/segments, line diff.
-import { ATTENTION_FLAGS, TASK_STATUSES, taskStatusOf } from '../../shared/status.js';
+// Task page pure logic: status filters, view state, avatar/segments, line diff.
+import { TASK_STATUSES, taskStatusOf } from '../../shared/status.js';
 import type { TaskStatus } from '../../shared/status.js';
 
 export type TaskLike = Record<string, any> & { id?: any; status?: any; attention?: unknown[]; nodes?: any[] };
 
-/* ===== Filters & focus mode ===== */
-export const ZEN_MODES = ['off', 'todo', 'focus'] as const;
+/* ===== Status filters ===== */
+export const INCOMPLETE_STATUSES: readonly TaskStatus[] = ['not_started', 'running', 'paused'];
 
-export type ZenMode = (typeof ZEN_MODES)[number];
-
-export const isZenMode = (v: unknown): v is ZenMode => (ZEN_MODES as readonly string[]).includes(v as ZenMode);
-
-export const ZEN_MODE_LABEL: Record<Exclude<ZenMode, 'off'>, string> = { todo: 'tasks.zenMode.todo', focus: 'tasks.zenMode.focus' };
-
-export const ZEN_TODO_STATUSES: readonly TaskStatus[] = ['not_started', 'running', 'paused'];
-
-export interface TaskFilterState { statusSet: TaskStatus[]; zenMode: ZenMode }
+export interface TaskFilterState { statusSet: TaskStatus[] }
 
 export function normalizeStatusSet(v: unknown): TaskStatus[] {
   const picked = Array.isArray(v) ? v : []; const list = TASK_STATUSES.filter(s => picked.includes(s));
@@ -24,8 +16,8 @@ export function normalizeStatusSet(v: unknown): TaskStatus[] {
 
 export const isAllStatuses = (set: readonly TaskStatus[]): boolean => TASK_STATUSES.every(s => set.includes(s));
 
-export const isTodoStatusSet = (set: readonly TaskStatus[]): boolean =>
-  set.length === ZEN_TODO_STATUSES.length && ZEN_TODO_STATUSES.every(s => set.includes(s));
+export const isIncompleteStatusSet = (set: readonly TaskStatus[]): boolean =>
+  set.length === INCOMPLETE_STATUSES.length && INCOMPLETE_STATUSES.every(s => set.includes(s));
 
 export const toggleAllStatuses = (_set: readonly TaskStatus[]): TaskStatus[] => [...TASK_STATUSES];
 
@@ -34,43 +26,26 @@ export function toggleStatus(set: readonly TaskStatus[], s: TaskStatus): TaskSta
   return kept.length ? TASK_STATUSES.filter(x => kept.includes(x)) : [...set];
 }
 
-export const nextZenMode = (mode: ZenMode): ZenMode => ZEN_MODES[(ZEN_MODES.indexOf(mode) + 1) % ZEN_MODES.length];
-
-export function nextFilterOnZenClick(state: TaskFilterState): TaskFilterState {
-  const mode = nextZenMode(state.zenMode);
-  return { statusSet: mode === 'todo' ? [...ZEN_TODO_STATUSES] : [...state.statusSet], zenMode: mode };
-}
-
-export function zenAfterStatusChange(mode: ZenMode, nextSet: readonly TaskStatus[]): ZenMode {
-  if (mode === 'focus') return 'focus'; return isTodoStatusSet(nextSet) ? 'todo' : 'off';
-}
-
-export function reconcileTaskFilter(state: TaskFilterState): TaskFilterState {
-  if (state.zenMode === 'todo') return { statusSet: [...ZEN_TODO_STATUSES], zenMode: 'todo' };
-  if (state.zenMode === 'off' && isTodoStatusSet(state.statusSet)) return { statusSet: [...state.statusSet], zenMode: 'todo' };
-  return { statusSet: [...state.statusSet], zenMode: state.zenMode };
+/** 聚焦单个状态：已只选中它时恢复全选，否则只保留它。 */
+export function focusOnlyStatus(set: readonly TaskStatus[], s: TaskStatus): TaskStatus[] {
+  return set.length === 1 && set.includes(s) ? [...TASK_STATUSES] : [s];
 }
 
 export function readTaskFilterPrefs(prefs: Record<string, any> | null | undefined): TaskFilterState {
-  const p = prefs && typeof prefs === 'object' ? prefs : {}; let statusSet: TaskStatus[];
-  if (Array.isArray(p.statusSet)) statusSet = normalizeStatusSet(p.statusSet);
-  else {
-    const legacy = String(p.filter ?? 'all');
-    statusSet = (TASK_STATUSES as readonly string[]).includes(legacy) ? [legacy as TaskStatus] : [...TASK_STATUSES];
-  }
-  const zenMode: ZenMode = isZenMode(p.zenMode) ? p.zenMode : p.zen === true ? 'todo' : 'off'; return { statusSet, zenMode };
+  const p = prefs && typeof prefs === 'object' ? prefs : {};
+  if (Array.isArray(p.statusSet)) return { statusSet: normalizeStatusSet(p.statusSet) };
+  const legacyZen = p.zenMode === 'todo' || p.zen === true ? 'todo' : p.zenMode === 'focus' ? 'focus' : '';
+  if (legacyZen === 'todo') return { statusSet: [...INCOMPLETE_STATUSES] };
+  if (legacyZen === 'focus') return { statusSet: [...TASK_STATUSES] };
+  const legacy = String(p.filter ?? 'all');
+  const statusSet = (TASK_STATUSES as readonly string[]).includes(legacy) ? [legacy as TaskStatus] : [...TASK_STATUSES];
+  return { statusSet };
 }
 
-export const resetTaskFilter = (): TaskFilterState => ({ statusSet: [...TASK_STATUSES], zenMode: 'off' });
+export const resetTaskFilter = (): TaskFilterState => ({ statusSet: [...TASK_STATUSES] });
 
-export function hasAttention(task: TaskLike): boolean {
-  const att: unknown[] = Array.isArray(task?.attention) ? task.attention : [];
-  return att.some(k => (ATTENTION_FLAGS as readonly unknown[]).includes(k));
-}
-
-export function matchesTaskFilter(task: TaskLike, statusSet: readonly TaskStatus[], zenMode: ZenMode): boolean {
-  const st = taskStatusOf(task); if (zenMode === 'todo') return (ZEN_TODO_STATUSES as readonly string[]).includes(st);
-  if (zenMode === 'focus') return hasAttention(task); return (statusSet as readonly string[]).includes(st);
+export function matchesTaskFilter(task: TaskLike, statusSet: readonly TaskStatus[]): boolean {
+  return (statusSet as readonly string[]).includes(taskStatusOf(task));
 }
 
 /* ===== Task view state ===== */

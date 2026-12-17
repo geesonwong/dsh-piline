@@ -7,7 +7,6 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import * as status from '../../lib/shared/status.js';
-import { ZEN_MODE_LABEL } from '../../lib/client/lib/task-logic.js';
 
 const dict = JSON.parse(readFileSync(new URL('../../docs/i18n-dictionary-v1.json', import.meta.url), 'utf8'));
 const schema = readFileSync(new URL('../../db/workspace/schema.sql', import.meta.url), 'utf8');
@@ -41,14 +40,17 @@ test('wordbook: every i18n key exists in zh and en with a non-empty value', () =
   for (const map of [status.TASK_STATUS_LABEL, status.NODE_STATUS_LABEL, status.SESSION_STATUS_LABEL, status.ATTENTION_LABEL, status.LEGACY_STATUS_LABEL, status.TASK_OUTCOME_LABEL, status.PAUSE_PHASE_LABEL]) {
     for (const k of Object.values(map)) keys.add(k);
   }
-  for (const k of ['tasks.filter.status', 'tasks.filter.statusN', 'tasks.filter.statusTitle', 'tasks.filter.keepOne', 'tasks.filter.selectAll', 'tasks.filter.lockedHint', 'tasks.emptyFocus', 'tasks.zen', 'tasks.zenHintTitle']) keys.add(k);
-  for (const label of Object.values(ZEN_MODE_LABEL)) keys.add(label);
+  for (const k of ['tasks.filter.status', 'tasks.filter.statusN', 'tasks.filter.statusTitle', 'tasks.filter.keepOne', 'tasks.filter.selectAll', 'tasks.filter.incomplete', 'tasks.filter.focusOnly', 'tasks.filter.restoreAll', 'tasks.emptyFilter']) keys.add(k);
   assert.ok(keys.size >= 20, 'wordbook should carry its own label keys');
   for (const key of keys) {
     assert.equal(typeof dict.zh[key], 'string', `missing zh i18n key: ${key}`);
     assert.equal(typeof dict.en[key], 'string', `missing en i18n key: ${key}`);
     assert.ok(dict.zh[key].trim().length > 0, `empty zh value: ${key}`);
     assert.ok(dict.en[key].trim().length > 0, `empty en value: ${key}`);
+  }
+  /* 聚焦按钮删除后，旧文案键必须一并消失（空态统一走 tasks.emptyFilter）。 */
+  for (const key of ['tasks.zen', 'tasks.zenMode.todo', 'tasks.zenMode.focus', 'tasks.zenHintTitle', 'tasks.filter.lockedHint', 'tasks.emptyFocus']) {
+    assert.ok(!Object.hasOwn(dict.zh, key) && !Object.hasOwn(dict.en, key), `removed key must stay deleted: ${key}`);
   }
 });
 

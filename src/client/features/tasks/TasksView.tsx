@@ -4,7 +4,7 @@ import { statusBadge, owner, pressable, TimeCell, StatusCell, PriorityCell, task
 import { loadWtPrefs, saveWtPrefs, loadTreeUi, saveTreeUi } from '../../store/prefs';
 import { appendToComposer } from '../../bridge/resource';
 import { openAgentSession } from '../../bridge/resource';
-import { StatusIcon, FoldIcon, NodeKindIcon, ChevronsIcon, WsChevron } from '../../components/Icons';
+import { StatusIcon, FoldIcon, NodeKindIcon, ChevronsIcon, WsChevron, FocusIcon } from '../../components/Icons';
 import { Avatar, TaskProgress } from '../../components/Avatar';
 import { EscapeCatch } from '../../components/Modal';
 import { TASK_COLUMN_LABELS, ColumnPicker } from '../../components/ColumnOrderEditor';
@@ -18,8 +18,7 @@ import { PipelineView } from './PipelineView';
 import { TASK_COLUMN_IDS } from '../../../shared/contracts';
 import { isClosedTaskStatus, taskStatusOf, statusTone, TASK_STATUSES, TASK_STATUS_LABEL } from '../../../shared/status';
 import type { TaskStatus } from '../../../shared/status';
-import { isAllStatuses, matchesTaskFilter, nextFilterOnZenClick, nextZenMode, readTaskFilterPrefs, reconcileTaskFilter, resetTaskFilter, toggleAllStatuses, toggleStatus, zenAfterStatusChange, ZEN_MODE_LABEL } from '../../lib/task-logic';
-import type { ZenMode } from '../../lib/task-logic';
+import { focusOnlyStatus, isAllStatuses, isIncompleteStatusSet, INCOMPLETE_STATUSES, matchesTaskFilter, readTaskFilterPrefs, resetTaskFilter, toggleAllStatuses, toggleStatus } from '../../lib/task-logic';
 import { bulkExpandState, collapseToTasksState } from '../../lib/task-logic';
 import { taskBreakpoint, metaJoin } from '../../lib/text-utils';
 import type { UiRow } from '../../lib/types';
@@ -52,13 +51,9 @@ export function TasksView(props: UiRow) {
   const wsId = String(state.workspace?.id || state.workspace?.path || 'default'), bootRef = useRef<any>(null);
   if (bootRef.current === null) bootRef.current = loadWtPrefs(wsId);
   const boot = bootRef.current, bootSet = (v: UiRow) => new Set(Array.isArray(v) ? v : []);
-  /* 筛选状态：状态多选 statusSet + 聚焦档位 zenMode（两者联动，规则在 shared/task-filter）；
-     旧的 filter / attention / zen 只在读入时迁移（readTaskFilterPrefs）并自洽归一（reconcileTaskFilter），写回只写新字段。 */
-  const [filter0] = useState(() => reconcileTaskFilter(readTaskFilterPrefs(boot)));
-  const [statusSet, setStatusSetRaw] = useState<TaskStatus[]>(filter0.statusSet);
-  const [zenMode, setZenMode] = useState<ZenMode>(filter0.zenMode), [query, setQuery] = useState<string>(() => (typeof boot.query === 'string' ? boot.query : ''));
-  /* 手动改下拉：改成待办三件套 → 聚焦进「待办」，改成别的组合 → 聚焦回「关」。 */
-  const setStatusSet = (next: TaskStatus[]) => { setStatusSetRaw(next); setZenMode(zenAfterStatusChange(zenMode, next)); };
+  /* 筛选状态：状态多选 statusSet（规则在 client/lib/task-logic）；旧的 filter / attention / zen 只在读入时迁移。 */
+  const [statusSet, setStatusSet] = useState<TaskStatus[]>(() => readTaskFilterPrefs(boot).statusSet);
+  const [query, setQuery] = useState<string>(() => (typeof boot.query === 'string' ? boot.query : ''));
   const [colOpen, setColOpen] = useState(false), [pendingCols, setPendingCols] = useState<string[] | null>(null);
   /* 看板视图（代码内沿用 pipeline 命名）：视图模式与所选工作流按工作区持久化（view 缺省 list）。 */
   const [view, setView] = useState<string>(() => (boot.view === 'pipeline' ? 'pipeline' : 'list')), [pipeGraph, setPipeGraph] = useState<string>(() => (typeof boot.pipelineGraph === 'string' ? boot.pipelineGraph : ''));
@@ -69,15 +64,15 @@ export function TasksView(props: UiRow) {
   const serverColumns: string[] = rawCols.length ? rawCols : [...TASK_COLUMN_IDS], columns = pendingCols || serverColumns;
   useEffect(() => { setPendingCols(null); }, [serverColumns.join(',')]);
   const applyColumns = async (next: string[]) => { setPendingCols(next); const r = await act('task.columns.set', { columns: next }, false); if (!r.ok) setPendingCols(null); return r.ok; };
-  useEffect(() => { saveWtPrefs(wsId, { statusSet, zenMode, query, view, pipelineGraph: pipeGraph, opened: [...openedWfs], closed: [...closedWfs], tasks: [...openNodes] }); }, [wsId, statusSet, zenMode, query, view, pipeGraph, openedWfs, closedWfs, openNodes]);  useEffect(() => () => { if (copyTimerRef.current) clearTimeout(copyTimerRef.current); }, []);
+  useEffect(() => { saveWtPrefs(wsId, { statusSet, query, view, pipelineGraph: pipeGraph, opened: [...openedWfs], closed: [...closedWfs], tasks: [...openNodes] }); }, [wsId, statusSet, query, view, pipeGraph, openedWfs, closedWfs, openNodes]);  useEffect(() => () => { if (copyTimerRef.current) clearTimeout(copyTimerRef.current); }, []);
   useResize(mainRef, () => setMainW(mainRef.current?.clientWidth || 0), [canvasTask]);
 
   const bp = taskBreakpoint(mainW);
   if (canvasTask) return <div ref={mainRef} className={'pl-tv ' + bp}><TaskCanvas task={canvasTask} agents={agents} onClose={() => setCanvasTaskId(null)} backLabel={tr('nav.backTasks')} /></div>;
 
   const tasks = state.tasks || [], q = query.trim().toLowerCase(), tableWide = mainW >= 720;
-  /* 状态多选 × ZEN 档位的叠加规则在 shared/task-filter（matchesTaskFilter），再与搜索词取交集。 */
-  const visible = tasks.filter((t: UiRow) => matchesTaskFilter(t, statusSet, zenMode) && taskMatches(t, q));
+  /* 状态多选过滤在 task-logic（matchesTaskFilter），再与搜索词取交集。 */
+  const visible = tasks.filter((t: UiRow) => matchesTaskFilter(t, statusSet) && taskMatches(t, q));
   const groups = buildGroups(visible);
   const wfOpen = (grp: UiRow) => (closedWfs.has(grp.gid) ? false : openedWfs.has(grp.gid) ? true : grp.tasks.some((t: UiRow) => !isClosedTaskStatus(taskStatusOf(t))));
   const toggleWf = (gid: string) => {
@@ -142,8 +137,7 @@ export function TasksView(props: UiRow) {
   return (<div ref={mainRef} className={'pl-tv ' + bp + (view === 'pipeline' ? ' pl-tv-pipe' : '')}>
     <DecisionInbox state={state} act={act} busy={busy} openTask={openTask} />
     <div className="pl-task-toolbar">
-      <StatusFilterMenu statusSet={statusSet} onChange={setStatusSet} locked={zenMode === 'focus'} />
-      <ZenButton mode={zenMode} onChange={() => { const n = nextFilterOnZenClick({ statusSet, zenMode }); setStatusSetRaw(n.statusSet); setZenMode(n.zenMode); }} />
+      <StatusFilterMenu statusSet={statusSet} onChange={setStatusSet} />
       <span className="pl-spacer" />
       {viewSeg}
       <button className="pl-button pl-icon-btn" title={tr('common.expandAll')} aria-label={tr('common.expandAll')} onClick={() => applyBulk(bulkExpandState(groups.flatMap(g => g.tasks), groups.map(g => g.gid)))}><ChevronsIcon up={false} /></button>
@@ -154,7 +148,7 @@ export function TasksView(props: UiRow) {
     <div className="pl-task-searchrow"><input className="pl-input pl-task-search" type="search" value={query} placeholder={tr('tasks.searchPlaceholder')} aria-label={tr('tasks.searchPlaceholder')} onChange={e => setQuery(e.target.value)} /></div>
     {!tasks.length ? <EmptyBox title={tr('empty.tasksAll')} hint={tr('empty.tasksAllHint')}>{emptyAction('tasks.newTask', true, createTask)}</EmptyBox>
     : view === 'pipeline' ? <PipelineView tasks={visible} graphs={state.graphs || []} agents={agents} preferredId={pipeGraph} onSelect={setPipeGraph} openTask={openTask} copyId={copyTaskId} />
-    : !visible.length ? <EmptyBox title={tr(zenMode === 'focus' ? 'tasks.emptyFocus' : 'tasks.emptyFilter')} hint={tr('tasks.emptyFilterHint')}>{emptyAction('tasks.clearFilter', false, () => { setStatusSet(resetTaskFilter().statusSet); setZenMode('off'); setQuery(''); })}</EmptyBox>    : tableWide ? (<div className="pl-card"><table className="pl-ttable"><colgroup><col className="pl-ttc-exp" />{columns.map(id => <col key={id} className={'pl-ttc-' + id} />)}</colgroup>
+    : !visible.length ? <EmptyBox title={tr('tasks.emptyFilter')} hint={tr('tasks.emptyFilterHint')}>{emptyAction('tasks.clearFilter', false, () => { setStatusSet(resetTaskFilter().statusSet); setQuery(''); })}</EmptyBox>    : tableWide ? (<div className="pl-card"><table className="pl-ttable"><colgroup><col className="pl-ttc-exp" />{columns.map(id => <col key={id} className={'pl-ttc-' + id} />)}</colgroup>
       <thead><tr><th className="pl-ttc-exp" aria-hidden="true" />{columns.map(id => <th key={id} className={'pl-ttc-' + id} scope="col">{tr((TASK_COLUMN_LABELS as Record<string, string>)[id])}</th>)}</tr></thead><tbody>
       {groups.map(grp => (<React.Fragment key={'g-' + grp.gid}><tr className="pl-wf"><td colSpan={columns.length + 1}><div {...groupHeadProps(grp, 'pl-flex')}>{groupHeadInner(grp)}</div></td></tr>
         {wfOpen(grp) ? grp.tasks.map(t => {
@@ -175,16 +169,16 @@ export function TasksView(props: UiRow) {
               {who ? <span className="who" title={label}><Avatar agent={who} size={18} /><span className="nm2">{label}</span></span> : <span className="who" />}
               <span className={'stt ' + statusTone(st)}><StatusIcon status={st} size={12} /></span><TimeCell at={n.updatedAt} /></div>; })}</div> : null}</div>; }) : null}</div>))}</div>); }
 
-/* ===== 任务状态多选与聚焦按钮（原 StatusFilterMenu.tsx / ZenButton.tsx） ===== */
+/* ===== 任务状态多选（原 StatusFilterMenu.tsx） ===== */
 const OPEN_DELAY = 120, CLOSE_DELAY = 260;
 /* 宿主 React 类型里没有 useId，用模块级计数生成面板 id（aria-controls 用）。 */
 let panelSeq = 0;
 
-export function StatusFilterMenu({ statusSet, onChange, locked = false }: { statusSet: TaskStatus[]; onChange: (next: TaskStatus[]) => void; locked?: boolean }) {
+export function StatusFilterMenu({ statusSet, onChange }: { statusSet: TaskStatus[]; onChange: (next: TaskStatus[]) => void }) {
   const [open, setOpen] = useState(false);
   const wrapRef = useRef<HTMLDivElement>(null), timer = useRef<any>(null), hoverOpened = useRef(false);
   const [panelId] = useState(() => 'pl-status-pop-' + ++panelSeq);
-  const all = isAllStatuses(statusSet);
+  const all = isAllStatuses(statusSet), incomplete = isIncompleteStatusSet(statusSet);
   const cancel = () => { clearTimeout(timer.current); timer.current = null; };
   const schedule = (next: boolean, ms: number) => { cancel(); timer.current = setTimeout(() => { timer.current = null; setOpen(was => { hoverOpened.current = next && !was; return next; }); }, ms); };
   /* 点击：面板是悬停打开的 → 这次只钉住（不关、清掉待执行的关闭）；否则切换。 */
@@ -193,45 +187,46 @@ export function StatusFilterMenu({ statusSet, onChange, locked = false }: { stat
   useOutsideClose(wrapRef, () => setOpen(false), { active: open, event: 'pointerdown', capture: true });
   return (
     <div className="pl-status-filter" ref={wrapRef} onPointerEnter={() => schedule(true, OPEN_DELAY)} onPointerLeave={() => schedule(false, CLOSE_DELAY)}>
-      <button type="button" className={'pl-button pl-status-btn' + (all ? '' : ' on')} aria-haspopup="true" aria-expanded={open} aria-controls={panelId} aria-disabled={locked || undefined}
+      <button type="button" className={'pl-button pl-status-btn' + (all ? '' : ' on')} aria-haspopup="true" aria-expanded={open} aria-controls={panelId}
         title={tr('tasks.filter.statusTitle')} onClick={onButtonClick}>
         <span className="lbl">{all ? tr('tasks.filter.status') : tr('tasks.filter.statusN', { n: statusSet.length })}</span><WsChevron open={open} />
       </button>
       {open ? (
-        <div className={'pl-status-pop' + (locked ? ' locked' : '')} id={panelId} role="group" aria-label={tr('tasks.filter.status')}>
+        <div className="pl-status-pop" id={panelId} role="group" aria-label={tr('tasks.filter.status')}>
           {/* 「全选」：未全勾时点一下回到 5 个全勾；已全勾时置灰不可点（不允许把状态全部取消）。 */}
           <label className={'pl-status-opt pl-status-all' + (all ? ' on' : '')}>
-            <input type="checkbox" checked={all} disabled={locked || all} onChange={() => onChange(toggleAllStatuses(statusSet))} />
+            <input type="checkbox" checked={all} disabled={all} onChange={() => onChange(toggleAllStatuses(statusSet))} />
             <span className="txt">{tr('tasks.filter.selectAll')}</span>
+          </label>
+          {/* 「未完成」：未开始 + 进行中 + 暂停中；已正好是这组时置灰不可点。 */}
+          <label className={'pl-status-opt pl-status-quick' + (incomplete ? ' on' : '')}>
+            <input type="checkbox" checked={incomplete} disabled={incomplete} onChange={() => onChange([...INCOMPLETE_STATUSES])} />
+            <span className="txt">{tr('tasks.filter.incomplete')}</span>
           </label>
           <div className="pl-status-sep" role="separator" />
           {TASK_STATUSES.map(s => {
             const on = statusSet.includes(s), last = on && statusSet.length === 1;
+            const focusable = s === 'not_started' || s === 'running';
+            const focused = last;
+            const focusLabel = focused ? tr('tasks.filter.restoreAll') : tr('tasks.filter.focusOnly', { status: tr(TASK_STATUS_LABEL[s]) });
             return (
-              <label key={s} className={'pl-status-opt' + (on ? ' on' : '')} title={!locked && last ? tr('tasks.filter.keepOne') : undefined}>
-                <input type="checkbox" checked={on} disabled={locked || last} onChange={() => onChange(toggleStatus(statusSet, s))} />
-                <StatusIcon status={s} size={13} />
-                <span className="txt">{tr(TASK_STATUS_LABEL[s])}</span>
-              </label>
+              <div key={s} className={'pl-status-opt pl-status-row' + (on ? ' on' : '')}>
+                <label className="pl-status-check" title={last ? tr('tasks.filter.keepOne') : undefined}>
+                  <input type="checkbox" checked={on} disabled={last} onChange={() => onChange(toggleStatus(statusSet, s))} />
+                  <StatusIcon status={s} size={13} />
+                  <span className="txt">{tr(TASK_STATUS_LABEL[s])}</span>
+                </label>
+                {focusable ? (
+                  <button type="button" className={'pl-status-focus' + (focused ? ' on' : '')} title={focusLabel} aria-label={focusLabel} aria-pressed={focused}
+                    onClick={() => onChange(focusOnlyStatus(statusSet, s))}><FocusIcon size={12} /></button>
+                ) : null}
+              </div>
             );
           })}
-          {locked ? <div className="pl-status-lock">{tr('tasks.filter.lockedHint')}</div> : null}
         </div>
       ) : null}
       {open ? <EscapeCatch onEscape={() => setOpen(false)} /> : null}
     </div>
-  );
-}
-
-
-/* 聚焦三态（代码内沿用 zen 命名）：off（不额外过滤）→ todo（待办：去掉已完成、已终止）→ focus（待推进：只看带关注标记的任务）。 */
-export function ZenButton({ mode, onChange }: { mode: ZenMode; onChange: (next: ZenMode) => void }) {
-  const on = mode !== 'off', modeText = on ? tr(ZEN_MODE_LABEL[mode]) : '';
-  return (
-    <button type="button" className={'pl-zen' + (on ? ' on ' + mode : '')} aria-pressed={on} aria-label={on ? `${tr('tasks.zen')} · ${modeText}` : tr('tasks.zen')}
-      title={tr('tasks.zenHintTitle')} onClick={() => onChange(nextZenMode(mode))}>
-      <span className="lbl">{tr('tasks.zen')}</span>{on ? <span className="mode">{' · ' + modeText}</span> : null}
-    </button>
   );
 }
 
