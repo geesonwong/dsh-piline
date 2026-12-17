@@ -23,7 +23,7 @@ export function WorkspacePanel({ sessionId, compact = false, ctx }: UiRow) {
   const { state, error, reload, updatedAt } = usePiline('workspace', sessionId), tick = useStoreTick();
   const [tab, setTab] = useState('tasks'), [toast, setToast] = useState<any>(null), [selectedGraph, setSelectedGraph] = useState<string | null>(null);
   const [detail, setDetail] = useState<any>(null), [editTask, setEditTask] = useState<any>(null), [dialog, setDialog] = useState<any>(null);
-  const [newTaskOpen, setNewTaskOpen] = useState(false), [canvasTaskId, setCanvasTaskId] = useState<string | null>(null), [treeW, setTreeW] = useState(320);
+  const [newTaskOpen, setNewTaskOpen] = useState(false), [canvasTaskId, setCanvasTaskId] = useState<string | null>(null);
   const { busy, act } = usePanelAct('workspace', setToast, sessionId);
 
   const agents = state ? agentById(state.agents) : new Map();
@@ -69,7 +69,7 @@ export function WorkspacePanel({ sessionId, compact = false, ctx }: UiRow) {
         ]} /> : null}
       {newTaskOpen ? <NewTaskDialog published={publishedGraphs} agents={state?.agents || []} sessionId={sessionId} busy={busy} onClose={() => setNewTaskOpen(false)} onCreate={submitNewTask} onGoWorkflows={() => { setNewTaskOpen(false); setSelectedGraph(state?.graphs?.[0]?.id || null); setTab('workflows'); }} /> : null}
       {dialog ? <PromptDialog {...dialog} busy={busy} onClose={() => setDialog(null)} /> : null}</> : null}>
-    {tab === 'tasks' && state ? <div className="pl-page pl-page-tasks"><TaskWorkspace state={state} agents={agents} openTask={setDetail} openWorkflow={(id: string) => { setSelectedGraph(id); setTab('workflows'); }} createTask={() => setNewTaskOpen(true)} runTask={startTask} canvasTaskId={canvasTaskId} setCanvasTaskId={setCanvasTaskId} canvasTask={canvasTask} treeW={treeW} setTreeW={setTreeW} /></div> : null}
+    {tab === 'tasks' && state ? <div className="pl-page pl-page-tasks"><TaskWorkspace state={state} agents={agents} openTask={setDetail} openWorkflow={(id: string) => { setSelectedGraph(id); setTab('workflows'); }} createTask={() => setNewTaskOpen(true)} runTask={startTask} canvasTaskId={canvasTaskId} setCanvasTaskId={setCanvasTaskId} canvasTask={canvasTask} /></div> : null}
     {tab === 'workflows' && state ? <div className="pl-page pl-page-workflows"><WorkflowWorkspace graphs={state.graphs || []} setDialog={setDialog} selectedId={selectedGraph} onSelect={setSelectedGraph} surface="sidebar" /></div> : null}
     {tab === 'agents' && state ? <div className="pl-page pl-page-agents"><AgentPage graphs={state.graphs || []} chats={state.agentChats || []} models={state.agentChatModels || {}} efforts={state.agentChatEfforts || {}} copyAgent={(a: UiRow) => act('agent.instantiate', { agentId: a.sourceId || String(a.id).slice('shared:agent:'.length) }, tr('toast.copiedWorkspace'))} /></div> : null}
     {tab === 'skills' ? <div className="pl-page pl-page-skills"><SkillsPage /></div> : null}

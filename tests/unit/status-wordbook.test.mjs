@@ -27,9 +27,6 @@ test('wordbook: label maps cover exactly the declared status sets', () => {
   assert.deepEqual(Object.keys(status.TASK_STATUS_LABEL).sort(), [...status.TASK_STATUSES].sort());
   assert.deepEqual(Object.keys(status.NODE_STATUS_LABEL).sort(), [...status.NODE_STATUSES].sort());
   assert.deepEqual(Object.keys(status.SESSION_STATUS_LABEL).sort(), [...status.SESSION_STATUSES].sort());
-  /* 筛选条 = 「全部 / 运行中 / 已完成」：筛选键是会话枚举的真子集（planned / idle 不进筛选），行文字词表仍覆盖全部 5 个会话状态。 */
-  assert.deepEqual([...status.TREE_FILTER_STATES], ['running', 'closed']);
-  assert.ok([...status.TREE_FILTER_STATES].every(s => status.SESSION_STATUSES.includes(s)));
   assert.deepEqual(Object.keys(status.LEGACY_TASK_VIEW_STATUS).sort(), [...status.TASK_STATUSES].sort());
   assert.deepEqual(Object.keys(status.ATTENTION_LABEL).sort(), [...status.ATTENTION_FLAGS].sort());
   assert.equal(status.ATTENTION_FLAGS.length, 5, 'five orthogonal attention flags');
@@ -139,12 +136,9 @@ test('wordbook: the six known status-word deviations no longer exist', () => {
   // ② 计划中
   assert.equal(dict.zh[status.SESSION_STATUS_LABEL.planned], '计划中');
   assert.equal(dict.en[status.SESSION_STATUS_LABEL.planned], 'Planned');
-  // ③ Agent 树不再用 done 作筛选键；closed 显示已完成、failed 单列失败
-  const tree = readFileSync(new URL('../../src/client/features/agents/AgentTree.tsx', import.meta.url), 'utf8');
-  assert.ok(!/done: 0|TREE_STATES|'idle', 'done'/.test(tree), "AgentTree must not use 'done' as a state or filter key");
+  // ③ 会话状态词保持 closed=已完成、failed=失败（Agent 树已取消，词表仍由会话状态映射使用）
   assert.deepEqual(Object.values(status.SESSION_STATUS_LABEL).map(k => dict.zh[k]), ['计划中', '运行中', '空闲', '已完成', '失败'], 'row status words keep the aligned vocabulary');
   assert.deepEqual(Object.values(status.SESSION_STATUS_LABEL).map(k => dict.en[k]), ['Planned', 'Running', 'Idle', 'Completed', 'Failed']);
-  assert.deepEqual([...status.TREE_FILTER_STATES], ['running', 'closed'], 'the tree status filter is All + Running + Completed (closed)');
   assert.equal(dict.zh[status.SESSION_STATUS_LABEL.closed], '已完成');
   assert.equal(dict.en[status.SESSION_STATUS_LABEL.closed], 'Completed');
   assert.equal(dict.zh[status.SESSION_STATUS_LABEL.failed], '失败');

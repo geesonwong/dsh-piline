@@ -1,9 +1,8 @@
-// Agent 树状态色调行为守卫（A6 校准：源码/CSS 形状断言已退役，见 R3/shape-guard-ledger.md）。
+// 状态色调与字典总数守卫（Agent 树 UI 已取消；保留仍在使用的状态配色与词典计数契约）。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { SESSION_STATUSES, STATUS_TONE, statusTone } from '../../lib/shared/status.js';
 import { readFileSync } from 'node:fs';
-import { matchesTreeState } from '../../lib/client/features/agents/treeFilter.js';
 
 const dict = JSON.parse(readFileSync(new URL('../../docs/i18n-dictionary-v1.json', import.meta.url), 'utf8'));
 
@@ -12,7 +11,6 @@ test('status icon ①: statusTone maps the five session states to distinct tone 
   assert.equal(new Set([...SESSION_STATUSES].map(s => statusTone(s))).size, 5, 'every session state has its own tone class');
   assert.ok(STATUS_TONE.planned === 'planned' && STATUS_TONE.idle === 'idle' && STATUS_TONE.closed === 'closed' && STATUS_TONE.failed === 'failed',
     'STATUS_TONE carries only added session mappings (enum untouched)');
-  assert.equal(matchesTreeState('failed', 'closed'), true, 'the Completed filter still includes failed');
   assert.notEqual(statusTone('closed'), statusTone('failed'));
 });
 
@@ -26,10 +24,22 @@ test('status icon ①: statusTone maps the five session states to distinct tone 
    2026-12-18：v0.5 里程碑 4（Agent 树标签页完善 + 双行条目）——新增 agents.tree.chatCount / moreNodes / nodePair / badgeCount / badgeExpanded（+5），totals 同步为 1036。
    2026-12-18：v0.5 里程碑 5（决策弹框）——新增 dp.goToChat / toast.askSubmitted / toast.askIgnored / toast.gateDecided / toast.blockResolved / toast.askAnsweredElsewhere（+6），删除旧「已完成」页专用 dp.batchDone / dp.decided / dp.ignoredDone / dp.resolved / dp.batchAnsweredElsewhere（-5），totals 同步为 1037。
    2026-12-18：v0.5 调整 7（亮灯进度条与平铺叠放环节卡片）——新增 tasks.track.humanSelf / tasks.track.noSession（+2），totals 同步为 1039。
+   2026-12-18：v0.5 调整 9（取消 Agent 树与 Solo 入口）——删除树专用 46 键（agents.tree.* 除 5 个会话状态词外全部、empty.tree、empty.treeHint），新增 tasks.ownerNoSession（+1），totals 同步为 994。
    保留其行为侧契约：字典键数与 meta.totals 同步。 */
-test('i18n totals: zh/en 键数与 meta.totals 一致，当前定稿值 1039', () => {
+test('i18n totals: zh/en 键数与 meta.totals 一致，当前定稿值 994', () => {
   assert.equal(Object.keys(dict.zh).length, dict.meta.totals.zh, 'zh totals synced');
   assert.equal(Object.keys(dict.en).length, dict.meta.totals.en, 'en totals synced');
-  assert.equal(dict.meta.totals.zh, 1039);
-  assert.equal(dict.meta.totals.en, 1039);
+  assert.equal(dict.meta.totals.zh, 994);
+  assert.equal(dict.meta.totals.en, 994);
+});
+
+test('tree-only dictionary keys are gone; session status labels stay for shared status maps', () => {
+  for (const key of ['agents.tree.title', 'agents.tree.tab.solo', 'agents.tree.archive', 'empty.tree', 'empty.treeHint']) {
+    assert.ok(!Object.hasOwn(dict.zh, key) && !Object.hasOwn(dict.en, key), `deleted tree key must stay deleted: ${key}`);
+  }
+  for (const key of ['agents.tree.st.planned', 'agents.tree.st.running', 'agents.tree.st.idle', 'agents.tree.st.completed', 'agents.tree.st.failed']) {
+    assert.ok(Object.hasOwn(dict.zh, key) && Object.hasOwn(dict.en, key), `session status label key must remain: ${key}`);
+  }
+  assert.equal(typeof dict.zh['tasks.ownerNoSession'], 'string');
+  assert.equal(typeof dict.en['tasks.ownerNoSession'], 'string');
 });

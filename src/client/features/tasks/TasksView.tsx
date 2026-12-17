@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { tr } from '../../i18n';
 import { statusBadge, owner, pressable, TimeCell, StatusCell, PriorityCell, taskNormalNodes, taskHumanBlocked, taskAnyBlocked, taskCurrentNode, taskSegments, taskRank, taskCountText, groupAggregate, taskMatches, nodeDisplayStatus, taskStatusExtra } from '../../lib/format';
-import { loadWtPrefs, saveWtPrefs, loadTreeUi, saveTreeUi } from '../../store/prefs';
+import { loadWtPrefs, saveWtPrefs } from '../../store/prefs';
 import { appendToComposer } from '../../bridge/resource';
 import { openAgentSession } from '../../bridge/resource';
 import { StatusIcon, FoldIcon, ChevronsIcon, WsChevron, FocusIcon } from '../../components/Icons';
@@ -9,7 +9,6 @@ import { EscapeCatch } from '../../components/Modal';
 import { TASK_COLUMN_LABELS, ColumnPicker } from '../../components/ColumnOrderEditor';
 import { useResize, useOutsideClose } from '../../store/piline-store';
 import { usePanel } from '../../store/panel-context';
-import { AgentTree } from '../agents/AgentTree';
 import { TaskCanvas } from '../../components/FlowCanvasCore';
 import { copyToast } from '../shells/PanelShell';
 import { DecisionInbox } from '../gate/DecisionPanel';
@@ -17,9 +16,7 @@ import { PipelineView } from './PipelineView';
 import { TASK_COLUMN_IDS } from '../../../shared/contracts';
 import { isClosedTaskStatus, taskStatusOf, statusTone, TASK_STATUSES, TASK_STATUS_LABEL } from '../../../shared/status';
 import type { TaskStatus } from '../../../shared/status';
-import { focusOnlyStatus, isAllStatuses, isIncompleteStatusSet, INCOMPLETE_STATUSES, matchesTaskFilter, readTaskFilterPrefs, resetTaskFilter, toggleAllStatuses, toggleStatus } from '../../lib/task-logic';
-import { readOpenTaskId, toggleOpenTaskId } from '../agents/treeFilter';
-import type { TaskScopeGroup } from '../agents/treeFilter';
+import { focusOnlyStatus, isAllStatuses, isIncompleteStatusSet, INCOMPLETE_STATUSES, matchesTaskFilter, ownerSessionIdOf, readOpenTaskId, readTaskFilterPrefs, resetTaskFilter, toggleAllStatuses, toggleOpenTaskId, toggleStatus } from '../../lib/task-logic';
 import { taskBreakpoint, metaJoin } from '../../lib/text-utils';
 import type { UiRow } from '../../lib/types';
 import { NodeTrack, TrackProgress } from './NodeTrack';
@@ -46,7 +43,7 @@ export function TasksView(props: UiRow) {
   const state = props.state ?? panel?.state, agents = props.agents ?? panel?.agents ?? new Map();
   const busy = props.busy ?? panel?.busy ?? false, act = props.act ?? panel?.act, ctx = props.ctx ?? panel?.ctx;
   const setToast = props.setToast ?? panel?.setToast, sessionId = props.sessionId ?? panel?.sessionId;
-  const { openTask, createTask, setCanvasTaskId, canvasTask, onScopeChange } = props;
+  const { openTask, createTask, setCanvasTaskId, canvasTask } = props;
   const wsId = String(state.workspace?.id || state.workspace?.path || 'default'), bootRef = useRef<any>(null);
   if (bootRef.current === null) bootRef.current = loadWtPrefs(wsId);
   const boot = bootRef.current, bootSet = (v: UiRow) => new Set(Array.isArray(v) ? v : []);
@@ -71,10 +68,6 @@ export function TasksView(props: UiRow) {
   /* 状态多选过滤在 task-logic（matchesTaskFilter），再与搜索词取交集。 */
   const visible = tasks.filter((t: UiRow) => matchesTaskFilter(t, statusSet) && taskMatches(t, q));
   const groups = buildGroups(visible);
-  /* 把当前可见分组（列表顺序）上报给 Agent 树；列表视图与看板视图共用同一份结果。 */
-  const scope: TaskScopeGroup[] = groups.map(g => ({ graphId: g.gid, graphName: g.name, taskIds: g.tasks.map((t: UiRow) => String(t.id)) }));
-  const scopeKey = JSON.stringify(scope);
-  useEffect(() => { if (typeof onScopeChange === 'function') onScopeChange(scope); }, [onScopeChange, scopeKey]);
 
   const bp = taskBreakpoint(mainW);
   if (canvasTask) return <div ref={mainRef} className={'pl-tv ' + bp}><TaskCanvas task={canvasTask} agents={agents} onClose={() => setCanvasTaskId(null)} backLabel={tr('nav.backTasks')} /></div>;
@@ -98,6 +91,20 @@ export function TasksView(props: UiRow) {
   };
 
   const leadOf = (t: UiRow) => agents.get(t.l1AgentId) || agents.get(taskNormalNodes(t).find((n: UiRow) => n.assigneeAgentId)?.assigneeAgentId);
+  const ownerCell = (t: UiRow, lead: UiRow | undefined, size: number) => {
+    if (!lead) return DASH;
+    const sid = ownerSessionIdOf(t, state.instances);
+    const missing = tr('tasks.ownerNoSession');
+    return <button type="button" className={'pl-owner-btn' + (sid ? '' : ' no-session')}
+      title={sid ? tr('tasks.detail.openSession') : missing}
+      aria-label={sid ? tr('tasks.openNodeSession', { name: nameOf(lead) }) : missing}
+      aria-disabled={!sid || undefined}
+      onClick={e => {
+        e.stopPropagation();
+        if (!sid) { setToast?.({ text: missing }); return; }
+        openAgentSession(ctx, sid);
+      }}>{owner(lead, null, size)}</button>;
+  };
   const idBtn = (t: UiRow) => <button type="button" className="pl-id pl-id-copy" title={tr('tasks.copyIdTitle')} aria-label={tr('tasks.copyIdAria', { id: t.displayId })} onClick={e => scheduleCopyId(t, e)} onDoubleClick={e => insertTaskRef(t, e)}>{t.displayId}</button>;
   const expBtn = (t: UiRow, open: boolean, hasNodes: boolean, cls = 'pl-tt-exp') => {
     const aria = tr(open ? 'tasks.rowCollapseAria' : 'tasks.rowExpandAria', { id: t.displayId });
@@ -110,7 +117,7 @@ export function TasksView(props: UiRow) {
     if (id === 'priority') return PriorityCell({ priority: t.priority }) || DASH;
     if (id === 'module') return (t.module && <span className="pl-module" title={t.module}>{t.module}</span>) || DASH;
     if (id === 'stage') return (cur && <span className={'pl-tt-cur ' + statusTone(nodeDisplayStatus(cur))} title={cur.name}>{cur.name}</span>) || DASH;
-    if (id === 'owner') return (lead && owner(lead, null, 22)) || DASH;
+    if (id === 'owner') return ownerCell(t, lead, 22);
     if (id === 'progress') return <TrackProgress task={t} />;
     if (id === 'updated') return <TimeCell at={t.updatedAt} />;
     if (id === 'status') return <StatusCell row={t} size={16} />;
@@ -150,7 +157,7 @@ export function TasksView(props: UiRow) {
         const cur = taskCurrentNode(t), lead = leadOf(t), open = openTaskId === String(t.id), hasNodes = taskNormalNodes(t).length > 0, st = taskSegments(t);
         return <div className="pl-task-card" key={t.id} ref={setRowRef(t.id)} onClick={onRowActivate(t, hasNodes)}>{expBtn(t, open, hasNodes, 'pl-tt-exp pl-tc-exp')}
           <button className="pl-tc-title" onClick={() => openTask(t)} title={t.title}>{t.title}</button><div className="pl-tc-top">{statusBadge(t.status)}{taskStatusExtra(t) ? <span className="pl-status-extra">{taskStatusExtra(t)}</span> : null}<TimeCell at={t.updatedAt} /></div>
-          <div className="pl-tc-meta" title={metaJoin([cur ? cur.name : '', lead ? nameOf(lead) : ''])}>{idBtn(t)}{cur ? <><span className="sep">·</span><span className="cur" title={cur.name}>{cur.name}</span></> : null}{lead ? <><span className="sep">·</span>{owner(lead, null, 18)}</> : null}</div><span className="pl-tc-prog">{`${st.done}/${st.total}`}</span>
+          <div className="pl-tc-meta" title={metaJoin([cur ? cur.name : '', lead ? nameOf(lead) : ''])}>{idBtn(t)}{cur ? <><span className="sep">·</span><span className="cur" title={cur.name}>{cur.name}</span></> : null}{lead ? <><span className="sep">·</span>{ownerCell(t, lead, 18)}</> : null}</div><span className="pl-tc-prog">{`${st.done}/${st.total}`}</span>
           {open && hasNodes ? <div className="pl-tc-track"><NodeTrack task={t} agents={agents} ctx={ctx} openTask={openTask} setToast={setToast} /></div> : null}</div>; }) : null}</div>))}</div>); }
 
 /* ===== 任务状态多选（原 StatusFilterMenu.tsx） ===== */
@@ -214,51 +221,22 @@ export function StatusFilterMenu({ statusSet, onChange }: { statusSet: TaskStatu
   );
 }
 
-/* ===== 任务工作区（左任务列表 + 右 Agent 树，原 TaskWorkspace.tsx） ===== */
-const clampTreeW = (w: number) => Math.max(240, Math.min(600, w));
-
+/* ===== 任务工作区：仅任务列表，占满整个面板宽度（Agent 树与 Solo 入口已取消） ===== */
 export function TaskWorkspace(props: UiRow) {
   const panel = usePanel(), p: UiRow = panel ? { ...props, state: props.state ?? panel.state, agents: props.agents ?? panel.agents, act: props.act ?? panel.act, busy: props.busy ?? panel.busy, ctx: props.ctx ?? panel.ctx, setToast: props.setToast ?? panel.setToast, sessionId: props.sessionId ?? panel.sessionId } : props;
-  const treeW = typeof props.treeW === 'number' ? props.treeW : 320, setTreeW = typeof props.setTreeW === 'function' ? props.setTreeW : () => {};
-  const [railOpen, setRailOpen] = useState(() => loadTreeUi().open !== false), [treeScope, setTreeScope] = useState<TaskScopeGroup[] | null>(null);
-  const [barWide, setBarWide] = useState(true), [avail, setAvail] = useState<number | null>(null), [treeResizing, setTreeResizing] = useState(false);
-  const rootRef = useRef<HTMLDivElement>(null), cleanupRef = useRef<(() => void) | null>(null);
-  const treeData = Array.isArray(p.state.agentTree) ? p.state.agentTree : (p.state.agentTree?.roots || p.state.agentTree?.flat || []);
-  /* v29 直接对话：solo 会话不进任务树数据，按 state.agentChats 另补成树里的独立根行。 */
-  const treeChats = Array.isArray(p.state.agentChats) ? p.state.agentChats : [];
-  const wsName = String(p.state.workspace?.name || '').trim();
+  const [avail, setAvail] = useState<number | null>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
 
   useResize(rootRef, () => {
     const el = rootRef.current; if (!el) return;
     const root = el.closest?.('.pl-root') || null;
-    setBarWide((el.clientWidth || 0) >= 720);
     const rr = (root || el).getBoundingClientRect();
     let padB = 0;
     try { padB = parseFloat(getComputedStyle(root || el).paddingBottom || '0') || 0; } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ }
     setAvail(Math.max(320, Math.round(rr.bottom - padB - el.getBoundingClientRect().top)));
   }, [], el => [el, el.closest?.('.pl-root')]);
-  useEffect(() => () => { cleanupRef.current?.(); }, []);
-
-  const startTreeResize = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (e.button != null && e.button !== 0) return;
-    e.preventDefault(); try { e.currentTarget.focus(); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ } cleanupRef.current?.();
-    const startX = e.clientX, startW = treeW, onMove = (ev: PointerEvent) => setTreeW(clampTreeW(startW + (startX - ev.clientX)));
-    const listen = (on: boolean) => { for (const ev of ['pointermove', 'pointerup', 'pointercancel'] as const) (on ? document.addEventListener : document.removeEventListener).call(document, ev, (ev === 'pointermove' ? onMove : finish) as EventListener); };
-    const finish = () => { cleanupRef.current = null; listen(false); document.body.style.userSelect = ''; document.body.style.cursor = ''; setTreeResizing(false); };
-    cleanupRef.current = finish; document.body.style.userSelect = 'none'; document.body.style.cursor = 'col-resize'; setTreeResizing(true); listen(true);
-  };
-  const setRail = (open: boolean) => { saveTreeUi({ open }); setRailOpen(open); };
-  const onTreeKey = (e: React.KeyboardEvent) => { if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); setTreeW(clampTreeW(treeW + (e.key === 'ArrowLeft' ? -16 : 16))); } };
 
   return (<div className="pl-task-layout" ref={rootRef} style={avail ? { height: `${avail}px` } : undefined}>
-    <div className="pl-task-main"><TasksView {...p} barWide={barWide} onScopeChange={setTreeScope} /></div>
-    {railOpen ? (<aside className="pl-tree-col" style={{ width: `${treeW}px` }}>
-      <div className={'pl-tree-grip' + (treeResizing ? ' on' : '')} role="separator" aria-orientation="vertical" tabIndex={0} onPointerDown={startTreeResize} onKeyDown={onTreeKey}
-        aria-label={tr('agents.tree.resize')} aria-valuenow={treeW} aria-valuemin={240} aria-valuemax={600} title={tr('agents.tree.resize')} />
-      <div className="pl-tree-col-body">
-        <div className="pl-tree-col-head"><strong title={tr('agents.tree.title')}>{wsName ? `${tr('agents.tree.title')} · ${wsName}` : tr('agents.tree.title')}</strong><span className="pl-spacer" />
-          <button className="pl-mini pl-tree-collapse" onClick={() => setRail(false)} aria-expanded={true} aria-label={tr('agents.tree.collapse')} title={tr('agents.tree.collapse')}>»</button></div>
-        {treeData.length || treeChats.length || treeScope !== null ? <AgentTree treeData={treeData} agents={p.state.agents || []} instances={p.state.instances || []} tasks={p.state.tasks || []} chats={treeChats} scope={treeScope} hideTitle sessionId={p.sessionId} setToast={p.setToast} onOpen={(sid: string) => openAgentSession(p.ctx, sid)} />
-          : <div className="pl-tree"><div className="pl-tree-empty"><strong>{tr('empty.tree')}</strong><span>{tr('empty.treeHint')}</span></div></div>}</div></aside>
-    ) : <button className="pl-tree-rail" onClick={() => setRail(true)} aria-label={tr('agents.tree.expand')} title={tr('agents.tree.expand')} aria-expanded={false}><span className="ic">«</span><span className="lbl">Agent</span></button>}</div>);
+    <div className="pl-task-main"><TasksView {...p} /></div>
+  </div>);
 }

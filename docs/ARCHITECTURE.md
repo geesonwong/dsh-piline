@@ -69,7 +69,7 @@
 | `task-layout.ts` | 任务列定义、提示层标题常量、任务目录根与 `assertInsideTaskDir`、`normalizeTaskColumns`、`promptLayers`、`withSep`（被 task-engine 再导出兼容） |
 | `workflow.ts` | 工作流 CRUD/草稿保存/发布预检与发布/导出导入/模板实例化/配置镜像导入 |
 | `agent.ts` | 双作用域 Agent CRUD、引用删除守卫、模板直用拦截、实例句柄命名 |
-| `session.ts` | 会话角色判定/鉴权 `requireTaskActorInDb`、`bindL2Domain`、subagent/agent 回调、Agent 树 `buildAgentTreeFromContext` |
+| `session.ts` | 会话角色判定/鉴权 `requireTaskActorInDb`、`bindL2Domain`、subagent/agent 回调、Agent 树数据 `buildAgentTreeFromContext`（供 `piline_agent_tree` 工具与自动打开会话判定，任务页不再渲染树） |
 | `interaction.ts` | 提问成组（ask/batch answer/expire）、告知、咨询、人工裁决 `runHumanGate`、`answerBatchFromChatDomain` |
 | `skills-config.ts` | 四来源 Skill 扫描/统计/读取、工作区 Skill 原子保存/删除守卫、项目提示词/任务列配置、任务目录浏览/系统打开 |
 | `l1-session.ts` | 顶层 L1 会话的打开/续发/归档/取消与 `liveAgentOfSession`；`canOpenTopLevelL1`、`isTopLevelL1` |
@@ -105,7 +105,7 @@
 | `ask-batch.ts` | 提问选项解析/组编号（`parseStoredOptions`、`batchLabel` 类纯逻辑） |
 | `bounded-map.ts` | 全仓唯一 `BoundedMap`（host change-bus 与 client store 共用） |
 
-### 2.6 `src/client/`（53 TS/TSX + 6 CSS）— 统一底座与高内聚域模块
+### 2.6 `src/client/`（52 TS/TSX + 6 CSS）— 统一底座与高内聚域模块
 
 | 目录 | 文件与职责 |
 |---|---|
@@ -115,7 +115,7 @@
 | `components/` | `FormKit`（合并原 FormPrimitives/SearchableCombo/PromptField：所有表单字段与通用控件）；`Modal`（含 ConfirmButton/PromptDialog/TemplateModal）；`FlowCanvasCore`（双画布共享 `CanvasArrows`/`CanvasEdgeLayer`/`CanvasNodeFrame`/`TaskFlowCanvas`/`FitToBox`）；`SkillConfigDialog`（双栏共享 `SkillRow`）；`ColumnOrderEditor`；`Avatar`（含 `TaskCells`）；`Icons` |
 | `features/tasks/` | `TasksView`（含 TaskWorkspace/StatusFilterMenu）、`NodeTrack`（三色跑道格子/分格进度条/跑道小人）、`PipelineView`、`pipelineLayout`、`TaskDetailDrawer`（含 WorkspaceFiles）、`NewTaskDialog`（与 SessionManageModal 共用 `SessionGridRow`） |
 | `features/workflows/` | `WorkflowWorkspace`（共享 `WorkflowCard`/`TemplateModal`）、`WorkflowEditor`（含 AgentPicker）、`WorkflowCanvas`、`WorkflowInspector`（声明式 `FieldControl`）、`useWorkflowDraft`（规则表校验）、`SessionManageModal`（复用 `SearchableCombo`） |
-| `features/agents/` | `AgentPage`（含 AgentCard/AgentProfile/TemplateModal）、`AgentTree`、`AgentChat`、`agentChatLogic`、`treeFilter`（含 treeSort） |
+| `features/agents/` | `AgentPage`（含 AgentCard/AgentProfile/TemplateModal）、`AgentChat`、`agentChatLogic`（Agent 树与 Solo 入口已取消） |
 | `features/gate/` | `DecisionPanel`（含 `decisionCards` 与 `DecisionInbox`） |
 | `features/skills/` / `features/settings/` | `SkillsPage`；`WorkspaceSettingsPage`（已移除未挂载死代码 PromptSection） |
 | `features/shells/` | `PanelShell`（含 LangButton 与 `PanelProvider` 挂载）、`WorkspacePanel`、`GlobalPanel` |
@@ -217,5 +217,5 @@ node --test --experimental-test-coverage tests/*/*.test.mjs   # 覆盖率（当�
 - **本轮（v0.5 架构重构，`refactor/v05-vertical-arch`）收口实测**：`src` **102 文件**（96 TS/TSX + 6 CSS，较基线 130 文件 **−21.5%**），**SLOC 11,295**（基线 12,214，**−919 / −7.52%**），**avgLineLen 84.1**（≤85.0 可读性红线通过）；全量测试 **720 pass / 0 fail / 0 skipped**（`node --test tests/*/*.test.mjs`）；`node db/verify.mjs` ALL PASS（EQP 9/9）；**`: any` 1,519 → 156（−89.7%，棘轮收紧至 ≤180）**、`as any` 27 → 25（棘轮收紧至 ≤26）；`import-graph` SCC=0；`.prepare(` 仅在 4 聚合根 repo + core。
 - **v0.5 实际交付**：① `core/db.ts` 泛型 `table()` 底座 + 14 薄壳 repo 收口为 **4 个聚合根 Repository + `sql-types.ts`**（5 文件；repo SLOC −33.75%）；② 只读 action 白名单收口至 `shared/action-contracts.ts` 单一真身 + 删 27 个冗余 service 转发方法 + `service/tools/commands/plugin/host/domain` 几乎全量清零 `: any`；③ 合流 L1/Solo 顶层会话 `openTopLevelSession`、表驱动 `dispatch-message`/`status`/`wfValidate`、合并任务推进/受阻清理公共骨架；④ 净化 8 个假 shared 迁回 `client/lib/`、合并 18 个碎片文件、引入 `PilinePanelContext`/`useAsyncAction`、合流双画布 `FlowCanvasCore` 与 `SearchableCombo`/`SkillRow`/`SessionGridRow`/`TemplateModal`。
 - **已知边界/债务（诚实记录）**：在「零功能损失 + 保留 `.piline/config/` 镜像 + 不压行（avgLineLen ≤ 85）」三重硬约束下，SLOC 实降 **−7.52%（−919 行）**，未触及原 −20% 目标（差额主要来自 62 条 action/48 个 tool 字面量与测试直调接口、`.piline/config/` 镜像、及既有 83+ 字符高密度基线）；后续若要继续减重，需经人拍板裁剪历史功能（如 `.piline/config/` 镜像）或退役 84 个绑定源码结构的集成测试直调入口。
-- **快照说明**：以上「本轮收口实测」为 v0.5 合入 `05dd2d7` 时的读数；2026-12-16 Agents 页 UI 修复后 `node scripts/arch-metrics.mjs` 为 **SLOC 11,293（−7.54%）**、测试 **721/721 PASS**，其余读数不变。2026-12-18 v0.5 任务页改造（`feat/v050-task-page`）后为 **`src` 104 文件（98 TS/TSX + 6 CSS）、SLOC 12,133、avgLineLen 81.8、`: any` 156（未增）、`as any` 25**；文件数桩随之为 98。
+- **快照说明**：以上「本轮收口实测」为 v0.5 合入 `05dd2d7` 时的读数；2026-12-16 Agents 页 UI 修复后 `node scripts/arch-metrics.mjs` 为 **SLOC 11,293（−7.54%）**、测试 **721/721 PASS**，其余读数不变。2026-12-18 v0.5 任务页改造（`feat/v050-task-page`）调整 9 后为 **`src` 102 文件（96 TS/TSX + 6 CSS）、SLOC 11,658、avgLineLen 81.9、`: any` 142、`as any` 22**；文件数桩随之为 96。
 - **延伸阅读**：`docs/DETAIL.md`（归属 Skill 等细节）、`docs/automation-protocol.md`（action/tool/协议）、`docs/runtime-protocol-v1.md`（RP v1）、`docs/i18n-dictionary-v1.json`（双语正本）；`docs/design/*.md` 是历史设计稿（实现以代码+本文件为准）。

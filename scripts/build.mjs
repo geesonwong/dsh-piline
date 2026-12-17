@@ -99,18 +99,6 @@ await build({
   logLevel: 'info',
 });
 
-/* Agent 树默认收口规则与筛选的纯逻辑，同样单独产出供 tests/unit 引用。 */
-await build({
-  entryPoints: ['src/client/features/agents/treeFilter.ts'],
-  outfile: 'lib/client/features/agents/treeFilter.js',
-  format: 'esm',
-  target: 'es2022',
-  charset: 'utf8',
-  bundle: false,
-  sourcemap: false,
-  logLevel: 'info',
-});
-
 /* 决策弹框成功提示的纯逻辑（按类型/结论/动作/编号/回执拼接），单独产出供单测引用。 */
 await build({
   entryPoints: ['src/client/features/gate/decisionMessage.ts'],

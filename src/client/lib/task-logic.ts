@@ -71,6 +71,45 @@ export const randomSeed = (): string => Array.from({ length: 8 }, () => ALPHA[Ma
 
 export const taskNormalNodes = (t: TaskLike | null | undefined): any[] => (t?.nodes || []).filter((n: any) => n.nodeRole === 'normal');
 
+/* ===== 任务列表手风琴偏好、归档标记、负责人运行时入口 ===== */
+
+/** 任务列表手风琴偏好：旧字段 tasks 是数组，取第一个作为当前展开的任务 id；其余情况视为全部折叠。 */
+export const readOpenTaskId = (prefs: unknown): string | null => {
+  const raw = prefs && typeof prefs === 'object' ? (prefs as Record<string, unknown>).tasks : undefined;
+  if (!Array.isArray(raw)) return null;
+  const first = raw[0];
+  return typeof first === 'string' && first ? first : null;
+};
+
+/** 点击任务行：当前已展开它则折叠（允许全部折叠），否则只展开它。 */
+export const toggleOpenTaskId = (current: string | null, id: unknown): string | null => {
+  const key = String(id ?? '');
+  return !key ? current : current === key ? null : key;
+};
+
+/** 会话归档判定：Host 读侧带出的 archivedAt 非空即已归档（null / undefined = 未归档）。 */
+export const isArchived = (node: unknown): boolean => {
+  const n = node as { archivedAt?: unknown } | null | undefined;
+  return n?.archivedAt != null;
+};
+
+/** 任务负责人的运行时会话 id：优先任务行 l1SessionId，缺省时取 instances 里该任务的 L1 / 负责人实例。 */
+export function ownerSessionIdOf(task: unknown, instances: unknown): string | null {
+  const t = task as { id?: unknown; l1SessionId?: unknown } | null | undefined;
+  const direct = typeof t?.l1SessionId === 'string' ? t.l1SessionId.trim() : '';
+  if (direct) return direct;
+  const taskId = String(t?.id ?? '');
+  if (!taskId || !Array.isArray(instances)) return null;
+  for (const raw of instances) {
+    const inst = raw as { taskId?: unknown; kind?: unknown; isTaskOwner?: unknown; sessionId?: unknown } | null | undefined;
+    if (!inst || String(inst.taskId ?? '') !== taskId) continue;
+    const owner = inst.kind === 'L1' || inst.isTaskOwner === true || inst.isTaskOwner === 1;
+    const sid = typeof inst.sessionId === 'string' ? inst.sessionId.trim() : '';
+    if (owner && sid) return sid;
+  }
+  return null;
+}
+
 export function taskSegments(t: TaskLike | null | undefined) {
   const ns = taskNormalNodes(t), count = (st: string) => ns.filter((n: any) => n.status === st).length;
   const done = count('done'), running = count('running'), blocked = count('blocked');
