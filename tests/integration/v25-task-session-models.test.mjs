@@ -13,11 +13,12 @@ import { DatabaseSync } from 'node:sqlite';
 import { cpSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ensureDatabase, GLOBAL_SCHEMA_VERSION, WORKSPACE_SCHEMA_VERSION, SCHEMA_VERSION } from '../../lib/host/lifecycle.js';
+import { ensureDatabase, GLOBAL_SCHEMA_VERSION, WORKSPACE_SCHEMA_VERSION, SCHEMA_VERSION } from '../../lib/host/core/migrator.js';
 import { splitProviderModel as sharedSplitProviderModel } from '../../lib/shared/wf-validate.js';
 import { splitProviderModel as serviceSplitProviderModel } from '../../lib/host/service.js';
 import { registerAutomation } from '../../lib/host/tools.js';
-import { newTestService, TEST_LEAD, TEST_DEV } from '../fixtures/seed-fixture.mjs';
+import { newTestService, TEST_LEAD, TEST_DEV, withTopLevelSessions } from '../fixtures/seed-fixture.mjs';
+import { sweepSpawnL2 } from '../../lib/host/domain/l2-spawn.js';
 import { passStartNode } from '../fixtures/lifecycle.mjs';
 import { assertLosslessJson } from '../fixtures/lossless-json.mjs';
 
@@ -58,8 +59,8 @@ test('1. v24 → v25 迁移：回填 agent_instances.model、故障回滚、重�
   const root = mkdtempSync(join(tmpdir(), 'piline-v25-mig-'));
   try {
     assert.equal(GLOBAL_SCHEMA_VERSION, 24);
-    assert.equal(WORKSPACE_SCHEMA_VERSION, 25);
-    assert.equal(SCHEMA_VERSION, 25);
+    assert.equal(WORKSPACE_SCHEMA_VERSION, 31);
+    assert.equal(SCHEMA_VERSION, 31);
 
     const dbPath = join(root, 'ws.db');
     const db = buildLegacyWorkspaceV24(dbPath);
@@ -101,10 +102,10 @@ test('1. v24 → v25 迁移：回填 agent_instances.model、故障回滚、重�
     // 恢复并正常升到 v25
     writeFileSync(p25, orig25);
     const up = ensureDatabase(dbPath, { kind: 'workspace', schemaPath: wsSchemaPath, migrationsDir: faultDir, workspaceId: 'ws', workspacePath: root });
-    assert.equal(up.schemaVersion, 25);
-    const col = up.db.prepare("PRAGMA table_info('agent_instances')").all().find(c => c.name === 'model');
-    assert.ok(col && col.notnull === 1 && col.dflt_value === "''", 'agent_instances.model NOT NULL DEFAULT empty string');
-    const rows = Object.fromEntries(up.db.prepare('SELECT id, model FROM agent_instances').all().map(r => [r.id, r.model]));
+    assert.equal(up.schemaVersion, 31);
+    const col = up.db.prepare("PRAGMA table_info('agent_sessions')").all().find(c => c.name === 'model');
+    assert.ok(col && col.notnull === 1 && col.dflt_value === "''", 'v28 agent_sessions.model NOT NULL DEFAULT empty string');
+    const rows = Object.fromEntries(up.db.prepare('SELECT id, model FROM agent_sessions').all().map(r => [r.id, r.model]));
     assert.deepEqual(rows, {
       'ai-l1': 'zai/glm-5.4',
       'ai-dev': 'bailian/qwen-max',
@@ -118,8 +119,8 @@ test('1. v24 → v25 迁移：回填 agent_instances.model、故障回滚、重�
 
     // 重入幂等：再跑 ensureDatabase 零变化
     const again = ensureDatabase(dbPath, { kind: 'workspace', schemaPath: wsSchemaPath, migrationsDir: faultDir, workspaceId: 'ws', workspacePath: root });
-    assert.equal(again.schemaVersion, 25);
-    const rowsAgain = Object.fromEntries(again.db.prepare('SELECT id, model FROM agent_instances').all().map(r => [r.id, r.model]));
+    assert.equal(again.schemaVersion, 31);
+    const rowsAgain = Object.fromEntries(again.db.prepare('SELECT id, model FROM agent_sessions').all().map(r => [r.id, r.model]));
     assert.deepEqual(rowsAgain, rows, 're-entry is idempotent');
     again.db.close();
   } finally { rmSync(root, { recursive: true, force: true }); }
@@ -242,7 +243,7 @@ test('3. createTask / runTask 传入 sessionModels：覆盖、显式清空不回
   const { root, ctx } = make();
   const svc = newTestService(ctx, {});
   const activations = [];
-  svc.attachRuntime({
+  svc.attachRuntime(withTopLevelSessions({
     subagents: {
       getProvider: name => (name === 'spawn' ? { name, capabilities: { agentOptions: true }, prepareContinuable: async () => ({}) } : undefined),
       startActivation: async spec => {
@@ -253,8 +254,9 @@ test('3. createTask / runTask 传入 sessionModels：覆盖、显式清空不回
       rootOf: () => ({ id: 'main-1' }),
       listDescendants: async () => [],
     },
-    agents: { get: id => (id === 'main-1' ? { id } : undefined) },
-  });
+    /* v0.4.0：引擎代为派生 L2 时要挂在 L1 的会话树下，L1 须可取为在线 Agent。 */
+    agents: { get: id => (id === 'main-1' || String(id).startsWith('l1-child-') ? { id } : undefined) },
+  }));
   try {
     svc.ensure('main-1');
     // 验证 piline_run tool schema 暴露 sessionModels
@@ -270,7 +272,7 @@ test('3. createTask / runTask 传入 sessionModels：覆盖、显式清空不回
       assert.ok(smProp && smProp.type === 'object' && smProp.additionalProperties?.type === 'string', 'piline_run schema declares sessionModels');
     } finally { dispose?.(); }
     // registerAutomation 覆盖了 runtime，恢复 fakeRuntime
-    svc.attachRuntime({
+    svc.attachRuntime(withTopLevelSessions({
       subagents: {
         getProvider: name => (name === 'spawn' ? { name, capabilities: { agentOptions: true }, prepareContinuable: async () => ({}) } : undefined),
         startActivation: async spec => {
@@ -282,7 +284,7 @@ test('3. createTask / runTask 传入 sessionModels：覆盖、显式清空不回
         listDescendants: async () => [],
       },
       agents: { get: id => (id === 'main-1' ? { id } : undefined) },
-    });
+    }));
 
     const g0 = svc.action({ sessionId: 'main-1', type: 'graph.create', payload: { name: '任务覆盖模型流' } }).graphs.find(x => x.name === '任务覆盖模型流');
     svc.action({ sessionId: 'main-1', type: 'graph.save', payload: {
@@ -319,8 +321,8 @@ test('3. createTask / runTask 传入 sessionModels：覆盖、显式清空不回
 
     assert.deepEqual(activations[0].agentOptions, { provider: 'anthropic', model: 'claude-sonnet' }, 'L1 startActivation receives split { provider, model } from overridden l1');
 
-    const instMapA = Object.fromEntries(svc.db.prepare('SELECT session_key, model FROM agent_instances WHERE task_id=?').all(runA.taskId).map(r => [r.session_key, r.model]));
-    assert.deepEqual(instMapA, { l1: 'anthropic/claude-sonnet', s_dev: '', s_qa: 'openai/gpt-5' }, 'agent_instances persisted task-level sessionModels');
+    const instMapA = Object.fromEntries(svc.db.prepare('SELECT session_key, model FROM agent_sessions WHERE task_id=?').all(runA.taskId).map(r => [r.session_key, r.model]));
+    assert.deepEqual(instMapA, { l1: 'anthropic/claude-sonnet', s_dev: '', s_qa: 'openai/gpt-5' }, 'agent_sessions persisted task-level sessionModels');
 
     // state() 与 scopedState() 投影均暴露 instances[].model
     const wsInsts = svc.state('main-1').instances.filter(i => i.taskId === runA.taskId);
@@ -356,23 +358,34 @@ test('3. createTask / runTask 传入 sessionModels：覆盖、显式清空不回
     assert.equal(rtL1Node.modelProvider, 'anthropic');
     assert.equal(rtL1Node.modelId, 'claude-sonnet');
 
-    // 完成开始节点 S，触发 n_dev / n_qa 的 node.ready 派工单
+    // 完成开始节点 S → n_dev / n_qa 就绪。v0.4.0：执行者没有在线会话，由引擎代为派生 L2，模型直接传给派生调用。
     passStartNode(svc, runA.l1SessionId, runA.taskId);
-    const dispatchOf = key => {
-      const row = svc.db.prepare(`SELECT d.payload_json FROM dispatches d JOIN nodes n ON n.id=d.node_id
-        WHERE d.task_id=? AND d.type='node.ready' AND n.template_node_key=? ORDER BY d.created_at DESC LIMIT 1`).get(runA.taskId, key);
-      return row ? JSON.parse(row.payload_json) : null;
+    assert.equal(await sweepSpawnL2(svc), 2, 'the engine spawned both L2 executors');
+    const spawnOf = key => {
+      const instKey = key === 'n_dev' ? 's_dev' : 's_qa';
+      const instId = svc.db.prepare('SELECT id FROM agent_sessions WHERE task_id=? AND session_key=?').get(runA.taskId, instKey).id;
+      return activations.find(a => String(a.name).includes(instKey)) || null;
     };
-    const pDev = dispatchOf('n_dev');
-    assert.equal(pDev.sessionKey, 's_dev');
-    assert.equal(pDev.model, null);
-    assert.equal(pDev.modelProvider, null);
-    assert.equal(pDev.modelId, null);
-    const pQa = dispatchOf('n_qa');
+    const spawnedSpecs = activations.slice(1); // [0] is the L1
+    assert.equal(spawnedSpecs.length, 2);
+    const byModel = spawnedSpecs.map(a => a.agentOptions ? `${a.agentOptions.provider}/${a.agentOptions.model}` : null).sort();
+    assert.deepEqual(byModel, [null, 'openai/gpt-5'].sort(), 'explicitly cleared s_dev spawns with no model (DSH default); s_qa inherits openai/gpt-5');
+    const pDev = svc.db.prepare(`SELECT d.payload_json FROM dispatches d JOIN nodes n ON n.id=d.node_id WHERE d.task_id=? AND d.type='node.ready' AND n.template_node_key='n_dev' ORDER BY d.created_at DESC LIMIT 1`).get(runA.taskId);
+    assert.ok(pDev, 'n_dev node.ready was enqueued for the engine-spawned L2');
+    const pDevJ = JSON.parse(pDev.payload_json);
+    assert.equal(pDevJ.sessionKey, 's_dev');
+    assert.equal(pDevJ.model, null);
+    assert.equal(pDevJ.modelProvider, null);
+    assert.equal(pDevJ.modelId, null);
+    const pQa = JSON.parse(svc.db.prepare(`SELECT d.payload_json FROM dispatches d JOIN nodes n ON n.id=d.node_id WHERE d.task_id=? AND d.type='node.ready' AND n.template_node_key='n_qa' ORDER BY d.created_at DESC LIMIT 1`).get(runA.taskId).payload_json);
     assert.equal(pQa.sessionKey, 's_qa');
     assert.equal(pQa.model, 'openai/gpt-5');
     assert.equal(pQa.modelProvider, 'openai');
     assert.equal(pQa.modelId, 'gpt-5');
+    const spawnQa = spawnedSpecs.find(a => a.agentOptions?.model === 'gpt-5');
+    assert.ok(spawnQa, 'the s_qa executor is actually started on its overridden model');
+    const spawnDev = spawnedSpecs.find(a => a !== spawnQa);
+    assert.equal('agentOptions' in spawnDev, false, 'the s_dev executor is started without a model override');
 
     // piline_task_get 返回 sessions 与 nodes 上的完整模型信息（且无损 JSON）
     const taskGet = svc.getTaskForAgent(runA.l1SessionId, {});

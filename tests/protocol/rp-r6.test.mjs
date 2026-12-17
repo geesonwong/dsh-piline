@@ -9,15 +9,20 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdtempSync, mkdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { PilineService } from '../../lib/host/service.js';
-import { newTestService } from '../fixtures/seed-fixture.mjs';
+import { newTestService, withTopLevelSessions, seedLocalTestWorkflow } from '../fixtures/seed-fixture.mjs';
 import { registerAutomation } from '../../lib/host/tools.js';
 
 function wire(extraSubagents = {}) {
   const tools = [];
+  const root = mkdtempSync(join(tmpdir(), 'piline-rp-r6-'));
+  const wsPath = join(root, 'ws'); mkdirSync(wsPath, { recursive: true });
   const ctx = {
-    profileContext: { dir: '/tmp/n2' },
-    workspaceRegistry: { list: () => [{ id: 'ws-1', path: '/tmp/n2/ws', sessionIds: ['main-1', 'root-session-xyz'] }] },
+    profileContext: { dir: join(root, 'profile') },
+    workspaceRegistry: { list: () => [{ id: 'ws-1', path: wsPath, sessionIds: ['main-1', 'root-session-xyz'] }] },
     skills: { register: () => () => {} },
     commands: { register: () => () => {} },
     tools: { register: (def, opts) => { tools.push({ ...def, when: opts?.when, write: opts?.write }); return () => {}; } },
@@ -32,7 +37,7 @@ function wire(extraSubagents = {}) {
     rootOf: () => ({ id: 'main-1' }),
     listDescendants: async () => [],
   };
-  svc.attachRuntime({ subagents: { ...base, ...extraSubagents }, agents: { get: id => (id === 'main-1' ? { id } : undefined) } });
+  svc.attachRuntime(withTopLevelSessions({ subagents: { ...base, ...extraSubagents }, agents: { get: id => (id === 'main-1' ? { id } : undefined) } }));
   registerAutomation(ctx, svc);
   return { svc, tools };
 }
@@ -59,8 +64,10 @@ test('问题 1：根会话（未绑定调用者）可执行 L0 工具、被拒 L
   const exec = { agent: { id: 'root-session-xyz' } };
   const out = await byName['piline_workflow_list'].execute({}, exec);
   assert.ok(out, 'L0 tool executes for the unbound root');
-  // 绑定为 L2 的会话执行 L0 工具 → 403 actor/role
-  svc.bindTaskSession({ role: 'L2', sessionId: 'l2-x', parentSessionId: 'root-session-xyz' });
+  // 绑定为 L2 的会话执行 L0 工具 → 403 actor/role（v0.4 M4：会话行必须属于任务，先建一个任务）
+  svc.state(); seedLocalTestWorkflow(svc.db);
+  const roleTask = svc.createTaskRow({ graphId: 'local-test-flow', title: '根会话角色', description: '根会话角色测试' });
+  svc.bindTaskSession({ taskId: roleTask.id, role: 'L2', sessionId: 'l2-x', parentSessionId: 'root-session-xyz' });
   await assert.rejects(
     () => byName['piline_workflow_list'].execute({}, { agent: { id: 'l2-x' } }),
     e => e.code === 'actor/role',
@@ -96,13 +103,15 @@ test('问题 2（已被 D10=B 取代）：Skill 不再 user-invocable 的旧口�
   } finally { try { svc.close(); } catch {} }
 });
 
-test('Skill 补条：piline-l1 要求 provider/model 成对派生', () => {
+test('Skill 补条：piline-l1 说明模型来源，且不再含派生 L2 的配对规则', () => {
   const { tools } = wire();
   void tools;
   const skillsMod = import('../../lib/host/skills.js').then(({ PILINE_SKILLS }) => {
     const l1 = PILINE_SKILLS.find(x => x.name === 'piline-l1');
-    assert.ok(l1.content.includes('provider 与 model 必须成对传入'), 'pairing rule present');
-    assert.ok(l1.content.includes('node.ready'), 'model source is the node.ready dispatch');
+    /* v0.4.0 消息机制：L1 不派生 L2，「成对传入」规则随之删除；模型来源仍写清楚。 */
+    assert.equal(l1.content.includes('成对传入'), false, 'the L2-derivation pairing rule is gone (the L1 no longer derives L2s)');
+    assert.ok(l1.content.includes('由引擎直接派生 L2'), 'the engine is named as the one that derives L2s');
+    assert.ok(l1.content.includes('piline_task_get'), 'the L1 is told where to read task/node facts');
   });
   return skillsMod;
 });

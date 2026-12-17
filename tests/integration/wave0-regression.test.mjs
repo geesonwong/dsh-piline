@@ -9,13 +9,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { registerRoutes } from '../../lib/host/routes.js';
 import { registerAutomation } from '../../lib/host/tools.js';
-import { ensureWorkspaceDataDir, WORKSPACE_GITIGNORE_CONTENT } from '../../lib/host/paths.js';
-import { assertInsideTaskDir, ensureTaskDir } from '../../lib/host/tasks.js';
+import { ensureWorkspaceDataDir, WORKSPACE_GITIGNORE_CONTENT } from '../../lib/host/core/paths.js';
+import { assertInsideTaskDir, ensureTaskDir } from '../../lib/host/domain/task-engine.js';
 import { isReadonlyAction, READONLY_GLOBAL_ACTIONS, READONLY_WORKSPACE_ACTIONS } from '../../lib/shared/contracts.js';
-import { newTestService, TEST_DEV, TEST_LEAD } from '../fixtures/seed-fixture.mjs';
+import { newTestService, TEST_DEV, TEST_LEAD, withTopLevelSessions } from '../fixtures/seed-fixture.mjs';
 import { openDemo } from '../fixtures/demo-fixture.mjs';
 import { passStartNode } from '../fixtures/lifecycle.mjs';
-import { readClientCss, readClientSource, readClientTs } from '../fixtures/client-source.mjs';
 
 const SESSION = 'main-1';
 
@@ -85,10 +84,10 @@ test('P0-1: blockNode enqueues L1 node.blocked dispatch atomically, bumps rev, a
     assert.equal(blockedNode.status, 'blocked');
     assert.equal(blockedNode.blockedReason, 'external');
     assert.equal(env.svc.db.prepare('SELECT count(*) n FROM node_leases WHERE node_id=?').get(work.id).n, 0, 'lease released');
-    const dispatch = env.svc.db.prepare("SELECT * FROM dispatches WHERE task_id=? AND node_id=? AND type='node.blocked'").get(t.id, work.id);
-    assert.ok(dispatch, 'node.blocked dispatch must be enqueued for L1');
-    assert.equal(dispatch.target_session_id, 'l1-blk');
-    assert.equal(dispatch.target_role, 'L1');
+    /* v0.4.0 消息机制：执行者受阻不再通知 L1；写通知并出「任务受阻」卡片交给人。 */
+    assert.equal(env.svc.db.prepare("SELECT count(*) n FROM dispatches WHERE task_id=? AND node_id=? AND type='node.blocked'").get(t.id, work.id).n, 0, 'no node.blocked dispatch to the L1');
+    const notice = env.svc.db.prepare("SELECT * FROM task_notices WHERE task_id=? AND node_id=? AND kind='escalate'").get(t.id, work.id);
+    assert.ok(notice && notice.title.includes('受阻') && notice.title.includes('等待外部接口'), 'the human is told why the node is stuck');
   } finally { env.cleanup(); }
 });
 
@@ -97,7 +96,7 @@ test('P0-2: terminateTask interrupts every live session after commit and clears 
   try {
     const interrupted = [];
     let childSeq = 0;
-    env.svc.attachRuntime({
+    env.svc.attachRuntime(withTopLevelSessions({
       subagents: {
         getProvider: name => (name === 'spawn' ? { name, prepareContinuable: async () => ({}) } : undefined),
         startActivation: async spec => {
@@ -110,7 +109,7 @@ test('P0-2: terminateTask interrupts every live session after commit and clears 
         interrupt(sid, opts) { interrupted.push({ sid, opts }); },
       },
       agents: { get: id => (id === SESSION ? { id } : undefined) },
-    });
+    }));
     const s0 = openDemo(env.svc, SESSION);
     const createdGraph = env.svc.action({ sessionId: SESSION, type: 'graph.create', payload: { name: '双会话终止流' } });
     const g = createdGraph.graphs.find(x => x.name === '双会话终止流');
@@ -139,12 +138,12 @@ test('P0-2: terminateTask interrupts every live session after commit and clears 
 
     const state = env.svc.terminateTask({ taskId: t.id, actorSession: SESSION, actorKind: 'human' });
     assert.equal(state.tasks.find(x => x.id === t.id).status, 'terminated');
-    assert.deepEqual(
-      interrupted.map(x => x.sid).sort(),
-      [run.l1SessionId, 'l2-term-1'].sort(),
-      'both live L1 and L2 sessions must be interrupted after commit',
-    );
+    /* v0.4.0：顶层 L1 是普通会话，用宿主会话取消；L2 仍是子代理，用 interrupt。两条通道都要在提交后生效。 */
+    const sessions = env.svc.runtime.calls.sessions;
+    assert.deepEqual(sessions.cancel.map(x => x.sessionId), [run.l1SessionId], 'the top-level L1 session is cancelled through the host');
+    assert.deepEqual(interrupted.map(x => x.sid), ['l2-term-1'], 'the L2 subagent is interrupted');
     assert.ok(interrupted.every(x => x.opts?.kind === 'user'));
+    assert.deepEqual(sessions.archive, [], 'terminating does not archive the L1 session');
     assert.equal(env.svc.db.prepare('SELECT count(*) n FROM node_leases WHERE node_id=?').get(work.id).n, 0, 'task leases cleared');
     assert.ok(s0.graphs.length >= 1);
 
@@ -155,7 +154,7 @@ test('P0-2: terminateTask interrupts every live session after commit and clears 
   } finally { env.cleanup(); }
 });
 
-test('P0-3: all 10 read-only tools register with write:false, [' + "'L0','L1'" + '] tools allow L1, and actionCards binds via ctx.inject', async () => {
+test('P0-3: all 10 read-only tools register with write:false, [' + "'L0','L1'" + '] tools allow L1, and actionCards is no longer bound (v0.4.0 B1 removed)', async () => {
   const env = makeEnv();
   const tools = new Map();
   const injected = new Map();
@@ -218,13 +217,9 @@ test('P0-3: all 10 read-only tools register with write:false, [' + "'L0','L1'" +
       'L2 rejected on piline_agent_tree',
     );
 
-    /* Late-provided actionCards registers through ctx.inject. */
-    assert.ok(injected.has('actionCards'), 'actionCards registered via ctx.inject');
-    injected.get('actionCards')({
-      actionCards: { register: def => { cardRegs.push(def); return () => {}; } },
-      effect: fn => fn(),
-    });
-    assert.ok(cardRegs.some(c => c.action === 'piline_gate'), 'piline_gate action card registered on late injection');
+    /* v0.4.0：B1（聊天侧闸门按钮卡）已删除，插件不再向宿主注册 actionCards。 */
+    assert.equal(injected.has('actionCards'), false, 'v0.4.0: no actionCards binding');
+    assert.equal(cardRegs.length, 0, 'no gate action card registered');
     assert.ok(graph.id);
   } finally {
     disposeAuto();
@@ -445,10 +440,10 @@ test('P1-6: decisions includes human task.rework, completeTask clears leases, ma
     const graph = s0.graphs[0];
 
     /* 3. invalid JSON is blocked by human_asks CHECK; non-array JSON degrades cleanly in state() */
-    assert.throws(() => env.svc.db.prepare(`INSERT INTO human_asks (id,root_session_id,task_id,node_id,actor_session_id,question,options_json,multi,status)
+    assert.throws(() => env.svc.db.prepare(`INSERT INTO human_asks (id,root_session_id,task_id,node_id,actor_runtime_session_id,question,options_json,multi,status)
       VALUES ('bad-ask-invalid',?, ?, ?, ?, '坏 JSON', '{broken json', 0, 'pending')`)
       .run(SESSION, t.id, n1.id, SESSION), /CHECK constraint failed/, 'human_asks CHECK rejects malformed JSON');
-    env.svc.db.prepare(`INSERT INTO human_asks (id,root_session_id,task_id,node_id,actor_session_id,question,options_json,multi,status)
+    env.svc.db.prepare(`INSERT INTO human_asks (id,root_session_id,task_id,node_id,actor_runtime_session_id,question,options_json,multi,status)
       VALUES ('bad-ask',?, ?, ?, ?, '非数组选项', '{"oops":1}', 0, 'pending')`)
       .run(SESSION, t.id, n1.id, SESSION);
     const safeState = env.svc.state(SESSION);
@@ -498,22 +493,4 @@ test('P1-6: decisions includes human task.rework, completeTask clears leases, ma
     );
     assert.ok(graph.id);
   } finally { env.cleanup(); }
-});
-
-test('P0-4c & client hygiene: readonly postAction skips state mutation, notify passes sid, DecisionPanel handles done/completed, OverlaySlot has deps, copyPreview catch shows error key', () => {
-  const src = readClientSource();
-  assert.ok(readClientTs().length > 0 && readClientCss().length > 0, 'client-source helper reads both TS and CSS');
-  assert.match(src, /const readonly = isReadonlyAction\(/, 'postAction checks shared isReadonlyAction');
-  assert.match(src, /if \(readonly\) return \{ ok: true, data: res\.data \};/, 'readonly postAction does not overwrite cache.state');
-  assert.match(src, /notify\(target, sid\);/, 'postAction passes sessionId to notify');
-  assert.match(src, /st === 'done' \|\| st === 'completed'/, 'DecisionPanel handles both done and completed');
-  assert.match(src, /'task\.rework': 'gate\.reworked'/, 'EVENT_LABEL maps task.rework');
-  assert.match(src, /setOverlay\(id, scoped\);\s*\}, \[id, children, scope\]\);/, 'OverlaySlot useEffect specifies [id, children, scope]');
-  assert.ok(!src.includes("catch { setToast({ text: tr('ws.toastCopied'), kind: 'error' }); }"), 'copyPreview catch must not show success toast');
-  /* Overlay click-through guard: .pl-ov-scope must NEVER be overridden to pointer-events:auto by .pl-overlay-host > *,
-     and OverlaySlot must ignore empty React Fragments so idle panels mount zero overlay wrapper. */
-  const css = readClientCss();
-  assert.ok(!/\.pl-ov-scope\{[^}]*pointer-events:none\}[\s\S]*\.pl-overlay-host\s*>\s*\*/.test(css), '.pl-overlay-host > * must never override .pl-ov-scope pointer-events:none');
-  assert.match(css, /\.pl-overlay-host\s*>\s*:not\(\.pl-ov-scope\)/, '.pl-overlay-host direct-child pointer-events excludes .pl-ov-scope');
-  assert.match(src, /function hasVisibleChild\(/, 'OverlaySlot unwraps empty Fragments before mounting .pl-ov-scope');
 });

@@ -1,39 +1,47 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { tr, eventCodeLabel } from '../../i18n';
-import { statusText, statusCell, priorityBadge, friendlyTimeCell, owner, agentById, taskHumanBlocked, taskSegments } from '../../lib/format';
-import { useStoreTick } from '../../store/piline-store';
-import { PL_DRAWER_W, loadDrawerWidth, saveDrawerWidth, loadDrawerTab, saveDrawerTab } from '../../store/prefs';
+import { statusCell, priorityBadge, friendlyTimeCell, friendlyTimeText, timeTitle, formatBytes, owner, agentById, taskHumanBlocked, taskSegments, nodeDisplayStatus, nodeStatusText, taskStatusExtra } from '../../lib/format';
+import { queryAction } from '../../store/api';
+import { useStoreTick, useOutsideClose, WS_TREE_CACHE } from '../../store/piline-store';
+import { usePanel } from '../../store/panel-context';
+import { PL_DRAWER_W, loadDrawerWidth, saveDrawerWidth, loadDrawerTab, saveDrawerTab, loadWsSort, saveWsSort } from '../../store/prefs';
 import { decisionBus } from '../../store/decision-bus';
-import { openAgentSession } from '../../bridge/resource';
+import { openAgentSession, openWorkspaceResource, insertPathReference } from '../../bridge/resource';
 import { scopeRectOf } from '../../bridge/overlay';
-import { StatusIcon } from '../../components/Icons';
+import { StatusIcon, FolderGlyph, WsChevron } from '../../components/Icons';
 import { TaskProgress } from '../../components/Avatar';
 import { ConfirmButton, FOCUSABLE, useDialogFocus, useScopeRect, scopedStyle } from '../../components/Modal';
 import { FitToBox, TaskFlowCanvas, CanvasLegend } from '../../components/FlowCanvasCore';
-import { renderMarkdown } from '../../markdown';
-import { taskFlowLayout } from '../../../shared/canvas-fit';
-import { WorkspaceFiles } from './WorkspaceFiles';
+import { renderMarkdown } from '../../lib/text-utils';
+import { taskFlowLayout } from '../../lib/canvas-math';
+import { isClosedTaskStatus, taskStatusOf } from '../../../shared/status';
+import { copyToast } from '../shells/PanelShell';
+import { fileIconSvg } from '../../file-icons';
+import type { UiRow } from '../../lib/types';
 
 const DYN_PAGE = 20, NOTE_KEY_RE = /^[A-Za-z0-9_.-]{1,64}$/, TAB_KEYS = ['b', 'c', 'd'] as const;
 const TABS = [['b', 'tasks.detail.tabBasic'], ['c', 'tasks.detail.tabWorkspace'], ['d', 'tasks.detail.tabFlow']] as const;
-const normalizeNote = (raw: any): Record<string, string> => (raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {});
+const normalizeNote = (raw: UiRow): Record<string, string> => (raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {});
 const smallMuted = (text: string, Tag: 'div' | 'span' = 'span') => <Tag className="pl-muted" style={{ fontSize: 'var(--pl-font-sm)' }}>{text}</Tag>;
 
-function buildDynamics(task: any) {
-  const rows: Array<{ id: string; at: any; text: string; code?: string | null }> = [];
-  const push = (pre: string, rawId: any, at: any, text: string, code: string | null = null) => rows.push({ id: pre + (rawId || rows.length), at, text, code });
-  (Array.isArray(task.notices) ? task.notices : []).forEach((no: any) => push('n', no.id, no.createdAt, (no.level === 'warn' ? '⚠ ' : '') + (no.summary || '') + (no.body ? ` · ${no.body}` : '')));
-  (Array.isArray(task.consults) ? task.consults : []).forEach((c: any) => push('c', c.id, c.createdAt,
+function buildDynamics(task: UiRow) {
+  const rows: Array<{ id: string; at: string | number | null; text: string; code?: string | null }> = [];
+  const push = (pre: string, rawId: string | number | null | undefined, at: string | number | null, text: string, code: string | null = null) => rows.push({ id: pre + (rawId || rows.length), at, text, code });
+  (Array.isArray(task.notices) ? task.notices : []).forEach((no: UiRow) => push('n', no.id, no.createdAt, (no.level === 'warn' ? '⚠ ' : '') + (no.summary || '') + (no.body ? ` · ${no.body}` : '')));
+  (Array.isArray(task.consults) ? task.consults : []).forEach((c: UiRow) => push('c', c.id, c.createdAt,
     tr('consult.askLine', { from: c.fromNodeName ? `${c.fromName || ''} (${c.fromNodeName})` : (c.fromName || ''), to: c.targetNodeName || '', q: c.question || '' })
       + (c.status === 'replied' ? tr('consult.replied') + (c.reply ? tr('consult.replyPrefix') + c.reply : '') : tr(c.status === 'unroutable' ? 'consult.unroutable' : 'consult.pending'))));
-  (Array.isArray(task.events) ? task.events : []).forEach((ev: any) => {
+  (Array.isArray(task.events) ? task.events : []).forEach((ev: UiRow) => {
     const lab = eventCodeLabel(ev.type), evText = ev.note || (lab.known ? lab.label : '');
     push('e', ev.id, ev.createdAt || ev.at, evText + (ev.actorKind === 'human' ? ' · ' + tr('tasks.detail.actorHuman') : ''), !ev.note && !evText && ev.type ? String(ev.type) : null);
   });
   return rows.sort((a, b) => String(b.at || '').localeCompare(String(a.at || '')));
 }
 
-export function TaskDetailDrawer({ task, agents, act, busy, close, onClose, onEdit, runTask, ctx, leaderSessionId, tick, editOpen, setToast, sessionId, workspacePath }: any) {
+export function TaskDetailDrawer(props: UiRow) {
+  const panel = usePanel(), { task, close, onClose, onEdit, runTask, leaderSessionId, tick, editOpen, workspacePath } = props;
+  const agents = props.agents ?? panel?.agents ?? new Map(), act = props.act ?? panel?.act, busy = props.busy ?? panel?.busy ?? false;
+  const ctx = props.ctx ?? panel?.ctx, setToast = props.setToast ?? panel?.setToast, sessionId = props.sessionId ?? panel?.sessionId;
   const storeTick = useStoreTick(), liveTick = tick ?? storeTick;
   const [fresh, setFresh] = useState(false), [termUnsupported, setTermUnsupported] = useState(false), [drawerW, setDrawerW] = useState<number>(loadDrawerWidth);
   const [dragW, setDragW] = useState<number | null>(null), [tab, setTab] = useState<string>(loadDrawerTab), [menuOpen, setMenuOpen] = useState(false);
@@ -47,33 +55,29 @@ export function TaskDetailDrawer({ task, agents, act, busy, close, onClose, onEd
   useEffect(() => { setDynLimit(DYN_PAGE); setNoteEdit(null); }, [task.id]);
   useEffect(() => { setNote(serverNote); }, [task.id, serverNoteSig]);
   useEffect(() => () => { dragCleanupRef.current?.(); }, []);
-  useEffect(() => { if (rect && panelRef.current) try { ((panelRef.current.querySelector(FOCUSABLE) as HTMLElement | null) || panelRef.current).focus(); } catch {} }, [rect]);
+  useEffect(() => { if (rect && panelRef.current) try { ((panelRef.current.querySelector(FOCUSABLE) as HTMLElement | null) || panelRef.current).focus(); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ } }, [rect]);
   useEffect(() => { if (liveTick === seenTick.current) return; seenTick.current = liveTick; setFresh(true); const t = setTimeout(() => setFresh(false), 2000); return () => clearTimeout(t); }, [liveTick]);
-  useEffect(() => {
-    if (!menuOpen) return;
-    const onDoc = (ev: MouseEvent) => { if (!(ev.target as HTMLElement | null)?.closest?.('.pl-drawer-more,.pl-drawer-menu')) setMenuOpen(false); };
-    document.addEventListener('mousedown', onDoc); return () => document.removeEventListener('mousedown', onDoc);
-  }, [menuOpen]);
+  useOutsideClose(null, () => setMenuOpen(false), { active: menuOpen, ignore: t => Boolean((t as Element | null)?.closest?.('.pl-drawer-more,.pl-drawer-menu')) });
   const terminate = async () => { setMenuOpen(false); const r = await act('task.terminate', { taskId: task.id }); if (r.ok) { closeStable(); return; } if (/Unknown action/i.test(r.error || '')) setTermUnsupported(true); };
   const nodes = task.nodes || [];
   const flowLayout = useMemo(() => {
-    const mapped = nodes.map((n: any) => ({ ...n, key: n.id || n.templateKey || n.displayId }));
-    const laid = taskFlowLayout(mapped, (task.edges || []).map((e: any) => ({ ...e, fromKey: e.fromId || e.fromKey, toKey: e.toId || e.toKey })), { vertical: true });
-    return mapped.map((n: any) => { const p = laid.pos.get(n.key) || { x: 0, y: 0 }; return { key: n.key, x: p.x, y: p.y, role: n.nodeRole }; });
+    const mapped = nodes.map((n: UiRow) => ({ ...n, key: n.id || n.templateKey || n.displayId }));
+    const laid = taskFlowLayout(mapped, (task.edges || []).map((e: UiRow) => ({ ...e, fromKey: e.fromId || e.fromKey, toKey: e.toId || e.toKey })), { vertical: true });
+    return mapped.map((n: UiRow) => { const p = laid.pos.get(n.key) || { x: 0, y: 0 }; return { key: n.key, x: p.x, y: p.y, role: n.nodeRole }; });
   }, [nodes, task.edges]);
 
   const agentsById = agents instanceof Map ? agents : agentById(agents || []);
-  const normal = nodes.filter((n: any) => n.nodeRole === 'normal'), st = taskSegments(task), pri = priorityBadge(task.priority), leadAgent = agentsById.get(task.l1AgentId);
-  const humanBlocked = taskHumanBlocked(task), runningNode = normal.find((n: any) => n.status === 'running');
-  const readyNode = normal.find((n: any) => n.status !== 'done' && n.status !== 'terminated' && n.isReady), finished = task.status === 'done' || task.status === 'terminated';
+  const normal = nodes.filter((n: UiRow) => n.nodeRole === 'normal'), st = taskSegments(task), pri = priorityBadge(task.priority), leadAgent = agentsById.get(task.l1AgentId);
+  const humanBlocked = taskHumanBlocked(task), runningNode = normal.find((n: UiRow) => n.status === 'running');
+  const readyNode = normal.find((n: UiRow) => n.status !== 'done' && n.status !== 'terminated' && n.isReady), finished = isClosedTaskStatus(taskStatusOf(task));
   const liveW = dragW || drawerW, panelW = rect ? (rect.width < PL_DRAWER_W.def ? rect.width : Math.min(liveW, rect.width)) : liveW;
 
   const primary = humanBlocked[0]
     ? { label: tr('common.confirmAction'), title: tr('tasks.detail.humanConfirm', { name: humanBlocked[0].name }), run: () => decisionBus.open({ kind: 'gate', taskId: task.id, nodeId: humanBlocked[0].id }) }
-    : task.status === 'todo' ? { label: tr('tasks.actionStart'), run: () => runTask(task.id, ctx, sessionId, task) }
+    : taskStatusOf(task) === 'not_started' ? { label: tr('tasks.actionStart'), run: () => runTask(task.id, ctx, sessionId, task) }
     : task.status === 'running' && (runningNode || readyNode) ? { label: tr('tasks.actionComplete'), run: () => act('task.complete', { taskId: task.id, nodeId: (runningNode || readyNode).id }) } : null;
 
-  const applyNoteResult = (r: any) => {
+  const applyNoteResult = (r: UiRow) => {
     if (r.ok) { if (r.data?.note && typeof r.data.note === 'object') setNote(r.data.note); setNoteEdit(null); return; }
     if (noteEdit) setNoteEdit({ ...noteEdit, error: r.error || tr('toast.updateFailed') });
   };
@@ -87,7 +91,7 @@ export function TaskDetailDrawer({ task, agents, act, busy, close, onClose, onEd
   const onTabsKey = (e: React.KeyboardEvent) => {
     if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
     e.preventDefault(); selectTab(TAB_KEYS[(TAB_KEYS.indexOf(tab as any) + (e.key === 'ArrowRight' ? 1 : TAB_KEYS.length - 1)) % TAB_KEYS.length]);
-    requestAnimationFrame(() => { try { (panelRef.current?.querySelector('[role="tab"][aria-selected="true"]') as HTMLElement | null)?.focus(); } catch {} });
+    requestAnimationFrame(() => { try { (panelRef.current?.querySelector('[role="tab"][aria-selected="true"]') as HTMLElement | null)?.focus(); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ } });
   };
   const startDrag = (e: React.PointerEvent) => {
     if (!rect || rect.width < PL_DRAWER_W.def) return;
@@ -102,10 +106,10 @@ export function TaskDetailDrawer({ task, agents, act, busy, close, onClose, onEd
   };
 
   const dynamics = useMemo(() => buildDynamics(task), [task.notices, task.consults, task.events]);
-  const focusNode = runningNode || humanBlocked[0] || normal.find((n: any) => n.status === 'blocked') || readyNode || normal[normal.length - 1] || null;
+  const focusNode = runningNode || humanBlocked[0] || normal.find((n: UiRow) => n.status === 'blocked') || readyNode || normal[normal.length - 1] || null;
   const summaryText = finished
-    ? tr(task.status === 'done' ? 'tasks.detail.summaryDone' : 'tasks.detail.summaryTerminated', { done: st.done, total: st.total })
-    : focusNode ? tr('tasks.detail.summaryNode', { status: statusText(focusNode.status), name: `${focusNode.displayId || ''} ${focusNode.name || ''}`.trim() }) : tr('tasks.detail.noEvents');
+    ? tr(taskStatusOf(task) === 'completed' ? 'tasks.detail.summaryDone' : 'tasks.detail.summaryTerminated', { done: st.done, total: st.total })
+    : focusNode ? tr('tasks.detail.summaryNode', { status: nodeStatusText(nodeDisplayStatus(focusNode)), name: `${focusNode.displayId || ''} ${focusNode.name || ''}`.trim() }) : tr('tasks.detail.noEvents');
   const dynItems = dynamics.slice(0, dynLimit), desc = String(task.description || '');
   const descLong = desc.length > 320 || desc.split('\n').length > 8, currentLabel = focusNode ? String(focusNode.name || '') : '', emptyVal = <span className="pl-muted">{tr('tasks.emptyValue')}</span>;
   const attrs: Array<[string, React.ReactNode]> = [
@@ -123,7 +127,7 @@ export function TaskDetailDrawer({ task, agents, act, busy, close, onClose, onEd
       {fresh ? <div className="pl-drawer-fresh" role="status">{tr('tasks.detail.fresh')}</div> : null}
       <div className="pl-drawer-a"><button className="pl-drawer-close pl-iconbtn" onClick={closeStable} aria-label={tr('common.close')} title={tr('common.close')}>✕</button>
         <div className="pl-a-kicker"><span className="pl-id">{task.displayId}</span>{task.graphName ? <span className="gk" style={{ fontSize: 'var(--pl-font-sm)' }}>{'· ' + task.graphName + (task.graphVersion ? ` v${task.graphVersion}` : '')}</span> : null}
-          <span className="pl-spacer" />{statusCell(task.status)}<button className="pl-button" title={tr('common.edit')} onClick={() => onEdit(task)}>{tr('common.edit')}</button>
+          <span className="pl-spacer" />{statusCell(task.status)}{taskStatusExtra(task) ? <span className="pl-status-extra">{taskStatusExtra(task)}</span> : null}<button className="pl-button" title={tr('common.edit')} onClick={() => onEdit(task)}>{tr('common.edit')}</button>
           {leaderSessionId ? <button className="pl-button" title={leaderSessionId} onClick={() => openAgentSession(ctx, leaderSessionId)}>{tr('tasks.detail.openSession')}</button> : null}
           <div className="pl-drawer-more"><button className="pl-iconbtn" aria-label={tr('common.more')} aria-haspopup="menu" aria-expanded={menuOpen} title={tr('common.more')} onClick={() => setMenuOpen(v => !v)}>⋯</button>
             {menuOpen ? <div className="pl-menu pl-drawer-menu" role="menu">
@@ -156,9 +160,100 @@ export function TaskDetailDrawer({ task, agents, act, busy, close, onClose, onEd
             <div style={{ display: 'flex', gap: 8 }}><button className="pl-button primary" onClick={saveNote}>{tr('common.save')}</button><button className="pl-button" onClick={() => setNoteEdit(null)}>{tr('common.cancel')}</button></div></div> : null}
           <div className="pl-gsec dyn">{tr('tasks.detail.dynamicLabel')}</div>
           <div className="pl-dyn">{dynItems.length ? dynItems.map((row, i) => <div className="pl-dyn-row" key={row.id || i} title={row.text}><span className="pl-tl-dot" aria-hidden="true" />{row.code ? <code className="pl-dyn-code">{row.code}</code> : <span className="pl-dyn-ev">{row.text}</span>}{friendlyTimeCell(row.at)}</div>)
-            : <div className="pl-dyn-row"><StatusIcon status={focusNode ? focusNode.status : 'todo'} size={13} /><span className="pl-dyn-ev">{summaryText}</span><span className="pl-derived">{tr('tasks.detail.eventDerived')}</span></div>}</div>
+            : <div className="pl-dyn-row"><StatusIcon status={focusNode ? nodeDisplayStatus(focusNode) : 'todo'} size={13} /><span className="pl-dyn-ev">{summaryText}</span><span className="pl-derived">{tr('tasks.detail.eventDerived')}</span></div>}</div>
           {dynamics.length > dynLimit ? <button className="pl-desc-toggle" onClick={() => setDynLimit(v => v + DYN_PAGE)}>{tr('tasks.detail.dynMore')}</button> : null}</div>
         <div className="pl-pane pl-pane-fill" role="tabpanel" id="pl-pane-c" aria-labelledby="pl-tab-c" hidden={tab !== 'c'}><WorkspaceFiles task={task} setToast={setToast} sessionId={sessionId} ctx={ctx} workspacePath={workspacePath} /></div>
         <div className="pl-pane pl-pane-fill" role="tabpanel" id="pl-pane-d" aria-labelledby="pl-tab-d" hidden={tab !== 'd'}>{nodes.length ? <div className="pl-drawer-flow"><FitToBox mode="width"><TaskFlowCanvas nodes={nodes} edges={task.edges || []} agents={agentsById} instance layoutOverride={flowLayout} /></FitToBox><div className="pl-canvas-foot"><CanvasLegend /><span>{tr('canvas.instanceHint')}</span></div></div> : smallMuted(tr('tasks.detail.noNodes'))}</div>
       </div></div></div>);
+}
+
+/* ===== 工作空间文件浏览器（原 WorkspaceFiles.tsx） ===== */
+type SortKey = 'name' | 'size' | 'time';
+const HEAD_COLS: Array<[SortKey, string, string, string]> = [
+  ['name', '', 'tasks.detail.sortByName', 'tasks.detail.sortName'], ['size', 'pl-ws-hsize', 'tasks.file.sizeCol', 'tasks.file.sizeCol'], ['time', 'pl-ws-htime', 'tasks.detail.sortByTime', 'tasks.file.timeCol'],
+];
+const topDirs = (d: UiRow) => new Set<string>((Array.isArray(d?.entries) ? d.entries : []).filter((e: UiRow) => e.kind === 'dir').map((e: UiRow) => String(e.name)));
+const wsRel = (base: string, abs: string) => (base && abs.startsWith(base + '/') ? abs.slice(base.length + 1) : abs);
+const dirSize = (e: UiRow) => (e.kind === 'dir' ? (e.children?.length || 0) : (Number(e.size) || 0));
+
+export function WorkspaceFiles({ task, setToast, sessionId, ctx, workspacePath }: UiRow) {
+  const [data, setData] = useState<any>(() => WS_TREE_CACHE.get(task.id) || null);
+  const [loading, setLoading] = useState(false), [error, setError] = useState<string | null>(null), [sortBy, setSortBy] = useState<SortKey>(loadWsSort);
+  const [selected, setSelected] = useState<string | null>(null), [menu, setMenu] = useState<any>(null), [expanded, setExpanded] = useState<Set<string>>(() => topDirs(data));
+  const seqRef = useRef(0), autoTaskRef = useRef<string | null>(data ? task.id : null);
+
+  const load = async (force: boolean) => {
+    if (!force && WS_TREE_CACHE.has(task.id)) { setData(WS_TREE_CACHE.get(task.id)); return; }
+    const seq = ++seqRef.current; setLoading(true); setError(null);
+    const r: UiRow = await queryAction('workspace', 'task.dir', { taskId: task.id }, sessionId);
+    if (seq !== seqRef.current) return;
+    setLoading(false);
+    if (!r.ok) { setError(r.error); return; }
+    const next = r.data || null; if (next) WS_TREE_CACHE.set(task.id, next); setData(next);
+  };
+  useEffect(() => {
+    setData(WS_TREE_CACHE.get(task.id) || null); setError(null); setSelected(null); setMenu(null); autoTaskRef.current = null;
+    load(false); return () => { seqRef.current += 1; };
+  }, [task.id]);
+  useEffect(() => { if (!data || autoTaskRef.current === task.id) return; autoTaskRef.current = task.id; setExpanded(topDirs(data)); }, [data, task.id]);
+  useEffect(() => {
+    if (!menu) return;
+    const close = () => setMenu(null), onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setMenu(null); };
+    for (const ev of ['click', 'resize']) window.addEventListener(ev, close); window.addEventListener('keydown', onKey);
+    return () => { for (const ev of ['click', 'resize']) window.removeEventListener(ev, close); window.removeEventListener('keydown', onKey); };
+  }, [menu]);
+
+  const toggle = (rel: string) => setExpanded(p => { const n = new Set(p); n.has(rel) ? n.delete(rel) : n.add(rel); return n; });
+  const setSort = (v: SortKey) => { setSortBy(v); saveWsSort(v); };
+  const base = String(workspacePath || '').replace(/\/+$/, ''), absRoot = String(task.tempDir || data?.root || ''), relRoot = wsRel(base, absRoot);
+
+  const copyText = (text: string) => copyToast(text, setToast, tr('toast.taskPathCopied'), tr('toast.taskPathCopyFailed'));
+  const addToInput = (info: { rel: string; abs: string; label: string; kind: string }) => {
+    const r: UiRow = insertPathReference(ctx, sessionId, info);
+    setToast?.(r.ok ? { text: tr('toast.pathAddedToInput') } : { text: tr(r.reason === 'no-session' ? 'toast.pathNoSession' : 'toast.pathAddFailed'), kind: 'error' });
+  };
+  const openWithSystem = async (abs: string) => {
+    const r: UiRow = await queryAction('workspace', 'file.open', { taskId: task.id, path: abs, mode: 'system' }, sessionId);
+    if (setToast && !r.ok) setToast({ text: tr('tasks.file.openFailed'), kind: 'error' });
+  };
+  const openAuto = async (abs: string) => { if (!openWorkspaceResource(ctx, abs)) await openWithSystem(abs); };
+  const openMenu = (e: React.MouseEvent, info: UiRow) => { e.preventDefault(); e.stopPropagation(); setMenu({ x: e.clientX + 2, y: e.clientY + 2, ...info }); };
+
+  const entries = Array.isArray(data?.entries) ? data.entries : [], reason = typeof data?.reason === 'string' ? data.reason : '';
+  const sortEntries = (list: UiRow[]) => [...(list || [])].sort((a, b) => {
+    if ((a.kind === 'dir') !== (b.kind === 'dir')) return a.kind === 'dir' ? -1 : 1;
+    if (sortBy === 'size') { const diff = dirSize(b) - dirSize(a); if (diff) return diff; }
+    else if (sortBy === 'time') { const t = String(b.mtime || '').localeCompare(String(a.mtime || '')); if (t) return t; }
+    return String(a.name).localeCompare(String(b.name), undefined, { numeric: true });
+  });
+
+  const rows: React.ReactNode[] = [];
+  const walk = (list: UiRow[], depth: number, prefix: string, parentAbs: string) => sortEntries(list).forEach(entry => {
+    const rel = prefix ? `${prefix}/${entry.name}` : String(entry.name), abs = `${parentAbs || absRoot}/${entry.name}`;
+    const isDir = entry.kind === 'dir', open = isDir && expanded.has(rel), kids = isDir && Array.isArray(entry.children) ? entry.children : [];
+    const info = { rel: wsRel(base, abs), abs, label: String(entry.name), kind: entry.kind };
+    const size = isDir ? (kids.length ? tr(kids.length === 1 ? 'tasks.detail.dirCountOne' : 'tasks.detail.dirCount', kids.length === 1 ? undefined : { n: kids.length }) : '') : formatBytes(entry.size);
+    rows.push(<div key={rel} className={'pl-ws-row' + (isDir ? ' dir' : '') + (selected === rel ? ' sel' : '')} style={{ paddingLeft: `${8 + depth * 14}px` }} title={rel}
+      onClick={() => (isDir ? toggle(rel) : setSelected(rel))} onDoubleClick={e => { e.preventDefault(); openAuto(abs); }} onContextMenu={e => openMenu(e, info)}>
+      <span className="pl-ws-chev" aria-hidden="true">{isDir ? <WsChevron open={open} /> : null}</span>
+      {isDir ? <span className="pl-ws-ico folder"><FolderGlyph open={open} /></span> : <span className="pl-ws-ico file" aria-hidden="true" dangerouslySetInnerHTML={{ __html: fileIconSvg(entry.name, entry.kind) }} />}
+      <span className="pl-ws-name">{entry.name}</span><span className="pl-ws-size">{size}</span><span className="pl-ws-time" title={timeTitle(entry.mtime)}>{friendlyTimeText(entry.mtime)}</span></div>);
+    if (open) walk(kids, depth + 1, rel, abs);
+  });
+  walk(entries, 0, '', absRoot);
+
+  const stateMsg = loading ? tr('tasks.detail.filesLoading') : error || reason || (!entries.length ? tr('tasks.detail.filesEmpty') : '');
+  const menuActions: Array<[string, () => void]> = menu ? [
+    ['tasks.file.openDsh', () => openAuto(menu.abs)], ['tasks.file.openFinder', () => openWithSystem(menu.abs)],
+    ['tasks.detail.copyRelPath', () => copyText(menu.rel)], ['tasks.detail.copyAbsPath', () => copyText(menu.abs)],
+    ['tasks.detail.addToInput', () => addToInput({ rel: menu.rel, abs: menu.abs, label: menu.label, kind: menu.kind })],
+  ] : [];
+  return (<div className="pl-ws"><div className="pl-ws-pathrow">
+    <code className="pl-ws-path" title={absRoot || ''} onContextMenu={e => openMenu(e, { rel: relRoot, abs: absRoot, label: String(relRoot || '').split('/').pop() || '', kind: 'dir' })}>{relRoot || tr('tasks.emptyValue')}</code>
+    <button className="pl-iconbtn" type="button" onClick={() => load(true)} title={tr('tasks.detail.filesRefresh')} aria-label={tr('tasks.detail.filesRefresh')}>⟳</button></div>
+    {stateMsg ? <div className="pl-ws-state">{stateMsg}</div> : <div className="pl-ws-tree" aria-label={tr('tasks.detail.workspaceLabel')}><div className="pl-ws-head">
+      {HEAD_COLS.map(([k, cls, tip, lbl]) => <button key={k} type="button" className={[cls, sortBy === k && 'on'].filter(Boolean).join(' ')} title={tr(tip)} onClick={() => setSort(k)}>{tr(lbl)}</button>)}
+    </div>{data?.truncated ? <div className="pl-ws-banner">{tr('tasks.detail.filesTruncated')}</div> : null}{rows}</div>}
+    {menu ? <div className="pl-ctxmenu" style={{ left: Math.min(menu.x, Math.max(8, (window.innerWidth || 1200) - 190)), top: menu.y }} role="menu" onClick={e => e.stopPropagation()}>
+      {menuActions.map(([k, fn]) => <button key={k} role="menuitem" onClick={() => { fn(); setMenu(null); }}>{tr(k)}</button>)}</div> : null}</div>);
 }

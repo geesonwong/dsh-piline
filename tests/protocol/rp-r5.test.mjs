@@ -8,7 +8,7 @@ import { mkdtempSync, mkdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PilineService } from '../../lib/host/service.js';
-import { newTestService } from '../fixtures/seed-fixture.mjs';
+import { newTestService, withTopLevelSessions } from '../fixtures/seed-fixture.mjs';
 import { registerAutomation } from '../../lib/host/tools.js';
 import { PILINE_SKILLS } from '../../lib/host/skills.js';
 
@@ -81,7 +81,9 @@ test('R4-A: three skills registered via ctx.skills with non-empty bodies and key
       assert.ok(def.content && def.content.length > 100, `${def.name} body non-empty`);
     }
     const l1 = registered.find(d => d.name === 'piline-l1');
-    assert.ok(l1.content.includes('agentId'), 'piline-l1 carries the agentId directive');
+    /* v0.4.0 消息机制：L1 不再派生/绑定 L2，所以不再有 agentId 派生指令；改为守住「只做自己名下环节、不派生 L2」这条新规。 */
+    assert.ok(l1.content.includes('l1_owner'), 'piline-l1 tells the L1 to work only its own l1_owner nodes');
+    assert.ok(l1.content.includes('不要自己用') && l1.content.includes('派生 L2'), 'piline-l1 forbids the L1 from deriving L2 itself');
     assert.ok(l1.content.includes('结束回合'), 'piline-l1 states turn-end is fine');
     const node = registered.find(d => d.name === 'piline-node');
     assert.ok(node.content.includes('piline_consult') && node.content.includes('piline_artifact_put'));
@@ -95,7 +97,7 @@ test('R4-B (D10=B flattened): /piline-run command - dry-run failures with reason
   const { ctx, root } = make({ skills: { register: () => () => {} }, commands: { register: def => { commands.set(def.name, def); return () => {}; } } });
   const svc = newTestService(ctx, {});
   registerAutomation(ctx, svc);
-  svc.attachRuntime(fakeRuntime());
+  svc.attachRuntime(withTopLevelSessions(fakeRuntime()));
   const agent = { id: 'main-1' };
   const call = (name, rawInput) => commands.get(name).handler({ agent, rawInput, signal: undefined });
   try {
@@ -140,10 +142,10 @@ test('R4-B (D10=B flattened): /piline-run command - dry-run failures with reason
 test('R4-C1: bindL2 resolves a spawn-tool NAME handle through subagents.resolveName', async () => {
   const { root, ctx } = make();
   const svc = newTestService(ctx, {});
-  svc.attachRuntime(fakeRuntime({
+  svc.attachRuntime(withTopLevelSessions(fakeRuntime({
     resolveName: async (agent, name) => (name === 'aud-x/dev-x' ? 'dev-live' : null),
     namesOf: () => ({ children: ['aud-x/dev-x'] }),
-  }));
+  })));
   try {
     const graph = publishGraph(svc, '句柄解析流', [
       { key: 'start', name: '开始', nodeRole: 'start', kind: 'marker' },
@@ -156,7 +158,7 @@ test('R4-C1: bindL2 resolves a spawn-tool NAME handle through subagents.resolveN
     const n2 = svc.db.prepare("SELECT * FROM nodes WHERE task_id=? AND template_node_key='n2'").get(run.taskId);
     // the handle is NOT a known session id: resolution must kick in
     const bind = await svc.bindL2(run.l1SessionId, { childSessionId: 'aud-x/dev-x', nodeId: n2.id, agentId: 'test_dev' }, { id: run.l1SessionId });
-    const inst = svc.db.prepare("SELECT session_id FROM agent_instances WHERE task_id=? AND agent_id='test_dev'").get(run.taskId);
+    const inst = svc.db.prepare("SELECT session_id FROM agent_sessions WHERE task_id=? AND agent_id='test_dev'").get(run.taskId);
     assert.equal(inst.session_id, 'dev-live', 'resolved session bound to the instance');
     assert.equal(svc.roleOf('dev-live').agentInstanceId !== null, true);
     void bind;
@@ -166,7 +168,7 @@ test('R4-C1: bindL2 resolves a spawn-tool NAME handle through subagents.resolveN
 test('R4-C2: Agent-facing returns are task-scoped (no other tasks, no graphs)', async () => {
   const { root, ctx } = make();
   const svc = newTestService(ctx, {});
-  svc.attachRuntime(fakeRuntime());
+  svc.attachRuntime(withTopLevelSessions(fakeRuntime()));
   try {
     const g1 = publishGraph(svc, '范围流甲', [
       { key: 'start', name: '开始', nodeRole: 'start', kind: 'marker' },
@@ -199,7 +201,7 @@ test('R4-C2: Agent-facing returns are task-scoped (no other tasks, no graphs)', 
 test('R4-C4: derived prompts carry the artifact-registration and end-of-turn conventions', async () => {
   const { root, ctx } = make();
   const svc = newTestService(ctx, {});
-  svc.attachRuntime(fakeRuntime());
+  svc.attachRuntime(withTopLevelSessions(fakeRuntime()));
   try {
     const graph = publishGraph(svc, '提示词约定流', [
       { key: 'start', name: '开始', nodeRole: 'start', kind: 'marker' },
@@ -214,7 +216,7 @@ test('R4-C4: derived prompts carry the artifact-registration and end-of-turn con
     assert.ok(bind.l2Prompt.includes('piline_artifact_put'), 'L2 prompt requires artifact registration');
     const l1Prompt = svc.db.prepare("SELECT prompt_snapshot FROM node_runs ORDER BY created_at DESC LIMIT 1").get()?.prompt_snapshot || '';
     void l1Prompt;
-    const { l1ProtocolLines } = await import('../../lib/host/tasks.js');
+    const { l1ProtocolLines } = await import('../../lib/host/domain/task-engine.js');
     const lines = l1ProtocolLines().join('\n');
     assert.ok(lines.includes('正常结束回合'), 'L1 protocol states end-of-turn is fine');
     assert.ok(lines.includes('唤醒'), 'L1 protocol states the engine wakes it');

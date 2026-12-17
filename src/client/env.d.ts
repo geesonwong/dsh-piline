@@ -17,6 +17,8 @@ declare module 'react' {
   export import Component = React.Component;
   export const Fragment: any;
   export function createElement(type: any, props?: any, ...children: any[]): React.ReactElement;
+  export function createContext<T = any>(defaultValue: T): { Provider: any; Consumer: any; displayName?: string };
+  export function useContext<T>(context: { Provider: any; Consumer: any }): T;
   export function useState<T = any>(init: T | (() => T)): [T, (next: T | ((prev: T) => T)) => void];
   export function useState<T = any>(): [T | undefined, (next: T | undefined | ((prev: T | undefined) => T | undefined)) => void];
   export function useEffect(effect: () => void | (() => void), deps?: readonly any[]): void;

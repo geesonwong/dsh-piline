@@ -19,7 +19,7 @@ import { mkdtempSync, mkdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PilineService } from '../../lib/host/service.js';
-import { newTestService } from '../fixtures/seed-fixture.mjs';
+import { newTestService, withTopLevelSessions } from '../fixtures/seed-fixture.mjs';
 import { createDispatcher } from '../../lib/host/dispatch.js';
 
 function make() {
@@ -73,9 +73,9 @@ async function start(svc, title, graph) {
   assert.equal(run.l1Pending, false);
   const nodes = svc.db.prepare('SELECT * FROM nodes WHERE task_id=?').all(run.taskId);
     /* E2E-5: the developer L2 (bound to a live session) claims/completes n2. */
-    const l2i = svc.db.prepare("SELECT * FROM agent_instances WHERE task_id=? AND kind='L2'").get(run.taskId);
+    const l2i = svc.db.prepare("SELECT * FROM agent_sessions WHERE task_id=? AND role='L2'").get(run.taskId);
     svc.bindTaskSession({ taskId: run.taskId, role: 'L2', sessionId: 'dev1', parentSessionId: run.l1SessionId, agentId: l2i.agent_id, agentInstanceId: l2i.id, nodeId: nodes.find(nd => nd.template_node_key === 'n2').id });
-    svc.db.prepare("UPDATE agent_instances SET session_id='dev1' WHERE id=?").run(l2i.id);
+    svc.db.prepare("UPDATE agent_sessions SET session_id='dev1' WHERE id=?").run(l2i.id);
     return {
       run, l1: run.l1SessionId, l2i,
       n1: nodes.find(nd => nd.template_node_key === 'n1'),
@@ -94,7 +94,7 @@ const consultRow = (svc, id) => svc.db.prepare('SELECT * FROM agent_consults WHE
 
 test('legal consult: pending row, routed session, consult.incoming queued, zero state change', async () => {
   const { root, ctx } = make(); const svc = newTestService(ctx, {});
-  svc.attachRuntime(fakeRuntime());
+  svc.attachRuntime(withTopLevelSessions(fakeRuntime()));
   try {
     const g = publishGraph(svc, '询问合法流');
     const a = await start(svc, '询问合法', g);
@@ -109,9 +109,10 @@ test('legal consult: pending row, routed session, consult.incoming queued, zero 
     const m = consultRow(svc, result.messageId);
     assert.equal(m.status, 'pending');
     assert.equal(m.target_node_id, a.n2.id);
-    const routed = svc.db.prepare('SELECT session_id FROM agent_instances WHERE id=?').get(
-      svc.db.prepare("SELECT agent_instance_id FROM node_runs WHERE node_id=? AND status='completed' ORDER BY iteration DESC LIMIT 1").get(a.n2.id).agent_instance_id);
-    assert.equal(m.target_session_id, routed.session_id);
+    const routed = svc.db.prepare('SELECT id,session_id FROM agent_sessions WHERE id=?').get(
+      svc.db.prepare("SELECT session_id FROM node_runs WHERE node_id=? AND status='completed' ORDER BY iteration DESC LIMIT 1").get(a.n2.id).session_id);
+    assert.equal(m.target_session_id, routed.id, 'v0.4 M4：target_session_id 指向会话行');
+    assert.equal(m.target_runtime_session_id, routed.session_id, 'DSH 会话 id 存 target_runtime_session_id');
     assert.ok(m.question.includes('实现里登录失败有没有锁定'));
     const incoming = svc.db.prepare("SELECT * FROM dispatches WHERE task_id=? AND type='consult.incoming' AND state='pending'").all(a.run.taskId);
     assert.equal(incoming.length, 1);
@@ -132,7 +133,7 @@ test('legal consult: pending row, routed session, consult.incoming queued, zero 
 
 test('cross-task target is refused: keys resolve only inside the caller task', async () => {
   const { root, ctx } = make(); const svc = newTestService(ctx, {});
-  svc.attachRuntime(fakeRuntime());
+  svc.attachRuntime(withTopLevelSessions(fakeRuntime()));
   try {
     // Task A runs a graph whose version has NO node 'solo'; task B's graph has it.
     const a = await start(svc, '任务甲');
@@ -156,7 +157,7 @@ test('cross-task target is refused: keys resolve only inside the caller task', a
 
 test('target without a completed attempt is refused', async () => {
   const { root, ctx } = make(); const svc = newTestService(ctx, {});
-  svc.attachRuntime(fakeRuntime());
+  svc.attachRuntime(withTopLevelSessions(fakeRuntime()));
   try {
     const a = await start(svc, '无产出拒绝');
     assert.throws(() => svc.consult(a.l1, { targetNodeKey: 'n2', question: '还没产出就问' }), /completed/i);
@@ -164,32 +165,31 @@ test('target without a completed attempt is refused', async () => {
   } finally { close(svc, root); }
 });
 
-test('closed routed instance: unroutable + node.needsInstance to L1, no consult.incoming', async () => {
+test('closed routed instance: unroutable is returned to the asker, L1 is not woken, no consult.incoming', async () => {
   const { root, ctx } = make(); const svc = newTestService(ctx, {});
-  svc.attachRuntime(fakeRuntime());
+  svc.attachRuntime(withTopLevelSessions(fakeRuntime()));
   try {
     const a = await start(svc, '路由失败');
     a.completeN2();
     // Close the instance that actually ran the target node (completeN2 ran as
     // the L1, so the completed run belongs to the L1 instance).
-    const runnerId = svc.db.prepare("SELECT agent_instance_id FROM node_runs WHERE node_id=? AND status='completed' ORDER BY iteration DESC LIMIT 1").get(a.n2.id).agent_instance_id;
-    svc.db.prepare("UPDATE agent_instances SET status='closed' WHERE id=?").run(runnerId);
+    const runnerId = svc.db.prepare("SELECT session_id FROM node_runs WHERE node_id=? AND status='completed' ORDER BY iteration DESC LIMIT 1").get(a.n2.id).session_id;
+    svc.db.prepare("UPDATE agent_sessions SET status='closed' WHERE id=?").run(runnerId);
     const result = svc.consult(a.l1, { targetNodeKey: 'n2', question: '实例没了怎么问' });
     assert.equal(result.status, 'unroutable');
     const m = consultRow(svc, result.messageId);
     assert.equal(m.status, 'unroutable');
     assert.equal(m.target_session_id, null);
     assert.equal(svc.db.prepare("SELECT count(*) n FROM dispatches WHERE task_id=? AND type='consult.incoming'").get(a.run.taskId).n, 0);
-    const needs = svc.db.prepare("SELECT * FROM dispatches WHERE task_id=? AND type='node.needsInstance' AND state='pending'").all(a.run.taskId);
-    assert.equal(needs.length, 1);
-    assert.equal(needs[0].target_session_id, a.l1, 'L1 is told to re-derive');
-    assert.equal(JSON.parse(needs[0].payload_json).targetNodeName, '实现');
+    /* v0.4.0 消息机制：路由失败不再叫醒 L1 去「重新派生」——执行者没有在线会话时，引擎的巡检会自己代为派生。 */
+    assert.equal(svc.db.prepare("SELECT count(*) n FROM dispatches WHERE task_id=? AND type='node.needsInstance'").get(a.run.taskId).n, 0, 'the L1 is not woken to re-derive');
+    assert.equal(result.status, 'unroutable', 'the asker is told the consult could not be routed');
   } finally { close(svc, root); }
 });
 
 test('reply flow: routed session answers, consult.answered queued; double reply 409; outsider 403', async () => {
   const { root, ctx } = make(); const svc = newTestService(ctx, {});
-  svc.attachRuntime(fakeRuntime());
+  svc.attachRuntime(withTopLevelSessions(fakeRuntime()));
   try {
     const a = await start(svc, '回复流');
     a.completeN2();
@@ -216,7 +216,7 @@ test('reply flow: routed session answers, consult.answered queued; double reply 
 
 test('dispatcher tick lazily expires overdue pending asks and queues ask.expired', async () => {
   const { root, ctx } = make(); const svc = newTestService(ctx, {});
-  svc.attachRuntime(fakeRuntime());
+  svc.attachRuntime(withTopLevelSessions(fakeRuntime()));
   try {
     const { run, l1 } = await start(svc, '过期扫描');
     const created = await svc.askUser(l1, { question: '会不会过期？', options: ['继续'] });

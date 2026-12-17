@@ -1,7 +1,7 @@
 // N1/N2 真机缺陷回归：绑定后的 L2 会话走完整链路。
 //   - piline_agent_bind 用 Agent 的 name（如 'PM'）也能解析，并把 child session
-//     落到 agent_instances.session_id（roleOf().agentInstanceId 非空）；
-//   - L2 claim → node_runs.agent_instance_id 非空；
+//     落到 agent_sessions.session_id（roleOf().agentInstanceId 非空）；
+//   - L2 claim → node_runs.session_id 非空；
 //   - L1 consult 已完成的 L2 节点 → pending + consult.incoming 送达 L2 会话；
 //   - L2 ask_user（无弹窗、pending）→ 收件箱回答 → ask.answered 送达 L2 会话；
 //   - 未绑定实例的 L2 调 consult/ask/notify → actor/no-instance（不是 DB CHECK 错）；
@@ -14,7 +14,7 @@ import { mkdtempSync, mkdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PilineService } from '../../lib/host/service.js';
-import { newTestService } from '../fixtures/seed-fixture.mjs';
+import { newTestService, withTopLevelSessions } from '../fixtures/seed-fixture.mjs';
 
 function make() {
   const root = mkdtempSync(join(tmpdir(), 'piline-n1-'));
@@ -53,7 +53,7 @@ const seedAgentId = (svc, name) => { svc.ensure(svc.currentSessionId); return sv
 
 test('bound L2 full chain: bind by agent NAME lands the session on the instance; claim/consult/ask all attribute correctly', async () => {
   const { root, ctx } = make(); const svc = newTestService(ctx, {});
-  svc.attachRuntime(fakeRuntime());
+  svc.attachRuntime(withTopLevelSessions(fakeRuntime()));
   try {
     // test_dev 是测试夹具建的工作区 Agent；L1 用 NAME（真机行为）绑定
     const agentId = seedAgentId(svc, 'test_dev');
@@ -75,28 +75,29 @@ test('bound L2 full chain: bind by agent NAME lands the session on the instance;
     svc.onSubagentStart({ id: 'dev-live', parentSessionId: run.l1SessionId });
     const bind = await svc.bindL2(run.l1SessionId, { childSessionId: 'dev-live', nodeId: n2.id, agentId: 'test_dev' });
     assert.equal(bind.agentId, agentId);
-    const inst = svc.db.prepare('SELECT * FROM agent_instances WHERE id=?').get(bind.agentInstanceId || svc.db.prepare('SELECT id FROM agent_instances WHERE task_id=? AND agent_id=?').get(run.taskId, agentId).id);
-    assert.equal(inst.session_id, 'dev-live', 'N1: child session lands on agent_instances.session_id');
-    const sess = svc.db.prepare('SELECT agent_instance_id FROM agent_sessions WHERE session_id=?').get('dev-live');
-    assert.equal(sess.agent_instance_id, inst.id, 'agent_sessions carries the instance');
+    const inst = svc.db.prepare('SELECT * FROM agent_sessions WHERE id=?').get(bind.agentInstanceId || svc.db.prepare('SELECT id FROM agent_sessions WHERE task_id=? AND agent_id=?').get(run.taskId, agentId).id);
+    assert.equal(inst.session_id, 'dev-live', 'N1: child session lands on agent_sessions.session_id');
+    const sess = svc.db.prepare('SELECT id,session_id FROM agent_sessions WHERE session_id=?').get('dev-live');
+    assert.equal(sess.id, inst.id, 'agent_sessions row is the instance');
     const role = svc.roleOf('dev-live');
     assert.equal(role.agentInstanceId, inst.id, 'roleOf().agentInstanceId non-null for L2');
     assert.equal(role.nodeId, n2.id);
 
-    // L2 claim → node_runs.agent_instance_id non-null (n1 done first so n2 ready)
+    // L2 claim → node_runs.session_id non-null (n1 done first so n2 ready)
     svc.claimNode(run.l1SessionId, { nodeId: n1.id });
     svc.completeNode(run.l1SessionId, { nodeId: n1.id, evidence: 'n1 done' });
     svc.claimNode('dev-live', { nodeId: n2.id });
     const nodeRun = svc.db.prepare("SELECT * FROM node_runs WHERE node_id=? AND status='running'").get(n2.id);
-    assert.equal(nodeRun.agent_instance_id, inst.id, 'claim attributes the run to the L2 instance');
+    assert.equal(nodeRun.session_id, inst.id, 'claim attributes the run to the L2 instance');
     svc.completeNode('dev-live', { nodeId: n2.id, evidence: 'done' });
 
     // L1 consults the completed L2 node → pending, consult.incoming reaches dev-live
     const c = svc.consult(run.l1SessionId, { targetNodeKey: 'n2', question: '怎么实现的？' });
     assert.equal(c.status, 'pending');
     const m = svc.db.prepare('SELECT * FROM agent_consults WHERE id=?').get(c.messageId);
-    assert.ok(m.from_agent_instance_id, 'consult row carries the asking instance');
-    assert.equal(m.target_session_id, 'dev-live');
+    assert.ok(m.from_session_id, 'consult row carries the asking instance');
+    assert.equal(m.target_session_id, inst.id, 'consult target points at the session row');
+    assert.equal(m.target_runtime_session_id, 'dev-live', 'consult keeps the DSH runtime session id');
     const incoming = svc.db.prepare("SELECT * FROM dispatches WHERE task_id=? AND type='consult.incoming' AND state='pending'").all(run.taskId);
     assert.equal(incoming.length, 1);
     assert.equal(incoming[0].target_session_id, 'dev-live');
@@ -105,7 +106,7 @@ test('bound L2 full chain: bind by agent NAME lands the session on the instance;
 
 test('L2 ask_user (pending) answered in the inbox queues ask.answered to the L2 session', async () => {
   const { root, ctx } = make(); const svc = newTestService(ctx, {});
-  svc.attachRuntime(fakeRuntime());
+  svc.attachRuntime(withTopLevelSessions(fakeRuntime()));
   try {
     const agentId = seedAgentId(svc, 'test_dev');
     const graph = publishGraph(svc, 'N1提问流', [
@@ -123,11 +124,11 @@ svc.bindL2(run.l1SessionId, { childSessionId: 'dev-live', nodeId: n2.id, agentId
     const role = svc.roleOf('dev-live');
     assert.ok(role.agentInstanceId, 'L2 instance bound');
 
-    // No userQuestions channel → pending; actor_agent_instance_id must be set
+    // No userQuestions channel → pending; actor_session_id must be set
     const result = await svc.askUser('dev-live', { question: '用哪个库？' });
     assert.equal(result.pending, true);
     const m = svc.db.prepare('SELECT * FROM human_asks WHERE id=?').get(result.messageId);
-    assert.ok(m.actor_agent_instance_id, 'N1: ask rows carry the asking instance');
+    assert.ok(m.actor_session_id, 'N1: ask rows carry the asking instance');
 
     // Inbox answer (no hanging tool call) → ask.answered pushed to dev-live
     svc.answerAsk(result.messageId, '用 pg', 'ui-session-4');
@@ -139,7 +140,7 @@ svc.bindL2(run.l1SessionId, { childSessionId: 'dev-live', nodeId: n2.id, agentId
 
 test('unbound session calling consult/ask_user/notify_user gets actor/no-instance, never a DB CHECK error', async () => {
   const { root, ctx } = make(); const svc = newTestService(ctx, {});
-  svc.attachRuntime(fakeRuntime());
+  svc.attachRuntime(withTopLevelSessions(fakeRuntime()));
   try {
     const graph = publishGraph(svc, '未绑定守卫', [
       { key: 'start', name: '开始', nodeRole: 'start', kind: 'marker' },
@@ -149,7 +150,7 @@ test('unbound session calling consult/ask_user/notify_user gets actor/no-instanc
     const run = await svc.runTask({ graphId: graph.id, title: '未绑定', description: '未绑定正文' }, { id: 'main-1' });
     /* 2026-12-08：开始节点由任务负责人执行，先完成 S 再进入业务节点。 */
     passStartNode(svc, run.l1SessionId, run.taskId);
-    // a session bound to the task but with NO agent_instance_id
+    // a session bound to the task but with NO session_id
     svc.bindTaskSession({ taskId: run.taskId, role: 'L2', sessionId: 'naked', parentSessionId: run.l1SessionId });
     for (const call of [
       () => svc.consult('naked', { targetNodeKey: 'n1', question: 'x' }),
@@ -168,7 +169,7 @@ test('unbound session calling consult/ask_user/notify_user gets actor/no-instanc
 
 test('N2: a node assigned to the L1 own agent stays claimable by the L1', async () => {
   const { root, ctx } = make(); const svc = newTestService(ctx, {});
-  svc.attachRuntime(fakeRuntime());
+  svc.attachRuntime(withTopLevelSessions(fakeRuntime()));
   try {
     const graph = publishGraph(svc, 'N2自领流', [
       { key: 'start', name: '开始', nodeRole: 'start', kind: 'marker' },

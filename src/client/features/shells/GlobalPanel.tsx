@@ -8,30 +8,34 @@ import { WorkflowWorkspace } from '../workflows/WorkflowWorkspace';
 import { AgentPage } from '../agents/AgentPage';
 import { SkillsPage } from '../skills/SkillsPage';
 import { PanelShell, Skel, TabButton, toastError, usePanelAct } from './PanelShell';
+import type { UiRow } from '../../lib/types';
 
-const kv = (label: string, value: any) => <div className="pl-kv" key={label}><span>{label}</span>{value}</div>;
+const kv = (label: string, value: UiRow) => <div className="pl-kv" key={label}><span>{label}</span>{value}</div>;
 
-export function GlobalPanel({ ctx }: any) {
+export function GlobalPanel({ ctx }: UiRow) {
   useLang();
-  const { state, error, reload, updatedAt }: any = usePiline('global'), design: any = usePiline('globalDesign');
+  const { state, error, reload, updatedAt }: UiRow = usePiline('global'), design: UiRow = usePiline('globalDesign');
   const [tab, setTab] = useState('workflows'), [toast, setToast] = useState<any>(null), [selectedGraph, setSelectedGraph] = useState<string | null>(null);
-  const [dialog, setDialog] = useState<any>(null), [copyResult, setCopyResult] = useState<{ type: string; result: any } | null>(null);
+  const [dialog, setDialog] = useState<any>(null), [copyResult, setCopyResult] = useState<{ type: string; result: UiRow } | null>(null);
   const { busy, setBusy, act } = usePanelAct('global', setToast);
 
-  const copyToWorkspace = async (type: string, payload: any) => {
+  const copyToWorkspace = async (type: string, payload: UiRow) => {
     const sid = latestWorkspaceSessionId(); if (!sid) { setToast({ text: tr('workflows.templateNeedWorkspace'), kind: 'error' }); return { ok: false }; }
-    setBusy(true); const r: any = await postAction('workspace', type, payload, sid); setBusy(false);
+    setBusy(true); const r: UiRow = await postAction('workspace', type, payload, sid); setBusy(false);
     if (r.ok) { setCopyResult({ type, result: r.data?.result || {} }); return { ok: true }; }
     toastError(setToast, r.error, r.code); return r;
   };
   const refreshAll = () => { reload(); load('globalDesign'); }, boundSid = latestWorkspaceSessionId(), g = state?.global || {}, meta = g.meta || {};
+  /* v29：共享 Agent 的直接对话落在某个项目工作区；「最近对话」与模型记忆读该工作区状态（未绑定工作区时为空）。 */
+  const wsState: UiRow | null = usePiline('workspace', boundSid).state;
   const graphs = design.state?.graphs || [], agents = design.state?.agents || [];
+  const panel = { scope: 'global' as const, sessionId: boundSid, act, busy, setToast, ctx, state: design.state || undefined, agents };
 
   const copyModal = copyResult ? (() => {
     const r = copyResult.result || {}, title = tr(copyResult.type === 'agent.instantiate' ? 'instantiate.titleAgent' : 'instantiate.titleWorkflow');
     const rows: Array<[string, string]> = [
       ...(r.graphName ? [[tr('instantiate.workflowCreated'), r.graphName] as [string, string]] : []),
-      ...(r.agents || []).map((a: any) => [tr(a.reused ? 'instantiate.agentReused' : 'instantiate.agentCreated'), a.name || a.agentId] as [string, string]),
+      ...(r.agents || []).map((a: UiRow) => [tr(a.reused ? 'instantiate.agentReused' : 'instantiate.agentCreated'), a.name || a.agentId] as [string, string]),
       ...(r.skills?.length ? [[tr('instantiate.skills'), r.skills.join('、')] as [string, string]] : []), ...(r.skipped?.length ? [[tr('instantiate.skipped'), r.skipped.join('、')] as [string, string]] : []),
       ...(r.warnings || []).map((w: string) => [tr('instantiate.warnings'), w] as [string, string]),
     ];
@@ -40,23 +44,23 @@ export function GlobalPanel({ ctx }: any) {
       <div className="pl-newtask-actions"><button className="pl-button" onClick={() => setCopyResult(null)}>{tr('common.close')}</button><button className="pl-button primary" onClick={() => { setCopyResult(null); openAgentSession(ctx, latestWorkspaceSessionId()); }}>{tr('instantiate.open')}</button></div></Modal>);
   })() : null;
 
-  return (<PanelShell className="pl-root pl-page-global" subtitle={tr('nav.pageGlobal')} tabsAriaLabel={tr('nav.viewGlobal')}
+  return (<PanelShell panel={panel} className="pl-root pl-page-global" subtitle={tr('nav.pageGlobal')} tabsAriaLabel={tr('nav.viewGlobal')}
     tabsContent={[['workflows', 'nav.tabWorkflows'], ['agents', 'nav.tabAgents'], ['skills', 'nav.tabSkills'], ['settings', 'nav.tabSettings']].map(([key, i18n]) => <TabButton key={key} on={tab === key} onClick={() => { setTab(key); setDialog(null); }}>{tr(i18n)}</TabButton>)}
     updatedAt={design.updatedAt || updatedAt} hasState={Boolean(state)} error={error} errorMessage={tr('toast.loadErrorGlobal', { error })} onReload={reload} draftOpen={Boolean(dialog)} dataMovedText={tr('common.dataMoved')} onRefreshData={refreshAll}
     extraToolsBefore={boundSid ? <button className="pl-button ghost" title={boundSid} onClick={() => openAgentSession(ctx, boundSid)}>{tr('nav.backSession')}</button> : null}
     extraToolsAfter={(error || sseState.phase !== 'open') ? <button className="pl-button ghost" onClick={refreshAll}>{tr('common.refresh')}</button> : null}
     toast={toast} setToast={setToast} overlays={(dialog || copyModal) ? <>{dialog ? <PromptDialog {...dialog} busy={busy} onClose={() => setDialog(null)} /> : null}{copyModal}</> : null}>
-    {tab === 'workflows' ? <div className="pl-page pl-page-workflows">{design.state ? <WorkflowWorkspace scope="global" graphs={graphs} agents={agents} act={act} busy={busy} setToast={setToast} setDialog={setDialog} selectedId={selectedGraph} onSelect={setSelectedGraph} copyToWorkspace={copyToWorkspace} ctx={ctx} surface="main" /> : <Skel label={tr('common.loadingWorkflow')} />}</div>
-      : tab === 'agents' ? <div className="pl-page pl-page-agents"><AgentPage scope="global" agents={agents} graphs={graphs} act={act} busy={busy} sessionId={boundSid} copyAgent={(a: any) => copyToWorkspace('agent.instantiate', { agentId: a.sourceId || a.id })} /></div>
+    {tab === 'workflows' ? <div className="pl-page pl-page-workflows">{design.state ? <WorkflowWorkspace graphs={graphs} agents={agents} setDialog={setDialog} selectedId={selectedGraph} onSelect={setSelectedGraph} copyToWorkspace={copyToWorkspace} surface="main" /> : <Skel label={tr('common.loadingWorkflow')} />}</div>
+      : tab === 'agents' ? <div className="pl-page pl-page-agents"><AgentPage agents={agents} graphs={graphs} chats={wsState?.agentChats || []} models={wsState?.agentChatModels || {}} efforts={wsState?.agentChatEfforts || {}} copyAgent={(a: UiRow) => copyToWorkspace('agent.instantiate', { agentId: a.sourceId || a.id })} /></div>
       : tab === 'skills' ? <div className="pl-page pl-page-skills"><SkillsPage scope="global" /></div>
       : (<div className="pl-page pl-page-settings"><div className="pl-global-grid">
         <div className="pl-card pl-global-card"><h3>{tr('settings.instanceSection')}</h3>
           {kv(tr('settings.pluginVersion'), <strong>{meta.pluginVersion || '—'}</strong>)}{kv(tr('settings.globalSchema'), <strong>{`v${meta.schemaVersion || '—'}`}</strong>)}
           {kv(tr('settings.instanceId'), <code>{meta.instanceId || '—'}</code>)}{kv(tr('settings.globalLibrary'), <code title={g.dbPath}>{g.dbPath || '—'}</code>)}</div>
         <div className="pl-card pl-global-card"><h3>{tr('settings.globalSettingsTitle')}</h3>
-          {g.settings?.length ? g.settings.map((x: any, i: number) => <div className="pl-kv" key={x.key || i}><span>{x.key}</span><strong>{x.value}</strong></div>) : <div className="pl-empty" style={{ padding: '18px 0' }}>{tr('empty.globalSettings')}</div>}</div>
+          {g.settings?.length ? g.settings.map((x: UiRow, i: number) => <div className="pl-kv" key={x.key || i}><span>{x.key}</span><strong>{x.value}</strong></div>) : <div className="pl-empty" style={{ padding: '18px 0' }}>{tr('empty.globalSettings')}</div>}</div>
         <div className="pl-card pl-global-card"><h3>{tr('settings.workspacesTitle')}</h3>
-          {state?.workspaces?.length ? state.workspaces.map((w: any) => <div className="pl-global-ws-row" key={w.id}><div><strong>{w.title || w.path}</strong><div className="pl-muted pl-mono" title={w.path}>{w.path}</div></div><span className="pl-muted">{tr('settings.sessionCount', { n: w.sessions })}</span></div>)
+          {state?.workspaces?.length ? state.workspaces.map((w: UiRow) => <div className="pl-global-ws-row" key={w.id}><div><strong>{w.title || w.path}</strong><div className="pl-muted pl-mono" title={w.path}>{w.path}</div></div><span className="pl-muted">{tr('settings.sessionCount', { n: w.sessions })}</span></div>)
             : <div className="pl-empty" style={{ padding: '18px 0' }}>{tr('empty.workspaces')}</div>}</div>
       </div><div className="pl-global-note">{tr('settings.workspaceHint')}</div></div>)}</PanelShell>);
 }

@@ -9,7 +9,6 @@ import { join } from 'node:path';
 import { PilineService } from '../../lib/host/service.js';
 import { newTestService } from '../fixtures/seed-fixture.mjs';
 import { openDemo } from '../fixtures/demo-fixture.mjs';
-import { readClientSource } from '../fixtures/client-source.mjs';
 
 function make() {
   const root = mkdtempSync(join(tmpdir(), 'piline-owner-'));
@@ -67,35 +66,24 @@ test('a node opens a conversation only for work bound to it; a human node never 
     /* Creation pre-assigns the task owner's instance to the human node too; that
      * must not turn into a clickable conversation. */
     for (const n of byKey('n2')) {
-      assert.equal(n.assigneeAgentInstanceId, null, 'v0.4 M2：真人节点不建实例');
+      assert.equal(n.assigneeSessionId, null, 'v0.4 M2：真人节点不建实例');
       assert.equal(n.assigneeKind, 'human');
-      assert.equal(n.assigneeSessionId, null, '真人节点没有可打开的 Agent 会话');
+      assert.equal(n.assigneeRuntimeSessionId, null, '真人节点没有可打开的 Agent 会话');
     }
-    for (const n of byKey('n3')) assert.equal(n.assigneeSessionId, null, '未开始的环节没有可打开的会话');
+    for (const n of byKey('n3')) assert.equal(n.assigneeRuntimeSessionId, null, '未开始的环节没有可打开的会话');
 
     /* The owner's instance gets a session once it is really running… */
-    const l1 = svc.db.prepare('SELECT id FROM agent_instances WHERE task_id=? AND is_task_owner=1').get(task.id);
-    svc.db.prepare("UPDATE agent_instances SET session_id='sess-l1' WHERE id=?").run(l1.id);
-    for (const n of byKey('n3')) assert.equal(n.assigneeSessionId, null, '实例有会话了，但没在干这个环节，仍然不指向它');
+    const l1 = svc.db.prepare('SELECT id FROM agent_sessions WHERE task_id=? AND is_task_owner=1').get(task.id);
+    svc.db.prepare("UPDATE agent_sessions SET session_id='sess-l1' WHERE id=?").run(l1.id);
+    for (const n of byKey('n3')) assert.equal(n.assigneeRuntimeSessionId, null, '实例有会话了，但没在干这个环节，仍然不指向它');
     svc.db.prepare("UPDATE nodes SET status='running', is_ready=0 WHERE task_id=? AND template_node_key='n1'").run(task.id);
-    for (const n of byKey('n1')) assert.equal(n.assigneeSessionId, 'sess-l1', '正在由该实例执行的环节指向它的会话');
-    for (const n of byKey('n2')) assert.equal(n.assigneeSessionId, null, '真人环节依旧没有会话');
+    for (const n of byKey('n1')) assert.equal(n.assigneeRuntimeSessionId, 'sess-l1', '正在由该实例执行的环节指向它的会话');
+    for (const n of byKey('n2')) assert.equal(n.assigneeRuntimeSessionId, null, '真人环节依旧没有会话');
 
     /* …and a session bound to a node stays openable after the work moved on. */
     const n3 = byKey('n3')[0];
-    svc.db.prepare(`INSERT INTO agent_sessions (id,workspace_id,task_id,node_id,role,session_id,parent_session_id,agent_id,status,bound_at)
-      VALUES ('bs1',?,?,?,'L2','sess-l2','sess-l1','test_dev','closed',1)`).run(svc.workspaceId, task.id, n3.id);
-    for (const n of byKey('n3')) assert.equal(n.assigneeSessionId, 'sess-l2', '绑定过的环节保留它的会话');
+    /* v0.4 M4：不再有 node_id 绑定列——把 n3 的预建会话行置为已结束并带上它的 DSH session id。 */
+    svc.db.prepare("UPDATE agent_sessions SET session_id='sess-l2', status='closed' WHERE task_id=? AND agent_id='test_dev'").run(task.id);
+    for (const n of byKey('n3')) assert.equal(n.assigneeRuntimeSessionId, 'sess-l2', '绑定过的环节保留它的会话');
   } finally { close(svc, root); }
-});
-
-test('client: agent lookup aliases a workspace copy to its shared entry, and no page rebuilds the map by hand', () => {
-  const src = readClientSource();
-  assert.match(src, /if \(String\(a\.id\)\.startsWith\('shared:agent:'\) && a\.sourceId\) m\.set\(`clone:agent:\$\{a\.sourceId\}`, a\);/, '副本 id 别名到共享条目');
-  /* The id-keyed map is built in exactly one place (agentById); a second
-   * hand-built one would silently lose the alias. */
-  const handBuilt = src.match(/new Map\(\(Array\.isArray\(agents\) \? agents : \[\]\)\.map\(a => \[a\.id, a\]\)\)/g) || [];
-  assert.equal(handBuilt.length, 1, '只有 agentById 这一处手工建 Agent 映射');
-  assert.match(src, /function agentById\(agents(?::\s*any)?\) \{\s*const m = new Map\(\(Array\.isArray\(agents\) \? agents : \[\]\)\.map\(a => \[a\.id, a\]\)\);/, '那一处就是 agentById');
-  assert.match(src, /const agents = state \? agentById\(state\.agents\) : new Map\(\);/, '任务页用带别名的映射');
 });

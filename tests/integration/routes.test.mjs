@@ -176,6 +176,9 @@ test('GET state, POST action, export and import through the JSON routes', async 
     const stateBody = await stateRes.json();
     assert.equal(stateRes.status, 200);
     assert.equal(stateBody.ok, true);
+    assert.equal(stateBody.rev, x.service.currentRevision(), 'state GET carries the revision of its snapshot');
+    assert.equal(typeof globalBody.rev, 'number', 'global state GET carries a revision');
+    assert.equal(typeof sharedBody.rev, 'number', 'shared design state GET carries a revision');
     assert.equal(stateBody.data.tasks.length, 1);
 
     const t = stateBody.data.tasks[0];

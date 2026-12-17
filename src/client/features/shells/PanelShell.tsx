@@ -1,51 +1,51 @@
-import React, { useState, useEffect, useLayoutEffect, useRef, useCallback } from 'react';
-import { tr, errText, LangButton } from '../../i18n';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { tr, errText, useLang, setLang, LANG_BUTTON_PARTS } from '../../i18n';
 import { postAction } from '../../store/api';
-import { useStoreTick } from '../../store/piline-store';
+import { PanelProvider } from '../../store/panel-context';
+import type { PanelContextValue } from '../../store/panel-context';
+import { useStoreTick, useResize } from '../../store/piline-store';
 import { PlRoot } from '../../store/theme';
 import { nextOverlayKey, OverlaySlot } from '../../bridge/overlay';
 import { copyToClipboard } from '../../bridge/resource';
-import { Icon } from '../../components/Icons';
+import { Icon, LangIcon } from '../../components/Icons';
 import { EscapeCatch } from '../../components/Modal';
-import { LiveBadge, ThemeButton, Toast } from '../../components/FormPrimitives';
+import { LiveBadge, ThemeButton, Toast } from '../../components/FormKit';
 
 export const Skel = ({ label = tr('common.loading') }: { label?: string }) => <div className="pl-skel" aria-label={label}>{[0, 1, 2].map(i => <div key={i} className="pl-skel-row" />)}</div>;
+
 export const toastError = (setToast: any, error: any, code?: any) => setToast({ text: errText(error, code), kind: 'error' });
 export async function copyToast(text: string, setToast: any, okText: string, failText: string) {
-  const ok = text ? await copyToClipboard(text) : false;
-  setToast?.(ok ? { text: okText } : { text: failText, kind: 'error' });
+  const ok = text ? await copyToClipboard(text) : false; setToast?.(ok ? { text: okText } : { text: failText, kind: 'error' });
   return ok;
 }
+
 export function usePanelAct(scope: 'workspace' | 'global', setToast: any, sessionId?: string) {
   const [busy, setBusy] = useState(false);
   const act = useCallback(async (type: string, payload?: any, doneMsg?: any) => {
     setBusy(true); const r: any = await postAction(scope, type, payload, sessionId); setBusy(false);
     if (r.ok) { if (doneMsg !== false) setToast({ text: doneMsg || tr('toast.updated') }); return { ok: true, data: r.data }; }
-    toastError(setToast, r.error, r.code); return r;
-  }, [scope, sessionId]);
+    toastError(setToast, r.error, r.code); return r; }, [scope, sessionId]);
   return { busy, setBusy, act };
 }
+
 export const TabButton = ({ on, onClick, children }: { on: boolean; onClick: () => void; children?: React.ReactNode }) => <button role="tab" aria-selected={on} className={on ? 'on' : ''} onClick={onClick}>{children}</button>;
+function LangButton() {
+  const lang = useLang();
+  const seg = (part: string, on: boolean) => <span className={'seg ' + part + (on ? ' on' : '')} aria-hidden={true}>{part === 'zh' ? (LANG_BUTTON_PARTS[0] || '') : (LANG_BUTTON_PARTS[1] || '')}</span>;
+  return <button type="button" className="pl-lang-btn" data-lang={lang} title={tr('lang.switchAria')} aria-label={tr('lang.switchAria')} onClick={() => setLang(lang === 'zh' ? 'en' : 'zh')}><LangIcon />{seg('zh', lang === 'zh')}<span className="sep" aria-hidden={true}>/</span>{seg('en', lang === 'en')}</button>;
+}
 
 export function PanelShell({
   className = 'pl-root', subtitle, tabsAriaLabel, tabsContent, updatedAt, hasState, error, errorMessage, onReload, draftOpen = false,
-  dataMovedText, onRefreshData, collapsibleTools = false, extraToolsBefore = null, extraToolsAfter = null, topSlot = null, toast, setToast, overlays = null, children,
+  dataMovedText, onRefreshData, collapsibleTools = false, extraToolsBefore = null, extraToolsAfter = null, topSlot = null, toast, setToast, overlays = null, panel, children,
 }: any) {
   const rootRef = useRef<HTMLDivElement>(null), overlayKeyRef = useRef<string | null>(null);
   if (!overlayKeyRef.current) overlayKeyRef.current = nextOverlayKey();
   const [moreOpen, setMoreOpen] = useState(false), [headNarrow, setHeadNarrow] = useState(false);
-  useLayoutEffect(() => {
-    const el = rootRef.current; if (!el || !collapsibleTools) return;
-    const apply = () => setHeadNarrow(el.clientWidth < 620); apply();
-    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(apply) : null;
-    ro?.observe(el); window.addEventListener('resize', apply);
-    return () => { ro?.disconnect(); window.removeEventListener('resize', apply); };
-  }, [collapsibleTools]);
+  useResize(rootRef, () => { if (collapsibleTools) setHeadNarrow((rootRef.current?.clientWidth || 0) < 620); }, [collapsibleTools]);
   useEffect(() => {
-    if (!toast || toast.sticky) return;
-    const t = setTimeout(() => setToast(null), toast.kind === 'error' ? 6000 : 2600);
-    return () => clearTimeout(t);
-  }, [toast, setToast]);
+    if (!toast || toast.sticky) return; const t = setTimeout(() => setToast(null), toast.kind === 'error' ? 6000 : 2600);
+    return () => clearTimeout(t); }, [toast, setToast]);
   const tick = useStoreTick(), tickAtEdit = useRef<number | null>(null);
   useEffect(() => { tickAtEdit.current = draftOpen ? (tickAtEdit.current ?? tick) : null; }, [draftOpen, tick]);
   const dataMoved = draftOpen && tickAtEdit.current !== null && tick > tickAtEdit.current;
@@ -60,7 +60,7 @@ export function PanelShell({
     </div>
   ) : <><ThemeButton /><LangButton /></>;
 
-  return (
+  const content = (
     <PlRoot domRef={rootRef} className={className}>
       {topSlot}
       <div className="pl-head">
@@ -76,5 +76,5 @@ export function PanelShell({
       <OverlaySlot id={overlayKeyRef.current}>{overlays}</OverlaySlot>
       {toast ? <Toast text={toast.text ?? toast} kind={toast.kind} /> : null}
     </PlRoot>
-  );
+  ); return panel ? <PanelProvider value={panel as PanelContextValue}>{content}</PanelProvider> : content;
 }

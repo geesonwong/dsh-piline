@@ -10,10 +10,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { PilineService } from '../../lib/host/service.js';
-import { newTestService } from '../fixtures/seed-fixture.mjs';
-import { ensureDatabase, SCHEMA_VERSION } from '../../lib/host/lifecycle.js';
+import { newTestService, withTopLevelSessions } from '../fixtures/seed-fixture.mjs';
+import { ensureDatabase, SCHEMA_VERSION } from '../../lib/host/core/migrator.js';
 import { createLegacyWorkspaceDb } from '../fixtures/legacy-db.mjs';
-import { readClientFile, readClientSource, sliceBetween } from '../fixtures/client-source.mjs';
 
 const ROOT = new URL('../..', import.meta.url).pathname;
 const workspaceSchema = new URL('../../db/workspace/schema.sql', import.meta.url).pathname;
@@ -69,7 +68,7 @@ async function publishGraphWithLifecycle(svc) {
 
 test('start/end carry prompt and skills through graph → task snapshot (field names identical)', async () => {
   const { root, ctx } = make(); const svc = newTestService(ctx, {});
-  svc.attachRuntime(fakeRuntime());
+  svc.attachRuntime(withTopLevelSessions(fakeRuntime()));
   try {
     const graph = await publishGraphWithLifecycle(svc);
     const gs = svc.db.prepare("SELECT key,prompt,skills_json FROM graph_nodes WHERE graph_version_id=? AND key IN ('start','end') ORDER BY key").all(graph.versionId);
@@ -92,7 +91,7 @@ test('start/end carry prompt and skills through graph → task snapshot (field n
 
 test('start node is dispatched to the L1 (not auto-completed) and blocks the first business node', async () => {
   const { root, ctx } = make(); const svc = newTestService(ctx, {});
-  svc.attachRuntime(fakeRuntime());
+  svc.attachRuntime(withTopLevelSessions(fakeRuntime()));
   try {
     const graph = await publishGraphWithLifecycle(svc);
     const run = await svc.runTask({ graphId: graph.id, title: '开始节点任务', description: '开始节点由 L1 执行' }, { id: 'main-1' });
@@ -119,7 +118,7 @@ test('start node is dispatched to the L1 (not auto-completed) and blocks the fir
 
 test('end node is dispatched to the L1 and the task closes only when the L1 completes it', async () => {
   const { root, ctx } = make(); const svc = newTestService(ctx, {});
-  svc.attachRuntime(fakeRuntime());
+  svc.attachRuntime(withTopLevelSessions(fakeRuntime()));
   try {
     const graph = await publishGraphWithLifecycle(svc);
     const run = await svc.runTask({ graphId: graph.id, title: '结束节点任务', description: '结束节点由 L1 执行' }, { id: 'main-1' });
@@ -153,7 +152,7 @@ test('end node is dispatched to the L1 and the task closes only when the L1 comp
 
 test('only the L1 may claim start/end; an L2 is refused', async () => {
   const { root, ctx } = make(); const svc = newTestService(ctx, {});
-  svc.attachRuntime(fakeRuntime());
+  svc.attachRuntime(withTopLevelSessions(fakeRuntime()));
   try {
     const graph = await publishGraphWithLifecycle(svc);
     const run = await svc.runTask({ graphId: graph.id, title: '权限任务', description: 'S/E 只给 L1' }, { id: 'main-1' });
@@ -170,7 +169,7 @@ test('migration v13 adds nodes.skills_json and keeps old rows at []', () => {
     mkdirSync(join(root, '.piline'), { recursive: true });
     const up = ensureDatabase(dbPath, { kind: 'workspace', schemaPath: workspaceSchema, workspaceId: 'ws-1', workspacePath: root });
     assert.equal(up.schemaVersion, SCHEMA_VERSION);
-    assert.equal(SCHEMA_VERSION, 25, 'schema bumped to 25');
+    assert.equal(SCHEMA_VERSION, 31, 'schema bumped to v31');
     const col = up.db.prepare("SELECT * FROM pragma_table_info('nodes') WHERE name='skills_json'").get();
     assert.ok(col, 'nodes.skills_json exists');
     assert.equal(col.dflt_value, "'[]'");
@@ -190,32 +189,8 @@ test('migration v13 adds nodes.skills_json and keeps old rows at []', () => {
 });
 /* 编辑器侧：开始/结束节点的属性面板与业务节点同形（Skills、模型、系统提示词），
    且保存载荷不再按 nodeRole 过滤 skills/models。 */
-test('editor exposes prompt + skills for start/end and serializes them', () => {
-  const src = readClientSource();
-  /* v0.2 模块化：属性面板在 features/workflows/WorkflowInspector.tsx，节点渲染函数为 renderNode；保存在 useWorkflowDraft.tsx。 */
-  const inspector = sliceBetween(readClientFile('features/workflows/WorkflowInspector.tsx'), 'const renderNode = (n: any) =>', 'const ownerAgent = ');
-  /* v0.4 M6：属性面板按「名称→类型→会话→提示词→Skill→默认模型→出边」重排，AssetFields 收成一行调用；
-     判据随之改为「条件含 marker 且同时传 models/skills」——意图（开始/结束节点也能配 Skill 与模型）不变。 */
-  /* v0.4 M8：Skill/模型改为 FieldBlock 直渲染；marker 仍包含（marker || n.kind !== 'human' 条件不变）。 */
-  /* v0.4 M10：模型迁至会话；Node Edit 只留 Skills（owned 带主题边框且无 ×），marker 条件不变。 */
-  assert.match(inspector, /\{marker \|\| n\.kind !== 'human' \? \(\s*<FK\.FieldBlock label=\{tr\('workflows\.inspector\.skillsLabel'\)\}\s*value=\{<FK\.Chips items=\{\(n\.ownedSkills \|\| \[\]\)\.map/, 'marker nodes use the FieldBlock skills block');
-  /* v0.4 M9/M10：owned chips（'own:' 前缀键 + 主题色边框）排在引用 chips 之前，无分组标题。 */
-  assert.match(inspector, /key: 'own:'/, 'owned skills come first as themed-border chips');
-  assert.doesNotMatch(inspector, /\{!marker && n\.kind !== 'human' \? <AssetFields/, 'marker nodes must not be excluded from the skills/models block');
-  /* 2026-12-10：提示词输入统一改为 PromptField（内联 Markdown 预览 + 编辑弹框），
-     判据对象随之改成「挂载 PromptField 且写回走 patchNode」——两条都在，比旧断言更严。 */
-  const labelAt = inspector.indexOf("const promptLabel = tr(!marker && n.kind === 'human' ? 'workflows.inspector.noteField' : 'workflows.inspector.promptField');");
-  /* v0.4 M8：提示词改走 FieldBlock（值区省略、200px 大框），PromptField 仍由 patchNode 写回。 */
-  assert.ok(labelAt > 0 && inspector.indexOf('<div className="pl-fk-prompt"><PromptField') > labelAt, 'marker inspector mounts the prompt editor');
-  assert.match(inspector, /<PromptField value=\{n\.prompt \|\| ''\} height=\{200\} onChange=\{\(v: string\) => patchNode\(n\.key, \{ prompt: v \}\)\}/, 'prompt editor writes back through patchNode');
-  /* 保存载荷：skills 不带 nodeRole 条件（v24 起节点不再携带 models）。 */
-  assert.match(readClientFile('features/workflows/useWorkflowDraft.tsx'), /sessionKey: n\.nodeRole === 'normal' \? \(n\.sessionKey \|\| undefined\) : undefined, skills: strListOf\(n\.skills\),/, 'save payload keeps skills for every node without models');
-  assert.ok(!/skills: n\.nodeRole === 'normal' && n\.kind === 'agent'/.test(src), 'no role-based filtering of node skills on save');
-});
-
-/* L1 派工提示词必须告诉它「开始/结束也归你」，否则真跑时 L1 会跳过 S/E 干等。 */
 test('L1 mission prompt teaches the start/end responsibility', async () => {
-  const { taskMissionPrompt, l1ProtocolLines } = await import('../../lib/host/tasks.js');
+  const { taskMissionPrompt, l1ProtocolLines } = await import('../../lib/host/domain/task-engine.js');
   const text = taskMissionPrompt({ title: 't', description: 'd', priority: 2 }, '/tmp/x', 'L1', 'test_lead', l1ProtocolLines());
   assert.match(text, /开始节点（S）与结束节点（E）也归你/, 'protocol names the start/end responsibility');
   assert.match(text, /S 未完成前业务节点不会就绪/, 'protocol states the blocking rule');

@@ -1,65 +1,28 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { tr, useLang, setLang, PL_LANGS, LANG_BUTTON_PARTS, errText, formatLocaleDateTime } from '../../i18n';
+import { tr, useLang, setLang, PL_LANGS, LANG_BUTTON_PARTS, formatLocaleDateTime } from '../../i18n';
 import { taskStatusText } from '../../lib/format';
 import { queryAction } from '../../store/api';
+import { usePanel, useAsyncAction } from '../../store/panel-context';
 import { usePluginTheme, setPluginTheme, PL_THEME_MODES } from '../../store/theme';
 import { openWorkspaceResource } from '../../bridge/resource';
 import { ConfirmButton } from '../../components/Modal';
 import { ColumnOrderList } from '../../components/ColumnOrderEditor';
-import { PromptField } from '../../components/PromptEditor';
 import { copyToast } from '../shells/PanelShell';
-import { renderMarkdown } from '../../markdown';
 import { TASK_COLUMN_IDS } from '../../../shared/contracts';
+import type { UiRow } from '../../lib/types';
 
-const MAX_PROMPT_CHARS = 131072;
-/* 项目提示词分区暂时关闭（2026-12-12 Geeson）：菜单项与正文入口都不渲染，
-   代码、字典与 Host 的 workspace.prompt.* 接口原样保留，恢复时把 prompt 项加回菜单即可。 */
 const WS_MENU_GROUPS = [{ id: 'preferences', key: 'ws.nav.preferences' }, { id: 'appearance', key: 'ws.nav.appearance' }, { id: 'overview', key: 'ws.nav.overview' }] as const;
 type GroupId = (typeof WS_MENU_GROUPS)[number]['id'];
-const Panel = ({ id, title, desc, headRight, children }: any) => <div className="pl-card pl-ws-panel" id={id}>{headRight ? <div className="pl-ws-subhead"><h3 style={{ margin: 0 }}>{tr(title)}</h3>{headRight}</div> : <h3>{tr(title)}</h3>}<p className="pl-ws-desc">{tr(desc)}</p>{children}</div>;
-const Stage = ({ label, children }: any) => <div className="pl-ws-stage" role="tabpanel" aria-label={label}>{children}</div>;
+const Panel = ({ id, title, desc, headRight, children }: UiRow) => <div className="pl-card pl-ws-panel" id={id}>{headRight ? <div className="pl-ws-subhead"><h3 style={{ margin: 0 }}>{tr(title)}</h3>{headRight}</div> : <h3>{tr(title)}</h3>}<p className="pl-ws-desc">{tr(desc)}</p>{children}</div>;
+const Stage = ({ label, children }: UiRow) => <div className="pl-ws-stage" role="tabpanel" aria-label={label}>{children}</div>;
 const KvList = ({ rows }: { rows: Array<[string, React.ReactNode]> }) => <>{rows.map(([k, v]) => <div className="pl-kv" key={k}><span>{tr(k)}</span>{v}</div>)}</>;
-const PathCode = ({ path }: any) => <code title={path}>{String(path || '—')}</code>;
-const SegRow = ({ label, items, active, onSelect }: any) => (
+const PathCode = ({ path }: UiRow) => <code title={path}>{String(path || '—')}</code>;
+const SegRow = ({ label, items, active, onSelect }: UiRow) => (
   <div className="pl-ws-setting-row"><div className="pl-ws-setting-meta"><div className="lbl">{label}</div></div>
     <div className="pl-ws-setting-ctl"><div className="pl-seg" role="group" aria-label={label}>{items.map(([v, text]: [string, string]) => <button key={v} type="button" className={active === v ? 'on' : ''} aria-pressed={active === v} onClick={() => onSelect(v)}>{text}</button>)}</div></div></div>
 );
 
-/* 暂时不挂载：保留完整实现，恢复时在 WorkspaceSettingsPage 的分支里接回来。 */
-export function PromptSection({ state, act, busy, setToast, sessionId, agents, agentLabel }: any) {
-  const saved = String(state?.workspaceSettings?.projectPrompt || ''), [draft, setDraft] = useState(saved), chars = [...draft].length;
-  useEffect(() => { setDraft(saved); }, [saved]);
-  const nodeOptions = useMemo(() => (state?.graphs || []).filter((x: any) => x.versionStatus === 'published').flatMap((g: any) => (g.nodes || []).filter((n: any) => String(n.prompt || '').trim()).map((n: any) => ({ id: n.id, label: `${g.name} · ${n.name}` }))), [state?.graphs]);
-  const [agentId, setAgentId] = useState(''), [nodeId, setNodeId] = useState(''), [preview, setPreview] = useState<string | null>(null), [previewError, setPreviewError] = useState(''), [previewBusy, setPreviewBusy] = useState(false);
-  const resetPreview = () => { setPreview(null); setPreviewError(''); };
-  const generate = async () => {
-    if (!agentId || previewBusy) return;
-    setPreviewBusy(true); const r: any = await queryAction('workspace', 'workspace.prompt.preview', { agentId, nodeId: nodeId || undefined }, sessionId); setPreviewBusy(false);
-    if (r.ok) { setPreview(String(r.data?.text ?? '')); setPreviewError(''); }
-    else { setPreview(null); setPreviewError(r.error ? `${tr('ws.previewFailed')} · ${errText(r.error, r.code)}` : tr('ws.previewFailed')); }
-  };
-  const copyPreview = () => copyToast(String(preview ?? ''), setToast, tr('ws.toastCopied'), tr('ws.taskDirsCopyFailed'));
-  const option = (a: any) => <option key={a.id} value={a.id}>{agentLabel(a)}</option>;
-  return (<Stage label={tr('ws.nav.prompt')}><Panel id="pl-ws-sec-prompt" title="ws.projectPromptTitle" desc="ws.projectPromptDesc">
-      {saved === '' ? <div className="pl-ws-hint-banner">{tr('ws.projectPromptEmptyHint')}</div> : null}
-      <div className="pl-field" style={{ marginBottom: 0 }}><PromptField value={draft} onChange={setDraft} height={260} ariaLabel={tr('ws.projectPromptTitle')} /></div>
-      <div className="pl-ws-meta-row"><span className="pl-muted pl-mono">{tr('ws.projectPromptChars', { used: chars, max: MAX_PROMPT_CHARS })}</span>
-        <button className="pl-button primary" disabled={busy || draft === saved || chars > MAX_PROMPT_CHARS} onClick={() => act('workspace.prompt.save', { prompt: draft }, tr('ws.toastSaved'))}>{tr('common.save')}</button></div>
-    </Panel>
-    <Panel id="pl-ws-sec-preview" title="ws.previewTitle" desc="ws.previewNote">
-      <div className="pl-ws-preview-bar">
-        <div className="pl-field"><label htmlFor="pl-ws-preview-agent">{tr('ws.previewAgentLabel')}</label>
-          <select id="pl-ws-preview-agent" className="pl-select" value={agentId} onChange={e => { setAgentId(e.target.value); resetPreview(); }}><option value="">{tr('ws.previewAgentPlaceholder')}</option>{agents.map(option)}</select></div>
-        <div className="pl-field"><label htmlFor="pl-ws-preview-node">{tr('ws.previewNodeLabel')}</label>
-          <select id="pl-ws-preview-node" className="pl-select" value={nodeId} onChange={e => { setNodeId(e.target.value); resetPreview(); }}><option value="">{tr('ws.previewNodeNone')}</option>{nodeOptions.map((o: any) => <option key={o.id} value={o.id}>{o.label}</option>)}</select></div>
-        <button className="pl-button primary" style={{ height: 30 }} disabled={busy || previewBusy || !agentId} onClick={generate}>{tr('ws.previewGenerate')}</button></div>
-      {previewError ? <p className="pl-muted" role="alert" style={{ marginTop: 10 }}>{previewError}</p> : null}
-      {preview != null && !previewError ? <div className="pl-ws-pre-wrap"><div className="pl-ws-pre-head"><span className="pl-mono">{tr('prompt.chars', { used: [...preview].length })}</span><button className="pl-mini" type="button" onClick={copyPreview}>{tr('ws.previewCopy')}</button></div><div className="pl-md pl-ws-preview-md" dangerouslySetInnerHTML={{ __html: renderMarkdown(preview) }} /></div>
-        : <div className="pl-ws-pre-empty">{tr('ws.previewEmpty')}</div>}
-    </Panel></Stage>);
-}
-
-function PreferencesSection({ state, act, busy, agents, agentLabel }: any) {
+function PreferencesSection({ state, act, busy, agents, agentLabel }: UiRow) {
   const savedOwner = String(state?.workspaceSettings?.defaultL1Agent || ''), [ownerDraft, setOwnerDraft] = useState(savedOwner);
   useEffect(() => { setOwnerDraft(savedOwner); }, [savedOwner]);
   const serverColumns = useMemo(() => {
@@ -69,7 +32,7 @@ function PreferencesSection({ state, act, busy, agents, agentLabel }: any) {
   return (<Stage label={tr('ws.nav.preferences')}>
     <Panel id="pl-ws-sec-owner" title="ws.defaultOwnerTitle" desc="ws.defaultOwnerHint"><div className="pl-ws-owner-bar">
       <select id="pl-ws-default-owner" className="pl-select" aria-label={tr('ws.defaultOwnerTitle')} value={ownerDraft} onChange={e => setOwnerDraft(e.target.value)}>
-        <option value="">{tr('ws.defaultOwnerUnset')}</option>{agents.map((a: any) => <option key={a.id} value={a.id}>{agentLabel(a)}</option>)}</select>
+        <option value="">{tr('ws.defaultOwnerUnset')}</option>{agents.map((a: UiRow) => <option key={a.id} value={a.id}>{agentLabel(a)}</option>)}</select>
       <button className="pl-button primary" disabled={busy || ownerDraft === savedOwner} onClick={() => act('workspace.defaultL1Agent.set', { agentId: ownerDraft }, tr('ws.toastSaved'))}>{tr('common.save')}</button></div></Panel>
     <Panel id="pl-ws-sec-columns" title="ws.columnsTitle" desc="ws.columnsDesc" headRight={<span className="pl-muted" style={{ fontSize: 'var(--pl-font-xs)', fontWeight: 400 }}>{tr('tasks.colDragHint')}</span>}>
       <ColumnOrderList columns={serverColumns} onApply={async next => (await act('task.columns.set', { columns: next }, tr('ws.toastSaved'))).ok} variant="inline" /></Panel></Stage>);
@@ -82,14 +45,15 @@ function AppearanceSection() {
     <SegRow label={tr('ws.appearanceLangLabel')} active={lang} onSelect={setLang} items={PL_LANGS.map((l: string) => [l, langLabel(l)])} /></Panel></Stage>);
 }
 
-function OverviewSection({ state, act, busy, setToast, ctx, sessionId }: any) {
-  const info = state?.workspaceInfo || {}, [dirsData, setDirsData] = useState<{ root: string; tasks: any[] } | null>(null), [dirsFailed, setDirsFailed] = useState(false);
+function OverviewSection({ state, act, busy, setToast, ctx, sessionId }: UiRow) {
+  const info = state?.workspaceInfo || {}, [dirsData, setDirsData] = useState<{ root: string; tasks: UiRow[] } | null>(null), [dirsFailed, setDirsFailed] = useState(false);
   const [cfg, setCfg] = useState<any>(() => state?.configFiles ?? null);
   useEffect(() => { if (state?.configFiles) setCfg(state.configFiles); }, [state?.configFiles]);
-  const refreshCfg = async () => { const r: any = await queryAction('workspace', 'config.status', {}, sessionId); if (r.ok && r.data) setCfg(r.data); };
+  const { run } = useAsyncAction();
+  const refreshCfg = async () => { const r: any = await run(() => queryAction('workspace', 'config.status', {}, sessionId)); if (r?.ok && r.data) setCfg(r.data); };
   useEffect(() => {
     let dead = false;
-    Promise.all([queryAction('workspace', 'workspace.taskDirs.get', {}, sessionId), queryAction('workspace', 'config.status', {}, sessionId)]).then(([dirsRes, cfgRes]: any[]) => {
+    Promise.all([queryAction('workspace', 'workspace.taskDirs.get', {}, sessionId), queryAction('workspace', 'config.status', {}, sessionId)]).then(([dirsRes, cfgRes]: UiRow[]) => {
       if (dead) return;
       if (dirsRes.ok) { setDirsData({ root: String(dirsRes.data?.root || ''), tasks: Array.isArray(dirsRes.data?.tasks) ? dirsRes.data.tasks : [] }); setDirsFailed(false); } else setDirsFailed(true);
       if (cfgRes.ok && cfgRes.data) setCfg(cfgRes.data);
@@ -97,8 +61,8 @@ function OverviewSection({ state, act, busy, setToast, ctx, sessionId }: any) {
     return () => { dead = true; };
   }, [sessionId]);
   const openDir = async (dir: string) => { if (openWorkspaceResource(ctx, dir)) return; copyToast(dir, setToast, tr('ws.toastCopied'), tr('ws.taskDirsCopyFailed')); };
-  const cfgTs = (v: any) => (v ? <code title={String(v)}>{formatLocaleDateTime(v)}</code> : <span>{tr('ws.configNever')}</span>);
-  const runCfg = async (verb: string, payload: any, toast: string) => { await act(verb, payload, toast); await refreshCfg(); };
+  const cfgTs = (v: UiRow) => (v ? <code title={String(v)}>{formatLocaleDateTime(v)}</code> : <span>{tr('ws.configNever')}</span>);
+  const runCfg = async (verb: string, payload: UiRow, toast: string) => { await act(verb, payload, toast); await refreshCfg(); };
   return (<Stage label={tr('ws.nav.overview')}>
     <div className="pl-ws-stats" id="pl-ws-sec-stats">
       {([[info.taskCount, 'ws.statTasks'], [info.graphCount, 'ws.statWorkflows'], [info.agentCount, 'ws.statAgents'], [info.humanCount, 'ws.statHumans']] as const).map(([val, k]) => (
@@ -111,7 +75,7 @@ function OverviewSection({ state, act, busy, setToast, ctx, sessionId }: any) {
       {dirsFailed ? <p className="pl-muted" role="alert">{tr('ws.taskDirsLoadFailed')}</p> : (<>
         <p className="pl-muted" style={{ margin: '0 0 6px', fontSize: 'var(--pl-font-xs)' }}>{tr('ws.taskDirsNaming')}</p>
         {!dirsData || !dirsData.tasks.length ? <p className="pl-muted">{tr('ws.taskDirsEmpty')}</p> : <div className="pl-taskdirs-list">
-          {dirsData.tasks.map((item: any, i: number) => <div className="pl-taskdirs-row" key={item.taskId || i}><span className="pl-id">{item.displayId || ''}</span><span className="pl-taskdirs-title" title={item.title}>{item.title || ''}</span><span className="pl-taskdirs-status">{taskStatusText(item.status)}</span>
+          {dirsData.tasks.map((item: UiRow, i: number) => <div className="pl-taskdirs-row" key={item.taskId || i}><span className="pl-id">{item.displayId || ''}</span><span className="pl-taskdirs-title" title={item.title}>{item.title || ''}</span><span className="pl-taskdirs-status">{taskStatusText(item.status)}</span>
             {item.exists ? <button type="button" className="pl-taskdirs-path" title={item.dir} aria-label={tr('ws.taskDirsOpen')} onClick={() => openDir(item.dir)}>{item.dir}</button> : <span className="pl-taskdirs-path pl-taskdirs-missing">{tr('ws.taskDirsMissing')}</span>}</div>)}</div>}</>)}</Panel>
     <Panel id="pl-ws-sec-config" title="ws.configTitle" desc="ws.configDesc">
       {cfg == null ? <p className="pl-muted" role="alert">{tr('ws.taskDirsLoadFailed')}</p> : (<><KvList rows={[
@@ -124,10 +88,13 @@ function OverviewSection({ state, act, busy, setToast, ctx, sessionId }: any) {
 }
 
 /* Workspace settings page (§6.30): left menu + 4 sections (Prompt / Preferences / Appearance / Overview). */
-export function WorkspaceSettingsPage({ state, act, busy, setToast, ctx, sessionId }: any) {
+export function WorkspaceSettingsPage(props: UiRow) {
+  const panel = usePanel();
+  const state = props.state ?? panel?.state, act = props.act ?? panel?.act, busy = props.busy ?? panel?.busy ?? false;
+  const setToast = props.setToast ?? panel?.setToast, ctx = props.ctx ?? panel?.ctx, sessionId = props.sessionId ?? panel?.sessionId;
   const [activeGroup, setActiveGroup] = useState<GroupId>('preferences');
-  const selectableAgents = useMemo(() => (state?.agents || []).filter((a: any) => a.kind === 'agent' && !/^(clone|shared):/.test(String(a.id || ''))), [state?.agents]);
-  const agentLabel = (a: any) => { const d = String(a.displayName || a.name || ''), n = String(a.name || ''); return selectableAgents.filter((x: any) => String(x.displayName || x.name || '') === d).length > 1 && d !== n ? `${d} (${n})` : d; };
+  const selectableAgents = useMemo(() => (state?.agents || []).filter((a: UiRow) => a.kind === 'agent' && !/^(clone|shared):/.test(String(a.id || ''))), [state?.agents]);
+  const agentLabel = (a: UiRow) => { const d = String(a.displayName || a.name || ''), n = String(a.name || ''); return selectableAgents.filter((x: UiRow) => String(x.displayName || x.name || '') === d).length > 1 && d !== n ? `${d} (${n})` : d; };
   const common = { state, act, busy };
   return (<div className="pl-ws-shell"><nav className="pl-ws-menu" role="tablist" aria-label={tr('ws.sectionNavAria')}>
     {WS_MENU_GROUPS.map(g => <button key={g.id} type="button" role="tab" className={activeGroup === g.id ? 'on' : ''} aria-selected={activeGroup === g.id} onClick={() => setActiveGroup(g.id)}>{tr(g.key)}</button>)}</nav>

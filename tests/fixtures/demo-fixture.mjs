@@ -3,8 +3,8 @@
    背景：这组数据原本是产品的「首次运行示例」，2026-12-10 Geeson 拍板取消该示例
    （全局共享流水线可用后它只剩干扰）。被测行为没变，所以把示例数据原样搬到这里，
    由需要的用例显式装入；产品代码不再自动写入任何示例。 */
-import { withImmediateTx } from '../../lib/host/db.js';
-import { ensureTaskDir } from '../../lib/host/tasks.js';
+import { withImmediateTx } from '../../lib/host/core/db.js';
+import { ensureTaskDir } from '../../lib/host/domain/task-engine.js';
 import { seedTestAgents } from './seed-fixture.mjs';
 
 export function seedDemo(db) {
@@ -39,8 +39,8 @@ export function seedDemo(db) {
     tx.prepare("UPDATE graph_versions SET status='published', published_at=?, published_by='seed' WHERE id='demo-graph-v1'").run(now);
 
     tx.prepare(`INSERT INTO tasks
-      (id,workspace_id,display_id,root_session_id,source_session_id,graph_id,graph_version_id,title,description,l1_agent_id,status,priority,cycle,temp_dir,revision)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run('demo-task', workspaceId, 'T001', 'demo', '', 'demo-graph', 'demo-graph-v1',
+      (id,workspace_id,display_id,root_session_id,graph_id,graph_version_id,title,description,l1_agent_id,status,priority,cycle,temp_dir,revision)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run('demo-task', workspaceId, 'T001', 'demo', 'demo-graph', 'demo-graph-v1',
       'PiLine 任务面板', '把任务、工作流和 Agent 放进 DSH 面板。', 'test_lead', 'running', 2, '', '', 1);
     const wsPath = tx.prepare('SELECT workspace_path FROM workspace_meta WHERE id=1').get()?.workspace_path;
     const demoDir = wsPath ? ensureTaskDir(wsPath, { id: 'demo-task', display_id: 'T001', title: 'PiLine 任务面板', graph_version_id: 'demo-graph-v1', temp_dir: null }) : '';

@@ -8,7 +8,7 @@
      seedSharedTestWorkflow(globalDb)：拿裸库时单独调用。
    所有写入都是幂等的（INSERT OR IGNORE），同一个临时 profile 开多个 service 不重复。 */
 import { PilineService } from '../../lib/host/service.js';
-import { withImmediateTx } from '../../lib/host/db.js';
+import { withImmediateTx } from '../../lib/host/core/db.js';
 
 /* 旧种子名 → 中性测试名。只给迁移用例做对照，夹具本身不写旧名字。 */
 export const TEST_LEAD = 'test_lead';
@@ -116,4 +116,66 @@ export function newTestService(ctx, config = {}, opts = {}) {
     if (opts.sharedGraph) seedSharedTestWorkflow(svc.global);
   }
   return svc;
+}
+
+/* v0.4.0：L1 是同工作区的顶层会话（宿主 sessionController），不再是子代理。
+   测试里既有的假运行时都用 subagents.startActivation 模拟「派出 L1」并断言 activations 的 prompt / agentOptions。
+   这个包装器补上 sessionController，并保持那些断言不变：
+   - selectModel 被调用时记下模型（v0.4.0 模型经会话设置，不再走 agentOptions）；
+   - prompt（首条派工单）把带原文的派工单交给用例的 startActivation，返回的 childId 作为真正的会话 id；
+   - create 返回占位 id，占位 id 在 prompt 时被回填成 childId（生产代码在 prompt 之后才读会话 id）。
+   用法：svc.attachRuntime(withTopLevelSessions(fakeRuntime()))。 */
+/* 全局派出序号与已用 id：同一进程里所有假运行时共用，保证跨运行时的会话 id 不重复（agent_sessions.session_id 唯一）。 */
+let globalL1Seq = 0;
+const usedChildIds = new Set();
+
+export function withTopLevelSessions(fake, opts = {}) {
+  const calls = { create: [], rename: [], selectModel: [], prompt: [], cancel: [], archive: [], resolveAgent: [] };
+  let n = 0;
+  /* 同一测试里换一份假运行时再建任务时，用例的假 startActivation 计数会从 1 重来，childId 就会撞车（agent_sessions.session_id 唯一）。
+     这里给每次派出加一个全局序号后缀，保证跨运行时会话 id 不重复，同时仍以 child- 开头满足既有断言。 */
+  const live = new Map(), realId = new Map();
+  let consumedModels = 0; /* 本运行时已配给某次 L1 派出的 selectModel 个数 */
+  const customCreate = fake.sessionController?.create; /* 用例可自带 create（例如在新建会话处挂起） */
+  if (!fake.calls || typeof fake.calls !== 'object') fake.calls = {};
+  fake.calls.sessions = calls;
+  fake.sessionController = {
+    /* create 只发占位 id；占位 id → childId 的映射在 prompt（首条派工单）时建立。
+       生产代码在 prompt 之后读会话 id，所以用例里的 run.l1SessionId 仍是 child-N。 */
+    create: async req => {
+      /* 与真实宿主一致：workspaceId 与 cwd 不能同时给。 */
+      if (req.workspaceId && req.cwd) throw new Error('session.create accepts workspaceId or cwd, not both');
+      calls.create.push(req); n += 1;
+      if (customCreate) { const r = await customCreate(req); return { sessionId: String(r?.sessionId || `l1-session-${n}`) }; }
+      return { sessionId: `l1-session-${n}` };
+    },
+    rename: async req => { calls.rename.push(req); return { title: req.title, seq: 1 }; },
+    selectModel: async req => { calls.selectModel.push(req); if (opts.failModel) throw new Error('model rejected'); return { selected: req }; },
+    cancel: async req => { calls.cancel.push(req); return { accepted: true }; },
+    resolveAgent: async sessionId => { calls.resolveAgent.push(sessionId); if (opts.noResume) return { error: { code: 'session/not-found' } }; const agent = live.get(String(sessionId)) || { id: String(sessionId) }; live.set(String(sessionId), agent); return { agent }; },
+    prompt: async req => {
+      calls.prompt.push(req); if (opts.failPrompt) throw new Error('prompt rejected');
+      const start = fake.subagents?.startActivation;
+      if (start && (String(req.sessionId).startsWith('l1-session-') || customCreate)) {
+        const text = (req.content || []).filter(p => p?.type === 'text').map(p => p.text).join('\n');
+        /* 每次派出只认「紧挨在它之前」的那次 selectModel（按次序一一对应）；没调过＝沿用默认（不带 agentOptions）。
+           不 shift()，保留完整记录供用例断言。 */
+        const picked = consumedModels < calls.selectModel.length ? calls.selectModel[consumedModels++] : null;
+        /* v0.4.0 模型经 selectModel 设到会话（不再走 agentOptions）：转成 agentOptions 形状交给假的 startActivation，保持既有断言。 */
+        const act = await start({ provider: 'spawn', label: 'l1', prompt: [{ type: 'text', text }], ...(picked ? { agentOptions: { provider: picked.provider, model: picked.model } } : {}) });
+        if (act?.childId) {
+          globalL1Seq += 1;
+          /* 只有当这个 childId 已经被用过时才加后缀去重；用例自己返回了互不相同的 id 时不改写。 */
+          const base = String(act.childId);
+          const childId = !usedChildIds.has(base) ? base : `${base}-r${globalL1Seq}`;
+          usedChildIds.add(childId);
+          realId.set(String(req.sessionId), childId); live.set(childId, { id: childId }); req.sessionId = childId;
+        }
+      }
+      return { accepted: true };
+    },
+  };
+  fake.workspaceController = fake.workspaceController || (opts.archive === false ? undefined : { archiveSession: async req => { calls.archive.push(req); return { archivedSessionIds: [req.sessionId] }; } });
+  fake.resolveL1SessionId = id => realId.get(String(id)) || id;
+  return fake;
 }

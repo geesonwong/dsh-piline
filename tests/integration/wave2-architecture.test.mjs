@@ -11,8 +11,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PilineService } from '../../lib/host/service.js';
-import { discoverWorkspaceSkills, findWorkspaceSkillDir, readWorkspaceSkill, removeWorkspaceSkill } from '../../lib/host/owned-skills.js';
-import { newTestService, TEST_LEAD, TEST_DEV } from '../fixtures/seed-fixture.mjs';
+import { discoverWorkspaceSkills, findWorkspaceSkillDir, readWorkspaceSkill, removeWorkspaceSkill } from '../../lib/host/domain/skills-config.js';
+import { newTestService, TEST_LEAD, TEST_DEV, withTopLevelSessions } from '../fixtures/seed-fixture.mjs';
 
 const ROOT = new URL('../..', import.meta.url).pathname;
 
@@ -59,28 +59,24 @@ test('1. Multi-workspace concurrency: interleaved B writes during A awaits never
 
   let releaseActivationA;
   const activationGateA = new Promise(resolve => { releaseActivationA = resolve; });
-  let releaseAskA;
-  const askGateA = new Promise(resolve => { releaseAskA = resolve; });
-
-  svc.attachRuntime({
+  /* v0.4.0：L1 是顶层会话，A 的挂起点在「新建会话」（create）而不是 startActivation。 */
+  let createdCwd = null;
+  svc.attachRuntime(withTopLevelSessions({
+    sessionController: {
+      /* 每次新建会话都带着自己工作区的目录：A 的请求在挂起期间不受 B 之后的请求影响。 */
+      create: async req => { if (req.workspaceId === 'ws-a') await activationGateA; createdCwd = req.workspaceId === 'ws-a' ? wsA : wsB; return { sessionId: 'l1-pending' }; },
+    },
     subagents: {
       getProvider: name => (name === 'spawn' ? { name, prepareContinuable: async () => ({}) } : undefined),
       startActivation: async spec => {
-        if (spec.cwd === wsA) await activationGateA;
-        return { childId: `l1-${spec.cwd === wsA ? 'a' : 'b'}`, name: spec.name, result: Promise.resolve({ output: [], stopReason: 'completed' }), dispose: async () => {} };
+        return { childId: `l1-${createdCwd === wsA ? 'a' : 'b'}`, name: spec.name, result: Promise.resolve({ output: [], stopReason: 'completed' }), dispose: async () => {} };
       },
       sendMessage: async () => 'ok',
       rootOf: () => ({ id: 'main-a' }),
       listDescendants: async rootId => (rootId === 'main-a' ? [{ id: 'child-a', parentId: 'main-a', depth: 1 }] : [{ id: 'child-b', parentId: 'main-b', depth: 1 }]),
     },
     agents: { get: id => ({ id }) },
-    userQuestions: {
-      ask: async () => {
-        await askGateA;
-        return { answers: [{ id: 'ask', selected: ['A-Choice'] }] };
-      },
-    },
-  });
+  }));
 
   try {
     const gA = publishSampleGraph(svc, 'main-a', '图A');
@@ -88,7 +84,7 @@ test('1. Multi-workspace concurrency: interleaved B writes during A awaits never
     const gB = publishSampleGraph(svc, 'main-b', '图B');
     const dbB = svc.storeManager.getStore(wsB).db;
 
-    // Kick off runTask on A (suspends inside startActivation)
+    // Kick off runTask on A (suspends inside session create)
     const runAPromise = svc.runTask({ graphId: gA.id, title: 'A并发任务', description: 'A正文' }, { id: 'main-a' });
     await new Promise(r => setTimeout(r, 15));
 
@@ -106,17 +102,14 @@ test('1. Multi-workspace concurrency: interleaved B writes during A awaits never
     assert.equal(dbB.prepare('SELECT count(*) n FROM tasks WHERE title=?').get('A并发任务').n, 0);
     assert.equal(dbB.prepare('SELECT count(*) n FROM tasks WHERE title=?').get('B穿插任务').n, 1);
 
-    // Concurrent askUser on A while writes interleave on B
-    const askAPromise = svc.askUser('l1-a', { question: 'A要确认吗？', options: ['A-Choice', 'Other'] });
-    await new Promise(r => setTimeout(r, 15));
+    // v0.4.0：askUser 立即返回（不再挂起）；登记后 B 的写入穿插，答案必须只落 dbA
+    const askA = svc.askUser('l1-a', { question: 'A要确认吗？', options: ['A-Choice', 'Other'] });
+    assert.equal(askA.pending, true);
     svc.action({ sessionId: 'main-b', type: 'workspace.prompt.save', payload: { prompt: 'B提示词' } });
-    assert.equal(svc.db, dbB, 'active cursor moved to B during A askUser');
-
-    releaseAskA();
-    const askRes = await askAPromise;
-    assert.equal(askRes.ok, true);
-    assert.equal(askRes.answer, 'A-Choice');
-    assert.equal(dbA.prepare('SELECT status, answer FROM human_asks WHERE id=?').get(askRes.messageId)?.answer, 'A-Choice', 'answer written to dbA');
+    assert.equal(svc.db, dbB, 'active cursor moved to B after A askUser');
+    const answered = svc.action({ sessionId: 'main-a', type: 'ask.batchAnswer', payload: { batchId: askA.batchId, answers: [{ messageId: askA.messageId, selected: ['A-Choice'] }] } });
+    assert.equal(answered.result.ok, true);
+    assert.equal(dbA.prepare('SELECT status, answer FROM human_asks WHERE id=?').get(askA.messageId)?.answer, 'A-Choice', 'answer written to dbA');
     assert.equal(dbB.prepare('SELECT count(*) n FROM human_asks').get().n, 0, 'zero asks leaked into dbB');
     assert.equal(runB.l1SessionId, 'l1-b');
   } finally {
@@ -271,15 +264,15 @@ test('5. Skill frontmatter-name lookup when dir differs + zero .prepare( in tool
   const ws = join(root, 'ws');
   mkdirSync(ws, { recursive: true });
   mkdirSync(join(root, '.git'));
-  const aliasDir = join(root, '.agents', 'skills', 'dir-alias-folder');
+  const aliasDir = join(ws, '.agents', 'skills', 'dir-alias-folder');
   mkdirSync(aliasDir, { recursive: true });
   writeFileSync(join(aliasDir, 'SKILL.md'), '---\nname: canonical-fm-skill\ndescription: Frontmatter name differs from folder\n---\n# Body\n');
 
   // Direct filesystem helpers find, read, and remove by frontmatter name (not folder name)
-  const listed = discoverWorkspaceSkills(root);
+  const listed = discoverWorkspaceSkills(ws);
   assert.ok(listed.some(s => s.name === 'canonical-fm-skill' && s.path === aliasDir));
-  assert.equal(findWorkspaceSkillDir(root, 'canonical-fm-skill'), aliasDir);
-  const loaded = readWorkspaceSkill(root, 'canonical-fm-skill');
+  assert.equal(findWorkspaceSkillDir(ws, 'canonical-fm-skill'), aliasDir);
+  const loaded = readWorkspaceSkill(ws, 'canonical-fm-skill');
   assert.equal(loaded.name, 'canonical-fm-skill');
   assert.ok(loaded.files['SKILL.md'].includes('# Body'));
 

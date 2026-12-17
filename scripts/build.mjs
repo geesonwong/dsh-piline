@@ -60,6 +60,69 @@ await build({
   define,
 });
 
+/* Client 纯逻辑（无 React / DOM 依赖）：单独产出 ESM，供 tests/unit 从 lib/ 产物导入；
+   client 主入口仍由下方 single-host-react 打包为 lib/client.js。 */
+await build({
+  entryPoints: ['src/client/bridge/autoOpen.ts'],
+  outfile: 'lib/client/bridge/autoOpen.js',
+  format: 'esm',
+  target: 'es2022',
+  charset: 'utf8',
+  bundle: false,
+  sourcemap: false,
+  logLevel: 'info',
+});
+
+/* 任务页流水线视图的纯逻辑（列顺序 / 可选环节 / 任务落列 / 列内排序），同样单独产出供 tests/unit 引用。 */
+await build({
+  entryPoints: ['src/client/features/tasks/pipelineLayout.ts'],
+  outfile: 'lib/client/features/tasks/pipelineLayout.js',
+  format: 'esm',
+  target: 'es2022',
+  charset: 'utf8',
+  bundle: false,
+  sourcemap: false,
+  logLevel: 'info',
+});
+
+/* 客户端纯逻辑三合一份：画布几何、任务筛选/视图/diff、文本/时间/归属解析。 */
+await build({
+  entryPoints: ['src/client/lib/canvas-math.ts', 'src/client/lib/task-logic.ts', 'src/client/lib/text-utils.ts'],
+  outdir: 'lib',
+  outbase: 'src',
+  entryNames: '[dir]/[name]',
+  format: 'esm',
+  target: 'es2022',
+  charset: 'utf8',
+  bundle: false,
+  sourcemap: false,
+  logLevel: 'info',
+});
+
+/* Agent 树默认收口规则与筛选的纯逻辑，同样单独产出供 tests/unit 引用。 */
+await build({
+  entryPoints: ['src/client/features/agents/treeFilter.ts'],
+  outfile: 'lib/client/features/agents/treeFilter.js',
+  format: 'esm',
+  target: 'es2022',
+  charset: 'utf8',
+  bundle: false,
+  sourcemap: false,
+  logLevel: 'info',
+});
+
+/* Agent 直接对话的纯逻辑（agentRef 归一 / 入参 / 状态词 / 模型分组），单独产出供 tests/client 引用。 */
+await build({
+  entryPoints: ['src/client/features/agents/agentChatLogic.ts'],
+  outfile: 'lib/client/features/agents/agentChatLogic.js',
+  format: 'esm',
+  target: 'es2022',
+  charset: 'utf8',
+  bundle: false,
+  sourcemap: false,
+  logLevel: 'info',
+});
+
 const singleReactPlugin = {
   name: 'single-host-react',
   setup(b) {

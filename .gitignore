@@ -5,3 +5,5 @@ node_modules/
 *.tgz
 .piline/db/
 .piline/tasks/
+.agents/
+.worktrees/

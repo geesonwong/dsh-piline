@@ -1,36 +1,34 @@
 import React, { useState, useEffect, useRef } from 'react';
+import type { UiRow } from '../../lib/types';
 import { tr, useLang } from '../../i18n';
-import { strListOf } from '../../lib/format';
+import { strListOf, isShared, srcTagOf } from '../../lib/format';
 import { fetchCatalog, skillAction } from '../../store/api';
 import { BackIcon, NodeKindIcon } from '../../components/Icons';
+import { Avatar } from '../../components/Avatar';
+import { Modal } from '../../components/Modal';
 import { SkillConfigDialog } from '../../components/SkillConfigDialog';
 import { useWorkflowDraft } from './useWorkflowDraft';
 import { WorkflowCanvas } from './WorkflowCanvas';
 import { WorkflowInspector } from './WorkflowInspector';
-import { AgentPicker } from './AgentPicker';
+import { useResize } from '../../store/piline-store';
 import { SessionManageModal } from './SessionManageModal';
 
-function isTypingTarget(el: any) {
-  if (!el) return false; const tag = String(el.tagName || '').toLowerCase();
-  if (tag === 'input' || tag === 'textarea' || tag === 'select' || el.isContentEditable === true) return true;
-  try { return !!el.closest?.('[contenteditable="true"],[contenteditable=""],[role="textbox"]'); } catch { return false; }
+function isTypingTarget(el: EventTarget | null) {
+  if (!el) return false; const t = el as unknown as UiRow, tag = String(t.tagName || '').toLowerCase();
+  if (tag === 'input' || tag === 'textarea' || tag === 'select' || t.isContentEditable === true) return true;
+  try { return !!t.closest?.('[contenteditable="true"],[contenteditable=""],[role="textbox"]'); } catch { return false; }
 }
 
-export function WorkflowEditor({ scope, graph, agents, act, setToast, onClose, onPublished, ctx, sessionId }: any) {
+export function WorkflowEditor({ scope, graph, agents, act, setToast, onClose, onPublished, ctx, sessionId }: UiRow) {
   useLang();
   const wf = useWorkflowDraft({ scope, graph, agents, act, setToast, onPublished }), { draft, sel, setSel, dirty, busy, version, status, baseVersion, checks } = wf;
   const [confirmExit, setConfirmExit] = useState(false), [fullscreen, setFullscreen] = useState(false), [picker, setPicker] = useState<{ mode: string; nodeKey?: string } | null>(null);
-  const [catalog, setCatalog] = useState<{ providers: any[]; skills: any[] }>({ providers: [], skills: [] }), [skillTarget, setSkillTarget] = useState<string | null>(null), [sessionModalOpen, setSessionModalOpen] = useState(false), [width, setWidth] = useState(1200);
+  const [catalog, setCatalog] = useState<{ providers: UiRow[]; skills: UiRow[] }>({ providers: [], skills: [] }), [skillTarget, setSkillTarget] = useState<string | null>(null), [sessionModalOpen, setSessionModalOpen] = useState(false), [width, setWidth] = useState(1200);
   const rootRef = useRef<HTMLDivElement>(null), fsRef = useRef(false);
 
-  useEffect(() => {
-    const el = rootRef.current; if (!el) return;
-    const apply = () => setWidth(el.clientWidth || 1200); apply();
-    if (typeof ResizeObserver === 'undefined') { window.addEventListener('resize', apply); return () => window.removeEventListener('resize', apply); }
-    const ro = new ResizeObserver(apply); ro.observe(el); return () => ro.disconnect();
-  }, []);
+  useResize(rootRef, () => setWidth(rootRef.current?.clientWidth || 1200), []);
   const layoutApi = typeof ctx?.layout?.openRightbar === 'function' ? ctx.layout : null;
-  const toggleFs = (next: boolean) => { if (layoutApi) try { layoutApi.openRightbar(!next, next); } catch {} fsRef.current = next; setFullscreen(next); };
+  const toggleFs = (next: boolean) => { if (layoutApi) try { layoutApi.openRightbar(!next, next); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ } fsRef.current = next; setFullscreen(next); };
   useEffect(() => () => { if (fsRef.current) toggleFs(false); }, []);
   useEffect(() => { if (!fullscreen) return; const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !picker && !skillTarget && !sessionModalOpen) { e.stopPropagation(); toggleFs(false); } }; window.addEventListener('keydown', onKey, true); return () => window.removeEventListener('keydown', onKey, true); }, [fullscreen, picker, skillTarget, sessionModalOpen]);
   useEffect(() => { setPicker(null); }, [sel]);
@@ -47,10 +45,10 @@ export function WorkflowEditor({ scope, graph, agents, act, setToast, onClose, o
     window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey);
   }, [dirty, sel, confirmExit, draft, picker, skillTarget, sessionModalOpen]);
 
-  const agentName = (a: any) => a ? (a.displayName || a.name) : '';
-  const applyPick = (choice: any) => {
+  const agentName = (a: UiRow) => a ? (a.displayName || a.name) : '';
+  const applyPick = (choice: UiRow) => {
     const cur = picker; setPicker(null); if (!cur?.mode) return;
-    if (cur.mode === 'owner') { if (choice?.agent) wf.mutate((d: any) => ({ ...d, defaultL1AgentId: choice.agent.id, defaultL1Name: agentName(choice.agent) })); return; }
+    if (cur.mode === 'owner') { if (choice?.agent) wf.mutate((d: UiRow) => ({ ...d, defaultL1AgentId: choice.agent.id, defaultL1Name: agentName(choice.agent) })); return; }
     if (!cur.nodeKey) return;
     if (choice?.l1) wf.patchNode(cur.nodeKey, { assigneeKind: 'l1_owner', agentId: null });
     else if (choice?.agent) {
@@ -59,10 +57,10 @@ export function WorkflowEditor({ scope, graph, agents, act, setToast, onClose, o
       wf.patchNode(cur.nodeKey, cur.mode === 'human' ? { agentId: choice.agent.id, assigneeKind: 'human' } : { assigneeKind: 'agent', agentId: choice.agent.id });
     }
   };
-  const pickerNode = picker?.nodeKey ? draft.nodes.find((n: any) => n.key === picker.nodeKey) || null : null;
+  const pickerNode = picker?.nodeKey ? draft.nodes.find((n: UiRow) => n.key === picker.nodeKey) || null : null;
   const pickerCurrentKey = picker ? (picker.mode === 'owner' ? draft.defaultL1AgentId : (picker.mode === 'agent' && (!pickerNode || pickerNode.assigneeKind === 'l1_owner' || !pickerNode.agentId) ? '__l1' : (pickerNode?.agentId || ''))) : '';
-  const defaultL1Agent = (agents || []).find((a: any) => a.id === draft.defaultL1AgentId) || null, skillNode = skillTarget ? draft.nodes.find((n: any) => n.key === skillTarget) : null;
-  const allOk = checks.every((c: any) => c.ok), firstFail = checks.find((c: any) => !c.ok), failCount = checks.filter((c: any) => !c.ok).length;
+  const defaultL1Agent = (agents || []).find((a: UiRow) => a.id === draft.defaultL1AgentId) || null, skillNode = skillTarget ? draft.nodes.find((n: UiRow) => n.key === skillTarget) : null;
+  const allOk = checks.every((c: { ok: boolean }) => c.ok), firstFail = checks.find((c: { ok: boolean }) => !c.ok), failCount = checks.filter((c: { ok: boolean }) => !c.ok).length;
   const fsLabel = tr(fullscreen ? 'workflows.editor.exitFullscreen' : 'workflows.editor.fullscreen'), ws = scope === 'workspace';
 
   return (<div className={'pl-wf-editor' + (width < 1080 ? ' compact' : '') + (fullscreen ? ' fs' : '')} ref={rootRef} role="region" aria-label={tr('workflows.editor.title', { name: draft.name || graph.name })}>
@@ -95,7 +93,26 @@ export function WorkflowEditor({ scope, graph, agents, act, setToast, onClose, o
     {picker ? <AgentPicker title={tr(picker.mode === 'owner' ? 'workflows.inspector.ownerLabel' : (picker.mode === 'human' ? 'workflows.inspector.assignHumanLabel' : (picker.mode === 'newSession' ? 'workflows.sessionNew' : 'workflows.inspector.assignField')))} scope={scope} agents={agents || []} mode={picker.mode} currentL1={defaultL1Agent ? agentName(defaultL1Agent) : (draft.defaultL1Name || '')} currentKey={pickerCurrentKey} onPick={applyPick} onClose={() => setPicker(null)} /> : null}
     {sessionModalOpen ? <SessionManageModal draft={draft} agents={agents || []} catalog={catalog} renameSession={wf.renameSession} removeSession={wf.removeSession} setSessionModel={wf.setSessionModel} onClose={() => setSessionModalOpen(false)} /> : null}
     {skillNode ? <SkillConfigDialog scope={scope} skills={strListOf(skillNode.skills)} ownedSkills={skillNode.ownedSkills || []} catalog={catalog} ownerRef={ws ? { kind: 'node', graphName: graph.name, nodeKey: skillNode.key } : null}
-      getWorkspaceSkill={ws ? (name: string) => skillAction('workspace', 'skill.get', { name }, sessionId) : undefined} saveWorkspaceSkill={ws ? (payload: any) => skillAction('workspace', 'skill.save', payload, sessionId) : undefined}
+      getWorkspaceSkill={ws ? (name: string) => skillAction('workspace', 'skill.get', { name }, sessionId) : undefined} saveWorkspaceSkill={ws ? (payload: UiRow) => skillAction('workspace', 'skill.save', payload, sessionId) : undefined}
       deleteWorkspaceSkill={ws ? (name: string) => skillAction('workspace', 'skill.delete', { name, owner: { kind: 'node', graphName: graph.name, nodeKey: skillNode.key } }, sessionId) : undefined}
-      onApply={(r: any) => wf.patchNode(skillNode.key, { skills: r.skills, ownedSkills: r.ownedSkills })} onClose={() => setSkillTarget(null)} /> : null}</div>);
+      onApply={(r: { skills: string[]; ownedSkills: UiRow[] }) => wf.patchNode(skillNode.key, { skills: r.skills, ownedSkills: r.ownedSkills })} onClose={() => setSkillTarget(null)} /> : null}</div>);
+}
+
+/* ===== Agent / 人类选择弹框（原 AgentPicker.tsx） ===== */
+export function AgentPicker({ title, scope, agents, mode, currentL1, currentKey, onPick, onClose }: UiRow) {
+  const [q, setQ] = useState(''), needle = q.trim().toLowerCase();
+  const pool = (agents || []).filter((a: UiRow) => !isShared(a.id) && (mode === 'human' ? a.kind === 'human' : a.kind !== 'human'));
+  const list = !needle ? pool : pool.filter((a: UiRow) => [a.displayName, a.name, a.role].join(' ').toLowerCase().includes(needle));
+  const row = (key: string, agent: UiRow | null, label: string, desc: string, tag: string | null, on: boolean, pick: () => void) => (
+    <button key={key} type="button" role="option" aria-selected={on} className={'pl-wf-agentsel-row' + (on ? ' on' : '')} onClick={pick}>
+      {agent ? <Avatar agent={agent} size={32} /> : <span className="pl-avatar pl-avatar-fallback">L1</span>}
+      <span className="who"><span className="n">{label}</span>{desc ? <span className="r">{desc}</span> : null}</span>{tag ? <span className="tag">{tag}</span> : null}</button>
+  );
+  const emptyText = needle ? tr('empty.noMatchAgents') : tr(mode === 'human' ? 'workflows.editor.noHumans' : 'empty.agentsGlobal');
+  return (<Modal onClose={onClose} label={title} scope={true}><div className="pl-wf-agentsel"><h2>{title}</h2>
+    <input className="pl-wf-agentsel-search" value={q} placeholder={tr('workflows.palette.searchPlaceholder')} aria-label={tr('workflows.palette.searchPlaceholder')} onChange={e => setQ(e.target.value)} />
+    <div className="pl-wf-agentsel-list" role="listbox" aria-label={title}>
+      {mode === 'agent' ? row('__l1', null, tr('workflows.editor.currentL1'), currentL1 || '', null, currentKey === '__l1', () => onPick({ l1: true })) : null}
+      {list.map((a: UiRow) => row(a.id, a, a.displayName || a.name || '?', String(a.name || '').trim() || tr('workflows.inspector.noRole'), srcTagOf(a, scope), currentKey === a.id, () => onPick({ agent: a })))}
+      {list.length ? null : <div className="empty"><strong>{emptyText}</strong>{mode === 'human' ? null : <span>{tr('empty.agentsGlobalHint')}</span>}</div>}</div></div></Modal>);
 }

@@ -1,25 +1,26 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { tr, errText } from '../i18n';
-import { scopeRectOf } from '../bridge/overlay';
+import { scopeRectOf, promptScopeRect, OverlaySlot, nextOverlayKey } from '../bridge/overlay';
+import { diffLines } from '../lib/task-logic';
+import { renderMarkdown } from '../lib/text-utils';
+import { useResize } from '../store/piline-store';
 
 export const FOCUSABLE = 'input,textarea,select,button,[href],[tabindex]:not([tabindex="-1"])';
 type Rect = { left: number; top: number; width: number; height: number };
 
-export function useDialogFocus(panelRef: any, onClose: () => void, active = true) {
+export function useDialogFocus(panelRef: React.RefObject<HTMLElement | null>, onClose: () => void, active = true) {
   useEffect(() => {
     if (!active) return;
-    const panel: any = panelRef.current, prev: any = document.activeElement, focusIn = (el: any) => { try { el?.focus(); } catch {} };
+    const panel: HTMLElement | null = panelRef.current, prev: Element | null = document.activeElement, focusIn = (el: Element | null | undefined) => { try { (el as HTMLElement | null)?.focus(); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ } };
     focusIn(panel?.querySelector(FOCUSABLE));
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') { e.preventDefault(); onClose(); return; }
       if (e.key !== 'Tab' || !panel) return;
-      const items: any[] = Array.from(panel.querySelectorAll(FOCUSABLE)).filter((x: any) => !x.disabled);
-      if (!items.length) return;
+      const items: HTMLElement[] = Array.from(panel.querySelectorAll<HTMLElement>(FOCUSABLE)).filter((x: HTMLElement) => !(x as HTMLButtonElement).disabled); if (!items.length) return;
       const first = items[0], last = items[items.length - 1];
       if (e.shiftKey && document.activeElement === first) { e.preventDefault(); focusIn(last); }
       else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); focusIn(first); }
-    };
-    window.addEventListener('keydown', onKey); return () => { window.removeEventListener('keydown', onKey); focusIn(prev); };
+    }; window.addEventListener('keydown', onKey); return () => { window.removeEventListener('keydown', onKey); focusIn(prev); };
   }, [onClose, active]);
 }
 
@@ -28,17 +29,9 @@ export function EscapeCatch({ onEscape }: { onEscape: () => void }) {
   return null;
 }
 
-export function useScopeRect(ref: React.RefObject<any>, scopeOf: (el: any) => Rect, hostSelector: string, enabled = true) {
+export function useScopeRect(ref: React.RefObject<HTMLElement | null>, scopeOf: (el: HTMLElement) => Rect | null, hostSelector: string, enabled = true) {
   const [rect, setRect] = useState<Rect | null>(null);
-  useEffect(() => {
-    if (!enabled) return;
-    const apply = () => setRect(scopeOf(ref.current)); apply();
-    window.addEventListener('resize', apply);
-    const host = ref.current?.closest?.(hostSelector), ro = typeof ResizeObserver !== 'undefined' && host ? new ResizeObserver(apply) : null;
-    ro?.observe(host);
-    return () => { window.removeEventListener('resize', apply); ro?.disconnect(); };
-  }, [enabled]);
-  return rect;
+  useResize(ref, () => setRect(scopeOf(ref.current as HTMLElement)), [enabled], el => enabled ? [el, el.closest?.(hostSelector)] : []); return rect;
 }
 
 export const scopedStyle = (rect: Rect | null): React.CSSProperties => ({
@@ -47,9 +40,8 @@ export const scopedStyle = (rect: Rect | null): React.CSSProperties => ({
 
 export function Modal({ onClose, children, label, scope, wide }: { onClose: () => void; children?: React.ReactNode; label?: string; scope?: boolean; wide?: boolean }) {
   const panelRef = useRef<HTMLDivElement | null>(null), modalRef = useRef<HTMLDivElement | null>(null);
-  const rect = useScopeRect(modalRef, scopeRectOf, '.pl-root', !!scope);
-  useDialogFocus(panelRef, onClose);
-  useEffect(() => { if (scope && rect && panelRef.current) try { (panelRef.current.querySelector<HTMLElement>(FOCUSABLE) || panelRef.current).focus(); } catch {} }, [scope, rect]);
+  const rect = useScopeRect(modalRef, scopeRectOf, '.pl-root, .pl-ov-scope', !!scope); useDialogFocus(panelRef, onClose);
+  useEffect(() => { if (scope && rect && panelRef.current) try { (panelRef.current.querySelector<HTMLElement>(FOCUSABLE) || panelRef.current).focus(); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ } }, [scope, rect]);
   return (
     <div ref={modalRef} className={'pl-modal' + (scope ? ' pl-modal-scope' : '')} style={scope ? scopedStyle(rect) : undefined} onClick={onClose} role="presentation">
       <div className={'pl-modal-panel' + (wide ? ' pl-modal-wide' : '')} ref={panelRef} onClick={e => e.stopPropagation()} role="dialog" aria-modal="true" aria-label={label}>{children}</div>
@@ -66,16 +58,14 @@ export function ConfirmButton({
 }) {
   const [armed, setArmed] = useState(false), ms = resetMs ?? timeoutMs ?? 3000;
   useEffect(() => { if (!armed) return; const t = setTimeout(() => setArmed(false), ms); return () => clearTimeout(t); }, [armed, ms]);
-  useEffect(() => { if (disabled) setArmed(false); }, [disabled]);
-  const tip = armed ? (armedTitle || title) : title;
+  useEffect(() => { if (disabled) setArmed(false); }, [disabled]); const tip = armed ? (armedTitle || title) : title;
   return (
     <button type={type} role={role as any} className={className + (armed ? armedClassName : '')} disabled={disabled} title={tip} aria-label={ariaLabel || tip} onClick={e => {
       if (stopPropagation) e.stopPropagation(); if (disabled) return;
-      if (!armed) { setArmed(true); return; } setArmed(false); onConfirm();
-    }} {...rest}>{armed ? confirmLabel : label}</button>);
+      if (!armed) { setArmed(true); return; } setArmed(false); onConfirm(); }} {...rest}>{armed ? confirmLabel : label}</button>);
 }
 
-type PromptFieldSpec = { key: string; label: string; type?: 'text' | 'textarea' | 'select'; value?: any; required?: boolean; placeholder?: string; options?: Array<{ value: string; label: string }> };
+type PromptFieldSpec = { key: string; label: string; type?: 'text' | 'textarea' | 'select'; value?: string; required?: boolean; placeholder?: string; options?: Array<{ value: string; label: string }> };
 
 export function PromptDialog({ heading, fields, confirmText, busy, onClose, onSubmit }: {
   heading: string; fields: PromptFieldSpec[]; confirmText?: string; busy?: boolean; onClose: () => void; onSubmit: (values: Record<string, any>) => any;
@@ -84,13 +74,12 @@ export function PromptDialog({ heading, fields, confirmText, busy, onClose, onSu
   const [error, setError] = useState<string | null>(null);
   const submit = async () => {
     for (const f of fields) if (f.required && !String(values[f.key] ?? '').trim()) { setError(tr('validation.requiredField', { field: f.label })); return; }
-    const res = await onSubmit(values); if (res && res.ok === false) setError(errText(res.error, res.code));
-  };
+    const res = await onSubmit(values); if (res && res.ok === false) setError(errText(res.error, res.code)); };
   return (
     <Modal onClose={onClose} label={heading}>
       <h2>{heading}</h2>
       {fields.map((f, i) => {
-        const id = `pl-f-${f.key}-${i}`, props = { id, value: values[f.key], onChange: (e: any) => setValues(prev => ({ ...prev, [f.key]: e.target.value })) };
+        const id = `pl-f-${f.key}-${i}`, props = { id, value: values[f.key], onChange: (e: React.ChangeEvent) => setValues(prev => ({ ...prev, [f.key]: e.target.value })) };
         return (
           <div className="pl-field" key={f.key}><label htmlFor={id}>{f.label}</label>
             {f.type === 'select' ? <select {...props} className="pl-select">{(f.options || []).map(o => <option key={o.value} value={o.value}>{o.label}</option>)}</select>
@@ -102,5 +91,85 @@ export function PromptDialog({ heading, fields, confirmText, busy, onClose, onSu
       <div className="pl-edit-actions"><span className="pl-spacer" />
         <button type="button" className="pl-button" onClick={onClose}>{tr('common.cancel')}</button>
         <button type="button" className="pl-button primary" disabled={busy} onClick={submit}>{confirmText || tr('common.confirm')}</button></div>
+    </Modal>);
+}
+
+/* ===== 提示词编辑器（原 PromptEditor.tsx） ===== */
+
+function PromptEditorDialog({ title, original, value, onApply, onClose }: { title: string; original: string; value: string; onApply: (next: string) => void; onClose: () => void }) {
+  const panelRef = useRef<HTMLDivElement | null>(null), inputRef = useRef<HTMLTextAreaElement | null>(null);
+  const maskRef = useRef<HTMLDivElement | null>(null), backdropRef = useRef<HTMLDivElement | null>(null);
+  const [draft, setDraft] = useState(value);
+  const rect = useScopeRect(maskRef, promptScopeRect, '.pl-root, .pl-ov-scope, .pl-modal-scope, .pl-wf-editor.fs');
+  useDialogFocus(panelRef, onClose); const applyNow = () => { onApply(draft); onClose(); };
+  const diff = useMemo(() => diffLines(original, draft), [original, draft]);
+  const syncBackdrop = (e: { currentTarget: HTMLElement }) => { if (backdropRef.current) backdropRef.current.style.transform = `translateY(${-e.currentTarget.scrollTop}px)`; };
+  return (
+    <div ref={maskRef} className="pl-pe-mask" style={scopedStyle(rect)} onClick={onClose} role="presentation">
+      <div className="pl-pe-panel" ref={panelRef} onClick={e => e.stopPropagation()} role="dialog" aria-modal="true" aria-label={title}>
+        <div className="pl-pe-head">
+          <h2>{title}</h2>
+          <div className="pl-pe-head-acts">
+            <span className="pl-muted pl-mono pl-pe-diffstat">{tr('prompt.diffSummary', { added: diff.added, removed: diff.removed })}</span>
+            <span className="pl-muted pl-mono">{tr('prompt.chars', { used: [...draft].length })}</span>
+            <button type="button" className="pl-button" onClick={onClose}>{tr('common.cancel')}</button>
+            <button type="button" className="pl-button primary" onClick={applyNow}>{tr('prompt.apply')}</button>
+          </div>
+        </div>
+        <div className="pl-pe-body">
+          <div className="pl-pe-pane">
+            <div className="pl-pe-pane-head">{tr('prompt.original')}</div>
+            {String(original ?? '').trim() === '' ? <div className="pl-pe-empty pl-muted">{tr('canvas.noPrompt')}</div> : (
+              <div className="pl-pe-rawlane">{diff.left.map((line, i) => <div key={i} className={'pl-diff-row' + (line.kind === 'del' ? ' del' : '')}>{line.text}</div>)}</div>
+            )}
+          </div>
+          <div className="pl-pe-pane">
+            <div className="pl-pe-pane-head">{tr('prompt.editing')}</div>
+            <div className="pl-pe-edit">
+              <div className="pl-pe-lines" aria-hidden="true">
+                <div className="pl-pe-lines-inner" ref={backdropRef}>{diff.right.map((line, i) => <div key={i} className={'pl-diff-row' + (line.kind === 'add' ? ' add' : '')} />)}</div>
+              </div>
+              <textarea ref={inputRef} className="pl-pe-input" value={draft} spellCheck={false} wrap="off" onChange={e => setDraft(e.target.value)} onScroll={syncBackdrop}
+                onKeyDown={e => { if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') { e.preventDefault(); applyNow(); } }} />
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function PromptField({ value, onChange, disabled, height, ariaLabel }: { value: string; onChange: (next: string) => void; disabled?: boolean; height?: number; ariaLabel?: string }) {
+  const [snapshot, setSnapshot] = useState<string | null>(null), slotId = useRef<string | null>(null);
+  if (slotId.current == null) slotId.current = nextOverlayKey(); const editLabel = ariaLabel || tr('common.edit');
+  const html = useMemo(() => (String(value ?? '').trim() === '' ? '' : renderMarkdown(value)), [value]);
+  return (
+    <div className="pl-pf">
+      <div className="pl-pf-preview" style={{ height: height || 140 }}>
+        {html === '' ? <span className="pl-muted">{tr('canvas.noPrompt')}</span> : <div className="pl-md" dangerouslySetInnerHTML={{ __html: html }} />}
+      </div>
+      <div className="pl-pf-bar">
+        <span className="pl-muted pl-mono">{tr('prompt.chars', { used: [...(value ?? '')].length })}</span>
+        <button type="button" className="pl-button" disabled={disabled} aria-label={editLabel} onClick={() => setSnapshot(value ?? '')}>{tr('common.edit')}</button>
+      </div>
+      <OverlaySlot id={slotId.current}>
+        {snapshot != null ? <PromptEditorDialog title={editLabel} original={snapshot} value={snapshot} onApply={onChange} onClose={() => setSnapshot(null)} /> : null}
+      </OverlaySlot>
+    </div>
+  );
+}
+
+
+/** 模板选择弹框外壳（工作流模板 / Agent 模板共用）：标题 + 说明 + 主体 + 底部操作条。 */
+export function TemplateModal({ label, desc, footer, onClose, children }: {
+  label: string; desc?: string; footer?: React.ReactNode; onClose: () => void; children?: React.ReactNode;
+}) {
+  return (
+    <Modal onClose={onClose} label={label} scope wide>
+      <div className="pl-modal-col">
+        <h2>{label}</h2>
+        <div className="pl-modal-body">{desc ? <p className="pl-ws-desc" style={{ marginTop: 0 }}>{desc}</p> : null}{children}</div>
+        <div className="pl-modal-actions">{footer}</div>
+      </div>
     </Modal>);
 }

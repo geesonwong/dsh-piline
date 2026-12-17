@@ -18,7 +18,7 @@ import { acquireLock } from '../../lib/host/core/lock.js';
 import { StoreManager } from '../../lib/host/core/store-manager.js';
 import { ensureDatabase } from '../../lib/host/core/migrator.js';
 import { sweepExpiredAsks } from '../../lib/host/dispatch.js';
-import { newTestService } from '../fixtures/seed-fixture.mjs';
+import { newTestService, withTopLevelSessions } from '../fixtures/seed-fixture.mjs';
 import { createLegacyWorkspaceDb } from '../fixtures/legacy-db.mjs';
 
 const here = new URL('../..', import.meta.url).pathname;
@@ -164,7 +164,7 @@ test('multi-workspace sweepExpiredAsks expires overdue asks in non-active worksp
     },
     agents: { get: id => ({ id }) },
   };
-  svc.attachRuntime(fake);
+  svc.attachRuntime(withTopLevelSessions(fake));
   try {
     // Create a task and an overdue ask in workspace A
     const sA = svc.action({ sessionId: 'main-a', type: 'graph.create', payload: { name: '图A' } });
@@ -211,7 +211,7 @@ test('Rework rounds 2 and 3 enqueue distinct causal dispatches without being swa
     workspaceRegistry: { list: () => [{ id: 'ws-1', path: ws, sessionIds: ['main-1'] }] },
   };
   const svc = newTestService(ctx, {});
-  svc.attachRuntime({
+  svc.attachRuntime(withTopLevelSessions({
     subagents: {
       getProvider: name => (name === 'spawn' ? { name, prepareContinuable: async () => ({}) } : undefined),
       startActivation: async spec => ({ childId: 'l1-rw', name: spec.name, result: Promise.resolve({ output: [], stopReason: 'completed' }), dispose: async () => {} }),
@@ -220,7 +220,7 @@ test('Rework rounds 2 and 3 enqueue distinct causal dispatches without being swa
       listDescendants: async () => [],
     },
     agents: { get: id => ({ id }) },
-  });
+  }));
   try {
     const created = svc.action({ sessionId: 'main-1', type: 'graph.create', payload: { name: '多轮返工图' } });
     const g = created.graphs.find(x => x.name === '多轮返工图');
@@ -269,9 +269,14 @@ test('Rework rounds 2 and 3 enqueue distinct causal dispatches without being swa
     svc.claimNode(run.l1SessionId, { nodeId: qaNode.id });
     svc.completeNode(run.l1SessionId, { nodeId: qaNode.id, verdict: 'reject', targetNodeKey: 'dev', reason: '第3次打回', evidence: 'r3' });
 
-    const reworks = svc.db.prepare("SELECT cause_id, payload_json FROM dispatches WHERE task_id=? AND node_id=? AND type='node.rework' ORDER BY rowid").all(run.taskId, devNode.id);
-    assert.equal(reworks.length, 3, 'all 3 rework dispatches enqueued');
-    assert.deepEqual(reworks.map(r => JSON.parse(r.payload_json).reason), ['第1次打回', '第2次打回', '第3次打回']);
+    /* v0.4.0 消息机制：不再有发给 L1 的 node.rework。被打回的原因跟着 dev 环节自己的 node.ready 走，
+       逐轮不同（去重键含轮次），重新执行的人直接看到为什么被打回。 */
+    assert.equal(svc.db.prepare("SELECT count(*) n FROM dispatches WHERE task_id=? AND type='node.rework'").get(run.taskId).n, 0, 'no node.rework dispatch to the L1');
+    const devReadyRows = svc.db.prepare("SELECT cause_id, payload_json FROM dispatches WHERE task_id=? AND node_id=? AND type='node.ready' ORDER BY rowid").all(run.taskId, devNode.id);
+    const devReadiesWithReason = devReadyRows.map(r => ({ cause: r.cause_id, p: JSON.parse(r.payload_json) })).filter(r => r.p.rework);
+    assert.deepEqual(devReadiesWithReason.map(r => r.p.rework.reworkReason), ['第1次打回', '第2次打回', '第3次打回'], 'every rework round carries its own reason to whoever re-runs the node');
+    assert.deepEqual(devReadiesWithReason.map(r => r.p.rework.reworkIteration), [1, 2, 3], 'and the iteration number');
+    assert.equal(new Set(devReadiesWithReason.map(r => r.cause)).size, 3, 'each round is a distinct causal dispatch');
 
     const devReadies = svc.db.prepare("SELECT cause_id FROM dispatches WHERE task_id=? AND node_id=? AND type='node.ready' ORDER BY rowid").all(run.taskId, devNode.id);
     assert.equal(devReadies.length, 4, 'initial + 3 rework node.ready dispatches for dev');
@@ -307,10 +312,10 @@ test('v17 -> v18 migration heals pre-existing orphan FK rows cleanly with zero r
       migrationsDir: join(here, 'db/workspace'),
     });
     try {
-      assert.equal(opened.schemaVersion, 25);
+      assert.equal(opened.schemaVersion, 31);
       assert.deepEqual(opened.db.prepare('PRAGMA foreign_key_check').all(), [], 'zero FK violations after upgrade');
       assert.equal(opened.db.prepare("SELECT count(*) n FROM tasks WHERE id='t-live'").get().n, 1, 'live task preserved');
-      assert.equal(opened.db.prepare("SELECT assignee_agent_instance_id FROM nodes WHERE id='n-live'").get().assignee_agent_instance_id, null, 'dangling instance ref nulled');
+      assert.equal(opened.db.prepare("SELECT assignee_session_id FROM nodes WHERE id='n-live'").get().assignee_session_id, null, 'dangling instance ref nulled');
       assert.equal(opened.db.prepare("SELECT count(*) n FROM nodes WHERE id='n-orphan'").get().n, 0, 'orphan node removed');
       assert.equal(opened.db.prepare("SELECT count(*) n FROM node_edges WHERE id='e-orphan'").get().n, 0, 'orphan edge removed');
     } finally {

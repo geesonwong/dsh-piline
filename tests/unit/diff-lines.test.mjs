@@ -2,7 +2,7 @@
    覆盖：相等、单行替换、纯增、纯删、尾部换行、超限退化，以及左右行数与计数自洽。 */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { diffLines, DIFF_MAX_LINES } from '../../lib/shared/diff-lines.js';
+import { diffLines, DIFF_MAX_LINES } from '../../lib/client/lib/task-logic.js';
 
 test('diff-lines: identical text is all equal and has zero counts', () => {
   const d = diffLines('a\nb\nc', 'a\nb\nc');

@@ -22,6 +22,8 @@
 
 全局库在 `<DSH profile>/.piline/db/global.db`，工作区库在 `<工作区>/.piline/db/piline.db`，都是本机 SQLite 文件。卸载插件不会删除它们。
 
+下文「项目根」一律指当前工作区路径（显式绑定，不按 `.git` 探测）。
+
 ## 边界
 
 - 插件不自带模型；Agent 的模型留空时跟随会话默认。
@@ -54,7 +56,7 @@ Agent（`agents` / `global_agents`）与工作流节点（`graph_nodes` / `globa
 
 ### 两个新工具
 
-- `piline_workflow_instantiate { graphId }`：取全局工作流模板的最新已发布版本，在当前工作区克隆成一条可编辑草稿；被节点指派的全局 Agent（含默认 L1）复制成工作区 Agent（名字、显示名、角色、头像、提示词、Skill 照搬，同名同类型复用）；节点的指派改指向副本；模板的归属 Skill 写到 `<项目根>/.agents/skills/<name>/`（项目根＝从工作区路径向上第一个含 `.git` 的目录，找不到就用工作区路径并给警告）。已存在同名目录跳过不覆盖。返回新 `graphId`/`versionId`、模板 Agent 与副本的对应、写入目录、跳过的 Skill、警告。
+- `piline_workflow_instantiate { graphId }`：取全局工作流模板的最新已发布版本，在当前工作区克隆成一条可编辑草稿；被节点指派的全局 Agent（含默认 L1）复制成工作区 Agent（名字、显示名、角色、头像、提示词、Skill 照搬，同名同类型复用）；节点的指派改指向副本；模板的归属 Skill 写到 `<项目根>/.agents/skills/<name>/`（项目根＝工作区路径本身，不探测 `.git`）。已存在同名目录跳过不覆盖。返回新 `graphId`/`versionId`、模板 Agent 与副本的对应、写入目录、跳过的 Skill、警告。
 - `piline_agent_instantiate { agentId }`：只做单个 Agent 的复制与 Skill 落盘，返回同样的清单。
 
 ### 启动前与发布时的存在性校验
@@ -95,7 +97,7 @@ Agent 编辑页与工作流节点属性的「配置 Skill」打开同一个弹�
 | 代号 | 名称 | 是什么 | SS 页 | WS 页 |
 |---|---|---|---|---|
 | A | 系统 Skills | `~/.agents/skills`、`~/.dsh/skills` 目录里的 Skill（宿主清单里来源为 `user-agents`、`user-dsh` 的；随包 Skill 同样算 A，不做特殊标注） | 列 | 列（与 SS 同一份，不按是否被引用过滤） |
-| B | 工作区 Skills | `<项目根>/.agents/skills`、`<项目根>/.dsh/skills` 目录里的 Skill（项目根按 `findProjectRoot`） | 不列 | 列 |
+| B | 工作区 Skills | `<项目根>/.agents/skills`、`<项目根>/.dsh/skills` 目录里的 Skill（项目根＝工作区路径，不探测 `.git`） | 不列 | 列 |
 | C | Pi 节点 Skills | 归工作流节点所有的 Skill（节点的 `ownedSkills`） | 全局模板各节点的 | 本项目各工作流节点的（未归档工作流） |
 | D | Pi Agent Skills | 归 Agent 所有的 Skill（Agent 的 `ownedSkills`） | 全局 Agent 的 | 本项目 Agent 的 |
 

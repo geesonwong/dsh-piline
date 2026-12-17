@@ -10,9 +10,9 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { layeredPrompt, promptLayers, PROMPT_LAYER_PROJECT_TITLE, PROMPT_LAYER_AGENT_TITLE, PROMPT_LAYER_MISSION_TITLE, PROMPT_LAYER_NODE_TITLE, l2HandoffLines } from '../../lib/host/tasks.js';
+import { layeredPrompt, promptLayers, PROMPT_LAYER_PROJECT_TITLE, PROMPT_LAYER_AGENT_TITLE, PROMPT_LAYER_MISSION_TITLE, PROMPT_LAYER_NODE_TITLE, l2HandoffLines } from '../../lib/host/domain/task-engine.js';
 import { PilineService, agentBasePrompt } from '../../lib/host/service.js';
-import { newTestService } from '../fixtures/seed-fixture.mjs';
+import { newTestService, withTopLevelSessions } from '../fixtures/seed-fixture.mjs';
 import { passStartNode } from '../fixtures/lifecycle.mjs';
 import { registerProjectPromptSection, projectContextSectionText, PROJECT_CONTEXT_SECTION_NAME, PROJECT_CONTEXT_SECTION_ORDER } from '../../lib/host/prompt-section.js';
 
@@ -75,7 +75,7 @@ function fakeRuntime() {
 async function setup() {
   const { root, ws, ctx } = make();
   const svc = newTestService(ctx, {});
-  svc.attachRuntime(fakeRuntime());
+  svc.attachRuntime(withTopLevelSessions(fakeRuntime()));
   // 项目提示词与 Agent 提示词都带特征字符串（含标题冲突内容 {{x}} 无关，此处只测文本）
   svc.setProjectPrompt({ prompt: PROJ });
   svc.db.prepare("UPDATE agents SET base_prompt=? WHERE name IN ('test_lead','test_dev')").run(AGT);
@@ -385,8 +385,8 @@ test('R2：L1 领取节点写回绑定 → 分区出现「## 环节提示词」�
     passStartNode(svc, l1, run.taskId);
     const n1 = svc.db.prepare('SELECT * FROM nodes WHERE task_id=? AND template_node_key=?').get(run.taskId, 'n1');
     svc.claimNode(l1, { nodeId: n1.id });
-    const binding = svc.db.prepare('SELECT node_id FROM agent_sessions WHERE session_id=?').get(l1);
-    assert.equal(binding.node_id, n1.id, '领取后绑定行 node_id 写回');
+    const l1row = svc.db.prepare('SELECT id FROM agent_sessions WHERE session_id=?').get(l1);
+    assert.equal(svc.db.prepare('SELECT assignee_session_id FROM nodes WHERE id=?').get(n1.id).assignee_session_id, l1row.id, 'v0.4 M4：环节通过 assignee_session_id 指向领取的会话行');
     const after = projectContextSectionText(fake, { session: { id: l1, header: { cwd: ws } } });
     const i3 = after.indexOf(PROMPT_LAYER_NODE_TITLE);
     assert.ok(i3 > after.indexOf(PROMPT_LAYER_AGENT_TITLE), '领取后出现第 3 层且在 Agent 层之后');

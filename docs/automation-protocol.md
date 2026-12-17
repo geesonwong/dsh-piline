@@ -98,7 +98,7 @@ Agent 只能通过 Tools 改状态；每次节点完成后，由插件计算并�
 | `piline_artifact_put/list/delete` | L1/L2 | 写/读/删 Task 公共资料、证据、文件索引 | 对话 Tool 调用 |
 | `piline_agent_bind` | L1 | 把派生出的 L2 session 绑定到本 Task/Node | 对话 Tool 调用 |
 | `piline_task_dir` | L1/L2 | 返回本 Task 临时目录；创建/校验目录 | 对话 Tool 调用 |
-| `piline_ask_user` | L1/L2 | 发起自定义选项卡/问题，等待用户选择 | 对话内 Action Card |
+| `piline_ask_user` | L1/L2 | 登记一组提问并立即返回回复正文清单（不等待） | Agent 回复正文 + 插件页「待决策」卡片 |
 | `piline_agent_tree` | L0/L1 | 读当前工作区 Agent 树、状态、会话 ID | 对话 Tool 调用 / 左栏数据源 |
 | `piline_task_archive` | L0 | 归档/软删 Task；不物理删数据库 | 对话 Tool 调用 / UI |
 
@@ -215,20 +215,20 @@ Agent 只能通过 Tools 改状态；每次节点完成后，由插件计算并�
 
 ### 4.3 人工闸门与自定义选项卡
 
-- `piline_ask_user`：L1/L2 发起选择；支持单选/多选/自定义输入；使用 `ctx.userQuestions`。
-- `piline_human_card`：人工 Node 首选。L1 触发后，向根会话（L0/main）发送一条消息，要求它在最终回答中原样输出一个 `action-card` fenced block；DSH 的 Action Card projection 把该 block 变成聊天卡片（subagent Session 本身不出卡，这是 DSH 的硬规则）。
-- `piline_human_gate`：保留为同步 `ctx.userQuestions` 降级。
-- 卡片 `action = piline_gate`，details 含 `taskId/nodeId/options`；Host 侧 `ctx.actionCards.register` 注册 kind，用户点通过/打回/终止后由 kind handler 调 `applyHumanGate` 并 `record` 决策。
-- Client 侧注册同一 `piline_gate` 的 `Body` 组件，渲染 PiLine 风格的通过/打回/终止/Not now。
+- `piline_ask_user`（v0.4.0）：L1/L2 一次调用登记一组题（每题 `title`/`detail`/`options[{label,description,recommended}]`/`multi`），工具立即返回 `listText`；Agent 把它原样作为回复正文输出后结束回合，**不等待、不向 L1/L0 转述**。同任务+环节+发问 Agent 的未答提问自动并成一组（编号如 `T004-1`）。
+- `piline_ask_answer`（v0.4.0）：用户在该 Agent 的会话里回复后，由它自己一次入账整组答案并回一行 `receipt`，不派发任何消息。
+- 插件页「待决策」卡片：轻询问（A2）与重决策（B2）同款卡片，只写任务/环节/Agent/时间，不展示题目；B2 带警示色发光边缘。点开后逐题作答（单选/多选/文字补充），**每题都有答案才能一次确认**，提交后引擎把整组答案作为一条 `ask.answered` 派发给提问的 Agent。
+- `piline_human_gate`：只接受明确裁决（`verdict`）；不带 `verdict` 时返回指引，不弹任何聊天控件。
+- 聊天侧闸门提示条、`piline_gate` Action Card 与 `piline_human_card` 已于 v0.4.0 删除（B1 不再开发）。
 - 插件任务页的人工 Node 也有「推进」入口；确认后引擎按 4.2 推进。
-- Tool 调用 `piline_node_complete` 遇到 human Node 一律拒绝；人工结论只从 UI/Action Card 进入。
+- Tool 调用 `piline_node_complete` 遇到 human Node 一律拒绝；人工结论只从插件页 UI 进入。
 
 **Action Card 的调用者/出现位置**：
 
 | 场景 | 发起者 | 出现位置 |
 |---|---|---|
-| 人工评审通过/打回/终止 | L1（UI 代发） | 聊天内 Action Card + 任务页按钮 |
-| Agent 需要用户选路径/范围 | L1/L2 | 聊天内 Action Card |
+| 人工评审通过/打回/终止 | 引擎按任务状态出卡 | 插件页「待决策」卡片（B2） |
+| Agent 需要用户选路径/范围 | L1/L2 | 该 Agent 的回复正文清单（A1）+ 插件页「待决策」卡片（A2） |
 | 删除工作流/Agent 确认 | main/L0 | 聊天内 Action Card |
 | 任务启动参数确认 | main/L0 | 聊天内 Action Card |
 
@@ -276,7 +276,7 @@ L1/L2 启动时由插件注入：
 ```text
 你是 PiLine Task <T01> 的 <L1|L2>。
 本 Task 的共享临时目录：<workspace>/dsh-piline/<8位随机码>/。
-所有文件协作必须在该目录内；不要写 Task 目录之外。
+默认在该目录内协作；节点提示词或项目绑定明确要求使用其他目录（如项目仓库、构建目录）时，以该要求为准。
 Task 内容、状态、证据必须通过 piline_* Tools 更新，不要直接改数据库。
 人工 Node 只能由用户确认，Agent 不得代替。
 完成后必须调用 piline_node_complete 提报；不要只在聊天里说“完成了”。
@@ -414,7 +414,7 @@ not_started → running → completed
 
 1. **Task 目录**：已定 `<workspace>/dsh-piline/<8位随机字母数字>/`，`.gitignore`；不再用日期/显示 ID。
 2. **Cycle**：已定单一 `cycle` 文本字段。
-3. **Action Card**：已确认可行；proposal 是 assistant 的 `action-card` fence，subagent 不出卡，所以由 L1 请求根会话输出；Host kind + Client Body 已接入。
+3. **Action Card**：曾接入 `piline_gate`（Host kind + Client Body），v0.4.0 随 B1 一并删除。
 4. **L2 内容权限**：暂时全面放开（D5），后续再收紧。
 5. **Agent 树状态**：L0 来自 DSH agent status；L1/L2 叠加 Task/Node 状态。
 6. **删除语义**：软删/归档；有引用拒绝硬删；本次未细化。
@@ -427,7 +427,7 @@ not_started → running → completed
 
 - 插件按钮启动 Task → L1 真实 subagent 被创建 → 当前 Node 被 L1 领取。
 - L2 完成 Node → 插件自动通知 L1 + 下一 Node Agent；不依赖 L1 判断。
-- 人工 Node → 聊天 Action Card/任务页按钮 → 用户确认 → 自动推进。
+- 人工 Node → 插件页「待决策」卡片/任务页按钮 → 用户确认 → 自动推进。
 - 工作流/Agent 只能由 main 创建/修改/删除；L1/L2 看不到管理工具。
 - L1/L2 能读写 Task 内容与 `<workspace>/dsh-piline/YYMMDD-Txx/`。
 - 任务页左栏显示完整 Agent 树、状态、点击跳会话。

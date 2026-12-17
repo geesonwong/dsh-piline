@@ -1,0 +1,97 @@
+# PiLine 环节（Node）状态机 · 讨论稿 2026-12-14
+# 库里只有 4 个状态（未开始 / 进行中 / 阻塞 / 已完成），其余为推导显示状态。
+# 箭头文字：触发动作 · 触发者。虚线框的「回到 …」表示回到主流程上的某个状态，不是新状态。
+# 〔锁〕= 开新活的线：任务暂停期间冻结，恢复后才走。没有〔锁〕的线是收尾，暂停期间照常生效。
+vars: {
+  d2-config: {
+    layout-engine: elk
+    pad: 20
+  }
+}
+
+direction: down
+grid-columns: 3
+grid-gap: 24
+
+classes: {
+  main: {
+    style.border-radius: 20
+    width: 150
+  }
+  active: {
+    style.border-radius: 20
+    width: 150
+    style.shadow: true
+  }
+  back: {
+    style.border-radius: 20
+    width: 132
+  }
+}
+
+collab: "① 人确认 · 人机协作环节\nAgent 先做，你确认" {
+  direction: down
+
+  c_todo: 未开始 {class: main}
+  c_ready: 待领取 {class: main}
+  c_run: 进行中 {class: active}
+  c_wait: 待确认\n等你裁决 {class: active}
+  c_done: 已完成 {class: main}
+  c_redo: "回到 未开始\n你打回\n本环节重做" {class: back
+    style.stroke-dash: 3
+  }
+
+  c_todo -> c_ready: "〔锁〕前置齐了 · 引擎"
+  c_ready -> c_run: "Agent 领取"
+  c_run -> c_wait: "交付 · Agent"
+  c_wait -> c_done: "通过 · 你"
+  c_wait -> c_redo: "〔锁〕打回"
+}
+
+gate: "① 人确认 · 人工环节\n只等你裁决" {
+  direction: down
+
+  g_todo: 未开始 {class: main}
+  g_wait: 待确认\n等你裁决 {class: active}
+  g_done: 已完成 {class: main}
+  g_redo: "回到 未开始\n你打回\n待重裁决" {class: back
+    style.stroke-dash: 3
+  }
+
+  g_todo -> g_wait: "〔锁〕轮到你了 · 引擎"
+  g_wait -> g_done: "通过 · 你"
+  g_wait -> g_redo: "〔锁〕打回"
+}
+
+machine: "② 纯机器的环节\nAgent 环节、开始与结束" {
+  direction: down
+
+  m_todo: 未开始 {class: main}
+  m_ready: 待领取 {class: main}
+  m_run: 进行中 {class: active}
+  m_done: 已完成 {class: main}
+  m_block: 受阻 {class: main}
+  m_resume: "回到 待领取\n你选继续\n或换人" {class: back
+    style.stroke-dash: 3
+  }
+  m_crash: "回到 待领取\n引擎善后\n换会话续做" {class: back
+    style.stroke-dash: 3
+  }
+  m_rework: "回到 待领取\n被打回\n重做" {class: back
+    style.stroke-dash: 3
+  }
+
+  m_todo -> m_ready: "〔锁〕前置齐了 · 引擎"
+  m_ready -> m_run: "〔锁〕Agent 领取"
+  m_run -> m_done: "交付通过 · Agent"
+  m_run -> m_block: "做不下去 · Agent／引擎"
+  m_block -> m_done: "跳过 · 你"
+  m_block -> m_resume: "〔锁〕继续／换人"
+  m_run -> m_crash: "崩溃后续做"
+  m_done -> m_rework: "〔锁〕被打回"
+}
+
+unexecuted: "未执行　任务终止时，以上所有没走完的环节都落到这里 · 你" {
+  style.border-radius: 20
+  style.stroke-dash: 3
+}

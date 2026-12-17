@@ -9,7 +9,7 @@ import { mkdtempSync, mkdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PilineService, dshSpawnNameOf, instanceRoleToken } from '../../lib/host/service.js';
-import { newTestService } from '../fixtures/seed-fixture.mjs';
+import { newTestService, withTopLevelSessions } from '../fixtures/seed-fixture.mjs';
 import { passStartNode } from '../fixtures/lifecycle.mjs';
 
 function make() {
@@ -56,7 +56,7 @@ const sessionCount = (svc, taskId) =>
 test('bind: 名字当 childSessionId 解析不出 → 403，agent_sessions 零新增', async () => {
   const { root, ctx } = make();
   const svc = newTestService(ctx, {});
-  svc.attachRuntime(fakeRuntime());
+  svc.attachRuntime(withTopLevelSessions(fakeRuntime()));
   try {
     const graph = publishGraph(svc, '名字拒绝流', [
       { key: 'start', name: '开始', nodeRole: 'start', kind: 'marker' },
@@ -74,7 +74,7 @@ test('bind: 名字当 childSessionId 解析不出 → 403，agent_sessions 零�
     );
     assert.equal(sessionCount(svc, run.taskId), before, 'no agent_sessions row written for a name');
     /* 历史库里被当 id 存过的名字行，也不能再当「已知」放行。 */
-    svc.db.prepare("INSERT INTO agent_sessions (id,workspace_id,task_id,role,session_id,parent_session_id,status) VALUES ('hist', 'ws-1', ?, 'L2', 'luna-t002-r2', ?, 'active')").run(run.taskId, run.l1SessionId);
+    svc.db.prepare("INSERT INTO agent_sessions (id,workspace_id,task_id,session_key,role,session_id,parent_session_id,status,runtime_name,is_task_owner) VALUES ('hist', 'ws-1', ?, 'hist-key', 'L2', 'luna-t002-r2', ?, 'idle', 'hist-rt', 0)").run(run.taskId, run.l1SessionId);
     const withHist = sessionCount(svc, run.taskId);
     await assert.rejects(
       () => svc.bindL2(run.l1SessionId, { childSessionId: 'luna-t002-r2', nodeId: n2.id, agentId: 'test_dev' }, { id: run.l1SessionId }),
@@ -88,7 +88,7 @@ test('bind: 名字当 childSessionId 解析不出 → 403，agent_sessions 零�
 test('bind: 同一 Agent 第二次 bind → reused:true 且 agent_sessions 行数不增', async () => {
   const { root, ctx } = make();
   const svc = newTestService(ctx, {});
-  svc.attachRuntime(fakeRuntime());
+  svc.attachRuntime(withTopLevelSessions(fakeRuntime()));
   try {
     const graph = publishGraph(svc, '复用流', [
       { key: 'start', name: '开始', nodeRole: 'start', kind: 'marker' },
@@ -114,18 +114,18 @@ test('bind: 同一 Agent 第二次 bind → reused:true 且 agent_sessions 行�
        运行时钩子写入的那一行，不得出现第二条绑定行。 */
     assert.equal(svc.db.prepare("SELECT COUNT(*) AS n FROM agent_sessions WHERE task_id=? AND session_id='child-uuid-2'").get(run.taskId).n, 1,
       'redundant child gets exactly the runtime-hook row, no bind row');
-    const inst = svc.db.prepare("SELECT session_id FROM agent_instances WHERE task_id=? AND agent_id='test_dev'").get(run.taskId);
+    const inst = svc.db.prepare("SELECT session_id FROM agent_sessions WHERE task_id=? AND agent_id='test_dev'").get(run.taskId);
     assert.equal(inst.session_id, 'child-uuid-1', 'instance session untouched by reuse');
-    /* 复用会话被重指到新节点：node_id 更新到 n3。 */
-    const repointed = svc.db.prepare("SELECT node_id FROM agent_sessions WHERE task_id=? AND session_id='child-uuid-1'").get(run.taskId).node_id;
-    assert.equal(repointed, nodeOf('n3').id, 'reused session re-pointed to the new node');
+    /* 复用会话被重指到新节点：新节点通过 assignee_session_id 指向复用的会话行（v0.4 M4 无 node_id 绑定列）。 */
+    const reusedRow = svc.db.prepare("SELECT id FROM agent_sessions WHERE task_id=? AND session_id='child-uuid-1'").get(run.taskId);
+    assert.equal(nodeOf('n3').assignee_session_id, reusedRow.id, 'reused session re-pointed to the new node');
   } finally { close(svc, root); }
 });
 
 test('实例命名（2026-12-10）：L1＝任务号-标题，L2＝Agent 名，id＝任务号-角色，派生名以字母开头', async () => {
   const { root, ctx } = make();
   const svc = newTestService(ctx, {});
-  svc.attachRuntime(fakeRuntime());
+  svc.attachRuntime(withTopLevelSessions(fakeRuntime()));
   svc.ensure('main-1'); /* 初始化 workspace DB，后面直接插 agents 行 */
   try {
     /* 克隆的全局 Agent：内部名形如 shared-<uuid>，display_name 可读。 */
@@ -138,13 +138,13 @@ test('实例命名（2026-12-10）：L1＝任务号-标题，L2＝Agent 名，id
       { key: 'end', name: '完成', nodeRole: 'end', kind: 'marker' },
     ], [{ fromKey: 'start', toKey: 'n2' }, { fromKey: 'n2', toKey: 'end' }]);
     const run = await svc.runTask({ graphId: graph.id, title: '克隆名', description: '克隆名正文' }, { id: 'main-1' });
-    const inst = svc.db.prepare('SELECT runtime_name, display_name FROM agent_instances WHERE task_id=? AND agent_id=?').get(run.taskId, cloneId);
+    const inst = svc.db.prepare('SELECT runtime_name, display_name FROM agent_sessions WHERE task_id=? AND agent_id=?').get(run.taskId, cloneId);
     assert.ok(inst, 'prebuilt L2 instance exists');
     assert.ok(!/shared-/.test(inst.runtime_name), `runtime_name has no shared-: ${inst.runtime_name}`);
     assert.ok(!/clone:/.test(inst.runtime_name), 'runtime_name has no clone:');
     assert.equal(inst.runtime_name, 'T001-dev', 'id = T + task number + role token');
     assert.equal(inst.display_name, 'Luna 施工', 'L2 display name is the Agent name');
-    const l1 = svc.db.prepare('SELECT runtime_name, display_name FROM agent_instances WHERE task_id=? AND kind=?').get(run.taskId, 'L1');
+    const l1 = svc.db.prepare('SELECT runtime_name, display_name FROM agent_sessions WHERE task_id=? AND role=?').get(run.taskId, 'L1');
     /* 夹具 Agent test_lead（role「测试负责人」无 ASCII/中文映射）→ 角色令牌取名字；
        v0.3.0 M1 后名字是 slug（下划线），asciiToken 会去掉下划线得 testlead。 */
     assert.equal(l1.runtime_name, 'T001-testlead', 'L1 id uses its own role');

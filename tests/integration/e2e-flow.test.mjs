@@ -13,8 +13,9 @@ import { mkdtempSync, mkdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PilineService } from '../../lib/host/service.js';
-import { newTestService } from '../fixtures/seed-fixture.mjs';
+import { newTestService, withTopLevelSessions } from '../fixtures/seed-fixture.mjs';
 import { sweepOnce } from '../../lib/host/dispatch.js';
+import { sweepSpawnL2 } from '../../lib/host/domain/l2-spawn.js';
 
 function make() {
   const root = mkdtempSync(join(tmpdir(), 'piline-e2e-'));
@@ -43,7 +44,8 @@ function fakeRuntime() {
       rootOf: () => ({ id: 'main-1' }),
       listDescendants: async () => calls.children.map(id => ({ id })),
     },
-    agents: { get: id => (id === 'main-1' ? { id } : undefined) },
+    /* v0.4.0：引擎代为派生 L2 时要把 L2 挂在 L1 的会话树下，所以 L1 必须是一个可取到的在线 Agent。 */
+    agents: { get: id => (id === 'main-1' || String(id).startsWith('l1-child-') ? { id } : undefined) },
     calls,
     startChild(parentSessionId) {
       const id = `l2-child-${calls.children.length + 1}`;
@@ -89,14 +91,17 @@ async function publishHumanGraph(svc) {
   return svc.state().graphs.find(g => g.id === graph.id);
 }
 
-const sentTo = (fake, sessionId, type) => fake.calls.messages
-  .filter(m => m.targetId === sessionId && m.text.includes(`[PiLine ${type}]`));
+/* v0.4.0：顶层 L1 的派发走宿主会话消息（prompt），L2 仍走子代理 sendMessage。sentTo 同时看两条通道。 */
+const sentTo = (fake, sessionId, type) => [
+  ...fake.calls.messages.filter(m => m.targetId === sessionId && m.text.includes(`[PiLine ${type}]`)).map(m => ({ text: m.text, via: 'sendMessage' })),
+  ...(fake.calls.sessions?.prompt || []).filter(p => p.sessionId === sessionId && JSON.stringify(p.content).includes(`[PiLine ${type}]`)).map(p => ({ text: p.content.map(c => c.text || '').join(''), via: 'prompt' })),
+];
 
-test('synthetic workflow: run→L1 N1→engine dispatch→L2 bind refill→L2 N2→End, no dupes, closed task stays closed', async () => {
+test('synthetic workflow: run→L1 N1→engine spawns L2→L2 N2→End, no L1 relay, no dupes, closed task stays closed', async () => {
   const { root, ctx } = make();
   const svc = newTestService(ctx, {});
   const fake = fakeRuntime();
-  svc.attachRuntime(fake);
+  svc.attachRuntime(withTopLevelSessions(fake));
   try {
     const graph = await publishSyntheticGraph(svc);
 
@@ -107,8 +112,10 @@ test('synthetic workflow: run→L1 N1→engine dispatch→L2 bind refill→L2 N2
     const prompt = fake.calls.activations[0].prompt[0].text;
     // L1 startup prompt carries the full protocol (temp dir + division of labor)
     assert.ok(prompt.includes(run.tempDir) && /\.piline\/tasks\/\d{6}-T\d{3,}/.test(run.tempDir), 'temp dir <YYMMDD>-T<3-digit id> injected');
-    assert.ok(prompt.includes('只在此目录协作'), 'dir-only collaboration contract');
-    assert.ok(prompt.includes('l1_owner') && prompt.includes('subagent') && prompt.includes('piline_agent_bind'), 'who does what / how to derive L2');
+    assert.ok(prompt.includes('默认在此目录内协作'), 'default-dir collaboration contract');
+    /* v0.4.0 消息机制：L1 只做 l1_owner 环节；指派给别人的环节由引擎派生 L2，L1 不派生、不转交。 */
+    assert.ok(prompt.includes('l1_owner'), 'who does what: only l1_owner nodes are the L1\'s own work');
+    assert.ok(prompt.includes('由引擎直接派生 L2') && prompt.includes('不要自己派生 L2'), 'the L1 is told the engine derives L2s and it must not');
     assert.ok(prompt.includes('不能代做'), 'human nodes are never done by agents');
     assert.ok(prompt.includes('piline_node_complete'), 'completion is mandatory');
     assert.ok(prompt.includes('dispatch') && prompt.includes('不要自己猜'), 'engine dispatches the next node');
@@ -117,6 +124,8 @@ test('synthetic workflow: run→L1 N1→engine dispatch→L2 bind refill→L2 N2
     assert.equal(await sweepOnce(svc), 1, 'Start node.ready delivered to L1');
     /* 首条 node.ready 是开始节点（派工文本里带节点名）。 */
     assert.ok(sentTo(fake, l1, 'node.ready')[0].text.includes('开始'), 'Start node is dispatched first');
+    assert.equal(sentTo(fake, l1, 'node.ready')[0].via, 'prompt', 'top-level L1 is reached through its own session');
+    assert.equal(sentTo(fake, l1, 'task.l1-start-prompt').length, 0, 'the task brief itself is not an engine dispatch');
     /* L1 executes the Start node, then the first business node becomes ready. */
     passStartNode(svc, l1, run.taskId);
     assert.equal(await sweepOnce(svc), 1, 'first business node.ready delivered to L1');
@@ -128,34 +137,34 @@ test('synthetic workflow: run→L1 N1→engine dispatch→L2 bind refill→L2 N2
     const n2 = nodes.find(n => n.template_node_key === 'n2');
     svc.claimNode(l1, { nodeId: n1.id });
     svc.completeNode(l1, { nodeId: n1.id, evidence: 'notes/需求澄清.md 已落盘' });
-    // Engine advanced: N2 ready but has NO session yet → L1 is told to derive L2.
-    const tellL1 = svc.db.prepare("SELECT * FROM dispatches WHERE task_id=? AND target_session_id=? AND type='node.ready' AND state='pending'").all(run.taskId, l1);
-    assert.equal(tellL1.length, 1, 'exactly one pending derive-L2 notice for the L1');
-    assert.equal(JSON.parse(tellL1[0].payload_json).requires, 'L2');
-    assert.equal(JSON.parse(tellL1[0].payload_json).nodeName, '编码实现');
-    assert.equal(svc.db.prepare("SELECT count(*) n FROM dispatches WHERE task_id=? AND target_role='L2'").get(run.taskId).n, 0, 'no dispatch to a not-yet-existing L2');
+    /* v0.4.0 消息机制：N2 就绪但没有在线会话 → 不再叫醒 L1 去派生，引擎自己派生 L2 并直接派活。 */
+    assert.equal(svc.db.prepare("SELECT count(*) n FROM dispatches WHERE task_id=? AND target_session_id=? AND JSON_EXTRACT(payload_json,'$.requires')='L2'").get(run.taskId, l1).n, 0, 'no derive-L2 notice to the L1');
+    assert.equal(fake.calls.activations.length, 1, 'so far only the L1 was started');
 
-    /* 4. L1 derives the L2 via the subagent tool, then binds it. */
-    const l2 = fake.startChild(l1);
-    svc.onSubagentStart({ id: l2, parentSessionId: l1, provider: 'spawn' }); // DSH hook
-    const bind = await svc.bindL2(l1, { childSessionId: l2, agentId: 'test_dev', nodeId: n2.id });
-    assert.equal(bind.agentId, 'test_dev');
-    assert.deepEqual(bind.readyNodeIds, [n2.id], 'bind refills the ready node');
-    // l2Prompt is directly handoff-able: mission facts + node order + discipline.
-    assert.ok(bind.l2Prompt.includes(run.tempDir), 'l2Prompt carries the task temp dir');
-    assert.ok(/\.piline\/tasks\/\d{6}-T\d{3,}/.test(bind.l2Prompt), 'l2Prompt carries .piline/tasks/<YYMMDD>-T<nnn>');
-    assert.ok(bind.l2Prompt.includes('只在此目录协作'), 'l2Prompt carries the dir contract');
-    assert.ok(bind.l2Prompt.includes('编码实现'), 'l2Prompt names the L2 node');
-    assert.ok(bind.l2Prompt.includes('piline_node_claim') && bind.l2Prompt.includes('piline_node_complete'), 'l2Prompt tells L2 how to work');
-    assert.ok(bind.l2Prompt.includes('最小闭环'), 'l2Prompt carries the task description');
+    /* 4. 引擎代为派生 L2：挂在 L1 的会话树下（L2 仍属 L1 名下），l2Prompt 与过去 L1 交出的同构。 */
+    const spawned = await sweepSpawnL2(svc);
+    assert.equal(spawned, 1, 'the engine spawned exactly one L2');
+    assert.equal(fake.calls.activations.length, 2);
+    const spawn = fake.calls.activations[1];
+    assert.equal(String(spawn.parent?.id), l1, 'the L2 is attached under the L1 session tree');
+    const l2Prompt = spawn.prompt[0].text;
+    assert.ok(l2Prompt.includes(run.tempDir), 'l2Prompt carries the task temp dir');
+    assert.ok(/\.piline\/tasks\/\d{6}-T\d{3,}/.test(l2Prompt), 'l2Prompt carries .piline/tasks/<YYMMDD>-T<nnn>');
+    assert.ok(l2Prompt.includes('默认在此目录内协作'), 'l2Prompt carries the dir contract');
+    assert.ok(l2Prompt.includes('编码实现'), 'l2Prompt names the L2 node');
+    assert.ok(l2Prompt.includes('piline_node_claim') && l2Prompt.includes('piline_node_complete'), 'l2Prompt tells L2 how to work');
+    assert.ok(l2Prompt.includes('最小闭环'), 'l2Prompt carries the task description');
+    const l2 = svc.db.prepare("SELECT session_id FROM agent_sessions WHERE task_id=? AND role='L2'").get(run.taskId).session_id;
+    assert.ok(l2, 'the L2 instance is bound');
+    assert.equal(svc.db.prepare('SELECT parent_session_id FROM agent_sessions WHERE session_id=?').get(l2).parent_session_id, l1, 'L2 still belongs to the L1');
+    assert.equal(svc.db.prepare("SELECT count(*) n FROM dispatches WHERE task_id=? AND type='node.ready' AND target_session_id=?").get(run.taskId, l2).n, 1, 'node.ready enqueued directly for the L2');
 
-    /* 5. The refill dispatch is idempotent: sweep sends it once, a second
-       sweep sends nothing new, and re-binding does not duplicate. */
-    assert.equal(await sweepOnce(svc), 2, 'derive notice to L1 + refilled node.ready to L2');
+    /* 5. The spawn sweep is idempotent: a second pass spawns nothing new. */
+    assert.equal(await sweepSpawnL2(svc), 0, 'second spawn sweep is a no-op');
+    assert.equal(fake.calls.activations.length, 2, 'no duplicate L2');
+    assert.equal(await sweepOnce(svc), 1, 'node.ready delivers once to the L2');
     assert.equal(sentTo(fake, l2, 'node.ready').length, 1, 'L2 got exactly one node.ready');
     assert.equal(await sweepOnce(svc), 0, 'second sweep is a no-op (no duplicates)');
-    await svc.bindL2(l1, { childSessionId: l2, agentId: 'test_dev', nodeId: n2.id });
-    assert.equal(sentTo(fake, l2, 'node.ready').length, 1, 're-bind enqueues nothing new (dedupe_key)');
     assert.equal(svc.db.prepare("SELECT count(*) n FROM dispatches WHERE task_id=? AND type='node.ready' AND target_session_id=?").get(run.taskId, l2).n, 1);
 
     /* 6. L2 completes N2 → End becomes ready; the L1 then performs the End step. */
@@ -187,7 +196,7 @@ test('L2 never crosses into human gates, foreign nodes or foreign tasks', async 
   const { root, ctx } = make();
   const svc = newTestService(ctx, {});
   const fake = fakeRuntime();
-  svc.attachRuntime(fake);
+  svc.attachRuntime(withTopLevelSessions(fake));
   try {
     const agentGraph = await publishSyntheticGraph(svc);
     const humanGraph = await publishHumanGraph(svc);

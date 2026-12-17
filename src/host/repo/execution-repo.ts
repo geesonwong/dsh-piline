@@ -1,0 +1,194 @@
+// Task / Node / Edge / Run / Lease / Artifact repository with O(1) batch hydration.
+import { LEGACY_TASK_VIEW_STATUS, deriveNodeDisplayStatus } from '../../shared/status.js';
+import { SqlDb, SqlRow } from './sql-types.js';
+import { randomUUID } from 'node:crypto';
+import { parseStoredOptions } from '../../shared/ask-batch.js';
+import { mustGet } from '../core/errors.js';
+import { insertRow, table } from '../core/db.js';
+import { agentSlugExpr } from './design-repo.js';
+
+/* ST-25：复用 shared/status 的 LEGACY_TASK_VIEW_STATUS，不再抄一份旧 UI 状态映射。 */
+export const statusOf = (s: string) => (LEGACY_TASK_VIEW_STATUS as Record<string, string>)[s] || s;
+export function padDisplayId(d: SqlRow): string {
+  const s = String(d || '').trim(), m = /^T(\d+)$/i.exec(s);
+  return m ? `T${m[1].padStart(3, '0')}` : s;
+}
+export function parseTaskNote(raw: SqlRow): Record<string, string> {
+  if (raw == null || raw === '') return {};
+  if (typeof raw === 'object') return raw as Record<string, string>;
+  try { const v = JSON.parse(String(raw)); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; } catch { return {}; }
+}
+
+/* v0.4.0 M4：assigneeSessionId = agent_sessions(id) 行 id（实例外键改名列）；
+   assigneeRuntimeSessionId = 该会话行的 DSH 会话 id（给界面打开会话用）。 */
+const NODE_SELECT = `SELECT n.id,n.task_id taskId,n.display_id displayId,n.template_node_key templateKey,n.name,n.kind,n.node_role nodeRole,n.status,n.is_ready isReady,n.assignee_agent_id assigneeAgentId,n.assignee_session_id assigneeSessionId,an.session_id assigneeRuntimeSessionId,an.status assigneeRuntimeStatus,n.blocked_reason blockedReason,n.layout_x x,n.layout_y y,n.updated_at updatedAt,ag.display_name assigneeName,ag.kind assigneeKind,ag.avatar_seed assigneeAvatarSeed,ag.avatar_color assigneeAvatarColor FROM nodes n LEFT JOIN agents ag ON ag.id=n.assignee_agent_id LEFT JOIN agent_sessions an ON an.id=n.assignee_session_id`;
+const NODE_ORDER = "ORDER BY CASE n.node_role WHEN 'start' THEN 0 WHEN 'end' THEN 3 ELSE 1 END, n.display_id";
+const CONSULT_SELECT = `SELECT c.id,c.task_id taskId,c.question,c.status,c.created_at createdAt,c.reply_text replyText,c.replied_at repliedAt,COALESCE(NULLIF(fa.display_name,''),fa.name,'Agent') fromName,fn.name fromNodeName,tn.name targetNodeName,c.reply_text reply FROM agent_consults c LEFT JOIN nodes fn ON fn.id=c.from_node_id LEFT JOIN nodes tn ON tn.id=c.target_node_id LEFT JOIN agent_sessions fi ON fi.id=c.from_session_id LEFT JOIN agents fa ON fa.id=COALESCE(c.from_agent_id, fi.agent_id)`;
+
+function hydrateNode(n: SqlRow, task: SqlRow = null) {
+  const st = statusOf(n.status), { taskId: _tid, ...rest } = n;
+  const displayStatus = deriveNodeDisplayStatus(n, task || { status: 'running' });
+  const { assigneeRuntimeStatus: _ars, ...rest2 } = rest as any;
+  return { ...rest2, status: st, statusLabel: st, displayStatus, assigneeSessionId: n.assigneeKind === 'human' ? null : (n.assigneeSessionId ?? null), assigneeRuntimeSessionId: n.assigneeKind === 'human' || !(st === 'running' || st === 'blocked' || ['closed','failed'].includes(String(n.assigneeRuntimeStatus || ''))) ? null : (n.assigneeRuntimeSessionId ?? null) };
+}
+
+function groupCapped<T>(rows: SqlRow[], cap: number, mapFn?: (r: SqlRow) => T): Map<string, T[]> {
+  const map = new Map<string, T[]>();
+  for (const r of rows) {
+    if (!r.taskId) continue;
+    let list = map.get(r.taskId);
+    if (cap > 0 && list && list.length >= cap) continue;
+    if (!list) { list = []; map.set(r.taskId, list); }
+    const { taskId: _tid, ...rest } = r;
+    list.push(mapFn ? mapFn(r) : (rest as T));
+  }
+  return map;
+}
+
+/* 关注标记来源集中批量查询（固定查询数，禁止逐任务 N+1）；快照与单任务视图共用同一份口径。 */
+function attentionSets(db: SqlDb, taskId?: string) {
+  const ids = (sql: string, ...args: unknown[]) => new Set<string>(db.prepare(sql).all(...args).map((r: SqlRow) => String(r.task_id)));
+  return {
+    ask: ids(`SELECT DISTINCT task_id FROM human_asks WHERE status='pending' AND task_id IS NOT NULL${taskId ? ' AND task_id=?' : ''}`, ...(taskId ? [taskId] : [])),
+    rework: ids(`SELECT DISTINCT e.task_id FROM task_events e JOIN nodes n ON n.id=e.node_id WHERE e.type='node.reject' AND json_extract(e.payload_json,'$.limitExceeded')=1 AND n.status='blocked'${taskId ? ' AND e.task_id=?' : ''}`, ...(taskId ? [taskId] : [])),
+    owner: ids(`SELECT DISTINCT task_id FROM task_events WHERE type='owner.unavailable' AND task_id IS NOT NULL${taskId ? ' AND task_id=?' : ''}`, ...(taskId ? [taskId] : [])),
+  };
+}
+function attentionList(nodes: SqlRow[], taskId: string, sets: ReturnType<typeof attentionSets>) {
+  const out: string[] = [];
+  if (nodes.some((n: SqlRow) => n.displayStatus === 'awaiting')) out.push('awaiting_confirm');
+  if (nodes.some((n: SqlRow) => n.status === 'blocked' && n.blockedReason !== 'human')) out.push('needs_handling');
+  if (sets.ask.has(taskId)) out.push('ask_pending');
+  if (sets.rework.has(taskId)) out.push('rework_limit');
+  if (sets.owner.has(taskId)) out.push('owner_unavailable');
+  return out;
+}
+const pausePhaseOf = (status: string, nodes: SqlRow[]) => status === 'paused' ? (nodes.some((n: SqlRow) => n.status === 'running') ? 'draining' : 'paused') : null;
+
+export function loadWorkspaceSnapshot(db: SqlDb) {
+  const tasks = db.prepare(`SELECT t.id,t.display_id displayId,t.title,t.description,t.graph_id graphId,t.graph_version_id graphVersionId,t.l1_agent_id l1AgentId,t.status,t.status_reason statusReason,t.outcome,t.priority,t.cycle,t.module,t.temp_dir tempDir,t.revision,t.archived_at archivedAt,t.note,t.created_at createdAt,t.updated_at updatedAt,g.name graphName,gv.version graphVersion,ag.display_name ownerName FROM tasks t JOIN graphs g ON g.id=t.graph_id JOIN graph_versions gv ON gv.id=t.graph_version_id LEFT JOIN agents ag ON ag.id=t.l1_agent_id ORDER BY t.created_at DESC, t.display_id DESC`).all();
+  const nodeRows = db.prepare(`${NODE_SELECT} ${NODE_ORDER}`).all();
+  const edgeRows = db.prepare('SELECT id,task_id taskId,from_node_id fromId,to_node_id toId,kind,label,current_iterations currentIterations,max_iterations maxIterations FROM node_edges ORDER BY created_at').all();
+  const instanceRows = db.prepare("SELECT ai.*, COALESCE(NULLIF(a.display_name,''),a.name) agentName, t.display_id taskDisplay, t.status taskStatus, gs.name sessionName FROM agent_sessions ai LEFT JOIN agents a ON a.id=ai.agent_id LEFT JOIN tasks t ON t.id=ai.task_id LEFT JOIN graph_sessions gs ON ai.session_key IS NOT NULL AND gs.graph_version_id=t.graph_version_id AND gs.key=ai.session_key WHERE ai.task_id IS NOT NULL ORDER BY ai.spawned_at DESC").all();
+  const consultRows = db.prepare(`${CONSULT_SELECT} ORDER BY c.created_at DESC`).all();
+  const noticeRows = db.prepare("SELECT id,task_id taskId,node_id nodeId,title summary,body,level,created_at createdAt FROM task_notices WHERE kind IN ('notify','escalate') ORDER BY created_at DESC").all();
+  /* node_id / payload 一并带出：重决策弹框据此展示执行者交付环节时的证据（node.collab-wait 的 evidence）。 */
+  const eventRows = db.prepare("SELECT id,task_id taskId,node_id nodeId,type,note,payload_json payload,actor_kind actorKind,actor_session actorSession,created_at createdAt FROM task_events WHERE task_id IS NOT NULL AND type<>'task.l1-start-prompt' ORDER BY created_at DESC, rowid DESC").all()
+    .map((r: SqlRow) => ({ ...r, nodeId: r.nodeId ?? null, payload: parseTaskNote(r.payload), actorKind: r.actorKind ?? null, actorSession: r.actorSession ?? null }));
+  const askRows = db.prepare("SELECT a.id,a.task_id taskId,a.node_id nodeId,a.question title,a.detail,a.options_json optionsJson,a.multi,a.status,a.answer,a.created_at createdAt,a.timeout_at timeoutAt,a.batch_id batchId,a.seq,a.rowid rid,t.display_id taskDisplayId,COALESCE(NULLIF(ag.display_name,''),ag.name,NULLIF(ai.display_name,''),ai.runtime_name,'Agent') fromName,t.title taskTitle,n.name nodeName FROM human_asks a LEFT JOIN tasks t ON t.id=a.task_id LEFT JOIN nodes n ON n.id=a.node_id LEFT JOIN agent_sessions ai ON ai.id=a.actor_session_id LEFT JOIN agents ag ON ag.id=COALESCE(a.actor_agent_id, ai.agent_id) WHERE a.status IN ('pending','expired') ORDER BY a.created_at DESC LIMIT 200").all();
+  const settings = new Map<string, string>(db.prepare('SELECT key, value FROM workspace_settings').all().map((r: SqlRow) => [r.key, r.value]));
+  const marks = attentionSets(db);
+
+  const runningCount = new Map<string, number>();
+  for (const ai of instanceRows) {
+    /* 活着的已绑定会话（running/idle 且有 DSH session id）计入 runningAgents，沿用旧「active + session」口径。 */
+    if (ai.task_id && (ai.status === 'running' || ai.status === 'idle') && ai.session_id) runningCount.set(ai.task_id, (runningCount.get(ai.task_id) || 0) + 1);
+  }
+  /* 节点显示态依赖所属任务状态（已关闭→未执行，暂停→已暂停覆盖），所以按任务延迟到组装时再 hydrate。 */
+  const rawNodesByTask = groupCapped(nodeRows, 0, n => n);
+  const edgesByTask = groupCapped(edgeRows, 0), consultsByTask = groupCapped(consultRows, 5), noticesByTask = groupCapped(noticeRows, 8), eventsByTask = groupCapped(eventRows, 5);
+  const decisions = new Set(['node.complete', 'task.rework', 'task.terminate']);
+  const decisionsByTask = groupCapped(eventRows.filter((e: SqlRow) => e.actorKind === 'human' && decisions.has(e.type)), 8, e => ({ type: e.type, note: e.note, createdAt: e.createdAt }));
+
+  return {
+    tasks: tasks.map((t: SqlRow) => {
+      const gid = String(t.graphId), st = statusOf(t.status);
+      const nodes = (rawNodesByTask.get(t.id) || []).map((n: SqlRow) => hydrateNode(n, t));
+      return {
+        ...t, graphId: gid.startsWith('clone:graph:') ? `shared:graph:${gid.slice('clone:graph:'.length)}` : t.graphId,
+        note: parseTaskNote(t.note), status: st, statusLabel: st, displayId: padDisplayId(t.displayId), pausePhase: pausePhaseOf(st, nodes),
+        attention: attentionList(nodes, t.id, marks),
+        nodes, edges: edgesByTask.get(t.id) || [], runningAgents: runningCount.get(t.id) || 0,
+        consults: consultsByTask.get(t.id) || [], notices: noticesByTask.get(t.id) || [],
+        events: (eventsByTask.get(t.id) || []).slice().reverse(), decisions: (decisionsByTask.get(t.id) || []).slice().reverse(),
+      };
+    }),
+    instances: instanceRows.map((ai: SqlRow) => ({ id: ai.id, kind: ai.role, runtimeName: ai.runtime_name, displayName: ai.display_name, status: ai.status, sessionId: ai.session_id, taskId: ai.task_id, agentId: ai.agent_id, isTaskOwner: ai.is_task_owner, agentName: ai.agentName, taskDisplay: ai.taskDisplay, sessionKey: ai.session_key ?? null, sessionName: ai.sessionName ?? null, model: ai.model || '' })),
+    asks: withBatchLabels(askRows.map((m: SqlRow) => ({ ...m, batchId: m.batchId || m.id, question: m.title, options: parseStoredOptions(m.optionsJson), multi: !!m.multi })), batchOrderOf(db)),
+    settings, raw: { tasks, nodes: nodeRows, sessions: instanceRows },
+  };
+}
+
+/** 提问组编号（T004-1）：同任务各组按首发时间与插入先后定序，已答的组也占号，保证编号稳定。 */
+function batchOrderOf(db: SqlDb): SqlRow[] {
+  return db.prepare("SELECT COALESCE(NULLIF(batch_id,''), id) batchId, task_id taskId, MIN(created_at) firstAt, MIN(rowid) rid, COUNT(*) total FROM human_asks GROUP BY COALESCE(NULLIF(batch_id,''), id), task_id ORDER BY task_id, firstAt, rid").all();
+}
+/** 行上附 batchLabel / batchCount / batchPending / batchExpired 供卡片与弹框使用。 */
+function withBatchLabels(rows: SqlRow[], order: SqlRow[]): SqlRow[] {
+  const labelOf = new Map<string, string>(), totalOf = new Map<string, number>();
+  for (const tid of [...new Set(order.map((o: SqlRow) => o.taskId))]) order.filter((o: SqlRow) => o.taskId === tid).forEach((o: SqlRow, i: number) => { labelOf.set(o.batchId, `${rows.find((r: SqlRow) => r.taskId === tid)?.taskDisplayId || 'T'}-${i + 1}`); totalOf.set(o.batchId, o.total); });
+  const open = (bid: string) => rows.filter((r: SqlRow) => r.batchId === bid);
+  return rows.map((r: SqlRow) => { const all = open(r.batchId), first = all.slice().sort((x: SqlRow, y: SqlRow) => (x.seq || 0) - (y.seq || 0))[0] || r; return { ...r, batchLabel: labelOf.get(r.batchId) || r.batchLabel, batchCount: totalOf.get(r.batchId) || all.length, batchPending: all.length, batchExpired: all.some((x: SqlRow) => x.status === 'expired'), batchFirstAt: Math.min(...all.map((x: SqlRow) => x.createdAt)), batchFromName: first.fromName, batchNodeName: first.nodeName }; });
+}
+export const getTaskById = (db: SqlDb, taskId: string) => mustGet(table(db, 'tasks').byId(String(taskId)), 'task/not-found', 'Task not found.');
+
+export function loadScopedTaskState(db: SqlDb, taskId: string, serverTime: string) {
+  const id = String(taskId), t = getTaskById(db, id);
+  const instances = db.prepare("SELECT ai.id,ai.role kind,ai.runtime_name runtimeName,ai.display_name displayName,ai.status,ai.session_id sessionId,ai.agent_id agentId,COALESCE(ai.model,'') model,COALESCE(NULLIF(a.display_name,''),a.name) agentName FROM agent_sessions ai LEFT JOIN agents a ON a.id=ai.agent_id WHERE ai.task_id=? ORDER BY ai.spawned_at DESC").all(id);
+  const nodes = db.prepare(`${NODE_SELECT} WHERE n.task_id=? ${NODE_ORDER}`).all(id).map((n: SqlRow) => hydrateNode(n, t));
+  const edges = db.prepare('SELECT id,from_node_id fromId,to_node_id toId,kind,label,current_iterations currentIterations,max_iterations maxIterations FROM node_edges WHERE task_id=? ORDER BY created_at').all(id);
+  const events = db.prepare("SELECT id,type,note,actor_kind actorKind,actor_session actorSession,created_at createdAt FROM task_events WHERE task_id=? AND type<>'task.l1-start-prompt' ORDER BY created_at DESC, rowid DESC LIMIT 10").all(id).reverse();
+  const notices = db.prepare("SELECT id,node_id nodeId,title summary,body,level,created_at createdAt FROM task_notices WHERE task_id=? AND kind IN ('notify','escalate') ORDER BY created_at DESC LIMIT 8").all(id);
+  const consults = db.prepare(`${CONSULT_SELECT} WHERE c.task_id=? ORDER BY c.created_at DESC LIMIT 10`).all(id).map(({ taskId: _tid, ...r }: SqlRow) => r);
+  const agentIds = [...new Set([t.l1_agent_id, ...nodes.map((n: SqlRow) => n.assigneeAgentId), ...instances.map((i: SqlRow) => i.agentId)].filter(Boolean))];
+  const agents = agentIds.length ? db.prepare(`SELECT id,name,display_name displayName,kind,role FROM agents WHERE id IN (${agentIds.map(() => '?').join(',')})`).all(...agentIds) : [];
+  const st = statusOf(t.status), marks = attentionSets(db, id);
+  return {
+    scope: 'task', taskId: id, instances, agents, serverTime,
+    tasks: [{
+      id: t.id, displayId: padDisplayId(t.display_id), title: t.title, description: t.description, status: st, statusReason: t.status_reason,
+      pausePhase: pausePhaseOf(st, nodes), outcome: t.outcome, attention: attentionList(nodes, id, marks),
+      priority: t.priority, cycle: t.cycle, module: t.module, revision: t.revision, note: parseTaskNote(t.note), tempDir: t.temp_dir,
+      nodes, edges, events, notices, consults, l1SessionId: t.l1_session_id || null, runningAgents: instances.filter((i: SqlRow) => (i.status === 'running' || i.status === 'idle') && i.sessionId).length,
+    }],
+  };
+}
+
+export function resolveTaskRef(db: SqlDb, ref: SqlRow) {
+  const want = String(ref || '').trim();
+  if (!want) return null;
+  const byId = table(db, 'tasks').byId(want);
+  if (byId) return byId;
+  const m = /^T(\d+)$/i.exec(want);
+  const aliases = m ? [...new Set([want, `T${m[1].padStart(3, '0')}`, `T${m[1].slice(-2).padStart(2, '0')}`, `T${String(Number(m[1]))}`])] : [want];
+  for (const a of aliases) { const hit = table(db, 'tasks').findOne('UPPER(display_id)=UPPER(?) ORDER BY created_at DESC LIMIT 1', a); if (hit) return hit; }
+  return null;
+}
+
+export function insertArtifact(db: SqlDb, { taskId, nodeId = null, kind = 'evidence', title = '', value, agentInstanceId = null }: SqlRow) {
+  const id = randomUUID();
+  insertRow(db, 'task_artifacts', { id, task_id: taskId, node_id: nodeId, kind: String(kind || 'evidence').slice(0, 64), title: String(title || '').slice(0, 200), value: String(value).slice(0, 200000), created_by_session_id: agentInstanceId });
+  return id;
+}
+
+/* —— 跨表 / 聚合查询（其余单表读写由调用方用 table() 完成） —— */
+export const edgeIterationsOf = (tx: SqlDb, taskId: string, nodeId: string) => tx.prepare("SELECT max(current_iterations) m FROM node_edges WHERE task_id=? AND to_node_id=? AND kind='rework'").get(taskId, nodeId)?.m ?? 0;
+export const maxRunIterationOf = (tx: SqlDb, nodeId: string) => Number(tx.prepare('SELECT COALESCE(MAX(iteration), 0) n FROM node_runs WHERE node_id=?').get(nodeId)?.n || 0);
+export const reworkSumOf = (tx: SqlDb, taskId: string, nodeId: string) => Number(tx.prepare("SELECT COALESCE(SUM(current_iterations), 0) n FROM node_edges WHERE task_id=? AND to_node_id=? AND kind='rework'").get(taskId, nodeId)?.n || 0);
+export const flowSourceStatuses = (tx: SqlDb, taskId: string, nodeId: string) => tx.prepare("SELECT s.status FROM node_edges e JOIN nodes s ON s.id=e.from_node_id WHERE e.task_id=? AND e.to_node_id=? AND e.kind='flow'").all(taskId, nodeId);
+export const flowTargetsOf = (tx: SqlDb, taskId: string, nodeId: string) => tx.prepare("SELECT n.* FROM node_edges e JOIN nodes n ON n.id=e.to_node_id WHERE e.task_id=? AND e.from_node_id=? AND e.kind='flow'").all(taskId, nodeId);
+export const closeAllTaskSessionsKeep = (tx: SqlDb, now: number, taskId: string) =>
+  tx.prepare("UPDATE agent_sessions SET status='closed', closed_at=COALESCE(closed_at, ?) WHERE task_id=? AND status IN ('planned','running','idle')").run(now, taskId);
+export const l1SessionIdJoined = (db: SqlDb, taskId: string) => db.prepare('SELECT ai.session_id FROM agent_sessions ai JOIN tasks t ON t.l1_session_id=ai.id WHERE t.id=?').get(taskId)?.session_id ?? null;
+export const reopenTaskSessions = (tx: SqlDb, taskId: string) =>
+  tx.prepare("UPDATE agent_sessions SET status=CASE WHEN session_id IS NULL THEN 'planned' ELSE 'idle' END, closed_at=NULL WHERE task_id=? AND status='closed'").run(taskId);
+export const incEdgeIteration = (tx: SqlDb, edgeId: string) => tx.prepare('UPDATE node_edges SET current_iterations=current_iterations+1 WHERE id=?').run(edgeId);
+export const nodesWithAssigneeName = (db: SqlDb, taskId: string, nodeId: string | null) =>
+  db.prepare(`SELECT n.*, ag.name assigneeName FROM nodes n LEFT JOIN agents ag ON ag.id=n.assignee_agent_id WHERE n.task_id=? ${nodeId ? 'AND n.id=?' : ''} ORDER BY n.display_id`).all(...(nodeId ? [taskId, nodeId] : [taskId]));
+export const sessionRowsOfTask = (db: SqlDb, versionId: SqlRow, taskId: string) =>
+  db.prepare(`SELECT ai.session_key sessionKey, gs.name sessionName, ai.role kind, ai.agent_id agentId, COALESCE(NULLIF(a.display_name,''), a.name) agentName, ai.runtime_name runtimeName, ai.model
+     FROM agent_sessions ai
+     LEFT JOIN graph_sessions gs ON ai.session_key IS NOT NULL AND gs.graph_version_id=? AND gs.key=ai.session_key
+     LEFT JOIN agents a ON a.id=ai.agent_id
+     WHERE ai.task_id=?
+     ORDER BY (ai.role='L1') DESC, ai.seq, ai.spawned_at`).all(versionId, taskId);
+export const l1SlugRowOf = (tx: SqlDb, l1AgentId: string | null) => tx.prepare(`SELECT ${agentSlugExpr('agents')} n FROM agents a WHERE a.id=?`).get(l1AgentId)?.n || null;
+export const assignmentSlugRows = (tx: SqlDb, versionId: string) => tx.prepare(`SELECT na.*, ${agentSlugExpr('agents', 'ag')} slug
+    FROM node_assignments na LEFT JOIN agents ag ON ag.id=na.agent_id WHERE na.graph_version_id=? ORDER BY na.created_at, na.node_key`).all(versionId);
+
+export const recentActiveTasks = (db: SqlDb) => table(db, 'tasks').findAll("status IN ('running','paused') ORDER BY created_at DESC LIMIT 10").map((r: SqlRow) => ({ displayId: r.display_id, title: r.title }));
+
+export const taskArtifactRows = (db: SqlDb, taskId: string) =>
+  table(db, 'task_artifacts').findAll('task_id=? ORDER BY created_at DESC LIMIT 10', taskId).map((r: SqlRow) => ({ id: r.id, kind: r.kind, title: r.title, createdAt: r.created_at }));
+export const artifactListRows = (db: SqlDb, taskId: string, limit: number) =>
+  table(db, 'task_artifacts').findAll('task_id=? ORDER BY created_at DESC LIMIT ?', taskId, limit).map((r: SqlRow) => ({ id: r.id, nodeId: r.node_id, kind: r.kind, title: r.title, value: r.value, createdAt: r.created_at }));

@@ -70,8 +70,8 @@ Agent 在 **PiLine** 面板的 Agent 页维护：显示名、角色、提示词�
 
 | 位置 | 内容 |
 |---|---|
-| `<DSH profile>/.piline/db/global.db` | 全局 SQLite v18 库（12 表）：全局工作流模板、全局 Agent、规范化 Skill 包 |
-| `<工作区>/.piline/db/piline.db` | 工作区 SQLite v18 库（24 表）：工作区设计、任务运行图、正交交互与控制面 |
+| `<DSH profile>/.piline/db/global.db` | 全局 SQLite v24 库（13 表）：全局工作流模板、全局 Agent、规范化 Skill 包 |
+| `<工作区>/.piline/db/piline.db` | 工作区 SQLite v31 库（24 表）：工作区设计、任务运行图、正交交互与控制面 |
 | `<工作区>/.piline/config/` | Git 可追踪的工作区 Agent / 工作流 JSON 配置镜像 |
 | `<工作区>/.piline/tasks/` | 任务协作临时目录（按 `<YYMMDD>-T<三位编号>` 组织，自动加入 `.gitignore`） |
 
@@ -85,15 +85,15 @@ Agent 在 **PiLine** 面板的 Agent 页维护：显示名、角色、提示词�
 
 ## 架构与开发
 
-完整分层架构、双库 v18 数据模型、Client 组件体系与「改什么去哪里」二次开发速查表见 **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)**。
+完整分层架构、双库 v31 / v24 数据模型、Client 组件体系与「改什么去哪里」二次开发速查表见 **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)**。
 
 每次代码改动后必须依次通过以下**四道开发门禁**（依赖 Node.js 22.5+ 内置 `node:sqlite`；也可通过 `package.json` 中的 `npm run test` / `npm run verify` 调用 DSH 运行时）：
 
 ```sh
 npx tsc --noEmit               # 门禁 1：TypeScript 类型检查
 node scripts/build.mjs         # 门禁 2：全量构建 lib/（Host ESM + Client 单文件 Bundle）
-node --test tests/*/*.test.mjs # 门禁 3：全仓 72 个自动化测试套件（unit/protocol/integration/client）
-node db/verify.mjs             # 门禁 4：SQLite v18 五维数据库不变量门禁
+node --test tests/*/*.test.mjs # 门禁 3：全量自动化测试（unit/protocol/integration/client）
+node db/verify.mjs             # 门禁 4：SQLite 双库五维数据库不变量门禁
 ```
 
 更多规格与协议文档：

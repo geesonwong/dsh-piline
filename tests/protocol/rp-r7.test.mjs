@@ -7,7 +7,7 @@ import { mkdtempSync, mkdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PilineService } from '../../lib/host/service.js';
-import { newTestService } from '../fixtures/seed-fixture.mjs';
+import { newTestService, withTopLevelSessions } from '../fixtures/seed-fixture.mjs';
 import { registerAutomation } from '../../lib/host/tools.js';
 
 function make() {
@@ -79,7 +79,7 @@ test('piline-workflows: lists published graphs with version numbers', async () =
   const { root, ctx } = make();
   ctx.commands = { register: def => { commands.set(def.name, def); return () => {}; } };
   const svc = newTestService(ctx, {});
-  svc.attachRuntime(fakeRuntime());
+  svc.attachRuntime(withTopLevelSessions(fakeRuntime()));
   registerAutomation(ctx, svc);
   const graph = publishGraph(svc, '清点工作流');
   try {
@@ -94,7 +94,7 @@ test('piline-pause/resume: resolve by display_id; unknown ref lists running task
   const { root, ctx } = make();
   ctx.commands = { register: def => { commands.set(def.name, def); return () => {}; } };
   const svc = newTestService(ctx, {});
-  svc.attachRuntime(fakeRuntime());
+  svc.attachRuntime(withTopLevelSessions(fakeRuntime()));
   registerAutomation(ctx, svc);
   const graph = publishGraph(svc, '暂停恢复流');
   const run = await svc.runTask({ graphId: graph.id, title: '暂停任务', description: '正文' }, { id: 'main-1' });
@@ -108,8 +108,8 @@ test('piline-pause/resume: resolve by display_id; unknown ref lists running task
 
     const paused = await call('piline-pause', displayId);
     assert.equal(paused.kind, 'success');
-    assert.equal(svc.db.prepare('SELECT status FROM tasks WHERE id=?').get(run.taskId).status, 'blocked');
-    assert.equal(svc.db.prepare('SELECT status_reason FROM tasks WHERE id=?').get(run.taskId).status_reason, 'paused');
+    assert.equal(svc.db.prepare('SELECT status FROM tasks WHERE id=?').get(run.taskId).status, 'paused');
+    assert.equal(svc.db.prepare('SELECT status_reason FROM tasks WHERE id=?').get(run.taskId).status_reason, null);
 
     const resumed = await call('piline-resume', displayId);
     assert.equal(resumed.kind, 'success');
@@ -118,7 +118,7 @@ test('piline-pause/resume: resolve by display_id; unknown ref lists running task
     // full task id works too
     const paused2 = await call('piline-pause', run.taskId);
     assert.equal(paused2.kind, 'success');
-    assert.equal(svc.db.prepare('SELECT status FROM tasks WHERE id=?').get(run.taskId).status, 'blocked');
+    assert.equal(svc.db.prepare('SELECT status FROM tasks WHERE id=?').get(run.taskId).status, 'paused');
   } finally { close(svc, root); }
 });
 
@@ -128,7 +128,7 @@ test('piline-stop: first call only confirms with running-agent count; second wit
   ctx.commands = { register: def => { commands.set(def.name, def); return () => {}; } };
   const svc = newTestService(ctx, {});
   registerAutomation(ctx, svc);
-  svc.attachRuntime(fakeRuntime());
+  svc.attachRuntime(withTopLevelSessions(fakeRuntime()));
   const graph = publishGraph(svc, '终止确认流');
   const run = await svc.runTask({ graphId: graph.id, title: '终止任务', description: '正文' }, { id: 'main-1' });
   const displayId = svc.db.prepare('SELECT display_id FROM tasks WHERE id=?').get(run.taskId).display_id;
@@ -137,8 +137,8 @@ test('piline-stop: first call only confirms with running-agent count; second wit
   const statusOf = taskId => svc.db.prepare('SELECT status FROM tasks WHERE id=?').get(taskId).status;
   try {
     // wireTaskSession wires the L1 session onto its instance so the count is 1.
-    const l1i = svc.db.prepare("SELECT * FROM agent_instances WHERE task_id=? AND kind='L1'").get(run.taskId);
-    svc.db.prepare("UPDATE agent_instances SET session_id=? WHERE id=?").run(run.l1SessionId, l1i.id);
+    const l1i = svc.db.prepare("SELECT * FROM agent_sessions WHERE task_id=? AND role='L1'").get(run.taskId);
+    svc.db.prepare("UPDATE agent_sessions SET session_id=? WHERE id=?").run(run.l1SessionId, l1i.id);
       assert.equal(svc.runningAgentCount(run.taskId), 1, 'the L1 is live');
 
     const first = await call('piline-stop', displayId);

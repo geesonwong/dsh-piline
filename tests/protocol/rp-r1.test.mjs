@@ -17,7 +17,7 @@ import { mkdtempSync, mkdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PilineService } from '../../lib/host/service.js';
-import { newTestService } from '../fixtures/seed-fixture.mjs';
+import { newTestService, withTopLevelSessions } from '../fixtures/seed-fixture.mjs';
 
 function make() {
   const root = mkdtempSync(join(tmpdir(), 'piline-rp-'));
@@ -86,7 +86,7 @@ const runsOf = (svc, nodeId) => svc.db.prepare('SELECT * FROM node_runs WHERE no
 
 test('attempt model: two claims on the same node open two node_runs rows, iterations 1 and 2, snapshots kept', async () => {
   const { root, ctx } = make(); const svc = newTestService(ctx, {});
-  svc.attachRuntime(fakeRuntime());
+  svc.attachRuntime(withTopLevelSessions(fakeRuntime()));
   try {
     const graph = publishReworkGraph(svc);
     const { run, l1, n1 } = await startTaskOn(svc, graph, '尝试模型');
@@ -110,9 +110,9 @@ test('attempt model: two claims on the same node open two node_runs rows, iterat
   } finally { close(svc, root); }
 });
 
-test('reject: current run failed with the verdict, target node ready, edge +1, node.rework queued for L1', async () => {
+test('reject: current run failed with the verdict, target node ready with its rework reason, edge +1', async () => {
   const { root, ctx } = make(); const svc = newTestService(ctx, {});
-  svc.attachRuntime(fakeRuntime());
+  svc.attachRuntime(withTopLevelSessions(fakeRuntime()));
   try {
     const graph = publishReworkGraph(svc);
     const { run, l1, n1, n2 } = await startTaskOn(svc, graph, '合法打回');
@@ -139,12 +139,14 @@ test('reject: current run failed with the verdict, target node ready, edge +1, n
     const edge = svc.db.prepare("SELECT * FROM node_edges WHERE task_id=? AND from_node_id=? AND to_node_id=? AND kind='rework'").get(run.taskId, n2.id, n1.id);
     assert.equal(edge.current_iterations, 1);
 
-    const rework = svc.db.prepare("SELECT * FROM dispatches WHERE task_id=? AND type='node.rework' AND state='pending'").all(run.taskId);
-    assert.equal(rework.length, 1);
-    const payload = JSON.parse(rework[0].payload_json);
-    assert.equal(payload.reason, '缺登录失败锁定策略');
-    assert.equal(payload.targetNodeName, '方案定义');
-    assert.equal(rework[0].target_role, 'L1');
+    /* v0.4.0 消息机制：不再有 node.rework 给 L1；原因跟着被打回环节自己的 node.ready 走。 */
+    assert.equal(svc.db.prepare("SELECT count(*) n FROM dispatches WHERE task_id=? AND type='node.rework'").get(run.taskId).n, 0, 'no node.rework dispatch');
+    const ready = svc.db.prepare("SELECT * FROM dispatches WHERE task_id=? AND node_id=? AND type='node.ready' AND state IN ('pending','sent') ORDER BY rowid DESC LIMIT 1").get(run.taskId, n1.id);
+    const payload = JSON.parse(ready.payload_json);
+    assert.equal(payload.rework?.reworkReason, '缺登录失败锁定策略', 'the re-executing agent sees why it was sent back');
+    assert.equal(payload.rework?.reworkIteration, 1);
+    assert.equal(payload.nodeName, '方案定义');
+    assert.equal(ready.target_session_id, svc.db.prepare('SELECT session_id FROM agent_sessions WHERE id=?').get(n1.assignee_session_id)?.session_id, 'the rework dispatch goes to whoever owns the target node (the worker path), never to a relay');
     const n2Row = svc.db.prepare('SELECT * FROM nodes WHERE id=?').get(n2.id);
     assert.equal(n2Row.status, 'not_started', 'rejecting node waits for the target to finish again');
   } finally { close(svc, root); }
@@ -152,7 +154,7 @@ test('reject: current run failed with the verdict, target node ready, edge +1, n
 
 test('reject to a node without a rework edge: refused, nothing changed', async () => {
   const { root, ctx } = make(); const svc = newTestService(ctx, {});
-  svc.attachRuntime(fakeRuntime());
+  svc.attachRuntime(withTopLevelSessions(fakeRuntime()));
   try {
     const graph = publishReworkGraph(svc);
     const { run, l1, n1 } = await startTaskOn(svc, graph, '非法打回');
@@ -171,7 +173,7 @@ test('reject to a node without a rework edge: refused, nothing changed', async (
 
 test('reject cannot borrow another node rework edge: C to B without a drawn C-B edge is refused, nothing changes', async () => {
   const { root, ctx } = make(); const svc = newTestService(ctx, {});
-  svc.attachRuntime(fakeRuntime());
+  svc.attachRuntime(withTopLevelSessions(fakeRuntime()));
   try {
     // start -> A -> B -> C -> end, with a rework edge A -> B only.
     const created = svc.action({ type: 'graph.create', payload: { name: '借边流' } });
@@ -231,9 +233,9 @@ test('reject cannot borrow another node rework edge: C to B without a drawn C-B 
   } finally { close(svc, root); }
 });
 
-test('reject past max_iterations: run failed, task blocked, L0 notified once', async () => {
+test('reject past max_iterations: run failed, node blocked, task state untouched (D14), L0 notified once', async () => {
   const { root, ctx } = make(); const svc = newTestService(ctx, {});
-  svc.attachRuntime(fakeRuntime());
+  svc.attachRuntime(withTopLevelSessions(fakeRuntime()));
   try {
     const graph = publishReworkGraph(svc, { reworkMax: 1 });
     const { run, l1, n1, n2 } = await startTaskOn(svc, graph, '超限打回');
@@ -254,10 +256,12 @@ test('reject past max_iterations: run failed, task blocked, L0 notified once', a
     assert.equal(failed.status, 'failed');
     assert.equal(JSON.parse(failed.result_json).verdict, 'reject');
     const task = svc.db.prepare('SELECT * FROM tasks WHERE id=?').get(run.taskId);
-    assert.equal(task.status, 'blocked');
-    assert.equal(task.status_reason, 'rework-limit');
+    assert.equal(task.status, 'running', '打回超限不再改任务状态（D14）');
+    assert.equal(task.status_reason, null, '不再写 status_reason 锁定任务');
     const n2After = svc.db.prepare('SELECT * FROM nodes WHERE id=?').get(n2.id);
     assert.equal(n2After.blocked_reason, 'failed', 'node blocked_reason uses the allowed vocabulary');
+    const rejectEvent = svc.db.prepare("SELECT payload_json FROM task_events WHERE task_id=? AND node_id=? AND type='node.reject' ORDER BY created_at DESC, rowid DESC LIMIT 1").get(run.taskId, n2.id);
+    assert.equal(JSON.parse(rejectEvent.payload_json).limitExceeded, true, 'M3 可识别的打回超限事件');
     /* E2E-2: the L0-facing notice is an escalate message, not a dead dispatch. */
     const notice = svc.db.prepare("SELECT * FROM task_notices WHERE task_id=? AND kind='escalate' ORDER BY created_at DESC LIMIT 1").get(run.taskId);
     assert.ok(notice, 'escalate notice written');
@@ -270,14 +274,14 @@ test('reject past max_iterations: run failed, task blocked, L0 notified once', a
 
 test('terminate: one task.terminated per live instance; re-terminate adds none', async () => {
   const { root, ctx } = make(); const svc = newTestService(ctx, {});
-  svc.attachRuntime(fakeRuntime());
+  svc.attachRuntime(withTopLevelSessions(fakeRuntime()));
   try {
     const graph = publishReworkGraph(svc);
     const { run, l1 } = await startTaskOn(svc, graph, '终止通知');
     // Bring a second live instance (the pre-created developer L2) online.
-    const l2Instance = svc.db.prepare("SELECT * FROM agent_instances WHERE task_id=? AND kind='L2'").get(run.taskId);
+    const l2Instance = svc.db.prepare("SELECT * FROM agent_sessions WHERE task_id=? AND role='L2'").get(run.taskId);
     svc.bindTaskSession({ taskId: run.taskId, role: 'L2', sessionId: 'l2-live', parentSessionId: l1, agentId: l2Instance.agent_id, agentInstanceId: l2Instance.id });
-    svc.db.prepare("UPDATE agent_instances SET session_id='l2-live', status='active' WHERE id=?").run(l2Instance.id);
+    svc.db.prepare("UPDATE agent_sessions SET session_id='l2-live', status='running' WHERE id=?").run(l2Instance.id);
 
     svc.terminateTask({ taskId: run.taskId, actorSession: 'main-1', actorKind: 'human' });
     let notices = svc.db.prepare("SELECT * FROM dispatches WHERE task_id=? AND type='task.terminated'").all(run.taskId);
@@ -300,7 +304,7 @@ test('terminate: one task.terminated per live instance; re-terminate adds none',
 
 test('human gate operations leave events with actor_kind=human and a non-empty actor_session', async () => {
   const { root, ctx } = make(); const svc = newTestService(ctx, {});
-  svc.attachRuntime(fakeRuntime());
+  svc.attachRuntime(withTopLevelSessions(fakeRuntime()));
   try {
     // approve + rework through the gate on a graph with a human node.
     const created = svc.action({ type: 'graph.create', payload: { name: '人工闸门留痕' } });
