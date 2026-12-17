@@ -4,7 +4,7 @@ import { Avatar } from '../../components/Avatar';
 import { TimeCell, nodeDisplayStatus, nodeOwnerOf, nodeStatusText, taskSegments, timeLabel } from '../../lib/format';
 import { openAgentSession } from '../../bridge/resource';
 import { useInViewport, useResize } from '../../store/piline-store';
-import { TRACK_CELL_MIN_WIDTH, TRACK_CELL_OVERLAP, runnerAnchor, runnerX, trackCardLayout, trackCells, trackDuration, trackGrassPercent, trackNodeTiming, trackTiltDeg, trackTiltDipDeg, trackToneClass } from '../../lib/node-track';
+import { TRACK_CELL_MIN_WIDTH, TRACK_CELL_OVERLAP, runnerAnchor, runnerX, trackCardLayout, trackCells, trackDuration, trackGrassPercent, trackNodeTiming, trackTiltDeg, trackTiltDipDeg, trackToneClass, trackSessionIdOf } from '../../lib/node-track';
 import type { TrackDuration, TrackDurationUnit } from '../../lib/node-track';
 import type { CellBox, TrackCell } from '../../lib/node-track';
 import { nextRunnerMove, runnerClipStatusFor, runnerLoopMoveFor, runnerMoveState } from '../../lib/runner-moves';
@@ -42,9 +42,11 @@ const TRACK_STATUS_LABEL_KEY: Record<string, string> = {
   terminated: 'canvas.nodeStatus.terminated',
 };
 
-export function NodeTrack({ task, agents, ctx, openTask, setToast }: {
+export function NodeTrack({ task, agents, ctx, openTask, setToast, instances }: {
   task: UiRow;
   agents: Map<string, AgentLike>;
+  /** 调整 24：任务实例列表（state.instances）——已完成环节的会话 id 要从这里取。 */
+  instances?: unknown;
   ctx?: UiRow;
   openTask?: (t: UiRow) => void;
   setToast?: SetToast;
@@ -152,7 +154,8 @@ export function NodeTrack({ task, agents, ctx, openTask, setToast }: {
               const statusKey = TRACK_STATUS_LABEL_KEY[c.status];
               const statusWord = statusKey ? tr(statusKey) : nodeStatusText(c.status);
               const isHuman = String(c.node.kind || '') === 'human' || String(c.node.assigneeKind || '') === 'human';
-              const sid = String(c.node.assigneeRuntimeSessionId || '');
+              /* 调整 24：已完成的环节 Host 不给运行时会话 id，退回它实例上的会话 id（见 trackSessionIdOf）。 */
+              const sid = trackSessionIdOf(c.node as { assigneeRuntimeSessionId?: unknown; assigneeSessionId?: unknown; startedAt?: unknown; kind?: unknown; assigneeKind?: unknown }, instances) || '';
               const box = layout.boxes[i] || { width: viewport.min, left: 0, z: i + 1, tiltDeg: trackTiltDeg(viewport.min), dipDeg: trackTiltDipDeg(viewport.min) };
               const nodeAssignee = String(c.node.assigneeName || '').trim();
               const label = isHuman ? (nodeAssignee || ownerLabel) : ownerLabel;
@@ -185,7 +188,8 @@ export function NodeTrack({ task, agents, ctx, openTask, setToast }: {
                   onClick={e => {
                     e.stopPropagation();
                     if (!sid) { setToast?.({ text: tr('tasks.track.noSession') }); return; }
-                    if (ctx) openAgentSession(ctx, sid);
+                    /* 调整 24：宿主桥缺失或打开失败都要说出来，不能静默没反应。 */
+                    if (!ctx || !openAgentSession(ctx, sid)) setToast?.({ text: tr('tasks.file.openFailed'), kind: 'warn' });
                   }}>
                   <span className="pl-track-ava"><Avatar agent={who} size={32} /></span>
                   <span className="nm2">{label}</span>

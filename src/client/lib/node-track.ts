@@ -227,3 +227,23 @@ export function trackGrassPercent(trackWidth: number, runnerPos: number | null, 
   if (!Number.isFinite(x)) return 0;
   return Math.max(0, Math.min(100, (x / w) * 100));
 }
+
+/** 调整 24（缺陷）：环节卡片点头像/名字要打开的会话 id。
+ *  Host 只在环节「正在执行或受阻」时给 assigneeRuntimeSessionId（已完成的环节一律置空，见 execution-repo.ts hydrateNode），
+ *  但已完成的环节确实有过会话——它的实例行（state.instances，id = assigneeSessionId）上带着 DSH 会话 id。
+ *  规则：正在执行的环节用 Host 给的 id；已经开过工的环节退回它实例上的会话 id；没开工的环节没有会话（保持 Host 的口径，不猜）。 */
+export function trackSessionIdOf(node: { assigneeRuntimeSessionId?: unknown; assigneeSessionId?: unknown; startedAt?: unknown; kind?: unknown; assigneeKind?: unknown } | null | undefined, instances?: unknown): string | null {
+  const n = node; if (!n) return null;
+  if (String(n.kind ?? '') === 'human' || String(n.assigneeKind ?? '') === 'human') return null;
+  const direct = String(n.assigneeRuntimeSessionId ?? '').trim();
+  if (direct) return direct;
+  const instId = String(n.assigneeSessionId ?? '').trim();
+  if (!instId || n.startedAt == null || !Array.isArray(instances)) return null;
+  for (const raw of instances) {
+    const inst = raw as { id?: unknown; sessionId?: unknown } | null | undefined;
+    if (!inst || String(inst.id ?? '') !== instId) continue;
+    const sid = String(inst.sessionId ?? '').trim();
+    return sid || null;
+  }
+  return null;
+}

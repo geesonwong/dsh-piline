@@ -49,23 +49,24 @@ test('调整 23 筛选叠加：类型 × 任务编号；选中的任务在当前
   assert.deepEqual(inboxFilterCards(cards, 'light', 't1').map((c) => c.key), ['light:t3', 'light:t3']);
 });
 
-test('调整 23 高度钳制：最小 284、最大 = 面板 60%；面板未知只保底；面板比最小高度矮时以面板为上限', () => {
-  assert.equal(INBOX_DOCK.barHeight, 28);
-  assert.equal(INBOX_DOCK.minHeight, 284);
-  assert.equal(INBOX_DOCK.defaultHeight, 360);
+test('调整 23/24 高度钳制：最小 280（24 重算）、最大 = 面板 60%；面板未知只保底；面板比最小高度矮时以面板为上限', () => {
+  assert.equal(INBOX_DOCK.barHeight, 36);
+  assert.equal(INBOX_DOCK.minHeight, 280);
+  assert.equal(INBOX_DOCK.defaultHeight, 372);
   assert.equal(INBOX_DOCK.maxHeightRatio, 0.6);
   assert.equal(inboxMaxHeight(800), 480);
-  assert.equal(inboxMaxHeight(300), 284);
+  assert.equal(inboxMaxHeight(300), 280);
+  assert.equal(inboxMaxHeight(200), 280);
   assert.equal(clampInboxDockHeight(9999, 800), 480);
-  assert.equal(clampInboxDockHeight(10, 800), 284);
+  assert.equal(clampInboxDockHeight(10, 800), 280);
   assert.equal(clampInboxDockHeight(400, 800), 400);
   assert.equal(clampInboxDockHeight(9999, null), 9999);
-  assert.equal(clampInboxDockHeight(10, null), 284);
-  assert.equal(clampInboxDockHeight('abc', 800), 360);
+  assert.equal(clampInboxDockHeight(10, null), 280);
+  assert.equal(clampInboxDockHeight('abc', 800), 372);
   assert.equal(clampInboxDockHeight(9999, 200), 200);
   /* 面板高度 0 = 还没量出来，按未知处理：只保底 */
   assert.equal(clampInboxDockHeight(9999, 0), 9999);
-  assert.equal(clampInboxDockHeight(10, 0), 284);
+  assert.equal(clampInboxDockHeight(10, 0), 280);
 });
 
 test('调整 23 偏好读写：键名 piline.inboxDock.ui.v1；四字段往返；坏数据逐字段回默认', () => {
@@ -75,21 +76,21 @@ test('调整 23 偏好读写：键名 piline.inboxDock.ui.v1；四字段往返�
   assert.equal(JSON.parse(s.dump().get(INBOX_DOCK_STORAGE_KEY)).height, 412);
   assert.deepEqual(readInboxDockPrefs(s), { open: true, height: 412, kind: 'heavy', taskId: 't1' });
   s.setItem(INBOX_DOCK_STORAGE_KEY, '{not json');
-  assert.deepEqual(readInboxDockPrefs(s), { open: false, height: 360, kind: 'all', taskId: null });
-  assert.deepEqual(normalizeInboxDockPrefs({ open: 'yes', height: -3, kind: 'gate', taskId: 7 }), { open: false, height: 360, kind: 'all', taskId: null });
-  assert.deepEqual(normalizeInboxDockPrefs(null), { open: false, height: 360, kind: 'all', taskId: null });
-  assert.deepEqual(readInboxDockPrefs({ getItem: () => { throw new Error('denied'); }, setItem: () => {} }), { open: false, height: 360, kind: 'all', taskId: null });
+  assert.deepEqual(readInboxDockPrefs(s), { open: false, height: 372, kind: 'all', taskId: null });
+  assert.deepEqual(normalizeInboxDockPrefs({ open: 'yes', height: -3, kind: 'gate', taskId: 7 }), { open: false, height: 372, kind: 'all', taskId: null });
+  assert.deepEqual(normalizeInboxDockPrefs(null), { open: false, height: 372, kind: 'all', taskId: null });
+  assert.deepEqual(readInboxDockPrefs({ getItem: () => { throw new Error('denied'); }, setItem: () => {} }), { open: false, height: 372, kind: 'all', taskId: null });
 });
 
 test('调整 23 偏好内存正本：set 合并字段、通知订阅者、未传字段保持不变', () => {
   const seen = [];
-  inboxDockStore.set({ open: false, kind: 'all', taskId: null, height: 360 }, null);
+  inboxDockStore.set({ open: false, kind: 'all', taskId: null, height: 372 }, null);
   const l = () => seen.push(inboxDockStore.prefs.open);
   inboxDockStore.listeners.add(l);
   try {
     inboxDockStore.set({ open: true, kind: 'light' }, null);
     assert.deepEqual(seen, [true]);
     assert.equal(inboxDockStore.prefs.kind, 'light');
-    assert.equal(inboxDockStore.prefs.height, 360);
+    assert.equal(inboxDockStore.prefs.height, 372);
   } finally { inboxDockStore.listeners.delete(l); }
 });

@@ -186,3 +186,22 @@ test('trackTiltDipDeg (调整 22)：峰值角由高低差 12px 派生，恒大�
   assert.equal(trackTiltDipDeg(Number.NaN), 0);
   for (const box of trackCardLayout(900, 4, 200).boxes) assert.equal(box.dipDeg, trackTiltDipDeg(box.width));
 });
+
+/* 调整 24（缺陷守卫）：已完成环节 Host 不给运行时会话 id（现网取证的夹具形状），卡片要能从实例上取到会话 id。 */
+test('trackSessionIdOf: 已完成环节退回实例上的会话 id；正在执行用 Host 给的；没开工 / 真人 / 实例无会话 → null', async () => {
+  const { trackSessionIdOf } = await import('../../lib/client/lib/node-track.js');
+  const instances = [
+    { id: '70bb361a', sessionId: 'aa7d424f-c42e-4529-a2f6-9c317ce885a2', status: 'closed' },
+    { id: '31b38299', sessionId: null, status: 'closed' },
+  ];
+  /* 现网 T015 R3：status done、displayStatus completed、assigneeRuntimeSessionId null、assigneeSessionId 指向有会话的实例 */
+  const doneNode = { kind: 'agent', status: 'done', displayStatus: 'completed', startedAt: '2026-12-16T01:00:00Z', completedAt: '2026-12-16T04:12:21Z', assigneeRuntimeSessionId: null, assigneeSessionId: '70bb361a' };
+  assert.equal(trackSessionIdOf(doneNode, instances), 'aa7d424f-c42e-4529-a2f6-9c317ce885a2', '已完成环节要能打开它的会话');
+  assert.equal(trackSessionIdOf(doneNode), null, '没有实例列表就不猜');
+  assert.equal(trackSessionIdOf({ ...doneNode, assigneeRuntimeSessionId: 'sess-live' }, []), 'sess-live', '正在执行的环节用 Host 给的 id');
+  assert.equal(trackSessionIdOf({ ...doneNode, displayStatus: 'unexecuted', startedAt: null }, instances), null, '没开工的环节没有会话');
+  assert.equal(trackSessionIdOf({ ...doneNode, assigneeSessionId: '31b38299' }, instances), null, '实例没有会话 id → null');
+  assert.equal(trackSessionIdOf({ ...doneNode, kind: 'human' }, instances), null, '真人环节不打开 Agent 会话');
+  assert.equal(trackSessionIdOf({ ...doneNode, assigneeKind: 'human' }, instances), null);
+  assert.equal(trackSessionIdOf(null, instances), null);
+});

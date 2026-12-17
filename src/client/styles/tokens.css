@@ -37,7 +37,7 @@
   /* v0.5 调整 15（D14）：墨笔小人的围巾与手脚弧线残影用橙红点缀，由错误色与 P1 橙色令牌派生，明暗两套随别名自动取值。 */
   --pl-runner-accent:color-mix(in srgb,var(--dsw-alias-state-error-primary) 62%,var(--pl-pri-p1-bg));
   /* 小人显示尺寸（D12 拍板：高 64px；宽 = 高 × 308/290，按素材人体区比例）。 */
-  --pl-inbox-bar-h:28px; --pl-inbox-dock-min-h:284px; --pl-runner-h:43px; --pl-runner-w:45.6px;
+  --pl-inbox-bar-h:36px; --pl-inbox-dock-min-h:280px; --pl-inbox-card-min:280px; --pl-inbox-card-max:360px; --pl-runner-h:43px; --pl-runner-w:45.6px;
 }
 /* 深色下 P0 白字，P1 / P2 黑字（Geeson 拍板）。放在基础令牌块之后：同等特异度靠后者覆盖，写在上面那个深色块里会被基础块盖掉。 */
 [data-pl-theme="dark"]{--pl-pri-p0-bg:#ff5d5d; --pl-pri-p0-fg:#fff; --pl-pri-p1-bg:#ffa02e; --pl-pri-p1-fg:#12100e; --pl-pri-p2-fg:#12100e}

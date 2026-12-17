@@ -7,7 +7,8 @@ export type InboxKindFilter = 'all' | InboxCategory;
 export const INBOX_CATEGORIES: readonly InboxCategory[] = ['blocked', 'heavy', 'light'];
 
 /** 关键数值（px）。细栏高度、展开后的最小 / 默认高度、最大高度占面板高度的比例、键盘调高度的步长、窄视图断点。 */
-export const INBOX_DOCK = { barHeight: 28, minHeight: 284, defaultHeight: 360, maxHeightRatio: 0.6, keyStep: 16, narrowBelow: 520 } as const;
+/* 调整 24：细栏加粗到 36；筛选并成一行后最小高度重算 = 细栏 36 + 筛选行 30 + 卡片区上下内边距 20 + 两张卡（约 93 一张 + 8 间距）= 280；默认约露三张卡 = 372。 */
+export const INBOX_DOCK = { barHeight: 36, minHeight: 280, defaultHeight: 372, maxHeightRatio: 0.6, keyStep: 16, narrowBelow: 520 } as const;
 export const INBOX_DOCK_STORAGE_KEY = 'piline.inboxDock.ui.v1';
 
 export interface InboxCardLike { kind?: unknown; taskId?: unknown; taskLabel?: unknown }
