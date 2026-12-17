@@ -54,15 +54,6 @@ export function priorityColorKey(value: unknown): string | null {
   return Number.isInteger(n) && n >= 0 && n <= 4 ? `p${n}` : null;
 }
 
-export function bulkExpandState(tasks: unknown, groupIds: unknown) {
-  const ids = Array.isArray(tasks) ? tasks.filter(t => (t?.nodes || []).length).map(t => t.id) : [];
-  return { openNodes: ids, openedGroups: (groupIds as string[] | null | undefined || []).slice(), closedGroups: [] as string[] };
-}
-
-export function collapseToTasksState(groupIds: unknown) {
-  return { openNodes: [] as string[], openedGroups: (groupIds as string[] | null | undefined || []).slice(), closedGroups: [] as string[] };
-}
-
 /* ===== Avatar colors & task progress segments ===== */
 export const MACARON_COLORS = ['#FCA5A5', '#FDBA74', '#FDE68A', '#BEF264', '#86EFAC', '#5EEAD4', '#7DD3FC', '#93C5FD', '#A5B4FC', '#C4B5FD', '#F0ABFC', '#F9A8D4'];
 const ALPHA = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';

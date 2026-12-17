@@ -97,6 +97,76 @@ export function chatTreeRoots(chats: readonly any[], statuses: readonly string[]
 export const visibleChatRoots = <T>(roots: readonly T[], opts: { showClosed: boolean; showArchived?: boolean }): T[] =>
   roots.filter((r: any) => (opts.showArchived === true || !isArchived(r)) && (!!opts.showClosed || !(r?.state === 'closed' || r?.state === 'failed')));
 
+/* ===== 树标签页、任务列表范围联动与手风琴偏好 ===== */
+export const TREE_TABS = ['tasks', 'solo'] as const;
+
+export type TreeTab = (typeof TREE_TABS)[number];
+
+/** 任意输入 → 合法标签页；缺省与非法值都回「任务会话」。 */
+export const normalizeTreeTab = (v: unknown): TreeTab => (v === 'solo' ? 'solo' : 'tasks');
+
+/** 从树偏好读取上次停留的标签页（非法值回默认）。 */
+export const readTreeTab = (prefs: unknown): TreeTab =>
+  normalizeTreeTab(prefs && typeof prefs === 'object' ? (prefs as Record<string, unknown>).tab : undefined);
+
+/** 任务列表手风琴偏好：旧字段 tasks 是数组，取第一个作为当前展开的任务 id；其余情况视为全部折叠。 */
+export const readOpenTaskId = (prefs: unknown): string | null => {
+  const raw = prefs && typeof prefs === 'object' ? (prefs as Record<string, unknown>).tasks : undefined;
+  if (!Array.isArray(raw)) return null;
+  const first = raw[0];
+  return typeof first === 'string' && first ? first : null;
+};
+
+/** 点击任务行：当前已展开它则折叠（允许全部折叠），否则只展开它。 */
+export const toggleOpenTaskId = (current: string | null, id: unknown): string | null => {
+  const key = String(id ?? '');
+  return !key ? current : current === key ? null : key;
+};
+
+/** 任务列表上报给 Agent 树的可见范围（顺序即列表分组与组内任务顺序）。 */
+export interface TaskScopeGroup { graphId: string; graphName: string; taskIds: string[] }
+
+export interface ScopedTreeGroup<T> { graphId: string; graphName: string; taskIds: string[]; taskCount: number; roots: T[] }
+
+/** 按 scope 过滤并分组任务根：只保留 scope 里任务的根，组的顺序与组内根的顺序完全跟随 scope；
+ *  仍受「显示已归档」约束（未勾选时隐藏归档根并剪掉归档子行，勾选时全部保留）。
+ *  scope 中重复的任务 id 只取一次；没有对应任务根的组返回空的 roots（由调用方决定是否显示标题）。 */
+export function scopedTreeGroups<T extends { taskId?: unknown; archivedAt?: unknown }>(
+  roots: readonly T[], scope: readonly TaskScopeGroup[], opts: { showArchived?: boolean } = {},
+): ScopedTreeGroup<T>[] {
+  const byTask = new Map<string, T[]>();
+  for (const r of Array.isArray(roots) ? roots : []) {
+    const id = String(r?.taskId ?? '');
+    if (!id) continue;
+    const list = byTask.get(id); if (list) list.push(r); else byTask.set(id, [r]);
+  }
+  const showArchived = opts.showArchived === true, seen = new Set<string>();
+  const groups: ScopedTreeGroup<T>[] = [];
+  for (const g of Array.isArray(scope) ? scope : []) {
+    const ids: string[] = [];
+    for (const raw of Array.isArray(g?.taskIds) ? g.taskIds : []) {
+      const id = String(raw); if (!id || seen.has(id)) continue;
+      seen.add(id); ids.push(id);
+    }
+    const picked: T[] = [];
+    for (const id of ids) for (const r of byTask.get(id) || []) picked.push(r);
+    groups.push({
+      graphId: String(g?.graphId ?? ''), graphName: String(g?.graphName ?? ''),
+      taskIds: ids, taskCount: ids.length, roots: pruneArchivedRows(picked, showArchived),
+    });
+  }
+  return groups;
+}
+
+/** 任务会话标签页数量：当前 scope 范围内且满足「显示已归档」约束的任务根数。 */
+export const countTaskTabRoots = <T extends { taskId?: unknown; archivedAt?: unknown }>(
+  roots: readonly T[], scope: readonly TaskScopeGroup[], opts: { showArchived?: boolean } = {},
+): number => scopedTreeGroups(roots, scope, opts).reduce((n, g) => n + g.roots.length, 0);
+
+/** Solo 标签页数量：满足「显示已归档」与「显示已结束的对话」约束的对话根数。 */
+export const countSoloTabRoots = (chatRoots: readonly unknown[], opts: { showClosed: boolean; showArchived?: boolean }): number =>
+  visibleChatRoots(chatRoots, opts).length;
+
 /* ===== Root sorting (formerly treeSort.ts) ===== */
 export const TREE_SORTS = ['recent', 'title'] as const;
 

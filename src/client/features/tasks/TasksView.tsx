@@ -19,7 +19,8 @@ import { TASK_COLUMN_IDS } from '../../../shared/contracts';
 import { isClosedTaskStatus, taskStatusOf, statusTone, TASK_STATUSES, TASK_STATUS_LABEL } from '../../../shared/status';
 import type { TaskStatus } from '../../../shared/status';
 import { focusOnlyStatus, isAllStatuses, isIncompleteStatusSet, INCOMPLETE_STATUSES, matchesTaskFilter, readTaskFilterPrefs, resetTaskFilter, toggleAllStatuses, toggleStatus } from '../../lib/task-logic';
-import { bulkExpandState, collapseToTasksState } from '../../lib/task-logic';
+import { readOpenTaskId, toggleOpenTaskId } from '../agents/treeFilter';
+import type { TaskScopeGroup } from '../agents/treeFilter';
 import { taskBreakpoint, metaJoin } from '../../lib/text-utils';
 import type { UiRow } from '../../lib/types';
 
@@ -47,7 +48,7 @@ export function TasksView(props: UiRow) {
   const state = props.state ?? panel?.state, agents = props.agents ?? panel?.agents ?? new Map();
   const busy = props.busy ?? panel?.busy ?? false, act = props.act ?? panel?.act, ctx = props.ctx ?? panel?.ctx;
   const setToast = props.setToast ?? panel?.setToast, sessionId = props.sessionId ?? panel?.sessionId;
-  const { openTask, createTask, setCanvasTaskId, canvasTask } = props;
+  const { openTask, createTask, setCanvasTaskId, canvasTask, onScopeChange } = props;
   const wsId = String(state.workspace?.id || state.workspace?.path || 'default'), bootRef = useRef<any>(null);
   if (bootRef.current === null) bootRef.current = loadWtPrefs(wsId);
   const boot = bootRef.current, bootSet = (v: UiRow) => new Set(Array.isArray(v) ? v : []);
@@ -58,30 +59,35 @@ export function TasksView(props: UiRow) {
   /* 看板视图（代码内沿用 pipeline 命名）：视图模式与所选工作流按工作区持久化（view 缺省 list）。 */
   const [view, setView] = useState<string>(() => (boot.view === 'pipeline' ? 'pipeline' : 'list')), [pipeGraph, setPipeGraph] = useState<string>(() => (typeof boot.pipelineGraph === 'string' ? boot.pipelineGraph : ''));
   const [openedWfs, setOpenedWfs] = useState<Set<string>>(() => bootSet(boot.opened)), [closedWfs, setClosedWfs] = useState<Set<string>>(() => bootSet(boot.closed));
-  const [openNodes, setOpenNodes] = useState<Set<string>>(() => bootSet(boot.tasks)), [mainW, setMainW] = useState(0);
+  /* 手风琴：同一时间只展开一个任务；旧偏好 tasks 数组取第一个作为当前展开项，允许全部折叠。 */
+  const [openTaskId, setOpenTaskId] = useState<string | null>(() => readOpenTaskId(boot)), [mainW, setMainW] = useState(0);
   const mainRef = useRef<HTMLDivElement>(null), rowRefs = useRef<Map<string, HTMLElement>>(new Map()), copyTimerRef = useRef<any>(null);
   const rawCols = Array.isArray(state.taskColumns) ? state.taskColumns.filter((id: any) => (TASK_COLUMN_IDS as readonly string[]).includes(id)) : [];
   const serverColumns: string[] = rawCols.length ? rawCols : [...TASK_COLUMN_IDS], columns = pendingCols || serverColumns;
   useEffect(() => { setPendingCols(null); }, [serverColumns.join(',')]);
   const applyColumns = async (next: string[]) => { setPendingCols(next); const r = await act('task.columns.set', { columns: next }, false); if (!r.ok) setPendingCols(null); return r.ok; };
-  useEffect(() => { saveWtPrefs(wsId, { statusSet, query, view, pipelineGraph: pipeGraph, opened: [...openedWfs], closed: [...closedWfs], tasks: [...openNodes] }); }, [wsId, statusSet, query, view, pipeGraph, openedWfs, closedWfs, openNodes]);  useEffect(() => () => { if (copyTimerRef.current) clearTimeout(copyTimerRef.current); }, []);
+  useEffect(() => { saveWtPrefs(wsId, { statusSet, query, view, pipelineGraph: pipeGraph, opened: [...openedWfs], closed: [...closedWfs], tasks: openTaskId ? [openTaskId] : [] }); }, [wsId, statusSet, query, openTaskId, view, pipeGraph, openedWfs, closedWfs]);  useEffect(() => () => { if (copyTimerRef.current) clearTimeout(copyTimerRef.current); }, []);
   useResize(mainRef, () => setMainW(mainRef.current?.clientWidth || 0), [canvasTask]);
-
-  const bp = taskBreakpoint(mainW);
-  if (canvasTask) return <div ref={mainRef} className={'pl-tv ' + bp}><TaskCanvas task={canvasTask} agents={agents} onClose={() => setCanvasTaskId(null)} backLabel={tr('nav.backTasks')} /></div>;
 
   const tasks = state.tasks || [], q = query.trim().toLowerCase(), tableWide = mainW >= 720;
   /* 状态多选过滤在 task-logic（matchesTaskFilter），再与搜索词取交集。 */
   const visible = tasks.filter((t: UiRow) => matchesTaskFilter(t, statusSet) && taskMatches(t, q));
   const groups = buildGroups(visible);
+  /* 把当前可见分组（列表顺序）上报给 Agent 树；列表视图与看板视图共用同一份结果。 */
+  const scope: TaskScopeGroup[] = groups.map(g => ({ graphId: g.gid, graphName: g.name, taskIds: g.tasks.map((t: UiRow) => String(t.id)) }));
+  const scopeKey = JSON.stringify(scope);
+  useEffect(() => { if (typeof onScopeChange === 'function') onScopeChange(scope); }, [onScopeChange, scopeKey]);
+
+  const bp = taskBreakpoint(mainW);
+  if (canvasTask) return <div ref={mainRef} className={'pl-tv ' + bp}><TaskCanvas task={canvasTask} agents={agents} onClose={() => setCanvasTaskId(null)} backLabel={tr('nav.backTasks')} /></div>;
   const wfOpen = (grp: UiRow) => (closedWfs.has(grp.gid) ? false : openedWfs.has(grp.gid) ? true : grp.tasks.some((t: UiRow) => !isClosedTaskStatus(taskStatusOf(t))));
   const toggleWf = (gid: string) => {
     const open = wfOpen(groups.find(x => x.gid === gid) || { gid, tasks: [] }), flip = (p: Set<string>, add: boolean) => { const n = new Set(p); add ? n.add(gid) : n.delete(gid); return n; };
     setOpenedWfs(p => flip(p, !open)); setClosedWfs(p => flip(p, open));
   };
   const setRowRef = (id: string) => (el: HTMLElement | null) => { if (el) rowRefs.current.set(id, el); else rowRefs.current.delete(id); };
-  const applyBulk = (st: UiRow) => { setOpenedWfs(new Set(st.openedGroups)); setClosedWfs(new Set(st.closedGroups)); setOpenNodes(new Set(st.openNodes)); };
-  const toggleTaskNodes = (t: UiRow, e?: React.MouseEvent) => { if (e) e.stopPropagation(); setOpenNodes(p => { const n = new Set(p); n.has(t.id) ? n.delete(t.id) : n.add(t.id); return n; }); };
+  const collapseAll = () => { setOpenTaskId(null); setOpenedWfs(new Set()); setClosedWfs(new Set(groups.map(g => g.gid))); };
+  const toggleTaskOpen = (t: UiRow, e?: React.MouseEvent) => { if (e) e.stopPropagation(); setOpenTaskId(p => toggleOpenTaskId(p, t.id)); };
   const copyTaskId = (t: UiRow) => { const id = String(t.displayId || ''); return copyToast(id, setToast, tr('toast.taskIdCopied', { id }), tr('toast.taskIdCopyFailed')); };
   const scheduleCopyId = (t: UiRow, e: React.MouseEvent) => { e.stopPropagation(); e.preventDefault(); if (copyTimerRef.current) clearTimeout(copyTimerRef.current); copyTimerRef.current = setTimeout(() => { copyTimerRef.current = null; copyTaskId(t); }, 250); };
   const insertTaskRef = (t: UiRow, e: React.MouseEvent) => {
@@ -90,14 +96,14 @@ export function TasksView(props: UiRow) {
     setToast?.(r.ok ? { text: tr('toast.taskIdInserted', { id: t.displayId }) } : { text: tr(r.reason === 'no-session' ? 'tasks.insertNoSession' : 'toast.taskIdInsertFailed'), kind: 'error' });
   };
   const onRowActivate = (t: UiRow, hasNodes: boolean) => (e: React.MouseEvent) => {
-    if (hasNodes && !(e.target as HTMLElement | null)?.closest?.('.pl-tt-title,.pl-tc-title,.pl-tt-exp,.pl-id-copy,.pl-tsub-agent')) toggleTaskNodes(t, e);
+    if (hasNodes && !(e.target as HTMLElement | null)?.closest?.('.pl-tt-title,.pl-tc-title,.pl-tt-exp,.pl-id-copy,.pl-tsub-agent')) toggleTaskOpen(t, e);
   };
 
   const leadOf = (t: UiRow) => agents.get(t.l1AgentId) || agents.get(taskNormalNodes(t).find((n: UiRow) => n.assigneeAgentId)?.assigneeAgentId);
   const idBtn = (t: UiRow) => <button type="button" className="pl-id pl-id-copy" title={tr('tasks.copyIdTitle')} aria-label={tr('tasks.copyIdAria', { id: t.displayId })} onClick={e => scheduleCopyId(t, e)} onDoubleClick={e => insertTaskRef(t, e)}>{t.displayId}</button>;
   const expBtn = (t: UiRow, open: boolean, hasNodes: boolean, cls = 'pl-tt-exp') => {
     const aria = tr(open ? 'tasks.rowCollapseAria' : 'tasks.rowExpandAria', { id: t.displayId });
-    return <button className={cls} aria-expanded={open} disabled={!hasNodes} aria-label={aria} title={aria} onClick={e => toggleTaskNodes(t, e)}><FoldIcon open={open} size={14} /></button>;
+    return <button className={cls} aria-expanded={open} disabled={!hasNodes} aria-label={aria} title={aria} onClick={e => toggleTaskOpen(t, e)}><FoldIcon open={open} size={14} /></button>;
   };
 
   const nodeWho = (n: UiRow) => { const who = nodeOwnerOf(agents, n); return { who, label: who ? nameOf(who) : '' }; };
@@ -140,8 +146,7 @@ export function TasksView(props: UiRow) {
       <StatusFilterMenu statusSet={statusSet} onChange={setStatusSet} />
       <span className="pl-spacer" />
       {viewSeg}
-      <button className="pl-button pl-icon-btn" title={tr('common.expandAll')} aria-label={tr('common.expandAll')} onClick={() => applyBulk(bulkExpandState(groups.flatMap(g => g.tasks), groups.map(g => g.gid)))}><ChevronsIcon up={false} /></button>
-      <button className="pl-button pl-icon-btn" title={tr('tasks.collapseToTasks')} aria-label={tr('tasks.collapseToTasks')} onClick={() => applyBulk(collapseToTasksState(groups.map(g => g.gid)))}><ChevronsIcon up={true} /></button>
+      <button className="pl-button pl-icon-btn" title={tr('common.collapseAll')} aria-label={tr('common.collapseAll')} onClick={collapseAll}><ChevronsIcon up={true} /></button>
       {tableWide ? <div className="pl-addwrap"><button className="pl-button pl-coltoggle" aria-haspopup="dialog" aria-expanded={colOpen} title={tr('tasks.colButton')} disabled={busy} onClick={() => setColOpen(v => !v)}>{tr('tasks.colButton')}</button>{colOpen ? <ColumnPicker columns={columns} onApply={applyColumns} onClose={() => setColOpen(false)} /> : null}</div> : null}
       <button className="pl-button primary" disabled={busy} onClick={createTask}>{tr('tasks.newTask')}</button></div>
     {colOpen ? <EscapeCatch onEscape={() => setColOpen(false)} /> : null}
@@ -152,13 +157,13 @@ export function TasksView(props: UiRow) {
       <thead><tr><th className="pl-ttc-exp" aria-hidden="true" />{columns.map(id => <th key={id} className={'pl-ttc-' + id} scope="col">{tr((TASK_COLUMN_LABELS as Record<string, string>)[id])}</th>)}</tr></thead><tbody>
       {groups.map(grp => (<React.Fragment key={'g-' + grp.gid}><tr className="pl-wf"><td colSpan={columns.length + 1}><div {...groupHeadProps(grp, 'pl-flex')}>{groupHeadInner(grp)}</div></td></tr>
         {wfOpen(grp) ? grp.tasks.map(t => {
-          const cur = taskCurrentNode(t), lead = leadOf(t), open = openNodes.has(t.id), hasNodes = (t.nodes || []).length > 0;
+          const cur = taskCurrentNode(t), lead = leadOf(t), open = openTaskId === String(t.id), hasNodes = (t.nodes || []).length > 0;
           return <React.Fragment key={t.id}><tr className="pl-task-row" ref={setRowRef(t.id)} onClick={onRowActivate(t, hasNodes)}><td className="pl-ttc-exp">{expBtn(t, open, hasNodes)}</td>{columns.map(id => cell(id, taskCell(id, t, cur, lead)))}</tr>
             {open && hasNodes ? (t.nodes || []).map((n: UiRow, i: number) => { const st = nodeDisplayStatus(n); return <tr key={n.id || i} className={'pl-tsub-row' + (st === 'running' || st === 'blocked' || st === 'awaiting' ? ' on' : '') + (st === 'completed' || st === 'unexecuted' ? ' dim' : '')}><td className="pl-ttc-exp" />{columns.map(id => cell(id, nodeTableCell(id, n, i)))}</tr>; }) : null}</React.Fragment>;
         }) : null}</React.Fragment>))}</tbody></table></div>
     ) : groups.map(grp => (<div className="pl-task-group" key={grp.gid}><div {...groupHeadProps(grp, 'pl-group-head')}>{groupHeadInner(grp)}</div>
       {wfOpen(grp) ? grp.tasks.map(t => {
-        const cur = taskCurrentNode(t), lead = leadOf(t), open = openNodes.has(t.id), nodes = t.nodes || [], hasNodes = nodes.length > 0, st = taskSegments(t);
+        const cur = taskCurrentNode(t), lead = leadOf(t), open = openTaskId === String(t.id), nodes = t.nodes || [], hasNodes = nodes.length > 0, st = taskSegments(t);
         return <div className="pl-task-card" key={t.id} ref={setRowRef(t.id)} onClick={onRowActivate(t, hasNodes)}>{expBtn(t, open, hasNodes, 'pl-tt-exp pl-tc-exp')}
           <button className="pl-tc-title" onClick={() => openTask(t)} title={t.title}>{t.title}</button><div className="pl-tc-top">{statusBadge(t.status)}{taskStatusExtra(t) ? <span className="pl-status-extra">{taskStatusExtra(t)}</span> : null}<TimeCell at={t.updatedAt} /></div>
           <div className="pl-tc-meta" title={metaJoin([cur ? cur.name : '', lead ? nameOf(lead) : ''])}>{idBtn(t)}{cur ? <><span className="sep">·</span><span className="cur" title={cur.name}>{cur.name}</span></> : null}{lead ? <><span className="sep">·</span>{owner(lead, null, 18)}</> : null}</div><span className="pl-tc-prog">{`${st.done}/${st.total}`}</span>
@@ -236,7 +241,7 @@ const clampTreeW = (w: number) => Math.max(240, Math.min(600, w));
 export function TaskWorkspace(props: UiRow) {
   const panel = usePanel(), p: UiRow = panel ? { ...props, state: props.state ?? panel.state, agents: props.agents ?? panel.agents, act: props.act ?? panel.act, busy: props.busy ?? panel.busy, ctx: props.ctx ?? panel.ctx, setToast: props.setToast ?? panel.setToast, sessionId: props.sessionId ?? panel.sessionId } : props;
   const treeW = typeof props.treeW === 'number' ? props.treeW : 320, setTreeW = typeof props.setTreeW === 'function' ? props.setTreeW : () => {};
-  const [railOpen, setRailOpen] = useState(() => loadTreeUi().open !== false);
+  const [railOpen, setRailOpen] = useState(() => loadTreeUi().open !== false), [treeScope, setTreeScope] = useState<TaskScopeGroup[] | null>(null);
   const [barWide, setBarWide] = useState(true), [avail, setAvail] = useState<number | null>(null), [treeResizing, setTreeResizing] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null), cleanupRef = useRef<(() => void) | null>(null);
   const treeData = Array.isArray(p.state.agentTree) ? p.state.agentTree : (p.state.agentTree?.roots || p.state.agentTree?.flat || []);
@@ -267,14 +272,14 @@ export function TaskWorkspace(props: UiRow) {
   const onTreeKey = (e: React.KeyboardEvent) => { if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); setTreeW(clampTreeW(treeW + (e.key === 'ArrowLeft' ? -16 : 16))); } };
 
   return (<div className="pl-task-layout" ref={rootRef} style={avail ? { height: `${avail}px` } : undefined}>
-    <div className="pl-task-main"><TasksView {...p} barWide={barWide} /></div>
+    <div className="pl-task-main"><TasksView {...p} barWide={barWide} onScopeChange={setTreeScope} /></div>
     {railOpen ? (<aside className="pl-tree-col" style={{ width: `${treeW}px` }}>
       <div className={'pl-tree-grip' + (treeResizing ? ' on' : '')} role="separator" aria-orientation="vertical" tabIndex={0} onPointerDown={startTreeResize} onKeyDown={onTreeKey}
         aria-label={tr('agents.tree.resize')} aria-valuenow={treeW} aria-valuemin={240} aria-valuemax={600} title={tr('agents.tree.resize')} />
       <div className="pl-tree-col-body">
         <div className="pl-tree-col-head"><strong title={tr('agents.tree.title')}>{wsName ? `${tr('agents.tree.title')} · ${wsName}` : tr('agents.tree.title')}</strong><span className="pl-spacer" />
           <button className="pl-mini pl-tree-collapse" onClick={() => setRail(false)} aria-expanded={true} aria-label={tr('agents.tree.collapse')} title={tr('agents.tree.collapse')}>»</button></div>
-        {treeData.length || treeChats.length ? <AgentTree treeData={treeData} agents={p.state.agents || []} instances={p.state.instances || []} tasks={p.state.tasks || []} chats={treeChats} hideTitle sessionId={p.sessionId} setToast={p.setToast} onOpen={(sid: string) => openAgentSession(p.ctx, sid)} />
+        {treeData.length || treeChats.length || treeScope !== null ? <AgentTree treeData={treeData} agents={p.state.agents || []} instances={p.state.instances || []} tasks={p.state.tasks || []} chats={treeChats} scope={treeScope} hideTitle sessionId={p.sessionId} setToast={p.setToast} onOpen={(sid: string) => openAgentSession(p.ctx, sid)} />
           : <div className="pl-tree"><div className="pl-tree-empty"><strong>{tr('empty.tree')}</strong><span>{tr('empty.treeHint')}</span></div></div>}</div></aside>
     ) : <button className="pl-tree-rail" onClick={() => setRail(true)} aria-label={tr('agents.tree.expand')} title={tr('agents.tree.expand')} aria-expanded={false}><span className="ic">«</span><span className="lbl">Agent</span></button>}</div>);
 }
