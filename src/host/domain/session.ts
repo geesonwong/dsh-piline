@@ -273,15 +273,31 @@ export function buildAgentTreeFromContext(wctx: WorkspaceContext, _state: Sessio
   const tasksById = byIdMap(preloaded?.tasks || taskIndexRows(db));
   const rows = (preloaded?.sessions || table(db, 'agent_sessions').findAll('task_id IS NOT NULL')).filter((r: Row) => r.task_id);
   const taskClosed = new Set<string>([...tasksById.values()].filter((t: Row) => ['completed', 'terminated'].includes(t.status)).map((t: Row) => String(t.id)));
+  /* 一个 L2 会话可能负责多个环节：按「同任务 + assignee_session_id 指向该会话行」收集全部环节名，按 display_id 序号排序。 */
+  const nodeNamesBySession = new Map<string, Array<{ displayId: string; name: string }>>();
+  for (const raw of Array.isArray(preloaded?.nodes) ? preloaded.nodes : []) {
+    const taskId = String(raw?.taskId ?? raw?.task_id ?? ''), sid = String(raw?.assigneeSessionId ?? raw?.assignee_session_id ?? ''), name = String(raw?.name ?? '').trim();
+    if (!taskId || !sid || !name) continue;
+    const key = taskId + '\0' + sid, displayId = String(raw?.displayId ?? raw?.display_id ?? '');
+    const entry = { displayId, name }, list = nodeNamesBySession.get(key);
+    if (list) list.push(entry); else nodeNamesBySession.set(key, [entry]);
+  }
+  for (const list of nodeNamesBySession.values()) list.sort((a, b) => {
+    const na = Number(a.displayId), nb = Number(b.displayId);
+    const fa = a.displayId !== '' && Number.isFinite(na), fb = b.displayId !== '' && Number.isFinite(nb);
+    if (fa && fb && na !== nb) return na - nb;
+    return a.displayId.localeCompare(b.displayId);
+  });
   const nodes = new Map<string, Row>();
   for (const r of rows) {
     const ag = r.agent_id ? agentsById.get(r.agent_id) : null, task = tasksById.get(r.task_id), planned = !r.session_id || r.status === 'planned';
+    const nodeNames = (nodeNamesBySession.get(String(r.task_id) + '\0' + String(r.id)) || []).map(x => x.name);
     /* 树状态直接用会话枚举：任务已关闭是终态，优先于 running/idle，该任务的会话统一 closed；会话自身 failed 保留 failed。 */
     const treeState = planned ? 'planned' : r.status === 'failed' ? 'failed' : (r.status === 'closed' || taskClosed.has(String(r.task_id))) ? 'closed' : r.status === 'running' ? 'running' : 'idle';
     nodes.set(r.id, {
       sessionId: r.session_id || null, key: r.id, name: r.display_name || r.runtime_name || r.session_key || r.id, label: r.display_name || r.runtime_name || null,
       role: r.role, tier: r.role, depth: 0, parentSessionId: r.parent_session_id || null, taskId: r.task_id, taskDisplayId: task?.displayId || null, taskTitle: task?.title || null,
-      nodeId: null, nodeName: null, nodeDisplayId: null, agentId: r.agent_id || null, avatarSeed: ag?.avatarSeed || r.display_name || r.runtime_name || r.id,
+      nodeId: null, nodeName: null, nodeDisplayId: null, nodeNames, agentId: r.agent_id || null, avatarSeed: ag?.avatarSeed || r.display_name || r.runtime_name || r.id,
       avatarColor: ag?.avatarColor || null, sessionRowId: r.id, sessionIdRef: r.id, runtimeName: r.runtime_name || null, bound: !!r.session_id, runtime: !!r.session_id,
       status: r.status, planned, childrenCount: 0, state: treeState, agentRole: ag?.role || null, lastActive: r.last_active_at || null,
       taskClosed: taskClosed.has(String(r.task_id)), archivedAt: r.archived_at ?? null, children: [] as Row[], _parentKey: null as string | null,

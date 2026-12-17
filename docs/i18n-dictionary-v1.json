@@ -10,8 +10,8 @@
     "excluded": "品牌名 PiLine、DSH、Start/End/flow/rework 等协议词保留原文不设键；动态数据（Agent 名、任务标题、工作流名、模型名、Skill 名、工作区名、Cycle 名）不翻译",
     "combos": "组合行由键以 “ · ” 拼接，不单设键：工作流元信息「{n} 节点 · {n} 返工边 · {n} 个任务 · 更新 {age}」= workflows.nodeCount + workflows.reworkCount + workflows.taskCount + common.updatedAge；出边行「{target} · {kind}」= workflows.inspector.outEdgeItem；共享后缀 = common.sharedSuffix",
     "totals": {
-      "zh": 1031,
-      "en": 1031
+      "zh": 1036,
+      "en": 1036
     }
   },
   "zh": {
@@ -1042,6 +1042,11 @@
     "agents.chat.effortTitle": "该模型声明的思考强度；默认＝适配器默认值",
     "agents.chat.effortDefault": "默认",
     "agents.tree.chatTag": "对话",
+    "agents.tree.chatCount": "{n} 个对话",
+    "agents.tree.moreNodes": "{a}、{b} 等 {n} 个",
+    "agents.tree.nodePair": "{a}、{b}",
+    "agents.tree.badgeCount": "{n} 个下级",
+    "agents.tree.badgeExpanded": "已展开",
     "agents.tree.popKind": "类型",
     "agents.tree.popSession": "会话名",
     "agents.tree.popAgent": "Agent",
@@ -2075,6 +2080,11 @@
     "agents.chat.effortTitle": "Thinking effort declared by this model; Default means the adapter default",
     "agents.chat.effortDefault": "Default",
     "agents.tree.chatTag": "Chat",
+    "agents.tree.chatCount": "{n} chats",
+    "agents.tree.moreNodes": "{a}, {b} and {n} more",
+    "agents.tree.nodePair": "{a} and {b}",
+    "agents.tree.badgeCount": "{n} children",
+    "agents.tree.badgeExpanded": "Expanded",
     "agents.tree.popKind": "Type",
     "agents.tree.popSession": "Session name",
     "agents.tree.popAgent": "Agent",

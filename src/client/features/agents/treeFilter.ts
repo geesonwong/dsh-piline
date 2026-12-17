@@ -194,3 +194,122 @@ export function sortTreeRoots<T>(roots: readonly T[], sort: TreeSort, pick: (roo
   }
   return list.map(x => x.node);
 }
+
+/* ===== v0.5 里程碑 4：按页偏好、Solo 按 Agent 分组、双行条目的第二行文案 ===== */
+
+/** 一个标签页各自记住的偏好：显示已归档、显示已结束的对话、折叠集合、排序。 */
+export interface TreeTabPrefs {
+  showArchived: boolean;
+  showClosed: boolean;
+  collapsed: string[];
+  sort: TreeSort;
+}
+
+export interface TreeUiPrefs {
+  tab: TreeTab;
+  tasks: TreeTabPrefs;
+  solo: TreeTabPrefs;
+}
+
+export const DEFAULT_TREE_TAB_PREFS: TreeTabPrefs = { showArchived: false, showClosed: false, collapsed: [], sort: 'recent' };
+
+export const normalizeTreeCollapsed = (v: unknown): string[] => {
+  if (!Array.isArray(v)) return [];
+  const seen = new Set<string>(), out: string[] = [];
+  for (const raw of v) { if (typeof raw !== 'string' || !raw || seen.has(raw)) continue; seen.add(raw); out.push(raw); }
+  return out;
+};
+
+const readTabSection = (raw: unknown): TreeTabPrefs | null => {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const o = raw as Record<string, unknown>;
+  return {
+    showArchived: normalizeTreeShowArchived(o.showArchived), showClosed: normalizeTreeShowClosed(o.showClosed),
+    collapsed: normalizeTreeCollapsed(o.collapsed), sort: normalizeTreeSort(o.sort),
+  };
+};
+
+/** 读取某一页的偏好：新格式读页内对象；「任务会话」回退旧单一值（整体迁移）；「Solo」未写过时用默认值。 */
+export function readTreeTabPrefs(prefs: unknown, tab: TreeTab): TreeTabPrefs {
+  const root = prefs && typeof prefs === 'object' && !Array.isArray(prefs) ? prefs as Record<string, unknown> : {};
+  const scoped = readTabSection(root[tab]);
+  if (scoped) return scoped;
+  if (tab === 'tasks') { const legacy = readTabSection(root); if (legacy) return legacy; }
+  return { ...DEFAULT_TREE_TAB_PREFS, collapsed: [] };
+}
+
+/** 读取整棵树界面偏好：标签页 + 两页各自的偏好。 */
+export function readTreePrefs(prefs: unknown): TreeUiPrefs {
+  return { tab: readTreeTab(prefs), tasks: readTreeTabPrefs(prefs, 'tasks'), solo: readTreeTabPrefs(prefs, 'solo') };
+}
+
+/** 第二行文案用的翻译函数签名（Unit 测试可传假翻译器，保持 treeFilter 零依赖）。 */
+export type TreeTextFn = (key: string, vars?: Record<string, string | number>) => string;
+
+/** 直接下级数量（头像角标与 Agent 父行「n 个对话」同口径）。 */
+export const childCountOf = (row: unknown): number => {
+  const kids = (row as { children?: unknown } | null | undefined)?.children;
+  return Array.isArray(kids) ? kids.length : 0;
+};
+
+/** 会话负责的环节名列表：优先 nodeNames，旧数据退回单个 nodeName。 */
+export const nodeNamesOf = (row: unknown): string[] => {
+  const r = row as { nodeNames?: unknown; nodeName?: unknown } | null | undefined;
+  const raw = Array.isArray(r?.nodeNames) ? r.nodeNames : (r?.nodeName ? [r.nodeName] : []);
+  return raw.map(x => String(x ?? '').trim()).filter(Boolean);
+};
+
+/** 环节名拼接：1 个原样；2 个用顿号连接；超过 2 个写成「a、b 等 n 个」。 */
+export function nodeNamesText(names: readonly string[], t: TreeTextFn): string {
+  const clean = names.map(x => String(x ?? '').trim()).filter(Boolean);
+  if (!clean.length) return '';
+  if (clean.length === 1) return clean[0];
+  if (clean.length === 2) return t('agents.tree.nodePair', { a: clean[0], b: clean[1] });
+  return t('agents.tree.moreNodes', { a: clean[0], b: clean[1], n: clean.length });
+}
+
+/** 双行条目第二行：负责人 = 编号 · 标题 · 时间；执行者 = 环节名 · 时间；Solo 子行 = 对话 · 时间；Agent 父行 = n 个对话。 */
+export function treeRowSubline(row: unknown, when: string, t: TreeTextFn): string {
+  const r = row as Record<string, unknown> | null | undefined;
+  if (!r) return '';
+  if (r.soloGroup) return t('agents.tree.chatCount', { n: childCountOf(r) });
+  const time = when || t('agents.tree.noActivity');
+  if (r.chat) return `${t('agents.tree.chatTag')} · ${time}`;
+  const parts: string[] = [];
+  if (Number(r.depth || 0) === 0) {
+    if (r.taskDisplayId) parts.push(String(r.taskDisplayId));
+    if (r.taskTitle) parts.push(String(r.taskTitle));
+  } else {
+    const names = nodeNamesOf(r);
+    if (names.length) parts.push(nodeNamesText(names, t));
+  }
+  parts.push(time);
+  return parts.join(' · ');
+}
+
+/** Solo 按 Agent 分组：先按当前页筛选，再把同一 Agent 的对话挂到父行下；父行与子行都按当前排序规则排。 */
+export function soloAgentGroups(chats: readonly any[], statuses: readonly string[], opts: { showClosed?: boolean; showArchived?: boolean; sort?: TreeSort } = {}): any[] {
+  const sort = opts.sort || 'recent';
+  const visible = visibleChatRoots(chatTreeRoots(chats, statuses), { showClosed: opts.showClosed === true, showArchived: opts.showArchived === true });
+  const buckets = new Map<string, { key: string; name: string; ref: string | null; seed: unknown; color: unknown; chats: any[]; last: number }>();
+  for (const chat of visible) {
+    const ref = String(chat?.agentRef || ''); const name = String(chat?.agentName || chat?.name || '');
+    const gk = ref || name || String(chat?.key || 'agent');
+    let g = buckets.get(gk);
+    if (!g) { g = { key: `agent-${gk}`, name, ref: ref || null, seed: chat?.avatarSeed, color: chat?.avatarColor, chats: [], last: 0 }; buckets.set(gk, g); }
+    if (!g.seed && chat?.avatarSeed) g.seed = chat.avatarSeed;
+    if (!g.color && chat?.avatarColor) g.color = chat.avatarColor;
+    g.chats.push(chat); g.last = Math.max(g.last, Number(chat?.lastActive) || 0);
+  }
+  const groups = [...buckets.values()].map(g => {
+    const children = sortTreeRoots(g.chats, sort, c => ({ title: c.label || c.name || c.agentName, lastActive: c.lastActive })).map(c => ({ ...c, depth: 1 }));
+    return {
+      key: g.key, soloGroup: true, agentGroup: true, chat: false, agentRef: g.ref, ref: g.ref,
+      name: g.name, label: g.name, agentName: g.name, avatarSeed: g.seed || g.name, avatarColor: g.color || null,
+      state: null, status: null, lastActive: g.last || null, archivedAt: null,
+      taskId: null, taskTitle: null, taskClosed: false, agentRole: null,
+      children, depth: 0,
+    };
+  });
+  return sortTreeRoots(groups, sort, g => ({ title: g.label || g.name, lastActive: g.lastActive }));
+}
