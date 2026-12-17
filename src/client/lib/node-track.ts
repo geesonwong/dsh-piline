@@ -9,7 +9,7 @@ export interface TrackTone {
   tone: TrackToneName;
   /** 亮灯：实心色块 + 轻微发光；不亮为灰白底 + 对应边框。 */
   lit: boolean;
-  /** 暂停中的半透明标记（进度条灯用；卡片仍高亮，按设计稿表）。 */
+  /** 暂停中的变暗标记（进度条灯用实色调色混合，不使用透明度；卡片仍高亮）。 */
   dim: boolean;
 }
 
@@ -29,6 +29,10 @@ export interface TrackNode {
   assigneeSessionName?: unknown;
   assigneeRuntimeName?: unknown;
   assigneeLastActiveAt?: unknown;
+  assigneeSessionStatus?: unknown;
+  prompt?: unknown;
+  startedAt?: unknown;
+  completedAt?: unknown;
   [key: string]: unknown;
 }
 
@@ -66,13 +70,6 @@ export interface CellBox {
   width: number;
 }
 
-export interface TrackFloraItem {
-  x: number;
-  kind: 'grass' | 'flower';
-  height: number;
-  blades: number;
-}
-
 const TRACK_TONES: Record<string, TrackTone> = {
   completed: { tone: 'success', lit: true, dim: false },
   running: { tone: 'current', lit: true, dim: false },
@@ -90,7 +87,7 @@ export function trackToneOf(status: string | null | undefined): TrackTone {
 }
 
 /** 同一张颜色表派生出的类名，确保进度条与卡片不会各写一套判断。 */
-/** 卡片只在「正在进行」时高亮（进行中、暂停中、等人确认、受阻）；已完成与未开始的卡片都是半透明的浅色，悬停才高亮。 */
+/** 卡片只在「活跃」时高亮（进行中、暂停中、等人确认、受阻）；非活跃卡片颜色变浅，悬停恢复正常样式。 */
 export const isLiveTrackStatus = (status: string | null | undefined): boolean =>
   ['running', 'paused', 'awaiting', 'blocked'].includes(String(status || ''));
 
@@ -168,42 +165,24 @@ export function runnerX(anchor: RunnerAnchor | null, boxes: readonly CellBox[], 
   return box ? box.left + box.width / 2 : null;
 }
 
-/* 跑道花草：按赛道宽度与任务种子确定性生成（同一输入同一输出，不随帧抖动）；
-   只返回已过路段（x <= passedX）里的花草，奔跑前进时自然逐枝冒出。 */
-const floraHash = (seed: number | string): number => {
-  let h = 2166136261 >>> 0;
-  for (const ch of String(seed ?? '')) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); }
-  return h >>> 0;
-};
+export type TrackDurationUnit = 'sec' | 'min' | 'hour' | 'day';
 
-const floraRand = (hash: number, n: number): number => {
-  let x = (hash ^ Math.imul(n + 1, 0x9e3779b1)) >>> 0;
-  x ^= x << 13; x >>>= 0;
-  x ^= x >>> 17;
-  x ^= x << 5; x >>>= 0;
-  return x / 4294967296;
-};
+/** 耗时展示取整到最小的完整单位（秒/分/小时/天）；非法或负值返回 null。 */
+export function trackDuration(ms: number): { unit: TrackDurationUnit; n: number } | null {
+  const v = Number(ms);
+  if (!Number.isFinite(v) || v < 0) return null;
+  if (v < 60_000) return { unit: 'sec', n: Math.floor(v / 1000) };
+  if (v < 3_600_000) return { unit: 'min', n: Math.floor(v / 60_000) };
+  if (v < 86_400_000) return { unit: 'hour', n: Math.floor(v / 3_600_000) };
+  return { unit: 'day', n: Math.floor(v / 86_400_000) };
+}
 
-export function trackFlora(trackWidth: number, seed: number | string, passedX: number): TrackFloraItem[] {
+/** 跑道草地/沙土分界百分比：完成或终止整条草地；未开工小人站在起点前为 0；其余按小人位置夹在 0..100。 */
+export function trackGrassPercent(trackWidth: number, runnerPos: number | null, fullGrass: boolean): number {
+  if (fullGrass) return 100;
   const w = Number(trackWidth);
-  if (!Number.isFinite(w) || w <= 0) return [];
-  const limit = Number.isFinite(passedX) ? passedX : 0;
-  if (limit <= 0) return [];
-  const hash = floraHash(seed);
-  const items: TrackFloraItem[] = [];
-  let x = 6 + floraRand(hash, 0) * 6;
-  let i = 0;
-  while (x < w && i < 400) {
-    const kindRand = floraRand(hash, i * 5 + 1);
-    const heightRand = floraRand(hash, i * 5 + 2);
-    const bladesRand = floraRand(hash, i * 5 + 3);
-    const stepRand = floraRand(hash, i * 5 + 4);
-    const kind: TrackFloraItem['kind'] = kindRand < 0.34 ? 'flower' : 'grass';
-    const height = Math.round(kind === 'flower' ? 11 + heightRand * 6 : 6 + heightRand * 6);
-    const blades = 2 + Math.floor(bladesRand * 3);
-    if (x <= limit) items.push({ x: Math.round(x * 10) / 10, kind, height, blades });
-    x += (kind === 'flower' ? 17 : 13) + stepRand * 9;
-    i++;
-  }
-  return items;
+  if (!Number.isFinite(w) || w <= 0) return 0;
+  const x = Number(runnerPos);
+  if (!Number.isFinite(x)) return 0;
+  return Math.max(0, Math.min(100, (x / w) * 100));
 }

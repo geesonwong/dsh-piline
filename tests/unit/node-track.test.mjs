@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { runnerAnchor, runnerX, trackCardLayout, trackCells, trackFlora, trackToneClass, trackToneOf } from '../../lib/client/lib/node-track.js';
+import { runnerAnchor, runnerX, trackCardLayout, trackCells, trackDuration, trackGrassPercent, trackToneClass, trackToneOf } from '../../lib/client/lib/node-track.js';
 
 const statusOf = n => String(n.displayStatus || n.status || '');
 const node = (id, displayId, status, extra = {}) => ({ id, displayId, name: 'n-' + id, kind: 'agent', nodeRole: 'normal', status, ...extra });
@@ -110,24 +110,22 @@ test('runnerX: aligns to cell center and start/end lines with configurable edge 
   assert.equal(runnerX({ mode: 'start', cellIndex: -1, cellId: null, running: true }, []), null);
 });
 
-test('trackFlora: deterministic layout, varied kinds/heights, only passed segments and monotonic growth', () => {
-  const full = trackFlora(400, 'task-abc', 400);
-  assert.ok(full.length > 8, 'enough clusters across a wide track');
-  assert.deepEqual(trackFlora(400, 'task-abc', 400), full, 'same input yields the same layout');
-  for (let i = 1; i < full.length; i++) assert.ok(full[i].x > full[i - 1].x, 'clusters are strictly ordered');
-  for (const f of full) {
-    assert.ok(f.x >= 0 && f.x <= 400);
-    assert.ok(f.height > 0);
-    assert.ok(f.kind === 'grass' || f.kind === 'flower');
-    assert.ok(f.blades >= 2 && f.blades <= 4);
-  }
-  assert.ok(new Set(full.map(f => f.height)).size > 1, 'heights vary');
-  assert.ok(full.some(f => f.kind === 'grass') && full.some(f => f.kind === 'flower'), 'grass and flowers both exist');
-  const passed = trackFlora(400, 'task-abc', 180);
-  assert.ok(passed.length > 0 && passed.length < full.length);
-  assert.ok(passed.every(f => f.x <= 180), 'nothing grows beyond the passed segment');
-  assert.deepEqual(passed, full.filter(f => f.x <= 180), 'passed items are a prefix of the full layout');
-  assert.deepEqual(trackFlora(400, 'task-abc', -5), []);
-  assert.deepEqual(trackFlora(0, 'task-abc', 10), []);
-  assert.notDeepEqual(trackFlora(400, 'task-xyz', 400), full, 'seed changes the layout');
+test('trackDuration: picks the smallest full unit and rejects invalid input', () => {
+  assert.deepEqual(trackDuration(0), { unit: 'sec', n: 0 });
+  assert.deepEqual(trackDuration(59_999), { unit: 'sec', n: 59 });
+  assert.deepEqual(trackDuration(60_000), { unit: 'min', n: 1 });
+  assert.deepEqual(trackDuration(3_599_999), { unit: 'min', n: 59 });
+  assert.deepEqual(trackDuration(3_600_000), { unit: 'hour', n: 1 });
+  assert.deepEqual(trackDuration(86_400_000), { unit: 'day', n: 1 });
+  assert.equal(trackDuration(-1), null);
+  assert.equal(trackDuration(Number.NaN), null);
+});
+
+test('trackGrassPercent: full grass on completion/termination, boundary follows runner, else sand', () => {
+  assert.equal(trackGrassPercent(400, 180, false), 45);
+  assert.equal(trackGrassPercent(400, 180, true), 100);
+  assert.equal(trackGrassPercent(400, -10, false), 0);
+  assert.equal(trackGrassPercent(400, 500, false), 100);
+  assert.equal(trackGrassPercent(0, 180, false), 0);
+  assert.equal(trackGrassPercent(400, null, false), 0);
 });

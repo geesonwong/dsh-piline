@@ -3,14 +3,16 @@ import { tr } from '../../i18n';
 import { Avatar } from '../../components/Avatar';
 import { KindHumanIco } from '../../components/Icons';
 import { TimeCell, nodeDisplayStatus, nodeOwnerOf, nodeStatusText, taskSegments } from '../../lib/format';
+import { absoluteTime } from '../../lib/text-utils';
 import { openAgentSession } from '../../bridge/resource';
 import { useResize } from '../../store/piline-store';
-import { TRACK_CELL_MIN_WIDTH, runnerAnchor, runnerX, trackCardLayout, trackCells, trackFlora, trackToneClass } from '../../lib/node-track';
+import { TRACK_CELL_MIN_WIDTH, runnerAnchor, runnerX, trackCardLayout, trackCells, trackDuration, trackGrassPercent, trackToneClass } from '../../lib/node-track';
+import type { TrackDurationUnit } from '../../lib/node-track';
 import type { CellBox, TrackCell } from '../../lib/node-track';
 import { nextRunnerMove, runnerMoveIsHalt, runnerMoveState } from '../../lib/runner-moves';
 import type { RunnerMoveName, RunnerMoveState } from '../../lib/runner-moves';
 import type { SetToast, UiRow } from '../../lib/types';
-import { taskStatusOf } from '../../../shared/status';
+import { SESSION_STATUS_LABEL, taskStatusOf } from '../../../shared/status';
 
 const agentName = (a: { displayName?: unknown; name?: unknown } | null | undefined): string => String(a?.displayName || a?.name || '');
 
@@ -35,24 +37,18 @@ function RunnerFigure({ running, move }: { running: boolean; move: RunnerMoveNam
   );
 }
 
-function GrassGlyph({ blades }: { blades: number }) {
-  const d = blades >= 4
-    ? ['M8 17 L4 6', 'M8 17 L7 3', 'M8 17 L10 4', 'M8 17 L13 7']
-    : blades === 3
-      ? ['M8 17 L4.4 6.6', 'M8 17 L8 3.4', 'M8 17 L12 7']
-      : ['M8 17 L5 6', 'M8 17 L11.4 5.4'];
-  return <svg viewBox="0 0 16 18" aria-hidden="true" focusable="false">{d.map((p, i) => <path key={i} d={p} />)}</svg>;
-}
-
-function FlowerGlyph() {
-  return (
-    <svg viewBox="0 0 16 18" aria-hidden="true" focusable="false">
-      <path d="M8 18 L8 8 M8 12 L5 9 M8 11 L11 8" />
-      <circle className="pl-flora-petal" cx="8" cy="5.4" r="2.7" />
-      <circle className="pl-flora-center" cx="8" cy="5.4" r="1.1" />
-    </svg>
-  );
-}
+const DURATION_LABEL: Record<TrackDurationUnit, string> = {
+  sec: 'tasks.track.durationSec',
+  min: 'tasks.track.durationMin',
+  hour: 'tasks.track.durationHour',
+  day: 'tasks.track.durationDay',
+};
+const ELAPSED_LABEL: Record<TrackDurationUnit, string> = {
+  sec: 'tasks.track.elapsedSec',
+  min: 'tasks.track.elapsedMin',
+  hour: 'tasks.track.elapsedHour',
+  day: 'tasks.track.elapsedDay',
+};
 
 export function NodeTrack({ task, agents, ctx, openTask, setToast }: {
   task: UiRow;
@@ -68,7 +64,7 @@ export function NodeTrack({ task, agents, ctx, openTask, setToast }: {
   const [move, setMove] = useState<RunnerMoveState>(() => runnerMoveState('run', Math.random));
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [viewport, setViewport] = useState({ width: 0, min: TRACK_CELL_MIN_WIDTH });
-  const [grown, setGrown] = useState({ key: '', x: -Infinity });
+  const [now, setNow] = useState(() => Date.now());
   const cellsRef = useRef<HTMLDivElement>(null);
   const cellRefs = useRef<Array<HTMLDivElement | null>>([]);
 
@@ -118,15 +114,10 @@ export function NodeTrack({ task, agents, ctx, openTask, setToast }: {
     return () => clearTimeout(timer);
   }, [running, task.id, move.move, move.duration]);
 
-  const floraSeed = String(task.id || task.displayId || 'track');
-  const grownKey = floraSeed + ':' + viewport.width;
   useEffect(() => {
-    if (runnerPos == null) return;
-    setGrown(prev => {
-      if (prev.key !== grownKey) return { key: grownKey, x: runnerPos };
-      return runnerPos > prev.x ? { key: grownKey, x: runnerPos } : prev;
-    });
-  }, [runnerPos, grownKey]);
+    const timer = setInterval(() => setNow(Date.now()), 30_000);
+    return () => clearInterval(timer);
+  }, []);
 
   const onCellKey = (e: React.KeyboardEvent<HTMLDivElement>) => {
     if (e.target !== e.currentTarget) return;
@@ -140,8 +131,15 @@ export function NodeTrack({ task, agents, ctx, openTask, setToast }: {
 
   if (!cells.length) return null;
   const layout = trackCardLayout(viewport.width, cells.length, viewport.min);
-  const passed = Math.min(viewport.width, grown.key === grownKey ? grown.x : (runnerPos ?? -Infinity));
-  const flora = trackFlora(viewport.width, floraSeed, passed);
+  const fullGrass = taskStatus === 'completed' || taskStatus === 'terminated' || anchor?.mode === 'end';
+  const grassPercent = trackGrassPercent(viewport.width, runnerPos, fullGrass);
+  const soft = grassPercent > 0 && grassPercent < 100 ? 2 : 0;
+  const grassEnd = Math.max(0, grassPercent - soft);
+  const sandStart = Math.min(100, grassPercent + soft);
+  const runwayStyle = {
+    '--pl-runway-grass-end': grassEnd.toFixed(2) + '%',
+    '--pl-runway-sand-start': sandStart.toFixed(2) + '%',
+  } as React.CSSProperties;
   const showDust = running && move.move === 'run';
 
   return (
@@ -149,23 +147,32 @@ export function NodeTrack({ task, agents, ctx, openTask, setToast }: {
       <div className="pl-track-scroll">
         <div className="pl-track-inner">
           <div className="pl-track-cells" ref={cellsRef}>
-            <div className="pl-track-runway" aria-hidden="true" />
-            <div className="pl-track-flora" aria-hidden="true">
-              {flora.map((f, i) => (
-                <span key={i} className={'pl-flora-item is-' + f.kind} style={{ left: f.x, height: f.height }}>
-                  {f.kind === 'flower' ? <FlowerGlyph /> : <GrassGlyph blades={f.blades} />}
-                </span>
-              ))}
-            </div>
+            <div className="pl-track-runway" aria-hidden="true" style={runwayStyle} />
             {cells.map((c, i) => {
               const { who, label } = whoOf(c);
               const statusWord = nodeStatusText(c.status);
               const isHuman = String(c.node.kind || '') === 'human' || String(c.node.assigneeKind || '') === 'human';
               const sid = String(c.node.assigneeRuntimeSessionId || '');
               const box = layout.boxes[i] || { width: viewport.min, left: 0, z: i + 1 };
-              const role = String(c.node.assigneeRole || '');
-              const instance = String(c.node.assigneeSessionName || c.node.assigneeRuntimeName || '');
-              const meta = [role, instance].filter(Boolean).join(' · ') || String(c.node.assigneeName || '—');
+              const role = String(c.node.assigneeRole || '').trim() || '—';
+              const desc = String(c.node.prompt || '').trim();
+              const sessionStatus = String(c.node.assigneeSessionStatus || '');
+              const sessionWord = sessionStatus && SESSION_STATUS_LABEL[sessionStatus as keyof typeof SESSION_STATUS_LABEL]
+                ? tr(SESSION_STATUS_LABEL[sessionStatus as keyof typeof SESSION_STATUS_LABEL])
+                : '';
+              const startedNum = Number(c.node.startedAt);
+              const completedNum = Number(c.node.completedAt);
+              const startedAt = Number.isFinite(startedNum) && startedNum > 0 ? startedNum : null;
+              const completedAt = Number.isFinite(completedNum) && completedNum > 0 ? completedNum : null;
+              const isCompleted = String(c.node.status || '') === 'completed';
+              const durationMs = startedAt == null
+                ? null
+                : isCompleted
+                  ? (completedAt == null ? null : Math.max(0, completedAt - startedAt))
+                  : Math.max(0, now - startedAt);
+              const dur = durationMs == null ? null : trackDuration(durationMs);
+              const durKey = dur ? (isCompleted ? DURATION_LABEL[dur.unit] : ELAPSED_LABEL[dur.unit]) : '';
+              const durText = dur && durKey ? tr(durKey, { n: dur.n }) : '';
               const ownerWord = isHuman ? tr('tasks.track.humanSelf') : label;
               const aria = tr('tasks.track.cellAria', { seq: c.seq, name: String(c.node.name || ''), status: statusWord || c.status, owner: ownerWord });
               const person = isHuman ? (
@@ -182,7 +189,7 @@ export function NodeTrack({ task, agents, ctx, openTask, setToast }: {
                     if (!sid) { setToast?.({ text: tr('tasks.track.noSession') }); return; }
                     if (ctx) openAgentSession(ctx, sid);
                   }}>
-                  <span className={'pl-track-ava' + (sid ? '' : ' dim')}><Avatar agent={who} size={40} /></span>
+                  <span className={'pl-track-ava' + (sid ? '' : ' dim')}><Avatar agent={who} size={32} /></span>
                   <span className="nm2">{label}</span>
                 </button>
               ) : <span className="pl-track-person is-empty">—</span>;
@@ -209,12 +216,35 @@ export function NodeTrack({ task, agents, ctx, openTask, setToast }: {
                     <div className="pl-track-line status">
                       <span className="pl-track-dot" aria-hidden="true" />
                       <span className="pl-track-status-txt">{statusWord}</span>
+                      {sessionWord ? (
+                        <>
+                          <span className="pl-track-sep" aria-hidden="true">·</span>
+                          <span className="pl-track-sess" title={`${tr('tasks.track.sessionStatus')} · ${sessionWord}`} aria-label={`${tr('tasks.track.sessionStatus')} · ${sessionWord}`}>
+                            {sessionWord}
+                          </span>
+                        </>
+                      ) : null}
+                      <span className="pl-track-sep" aria-hidden="true">·</span>
+                      <span className="pl-track-role" title={role}>{role}</span>
                     </div>
-                    <div className="pl-track-line meta role" title={meta}>
-                      <span className="pl-track-meta-txt">{meta}</span>
-                    </div>
+                    {startedAt != null ? (
+                      <div className="pl-track-line meta facts">
+                        <span className="pl-track-start" title={tr('tasks.track.started', { t: absoluteTime(startedAt, now) })}>
+                          {tr('tasks.track.started', { t: absoluteTime(startedAt, now) })}
+                        </span>
+                        {durText ? (
+                          <>
+                            <span className="pl-track-sep" aria-hidden="true">·</span>
+                            <span className="pl-track-dur" title={durText}>{durText}</span>
+                          </>
+                        ) : null}
+                      </div>
+                    ) : null}
                     <div className="pl-track-line meta time">
                       <TimeCell at={c.node.assigneeLastActiveAt as string | number | Date | null | undefined} />
+                    </div>
+                    <div className={'pl-track-desc' + (desc ? '' : ' is-empty')} title={desc}>
+                      {desc || '—'}
                     </div>
                   </div>
                 </div>

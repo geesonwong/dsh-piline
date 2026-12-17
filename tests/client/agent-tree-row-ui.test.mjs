@@ -25,12 +25,14 @@ test('status icon ①: statusTone maps the five session states to distinct tone 
    2026-12-18：v0.5 里程碑 5（决策弹框）——新增 dp.goToChat / toast.askSubmitted / toast.askIgnored / toast.gateDecided / toast.blockResolved / toast.askAnsweredElsewhere（+6），删除旧「已完成」页专用 dp.batchDone / dp.decided / dp.ignoredDone / dp.resolved / dp.batchAnsweredElsewhere（-5），totals 同步为 1037。
    2026-12-18：v0.5 调整 7（亮灯进度条与平铺叠放环节卡片）——新增 tasks.track.humanSelf / tasks.track.noSession（+2），totals 同步为 1039。
    2026-12-18：v0.5 调整 9（取消 Agent 树与 Solo 入口）——删除树专用 46 键（agents.tree.* 除 5 个会话状态词外全部、empty.tree、empty.treeHint），新增 tasks.ownerNoSession（+1），totals 同步为 994。
+   2026-12-18：v0.5 调整 12（卡片展示内容）——新增 tasks.track.started / durationSec / durationMin / durationHour / durationDay / sessionStatus（+6），totals 同步为 1000。
+   2026-12-18：v0.5 调整 10 高度压缩——新增 tasks.track.elapsedSec / elapsedMin / elapsedHour / elapsedDay（+4），totals 同步为 1004。
    保留其行为侧契约：字典键数与 meta.totals 同步。 */
-test('i18n totals: zh/en 键数与 meta.totals 一致，当前定稿值 994', () => {
+test('i18n totals: zh/en 键数与 meta.totals 一致，当前定稿值 1004', () => {
   assert.equal(Object.keys(dict.zh).length, dict.meta.totals.zh, 'zh totals synced');
   assert.equal(Object.keys(dict.en).length, dict.meta.totals.en, 'en totals synced');
-  assert.equal(dict.meta.totals.zh, 994);
-  assert.equal(dict.meta.totals.en, 994);
+  assert.equal(dict.meta.totals.zh, 1004);
+  assert.equal(dict.meta.totals.en, 1004);
 });
 
 test('tree-only dictionary keys are gone; session status labels stay for shared status maps', () => {
