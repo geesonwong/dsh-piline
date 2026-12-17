@@ -1,8 +1,8 @@
 /* PiLine visual tokens, theme palettes, layout roots & global motion rules */
 [data-pl-theme="light"]{
   --pl-todo-color:color-mix(in srgb,var(--dsw-alias-state-idle-primary) 68%,#000);
-  --pl-track-seq-bg:var(--dsw-alias-border-l2); --pl-track-seq-fg:#fff;
-  --pl-track-tint:6%; --pl-track-tint-live:16%; --pl-track-lift:8px; --pl-track-running:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 80%,#fff);
+  --pl-track-seq-bg:var(--dsw-alias-border-l2); --pl-track-seq-fg:var(--dsw-alias-label-secondary);
+  --pl-track-tint:6%; --pl-track-tint-live:16%; --pl-track-running:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 80%,#fff);
   --pl-runner-far:color-mix(in srgb,var(--dsw-alias-brand-primary) 62%,var(--dsw-alias-label-primary));
   --pl-track-card-shadow-rest:0 1px 2px rgba(0,0,0,.06),0 1px 3px rgba(0,0,0,.04);
   --pl-track-card-shadow-hover:0 6px 18px rgba(0,0,0,.14),0 2px 4px rgba(0,0,0,.06);
@@ -12,8 +12,8 @@
 }
 [data-pl-theme="dark"]{
   --pl-todo-color:var(--dsw-alias-state-idle-primary);
-  --pl-track-seq-bg:var(--dsw-alias-border-l2); --pl-track-seq-fg:#fff;
-  --pl-track-tint:10%; --pl-track-tint-live:18%; --pl-track-lift:8px; --pl-track-running:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 85%,#fff);
+  --pl-track-seq-bg:var(--dsw-alias-border-l2); --pl-track-seq-fg:var(--dsw-alias-label-primary);
+  --pl-track-tint:10%; --pl-track-tint-live:18%; --pl-track-running:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 85%,#fff);
   --pl-runner-far:color-mix(in srgb,var(--dsw-alias-brand-primary) 70%,var(--dsw-alias-bg-base));
   --pl-track-card-shadow-rest:0 1px 2px rgba(0,0,0,.32),0 1px 3px rgba(0,0,0,.22);
   --pl-track-card-shadow-hover:0 6px 18px rgba(0,0,0,.5),0 2px 4px rgba(0,0,0,.32);
@@ -29,7 +29,7 @@
   --pl-pri-p2-bg:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 30%,#ffdf6b); --pl-pri-p2-fg:#fff; --pl-pri-p3-bg:color-mix(in srgb,#3b6ea5 88%,var(--dsw-alias-label-primary)); --pl-pri-p3-fg:#fff;
   --pl-pri-p4-bg:#fff; --pl-pri-p4-fg:#12100e; --pl-scope-own:var(--dsw-alias-brand-primary); --pl-scope-global:color-mix(in srgb,var(--dsw-alias-brand-primary) 45%,var(--dsw-alias-label-secondary));
   --pl-node-agent:var(--dsw-alias-brand-primary); --pl-node-human:var(--dsw-alias-label-secondary); --pl-node-collab:color-mix(in srgb,var(--dsw-alias-brand-primary) 55%,var(--dsw-alias-label-secondary));
-  --pl-track-cell-min:170px; --pl-track-cell-overlap:20px; --pl-track-card-h:65px; --pl-track-card-h-expanded:105px; --pl-track-pad:10px; --pl-track-gap:8px; --pl-track-left-w:32px; --pl-track-avatar:32px; --pl-track-band-width:3px;
+  --pl-track-cell-min:170px; --pl-track-cell-overlap:20px; --pl-track-card-h:65px; --pl-track-card-h-expanded:109px; --pl-track-swing-dur:360ms; --pl-track-swing-dip-at:40%; --pl-track-swing-ease:cubic-bezier(.2,.7,.3,1); --pl-track-pad:10px; --pl-track-gap:8px; --pl-track-left-w:32px; --pl-track-avatar:32px; --pl-track-band-width:3px;
   --pl-track-pcell-off:color-mix(in srgb,var(--dsw-alias-label-secondary) 28%,var(--dsw-alias-bg-layer-2));
   --pl-track-success:var(--dsw-alias-state-success-primary); --pl-track-current:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 60%,var(--dsw-alias-state-success-primary)); --pl-track-warn:var(--dsw-alias-state-warn-primary); --pl-track-danger:var(--dsw-alias-state-error-primary); --pl-track-off:var(--dsw-alias-border-l2); --pl-track-skip:var(--dsw-alias-state-idle-primary);
   --pl-runway-grass:color-mix(in srgb,var(--dsw-alias-state-success-primary) 82%,var(--dsw-alias-bg-layer-2)); --pl-runway-sand:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 78%,var(--dsw-alias-bg-layer-2));

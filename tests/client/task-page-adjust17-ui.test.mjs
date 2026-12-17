@@ -23,12 +23,12 @@ test('调整 17 ①：卡片不再为遮挡预留空白，trackCardCover 连同�
 
 test('调整 17 ②：默认规则不带 rotate(var(--pl-track-tilt))；悬停/聚焦/激活才倾斜；过渡与减少动态', () => {
   const base = rule('pl-track-cell');
-  assert.match(base, /transform:translateY\(var\(--pl-track-lift\)\) rotate\(0deg\)/, '默认正面（调整 19：带下沉令牌）');
+  assert.match(base, /transform:rotate\(0deg\)/, '默认正面（调整 22：不再整体下沉）');
   assert.doesNotMatch(base, /transform:rotate\(var\(--pl-track-tilt\)\)/, '默认不倾斜');
   const hover = /\.pl-track-cell:hover,\.pl-track-cell:focus-within,\.pl-track-cell\.is-active\{([^}]*)\}/.exec(tasksCss)?.[1] || '';
-  assert.match(hover, /transform:translateY\(0\) rotate\(var\(--pl-track-tilt\)\)/, '悬停/聚焦/激活：下沉归零并按每卡角度倾斜');
+  assert.match(hover, /transform:rotate\(var\(--pl-track-tilt\)\)/, '悬停/聚焦/激活按每卡角度倾斜');
   assert.match(base, /transition:[^}]*transform var\(--pl-dur-2\) ease/, '倾斜与回正有 transform 过渡');
-  assert.match(tasksCss, /@media \(prefers-reduced-motion: reduce\)\{\.pl-track-cell,\.pl-track-extra,\.pl-track-desc,\.pl-track-ava,\.pl-track-seq-ava\{transition:none\}\}/, '减少动态下卡片与序号/头像切换都不播过渡');
+  assert.match(tasksCss, /@media \(prefers-reduced-motion: reduce\)\{\.pl-track-cell,\.pl-track-extra,\.pl-track-desc,\.pl-track-ava,\.pl-track-seq-ava\{transition:none\}\.pl-track-cell\{animation:none\}\}/, '减少动态下卡片与序号/头像切换都不播过渡');
   assert.match(nodeTrackTsx, /'--pl-track-tilt': `\$\{box\.tiltDeg\}deg`/, '角度仍来自 trackCardLayout');
   assert.match(nodeTrackTsx, /zIndex: activeId === c\.id \? layout\.topZ : box\.z/, '悬停/聚焦卡片带到前台');
 });

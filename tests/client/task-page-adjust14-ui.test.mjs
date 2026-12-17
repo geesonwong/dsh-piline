@@ -62,10 +62,10 @@ test('调整 16(c)/19：倾斜角由卡片宽度纯函数算出，左右两端�
     assert.ok(Math.abs(box.width * Math.tan(box.tiltDeg * Math.PI / 180) - TRACK_TILT_RISE) < 1e-9, `${box.width}px 卡高低差恒为 5`);
   }
   assert.match(nodeTrackTsx, /'--pl-track-tilt': `\$\{box\.tiltDeg\}deg`/);
-  assert.match(rule('pl-track-cell'), /transform:translateY\(var\(--pl-track-lift\)\) rotate\(0deg\)/, '调整 19：默认正面且下沉');
-  assert.match(tasksCss, /\.pl-track-cell:hover,\.pl-track-cell:focus-within,\.pl-track-cell\.is-active\{[^}]*transform:translateY\(0\) rotate\(var\(--pl-track-tilt\)\)/, '悬停/聚焦/激活：归零并倾斜');
+  assert.match(rule('pl-track-cell'), /transform:rotate\(0deg\)[^}]*transform-origin:0 50%/, '调整 22：默认正面、绕左侧中点');
+  assert.match(tasksCss, /\.pl-track-cell:hover,\.pl-track-cell:focus-within,\.pl-track-cell\.is-active\{[^}]*transform:rotate\(var\(--pl-track-tilt\)\)/, '悬停/聚焦/激活才倾斜');
   assert.match(rule('pl-track-cell'), /transition:[^}]*height var\(--pl-dur-2\)[^}]*transform var\(--pl-dur-2\) ease/);
-  assert.match(tasksCss, /@media \(prefers-reduced-motion: reduce\)\{\.pl-track-cell,\.pl-track-extra,\.pl-track-desc,\.pl-track-ava,\.pl-track-seq-ava\{transition:none\}\}/, '调整 19：减少动态下卡片与序号/头像切换都不过渡');
+  assert.match(tasksCss, /@media \(prefers-reduced-motion: reduce\)\{\.pl-track-cell,\.pl-track-extra,\.pl-track-desc,\.pl-track-ava,\.pl-track-seq-ava\{transition:none\}\.pl-track-cell\{animation:none\}\}/, '调整 19：减少动态下卡片与序号/头像切换都不过渡');
   assert.ok(!tokensCss.includes('--pl-track-tilt:5deg'), '旧固定 5deg 令牌已删除');
 });
 
@@ -110,7 +110,7 @@ test('调整 16(e)：仓库源码不再出现 assigneeRole / assigneeSessionStat
 
 test('调整 16/20：悬停追加耗时与开始时间（复合单位、友好时间），字典总数与历史键同步', () => {
   assert.match(nodeTrackTsx, /className="pl-track-extra">\s*\{durText[^\n]*\n\s*<span className="pl-track-tag">\{startedText\}<\/span>/, '调整 20：追加行先耗时、后开始时间');
-  assert.match(nodeTrackTsx, /const startedText = startedAt != null \? tr\('tasks\.track\.started', \{ t: timeLabel\(startedAt\) \}\) : tr\('tasks\.track\.notStarted'\)/, '调整 20/21：开始时间走友好时间，未开始有文案');
+  assert.match(nodeTrackTsx, /const startedText = startedAt != null \? tr\('tasks\.track\.started', \{ t: timeLabel\(startedAt\) \}\) : ''/, '调整 20/22：开始时间走友好时间，没有开始时间就没有文案');
   assert.match(nodeTrackTsx, /const durText = durationText\(dur\);/, '调整 20：复合单位耗时');
   assert.equal(nodeTrackTsx.includes('ELAPSED_LABEL'), false, '旧的「已用/耗时」单单位词表删除');
   assert.match(rule('pl-track-extra'), /max-height:0/);
@@ -119,6 +119,6 @@ test('调整 16/20：悬停追加耗时与开始时间（复合单位、友好�
     assert.equal(dict.zh[gone], undefined);
     assert.equal(dict.en[gone], undefined);
   }
-  assert.equal(tokensCss.includes('--pl-track-card-h-expanded:105px'), true);
+  assert.equal(tokensCss.includes('--pl-track-card-h-expanded:109px'), true);
   assert.equal(tokensCss.includes('--pl-track-card-shadow:0 4px 14px'), false, '旧悬停阴影令牌删除');
 });

@@ -10,6 +10,7 @@ import { useDialogFocus, useScopeRect, scopedStyle } from '../../components/Moda
 import { scopeRectOf } from '../../bridge/overlay';
 import { openAgentSession } from '../../bridge/resource';
 import { ASK_LETTERS } from '../../../shared/ask-batch';
+import { isClosedTaskStatus, taskStatusOf } from '../../../shared/status';
 import { FoldIcon } from '../../components/Icons';
 import type { UiRow } from '../../lib/types';
 import { decisionSuccessToast } from './decisionMessage';
@@ -197,7 +198,8 @@ export function decisionCards(state: UiRow): DecisionCard[] {
   const label = (t: UiRow) => `${t.displayId || ''} ${t.title || ''}`.trim();
   /* 任务已关（终止 / 完成 / 归档）就不再出卡：它的问题已无人可答、环节已无需解除，留着只会像 T010 那样悬在那。
      注意这与 D7「超时问题仍留收件箱可补答」不冲突——D7 说的是仍然开着的任务。 */
-  const open = (t: UiRow) => !t?.archivedAt && t?.status !== 'terminated' && t?.status !== 'completed';
+  /* 调整 22：任务视图的 status 是旧 UI 名（完成 = 'done'），只经 taskStatusOf 归一后比较；直接比 'completed' 会让已完成任务继续出卡。 */
+  const open = (t: UiRow) => !t?.archivedAt && !isClosedTaskStatus(taskStatusOf(t));
   const tasks = state?.tasks || [], taskById: Map<string, UiRow> = new Map(tasks.map((t: UiRow) => [String(t.id), t] as const));
   for (const t of tasks) {
     if (!open(t)) continue;

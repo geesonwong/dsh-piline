@@ -15,7 +15,7 @@ test('调整 10/16：卡片高度走令牌、无 opacity，活跃/非活跃只�
   const hm = /--pl-track-card-h:(\d+(?:\.\d+)?)px/.exec(tokensCss);
   assert.ok(hm, '卡片高度令牌存在');
   assert.ok(Number(hm[1]) <= 84, `卡片高度必须 ≤84px，当前 ${hm[1]}px`);
-  assert.match(tasksCss, /\.pl-track-cells\{[^}]*height:calc\(var\(--pl-track-card-h\) \+ var\(--pl-track-lift\)\)/, '调整 21：行高 = 卡片高度 + 默认下沉量，不预留展开增量');
+  assert.match(tasksCss, /\.pl-track-cells\{[^}]*height:var\(--pl-track-card-h\)[;}]/, '调整 22：行高 = 卡片高度（默认状态卡片底边，无下沉量）');
   assert.match(tasksCss, /\.pl-track-cell\{[^}]*line-height:1\.07/, '卡片行高压缩到 1.07');
   assert.ok(!tokensCss.includes('--pl-track-dim-opacity'), '不透明度令牌已删除');
   assert.ok(!tasksCss.includes('--pl-track-dim-opacity'), 'CSS 不再引用不透明度令牌');
@@ -77,10 +77,10 @@ test('调整 16/20：两行定版——名称、状态标签+直接时间；悬�
   assert.ok(!/className="pl-track-head"[\s\S]*?<div className="pl-track-extra">[\s\S]*?pl-track-desc/.test(nodeTrackTsx.slice(nodeTrackTsx.indexOf('pl-track-head'), nodeTrackTsx.indexOf('pl-track-extra'))), '前两行里没有说明（调整 21：说明只在展示状态的第四、五行）');
   assert.ok(!tokensCss.includes('--pl-track-tilt:5deg'), '不再固定 5deg 倾斜角');
   assert.match(nodeTrackTsx, /'--pl-track-tilt': `\$\{box\.tiltDeg\}deg`/, '每张卡的角度来自 trackCardLayout 输出');
-  assert.match(tasksCss, /\.pl-track-cell\{[^}]*transform:translateY\(var\(--pl-track-lift\)\) rotate\(0deg\)/, '调整 19：默认正面且下沉一个令牌');
-  assert.match(tasksCss, /\.pl-track-cell:hover,\.pl-track-cell:focus-within,\.pl-track-cell\.is-active\{[^}]*transform:translateY\(0\) rotate\(var\(--pl-track-tilt\)\)/, '悬停/聚焦/激活：归零并按每卡角度倾斜');
+  assert.match(tasksCss, /\.pl-track-cell\{[^}]*transform:rotate\(0deg\)[^}]*transform-origin:0 50%/, '调整 22：默认正面、绕左侧中点旋转');
+  assert.match(tasksCss, /\.pl-track-cell:hover,\.pl-track-cell:focus-within,\.pl-track-cell\.is-active\{[^}]*transform:rotate\(var\(--pl-track-tilt\)\);animation:pl-track-swing/, '悬停/聚焦/激活：目标倾斜角 + 一次性摆动动效');
   assert.match(tasksCss, /transition:[^}]*transform var\(--pl-dur-2\) ease/, '倾斜↔摆正有 transform 过渡');
-  assert.match(tokensCss, /--pl-track-card-h-expanded:105px/, '调整 21：展开高度 105px（五行）');
+  assert.match(tokensCss, /--pl-track-card-h-expanded:109px/, '调整 22：展开高度 109px（说明行距 14px）');
   assert.match(tokensCss, /--pl-track-card-shadow-rest:0 1px 2px/, '两套主题都有默认轻阴影令牌');
   assert.match(tokensCss, /--pl-track-card-shadow-hover:0 6px 18px/, '两套主题都有悬停阴影令牌');
 });
@@ -124,9 +124,9 @@ test('调整 16/20：开始/耗时数据来源保留，角色/会话状态/说�
   assert.match(repo, /\(SELECT MAX\(nr\.ended_at\) FROM node_runs nr WHERE nr\.node_id=n\.id AND nr\.status='completed'\)/, '完成时间取 node_runs.ended_at');
   assert.match(repo, /e\.type='node\.complete'/, '完成时间回退 node.complete 事件');
   assert.match(repo, /CASE WHEN n\.status='completed' THEN n\.updated_at END/, '完成时间最后回退节点 updated_at');
-  assert.match(nodeTrackTsx, /const startedAt = Number\.isFinite\(startedNum\) && startedNum > 0 \? startedNum : null/);
-  assert.match(nodeTrackTsx, /const durationMs = startedAt == null/, '没开工不显示耗时');
-  assert.match(nodeTrackTsx, /trackDuration\(durationMs\)/, '耗时由纯函数取整');
+  assert.match(nodeTrackTsx, /trackNodeTiming\(c\.node as \{[^\n]*\}, now\)/, '调整 22：时间量由纯函数算（只看显示状态）');
+  assert.match(nodeTrackTsx, /const \{ startedAt, completedAt \} = timing;/, '没开工不显示耗时');
+  assert.match(nodeTrackTsx, /trackDuration\(timing\.durationMs\)/, '耗时由纯函数取整');
   assert.match(nodeTrackTsx, /const durText = durationText\(dur\);/, '调整 20：耗时文字由复合单位拼出');
   for (const key of ['tasks.track.started', 'tasks.track.durSec', 'tasks.track.durMin', 'tasks.track.durHour', 'tasks.track.durDay', 'session.status.closed']) {
     assert.equal(typeof dict.zh[key], 'string', `zh ${key}`);

@@ -4,7 +4,7 @@ import { Avatar } from '../../components/Avatar';
 import { TimeCell, nodeDisplayStatus, nodeOwnerOf, nodeStatusText, taskSegments, timeLabel } from '../../lib/format';
 import { openAgentSession } from '../../bridge/resource';
 import { useInViewport, useResize } from '../../store/piline-store';
-import { TRACK_CELL_MIN_WIDTH, TRACK_CELL_OVERLAP, runnerAnchor, runnerX, trackCardLayout, trackCells, trackDuration, trackGrassPercent, trackTiltDeg, trackToneClass } from '../../lib/node-track';
+import { TRACK_CELL_MIN_WIDTH, TRACK_CELL_OVERLAP, runnerAnchor, runnerX, trackCardLayout, trackCells, trackDuration, trackGrassPercent, trackNodeTiming, trackTiltDeg, trackTiltDipDeg, trackToneClass } from '../../lib/node-track';
 import type { TrackDuration, TrackDurationUnit } from '../../lib/node-track';
 import type { CellBox, TrackCell } from '../../lib/node-track';
 import { nextRunnerMove, runnerClipStatusFor, runnerLoopMoveFor, runnerMoveState } from '../../lib/runner-moves';
@@ -22,7 +22,8 @@ const DURATION_LABEL: Record<TrackDurationUnit, string> = { sec: 'tasks.track.du
 const durationText = (d: TrackDuration | null): string => {
   if (!d) return '';
   const major = tr(DURATION_LABEL[d.major.unit], { n: d.major.n });
-  return d.minor ? `${major} ${tr(DURATION_LABEL[d.minor.unit], { n: d.minor.n })}` : major;
+  const text = d.minor ? `${major} ${tr(DURATION_LABEL[d.minor.unit], { n: d.minor.n })}` : major;
+  return tr('tasks.track.duration', { d: text });
 };
 
 /* 环节状态词与会话状态词一律取共享词表（src/shared/status.ts），卡片不自造同义词。 */
@@ -152,7 +153,7 @@ export function NodeTrack({ task, agents, ctx, openTask, setToast }: {
               const statusWord = statusKey ? tr(statusKey) : nodeStatusText(c.status);
               const isHuman = String(c.node.kind || '') === 'human' || String(c.node.assigneeKind || '') === 'human';
               const sid = String(c.node.assigneeRuntimeSessionId || '');
-              const box = layout.boxes[i] || { width: viewport.min, left: 0, z: i + 1, tiltDeg: trackTiltDeg(viewport.min) };
+              const box = layout.boxes[i] || { width: viewport.min, left: 0, z: i + 1, tiltDeg: trackTiltDeg(viewport.min), dipDeg: trackTiltDipDeg(viewport.min) };
               const nodeAssignee = String(c.node.assigneeName || '').trim();
               const label = isHuman ? (nodeAssignee || ownerLabel) : ownerLabel;
               /* 人工节点直接消费节点行上的真人头像/名字字段，不依赖 agents 列表命中。 */
@@ -163,21 +164,13 @@ export function NodeTrack({ task, agents, ctx, openTask, setToast }: {
                 avatarColor: c.node.assigneeAvatarColor as string | undefined,
                 kind: 'human',
               };
-              const startedNum = Number(c.node.startedAt);
-              const completedNum = Number(c.node.completedAt);
-              const startedAt = Number.isFinite(startedNum) && startedNum > 0 ? startedNum : null;
-              const completedAt = Number.isFinite(completedNum) && completedNum > 0 ? completedNum : null;
-              const isCompleted = String(c.node.status || '') === 'completed';
-              const durationMs = startedAt == null
-                ? null
-                : isCompleted
-                  ? (completedAt == null ? null : Math.max(0, completedAt - startedAt))
-                  : Math.max(0, now - startedAt);
-              const dur = durationMs == null ? null : trackDuration(durationMs);
+              /* 调整 22：时间量只看显示状态（接口里节点的原始 status 完成时是 'done'，不是 'completed'）。 */
+              const timing = trackNodeTiming(c.node as { status?: unknown; displayStatus?: unknown; startedAt?: unknown; completedAt?: unknown }, now);
+              const { startedAt, completedAt } = timing;
+              const dur = timing.durationMs == null ? null : trackDuration(timing.durationMs);
               const durText = durationText(dur);
               /* 调整 20：开始时间走友好时间；落到「绝对时间」档时只显示日期（见 friendlyTime().date）。 */
-              /* 调整 21：还没开始显示「未开始」；第二行改显示结束时间（completedAt），不再用最后活跃时间。 */
-              const startedText = startedAt != null ? tr('tasks.track.started', { t: timeLabel(startedAt) }) : tr('tasks.track.notStarted');
+              const startedText = startedAt != null ? tr('tasks.track.started', { t: timeLabel(startedAt) }) : '';
               const promptText = String(c.node.prompt || '').trim();
               const aria = tr('tasks.track.cellAria', { seq: c.seq, name: String(c.node.name || ''), status: statusWord || c.status, owner: label });
               const person = isHuman ? (
@@ -208,7 +201,7 @@ export function NodeTrack({ task, agents, ctx, openTask, setToast }: {
                   key={c.id}
                   ref={(el: HTMLDivElement | null) => { cellRefs.current[i] = el; }}
                   className={'pl-track-cell ' + trackToneClass(c.status) + (activeId === c.id ? ' is-active' : '')}
-                  style={{ width: box.width, left: box.left, zIndex: activeId === c.id ? layout.topZ : box.z, '--pl-track-tilt': `${box.tiltDeg}deg` } as React.CSSProperties}
+                  style={{ width: box.width, left: box.left, zIndex: activeId === c.id ? layout.topZ : box.z, '--pl-track-tilt': `${box.tiltDeg}deg`, '--pl-track-dip': `${box.dipDeg}deg` } as React.CSSProperties}
                   role="button"
                   tabIndex={0}
                   aria-label={aria}
@@ -240,10 +233,12 @@ export function NodeTrack({ task, agents, ctx, openTask, setToast }: {
                     </div>
                   </div>
                   {/* 调整 20：追加区是卡片的直接子元素，绝对定位到卡片左内边距（不再对齐头像右侧）；最左是耗时，其后是开始时间。 */}
-                  <div className="pl-track-extra">
-                    {durText ? <span className="pl-track-tag">{durText}</span> : null}
-                    <span className="pl-track-tag">{startedText}</span>
-                  </div>
+                  {startedAt != null ? (
+                    <div className="pl-track-extra">
+                      {durText ? <span className="pl-track-tag">{durText}</span> : null}
+                      <span className="pl-track-tag">{startedText}</span>
+                    </div>
+                  ) : null}
                   {/* 调整 21：第四、五行 = 环节说明，最多两行；为空整块不渲染。 */}
                   {promptText ? <div className="pl-track-desc" title={promptText}>{promptText}</div> : null}
                 </div>

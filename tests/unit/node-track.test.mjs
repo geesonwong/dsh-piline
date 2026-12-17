@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { TRACK_CELL_MIN_WIDTH, TRACK_CELL_OVERLAP, TRACK_TILT_RISE, runnerAnchor, runnerX, trackCardLayout, trackCells, trackDuration, trackGrassPercent, trackTiltDeg, trackToneClass, trackToneOf } from '../../lib/client/lib/node-track.js';
+import { TRACK_CELL_MIN_WIDTH, TRACK_CELL_OVERLAP, TRACK_TILT_DIP_RISE, TRACK_TILT_RISE, trackNodeTiming, trackTiltDipDeg, runnerAnchor, runnerX, trackCardLayout, trackCells, trackDuration, trackGrassPercent, trackTiltDeg, trackToneClass, trackToneOf } from '../../lib/client/lib/node-track.js';
 
 const statusOf = n => String(n.displayStatus || n.status || '');
 const node = (id, displayId, status, extra = {}) => ({ id, displayId, name: 'n-' + id, kind: 'agent', nodeRole: 'normal', status, ...extra });
@@ -56,10 +56,10 @@ test('trackCardLayout: wide container splits evenly and every adjacent pair over
   assert.equal(out.overlap, true);
   assert.equal(out.topZ, 5);
   assert.deepEqual(out.boxes, [
-    { width: 225 + TRACK_CELL_OVERLAP, left: 0, z: 1, tiltDeg: trackTiltDeg(225 + TRACK_CELL_OVERLAP) },
-    { width: 225 + TRACK_CELL_OVERLAP, left: 225, z: 2, tiltDeg: trackTiltDeg(225 + TRACK_CELL_OVERLAP) },
-    { width: 225 + TRACK_CELL_OVERLAP, left: 450, z: 3, tiltDeg: trackTiltDeg(225 + TRACK_CELL_OVERLAP) },
-    { width: 225, left: 675, z: 4, tiltDeg: trackTiltDeg(225) },
+    { width: 225 + TRACK_CELL_OVERLAP, left: 0, z: 1, tiltDeg: trackTiltDeg(225 + TRACK_CELL_OVERLAP), dipDeg: trackTiltDipDeg(225 + TRACK_CELL_OVERLAP) },
+    { width: 225 + TRACK_CELL_OVERLAP, left: 225, z: 2, tiltDeg: trackTiltDeg(225 + TRACK_CELL_OVERLAP), dipDeg: trackTiltDipDeg(225 + TRACK_CELL_OVERLAP) },
+    { width: 225 + TRACK_CELL_OVERLAP, left: 450, z: 3, tiltDeg: trackTiltDeg(225 + TRACK_CELL_OVERLAP), dipDeg: trackTiltDipDeg(225 + TRACK_CELL_OVERLAP) },
+    { width: 225, left: 675, z: 4, tiltDeg: trackTiltDeg(225), dipDeg: trackTiltDipDeg(225) },
   ]);
   const last = out.boxes[out.boxes.length - 1];
   assert.ok(Math.abs(last.left + last.width - 900) < 1e-9, '调整 20：末张右缘 = 容器宽');
@@ -85,8 +85,8 @@ test('trackCardLayout: narrow container steps 200px left edges, keeps +20px widt
 });
 
 test('trackCardLayout: single card and empty/unmeasured edges', () => {
-  assert.deepEqual(trackCardLayout(320, 1, 200), { boxes: [{ width: 320, left: 0, z: 1, tiltDeg: trackTiltDeg(320) }], topZ: 2, overlap: false });
-  assert.deepEqual(trackCardLayout(100, 1, 200), { boxes: [{ width: 200, left: 0, z: 1, tiltDeg: trackTiltDeg(200) }], topZ: 2, overlap: false }, '单卡不加 overlap');
+  assert.deepEqual(trackCardLayout(320, 1, 200), { boxes: [{ width: 320, left: 0, z: 1, tiltDeg: trackTiltDeg(320), dipDeg: trackTiltDipDeg(320) }], topZ: 2, overlap: false });
+  assert.deepEqual(trackCardLayout(100, 1, 200), { boxes: [{ width: 200, left: 0, z: 1, tiltDeg: trackTiltDeg(200), dipDeg: trackTiltDipDeg(200) }], topZ: 2, overlap: false }, '单卡不加 overlap');
   assert.equal(trackCardLayout(0, 3, 200).overlap, true, 'unmeasured width still overlaps adjacent cards');
   assert.deepEqual(trackCardLayout(900, 0, 200), { boxes: [], topZ: 1, overlap: false });
 });
@@ -159,4 +159,30 @@ test('trackGrassPercent: full grass on completion/termination, boundary follows 
   assert.equal(trackGrassPercent(400, 500, false), 100);
   assert.equal(trackGrassPercent(0, 180, false), 0);
   assert.equal(trackGrassPercent(400, null, false), 0);
+});
+
+test('trackNodeTiming (调整 22 缺陷守卫)：是否已完成只看显示状态——原始状态词是 done 时耗时 = 完成 − 开工，不再随现在上涨', () => {
+  const startedAt = Date.UTC(2026, 11, 17, 11, 17, 44), completedAt = Date.UTC(2026, 11, 17, 14, 30, 5);
+  const now = completedAt + 7 * 3_600_000; /* 七小时后才打开页面 */
+  const doneNode = { status: 'done', displayStatus: 'completed', startedAt, completedAt };
+  const t = trackNodeTiming(doneNode, now);
+  assert.equal(t.isCompleted, true, '原始状态词 done + 显示状态 completed → 已完成');
+  assert.equal(t.durationMs, completedAt - startedAt, '耗时 = 完成 − 开工（3h 12m 21s），与 now 无关');
+  assert.deepEqual(trackDuration(t.durationMs), { major: { unit: 'hour', n: 3 }, minor: { unit: 'min', n: 12 } }, '显示 3h 12m');
+  assert.equal(trackNodeTiming({ status: 'completed', startedAt, completedAt }, now).durationMs, completedAt - startedAt, '没有 displayStatus 时回退原始状态词');
+  assert.equal(trackNodeTiming({ status: 'running', displayStatus: 'running', startedAt }, now).durationMs, now - startedAt, '进行中 = 现在 − 开工');
+  assert.equal(trackNodeTiming({ status: 'todo', displayStatus: 'not_started' }, now).durationMs, null, '未开工没有耗时');
+  assert.equal(trackNodeTiming({ status: 'done', displayStatus: 'completed', startedAt }, now).durationMs, null, '已完成但没有结束时间时不乱涨');
+});
+
+test('trackTiltDipDeg (调整 22)：峰值角由高低差 12px 派生，恒大于目标倾斜角；布局每张卡都带 dipDeg', () => {
+  assert.equal(TRACK_TILT_DIP_RISE, 12);
+  for (const width of [170, 190, 245, 340, 900]) {
+    const dip = trackTiltDipDeg(width), tilt = trackTiltDeg(width);
+    assert.ok(Math.abs(width * Math.tan((dip * Math.PI) / 180) - 12) < 1e-9, `${width}px 峰值高低差 12px`);
+    assert.ok(dip > tilt, `${width}px 峰值角 ${dip} > 目标角 ${tilt}`);
+  }
+  assert.equal(trackTiltDipDeg(0), 0);
+  assert.equal(trackTiltDipDeg(Number.NaN), 0);
+  for (const box of trackCardLayout(900, 4, 200).boxes) assert.equal(box.dipDeg, trackTiltDipDeg(box.width));
 });

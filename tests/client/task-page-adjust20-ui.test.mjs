@@ -32,15 +32,15 @@ test('调整 20 ①：友好时间落到「绝对时间」档时正文只显示�
 });
 
 test('调整 20 ②：默认状态序号块 = 头像同尺寸同圆角，2px 深灰边框 + 深灰底 + 白字', () => {
-  assert.match(theme('light'), /--pl-track-seq-bg:var\(--dsw-alias-border-l2\); --pl-track-seq-fg:#fff/, '浅色主题浅灰/白字（调整 21）');
-  assert.match(theme('dark'), /--pl-track-seq-bg:var\(--dsw-alias-border-l2\); --pl-track-seq-fg:#fff/, '深色主题浅灰别名/白字');
+  assert.match(theme('light'), /--pl-track-seq-bg:var\(--dsw-alias-border-l2\); --pl-track-seq-fg:var\(--dsw-alias-label-secondary\)/, '浅色主题浅灰底/灰色字（调整 22）');
+  assert.match(theme('dark'), /--pl-track-seq-bg:var\(--dsw-alias-border-l2\); --pl-track-seq-fg:var\(--dsw-alias-label-primary\)/, '深色主题浅灰底/主文字色');
   const seq = rule('pl-track-seq-ava');
   const ava = rule('pl-track-ava');
   assert.match(seq, /box-sizing:border-box;width:var\(--pl-track-avatar\);height:var\(--pl-track-avatar\)/, '外框与头像同尺寸（含边框）');
   const radius = /border-radius:([^;]+)/.exec(ava)?.[1];
   assert.ok(radius && seq.includes(`border-radius:${radius}`), `圆角与头像一致（${radius}）`);
-  assert.match(seq, /border:2px solid var\(--pl-track-seq-bg\);border-radius:[^;]+;background:var\(--pl-track-seq-bg\)/, '2px 同色边框 + 深灰底');
-  assert.match(seq, /color:var\(--pl-track-seq-fg\)/, '白字');
+  assert.ok(!/border:/.test(seq) && /border-radius:[^;]+;background:var\(--pl-track-seq-bg\)/.test(seq), '调整 22：去掉边框，保留浅灰底');
+  assert.match(seq, /color:var\(--pl-track-seq-fg\)/, '字色走令牌');
   assert.match(seq, /font-size:var\(--pl-font-xl\);font-weight:700/, '数字放大、字号用令牌（调整 21：xl）');
   assert.match(seq, /opacity:1;transform:scale\(1\)/, '默认状态可见');
 });
@@ -59,9 +59,9 @@ test('调整 20 ③：末张卡片右缘 = 容器宽（宽容器、窄容器、�
 test('调整 20 ④：追加区对齐卡片左内边距；先耗时（复合单位）后开始时间；i18n 成对', () => {
   assert.match(rule('pl-track-extra'), /position:absolute;left:var\(--pl-track-pad\);right:8px/, '绝对定位到卡片左内边距');
   assert.match(rule('pl-track-cell'), /padding:var\(--pl-track-pad\) 8px 8px var\(--pl-track-pad\)/, '与卡片 padding 同一个令牌');
-  assert.match(nodeTrackTsx, /className="pl-track-extra">\s*\{durText[^\n]*\n\s*<span className="pl-track-tag">\{startedText\}<\/span>/, '先耗时、后开始时间');
-  assert.match(nodeTrackTsx, /<\/div>\s*\{\/\* 调整 20[^*]*\*\/\}\s*<div className="pl-track-extra">/, '追加区是卡片的直接子元素（不在右栏里）');
-  assert.match(nodeTrackTsx, /return d\.minor \? `\$\{major\} \$\{tr\(DURATION_LABEL\[d\.minor\.unit\], \{ n: d\.minor\.n \}\)\}` : major;/, '主量 + 次量拼出耗时');
+  assert.match(nodeTrackTsx, /\{startedAt != null \? \(\s*<div className="pl-track-extra">\s*\{durText[^\n]*\n\s*<span className="pl-track-tag">\{startedText\}<\/span>/, '调整 22：有开始时间才渲染第三行；先耗时、后开始时间');
+  assert.match(nodeTrackTsx, /<\/div>\s*\{\/\* 调整 20[^*]*\*\/\}\s*\{startedAt != null \? \(/, '追加区是卡片的直接子元素（不在右栏里）');
+  assert.match(nodeTrackTsx, /return tr\('tasks\.track\.duration', \{ d: text \}\);/, '调整 22：耗时带「耗时」前缀');
   const u = (unit, n) => ({ unit, n });
   assert.deepEqual(trackDuration(23 * 3_600_000 + 21 * 60_000), { major: u('hour', 23), minor: u('min', 21) });
   assert.deepEqual(trackDuration(37_000), { major: u('sec', 37), minor: null });
@@ -77,12 +77,12 @@ test('调整 20 ④：追加区对齐卡片左内边距；先耗时（复合单�
   }
 });
 
-test('调整 20/21 ⑤：上边距；行高 = 卡片高度 + 下沉量；下方不用负边距', () => {
+test('调整 20/21/22 ⑤：上边距；行高 = 卡片高度；下方不用负边距', () => {
   assert.match(rule('pl-track-inner'), /padding:3px 0 0/, '调整 21：卡片顶部距上方跑道 3px');
   assert.match(rule('pl-tc-track'), /margin:0 -12px 0;padding:0/, '上下外边距与内边距归零');
   assert.match(tasksCss, /\.pl-tv\.narrow \.pl-tc-track\{margin:0 -8px 0;padding:0\}/, '窄视图同样归零');
   const num = (re) => Number(re.exec(tokensCss)?.[1]);
-  const h = num(/--pl-track-card-h:(\d+)px/), lift = num(/--pl-track-lift:(\d+)px/);
+  const h = num(/--pl-track-card-h:(\d+)px/);
   assert.equal(tokensCss.includes('--pl-track-card-grow'), false, '调整 21：不再常驻预留展开增量');
-  assert.match(rule('pl-track-cells'), new RegExp(`height:calc\\(var\\(--pl-track-card-h\\) \\+ var\\(--pl-track-lift\\)\\)`), `行高 = ${h} + ${lift} = ${h + lift}px（卡片视觉底边）`);
+  assert.match(rule('pl-track-cells'), new RegExp(`height:var\\(--pl-track-card-h\\)`), `行高 = ${h}px（默认状态卡片底边，调整 22）`);
 });

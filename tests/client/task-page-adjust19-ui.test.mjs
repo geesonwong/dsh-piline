@@ -1,4 +1,4 @@
-/* 调整 19：① 从下方滑切的切换动效（默认下沉 --pl-track-lift，展示状态归零）；② 状态底色（所有卡片极浅、运行状态更明显、
+/* 调整 19：① 切换动效（调整 22 起改为绕左侧摆动，不再整体下沉）；② 状态底色（所有卡片极浅、运行状态更明显、
    进行中用亮橙）；③ 默认状态头像位显示序号、展示状态切换为头像，右栏无序号；④ 最小宽度 170px、倾斜高低差 5px；
    ⑤ 小人起终点在首末卡片水平中心（纯函数单测见 tests/unit/node-track.test.mjs）。纯文件读取。 */
 import { test } from 'node:test';
@@ -22,15 +22,15 @@ const theme = (name) => {
 const TINT = 'background:color-mix(in srgb,var(--pl-track-tone) var(--pl-track-tint),var(--dsw-alias-bg-layer-1))';
 const TINT_LIVE = 'background:color-mix(in srgb,var(--pl-track-tone) var(--pl-track-tint-live),var(--dsw-alias-bg-layer-1))';
 
-test('调整 19 ①：默认状态下沉 --pl-track-lift，展示状态归零并倾斜；同一时长令牌过渡；减少动态下不过渡', () => {
-  assert.match(theme('light'), /--pl-track-lift:8px/, '下沉量写成令牌');
-  assert.match(theme('dark'), /--pl-track-lift:8px/, '深色主题同一令牌');
-  assert.match(rule('pl-track-cell'), /transform:translateY\(var\(--pl-track-lift\)\) rotate\(0deg\)/, '默认：下沉 + 正面');
-  assert.match(rule('pl-track-cell'), /transform-origin:50% 100%/, '绕底边倾斜');
-  assert.match(hoverRule, /transform:translateY\(0\) rotate\(var\(--pl-track-tilt\)\)/, '展示状态：下沉归零 + 倾斜');
+test('调整 19 ①/22：默认正面、展示状态倾斜，绕左侧中点；同一时长令牌过渡；减少动态下不过渡也不播摆动动效', () => {
+  assert.equal(tokensCss.includes('--pl-track-lift'), false, '调整 22：整体下沉量已删除');
+  assert.match(rule('pl-track-cell'), /transform-origin:0 50%/, '绕左侧中点旋转（左侧不动）');
+  assert.match(rule('pl-track-cell'), /transform:rotate\(0deg\)/, '默认：正面');
+  assert.equal(rule('pl-track-cell').includes('transform-origin:0 50%'), true, '绕左侧中点倾斜（调整 22）');
+  assert.match(hoverRule, /transform:rotate\(var\(--pl-track-tilt\)\)[^}]*animation:pl-track-swing var\(--pl-track-swing-dur\) var\(--pl-track-swing-ease\) both/, '展示状态：倾斜 + 一次性摆动动效');
   const base = rule('pl-track-cell');
   assert.match(base, /transition:[^}]*height var\(--pl-dur-2\)[^}]*transform var\(--pl-dur-2\) ease/, '高度与 transform 同一时长令牌');
-  assert.match(tasksCss, /@media \(prefers-reduced-motion: reduce\)\{\.pl-track-cell,\.pl-track-extra,\.pl-track-desc,\.pl-track-ava,\.pl-track-seq-ava\{transition:none\}\}/, '减少动态：卡片与序号/头像切换都不过渡');
+  assert.match(tasksCss, /@media \(prefers-reduced-motion: reduce\)\{\.pl-track-cell,\.pl-track-extra,\.pl-track-desc,\.pl-track-ava,\.pl-track-seq-ava\{transition:none\}\.pl-track-cell\{animation:none\}\}/, '减少动态：卡片与序号/头像切换都不过渡');
 });
 
 test('调整 19 ②：所有卡片带极浅的自身状态色底（比例按主题），运行状态更明显，进行中用亮橙', () => {

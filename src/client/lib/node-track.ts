@@ -45,7 +45,8 @@ export interface TrackCardBox {
   left: number;
   z: number;
   /** 展示状态倾斜角（度）：固定左右高低差 5px，按卡片宽度换算。 */
-  tiltDeg: number;
+  tiltDeg: number;  /** 展示状态动效的峰值角（右侧下沉），由 TRACK_TILT_DIP_RISE 派生。 */
+  dipDeg: number;
 }
 
 export interface TrackCardLayout {
@@ -104,6 +105,16 @@ export const TRACK_CELL_OVERLAP = 20;
 /** 展示状态倾斜时左右两端固定高低差（px），角度随宽度变化。 */
 export const TRACK_TILT_RISE = 5;
 
+/** 展示状态动效里「右侧先下沉」的峰值高低差（px，调整 22）：峰值角 > 目标倾斜角，再回落到目标角。 */
+export const TRACK_TILT_DIP_RISE = 12;
+
+/** 峰值角：atan(12 / 卡片宽度)，单位度；非法宽度返回 0。 */
+export function trackTiltDipDeg(width: number): number {
+  const w = Number(width);
+  if (!Number.isFinite(w) || w <= 0) return 0;
+  return (Math.atan(TRACK_TILT_DIP_RISE / w) * 180) / Math.PI;
+}
+
 /** 固定高低差 5px 的倾斜角：atan(5 / 卡片宽度)，单位度；非法宽度返回 0。 */
 export function trackTiltDeg(width: number): number {
   const w = Number(width);
@@ -118,7 +129,7 @@ export function trackCardLayout(containerWidth: number, count: number, minWidth:
   const min = Number.isFinite(minWidth) && minWidth > 0 ? minWidth : TRACK_CELL_MIN_WIDTH;
   const extra = Number.isFinite(overlap) && overlap >= 0 ? overlap : TRACK_CELL_OVERLAP;
   if (!n) return { boxes: [], topZ: 1, overlap: false };
-  const box = (width: number, left: number, z: number): TrackCardBox => ({ width, left, z, tiltDeg: trackTiltDeg(width) });
+  const box = (width: number, left: number, z: number): TrackCardBox => ({ width, left, z, tiltDeg: trackTiltDeg(width), dipDeg: trackTiltDipDeg(width) });
   let w = Number(containerWidth);
   if (!Number.isFinite(w) || w <= 0) w = n * min;
   if (w >= n * min) {
@@ -186,6 +197,16 @@ export type TrackDurationUnit = 'sec' | 'min' | 'hour' | 'day';
 
 /** 耗时的复合单位（调整 20）：主量 + 可选次量——≥1 天「2d 5h」、≥1 小时「3h 21m」、≥1 分钟「48m」、<1 分钟「37s」。 */
 export interface TrackDuration { major: { unit: TrackDurationUnit; n: number }; minor: { unit: TrackDurationUnit; n: number } | null }
+
+/** 环节卡片的时间量（调整 22）：是否已完成只看**显示状态**（displayStatus，回退 status）——
+ *  Host 给节点的 status 是旧 UI 名（完成 = 'done'），直接比 'completed' 永远不成立，已完成的环节会一直按「现在 − 开工」在涨。 */
+export function trackNodeTiming(node: { status?: unknown; displayStatus?: unknown; startedAt?: unknown; completedAt?: unknown }, now = Date.now()): { startedAt: number | null; completedAt: number | null; isCompleted: boolean; durationMs: number | null } {
+  const pos = (v: unknown): number | null => { const n = Number(v); return Number.isFinite(n) && n > 0 ? n : null; };
+  const startedAt = pos(node.startedAt), completedAt = pos(node.completedAt);
+  const isCompleted = String(node.displayStatus || node.status || '') === 'completed';
+  const durationMs = startedAt == null ? null : isCompleted ? (completedAt == null ? null : Math.max(0, completedAt - startedAt)) : Math.max(0, now - startedAt);
+  return { startedAt, completedAt, isCompleted, durationMs };
+}
 
 export function trackDuration(ms: number): TrackDuration | null {
   const v = Number(ms);
