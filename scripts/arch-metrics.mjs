@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Architecture & code-weight metrics guard for refactor/v05-vertical-arch.
 // Measures: file count, raw lines, SLOC (non-empty non-comment), avg line length, : any / as any counts.
+// Generated files (scripts/gen-*.mjs output) are excluded from line/SLOC/length stats and reported as generatedFiles.
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -14,7 +15,11 @@ function walk(dir) {
   return out.sort();
 }
 
-const files = walk('src');
+/* 生成物（scripts/gen-*.mjs 的输出）不计入行数/SLOC/平均行长/超长行：它们是数据，不是手写代码。 */
+const GENERATED = new Set(['src/client/runner-clips.ts', 'src/client/file-icons.ts']);
+const allFiles = walk('src');
+const generatedFiles = allFiles.filter((f) => GENERATED.has(f)).length;
+const files = allFiles.filter((f) => !GENERATED.has(f));
 const byArea = {};
 let rawTotal = 0, slocTotal = 0, charsTotal = 0, anyCount = 0, asAnyCount = 0, over140 = 0;
 
@@ -55,7 +60,8 @@ const rawDeltaPct = +(((rawTotal - BASE_RAW) / BASE_RAW) * 100).toFixed(2);
 const slocDeltaPct = +(((slocTotal - BASE_SLOC) / BASE_SLOC) * 100).toFixed(2);
 
 console.log(JSON.stringify({
-  files: files.length,
+  files: allFiles.length,
+  generatedFiles,
   rawTotal,
   rawDelta: rawTotal - BASE_RAW,
   rawDeltaPct: `${rawDeltaPct}%`,

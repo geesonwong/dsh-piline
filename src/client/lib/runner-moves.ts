@@ -172,3 +172,23 @@ export function runnerClipLoadReduce(state: RunnerClipLoadState, event: RunnerCl
   if (event.type === 'loaded') return runnerClipPartsMatch(event.parts, state.move) ? { move: state.move, status: 'ready', parts: event.parts } : { move: state.move, status: 'failed', parts: null };
   return { move: state.move, status: 'failed', parts: null };
 }
+
+/* ---------- 任务状态 → 片段层状态（唯一的映射口径） ---------- */
+
+export type RunnerClipStatus = 'running' | 'paused' | 'completed' | 'terminated';
+
+/** 任务 running 才播片段；completed 显示腾空帧；terminated 显示站姿；其余（未开始/待办/就绪/等待/阻塞/暂停）一律站姿停帧。 */
+export function runnerClipStatusFor(taskStatus: string | null | undefined): RunnerClipStatus {
+  const st = String(taskStatus || '');
+  if (st === 'completed') return 'completed';
+  if (st === 'terminated') return 'terminated';
+  if (st === 'running') return 'running';
+  return 'paused';
+}
+
+/** 片段层容器类名：paused 只加 `pl-runclip-paused`（CSS 只暂停帧轮播，不卸载）。 */
+export function runnerClipContainerClass(paused: boolean, className?: string): string {
+  const own = 'pl-runclip' + (paused ? ' pl-runclip-paused' : '');
+  const extra = typeof className === 'string' ? className.trim() : '';
+  return extra ? own + ' ' + extra : own;
+}

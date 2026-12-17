@@ -7,6 +7,8 @@ import {
   nextRunnerMove,
   runnerAdvanceX,
   runnerClipAssetPath,
+  runnerClipContainerClass,
+  runnerClipStatusFor,
   runnerClipDurationMs,
   runnerClipLoadReduce,
   runnerClipParts,
@@ -151,4 +153,18 @@ test('runner clips ⑦: load reducer — start/loaded/failed, late results for a
   assert.deepEqual(retry, { move: 'pant', status: 'loading', parts: null }, 'a failed clip can be retried');
   assert.deepEqual(runnerClipLoadReduce(ready, { type: 'start', move: 'run' }), { move: 'run', status: 'inline', parts: null }, 'run is inline again');
   assert.equal(runnerClipLoadReduce(ready, { type: 'start', move: 'pant' }), ready, 'already ready → keep');
+});
+
+test('runner clips ⑧: task status → clip status; only a running task plays, everything else is a still frame', () => {
+  assert.equal(runnerClipStatusFor('running'), 'running');
+  assert.equal(runnerClipStatusFor('completed'), 'completed', 'completed shows the cheer apex frame');
+  assert.equal(runnerClipStatusFor('terminated'), 'terminated');
+  for (const st of ['not_started', 'todo', 'ready', 'awaiting', 'blocked', 'paused', 'stuck', '', null, undefined]) assert.equal(runnerClipStatusFor(st), 'paused', `${st} → paused (stand frame)`);
+});
+
+test('runner clips ⑨: off-screen pause only toggles the paused class (no unmount, no state change)', () => {
+  assert.equal(runnerClipContainerClass(false), 'pl-runclip');
+  assert.equal(runnerClipContainerClass(true), 'pl-runclip pl-runclip-paused');
+  assert.equal(runnerClipContainerClass(true, 'x'), 'pl-runclip pl-runclip-paused x');
+  assert.equal(runnerClipContainerClass(false, '  '), 'pl-runclip');
 });

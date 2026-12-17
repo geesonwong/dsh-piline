@@ -1,22 +1,23 @@
-/* v0.5 调整 15（阶段一）：墨笔小人片段层。按调度层给的 move 与任务/环节状态显示：
+/* v0.5 调整 15：墨笔小人片段层。按调度层给的 move 与任务/环节状态显示：
    - running：奔跑循环（内联常量）；move 切到四个动作片段之一时，首次经 Host 静态路由取回、之后用模块级缓存，
      片段播完由调度层（runner-moves.ts 的 duration 定时）切回 run，本组件只负责渲染与切换处的交叉淡入。
    - paused / terminated → 站姿单帧；completed → 欢呼腾空顶点单帧；prefers-reduced-motion → 奔跑第 0 帧停帧。
    SVG 帧体不进 React 树（一次性 dangerouslySetInnerHTML 注入），样式按片段名上提到 <head> 只注入一份。
-   本阶段尚未接进 NodeTrack.tsx（阶段二接线并退役旧的关节坐标小人）。 */
+   已接进 NodeTrack.tsx（替换旧的关节坐标小人）；离开视口时由 paused 暂停动画。 */
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { RUNNER_CHEER_APEX_FRAME, RUNNER_RUN_CLIP, RUNNER_STAND_FRAME, RUNNER_VIEW_BOX } from '../../runner-clips';
 import type { RunnerClipName } from '../../runner-clips';
-import { runnerClipDurationMs, runnerClipLoadReduce, runnerClipParts, runnerClipSource } from '../../lib/runner-moves';
-import type { RunnerClipLoadState, RunnerClipParts, RunnerMoveName } from '../../lib/runner-moves';
+import { runnerClipContainerClass, runnerClipDurationMs, runnerClipLoadReduce, runnerClipParts, runnerClipSource } from '../../lib/runner-moves';
+import type { RunnerClipLoadState, RunnerClipParts, RunnerClipStatus, RunnerMoveName } from '../../lib/runner-moves';
 
-export type RunnerClipStatus = 'running' | 'paused' | 'completed' | 'terminated';
-
+export type { RunnerClipStatus };
 export interface RunnerClipProps {
   move: RunnerMoveName;
   status: RunnerClipStatus;
   /** 速度系数（1 = 素材原速）；片段时长按它缩放。 */
   speed?: number;
+  /** 离开视口时置 true：只暂停 CSS 动画（animation-play-state），不卸载、不丢片段进度。 */
+  paused?: boolean;
   className?: string;
 }
 
@@ -80,7 +81,7 @@ const layerIdentity = (l: Layer): string => `${l.kind}:${l.variant}:${l.still ? 
 
 const RUN: RunnerClipName = 'run';
 
-export function RunnerClip({ move, status, speed = 1, className }: RunnerClipProps) {
+export function RunnerClip({ move, status, speed = 1, paused = false, className }: RunnerClipProps) {
   const reduceMotion = useReducedMotion();
   /* 归约器用 setState 的函数式更新串行应用（宿主 React 类型不导出 useReducer），保证并发事件按序归约、迟到的结果被丢弃。 */
   const [load, setLoad] = useState<RunnerClipLoadState>({ move: RUN, status: 'inline', parts: null });
@@ -134,7 +135,7 @@ export function RunnerClip({ move, status, speed = 1, className }: RunnerClipPro
   };
 
   return (
-    <span className={'pl-runclip' + (className ? ' ' + className : '')} aria-hidden="true">
+    <span className={runnerClipContainerClass(paused, className)} aria-hidden="true">
       {renderLayer(visible.previous, true)}
       {renderLayer(visible.current, false)}
     </span>

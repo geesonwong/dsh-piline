@@ -4,7 +4,7 @@
    读 lib/ 产物（runner-clips.ts 单独编译）与 assets/runner/*.svg。 */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { RUNNER_CHEER_APEX_FRAME, RUNNER_RUN_CLIP, RUNNER_STAND_FRAME, RUNNER_VIEW_BOX } from '../../lib/client/runner-clips.js';
 import { RUNNER_CLIP_FILES, RUNNER_MOVE_PARAMS, RUNNER_RUN_CYCLE_MS } from '../../lib/client/lib/runner-moves.js';
 
@@ -87,6 +87,41 @@ test('runner clips ⑤: RunnerClip only injects clip bodies via dangerouslySetIn
   assert.ok(src.includes('ensureStyle(') && src.includes("document.getElementById(id)"), 'styles are hoisted to <head> once per clip');
   assert.ok(src.includes("prefers-reduced-motion: reduce"), 'reduced motion is honoured');
   assert.ok(!/['"]#(?:191512|312a24|cf4824|fbf7ee)['"]/.test(src), 'no asset hex leaks into the component');
-  assert.ok(!/from '\.\/NodeTrack'/.test(src), 'stage one: not wired into NodeTrack');
-  assert.ok(!readFileSync(new URL('../../src/client/features/tasks/NodeTrack.tsx', import.meta.url), 'utf8').includes('RunnerClip'), 'NodeTrack does not import RunnerClip yet');
+  assert.ok(src.includes('runnerClipContainerClass('), 'off-screen pause goes through the shared class helper');
+  assert.ok(src.includes('paused = false'), 'paused prop defaults to false (in view)');
+  assert.ok(/paused\?: boolean/.test(src), 'paused is an optional prop');
+});
+
+test('runner clips ⑥ (stage 2): NodeTrack renders RunnerClip, the legacy figure and its transition mapping are gone', () => {
+  const nodeTrack = readFileSync(new URL('../../src/client/features/tasks/NodeTrack.tsx', import.meta.url), 'utf8');
+  assert.ok(nodeTrack.includes("from './RunnerClip'"), 'NodeTrack imports RunnerClip');
+  assert.ok(nodeTrack.includes('<RunnerClip move={move.move}'), 'the runner container renders RunnerClip');
+  assert.ok(!nodeTrack.includes('runner-poses'), 'no runner-poses import left');
+  assert.ok(!nodeTrack.includes('RunnerFigure') && !nodeTrack.includes('runnerPath') && !nodeTrack.includes('runnerFootPath'), 'legacy joint figure removed');
+  assert.ok(!nodeTrack.includes('过渡映射'), 'transition mapping removed');
+  assert.ok(!nodeTrack.includes('pl-dust') && !nodeTrack.includes('pl-jet') && !nodeTrack.includes('showDust'), 'CSS dust removed from the track');
+  assert.ok(nodeTrack.includes('runnerClipStatusFor(taskStatus)'), 'status mapping goes through runnerClipStatusFor');
+  assert.ok(nodeTrack.includes('useInViewport') && nodeTrack.includes('paused={!runnerInView}'), 'off-screen pause wired');
+  assert.equal(existsSync(new URL('../../src/client/lib/runner-poses.ts', import.meta.url)), false, 'runner-poses.ts retired');
+  assert.equal(existsSync(new URL('../../tests/unit/runner-poses.test.mjs', import.meta.url)), false, 'its test retired with it');
+  const build = readFileSync(new URL('../../scripts/build.mjs', import.meta.url), 'utf8');
+  assert.ok(!build.includes('runner-poses'), 'build list no longer compiles runner-poses');
+});
+
+test('runner clips ⑦ (stage 2): container height token is 64px and the old joint-figure styles are gone', () => {
+  const tokens = readFileSync(new URL('../../src/client/styles/tokens.css', import.meta.url), 'utf8');
+  assert.match(tokens, /--pl-runner-h:64px/, 'D12: runner height 64px');
+  assert.match(tokens, /--pl-runner-w:67\.9px/, 'width = height × 308/290');
+  const css = readFileSync(new URL('../../src/client/styles/tasks.css', import.meta.url), 'utf8');
+  for (const gone of ['.pl-dust', '.pl-jet', '@keyframes pl-dust-puff', '@keyframes pl-dust-jet', '.pl-track-fx', '.pl-run-far', '.pl-run-bottle', '.pl-track-runner-figure', '.pl-track-runner-pose']) {
+    assert.equal(css.includes(gone), false, `${gone} must be deleted (mention-only comments are not allowed either)`);
+  }
+  assert.match(css, /\.pl-track-runner\{[^}]*height:var\(--pl-runner-h\)/, 'track runner container uses the height token');
+  assert.match(css, /\.pl-runclip\{[^}]*height:var\(--pl-runner-h\)/, 'clip layer uses the height token');
+  assert.match(css, /\.pl-runclip-paused \.pl-runclip-svg \[class\*="-f "\]\{animation-play-state:paused\}/, 'off-screen pause rule present');
+  assert.match(css, /\.pl-track-runway\{/, 'runway grass/sand band is kept (independent feature)');
+  assert.match(tokens, /--pl-runway-grass:/, 'runway tokens kept');
+  const HEX = /#[0-9a-fA-F]{3,8}(?![\w-])/;
+  const runclipBlock = css.slice(css.indexOf('/* v0.5 调整 15：墨笔小人片段层'));
+  assert.ok(!HEX.test(runclipBlock), 'no raw hex in the runclip block');
 });

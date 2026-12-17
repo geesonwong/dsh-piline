@@ -2,7 +2,7 @@
 // 任一数字写错 → 本条红（R4 已做反向探针：改错一处表数 → 红 → 还原 → 绿）。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { WORKSPACE_SCHEMA_VERSION, GLOBAL_SCHEMA_VERSION } from '../../lib/host/core/migrator.js';
 
@@ -32,10 +32,11 @@ test('S7 文档守卫：architecture 文件自身存在且含边界/模块地图
   assert.ok(doc.includes('改什么去哪里'), '有找/改/写速查');
 });
 
-test('S7 文档守卫：源码文件数与 schema 表/索引/触发器计数与实测一致', () => {
+test('S7 文档守卫：源码文件数与 schema 表/索引/触发器计数与实测一致；旧的关节坐标小人已退役', () => {
+  assert.equal(existsSync(join(ROOT, 'src/client/lib/runner-poses.ts')), false, 'runner-poses.ts 已退役，不得回来');
   const tsx = list(join(ROOT, 'src'), /\.(ts|tsx)$/);
   const css = list(join(ROOT, 'src'), /\.css$/);
-  assert.equal(tsx.length, 99, `src TS/TSX 文件数桩 ${tsx.length}`);
+  assert.equal(tsx.length, 98, `src TS/TSX 文件数桩 ${tsx.length}`);
   assert.equal(css.length, 6, `src CSS 文件数 ${css.length}`);
   assert.ok(doc.includes(`${tsx.length} TS/TSX`), `文档必须写 TS/TSX=${tsx.length}`);
   assert.ok(doc.includes(`${css.length} CSS`), `文档必须写 CSS=${css.length}`);

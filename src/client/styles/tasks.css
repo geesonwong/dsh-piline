@@ -78,24 +78,8 @@ button.pl-track-person:hover .nm2{text-decoration:underline;text-underline-offse
 @media (prefers-reduced-motion: reduce){.pl-track-cell,.pl-track-extra{transition:none}}
 /* 调整 10：跑道贴卡片上沿；小人脚踩卡片顶边、身体在上沿之上；已跑过路段为草地，未跑为沙土，奔跑时脚下扬灰/喷气。 */
 .pl-track-runway{position:absolute;left:0;right:0;top:-4px;height:5px;border-radius:3px;background:linear-gradient(90deg,var(--pl-runway-grass) 0%,var(--pl-runway-grass) var(--pl-runway-grass-end,0%),var(--pl-runway-sand) var(--pl-runway-sand-start,100%),var(--pl-runway-sand) 100%);box-shadow:inset 0 -1px 0 color-mix(in srgb,var(--dsw-alias-label-secondary) 30%,transparent);z-index:18;pointer-events:none}
-.pl-track-runner{position:absolute;left:0;bottom:100%;width:34px;height:32px;margin-left:-17px;z-index:32;color:var(--dsw-alias-brand-primary);pointer-events:none;will-change:transform;transition:transform .5s cubic-bezier(.34,1.56,.64,1)}
-.pl-track-runner-figure,.pl-track-runner-pose{display:block;width:34px;height:32px}
-.pl-track-runner svg{display:block;overflow:visible}
-.pl-track-runner svg path{fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
-.pl-track-runner svg .pl-run-head{fill:currentColor;stroke:none}
-.pl-track-runner svg .pl-run-far{stroke:var(--pl-runner-far)}
-.pl-track-runner svg .pl-run-bottle rect{fill:var(--dsw-alias-bg-layer-1);stroke:currentColor;stroke-width:1.2}
-.pl-track-runner svg .pl-run-bottle path{stroke-width:1.2}
-.pl-track-fx{position:absolute;left:0;bottom:0;width:0;height:0;z-index:-1;pointer-events:none}
-.pl-track-fx i{position:absolute;display:block;pointer-events:none;opacity:0}
-.pl-dust{width:5px;height:5px;border-radius:50%;background:var(--pl-runner-dust)}
-.pl-dust.a{left:-4px;bottom:1px;animation:pl-dust-puff .62s ease-out infinite}
-.pl-dust.b{left:-8px;bottom:3px;width:4px;height:4px;animation:pl-dust-puff .72s ease-out .18s infinite}
-.pl-dust.c{left:-11px;bottom:0;width:3px;height:3px;animation:pl-dust-puff .8s ease-out .36s infinite}
-.pl-jet{left:-6px;bottom:4px;width:9px;height:3px;border-radius:3px;background:var(--pl-runner-dust);animation:pl-dust-jet .55s ease-out infinite}
-@keyframes pl-dust-puff{0%{transform:translate(0,0) scale(.5);opacity:.75}70%{opacity:.35}100%{transform:translate(-14px,-8px) scale(1.5);opacity:0}}
-@keyframes pl-dust-jet{0%{transform:translate(0,0) scaleX(.4);opacity:.7}100%{transform:translate(-16px,-1px) scaleX(1.6);opacity:0}}
-@media (prefers-reduced-motion: reduce){.pl-track-fx i{animation:none!important}.pl-track-fx{display:none}}
+.pl-track-runner{position:absolute;left:0;bottom:100%;width:calc(var(--pl-runner-w));height:var(--pl-runner-h);margin-left:calc(var(--pl-runner-w) / -2);z-index:32;color:var(--dsw-alias-brand-primary);pointer-events:none;will-change:transform;transition:transform .5s cubic-bezier(.34,1.56,.64,1)}
+/* v0.5 调整 15：小人本体改由 .pl-runclip* 画（见本文件末尾）；旧关节小人与 CSS 画的那套扬灰粒子已删除，扬灰由素材自带。 */
 .pl-task-progress-cells{display:flex;align-items:center;gap:2px;width:100%;height:7px}
 .pl-track-pcell{display:block;flex:1 1 0;min-width:3px;height:100%;border-radius:2px;background:var(--pl-track-pcell-off)}
 .pl-track-pcell.lit{background:var(--pl-track-tone);box-shadow:0 0 4px color-mix(in srgb,var(--pl-track-tone) 55%,transparent)}
@@ -272,12 +256,13 @@ button.pl-pipe-col-head:hover{background:color-mix(in srgb,var(--dsw-alias-brand
 .pl-pipe-owners > * + *{margin-left:-4px}
 
 /* v0.5 调整 15：墨笔小人片段层（RunnerClip，阶段一独立组件，尚未接进跑道）。
-   画布按素材人体区 308×290 的比例裁剪，高度约 64px；腾空与残影允许越出画布。
-   旧小人样式（.pl-track-runner* / .pl-runway* / .pl-dust / .pl-jet）阶段二接线后再清理，此处不动。 */
-.pl-runclip{position:relative;display:block;width:68px;height:64px;color:var(--dsw-alias-brand-primary);pointer-events:none;overflow:visible}
+   画布按素材人体区 308×290 的比例裁剪，高度与宽度走 --pl-runner-h / --pl-runner-w 令牌；腾空与残影允许越出画布。 */
+.pl-runclip{position:relative;display:block;width:calc(var(--pl-runner-w));height:var(--pl-runner-h);color:var(--dsw-alias-brand-primary);pointer-events:none;overflow:visible}
+/* 离开视口：只暂停帧轮播（动画进度保留），回视口继续；停帧层不受影响。 */
+.pl-runclip-paused .pl-runclip-svg [class*="-f "]{animation-play-state:paused}
 .pl-runclip-svg{position:absolute;left:0;top:0;width:100%;height:100%;display:block;overflow:visible;opacity:1;transition:opacity 80ms linear}
 .pl-runclip-svg.pl-runclip-out{opacity:0}
 /* 停帧：减少动态效果或非运行状态时，只显示第 0 帧（奔跑态）或单帧素材（站姿 / 腾空）。 */
 .pl-runclip-still .plrc-run-f{animation:none;opacity:0}
 .pl-runclip-still .plrc-run-f0{opacity:1}
-@media (prefers-reduced-motion: reduce){.pl-runclip-svg [class*="-f "],.pl-runclip-svg [class*="-f0"]{animation:none;opacity:0}.pl-runclip-svg .plrc-run-f0{opacity:1}}
+@media (prefers-reduced-motion: reduce){.pl-runclip-svg [class*="-f "],.pl-runclip-svg [class*="-f0"]{animation:none;opacity:0}.pl-runclip-svg .plrc-run-f0{opacity:1}.pl-runclip-paused .pl-runclip-svg [class*="-f "]{animation-play-state:running}}

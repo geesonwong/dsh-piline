@@ -4,98 +4,19 @@ import { Avatar } from '../../components/Avatar';
 import { TimeCell, nodeDisplayStatus, nodeOwnerOf, nodeStatusText, taskSegments } from '../../lib/format';
 import { absoluteTime } from '../../lib/text-utils';
 import { openAgentSession } from '../../bridge/resource';
-import { useResize } from '../../store/piline-store';
+import { useInViewport, useResize } from '../../store/piline-store';
 import { TRACK_CELL_MIN_WIDTH, TRACK_CELL_OVERLAP, runnerAnchor, runnerX, trackCardCover, trackCardLayout, trackCells, trackDuration, trackGrassPercent, trackTiltDeg, trackToneClass } from '../../lib/node-track';
 import type { TrackDurationUnit } from '../../lib/node-track';
 import type { CellBox, TrackCell } from '../../lib/node-track';
-import { nextRunnerMove, runnerMoveState } from '../../lib/runner-moves';
-import type { RunnerMoveName, RunnerMoveState } from '../../lib/runner-moves';
-import { RUNNER_HEAD_RADIUS, RUNNER_POSES, RUNNER_STAND_POSE } from '../../lib/runner-poses';
-import type { RunnerActionName, RunnerPoint, RunnerPose } from '../../lib/runner-poses';
+import { nextRunnerMove, runnerClipStatusFor, runnerMoveState } from '../../lib/runner-moves';
+import type { RunnerMoveState } from '../../lib/runner-moves';
+import { RunnerClip } from './RunnerClip';
 import type { SetToast, UiRow } from '../../lib/types';
 import { taskStatusOf } from '../../../shared/status';
 
 const agentName = (a: { displayName?: unknown; name?: unknown } | null | undefined): string => String(a?.displayName || a?.name || '');
 
 type AgentLike = { name?: string; displayName?: string; avatarSeed?: string; avatarColor?: string; [key: string]: unknown };
-
-const runnerPath = (points: readonly RunnerPoint[]): string =>
-  points.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x} ${p.y}`).join(' ');
-const runnerFootPath = (ankle: RunnerPoint): string => `M ${ankle.x} ${ankle.y} L ${ankle.x + 3} ${ankle.y}`;
-
-function RunnerFigure({ running, move }: { running: boolean; move: RunnerMoveName }) {
-  /* 过渡映射（阶段一 → 阶段二）：调度层已换成新素材的动作名（pant/cheer），旧的关节坐标小人还没有这两个动作，先借 rest/doubleJump 显示；阶段二换成新的墨笔小人组件后删除这一行。 */
-  const action: RunnerActionName = move === 'pant' ? 'rest' : move === 'cheer' ? 'doubleJump' : move;
-  const [frameIndex, setFrameIndex] = useState(0);
-  const [reduceMotion, setReduceMotion] = useState(() => {
-    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
-    return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  });
-
-  useEffect(() => {
-    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
-    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
-    const sync = () => setReduceMotion(mq.matches);
-    sync();
-    mq.addEventListener?.('change', sync);
-    return () => mq.removeEventListener?.('change', sync);
-  }, []);
-
-  /* 姿势关键帧时钟：只按关键帧时长推进，不改变 runner-moves 的动作调度。 */
-  useEffect(() => {
-    setFrameIndex(0);
-    if (!running || reduceMotion) return;
-    const spec = RUNNER_POSES[action];
-    if (!spec.frames.length) return;
-    let idx = 0;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const advance = () => {
-      timer = setTimeout(() => {
-        if (idx >= spec.frames.length - 1) {
-          if (!spec.loop) return;
-          idx = 0;
-        } else {
-          idx += 1;
-        }
-        setFrameIndex(idx);
-        advance();
-      }, spec.frames[idx].durationMs);
-    };
-    advance();
-    return () => { if (timer !== undefined) clearTimeout(timer); };
-  }, [running, action, reduceMotion]);
-
-  const spec = RUNNER_POSES[action];
-  const frame = running ? spec.frames[Math.min(frameIndex, spec.frames.length - 1)] : null;
-  const pose: RunnerPose = frame ? frame.pose : RUNNER_STAND_POSE;
-  const showBottle = running && action === 'drink' && frame?.holding === 'near';
-  const forearmX = pose.nearWrist.x - pose.nearElbow.x;
-  const forearmY = pose.nearWrist.y - pose.nearElbow.y;
-  const bottleAngle = forearmX === 0 && forearmY === 0 ? 0 : Math.atan2(forearmY, forearmX) * 180 / Math.PI;
-  const cls = 'pl-track-runner-figure' + (running ? ' run' : ' stand') + ' move-' + (running ? move : 'stand');
-  return (
-    <span className={cls}>
-      <span className="pl-track-runner-pose">
-        <svg viewBox={`0 0 ${36} ${34}`} width="34" height="32" aria-hidden="true" focusable="false">
-          <circle className="pl-run-head" cx={pose.head.x} cy={pose.head.y} r={RUNNER_HEAD_RADIUS} />
-          <path className="pl-run-torso" d={runnerPath([pose.neck, pose.hip])} />
-          <path className="pl-run-arm near" d={runnerPath([pose.nearShoulder, pose.nearElbow, pose.nearWrist])} />
-          <path className="pl-run-arm far pl-run-far" d={runnerPath([pose.farShoulder, pose.farElbow, pose.farWrist])} />
-          <path className="pl-run-leg near" d={runnerPath([pose.nearHip, pose.nearKnee, pose.nearAnkle])} />
-          <path className="pl-run-leg far pl-run-far" d={runnerPath([pose.farHip, pose.farKnee, pose.farAnkle])} />
-          <path className="pl-run-foot near" d={runnerFootPath(pose.nearAnkle)} />
-          <path className="pl-run-foot far pl-run-far" d={runnerFootPath(pose.farAnkle)} />
-          {showBottle ? (
-            <g className="pl-run-bottle" transform={`translate(${pose.nearWrist.x} ${pose.nearWrist.y}) rotate(${bottleAngle})`}>
-              <rect x="0" y="-1.2" width="4.2" height="2.4" rx="1" />
-              <path d="M 4.2 0 L 5.2 0" />
-            </g>
-          ) : null}
-        </svg>
-      </span>
-    </span>
-  );
-}
 
 const DURATION_LABEL: Record<TrackDurationUnit, string> = {
   sec: 'tasks.track.durationSec',
@@ -138,6 +59,8 @@ export function NodeTrack({ task, agents, ctx, openTask, setToast }: {
   const anchor = runnerAnchor(taskStatus, cells);
   const [runnerPos, setRunnerPos] = useState<number | null>(null);
   const [move, setMove] = useState<RunnerMoveState>(() => runnerMoveState('run', Math.random));
+  /* 墨笔小人容器的视口观察（hook 必须在任何提前 return 之前调用，见 hooks-order 守卫）。 */
+  const [runnerRef, runnerInView] = useInViewport<HTMLDivElement>();
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [focusedId, setFocusedId] = useState<string | null>(null);
   const [viewport, setViewport] = useState({ width: 0, min: TRACK_CELL_MIN_WIDTH, overlap: TRACK_CELL_OVERLAP });
@@ -219,7 +142,8 @@ export function NodeTrack({ task, agents, ctx, openTask, setToast }: {
     '--pl-runway-grass-end': grassEnd.toFixed(2) + '%',
     '--pl-runway-sand-start': sandStart.toFixed(2) + '%',
   } as React.CSSProperties;
-  const showDust = running && move.move === 'run';
+  /* 墨笔小人：只有任务 running 且环节在进行时才播片段；离开视口时只暂停动画不卸载（IntersectionObserver，见 useInViewport）。 */
+  const clipStatus = runnerClipStatusFor(taskStatus);
   const activeId = hoveredId ?? focusedId;
 
   return (
@@ -326,13 +250,8 @@ export function NodeTrack({ task, agents, ctx, openTask, setToast }: {
               );
             })}
             {anchor && runnerPos != null ? (
-              <div className="pl-track-runner" style={{ transform: `translateX(${runnerPos}px)` }} role="img" aria-label={tr('tasks.track.runnerAria')}>
-                {showDust ? (
-                  <span className="pl-track-fx" aria-hidden="true">
-                    <i className="pl-dust a" /><i className="pl-dust b" /><i className="pl-dust c" /><i className="pl-jet" />
-                  </span>
-                ) : null}
-                <RunnerFigure running={running} move={move.move} />
+              <div ref={runnerRef} className="pl-track-runner" style={{ transform: `translateX(${runnerPos}px)` }} role="img" aria-label={tr('tasks.track.runnerAria')}>
+                <RunnerClip move={move.move} status={clipStatus} paused={!runnerInView} />
               </div>
             ) : null}
           </div>
