@@ -82,23 +82,9 @@ button.pl-track-person:hover .nm2{text-decoration:underline;text-underline-offse
 .pl-track-runner svg{display:block;overflow:visible}
 .pl-track-runner svg path{fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
 .pl-track-runner svg .pl-run-head{fill:currentColor;stroke:none}
-.pl-run-torso{transform-box:fill-box;transform-origin:center bottom;transform:rotate(-10deg)}
-.pl-run-arm,.pl-run-leg{transform-box:fill-box}
-.pl-run-arm.back{transform-origin:100% 20%}
-.pl-run-arm.front{transform-origin:0% 15%}
-.pl-run-leg.back{transform-origin:100% 0%}
-.pl-run-leg.front{transform-origin:0% 0%}
-.pl-track-runner-figure.run.move-run{animation:pl-track-bob .48s ease-in-out infinite}
-.pl-track-runner-figure.run.move-run .pl-run-arm.front,.pl-track-runner-figure.run.move-run .pl-run-leg.back{animation:pl-track-swing-a .48s ease-in-out infinite}
-.pl-track-runner-figure.run.move-run .pl-run-arm.back,.pl-track-runner-figure.run.move-run .pl-run-leg.front{animation:pl-track-swing-b .48s ease-in-out infinite}
-.pl-track-runner-figure.run.move-jump .pl-track-runner-pose{animation:pl-track-jump .46s cubic-bezier(.34,1.4,.64,1)}
-.pl-track-runner-figure.run.move-jump .pl-run-arm.front,.pl-track-runner-figure.run.move-jump .pl-run-leg.back{transform:rotate(24deg)}
-.pl-track-runner-figure.run.move-jump .pl-run-arm.back,.pl-track-runner-figure.run.move-jump .pl-run-leg.front{transform:rotate(-24deg)}
-.pl-track-runner-figure.run.move-wipe .pl-run-arm.front{animation:pl-run-wipe .45s ease-in-out infinite alternate}
-.pl-track-runner-figure.run.move-pant .pl-track-runner-pose{animation:pl-run-pant .42s ease-in-out infinite alternate}
-.pl-track-runner-figure.run.move-drink .pl-run-arm.front{animation:pl-run-drink .5s ease-in-out infinite alternate}
-.pl-track-runner-figure.is-halt{animation:none}
-.pl-track-runner-figure.is-halt .pl-run-arm,.pl-track-runner-figure.is-halt .pl-run-leg{animation:none}
+.pl-track-runner svg .pl-run-far{stroke:var(--pl-runner-far)}
+.pl-track-runner svg .pl-run-bottle rect{fill:var(--dsw-alias-bg-layer-1);stroke:currentColor;stroke-width:1.2}
+.pl-track-runner svg .pl-run-bottle path{stroke-width:1.2}
 .pl-track-fx{position:absolute;left:0;bottom:0;width:0;height:0;z-index:-1;pointer-events:none}
 .pl-track-fx i{position:absolute;display:block;pointer-events:none;opacity:0}
 .pl-dust{width:5px;height:5px;border-radius:50%;background:var(--pl-runner-dust)}
@@ -106,16 +92,9 @@ button.pl-track-person:hover .nm2{text-decoration:underline;text-underline-offse
 .pl-dust.b{left:-8px;bottom:3px;width:4px;height:4px;animation:pl-dust-puff .72s ease-out .18s infinite}
 .pl-dust.c{left:-11px;bottom:0;width:3px;height:3px;animation:pl-dust-puff .8s ease-out .36s infinite}
 .pl-jet{left:-6px;bottom:4px;width:9px;height:3px;border-radius:3px;background:var(--pl-runner-dust);animation:pl-dust-jet .55s ease-out infinite}
-@keyframes pl-track-bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-2px)}}
-@keyframes pl-track-swing-a{0%,100%{transform:rotate(28deg)}50%{transform:rotate(-28deg)}}
-@keyframes pl-track-swing-b{0%,100%{transform:rotate(-28deg)}50%{transform:rotate(28deg)}}
-@keyframes pl-track-jump{0%{transform:translate(0,0)}40%{transform:translate(5px,-10px)}100%{transform:translate(0,0)}}
-@keyframes pl-run-wipe{from{transform:rotate(0)}to{transform:rotate(-105deg)}}
-@keyframes pl-run-drink{from{transform:rotate(0)}to{transform:rotate(-95deg)}}
-@keyframes pl-run-pant{from{transform:translateY(0) scaleY(.97)}to{transform:translateY(-1px) scaleY(1.03)}}
 @keyframes pl-dust-puff{0%{transform:translate(0,0) scale(.5);opacity:.75}70%{opacity:.35}100%{transform:translate(-14px,-8px) scale(1.5);opacity:0}}
 @keyframes pl-dust-jet{0%{transform:translate(0,0) scaleX(.4);opacity:.7}100%{transform:translate(-16px,-1px) scaleX(1.6);opacity:0}}
-@media (prefers-reduced-motion: reduce){.pl-track-runner-figure,.pl-track-runner-pose,.pl-run-arm,.pl-run-leg,.pl-track-fx i{animation:none!important}.pl-track-fx{display:none}}
+@media (prefers-reduced-motion: reduce){.pl-track-fx i{animation:none!important}.pl-track-fx{display:none}}
 .pl-task-progress-cells{display:flex;align-items:center;gap:2px;width:100%;height:7px}
 .pl-track-pcell{display:block;flex:1 1 0;min-width:3px;height:100%;border-radius:2px;background:var(--pl-track-pcell-off)}
 .pl-track-pcell.lit{background:var(--pl-track-tone);box-shadow:0 0 4px color-mix(in srgb,var(--pl-track-tone) 55%,transparent)}

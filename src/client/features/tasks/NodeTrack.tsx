@@ -9,8 +9,10 @@ import { useResize } from '../../store/piline-store';
 import { TRACK_CELL_MIN_WIDTH, runnerAnchor, runnerX, trackCardLayout, trackCells, trackDuration, trackGrassPercent, trackToneClass } from '../../lib/node-track';
 import type { TrackDurationUnit } from '../../lib/node-track';
 import type { CellBox, TrackCell } from '../../lib/node-track';
-import { nextRunnerMove, runnerMoveIsHalt, runnerMoveState } from '../../lib/runner-moves';
+import { nextRunnerMove, runnerMoveState } from '../../lib/runner-moves';
 import type { RunnerMoveName, RunnerMoveState } from '../../lib/runner-moves';
+import { RUNNER_HEAD_RADIUS, RUNNER_POSES, RUNNER_STAND_POSE } from '../../lib/runner-poses';
+import type { RunnerActionName, RunnerPoint, RunnerPose } from '../../lib/runner-poses';
 import type { SetToast, UiRow } from '../../lib/types';
 import { SESSION_STATUS_LABEL, taskStatusOf } from '../../../shared/status';
 
@@ -18,19 +20,77 @@ const agentName = (a: { displayName?: unknown; name?: unknown } | null | undefin
 
 type AgentLike = { name?: string; displayName?: string; avatarSeed?: string; avatarColor?: string; [key: string]: unknown };
 
+const runnerPath = (points: readonly RunnerPoint[]): string =>
+  points.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x} ${p.y}`).join(' ');
+const runnerFootPath = (ankle: RunnerPoint): string => `M ${ankle.x} ${ankle.y} L ${ankle.x + 3} ${ankle.y}`;
+
 function RunnerFigure({ running, move }: { running: boolean; move: RunnerMoveName }) {
-  const halt = running && runnerMoveIsHalt(move);
-  const cls = 'pl-track-runner-figure' + (running ? ' run' : ' stand') + ' move-' + (running ? move : 'stand') + (halt ? ' is-halt' : '');
+  const action: RunnerActionName = move;
+  const [frameIndex, setFrameIndex] = useState(0);
+  const [reduceMotion, setReduceMotion] = useState(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
+    return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  });
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const sync = () => setReduceMotion(mq.matches);
+    sync();
+    mq.addEventListener?.('change', sync);
+    return () => mq.removeEventListener?.('change', sync);
+  }, []);
+
+  /* 姿势关键帧时钟：只按关键帧时长推进，不改变 runner-moves 的动作调度。 */
+  useEffect(() => {
+    setFrameIndex(0);
+    if (!running || reduceMotion) return;
+    const spec = RUNNER_POSES[action];
+    if (!spec.frames.length) return;
+    let idx = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const advance = () => {
+      timer = setTimeout(() => {
+        if (idx >= spec.frames.length - 1) {
+          if (!spec.loop) return;
+          idx = 0;
+        } else {
+          idx += 1;
+        }
+        setFrameIndex(idx);
+        advance();
+      }, spec.frames[idx].durationMs);
+    };
+    advance();
+    return () => { if (timer !== undefined) clearTimeout(timer); };
+  }, [running, action, reduceMotion]);
+
+  const spec = RUNNER_POSES[action];
+  const frame = running ? spec.frames[Math.min(frameIndex, spec.frames.length - 1)] : null;
+  const pose: RunnerPose = frame ? frame.pose : RUNNER_STAND_POSE;
+  const showBottle = running && action === 'drink' && frame?.holding === 'near';
+  const forearmX = pose.nearWrist.x - pose.nearElbow.x;
+  const forearmY = pose.nearWrist.y - pose.nearElbow.y;
+  const bottleAngle = forearmX === 0 && forearmY === 0 ? 0 : Math.atan2(forearmY, forearmX) * 180 / Math.PI;
+  const cls = 'pl-track-runner-figure' + (running ? ' run' : ' stand') + ' move-' + (running ? move : 'stand');
   return (
     <span className={cls}>
       <span className="pl-track-runner-pose">
-        <svg viewBox="0 0 36 34" width="34" height="32" aria-hidden="true" focusable="false">
-          <circle className="pl-run-head" cx="26" cy="7" r="3.4" />
-          <g className="pl-run-torso"><path d="M22.4 11.5 L14 19.5" /></g>
-          <g className="pl-run-arm back"><path d="M21 12.6 L14.5 10.4 L10.5 13" /></g>
-          <g className="pl-run-arm front"><path d="M22 12.8 L27.2 17 L31.4 15.2" /></g>
-          <g className="pl-run-leg back"><path d="M14 19.5 L7.2 20.6 L3.4 27" /></g>
-          <g className="pl-run-leg front"><path d="M14 19.5 L20.4 24.2 L19.6 31" /></g>
+        <svg viewBox={`0 0 ${36} ${34}`} width="34" height="32" aria-hidden="true" focusable="false">
+          <circle className="pl-run-head" cx={pose.head.x} cy={pose.head.y} r={RUNNER_HEAD_RADIUS} />
+          <path className="pl-run-torso" d={runnerPath([pose.neck, pose.hip])} />
+          <path className="pl-run-arm near" d={runnerPath([pose.nearShoulder, pose.nearElbow, pose.nearWrist])} />
+          <path className="pl-run-arm far pl-run-far" d={runnerPath([pose.farShoulder, pose.farElbow, pose.farWrist])} />
+          <path className="pl-run-leg near" d={runnerPath([pose.nearHip, pose.nearKnee, pose.nearAnkle])} />
+          <path className="pl-run-leg far pl-run-far" d={runnerPath([pose.farHip, pose.farKnee, pose.farAnkle])} />
+          <path className="pl-run-foot near" d={runnerFootPath(pose.nearAnkle)} />
+          <path className="pl-run-foot far pl-run-far" d={runnerFootPath(pose.farAnkle)} />
+          {showBottle ? (
+            <g className="pl-run-bottle" transform={`translate(${pose.nearWrist.x} ${pose.nearWrist.y}) rotate(${bottleAngle})`}>
+              <rect x="0" y="-1.2" width="4.2" height="2.4" rx="1" />
+              <path d="M 4.2 0 L 5.2 0" />
+            </g>
+          ) : null}
         </svg>
       </span>
     </span>
