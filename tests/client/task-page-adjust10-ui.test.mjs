@@ -15,7 +15,7 @@ test('调整 10/16：卡片高度走令牌、无 opacity，活跃/非活跃只�
   const hm = /--pl-track-card-h:(\d+(?:\.\d+)?)px/.exec(tokensCss);
   assert.ok(hm, '卡片高度令牌存在');
   assert.ok(Number(hm[1]) <= 84, `卡片高度必须 ≤84px，当前 ${hm[1]}px`);
-  assert.match(tasksCss, /\.pl-track-cells\{[^}]*height:calc\(var\(--pl-track-card-h\) \+ var\(--pl-track-lift\) \+ var\(--pl-track-card-grow\)\)/, '调整 20：行高 = 卡片高度 + 下沉量 + 展开增量');
+  assert.match(tasksCss, /\.pl-track-cells\{[^}]*height:calc\(var\(--pl-track-card-h\) \+ var\(--pl-track-lift\)\)/, '调整 21：行高 = 卡片高度 + 默认下沉量，不预留展开增量');
   assert.match(tasksCss, /\.pl-track-cell\{[^}]*line-height:1\.07/, '卡片行高压缩到 1.07');
   assert.ok(!tokensCss.includes('--pl-track-dim-opacity'), '不透明度令牌已删除');
   assert.ok(!tasksCss.includes('--pl-track-dim-opacity'), 'CSS 不再引用不透明度令牌');
@@ -59,7 +59,7 @@ test('调整 16/20：两行定版——名称、状态标签+直接时间；悬�
   const right = /\.pl-track-right\{([^}]*)\}/.exec(tasksCss)?.[1] || '';
   assert.match(right, /gap:2px/, '右栏两行间距 2px');
   assert.match(right, /overflow:visible/, '悬停追加内容不被右栏裁切');
-  assert.match(tasksCss, /\.pl-track-head\{[^}]*height:19px/, '标题行高 19px');
+  assert.match(tasksCss, /\.pl-track-head\{[^}]*height:24px/, '调整 21：标题行高 24px');
   assert.match(tasksCss, /\.pl-track-sub\{[^}]*height:17px/, '状态/时间行高 17px');
   assert.match(tasksCss, /\.pl-track-status\{[^}]*color:var\(--pl-track-tone\)/, '状态标签与文字走状态色');
   assert.match(tasksCss, /\.pl-track-dot\{[^}]*background:var\(--pl-track-tone\)/, '状态点走状态色');
@@ -70,16 +70,17 @@ test('调整 16/20：两行定版——名称、状态标签+直接时间；悬�
   assert.ok(!/\.pl-track-cell:hover \.pl-track-(head|sub)/.test(tasksCss), '首两行不因悬停改排版');
   assert.match(nodeTrackTsx, /className="pl-track-head"[\s\S]*?pl-track-name[\s\S]*?<\/div>\s*<div className="pl-track-sub">/, '调整 19：第一行只有环节名称');
   assert.ok(!nodeTrackTsx.includes('pl-track-seq"'), '右栏不再显示序号');
-  assert.match(nodeTrackTsx, /className="pl-track-sub"[\s\S]*?pl-track-status[\s\S]*?pl-track-dot[\s\S]*?pl-track-status-txt[\s\S]*?\{statusWord\}[\s\S]*?pl-track-last[\s\S]*?<TimeCell/, '第二行是状态标签 + 直接时间');
-  assert.match(nodeTrackTsx, /className="pl-track-extra">\s*\{durText[^\n]*\n\s*\{startedAt[^\n]*startedText/, '调整 20：追加行先耗时、后开始时间');
+  assert.match(nodeTrackTsx, /className="pl-track-sub"[\s\S]*?pl-track-status[\s\S]*?pl-track-dot[\s\S]*?pl-track-status-txt[\s\S]*?\{statusWord\}[\s\S]*?pl-track-last[\s\S]*?<TimeCell/, '第二行是状态标签 + 结束时间');
+  assert.match(nodeTrackTsx, /className="pl-track-extra">\s*\{durText[^\n]*\n\s*<span className="pl-track-tag">\{startedText\}<\/span>/, '调整 20：追加行先耗时、后开始时间');
   assert.match(tasksCss, /\.pl-track-extra\{position:absolute;left:var\(--pl-track-pad\);right:8px/, '追加区对齐卡片左内边距');
-  assert.ok(!nodeTrackTsx.includes('pl-track-role') && !nodeTrackTsx.includes('pl-track-sess') && !nodeTrackTsx.includes('pl-track-desc') && !nodeTrackTsx.includes('pl-track-pill'), '角色/会话标记/说明/药丸均删除');
+  assert.ok(!nodeTrackTsx.includes('pl-track-role') && !nodeTrackTsx.includes('pl-track-sess') && !nodeTrackTsx.includes('pl-track-pill'), '角色/会话标记/药丸删除');
+  assert.ok(!/className="pl-track-head"[\s\S]*?<div className="pl-track-extra">[\s\S]*?pl-track-desc/.test(nodeTrackTsx.slice(nodeTrackTsx.indexOf('pl-track-head'), nodeTrackTsx.indexOf('pl-track-extra'))), '前两行里没有说明（调整 21：说明只在展示状态的第四、五行）');
   assert.ok(!tokensCss.includes('--pl-track-tilt:5deg'), '不再固定 5deg 倾斜角');
   assert.match(nodeTrackTsx, /'--pl-track-tilt': `\$\{box\.tiltDeg\}deg`/, '每张卡的角度来自 trackCardLayout 输出');
   assert.match(tasksCss, /\.pl-track-cell\{[^}]*transform:translateY\(var\(--pl-track-lift\)\) rotate\(0deg\)/, '调整 19：默认正面且下沉一个令牌');
   assert.match(tasksCss, /\.pl-track-cell:hover,\.pl-track-cell:focus-within,\.pl-track-cell\.is-active\{[^}]*transform:translateY\(0\) rotate\(var\(--pl-track-tilt\)\)/, '悬停/聚焦/激活：归零并按每卡角度倾斜');
   assert.match(tasksCss, /transition:[^}]*transform var\(--pl-dur-2\) ease/, '倾斜↔摆正有 transform 过渡');
-  assert.match(tokensCss, /--pl-track-card-h-expanded:78px/, '悬停高度令牌 78px');
+  assert.match(tokensCss, /--pl-track-card-h-expanded:105px/, '调整 21：展开高度 105px（五行）');
   assert.match(tokensCss, /--pl-track-card-shadow-rest:0 1px 2px/, '两套主题都有默认轻阴影令牌');
   assert.match(tokensCss, /--pl-track-card-shadow-hover:0 6px 18px/, '两套主题都有悬停阴影令牌');
 });
@@ -114,7 +115,7 @@ test('调整 10：进度格无边框、统一灰底，亮灯为状态色实心+�
   assert.ok(!/\.pl-track-pcell[^{]*\{[^}]*opacity\s*:/.test(tasksCss), '进度格不使用 opacity');
 });
 
-test('调整 16/20：开始/耗时数据来源保留，角色/会话状态/说明/旧文案键清理，字典总数 995', () => {
+test('调整 16/20：开始/耗时数据来源保留，角色/会话状态/说明/旧文案键清理，字典总数 996', () => {
   assert.match(repo, /n\.assigneeRuntimeStatus/, 'SELECT 取运行时状态以决定会话 id 是否可打开');
   assert.ok(repo.includes('n.prompt'), 'SELECT 仍取 nodes.prompt：决策弹框仍读它');
   assert.ok(!repo.includes('assigneeRole') && repo.includes('assigneeSessionStatus') && repo.includes('assigneeSessionName') && repo.includes('assigneeRuntimeName'), '节点行不再投影已删除字段');
@@ -139,6 +140,6 @@ test('调整 16/20：开始/耗时数据来源保留，角色/会话状态/说�
     assert.equal(dict.en[gone], undefined, `${gone} en deleted`);
     assert.ok(!nodeTrackTsx.includes(gone), `${gone} not referenced`);
   }
-  assert.equal(dict.meta.totals.zh, 995);
-  assert.equal(dict.meta.totals.en, 995);
+  assert.equal(dict.meta.totals.zh, 996);
+  assert.equal(dict.meta.totals.en, 996);
 });

@@ -42,12 +42,12 @@ test('调整 16(b)：默认/悬停/激活下前两行 DOM 相同、无状态分�
   assert.ok(!/activeId|hoveredId|focusedId|is-active|is-live/.test(firstTwo), '前两行不依赖状态分支');
   assert.ok(!firstTwo.includes('pl-track-seq'), '调整 19：右栏不再有序号');
   assert.match(nodeTrackTsx, /<div className="pl-track-left">\s*<span className="pl-track-seq-ava" aria-hidden="true">\{c\.seq\}<\/span>\s*\{person\}/, '调整 19：序号在左栏头像位');
-  assert.match(firstTwo, /pl-track-sub[\s\S]*?pl-track-status[\s\S]*?pl-track-dot[\s\S]*?pl-track-status-txt[\s\S]*?\{statusWord\}[\s\S]*?pl-track-last[\s\S]*?<TimeCell/, '第二行：状态标签+直接时间');
+  assert.match(firstTwo, /pl-track-sub[\s\S]*?pl-track-status[\s\S]*?pl-track-dot[\s\S]*?pl-track-status-txt[\s\S]*?\{statusWord\}[\s\S]*?pl-track-last[\s\S]*?<TimeCell/, '第二行：状态标签+结束时间');
   assert.ok(!/pl-track-role|pl-track-sess|pl-track-desc|pl-track-pill/.test(firstTwo), '角色/会话标记/说明/药丸不得出现在前两行');
   assert.ok(!/\.pl-track-cell(:hover|:focus-within|\.is-active)[^{]*\{[^}]*padding-right/.test(tasksCss), '悬停不得改变 padding-right 挤压前两行');
   assert.ok(!/\.pl-track-cell(:hover|:focus-within|\.is-active)[^{]*\{[^}]*(height:var\(--pl-track-card-h-expanded\)[^}]*)?line-height/.test(tasksCss), '悬停不得改变行高');
   assert.ok(!/\.pl-track-cell:hover \.pl-track-(head|sub|name|status|last)/.test(tasksCss), '悬停不得改前两行内部布局');
-  assert.match(rule('pl-track-head'), /height:19px/);
+  assert.match(rule('pl-track-head'), /height:24px/, '调整 21：标题行高 24px');
   assert.match(rule('pl-track-sub'), /height:17px/);
   assert.ok(!nodeTrackTsx.includes('tasks.track.lastActive'), '最后活跃时间不再带前缀');
 });
@@ -65,7 +65,7 @@ test('调整 16(c)/19：倾斜角由卡片宽度纯函数算出，左右两端�
   assert.match(rule('pl-track-cell'), /transform:translateY\(var\(--pl-track-lift\)\) rotate\(0deg\)/, '调整 19：默认正面且下沉');
   assert.match(tasksCss, /\.pl-track-cell:hover,\.pl-track-cell:focus-within,\.pl-track-cell\.is-active\{[^}]*transform:translateY\(0\) rotate\(var\(--pl-track-tilt\)\)/, '悬停/聚焦/激活：归零并倾斜');
   assert.match(rule('pl-track-cell'), /transition:[^}]*height var\(--pl-dur-2\)[^}]*transform var\(--pl-dur-2\) ease/);
-  assert.match(tasksCss, /@media \(prefers-reduced-motion: reduce\)\{\.pl-track-cell,\.pl-track-extra,\.pl-track-ava,\.pl-track-seq-ava\{transition:none\}\}/, '调整 19：减少动态下卡片与序号/头像切换都不过渡');
+  assert.match(tasksCss, /@media \(prefers-reduced-motion: reduce\)\{\.pl-track-cell,\.pl-track-extra,\.pl-track-desc,\.pl-track-ava,\.pl-track-seq-ava\{transition:none\}\}/, '调整 19：减少动态下卡片与序号/头像切换都不过渡');
   assert.ok(!tokensCss.includes('--pl-track-tilt:5deg'), '旧固定 5deg 令牌已删除');
 });
 
@@ -104,13 +104,13 @@ test('调整 16(e)：仓库源码不再出现 assigneeRole / assigneeSessionStat
   assert.equal(dict.zh['session.status.closed'], '已关闭');
   assert.equal(dict.en['session.status.closed'], 'Closed');
   assert.equal(dict.zh['tasks.track.started'], '{t} 开始');
-  assert.equal(dict.meta.totals.zh, 995);
-  assert.equal(dict.meta.totals.en, 995);
+  assert.equal(dict.meta.totals.zh, 996);
+  assert.equal(dict.meta.totals.en, 996);
 });
 
 test('调整 16/20：悬停追加耗时与开始时间（复合单位、友好时间），字典总数与历史键同步', () => {
-  assert.match(nodeTrackTsx, /className="pl-track-extra">\s*\{durText[^\n]*\n\s*\{startedAt[^\n]*startedText/, '调整 20：追加行先耗时、后开始时间');
-  assert.match(nodeTrackTsx, /const startedText = startedAt != null \? tr\('tasks\.track\.started', \{ t: timeLabel\(startedAt\) \}\) : ''/, '调整 20：开始时间走友好时间');
+  assert.match(nodeTrackTsx, /className="pl-track-extra">\s*\{durText[^\n]*\n\s*<span className="pl-track-tag">\{startedText\}<\/span>/, '调整 20：追加行先耗时、后开始时间');
+  assert.match(nodeTrackTsx, /const startedText = startedAt != null \? tr\('tasks\.track\.started', \{ t: timeLabel\(startedAt\) \}\) : tr\('tasks\.track\.notStarted'\)/, '调整 20/21：开始时间走友好时间，未开始有文案');
   assert.match(nodeTrackTsx, /const durText = durationText\(dur\);/, '调整 20：复合单位耗时');
   assert.equal(nodeTrackTsx.includes('ELAPSED_LABEL'), false, '旧的「已用/耗时」单单位词表删除');
   assert.match(rule('pl-track-extra'), /max-height:0/);
@@ -119,6 +119,6 @@ test('调整 16/20：悬停追加耗时与开始时间（复合单位、友好�
     assert.equal(dict.zh[gone], undefined);
     assert.equal(dict.en[gone], undefined);
   }
-  assert.equal(tokensCss.includes('--pl-track-card-h-expanded:78px'), true);
+  assert.equal(tokensCss.includes('--pl-track-card-h-expanded:105px'), true);
   assert.equal(tokensCss.includes('--pl-track-card-shadow:0 4px 14px'), false, '旧悬停阴影令牌删除');
 });

@@ -176,7 +176,9 @@ export function NodeTrack({ task, agents, ctx, openTask, setToast }: {
               const dur = durationMs == null ? null : trackDuration(durationMs);
               const durText = durationText(dur);
               /* 调整 20：开始时间走友好时间；落到「绝对时间」档时只显示日期（见 friendlyTime().date）。 */
-              const startedText = startedAt != null ? tr('tasks.track.started', { t: timeLabel(startedAt) }) : '';
+              /* 调整 21：还没开始显示「未开始」；第二行改显示结束时间（completedAt），不再用最后活跃时间。 */
+              const startedText = startedAt != null ? tr('tasks.track.started', { t: timeLabel(startedAt) }) : tr('tasks.track.notStarted');
+              const promptText = String(c.node.prompt || '').trim();
               const aria = tr('tasks.track.cellAria', { seq: c.seq, name: String(c.node.name || ''), status: statusWord || c.status, owner: label });
               const person = isHuman ? (
                 <span className="pl-track-person is-human">
@@ -234,14 +236,16 @@ export function NodeTrack({ task, agents, ctx, openTask, setToast }: {
                         <span className="pl-track-dot" aria-hidden="true" />
                         <span className="pl-track-status-txt">{statusWord}</span>
                       </span>
-                      <span className="pl-track-last"><TimeCell at={c.node.assigneeLastActiveAt as string | number | Date | null | undefined} /></span>
+                      {completedAt != null ? <span className="pl-track-last"><TimeCell at={completedAt} /></span> : null}
                     </div>
                   </div>
                   {/* 调整 20：追加区是卡片的直接子元素，绝对定位到卡片左内边距（不再对齐头像右侧）；最左是耗时，其后是开始时间。 */}
                   <div className="pl-track-extra">
                     {durText ? <span className="pl-track-tag">{durText}</span> : null}
-                    {startedAt != null ? <span className="pl-track-tag">{startedText}</span> : null}
+                    <span className="pl-track-tag">{startedText}</span>
                   </div>
+                  {/* 调整 21：第四、五行 = 环节说明，最多两行；为空整块不渲染。 */}
+                  {promptText ? <div className="pl-track-desc" title={promptText}>{promptText}</div> : null}
                 </div>
               );
             })}

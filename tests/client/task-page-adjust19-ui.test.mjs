@@ -30,7 +30,7 @@ test('调整 19 ①：默认状态下沉 --pl-track-lift，展示状态归零并
   assert.match(hoverRule, /transform:translateY\(0\) rotate\(var\(--pl-track-tilt\)\)/, '展示状态：下沉归零 + 倾斜');
   const base = rule('pl-track-cell');
   assert.match(base, /transition:[^}]*height var\(--pl-dur-2\)[^}]*transform var\(--pl-dur-2\) ease/, '高度与 transform 同一时长令牌');
-  assert.match(tasksCss, /@media \(prefers-reduced-motion: reduce\)\{\.pl-track-cell,\.pl-track-extra,\.pl-track-ava,\.pl-track-seq-ava\{transition:none\}\}/, '减少动态：卡片与序号/头像切换都不过渡');
+  assert.match(tasksCss, /@media \(prefers-reduced-motion: reduce\)\{\.pl-track-cell,\.pl-track-extra,\.pl-track-desc,\.pl-track-ava,\.pl-track-seq-ava\{transition:none\}\}/, '减少动态：卡片与序号/头像切换都不过渡');
 });
 
 test('调整 19 ②：所有卡片带极浅的自身状态色底（比例按主题），运行状态更明显，进行中用亮橙', () => {
@@ -55,11 +55,11 @@ test('调整 19 ②：所有卡片带极浅的自身状态色底（比例按主�
 test('调整 19 ③：默认状态头像位显示序号，展示状态切换为 Agent 头像；右栏不再有序号', () => {
   assert.match(nodeTrackTsx, /<div className="pl-track-left">\s*<span className="pl-track-seq-ava" aria-hidden="true">\{c\.seq\}<\/span>\s*\{person\}\s*<\/div>/, '序号在左栏、与头像同位');
   assert.ok(!nodeTrackTsx.includes('pl-track-seq"'), '右栏不再渲染序号');
-  assert.match(rule('pl-track-head'), /height:19px/, '标题行不变');
+  assert.match(rule('pl-track-head'), /height:24px/, '标题行（调整 21：24px）');
   assert.ok(!/pl-track-seq\{/.test(tasksCss), '旧的右栏序号样式已删除');
   const seq = rule('pl-track-seq-ava');
   assert.match(seq, /position:absolute;left:50%;top:0;box-sizing:border-box;width:var\(--pl-track-avatar\);height:var\(--pl-track-avatar\);margin-left:calc\(var\(--pl-track-avatar\) \/ -2\)/, '序号占据头像区域同尺寸同位');
-  assert.match(seq, /font-size:var\(--pl-font-lg\)/, '字号用令牌（调整 20：放大）');
+  assert.match(seq, /font-size:var\(--pl-font-xl\)/, '字号用令牌（调整 21：xl）');
   assert.match(seq, /opacity:1;transform:scale\(1\)/, '默认状态序号可见');
   const ava = rule('pl-track-ava');
   assert.match(ava, /width:var\(--pl-track-avatar\);height:var\(--pl-track-avatar\)/);
