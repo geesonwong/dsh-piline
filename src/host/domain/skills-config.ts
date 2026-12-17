@@ -118,8 +118,8 @@ export const discoverSystemSkillNames = (dirs: Iterable<string> = defaultSystemS
 export const fallbackReservedSkillNames = (env: Row = process.env, home = homedir()) => [...new Set([...discoverSystemSkillNames(defaultSystemSkillDirs(env, home)), ...protocolSkillNames()])].sort();
 
 export function findProjectRoot(start: string): { root: string; found: boolean } {
-  const fallback = resolve(String(start || '.'));
-  for (let dir = fallback; ;) { if (existsSync(join(dir, '.git'))) return { root: dir, found: true }; const parent = dirname(dir); if (parent === dir) return { root: fallback, found: false }; dir = parent; }
+  /* 项目根显式绑定为当前工作区路径；不再向上探测 .git，避免把 Git 当成所有项目的根判据。 */
+  return { root: resolve(String(start || '.')), found: true };
 }
 
 export const workspaceSkillDir = (root: string) => join(root, '.agents', 'skills');
@@ -342,7 +342,7 @@ export async function saveWorkspaceSkillDomain(hostCtx: Row, wctx: WorkspaceCont
   const checked = validateOwnedSkills([{ name: String(p?.name || '').trim() || '__pending-name__', files: p?.files }], { reservedNames: await hostReservedSkillNames(hostCtx, wctx.workspace.path), label: 'Skill' });
   assertCond(checked.ok, 'skills/invalid', checked.errors.join('；'));
   const skill = checked.skills[0], target = findProjectRoot(wctx.workspace.path);
-  return { skill: { name: skill.name, description: skillDescriptionOf(skill.files) }, dir: writeWorkspaceSkill(target.root, skill), skills: discoverWorkspaceSkills(target.root), warnings: target.found ? [] : [`未找到含 .git 的项目根，Skill 写到工作区路径：${target.root}`] };
+  return { skill: { name: skill.name, description: skillDescriptionOf(skill.files) }, dir: writeWorkspaceSkill(target.root, skill), skills: discoverWorkspaceSkills(target.root), warnings: [] };
 }
 
 export function deleteWorkspaceSkillDomain(wctx: WorkspaceContext, p: Row = {}, syncCb: { syncAgent: (id: string) => void; syncGraph: (id: string) => void }) {

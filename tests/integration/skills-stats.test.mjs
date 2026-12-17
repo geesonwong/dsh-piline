@@ -3,7 +3,7 @@
       各带同名覆盖提示（A 条目 shadowed=by-workspace，B 条目 shadowed=by-system）；
    ② B 工作区：磁盘目录（.agents 与 .dsh），归属（C/D）落到目录条目上时标签叠加（B+C/B+D/B+C+D）；
    ③ C/D：主人认领了但目录不在仍是 C/D 条目并标 missing（带应有路径）；
-   ④ 全局模板的 C/D（globalOwned）在两条路由都回；找不到含 .git 的项目根时 projectRootFound=false。 */
+   ④ 全局模板的 C/D（globalOwned）在两条路由都回；项目根＝工作区路径，projectRootFound 恒为 true。 */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -112,7 +112,8 @@ test('skills.stats：A 系统全局不含协议技能；引用者分全局/工�
 
     /* action 只是转发，数据断言走带注入目录的 skillsStats；action 的接线在最后一个用例冒烟。 */
     const stats = h.svc.skillsStats(true, dirs);
-    assert.ok(stats.workspace && stats.workspace.projectRootFound, '有 .git 时 projectRootFound=true');
+    assert.ok(stats.workspace && stats.workspace.projectRootFound, 'projectRootFound 恒为 true');
+    assert.equal(stats.workspace.projectRoot, h.ws, '项目根＝工作区路径，不向上探测 .git');
 
     /* A 条目：协议技能不列；来源标签 A；简介与引用计数正确。 */
     assert.ok(!byName(stats.system, 'piline-l1'), '协议技能同名目录不列');
@@ -185,14 +186,15 @@ test('skills.stats：B 工作区标签叠加（B+D）、缺失条目仍是 C/D�
   } finally { h.teardown(); }
 });
 
-test('skills.stats：无 .git 时 projectRootFound=false；全局路由回 SS 数据（A＋全局模板 C/D）', async () => {
+test('skills.stats：无 .git 时项目根仍为工作区路径且 projectRootFound=true；全局路由回 SS 数据（A＋全局模板 C/D）', async () => {
   const h = makeHarness({ projectRoot: false });
   try {
     const dirs = systemDirs(h.root);
     seedGlobalSide(h.svc);
     seedWorkspaceSide(h.svc);
     const stats = h.svc.skillsStats(true, dirs);
-    assert.equal(stats.workspace.projectRootFound, false);
+    assert.equal(stats.workspace.projectRootFound, true);
+    assert.equal(stats.workspace.projectRoot, h.ws);
     assert.ok(stats.system.some(s => s.name === 'kit-x'));
 
     const globalOnly = h.svc.skillsStats(false, dirs);

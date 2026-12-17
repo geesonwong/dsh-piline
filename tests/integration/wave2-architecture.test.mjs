@@ -264,15 +264,15 @@ test('5. Skill frontmatter-name lookup when dir differs + zero .prepare( in tool
   const ws = join(root, 'ws');
   mkdirSync(ws, { recursive: true });
   mkdirSync(join(root, '.git'));
-  const aliasDir = join(root, '.agents', 'skills', 'dir-alias-folder');
+  const aliasDir = join(ws, '.agents', 'skills', 'dir-alias-folder');
   mkdirSync(aliasDir, { recursive: true });
   writeFileSync(join(aliasDir, 'SKILL.md'), '---\nname: canonical-fm-skill\ndescription: Frontmatter name differs from folder\n---\n# Body\n');
 
   // Direct filesystem helpers find, read, and remove by frontmatter name (not folder name)
-  const listed = discoverWorkspaceSkills(root);
+  const listed = discoverWorkspaceSkills(ws);
   assert.ok(listed.some(s => s.name === 'canonical-fm-skill' && s.path === aliasDir));
-  assert.equal(findWorkspaceSkillDir(root, 'canonical-fm-skill'), aliasDir);
-  const loaded = readWorkspaceSkill(root, 'canonical-fm-skill');
+  assert.equal(findWorkspaceSkillDir(ws, 'canonical-fm-skill'), aliasDir);
+  const loaded = readWorkspaceSkill(ws, 'canonical-fm-skill');
   assert.equal(loaded.name, 'canonical-fm-skill');
   assert.ok(loaded.files['SKILL.md'].includes('# Body'));
 

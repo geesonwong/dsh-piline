@@ -138,7 +138,7 @@ export function DecisionPanel(props: UiRow) {
           <div className="pl-dp-grid"><div>
             <div className="pl-dp-sec">{tr('dp.verdict')}</div>{verdict ? <div className="pl-dp-verdict pl-md" dangerouslySetInnerHTML={{ __html: renderMarkdown(verdict) }} /> : <div className="pl-dp-note">{tr('dp.verdictEmpty')}</div>}
             {node?.prompt && verdict ? <div className="pl-dp-check">{tr('dp.check')} · {String(node.prompt)}</div> : null}
-            <div className="pl-dp-links">{task.note?.report ? <span className="pl-chip">{tr('dp.report')} · {String(task.note.report)}</span> : null}{(['requirements', 'spec', 'worktree'] as const).map((k) => (task.note?.[k] ? <span key={k} className="pl-chip">{tr(k === 'worktree' ? 'dp.branch' : 'dp.' + k)}</span> : null))}</div>
+            <div className="pl-dp-links">{task.note?.report ? <span className="pl-chip">{tr('dp.report')} · {String(task.note.report)}</span> : null}{(['requirements', 'spec', 'worktree'] as const).map((k) => (task.note?.[k] ? <span key={k} className="pl-chip">{tr(k === 'worktree' ? 'dp.workspace' : 'dp.' + k)}</span> : null))}</div>
           </div><div>
             <div className="pl-dp-sec">{tr('dp.yourDecision')}</div>
             <OptionRow label={tr('gate.approve')} desc={tr('dp.approveDesc')} on={choice === 'approve'} onClick={() => setChoice('approve')} />

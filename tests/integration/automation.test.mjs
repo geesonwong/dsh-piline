@@ -238,8 +238,8 @@ test('piline_run spawns and binds a continuable L1; missing provider degrades ho
     const spec = fake.subagents.spec;
     assert.ok(spec.prompt[0].text.includes(result.tempDir), 'L1 prompt injects the temp dir');
     assert.ok(/\.piline\/tasks\/\d{6}-T\d{3,}(\/|$)/.test(result.tempDir), 'temp dir is <YYMMDD>-T<3-digit id>');
-    assert.ok(spec.prompt[0].text.includes('不要写 Task 目录之外'), 'L1 prompt enforces dir-only collaboration');
-    assert.ok(spec.prompt[0].text.includes('只在此目录协作'), 'L1 prompt states the only-this-dir contract');
+    assert.ok(spec.prompt[0].text.includes('默认在此目录内协作'), 'L1 prompt states the default-this-dir contract');
+    assert.ok(spec.prompt[0].text.includes('以该要求为准'), 'L1 prompt allows node/project bindings to override the default dir');
     /* v0.4.0 消息机制：L1 不再派生 L2。 */
     assert.ok(spec.prompt[0].text.includes('不要自己派生 L2'), 'L1 prompt forbids deriving L2 itself');
     assert.ok(spec.prompt[0].text.includes('由引擎直接派生 L2'), 'L1 prompt says the engine derives L2s');

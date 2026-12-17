@@ -54,8 +54,8 @@ test('skill.read source A：从系统技能目录读，简介取文件头；穿�
 test('skill.read source B：.agents 与 .dsh 两个工作区目录都能读', async () => {
   const h = makeHarness();
   try {
-    const agentsBase = join(h.root, '.agents', 'skills');
-    const dshBase = join(h.root, '.dsh', 'skills');
+    const agentsBase = join(h.ws, '.agents', 'skills');
+    const dshBase = join(h.ws, '.dsh', 'skills');
     mkdirSync(join(agentsBase, 'ws-a'), { recursive: true });
     writeFileSync(join(agentsBase, 'ws-a', 'SKILL.md'), skillMd('ws-a', 'agents目录技能'));
     mkdirSync(join(dshBase, 'ws-d'), { recursive: true });
@@ -86,7 +86,7 @@ test('skill.read source C/D：磁盘有目录从磁盘读；认领了没目录 m
       .run(randomUUID(), vid, 'n1', '执行', 'agent', 'normal');
 
     /* D：Agent 归属、磁盘有目录。 */
-    const base = join(h.root, '.agents', 'skills', 'agent-skill');
+    const base = join(h.ws, '.agents', 'skills', 'agent-skill');
     mkdirSync(join(base, 'assets'), { recursive: true });
     writeFileSync(join(base, 'SKILL.md'), skillMd('agent-skill', '有目录的归属技能'));
     writeFileSync(join(base, 'assets', 'logo.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00, 0x01]));

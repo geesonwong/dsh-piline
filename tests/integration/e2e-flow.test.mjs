@@ -112,7 +112,7 @@ test('synthetic workflow: run→L1 N1→engine spawns L2→L2 N2→End, no L1 re
     const prompt = fake.calls.activations[0].prompt[0].text;
     // L1 startup prompt carries the full protocol (temp dir + division of labor)
     assert.ok(prompt.includes(run.tempDir) && /\.piline\/tasks\/\d{6}-T\d{3,}/.test(run.tempDir), 'temp dir <YYMMDD>-T<3-digit id> injected');
-    assert.ok(prompt.includes('只在此目录协作'), 'dir-only collaboration contract');
+    assert.ok(prompt.includes('默认在此目录内协作'), 'default-dir collaboration contract');
     /* v0.4.0 消息机制：L1 只做 l1_owner 环节；指派给别人的环节由引擎派生 L2，L1 不派生、不转交。 */
     assert.ok(prompt.includes('l1_owner'), 'who does what: only l1_owner nodes are the L1\'s own work');
     assert.ok(prompt.includes('由引擎直接派生 L2') && prompt.includes('不要自己派生 L2'), 'the L1 is told the engine derives L2s and it must not');
@@ -150,7 +150,7 @@ test('synthetic workflow: run→L1 N1→engine spawns L2→L2 N2→End, no L1 re
     const l2Prompt = spawn.prompt[0].text;
     assert.ok(l2Prompt.includes(run.tempDir), 'l2Prompt carries the task temp dir');
     assert.ok(/\.piline\/tasks\/\d{6}-T\d{3,}/.test(l2Prompt), 'l2Prompt carries .piline/tasks/<YYMMDD>-T<nnn>');
-    assert.ok(l2Prompt.includes('只在此目录协作'), 'l2Prompt carries the dir contract');
+    assert.ok(l2Prompt.includes('默认在此目录内协作'), 'l2Prompt carries the dir contract');
     assert.ok(l2Prompt.includes('编码实现'), 'l2Prompt names the L2 node');
     assert.ok(l2Prompt.includes('piline_node_claim') && l2Prompt.includes('piline_node_complete'), 'l2Prompt tells L2 how to work');
     assert.ok(l2Prompt.includes('最小闭环'), 'l2Prompt carries the task description');

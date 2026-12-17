@@ -87,7 +87,6 @@ export function SkillsPage(props: UiRow) {
       searchPlaceholder={tr('skills.searchPlaceholder')} searchAriaLabel={tr('skills.searchPlaceholder')} segments={sourceSegments} activeSegment={source} onSegmentChange={setSource} segmentAriaLabel={tr('skills.sourceFilterLabel')}
       right={<div className="pl-seg" role="group" aria-label={tr('skills.sortLabel')}>{([['name', 'skills.sortName'], ['refs', 'skills.sortRefs']] as const).map(([k, i18n]) => <button key={k} type="button" className={sortMode === k ? 'on' : ''} aria-pressed={sortMode === k} onClick={() => setSortMode(k)}>{tr(i18n)}</button>)}</div>}
       countText={<span className="pl-agent-count">{tr('skills.count', { n: filtered.length })}</span>}><button className="pl-button" disabled={loading} onClick={loadStats}>{tr('common.refresh')}</button></FilterBar>
-    {scope === 'workspace' && ws && !ws.projectRootFound ? <div className="pl-skills-note warn">{tr('skills.wsRootHint', { path: ws.projectRoot })}</div> : null}
     {error ? <div className="pl-skills-note warn">{tr('skills.loadError', { error })}</div> : null}
     {!error && !loading && scope === 'global' && !latestWorkspaceSessionId() ? <div className="pl-skills-note">{tr('skills.workspaceUnavailable')}</div> : null}
     {!error && !loading && fallback ? <div className="pl-skills-note">{tr('skills.workspaceRefsFallback')}</div> : null}

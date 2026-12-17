@@ -109,14 +109,14 @@ test('ownedSkills: 系统技能目录扫描跳过 .system，目录本身带 SKIL
 
 /* ===== 2. 项目根与落盘 ===== */
 
-test('findProjectRoot: 向上找到第一个含 .git 的目录；找不到回退工作区路径', () => {
+test('findProjectRoot: 项目根显式绑定为工作区路径，不探测 .git', () => {
   const root = mkdtempSync(join(tmpdir(), 'piline-root-'));
   try {
     mkdirSync(join(root, '.git'));
     const ws = join(root, 'packages', 'app');
     mkdirSync(ws, { recursive: true });
-    assert.deepEqual(findProjectRoot(ws), { root, found: true });
-    assert.deepEqual(findProjectRoot(join(tmpdir(), 'piline-no-git-xyz')), { root: join(tmpdir(), 'piline-no-git-xyz'), found: false });
+    assert.deepEqual(findProjectRoot(ws), { root: ws, found: true });
+    assert.deepEqual(findProjectRoot(join(tmpdir(), 'piline-no-git-xyz')), { root: join(tmpdir(), 'piline-no-git-xyz'), found: true });
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
@@ -287,17 +287,17 @@ test('piline_workflow_instantiate: 复制 Agent/指派/归属技能，工作区�
     assert.deepEqual(JSON.parse(node.skills_json), ['node-skill'], '节点归属技能名并进节点 skills');
 
     assert.equal(result.skills.length, 2);
-    assert.equal(readFileSync(join(h.root, '.agents', 'skills', 'node-skill', 'SKILL.md'), 'utf8'), skillFile('node-skill'));
-    assert.equal(readFileSync(join(h.root, '.agents', 'skills', 'node-skill', 'references', 'x.md'), 'utf8'), 'ref');
-    assert.equal(readFileSync(join(h.root, '.agents', 'skills', 'agent-skill', 'SKILL.md'), 'utf8'), skillFile('agent-skill'));
+    assert.equal(readFileSync(join(h.ws, '.agents', 'skills', 'node-skill', 'SKILL.md'), 'utf8'), skillFile('node-skill'));
+    assert.equal(readFileSync(join(h.ws, '.agents', 'skills', 'node-skill', 'references', 'x.md'), 'utf8'), 'ref');
+    assert.equal(readFileSync(join(h.ws, '.agents', 'skills', 'agent-skill', 'SKILL.md'), 'utf8'), skillFile('agent-skill'));
 
     /* 第二次复制：Agent 同名同类型复用；技能目录已存在 → 跳过且不覆盖。 */
-    writeFileSync(join(h.root, '.agents', 'skills', 'node-skill', 'SKILL.md'), 'sentinel');
+    writeFileSync(join(h.ws, '.agents', 'skills', 'node-skill', 'SKILL.md'), 'sentinel');
     const again = await h.call('piline_workflow_instantiate', { graphId: 'gg-1' });
     assert.ok(again.graphId && again.graphId !== result.graphId);
     for (const entry of again.agents) assert.equal(entry.reused, true);
     assert.deepEqual([...again.skipped].sort(), ['agent-skill', 'node-skill']);
-    assert.equal(readFileSync(join(h.root, '.agents', 'skills', 'node-skill', 'SKILL.md'), 'utf8'), 'sentinel', '跳过不覆盖');
+    assert.equal(readFileSync(join(h.ws, '.agents', 'skills', 'node-skill', 'SKILL.md'), 'utf8'), 'sentinel', '跳过不覆盖');
   } finally { h.teardown(); }
 });
 
@@ -325,12 +325,12 @@ test('piline_workflow_instantiate: 与宿主清单里的技能同名 → 拒绝�
   } finally { h.teardown(); }
 });
 
-test('piline_workflow_instantiate: 找不到 .git 项目根时落工作区路径并给警告', async () => {
+test('piline_workflow_instantiate: 归属 Skill 落到工作区路径，不依赖 .git 项目根且无警告', async () => {
   const h = makeHarness({ projectRoot: false });
   try {
     seedGlobalTemplate(h);
     const result = await h.call('piline_workflow_instantiate', { graphId: 'gg-1' });
-    assert.match(result.warnings.join('\n'), /未找到含 \.git 的项目根/);
+    assert.deepEqual(result.warnings, []);
     assert.ok(existsSync(join(h.ws, '.agents', 'skills', 'node-skill', 'SKILL.md')), '落在工作区路径本身');
   } finally { h.teardown(); }
 });
@@ -345,7 +345,7 @@ test('piline_agent_instantiate: 只复制 Agent 并写它的归属技能；再�
     const copy = h.svc.db.prepare('SELECT * FROM agents WHERE id=?').get(first.agentId);
     assert.equal(copy.name, 'ga-dev');
     assert.deepEqual(JSON.parse(copy.owned_skills_json), [{ name: 'agent-skill' }]);
-    assert.ok(existsSync(join(h.root, '.agents', 'skills', 'agent-skill', 'SKILL.md')));
+    assert.ok(existsSync(join(h.ws, '.agents', 'skills', 'agent-skill', 'SKILL.md')));
     const second = await h.call('piline_agent_instantiate', { agentId: 'ga-dev' });
     assert.equal(second.agents[0].reused, true);
     assert.deepEqual(second.skipped, ['agent-skill']);
@@ -595,8 +595,8 @@ test('piline_skill_save：文件名以 SKILL.md 文件头为准，写盘并出�
     });
     assert.equal(saved.skill.name, 'workspace-skill');
     assert.equal(saved.skill.description, '工作区技能');
-    assert.equal(readFileSync(join(h.root, '.agents', 'skills', 'workspace-skill', 'SKILL.md'), 'utf8'), skillFile('workspace-skill', '工作区技能'));
-    assert.equal(readFileSync(join(h.root, '.agents', 'skills', 'workspace-skill', 'references', 'x.md'), 'utf8'), 'x');
+    assert.equal(readFileSync(join(h.ws, '.agents', 'skills', 'workspace-skill', 'SKILL.md'), 'utf8'), skillFile('workspace-skill', '工作区技能'));
+    assert.equal(readFileSync(join(h.ws, '.agents', 'skills', 'workspace-skill', 'references', 'x.md'), 'utf8'), 'x');
     const catalog = await h.svc.catalog(SESSION);
     assert.deepEqual(catalog.ownedSkills.map(({ path, ...rest }) => rest), [{ name: 'workspace-skill', description: '工作区技能' }]);
   } finally { h.teardown(); }
@@ -609,7 +609,7 @@ test('piline_skill_save：缺 SKILL.md、路径穿越、与宿主技能同名一
     await assert.rejects(() => h.call('piline_skill_save', { files: { 'README.md': 'x' } }), /必须有 SKILL\.md/);
     await assert.rejects(() => h.call('piline_skill_save', { files: { 'SKILL.md': skillFile('ok-skill'), '../evil.md': 'x' } }), /路径穿越/);
     await assert.rejects(() => h.call('piline_skill_save', { files: { 'SKILL.md': skillFile('kit-git-ops') } }), /与宿主已有 Skill 同名/);
-    assert.equal(existsSync(join(h.root, '.agents', 'skills')), false, '被拒时不创建目录');
+    assert.equal(existsSync(join(h.ws, '.agents', 'skills')), false, '被拒时不创建目录');
   } finally { h.teardown(); }
 });
 
@@ -624,7 +624,7 @@ test('piline_skill_delete：被 Agent / 节点引用时拒绝并点名来源，�
       assert.match(error.message, new RegExp(TEST_LEAD));
       return true;
     });
-    assert.ok(existsSync(join(h.root, '.agents', 'skills', 'shared-skill')), '被拒时目录还在');
+    assert.ok(existsSync(join(h.ws, '.agents', 'skills', 'shared-skill')), '被拒时目录还在');
 
     /* 解除 Agent 引用，改成节点引用：仍然拒绝，来源换成工作流 / 节点。 */
     await h.call('piline_agent_update', { agentId: TEST_LEAD, ownedSkills: [], skills: [] });
@@ -653,7 +653,7 @@ test('piline_skill_delete：被 Agent / 节点引用时拒绝并点名来源，�
     });
     const deleted = await h.call('piline_skill_delete', { name: 'shared-skill' });
     assert.equal(deleted.deleted, 'shared-skill');
-    assert.equal(existsSync(join(h.root, '.agents', 'skills', 'shared-skill')), false);
+    assert.equal(existsSync(join(h.ws, '.agents', 'skills', 'shared-skill')), false);
     await assert.rejects(() => h.call('piline_skill_delete', { name: 'shared-skill' }), /不存在/);
   } finally { h.teardown(); }
 });
@@ -675,14 +675,14 @@ test('piline_skill_delete：引用者只有当前主人自己时放行并把主�
         return true;
       },
     );
-    assert.ok(existsSync(join(h.root, '.agents', 'skills', 'solo-skill')), '被拦时目录还在');
+    assert.ok(existsSync(join(h.ws, '.agents', 'skills', 'solo-skill')), '被拦时目录还在');
 
     /* ② 解除第二个主人的引用后，唯一引用者＝当前主人：放行，且主人身上的
        归属字段（owned_skills_json）与技能字段（agent_skills）同步清掉。 */
     await h.call('piline_agent_update', { agentId: otherAgent.id, ownedSkills: [], skills: [] });
     const deleted = await h.call('piline_skill_delete', { name: 'solo-skill', owner: { kind: 'agent', name: TEST_LEAD } });
     assert.equal(deleted.deleted, 'solo-skill');
-    assert.equal(existsSync(join(h.root, '.agents', 'skills', 'solo-skill')), false, '目录删除');
+    assert.equal(existsSync(join(h.ws, '.agents', 'skills', 'solo-skill')), false, '目录删除');
     const lead = h.svc.db.prepare('SELECT owned_skills_json FROM agents WHERE id=?').get(TEST_LEAD);
     assert.deepEqual(JSON.parse(lead.owned_skills_json), [], '归属字段清掉');
     const leadSkills = h.svc.db.prepare('SELECT skill_key FROM agent_skills WHERE agent_id=?').all(TEST_LEAD).map(r => r.skill_key);
@@ -699,7 +699,7 @@ test('取消归属：主人字段清掉后磁盘目录保留，WS 统计页仍�
     /* 弹框「取消归属」＝从主人的归属与技能字段里移除（保存主人后生效）；磁盘目录不动。 */
     await h.call('piline_agent_update', { agentId: TEST_LEAD, ownedSkills: [], skills: [] });
 
-    assert.ok(existsSync(join(h.root, '.agents', 'skills', 'disowned-skill')), '磁盘目录保留');
+    assert.ok(existsSync(join(h.ws, '.agents', 'skills', 'disowned-skill')), '磁盘目录保留');
     const stats = h.svc.action({ sessionId: SESSION, type: 'skills.stats', payload: {} });
     const row = (stats.workspace.skills || []).find(s => s.name === 'disowned-skill');
     assert.ok(row, 'WS 统计页仍列出该技能');

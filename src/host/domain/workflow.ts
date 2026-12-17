@@ -268,7 +268,7 @@ export function instantiateGlobalAgentInTx(tx: SqlDb, globalDb: SqlDb, workspace
 
 function writeTemplateSkillsToProject(workspacePath: string, skills: OwnedSkill[]) {
   const target = findProjectRoot(workspacePath), written = writeOwnedSkills(target.root, skills);
-  return { skills: written.written, skipped: written.skipped, warnings: target.found ? [] : [`未找到含 .git 的项目根，归属 Skill 改用工作区路径落盘：${target.root}`] };
+  return { skills: written.written, skipped: written.skipped, warnings: [] };
 }
 
 export async function instantiateWorkflowDomain(hostCtx: Row, wctx: WorkspaceContext, rawGraphId: string) {
