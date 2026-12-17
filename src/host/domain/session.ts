@@ -204,6 +204,10 @@ export function onSubagentEndDomain(storeManager: StoreManager, _state: SessionR
       if (row.role === 'L2' && row.task_id && kind === 'turn-end' && status === 'idle') {
         const open = table(tx, 'nodes').findAll("task_id=? AND assignee_session_id=? AND kind IN ('agent','collab') AND status='running'", row.task_id, row.id);
         for (const n of open) {
+          /* 已发问、正在等回答不是「停下未交付」：保持 running，不唤醒、不计续做次数，也不标受阻。
+             否则 Agent 会在等答案期间被反复叫醒，只能调用 piline_node_block 把等待标成受阻，形成询问卡与受阻卡并存的假受阻。 */
+          const waiting = table(tx, 'human_asks').count("task_id=? AND node_id=? AND status IN ('pending','expired')", row.task_id, n.id);
+          if (waiting > 0) continue;
           const tries = table(tx, 'task_events').count('task_id=? AND node_id=? AND type=?', row.task_id, n.id, 'node.resume');
           if (tries >= 2) { blockNodeForHuman(tx, row.task_id, n, `执行者两次停下后环节仍未完成，需要人介入`); continue; }
           recordRevision(tx, { taskId: row.task_id, nodeId: n.id, eventType: 'node.resume', note: `L2 正常回合结束但环节未完成，让同一个 L2 继续（第 ${tries + 1} 次）`, actorKind: 'engine' });

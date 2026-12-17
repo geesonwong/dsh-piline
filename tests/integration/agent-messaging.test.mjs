@@ -166,6 +166,34 @@ test('③ D2：L2 正常停下但环节没做完 → 同一个 L2 继续；两�
   } finally { close(svc, root); }
 });
 
+test('③b 已发问等回答：回合结束不唤醒、不标受阻、不计续做次数；回答后才恢复续做', async () => {
+  const { root, ctx } = make(); const svc = newTestService(ctx, {});
+  const fake = fakeRuntime(); svc.attachRuntime(withTopLevelSessions(fake));
+  try {
+    const g = await publishDevFlow(svc, '等回答流');
+    const run = await svc.runTask({ graphId: g.id, title: '等回答', description: '验证提问等待' }, { id: 'main-1' });
+    const l1 = run.l1SessionId;
+    passStartNode(svc, l1, run.taskId);
+    await sweepSpawnL2(svc);
+    const l2 = svc.db.prepare("SELECT session_id FROM agent_sessions WHERE task_id=? AND role='L2'").get(run.taskId).session_id;
+    const work = svc.db.prepare("SELECT id FROM nodes WHERE task_id=? AND template_node_key='work'").get(run.taskId);
+    svc.claimNode(l2, { nodeId: work.id });
+
+    const ask = svc.askUser(l2, { questions: [{ title: '选哪个？', options: ['A', 'B'] }] });
+    assert.equal(ask.pending, true);
+    svc.onSubagentEnd({ id: l2, parentSessionId: l1, stopReason: 'completed' });
+    const nodeAfter = svc.db.prepare("SELECT status, blocked_reason FROM nodes WHERE id=?").get(work.id);
+    assert.equal(nodeAfter.status, 'running', 'waiting for an answer is not a blocked node');
+    assert.equal(nodeAfter.blocked_reason, null);
+    assert.equal(svc.db.prepare("SELECT count(*) n FROM task_events WHERE task_id=? AND node_id=? AND type IN ('node.resume','node.block')").get(run.taskId, work.id).n, 0, 'no resume and no block while an ask is pending');
+    assert.throws(() => svc.blockNode(l2, { nodeId: work.id, reason: 'external', note: '等待回答' }), /提问|未回答/, 'agent cannot label waiting-for-ask as blocked');
+
+    svc.answerBatch(ask.batchId, [{ messageId: ask.messageId, selected: ['A'] }], 'ui-session-1');
+    svc.onSubagentEnd({ id: l2, parentSessionId: l1, stopReason: 'completed' });
+    assert.equal(svc.db.prepare("SELECT count(*) n FROM task_events WHERE task_id=? AND node_id=? AND type='node.resume'").get(run.taskId, work.id).n, 1, 'after the answer, a normal turn-end resumes again');
+  } finally { close(svc, root); }
+});
+
 test('④ 已完成的环节：L2 结束不会触发续做，也不会把已完成环节标受阻', async () => {
   const { root, ctx } = make(); const svc = newTestService(ctx, {});
   const fake = fakeRuntime(); svc.attachRuntime(withTopLevelSessions(fake));
