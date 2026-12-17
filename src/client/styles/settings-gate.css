@@ -26,8 +26,8 @@
 .pl-taskdirs-status{flex:none;display:inline-flex;align-items:center;height:18px;padding:0 8px;border-radius:999px;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);font-size:var(--pl-font-micro);white-space:nowrap}
 .pl-taskdirs-row .pl-taskdirs-path{flex-basis:100%;width:100%;min-width:0;display:block;text-align:left;padding:0;border:0;background:transparent;color:var(--dsw-alias-label-secondary);font-family:ui-monospace,Menlo,monospace;font-size:var(--pl-font-micro);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
 .pl-global-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:var(--pl-space-3)} .pl-global-card h3{margin:0 0 10px;font-size:var(--pl-font-md)} .pl-global-note{margin-top:14px}
-.pl-modal.pl-modal-dp{position:fixed;inset:0;z-index:90;display:grid;place-items:center} .pl-dp-panel.wide{width:min(820px,calc(100vw - 32px))}
-.pl-dp-panel{width:min(560px,calc(100vw - 32px));max-height:calc(100vh - 48px);overflow:auto;background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l1);border-radius:14px;padding:16px 18px;box-shadow:0 18px 48px rgba(0,0,0,.22)}
+.pl-modal.pl-modal-dp{position:fixed;inset:auto;z-index:90;display:grid;place-items:center} .pl-dp-panel.wide{width:min(820px,calc(100% - 32px))}
+.pl-dp-panel{width:min(560px,calc(100% - 32px));max-height:calc(100% - 48px);overflow:auto;background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l1);border-radius:14px;padding:16px 18px;box-shadow:0 18px 48px rgba(0,0,0,.22)}
 .pl-dp-head,.pl-dp-links,.pl-dp-dest,.pl-dp-meta{display:flex;align-items:center;gap:8px;flex-wrap:wrap} .pl-dp-head{margin-bottom:12px}
 .pl-dp-title{font-weight:650;font-size:var(--pl-font-lg)} .pl-dp-sub{color:var(--dsw-alias-label-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:46%}
 .pl-dp-flow{display:flex;align-items:center;flex-wrap:wrap;gap:2px 0;margin-bottom:4px;font-size:var(--pl-font-xs);color:var(--dsw-alias-label-secondary)}

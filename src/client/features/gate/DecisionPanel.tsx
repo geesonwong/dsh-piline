@@ -6,7 +6,8 @@ import { postAction } from '../../store/api';
 import { refreshLoadedScopes } from '../../store/piline-store';
 import { usePanel, useAsyncAction } from '../../store/panel-context';
 import { decisionBus, isInVisiblePlRoot } from '../../store/decision-bus';
-import { useDialogFocus } from '../../components/Modal';
+import { useDialogFocus, useScopeRect, scopedStyle } from '../../components/Modal';
+import { scopeRectOf } from '../../bridge/overlay';
 import { ASK_LETTERS } from '../../../shared/ask-batch';
 import { FoldIcon } from '../../components/Icons';
 import type { UiRow } from '../../lib/types';
@@ -44,6 +45,7 @@ export function DecisionPanel(props: UiRow) {
   const busyRef = useRef(busy); busyRef.current = busy;
   const close = useCallback(() => { if (!busyRef.current) setTarget(null); }, []);
   useDialogFocus(panelRef, close, !!target);
+  const scope = useScopeRect(anchorRef, scopeRectOf, '.pl-root');
   const anchor = <span ref={anchorRef} aria-hidden="true" style={{ display: 'none' }} />;
   if (!target) return anchor;
 
@@ -108,7 +110,7 @@ export function DecisionPanel(props: UiRow) {
       {!isGate && !last ? <button className="pl-button primary" onClick={() => setStep((s) => s + 1)} disabled={busy}>{tr('dp.next')}</button> : null}
       <button className={'pl-button primary' + ((isGate && choice === 'rework') || (isBlocked && (choice === 'skip' || choice === 'terminate')) ? ' warn' : '')} onClick={submit} disabled={busy || !!done || (isBatch && !last) || (isBlocked && choice === 'reassign' && !reassignable.length)}>{submitLabel}</button></div></>);
 
-  return (<>{anchor}<div className="pl-modal pl-modal-dp" onClick={close} role="presentation">
+  return (<>{anchor}<div className="pl-modal pl-modal-dp" style={scopedStyle(scope)} onClick={close} role="presentation">
     <div className={'pl-dp-panel' + (isGate ? ' wide' : '')} ref={panelRef} onClick={e => e.stopPropagation()} role="dialog" aria-modal="true" aria-label={title}>
       <div className="pl-dp-head"><span className="pl-dp-title">{title}</span>{task ? <><span className="pl-id">{task.displayId}</span><span className="pl-dp-sub">{task.title}</span></> : null}<span className="pl-spacer" /><button className="pl-button ghost" onClick={close} aria-label={tr('dp.close')}>✕</button></div>
       {done ? <div className="pl-dp-body"><div className="pl-dp-done">{doneText}</div><div className="pl-dp-bar"><button className="pl-button primary" onClick={close}>{tr('dp.close')}</button></div></div>

@@ -29,7 +29,7 @@ export function EscapeCatch({ onEscape }: { onEscape: () => void }) {
   return null;
 }
 
-export function useScopeRect(ref: React.RefObject<HTMLElement | null>, scopeOf: (el: HTMLElement) => Rect, hostSelector: string, enabled = true) {
+export function useScopeRect(ref: React.RefObject<HTMLElement | null>, scopeOf: (el: HTMLElement) => Rect | null, hostSelector: string, enabled = true) {
   const [rect, setRect] = useState<Rect | null>(null);
   useResize(ref, () => setRect(scopeOf(ref.current as HTMLElement)), [enabled], el => enabled ? [el, el.closest?.(hostSelector)] : []); return rect;
 }
