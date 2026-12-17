@@ -44,7 +44,9 @@ export function registerRoutes(ctx: Row, service: Row) {
     return isReadonlyAction(scope, body?.type, body?.payload) ? ok(data) : writeOk(service, data, scope === 'global' ? ['global', 'globalDesign'] : ['workspace']);
   });
   try {
-    disposers.push(ctx.connection.fetch.register({ path: RUNNER_ASSET_ROUTE, methods: ['GET', 'HEAD'], requestBody: 'buffered', fetch: async (req: Row) => serveRunnerAsset(req) }));
+    /* 宿主的 fetch.register 默认是精确匹配（带尾斜杠的前缀路径会被判为非法、导致整条插件启用失败，2026-12-18 实测），
+       所以四个白名单文件各注册一条精确路由；handler 内仍按白名单校验文件名。 */
+    for (const name of RUNNER_ASSET_FILES) disposers.push(ctx.connection.fetch.register({ path: RUNNER_ASSET_ROUTE + name, methods: ['GET', 'HEAD'], requestBody: 'buffered', fetch: async (req: Row) => serveRunnerAsset(req) }));
     route('/api/piline/state', 'GET', async req => stateOk(service, () => service.state(q(req, 'sessionId'))));
     route('/api/piline/catalog', 'GET', async req => ok(await service.catalog(q(req, 'sessionId'))));
     route('/api/piline/global/state', 'GET', async () => stateOk(service, () => service.globalDesignState()));

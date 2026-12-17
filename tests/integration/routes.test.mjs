@@ -208,8 +208,9 @@ test('GET state, POST action, export and import through the JSON routes', async 
 test('runner clip assets: whitelisted names are served with immutable caching, anything else is 404', async () => {
   const x = make();
   try {
-    const route = x.routes.get('/api/piline/assets/runner/');
-    assert.ok(route, 'asset route registered as a prefix');
+    assert.equal(x.routes.has('/api/piline/assets/runner/'), false, 'no prefix route: the host only accepts exact fetch routes');
+    for (const name of ['ink-runner-pant.svg', 'ink-runner-cheer.svg', 'ink-runner-wipe.svg', 'ink-runner-drink.svg']) assert.ok(x.routes.has(`/api/piline/assets/runner/${name}`), `exact route for ${name}`);
+    const route = x.routes.get('/api/piline/assets/runner/ink-runner-pant.svg');
     assert.deepEqual([...route.methods], ['GET', 'HEAD']);
     const hit = await route.fetch(new Request('http://local/api/piline/assets/runner/ink-runner-pant.svg'));
     assert.equal(hit.status, 200);
@@ -223,7 +224,9 @@ test('runner clip assets: whitelisted names are served with immutable caching, a
     assert.equal(head.status, 200);
     assert.equal(await head.text(), '', 'HEAD carries headers only');
     /* 路径不做文件系统拼接：URL 规范化后剩下的那段必须恰好是白名单文件名，否则一律 404。 */
+    /* 非白名单名字没有对应的精确路由（宿主直接 404）；即使有人拿已注册的 handler 处理别的 URL，也按白名单拒绝。 */
     for (const bad of ['ink-runner-run.svg', '../../package.json', '..%2F..%2Fpackage.json', 'index.js', 'ink-runner-PANT.svg', 'ink-runner-pant.svg/', '']) {
+      assert.equal(x.routes.has(`/api/piline/assets/runner/${bad}`), false, `${bad} has no route`);
       const res = await route.fetch(new Request(`http://local/api/piline/assets/runner/${bad}`));
       assert.equal(res.status, 404, `${bad} must be 404`);
       assert.equal((await res.json()).ok, false);
