@@ -1,8 +1,17 @@
-/* v0.5 里程碑 3：任务展开跑道（三色格子 / 分格进度 / 跑道小人）的纯逻辑。
+/* v0.5 调整 7：任务展开跑道（分段亮灯进度 / 平铺叠放环节卡片 / 跑道小人）的纯逻辑。
    零依赖：状态一律由调用方传入（界面侧传 format.tsx 的 nodeDisplayStatus），这里只做分型与几何计算。 */
 
-export type TrackPhase = 'before' | 'current' | 'after';
 export type RunnerMode = 'start' | 'cell' | 'end';
+
+/** 状态颜色档位：进度条每格与同序号环节卡片共用同一张表（trackToneOf）。 */
+export type TrackToneName = 'success' | 'current' | 'warn' | 'danger' | 'off' | 'skip';
+export interface TrackTone {
+  tone: TrackToneName;
+  /** 亮灯：实心色块 + 轻微发光；不亮为灰白底 + 对应边框。 */
+  lit: boolean;
+  /** 暂停中的半透明标记（进度条灯用；卡片仍高亮，按设计稿表）。 */
+  dim: boolean;
+}
 
 export interface TrackNode {
   id?: unknown;
@@ -16,6 +25,10 @@ export interface TrackNode {
   assigneeAgentId?: unknown;
   assigneeName?: unknown;
   assigneeRuntimeSessionId?: unknown;
+  assigneeRole?: unknown;
+  assigneeSessionName?: unknown;
+  assigneeRuntimeName?: unknown;
+  assigneeLastActiveAt?: unknown;
   [key: string]: unknown;
 }
 
@@ -23,8 +36,20 @@ export interface TrackCell {
   id: string;
   seq: string;
   status: string;
-  phase: TrackPhase;
   node: TrackNode;
+}
+
+export interface TrackCardBox {
+  width: number;
+  left: number;
+  z: number;
+}
+
+export interface TrackCardLayout {
+  boxes: TrackCardBox[];
+  /** 悬停升到最高层时使用的层级。 */
+  topZ: number;
+  overlap: boolean;
 }
 
 export interface RunnerAnchor {
@@ -41,12 +66,50 @@ export interface CellBox {
   width: number;
 }
 
-export const trackPhaseOf = (status: string | null | undefined): TrackPhase => {
-  const s = String(status || '');
-  if (s === 'completed' || s === 'unexecuted') return 'before';
-  if (s === 'running' || s === 'awaiting' || s === 'blocked') return 'current';
-  return 'after';
+const TRACK_TONES: Record<string, TrackTone> = {
+  completed: { tone: 'success', lit: true, dim: false },
+  running: { tone: 'current', lit: true, dim: false },
+  paused: { tone: 'current', lit: true, dim: true },
+  awaiting: { tone: 'warn', lit: true, dim: false },
+  blocked: { tone: 'danger', lit: true, dim: false },
+  not_started: { tone: 'off', lit: false, dim: false },
+  ready: { tone: 'off', lit: false, dim: false },
+  unexecuted: { tone: 'skip', lit: false, dim: false },
 };
+
+/** 显示状态 → 颜色档位（进度条一格与同序号卡片严格共用）。未知状态按未开始处理（不亮）。 */
+export function trackToneOf(status: string | null | undefined): TrackTone {
+  return TRACK_TONES[String(status || '')] || TRACK_TONES.not_started;
+}
+
+/** 同一张颜色表派生出的类名，确保进度条与卡片不会各写一套判断。 */
+/** 卡片只在「正在进行」时高亮（进行中、暂停中、等人确认、受阻）；已完成与未开始的卡片都是半透明的浅色，悬停才高亮。 */
+export const isLiveTrackStatus = (status: string | null | undefined): boolean =>
+  ['running', 'paused', 'awaiting', 'blocked'].includes(String(status || ''));
+
+export function trackToneClass(status: string | null | undefined): string {
+  const t = trackToneOf(status);
+  const live = isLiveTrackStatus(status);
+  return `tone-${t.tone}${t.lit ? ' lit' : ''}${t.dim ? ' is-dim' : ''}${live ? ' is-live' : ''}`;
+}
+
+export const TRACK_CELL_MIN_WIDTH = 200;
+
+/** 平铺叠放几何：够宽时均分整行；不够宽时每张 200px、按 (W-min)/(n-1) 步进叠放，末张右缘对齐行末。 */
+export function trackCardLayout(containerWidth: number, count: number, minWidth: number = TRACK_CELL_MIN_WIDTH): TrackCardLayout {
+  const n = Math.max(0, Math.floor(Number(count) || 0));
+  const min = Number.isFinite(minWidth) && minWidth > 0 ? minWidth : TRACK_CELL_MIN_WIDTH;
+  if (!n) return { boxes: [], topZ: 1, overlap: false };
+  let w = Number(containerWidth);
+  if (!Number.isFinite(w) || w <= 0) w = n * min;
+  if (w >= n * min) {
+    const each = w / n;
+    return { boxes: Array.from({ length: n }, (_, i) => ({ width: each, left: each * i, z: i + 1 })), topZ: n + 1, overlap: false };
+  }
+  if (n === 1) return { boxes: [{ width: min, left: 0, z: 1 }], topZ: 2, overlap: true };
+  const step = (w - min) / (n - 1);
+  return { boxes: Array.from({ length: n }, (_, i) => ({ width: min, left: step * i, z: i + 1 })), topZ: n + 1, overlap: true };
+}
 
 export const isCurrentTrackStatus = (status: string | null | undefined): boolean => {
   const s = String(status || '');
@@ -61,7 +124,7 @@ export function trackCells(task: { nodes?: readonly TrackNode[] } | null | undef
     const rawSeq = node.displayId == null ? '' : String(node.displayId).trim();
     const seq = rawSeq || String(i + 1);
     const status = String(statusOf(node) || '');
-    return { order: i, cell: { id: String(node.id ?? node.displayId ?? seq), seq, status, phase: trackPhaseOf(status), node } as TrackCell };
+    return { order: i, cell: { id: String(node.id ?? node.displayId ?? seq), seq, status, node } as TrackCell };
   });
   mapped.sort((a, b) => {
     const na = Number(a.cell.seq), nb = Number(b.cell.seq);
@@ -69,23 +132,6 @@ export function trackCells(task: { nodes?: readonly TrackNode[] } | null | undef
     return a.order - b.order;
   });
   return mapped.map(x => x.cell);
-}
-
-/** 默认展开规则：未开始第一个；已完成/已终止最后一个；进行中全部；否则第一个待确认或受阻；仍无则第一个（保证始终有一个展开格）。 */
-export function defaultExpandedCellIds(taskStatus: string | null | undefined, cells: readonly TrackCell[]): string[] {
-  if (!cells.length) return [];
-  const st = String(taskStatus || '');
-  if (st === 'not_started') return [cells[0].id];
-  if (st === 'completed' || st === 'terminated') return [cells[cells.length - 1].id];
-  const running = cells.filter(c => c.status === 'running');
-  if (running.length) return running.map(c => c.id);
-  const stuck = cells.find(c => c.status === 'awaiting' || c.status === 'blocked');
-  if (stuck) return [stuck.id];
-  if (st === 'paused') {
-    const paused = cells.find(c => c.status === 'paused');
-    return [paused ? paused.id : cells[0].id];
-  }
-  return [cells[0].id];
 }
 
 /** 小人锚点：未开始起点线原地跑；已结束终点线站立；进行中/待确认/受阻对准首个当前格子；暂停停当前格子不跑。 */

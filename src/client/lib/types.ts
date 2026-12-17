@@ -8,7 +8,8 @@ export type UiMap = Map<string, UiRow>;
 export interface UiNode extends UiRow {
   id?: string; key?: string; templateKey?: string; displayId?: string; name?: string; nodeRole?: string; kind?: string;
   status?: string; displayStatus?: string; prompt?: string; outcome?: string; assigneeKind?: string; assigneeAgentId?: string;
-  assigneeName?: string; assigneeRuntimeSessionId?: string; agentId?: string; agentName?: string; sessionKey?: string | null;
+  assigneeName?: string; assigneeRole?: string; assigneeSessionName?: string; assigneeRuntimeName?: string;
+  assigneeLastActiveAt?: string | number | null; assigneeRuntimeSessionId?: string; agentId?: string; agentName?: string; sessionKey?: string | null;
   skills?: string[]; ownedSkills?: UiRow[]; x?: number; y?: number; blockedReason?: string; isReady?: boolean; updatedAt?: string | number | null;
 }
 

@@ -143,7 +143,7 @@ export function TasksView(props: UiRow) {
         {wfOpen(grp) ? grp.tasks.map(t => {
           const cur = taskCurrentNode(t), lead = leadOf(t), open = openTaskId === String(t.id), hasNodes = taskNormalNodes(t).length > 0;
           return <React.Fragment key={t.id}><tr className="pl-task-row" ref={setRowRef(t.id)} onClick={onRowActivate(t, hasNodes)}><td className="pl-ttc-exp">{expBtn(t, open, hasNodes)}</td>{columns.map(id => cell(id, taskCell(id, t, cur, lead)))}</tr>
-            {open && hasNodes ? <tr className="pl-track-row"><td className="pl-track-td" colSpan={columns.length + 1}><NodeTrack task={t} agents={agents} ctx={ctx} openTask={openTask} /></td></tr> : null}</React.Fragment>;
+            {open && hasNodes ? <tr className="pl-track-row"><td className="pl-track-td" colSpan={columns.length + 1}><NodeTrack task={t} agents={agents} ctx={ctx} openTask={openTask} setToast={setToast} /></td></tr> : null}</React.Fragment>;
         }) : null}</React.Fragment>))}</tbody></table></div>
     ) : groups.map(grp => (<div className="pl-task-group" key={grp.gid}><div {...groupHeadProps(grp, 'pl-group-head')}>{groupHeadInner(grp)}</div>
       {wfOpen(grp) ? grp.tasks.map(t => {
@@ -151,7 +151,7 @@ export function TasksView(props: UiRow) {
         return <div className="pl-task-card" key={t.id} ref={setRowRef(t.id)} onClick={onRowActivate(t, hasNodes)}>{expBtn(t, open, hasNodes, 'pl-tt-exp pl-tc-exp')}
           <button className="pl-tc-title" onClick={() => openTask(t)} title={t.title}>{t.title}</button><div className="pl-tc-top">{statusBadge(t.status)}{taskStatusExtra(t) ? <span className="pl-status-extra">{taskStatusExtra(t)}</span> : null}<TimeCell at={t.updatedAt} /></div>
           <div className="pl-tc-meta" title={metaJoin([cur ? cur.name : '', lead ? nameOf(lead) : ''])}>{idBtn(t)}{cur ? <><span className="sep">·</span><span className="cur" title={cur.name}>{cur.name}</span></> : null}{lead ? <><span className="sep">·</span>{owner(lead, null, 18)}</> : null}</div><span className="pl-tc-prog">{`${st.done}/${st.total}`}</span>
-          {open && hasNodes ? <div className="pl-tc-track"><NodeTrack task={t} agents={agents} ctx={ctx} openTask={openTask} /></div> : null}</div>; }) : null}</div>))}</div>); }
+          {open && hasNodes ? <div className="pl-tc-track"><NodeTrack task={t} agents={agents} ctx={ctx} openTask={openTask} setToast={setToast} /></div> : null}</div>; }) : null}</div>))}</div>); }
 
 /* ===== 任务状态多选（原 StatusFilterMenu.tsx） ===== */
 const OPEN_DELAY = 120, CLOSE_DELAY = 260;

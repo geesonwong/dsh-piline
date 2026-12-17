@@ -1,11 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { defaultExpandedCellIds, runnerAnchor, runnerX, trackCells, trackPhaseOf } from '../../lib/client/lib/node-track.js';
+import { runnerAnchor, runnerX, trackCardLayout, trackCells, trackToneClass, trackToneOf } from '../../lib/client/lib/node-track.js';
 
 const statusOf = n => String(n.displayStatus || n.status || '');
 const node = (id, displayId, status, extra = {}) => ({ id, displayId, name: 'n-' + id, kind: 'agent', nodeRole: 'normal', status, ...extra });
 
-test('trackCells ①: only normal nodes, ordered by node seq, status resolver used, phases mapped', () => {
+test('trackCells ①: only normal nodes, ordered by node seq, status resolver used', () => {
   const task = {
     nodes: [
       node('s', '0', 'completed', { nodeRole: 'start' }),
@@ -19,7 +19,6 @@ test('trackCells ①: only normal nodes, ordered by node seq, status resolver us
   assert.deepEqual(cells.map(c => c.id), ['a', 'b', 'c']);
   assert.deepEqual(cells.map(c => c.seq), ['1', '2', '3']);
   assert.deepEqual(cells.map(c => c.status), ['running', 'awaiting', 'completed']);
-  assert.deepEqual(cells.map(c => c.phase), ['current', 'current', 'before']);
   assert.equal(cells[1].node.id, 'b');
 });
 
@@ -31,36 +30,54 @@ test('trackCells ②: missing displayId falls back to normal-node order and empt
   assert.deepEqual(trackCells({ nodes: [node('s', '0', 'completed', { nodeRole: 'start' })] }, statusOf), []);
 });
 
-test('trackPhaseOf: before green / current blue / after gray partitions', () => {
-  for (const s of ['completed', 'unexecuted']) assert.equal(trackPhaseOf(s), 'before');
-  for (const s of ['running', 'awaiting', 'blocked']) assert.equal(trackPhaseOf(s), 'current');
-  for (const s of ['ready', 'not_started', 'paused', '', null, 'weird']) assert.equal(trackPhaseOf(s), 'after');
+test('trackToneClass: 只有进行中的四种状态带 is-live（卡片才高亮），已完成亮灯但不带', () => {
+  for (const st of ['running', 'paused', 'awaiting', 'blocked']) assert.match(trackToneClass(st), /\bis-live\b/, st);
+  for (const st of ['completed', 'not_started', 'ready', 'unexecuted', null]) assert.doesNotMatch(trackToneClass(st), /is-live/, String(st));
+  assert.match(trackToneClass('completed'), /tone-success lit/);
 });
 
-test('defaultExpandedCellIds: not_started first, completed/terminated last', () => {
-  const cells = trackCells({ nodes: [node('a', '1', 'not_started'), node('b', '2', 'not_started'), node('c', '3', 'not_started')] }, statusOf);
-  assert.deepEqual(defaultExpandedCellIds('not_started', cells), ['a']);
-  assert.deepEqual(defaultExpandedCellIds('completed', cells), ['c']);
-  assert.deepEqual(defaultExpandedCellIds('terminated', cells), ['c']);
-  assert.deepEqual(defaultExpandedCellIds('not_started', []), []);
+test('trackToneOf: every display status maps to the shared color tier (lit vs off/skip)', () => {
+  assert.deepEqual(trackToneOf('completed'), { tone: 'success', lit: true, dim: false });
+  assert.deepEqual(trackToneOf('running'), { tone: 'current', lit: true, dim: false });
+  assert.deepEqual(trackToneOf('paused'), { tone: 'current', lit: true, dim: true });
+  assert.deepEqual(trackToneOf('awaiting'), { tone: 'warn', lit: true, dim: false });
+  assert.deepEqual(trackToneOf('blocked'), { tone: 'danger', lit: true, dim: false });
+  assert.deepEqual(trackToneOf('not_started'), { tone: 'off', lit: false, dim: false });
+  assert.deepEqual(trackToneOf('ready'), { tone: 'off', lit: false, dim: false });
+  assert.deepEqual(trackToneOf('unexecuted'), { tone: 'skip', lit: false, dim: false });
+  assert.deepEqual(trackToneOf(''), { tone: 'off', lit: false, dim: false });
+  assert.deepEqual(trackToneOf(null), { tone: 'off', lit: false, dim: false });
+  assert.equal(trackToneClass('paused'), 'tone-current lit is-dim is-live');
+  assert.equal(trackToneClass('unexecuted'), 'tone-skip');
 });
 
-test('defaultExpandedCellIds: all running cells expand; without running, first awaiting/blocked', () => {
-  const multi = trackCells({ nodes: [node('a', '1', 'running'), node('b', '2', 'completed'), node('c', '3', 'running')] }, statusOf);
-  assert.deepEqual(defaultExpandedCellIds('running', multi), ['a', 'c']);
-  const stuck = trackCells({ nodes: [node('a', '1', 'ready'), node('b', '2', 'blocked'), node('c', '3', 'awaiting')] }, statusOf);
-  assert.deepEqual(defaultExpandedCellIds('running', stuck), ['b']);
-  const awaitingFirst = trackCells({ nodes: [node('a', '1', 'completed'), node('b', '2', 'awaiting'), node('c', '3', 'blocked')] }, statusOf);
-  assert.deepEqual(defaultExpandedCellIds('running', awaitingFirst), ['b']);
+test('trackCardLayout: wide container splits evenly with no overlap', () => {
+  const out = trackCardLayout(900, 4, 200);
+  assert.equal(out.overlap, false);
+  assert.equal(out.topZ, 5);
+  assert.deepEqual(out.boxes, [
+    { width: 225, left: 0, z: 1 },
+    { width: 225, left: 225, z: 2 },
+    { width: 225, left: 450, z: 3 },
+    { width: 225, left: 675, z: 4 },
+  ]);
 });
 
-test('defaultExpandedCellIds: paused keeps one open; running without current falls back to first', () => {
-  const pausedOnly = trackCells({ nodes: [node('a', '1', 'completed'), node('b', '2', 'paused'), node('c', '3', 'paused')] }, statusOf);
-  assert.deepEqual(defaultExpandedCellIds('paused', pausedOnly), ['b']);
-  const pausedNoCell = trackCells({ nodes: [node('a', '1', 'completed'), node('b', '2', 'ready')] }, statusOf);
-  assert.deepEqual(defaultExpandedCellIds('paused', pausedNoCell), ['a']);
-  const readyOnly = trackCells({ nodes: [node('a', '1', 'ready'), node('b', '2', 'ready')] }, statusOf);
-  assert.deepEqual(defaultExpandedCellIds('running', readyOnly), ['a']);
+test('trackCardLayout: narrow container stacks 200px cards with increasing z and last right edge at row end', () => {
+  const out = trackCardLayout(600, 4, 200);
+  assert.equal(out.overlap, true);
+  assert.equal(out.topZ, 5);
+  assert.deepEqual(out.boxes.map(b => b.width), [200, 200, 200, 200]);
+  assert.deepEqual(out.boxes.map(b => b.z), [1, 2, 3, 4]);
+  const step = (600 - 200) / 3;
+  out.boxes.forEach((b, i) => assert.ok(Math.abs(b.left - step * i) < 1e-9, `left ${i}`));
+  assert.ok(Math.abs(out.boxes[3].left + out.boxes[3].width - 600) < 1e-9, 'last card right edge aligns to row end');
+});
+
+test('trackCardLayout: single card and empty/unmeasured edges', () => {
+  assert.deepEqual(trackCardLayout(320, 1, 200), { boxes: [{ width: 320, left: 0, z: 1 }], topZ: 2, overlap: false });
+  assert.deepEqual(trackCardLayout(0, 3, 200).overlap, false, 'unmeasured width falls back to non-overlap');
+  assert.deepEqual(trackCardLayout(900, 0, 200), { boxes: [], topZ: 1, overlap: false });
 });
 
 test('runnerAnchor: start line runs in place; completed/terminated stand at end line', () => {
