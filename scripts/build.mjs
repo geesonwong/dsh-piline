@@ -111,6 +111,18 @@ await build({
   logLevel: 'info',
 });
 
+/* 决策弹框成功提示的纯逻辑（按类型/结论/动作/编号/回执拼接），单独产出供单测引用。 */
+await build({
+  entryPoints: ['src/client/features/gate/decisionMessage.ts'],
+  outfile: 'lib/client/features/gate/decisionMessage.js',
+  format: 'esm',
+  target: 'es2022',
+  charset: 'utf8',
+  bundle: false,
+  sourcemap: false,
+  logLevel: 'info',
+});
+
 /* Agent 直接对话的纯逻辑（agentRef 归一 / 入参 / 状态词 / 模型分组），单独产出供 tests/client 引用。 */
 await build({
   entryPoints: ['src/client/features/agents/agentChatLogic.ts'],

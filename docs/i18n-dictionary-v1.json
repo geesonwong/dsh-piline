@@ -10,8 +10,8 @@
     "excluded": "品牌名 PiLine、DSH、Start/End/flow/rework 等协议词保留原文不设键；动态数据（Agent 名、任务标题、工作流名、模型名、Skill 名、工作区名、Cycle 名）不翻译",
     "combos": "组合行由键以 “ · ” 拼接，不单设键：工作流元信息「{n} 节点 · {n} 返工边 · {n} 个任务 · 更新 {age}」= workflows.nodeCount + workflows.reworkCount + workflows.taskCount + common.updatedAge；出边行「{target} · {kind}」= workflows.inspector.outEdgeItem；共享后缀 = common.sharedSuffix",
     "totals": {
-      "zh": 1036,
-      "en": 1036
+      "zh": 1037,
+      "en": 1037
     }
   },
   "zh": {
@@ -761,7 +761,6 @@
     "dp.reworkComment": "打回意见（必填）",
     "dp.reworkPlaceholder": "说说哪里不对、期望改成什么",
     "dp.commentNeed": "请填写打回意见。",
-    "dp.decided": "已记录",
     "dp.later": "稍后",
     "dp.working": "提交中…",
     "dp.submitDecision": "提交裁决",
@@ -975,7 +974,6 @@
     "dp.next": "下一题",
     "dp.submitBatch": "确认提交",
     "dp.batchAnswerNeed": "第 {n} 题还没有答案：请选择选项或填写文字。",
-    "dp.batchDone": "已提交，答案已发给 {name}，它会继续工作。",
     "inbox.collapse": "收起",
     "inbox.expand": "展开",
     "inbox.kindBlocked": "受阻",
@@ -988,8 +986,6 @@
     "inbox.waitingOn": "在等你就「{node}」给出结论",
     "dp.blockedTitle": "解除受阻",
     "dp.resolveSubmit": "确认解除",
-    "dp.resolved": "已解除",
-    "dp.batchAnsweredElsewhere": "这组提问已经在别处回答过了，已为你同步最新状态。",
     "dp.resolveGone": "这个环节已经不在受阻状态。",
     "dp.resolveNote": "补充说明（可选）",
     "dp.resolveResume": "已就绪，继续",
@@ -1012,7 +1008,6 @@
     "dp.ignoreNoteLabel": "补充说明（可选，会一并告诉 {name}）",
     "dp.ignoreConfirm": "确认忽略",
     "dp.ignoreCancel": "返回作答",
-    "dp.ignoredDone": "已忽略 {name} 的 {n} 个问题，并已通知 {name}。",
     "canvas.nodeStatus.ready": "待领取",
     "canvas.nodeStatus.awaiting": "待确认",
     "canvas.nodeStatus.stuck": "受阻",
@@ -1050,7 +1045,13 @@
     "agents.tree.popKind": "类型",
     "agents.tree.popSession": "会话名",
     "agents.tree.popAgent": "Agent",
-    "dp.workspace": "工作目录"
+    "dp.workspace": "工作目录",
+    "dp.goToChat": "去会话回答",
+    "toast.askSubmitted": "已提交 {label} · 回执 {receipt}",
+    "toast.askIgnored": "已忽略 {label}，已通知 {name} 停止追问",
+    "toast.gateDecided": "已裁决：{verdict}",
+    "toast.blockResolved": "已处理：{action}",
+    "toast.askAnsweredElsewhere": "这组提问已在别处回答，已为你同步最新状态"
   },
   "en": {
     "prompt.diffSummary": "+{added} / -{removed} lines",
@@ -1799,7 +1800,6 @@
     "dp.reworkComment": "Rework note (required)",
     "dp.reworkPlaceholder": "What is wrong and what you expect instead",
     "dp.commentNeed": "Please write a rework note.",
-    "dp.decided": "Recorded",
     "dp.later": "Later",
     "dp.working": "Submitting…",
     "dp.submitDecision": "Submit decision",
@@ -2013,7 +2013,6 @@
     "dp.next": "Next",
     "dp.submitBatch": "Confirm & submit",
     "dp.batchAnswerNeed": "Question {n} has no answer yet: pick an option or type text.",
-    "dp.batchDone": "Submitted. Answers were sent to {name}; it will continue.",
     "inbox.collapse": "Collapse",
     "inbox.expand": "Expand",
     "inbox.kindBlocked": "Blocked",
@@ -2026,8 +2025,6 @@
     "inbox.waitingOn": "Waiting for your verdict on “{node}”",
     "dp.blockedTitle": "Resolve blocked node",
     "dp.resolveSubmit": "Resolve",
-    "dp.resolved": "Resolved",
-    "dp.batchAnsweredElsewhere": "This question batch was already answered elsewhere; the latest state has been loaded.",
     "dp.resolveGone": "This node is no longer blocked.",
     "dp.resolveNote": "Add a note (optional)",
     "dp.resolveResume": "Ready — continue",
@@ -2050,7 +2047,6 @@
     "dp.ignoreNoteLabel": "Note (optional, also sent to {name})",
     "dp.ignoreConfirm": "Ignore",
     "dp.ignoreCancel": "Back to answering",
-    "dp.ignoredDone": "Ignored {n} question(s) from {name}; {name} has been told.",
     "canvas.nodeStatus.ready": "Ready to claim",
     "canvas.nodeStatus.awaiting": "Awaiting confirmation",
     "canvas.nodeStatus.stuck": "Blocked",
@@ -2088,6 +2084,12 @@
     "agents.tree.popKind": "Type",
     "agents.tree.popSession": "Session name",
     "agents.tree.popAgent": "Agent",
-    "dp.workspace": "Workspace"
+    "dp.workspace": "Workspace",
+    "dp.goToChat": "Answer in chat",
+    "toast.askSubmitted": "Submitted {label} · receipt {receipt}",
+    "toast.askIgnored": "Ignored {label}; {name} has been told to stop asking",
+    "toast.gateDecided": "Decided: {verdict}",
+    "toast.blockResolved": "Resolved: {action}",
+    "toast.askAnsweredElsewhere": "This question batch was already answered elsewhere; the latest state has been loaded."
   }
 }

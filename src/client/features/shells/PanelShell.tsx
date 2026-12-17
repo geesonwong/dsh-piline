@@ -44,7 +44,7 @@ export function PanelShell({
   const [moreOpen, setMoreOpen] = useState(false), [headNarrow, setHeadNarrow] = useState(false);
   useResize(rootRef, () => { if (collapsibleTools) setHeadNarrow((rootRef.current?.clientWidth || 0) < 620); }, [collapsibleTools]);
   useEffect(() => {
-    if (!toast || toast.sticky) return; const t = setTimeout(() => setToast(null), toast.kind === 'error' ? 6000 : 2600);
+    if (!toast || toast.sticky) return; const t = setTimeout(() => setToast(null), toast.kind === 'error' ? 6000 : 3000);
     return () => clearTimeout(t); }, [toast, setToast]);
   const tick = useStoreTick(), tickAtEdit = useRef<number | null>(null);
   useEffect(() => { tickAtEdit.current = draftOpen ? (tickAtEdit.current ?? tick) : null; }, [draftOpen, tick]);

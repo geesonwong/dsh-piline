@@ -41,6 +41,7 @@
 .pl-dp-dest{gap:6px;margin-top:8px} .pl-dp-dest.one{color:var(--dsw-alias-state-warn-primary);font-weight:600}
 .pl-dp-text{width:100%;border:1px solid var(--dsw-alias-border-l2);border-radius:10px;padding:8px 12px;font:inherit;color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-layer-1);resize:vertical;margin-top:8px}
 .pl-dp-bar .pl-button.warn{background:var(--dsw-alias-state-warn-primary);border-color:var(--dsw-alias-state-warn-primary);color:var(--dsw-alias-bg-base)}
+.pl-dp-error{margin-top:10px;padding:8px 10px;border-left:3px solid var(--dsw-alias-state-error-primary);border-radius:var(--pl-radius-1);background:color-mix(in srgb,var(--dsw-alias-state-error-primary) 10%,var(--dsw-alias-bg-layer-1));color:var(--dsw-alias-state-error-primary);font-size:var(--pl-font-sm);line-height:var(--pl-line-height);white-space:pre-wrap;overflow-wrap:anywhere}
 .pl-dp-history{margin-top:12px;border-top:1px solid var(--dsw-alias-border-l1);padding-top:8px} .pl-dp-history .h{display:flex;gap:8px;align-items:center;padding:3px 0;font-size:var(--pl-font-sm)}
 /* v0.4.0 逐题作答弹框：题号、选项字母与建议标、多选方框 */
 .pl-dp-step{font-size:var(--pl-font-xs);font-weight:600;color:var(--dsw-alias-label-secondary)} .pl-dp-q{font-weight:600;font-size:var(--pl-font-md)}

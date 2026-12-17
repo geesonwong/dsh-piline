@@ -24,10 +24,11 @@ test('status icon ①: statusTone maps the five session states to distinct tone 
    2026-12-18：v0.5 里程碑 2 验收补删 common.expandAll（「全部展开」按钮已随行手风琴移除，-1），totals 同步为 1029。
    2026-12-18：v0.5 里程碑 3（跑道格子 + 进度条）——新增 tasks.track.cellAria / tasks.track.runnerAria（+2），totals 同步为 1031。
    2026-12-18：v0.5 里程碑 4（Agent 树标签页完善 + 双行条目）——新增 agents.tree.chatCount / moreNodes / nodePair / badgeCount / badgeExpanded（+5），totals 同步为 1036。
+   2026-12-18：v0.5 里程碑 5（决策弹框）——新增 dp.goToChat / toast.askSubmitted / toast.askIgnored / toast.gateDecided / toast.blockResolved / toast.askAnsweredElsewhere（+6），删除旧「已完成」页专用 dp.batchDone / dp.decided / dp.ignoredDone / dp.resolved / dp.batchAnsweredElsewhere（-5），totals 同步为 1037。
    保留其行为侧契约：字典键数与 meta.totals 同步。 */
-test('i18n totals: zh/en 键数与 meta.totals 一致，当前定稿值 1036', () => {
+test('i18n totals: zh/en 键数与 meta.totals 一致，当前定稿值 1037', () => {
   assert.equal(Object.keys(dict.zh).length, dict.meta.totals.zh, 'zh totals synced');
   assert.equal(Object.keys(dict.en).length, dict.meta.totals.en, 'en totals synced');
-  assert.equal(dict.meta.totals.zh, 1036);
-  assert.equal(dict.meta.totals.en, 1036);
+  assert.equal(dict.meta.totals.zh, 1037);
+  assert.equal(dict.meta.totals.en, 1037);
 });
