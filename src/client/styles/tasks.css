@@ -40,7 +40,7 @@
 .pl-track-scroll{width:100%;overflow:visible}
 .pl-track-inner{position:relative;width:100%;min-width:0;vertical-align:top;padding:24px 0 0;overflow:visible}
 .pl-track-cells{position:relative;width:100%;height:var(--pl-track-card-h);overflow:visible}
-.pl-track-cell{position:absolute;top:0;display:flex;align-items:flex-start;gap:var(--pl-track-gap);min-width:var(--pl-track-cell-min);height:var(--pl-track-card-h);box-sizing:border-box;padding:var(--pl-track-pad) calc(var(--pl-track-cover,0px) + 8px) 8px var(--pl-track-pad);border:1px solid var(--dsw-alias-border-l1);border-radius:var(--pl-radius-3);background:var(--pl-track-card-muted-bg);color:var(--dsw-alias-label-secondary);line-height:1.07;cursor:pointer;overflow:hidden;box-shadow:var(--pl-track-card-shadow-rest);transform:rotate(var(--pl-track-tilt));transform-origin:50% 100%;transition:height var(--pl-dur-2) ease,border-color var(--pl-dur-2),background var(--pl-dur-2),color var(--pl-dur-2),box-shadow var(--pl-dur-2),transform var(--pl-dur-2) ease}
+.pl-track-cell{position:absolute;top:0;display:flex;align-items:flex-start;gap:var(--pl-track-gap);min-width:var(--pl-track-cell-min);height:var(--pl-track-card-h);box-sizing:border-box;padding:var(--pl-track-pad) 8px 8px var(--pl-track-pad);border:1px solid var(--dsw-alias-border-l1);border-radius:var(--pl-radius-3);background:var(--pl-track-card-muted-bg);color:var(--dsw-alias-label-secondary);line-height:1.07;cursor:pointer;overflow:hidden;box-shadow:var(--pl-track-card-shadow-rest);transform:rotate(0deg);transform-origin:50% 100%;transition:height var(--pl-dur-2) ease,border-color var(--pl-dur-2),background var(--pl-dur-2),color var(--pl-dur-2),box-shadow var(--pl-dur-2),transform var(--pl-dur-2) ease}
 .pl-track-cell::before{content:"";position:absolute;left:0;top:0;bottom:0;width:var(--pl-track-band-width);background:var(--pl-track-tone);transition:background var(--pl-dur-2)}
 .pl-track-cell:focus-visible{outline:2px solid color-mix(in srgb,var(--dsw-alias-brand-primary) 40%,transparent);outline-offset:2px}
 .pl-track-cell.tone-success,.pl-track-pcell.tone-success{--pl-track-tone:var(--pl-track-success)}
@@ -50,14 +50,15 @@
 .pl-track-cell.tone-off,.pl-track-pcell.tone-off{--pl-track-tone:var(--pl-track-off)}
 .pl-track-cell.tone-skip,.pl-track-pcell.tone-skip{--pl-track-tone:var(--pl-track-skip)}
 .pl-track-cell.is-live{background:var(--dsw-alias-bg-layer-1);border-color:var(--pl-track-tone);color:var(--dsw-alias-label-primary)}
-.pl-track-cell:hover,.pl-track-cell:focus-within,.pl-track-cell.is-active{background:var(--dsw-alias-bg-layer-1);border-color:var(--pl-track-tone);color:var(--dsw-alias-label-primary);height:var(--pl-track-card-h-expanded);box-shadow:var(--pl-track-card-shadow-hover);transform:rotate(0deg)}
+.pl-track-cell:hover,.pl-track-cell:focus-within,.pl-track-cell.is-active{background:var(--dsw-alias-bg-layer-1);border-color:var(--pl-track-tone);color:var(--dsw-alias-label-primary);height:var(--pl-track-card-h-expanded);box-shadow:var(--pl-track-card-shadow-hover);transform:rotate(var(--pl-track-tilt))}
 .pl-track-left{flex:0 0 var(--pl-track-left-w);display:flex;flex-direction:column;align-items:center;justify-content:flex-start;min-width:0;height:auto;padding:0}
 .pl-track-right{flex:1 1 auto;min-width:0;min-height:0;display:flex;flex-direction:column;justify-content:flex-start;gap:2px;overflow:visible}
 .pl-track-head{display:flex;align-items:center;gap:5px;height:19px;min-width:0;overflow:hidden}
 .pl-track-seq{flex:none;font-family:ui-monospace,Menlo,monospace;font-size:var(--pl-font-xs);font-weight:700;line-height:1;color:var(--dsw-alias-label-secondary);font-variant-numeric:tabular-nums}
 .pl-track-name{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--pl-font-sec);font-weight:700;line-height:19px;letter-spacing:-.005em;color:inherit}
 .pl-track-sub{display:flex;align-items:center;gap:5px;height:17px;min-width:0;overflow:hidden;font-size:var(--pl-font-xs);line-height:1;white-space:nowrap;color:var(--dsw-alias-label-secondary)}
-.pl-track-status{flex:none;display:inline-flex;align-items:center;gap:3px;color:var(--pl-track-tone);font-weight:600;line-height:1;white-space:nowrap}
+/* 调整 17：状态回到「圆点 + 文字」一枚标签；底色 = 状态色 14% 混卡片底色，圆点与文字走完整状态色（非活跃卡片只变浅不去色）。 */
+.pl-track-status{flex:none;display:inline-flex;align-items:center;gap:3px;height:14px;padding:0 5px 0 4px;border-radius:999px;background:color-mix(in srgb,var(--pl-track-tone) 14%,var(--dsw-alias-bg-layer-1));color:var(--pl-track-tone);font-weight:600;line-height:1;white-space:nowrap}
 .pl-track-dot{flex:none;width:5px;height:5px;border-radius:50%;background:var(--pl-track-tone)}
 .pl-track-status-txt{flex:none;font-size:var(--pl-font-xs);font-weight:600;line-height:1;color:var(--pl-track-tone);white-space:nowrap}
 .pl-track-last{flex:none;margin-left:auto;display:inline-flex;align-items:center;min-width:0;white-space:nowrap}

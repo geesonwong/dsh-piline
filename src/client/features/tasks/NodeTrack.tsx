@@ -5,10 +5,10 @@ import { TimeCell, nodeDisplayStatus, nodeOwnerOf, nodeStatusText, taskSegments 
 import { absoluteTime } from '../../lib/text-utils';
 import { openAgentSession } from '../../bridge/resource';
 import { useInViewport, useResize } from '../../store/piline-store';
-import { TRACK_CELL_MIN_WIDTH, TRACK_CELL_OVERLAP, runnerAnchor, runnerX, trackCardCover, trackCardLayout, trackCells, trackDuration, trackGrassPercent, trackTiltDeg, trackToneClass } from '../../lib/node-track';
+import { TRACK_CELL_MIN_WIDTH, TRACK_CELL_OVERLAP, runnerAnchor, runnerX, trackCardLayout, trackCells, trackDuration, trackGrassPercent, trackTiltDeg, trackToneClass } from '../../lib/node-track';
 import type { TrackDurationUnit } from '../../lib/node-track';
 import type { CellBox, TrackCell } from '../../lib/node-track';
-import { nextRunnerMove, runnerClipStatusFor, runnerMoveState } from '../../lib/runner-moves';
+import { nextRunnerMove, runnerClipStatusFor, runnerLoopMoveFor, runnerMoveState } from '../../lib/runner-moves';
 import type { RunnerMoveState } from '../../lib/runner-moves';
 import { RunnerClip } from './RunnerClip';
 import type { SetToast, UiRow } from '../../lib/types';
@@ -207,13 +207,12 @@ export function NodeTrack({ task, agents, ctx, openTask, setToast }: {
                   <span className="nm2">—</span>
                 </span>
               );
-              const cover = trackCardCover(layout.boxes, i);
               return (
                 <div
                   key={c.id}
                   ref={(el: HTMLDivElement | null) => { cellRefs.current[i] = el; }}
                   className={'pl-track-cell ' + trackToneClass(c.status) + (activeId === c.id ? ' is-active' : '')}
-                  style={{ width: box.width, left: box.left, zIndex: activeId === c.id ? layout.topZ : box.z, '--pl-track-cover': `${cover}px`, '--pl-track-tilt': `${box.tiltDeg}deg` } as React.CSSProperties}
+                  style={{ width: box.width, left: box.left, zIndex: activeId === c.id ? layout.topZ : box.z, '--pl-track-tilt': `${box.tiltDeg}deg` } as React.CSSProperties}
                   role="button"
                   tabIndex={0}
                   aria-label={aria}
@@ -237,7 +236,7 @@ export function NodeTrack({ task, agents, ctx, openTask, setToast }: {
                     <div className="pl-track-sub">
                       <span className="pl-track-status">
                         <span className="pl-track-dot" aria-hidden="true" />
-                        <span className="pl-track-status-txt">〔{statusWord}〕</span>
+                        <span className="pl-track-status-txt">{statusWord}</span>
                       </span>
                       <span className="pl-track-last"><TimeCell at={c.node.assigneeLastActiveAt as string | number | Date | null | undefined} /></span>
                     </div>
@@ -251,7 +250,7 @@ export function NodeTrack({ task, agents, ctx, openTask, setToast }: {
             })}
             {anchor && runnerPos != null ? (
               <div ref={runnerRef} className="pl-track-runner" style={{ transform: `translateX(${runnerPos}px)` }} role="img" aria-label={tr('tasks.track.runnerAria')}>
-                <RunnerClip move={move.move} status={clipStatus} paused={!runnerInView} />
+                <RunnerClip move={move.move} status={clipStatus} loop={runnerLoopMoveFor(clipStatus)} paused={!runnerInView} />
               </div>
             ) : null}
           </div>

@@ -127,14 +127,6 @@ export function trackCardLayout(containerWidth: number, count: number, minWidth:
   return { boxes: Array.from({ length: n }, (_, i) => box(min + extra, step * i, i + 1)), topZ: n + 1, overlap: true };
 }
 
-/** 第 index 张卡右侧被下一张盖住的宽度（末张、单张或传入不完整盒子时为 0）。 */
-export function trackCardCover(boxes: readonly TrackCardBox[], index: number): number {
-  const box = boxes[index];
-  const next = boxes[index + 1];
-  if (!box || !next) return 0;
-  return Math.max(0, box.width - Math.max(0, next.left - box.left));
-}
-
 export const isCurrentTrackStatus = (status: string | null | undefined): boolean => {
   const s = String(status || '');
   return s === 'running' || s === 'awaiting' || s === 'blocked';
@@ -163,7 +155,9 @@ export function runnerAnchor(taskStatus: string | null | undefined, cells: reado
   if (!cells.length) return null;
   const st = String(taskStatus || '');
   if (st === 'not_started') return { mode: 'start', cellIndex: -1, cellId: null, running: true };
-  if (st === 'completed' || st === 'terminated') return { mode: 'end', cellIndex: cells.length, cellId: null, running: false };
+  /* chou 7: completed stays at end line and cheers; terminated returns to start line and pants. */
+  if (st === 'completed') return { mode: 'end', cellIndex: cells.length, cellId: null, running: false };
+  if (st === 'terminated') return { mode: 'start', cellIndex: -1, cellId: null, running: false };
   const current = cells.findIndex(c => isCurrentTrackStatus(c.status));
   if (current >= 0) {
     return { mode: 'cell', cellIndex: current, cellId: cells[current].id, running: st !== 'paused' };

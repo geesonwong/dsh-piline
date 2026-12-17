@@ -1,11 +1,13 @@
 /* v0.5 调整 15：墨笔小人片段层。按调度层给的 move 与任务/环节状态显示：
    - running：奔跑循环（内联常量）；move 切到四个动作片段之一时，首次经 Host 静态路由取回、之后用模块级缓存，
      片段播完由调度层（runner-moves.ts 的 duration 定时）切回 run，本组件只负责渲染与切换处的交叉淡入。
-   - paused / terminated → 站姿单帧；completed → 欢呼腾空顶点单帧；prefers-reduced-motion → 奔跑第 0 帧停帧。
+   - 没有稳态循环时：paused → 站姿单帧；prefers-reduced-motion → 奔跑第 0 帧停帧。
+   - 稳态循环（调整 7，loop 给出片段名）：completed 循环欢呼、terminated 循环喘气；片段加载完成前显示代表单帧，
+     加载完成后直接替换、不做交叉淡入（交叉淡入只用于「进行中随机切入」）；prefers-reduced-motion → 停在代表单帧（喘气半蹲 / 欢呼腾空）。
    SVG 帧体不进 React 树（一次性 dangerouslySetInnerHTML 注入），样式按片段名上提到 <head> 只注入一份。
    已接进 NodeTrack.tsx（替换旧的关节坐标小人）；离开视口时由 paused 暂停动画。 */
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { RUNNER_CHEER_APEX_FRAME, RUNNER_RUN_CLIP, RUNNER_STAND_FRAME, RUNNER_VIEW_BOX } from '../../runner-clips';
+import { RUNNER_CHEER_APEX_FRAME, RUNNER_PANT_CROUCH_FRAME, RUNNER_RUN_CLIP, RUNNER_STAND_FRAME, RUNNER_VIEW_BOX } from '../../runner-clips';
 import type { RunnerClipName } from '../../runner-clips';
 import { runnerClipContainerClass, runnerClipDurationMs, runnerClipLoadReduce, runnerClipParts, runnerClipSource } from '../../lib/runner-moves';
 import type { RunnerClipLoadState, RunnerClipParts, RunnerClipStatus, RunnerMoveName } from '../../lib/runner-moves';
@@ -18,7 +20,14 @@ export interface RunnerClipProps {
   speed?: number;
   /** 离开视口时置 true：只暂停 CSS 动画（animation-play-state），不卸载、不丢片段进度。 */
   paused?: boolean;
+  /** 稳态循环的外取片段（见 runnerLoopMoveFor）；null / undefined = 没有稳态循环，按 move 调度播放。 */
+  loop?: RunnerClipName | null;
   className?: string;
+}
+
+/** 稳态循环在减少动态效果（或片段未就绪）时的代表单帧。 */
+export function runnerLoopStillFrame(loop: RunnerClipName): string {
+  return loop === 'pant' ? RUNNER_PANT_CROUCH_FRAME : RUNNER_CHEER_APEX_FRAME;
 }
 
 /** 一个可见层：奔跑循环 / 外取片段 / 单帧。 */
@@ -36,6 +45,8 @@ interface Layer {
   body: string;
   /** 停帧（减少动态效果下的奔跑第 0 帧）。 */
   still: boolean;
+  /** 稳态层（单帧或稳态循环片段）：进入它不从旧层交叉淡入，直接替换。 */
+  steady: boolean;
 }
 
 /* 模块级缓存：同一片段全页面只取一次；失败不缓存，下次用到再试。 */
@@ -81,40 +92,49 @@ const layerIdentity = (l: Layer): string => `${l.kind}:${l.variant}:${l.still ? 
 
 const RUN: RunnerClipName = 'run';
 
-export function RunnerClip({ move, status, speed = 1, paused = false, className }: RunnerClipProps) {
+export function RunnerClip({ move, status, speed = 1, paused = false, loop = null, className }: RunnerClipProps) {
   const reduceMotion = useReducedMotion();
   /* 归约器用 setState 的函数式更新串行应用（宿主 React 类型不导出 useReducer），保证并发事件按序归约、迟到的结果被丢弃。 */
   const [load, setLoad] = useState<RunnerClipLoadState>({ move: RUN, status: 'inline', parts: null });
   const seq = useRef(0);
   const [visible, setVisible] = useState<{ current: Layer; previous: Layer | null }>(() => ({
-    current: { kind: 'run', key: 'run-0', name: RUN, variant: '', parts: null, body: '', still: false },
+    current: { kind: 'run', key: 'run-0', name: RUN, variant: '', parts: null, body: '', still: false, steady: false },
     previous: null,
   }));
 
   /* 外取片段按需加载：move 是外取片段时发起；结果经归约，迟到的（片段已切走）一律丢弃。 */
   useEffect(() => {
-    const name = move as RunnerClipName;
+    const name = (loop ?? move) as RunnerClipName;
     if (runnerClipSource(name).inline) return;
     setLoad((prev) => runnerClipLoadReduce(prev, { type: 'start', move: name }));
     void loadClip(name).then((parts) => setLoad((prev) => runnerClipLoadReduce(prev, parts ? { type: 'loaded', move: name, parts } : { type: 'failed', move: name })));
-  }, [move]);
+  }, [move, loop]);
 
   /* 目标层：按状态与加载结果决定显示什么；外取片段未就绪时继续显示奔跑层。 */
   const target: Layer = (() => {
-    if (status !== 'running') return { kind: 'still', key: '', name: RUN, variant: status, parts: null, body: status === 'completed' ? RUNNER_CHEER_APEX_FRAME : RUNNER_STAND_FRAME, still: true };
+    if (loop) {
+      if (!reduceMotion && load.move === loop && load.status === 'ready' && load.parts) return { kind: 'clip', key: '', name: loop, variant: `loop:${loop}`, parts: load.parts, body: '', still: false, steady: true };
+      return { kind: 'still', key: '', name: RUN, variant: `loop:${loop}:still`, parts: null, body: runnerLoopStillFrame(loop), still: true, steady: true };
+    }
+    if (status !== 'running') return { kind: 'still', key: '', name: RUN, variant: status, parts: null, body: RUNNER_STAND_FRAME, still: true, steady: true };
     const name = move as RunnerClipName;
-    if (!reduceMotion && name !== RUN && load.move === name && load.status === 'ready' && load.parts) return { kind: 'clip', key: '', name, variant: name, parts: load.parts, body: '', still: false };
-    return { kind: 'run', key: '', name: RUN, variant: '', parts: null, body: '', still: reduceMotion };
+    if (!reduceMotion && name !== RUN && load.move === name && load.status === 'ready' && load.parts) return { kind: 'clip', key: '', name, variant: name, parts: load.parts, body: '', still: false, steady: false };
+    return { kind: 'run', key: '', name: RUN, variant: '', parts: null, body: '', still: reduceMotion, steady: false };
   })();
   const identity = layerIdentity(target);
   const identityRef = useRef(identity);
+  const steadyRef = useRef(false);
 
-  /* 切换处交叉淡入：新层立即出现，旧层带 .pl-runclip-out 在 80ms 内淡出后卸载。 */
+  /* 切换处：只要旧层或新层有一方是「进行中随机切入」的片段层就交叉淡入（新层立即出现，旧层带 .pl-runclip-out 在 80ms 内淡出后卸载）；
+     其余（奔跑、站姿、稳态循环及其代表单帧之间）直接替换。 */
   useLayoutEffect(() => {
     if (identityRef.current === identity) return;
     identityRef.current = identity;
+    const cross = !target.steady || !steadyRef.current;
+    steadyRef.current = target.steady;
     seq.current += 1;
     const next = { ...target, key: `${identity}-${seq.current}` };
+    if (!cross) { setVisible({ current: next, previous: null }); return; }
     setVisible((prev) => ({ current: next, previous: prev.current }));
     const timer = setTimeout(() => setVisible((prev) => (prev.previous ? { current: prev.current, previous: null } : prev)), 80);
     return () => clearTimeout(timer);

@@ -177,13 +177,20 @@ export function runnerClipLoadReduce(state: RunnerClipLoadState, event: RunnerCl
 
 export type RunnerClipStatus = 'running' | 'paused' | 'completed' | 'terminated';
 
-/** 任务 running 才播片段；completed 显示腾空帧；terminated 显示站姿；其余（未开始/待办/就绪/等待/阻塞/暂停）一律站姿停帧。 */
+/** 任务 running 才按调度播片段；completed / terminated 的稳态由 runnerLoopMoveFor 给出；其余（未开始/待办/就绪/等待/阻塞/暂停）一律站姿停帧。 */
 export function runnerClipStatusFor(taskStatus: string | null | undefined): RunnerClipStatus {
   const st = String(taskStatus || '');
   if (st === 'completed') return 'completed';
   if (st === 'terminated') return 'terminated';
   if (st === 'running') return 'running';
   return 'paused';
+}
+
+/** 稳态循环片段（调整 7）：completed 在终点循环欢呼、terminated 在起点循环喘气；其余状态没有循环片段（null）。 */
+export function runnerLoopMoveFor(status: RunnerClipStatus): Exclude<RunnerMoveName, 'run'> | null {
+  if (status === 'completed') return 'cheer';
+  if (status === 'terminated') return 'pant';
+  return null;
 }
 
 /** 片段层容器类名：paused 只加 `pl-runclip-paused`（CSS 只暂停帧轮播，不卸载）。 */

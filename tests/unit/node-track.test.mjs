@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { TRACK_CELL_OVERLAP, TRACK_TILT_RISE, runnerAnchor, runnerX, trackCardCover, trackCardLayout, trackCells, trackDuration, trackGrassPercent, trackTiltDeg, trackToneClass, trackToneOf } from '../../lib/client/lib/node-track.js';
+import { TRACK_CELL_OVERLAP, TRACK_TILT_RISE, runnerAnchor, runnerX, trackCardLayout, trackCells, trackDuration, trackGrassPercent, trackTiltDeg, trackToneClass, trackToneOf } from '../../lib/client/lib/node-track.js';
 
 const statusOf = n => String(n.displayStatus || n.status || '');
 const node = (id, displayId, status, extra = {}) => ({ id, displayId, name: 'n-' + id, kind: 'agent', nodeRole: 'normal', status, ...extra });
@@ -102,22 +102,11 @@ test('trackTiltDeg: fixed 10px end-to-end rise, angle shrinks as card grows', ()
   assert.equal(trackTiltDeg(Number.NaN), 0);
 });
 
-test('trackCardCover: reserves only the width covered by the next card; last card has none', () => {
-  const boxes = trackCardLayout(900, 4, 200).boxes;
-  for (let i = 0; i < boxes.length - 1; i++) assert.equal(trackCardCover(boxes, i), 20);
-  assert.equal(trackCardCover(boxes, boxes.length - 1), 0);
-  assert.equal(trackCardCover([{ left: 0, width: 240 }], 0), 0);
-  assert.equal(trackCardCover([], 0), 0);
-  const narrow = trackCardLayout(600, 4, 200).boxes;
-  const expected = narrow[0].width - (narrow[1].left - narrow[0].left);
-  assert.equal(trackCardCover(narrow, 0), expected);
-});
-
-test('runnerAnchor: start line runs in place; completed/terminated stand at end line', () => {
+test('runnerAnchor: not_started runs at start; completed stands at end line; terminated returns to start line (调整 7)', () => {
   const cells = trackCells({ nodes: [node('a', '1', 'not_started'), node('b', '2', 'not_started')] }, statusOf);
   assert.deepEqual(runnerAnchor('not_started', cells), { mode: 'start', cellIndex: -1, cellId: null, running: true });
   assert.deepEqual(runnerAnchor('completed', cells), { mode: 'end', cellIndex: 2, cellId: null, running: false });
-  assert.deepEqual(runnerAnchor('terminated', cells), { mode: 'end', cellIndex: 2, cellId: null, running: false });
+  assert.deepEqual(runnerAnchor('terminated', cells), { mode: 'start', cellIndex: -1, cellId: null, running: false }, '终止：回到起点线、不再位移');
   assert.equal(runnerAnchor('running', []), null);
 });
 

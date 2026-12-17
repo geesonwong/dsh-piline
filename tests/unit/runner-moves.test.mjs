@@ -8,7 +8,7 @@ import {
   runnerAdvanceX,
   runnerClipAssetPath,
   runnerClipContainerClass,
-  runnerClipStatusFor,
+  runnerClipStatusFor, runnerLoopMoveFor,
   runnerClipDurationMs,
   runnerClipLoadReduce,
   runnerClipParts,
@@ -159,6 +159,7 @@ test('runner clips ⑧: task status → clip status; only a running task plays, 
   assert.equal(runnerClipStatusFor('running'), 'running');
   assert.equal(runnerClipStatusFor('completed'), 'completed', 'completed shows the cheer apex frame');
   assert.equal(runnerClipStatusFor('terminated'), 'terminated');
+  assert.deepEqual([runnerLoopMoveFor('completed'), runnerLoopMoveFor('terminated'), runnerLoopMoveFor('running'), runnerLoopMoveFor('paused')], ['cheer', 'pant', null, null], '调整 7：完成循环欢呼、终止循环喘气、其余无稳态循环');
   for (const st of ['not_started', 'todo', 'ready', 'awaiting', 'blocked', 'paused', 'stuck', '', null, undefined]) assert.equal(runnerClipStatusFor(st), 'paused', `${st} → paused (stand frame)`);
 });
 

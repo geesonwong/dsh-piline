@@ -224,6 +224,10 @@ const apexFrame = loaded.cheer.frames.filter((f) => f.t >= CLIPS.cheer.keep[0] &
   .reduce((best, f) => (bodyTop(f) < bodyTop(best) ? f : best));
 const stand = buildStill('plrc-stand', standFrame);
 const apex = buildStill('plrc-apex', apexFrame);
+/* 喘气代表帧（减少动态效果下终止态用）：保留段内头最低（蹲得最深）的那一帧。 */
+const pantFrame = loaded.pant.frames.filter((f) => f.t >= CLIPS.pant.keep[0] && f.t < CLIPS.pant.keep[1])
+  .reduce((best, f) => (bodyTop(f) > bodyTop(best) ? f : best));
+const pant = buildStill('plrc-crouch', pantFrame);
 
 /* 裁剪框核对：人体包围盒必须落在 viewBox 内（腾空帧允许越出上沿）。 */
 const box = { minX: Infinity, maxX: -Infinity, minY: Infinity, maxY: -Infinity };
@@ -265,10 +269,13 @@ export interface RunnerClipAsset {
 /** Run loop: inlined into the client bundle (always needed, plays by default). */
 export const RUNNER_RUN_CLIP: RunnerClipAsset = { name: 'run', frames: ${run.frames}, durationMs: ${run.durationMs}, css: ${q(run.css)}, body: ${q(run.body)} };
 
-/** Still frames: paused/terminated → stand, completed → cheer apex. */
+/** Still frames: paused → stand, completed → cheer apex. */
 export const RUNNER_STAND_FRAME = ${q(stand.body)} as const;
 export const RUNNER_CHEER_APEX_FRAME = ${q(apex.body)} as const;
 export const RUNNER_STAND_STYLE = ${q(`.${stand.prefix}-still{opacity:1}`)} as const;
+/** 调整 7：终止态在减少动态效果下的喘气代表帧。 */
+export const RUNNER_PANT_CROUCH_FRAME = ${q(pant.body)} as const;
+export const RUNNER_PANT_STILL_STYLE = ${q(`.${pant.prefix}-still{opacity:1}`)} as const;
 export const RUNNER_APEX_STYLE = ${q(`.${apex.prefix}-still{opacity:1}`)} as const;
 `;
 writeFileSync(join(root, 'src/client/runner-clips.ts'), tsOut);
@@ -289,6 +296,7 @@ if (REPORT) {
   for (const k of ['pant', 'cheer', 'wipe', 'drink']) report[k] = { ...report[k], bytes: sz(readFileSync(join(outDir, `ink-runner-${k}.svg`))), framesOut: clips[k].frames, durationMs: clips[k].durationMs, sourceFrames: clips[k].sourceFrames.join(',') };
   report.stand = { sourceFrame: `wipe#${standFrame.idx}`, bytes: sz(stand.body) };
   report.apex = { sourceFrame: `cheer#${apexFrame.idx}`, bytes: sz(apex.body) };
+report.pantStill = { sourceFrame: `pant#${pantFrame.idx}`, bytes: sz(pant.body) };
   report.bodyBox = box; report.viewBox = VIEW_BOX;
   console.log(JSON.stringify(report, null, 1));
 }

@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
-import { RUNNER_CHEER_APEX_FRAME, RUNNER_RUN_CLIP, RUNNER_STAND_FRAME, RUNNER_VIEW_BOX } from '../../lib/client/runner-clips.js';
+import { RUNNER_CHEER_APEX_FRAME, RUNNER_PANT_CROUCH_FRAME, RUNNER_RUN_CLIP, RUNNER_STAND_FRAME, RUNNER_VIEW_BOX } from '../../lib/client/runner-clips.js';
 import { RUNNER_CLIP_FILES, RUNNER_MOVE_PARAMS, RUNNER_RUN_CYCLE_MS } from '../../lib/client/lib/runner-moves.js';
 
 const CLIPS = ['pant', 'cheer', 'wipe', 'drink'];
@@ -39,7 +39,7 @@ test('runner clips ①: the inlined run loop is prefixed, token-coloured and has
 });
 
 test('runner clips ②: still frames are token-coloured and prefixed', () => {
-  for (const [label, body, prefix] of [['stand', RUNNER_STAND_FRAME, 'plrc-stand'], ['apex', RUNNER_CHEER_APEX_FRAME, 'plrc-apex']]) {
+  for (const [label, body, prefix] of [['stand', RUNNER_STAND_FRAME, 'plrc-stand'], ['apex', RUNNER_CHEER_APEX_FRAME, 'plrc-apex'], ['crouch', RUNNER_PANT_CROUCH_FRAME, 'plrc-crouch']]) {
     assert.ok(body.startsWith(`<defs><linearGradient id="${prefix}-scarf"`), `${label} frame carries its own prefixed defs`);
     assert.ok(body.includes(`<g class="${prefix}-still">`));
     assert.ok(!HEX.test(body), `${label} frame has no raw hex`);
@@ -108,10 +108,10 @@ test('runner clips ⑥ (stage 2): NodeTrack renders RunnerClip, the legacy figur
   assert.ok(!build.includes('runner-poses'), 'build list no longer compiles runner-poses');
 });
 
-test('runner clips ⑦ (stage 2): container height token is 64px and the old joint-figure styles are gone', () => {
+test('runner clips ⑦ (stage 2 + 调整 7): container height token is 43px and the old joint-figure styles are gone', () => {
   const tokens = readFileSync(new URL('../../src/client/styles/tokens.css', import.meta.url), 'utf8');
-  assert.match(tokens, /--pl-runner-h:64px/, 'D12: runner height 64px');
-  assert.match(tokens, /--pl-runner-w:67\.9px/, 'width = height × 308/290');
+  assert.match(tokens, /--pl-runner-h:43px/, '调整 7: runner height 64px × 2/3 ≈ 43px');
+  assert.match(tokens, /--pl-runner-w:45\.6px/, 'width = height × 308/290 ≈ 45.6px');
   const css = readFileSync(new URL('../../src/client/styles/tasks.css', import.meta.url), 'utf8');
   for (const gone of ['.pl-dust', '.pl-jet', '@keyframes pl-dust-puff', '@keyframes pl-dust-jet', '.pl-track-fx', '.pl-run-far', '.pl-run-bottle', '.pl-track-runner-figure', '.pl-track-runner-pose']) {
     assert.equal(css.includes(gone), false, `${gone} must be deleted (mention-only comments are not allowed either)`);
