@@ -104,8 +104,8 @@ test('调整 16(e)：仓库源码不再出现 assigneeRole / assigneeSessionStat
   assert.equal(dict.zh['session.status.closed'], '已关闭');
   assert.equal(dict.en['session.status.closed'], 'Closed');
   assert.equal(dict.zh['tasks.track.started'], '{t} 开始');
-  assert.equal(dict.meta.totals.zh, 996);
-  assert.equal(dict.meta.totals.en, 996);
+  assert.equal(dict.meta.totals.zh, 1003);
+  assert.equal(dict.meta.totals.en, 1003);
 });
 
 test('调整 16/20：悬停追加耗时与开始时间（复合单位、友好时间），字典总数与历史键同步', () => {

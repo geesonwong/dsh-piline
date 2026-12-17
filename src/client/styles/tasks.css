@@ -1,5 +1,5 @@
 /* Tasks view: toolbar (status multi-select with quick filters and per-status focus), inbox, table/subrows, narrow cards, agent tree rail, detail drawer & workspace files */
-.pl-task-layout{display:flex;gap:var(--pl-space-4);align-items:stretch;min-height:0} .pl-task-main{flex:1;min-width:0;display:flex;flex-direction:column;min-height:0;overflow:auto}
+.pl-task-layout{display:flex;flex-direction:column;gap:0;align-items:stretch;min-height:0} .pl-task-main{flex:1;min-width:0;display:flex;flex-direction:column;min-height:0;overflow:auto}
 .pl-task-main .pl-tv{display:flex;flex-direction:column;flex:1;min-height:0} .pl-task-main .pl-tv > *{flex:0 0 auto}
 .pl-task-toolbar{position:sticky;top:0;z-index:7;display:flex;align-items:center;gap:var(--pl-space-2);flex-wrap:wrap;margin-bottom:8px;padding:4px 0 8px;background:var(--dsw-alias-bg-base)}
 .pl-task-search{flex:1 1 auto;min-width:0;width:100%} .pl-task-searchrow{display:flex;margin-bottom:8px}
@@ -13,7 +13,7 @@
 .pl-status-check{display:flex;align-items:center;gap:8px;flex:1 1 auto;min-width:0;padding:4px 6px;border-radius:var(--pl-radius-1);cursor:pointer}.pl-status-check:hover{background:var(--dsw-alias-bg-layer-2)}
 .pl-status-focus{flex:none;display:inline-grid;place-items:center;width:20px;height:20px;margin-right:2px;padding:0;border:0;border-radius:var(--pl-radius-1);background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer}
 .pl-status-focus:hover{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-brand-primary)}.pl-status-focus.on{color:var(--dsw-alias-brand-primary)}
-.pl-inbox,.pl-task-group{margin-bottom:10px;max-width:100%;min-width:0;border:1px solid var(--dsw-alias-border-l1);border-radius:var(--pl-radius-3);background:var(--dsw-alias-bg-layer-1);overflow:hidden}
+.pl-task-group{margin-bottom:10px;max-width:100%;min-width:0;border:1px solid var(--dsw-alias-border-l1);border-radius:var(--pl-radius-3);background:var(--dsw-alias-bg-layer-1);overflow:hidden}
 .pl-inbox-badge,.pl-tab-badge{display:inline-grid;place-items:center;flex:none;background:var(--dsw-alias-state-warn-primary);color:var(--dsw-alias-bg-base);font-family:ui-monospace,Menlo,monospace;font-size:var(--pl-font-micro);font-weight:700}
 .pl-inbox-badge{min-width:18px;height:18px;padding:0 5px;border-radius:9px} .pl-tab-badge{min-width:16px;height:16px;margin-left:6px;padding:0 4px;border-radius:8px}
 .pl-root.compact .pl-agent-detail .pl-agent-usage-row .u{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:break-word}
@@ -162,7 +162,7 @@ button.pl-track-person:hover .nm2{text-decoration:underline;text-underline-offse
 .pl-tab{appearance:none;border:0;background:transparent;color:var(--dsw-alias-label-secondary);font-size:var(--pl-font-sm);font-weight:600;padding:6px 12px;border-radius:7px;cursor:pointer}
 .pl-tab:hover{background:color-mix(in srgb,var(--dsw-alias-label-primary) 6%,transparent);color:var(--dsw-alias-label-primary)} .pl-tab.on{background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);box-shadow:0 1px 2px rgba(0,0,0,.08)}
 .pl-drawer-panes{flex:1 1 auto;min-height:0;position:relative} .pl-pane{position:absolute;inset:0;overflow:auto;padding:14px 18px 18px}
-.pl-pane-fill{padding:10px 14px 12px;display:flex;flex-direction:column;overflow:hidden}.pl-pane[hidden],.pl-inbox-cards[hidden],.pl-pipe-col.folded .pl-pipe-body{display:none}
+.pl-pane-fill{padding:10px 14px 12px;display:flex;flex-direction:column;overflow:hidden}.pl-pane[hidden],.pl-pipe-col.folded .pl-pipe-body{display:none}
 .pl-drawer-flow{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;gap:8px;margin:0;padding:10px 12px 8px}
 .pl-drawer-flow .pl-canvas-wrap{flex:1 1 auto;min-height:0;overflow:hidden;display:flex;align-items:flex-start;justify-content:center}
 .pl-fit{flex:1 1 auto;min-height:0;width:100%;overflow:hidden;position:relative} .pl-fit-inner{position:absolute;left:50%;top:50%;transform-origin:center center}
@@ -197,10 +197,31 @@ button.pl-track-person:hover .nm2{text-decoration:underline;text-underline-offse
 .pl-ws-chev svg,.pl-ws-chev-ico{width:14px;height:14px;display:block;transition:transform var(--pl-dur-1) ease} .pl-ws-chev-ico.open{transform:rotate(90deg)}
 .pl-ws-state{padding:10px 12px;color:var(--dsw-alias-label-secondary);font-size:var(--pl-font-sm)} .pl-ws-banner{margin:6px 8px;padding:5px 8px;border-radius:6px;background:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 10%,transparent);color:var(--dsw-alias-label-secondary);font-size:var(--pl-font-xs)}
 /* v0.4.0 待决策篮子：可折叠；卡片小固定宽度横向流式排列（float 效果），轻询问品牌色、重决策警示色发光边缘 */
-.pl-inbox-head{width:100%;border:0;border-radius:0;padding:6px var(--pl-space-3);cursor:pointer;font:inherit;text-align:left}
-.pl-inbox-sum{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dsw-alias-label-secondary);font-weight:400;font-size:var(--pl-font-xs)}
-.pl-inbox-hint{flex:none;color:var(--dsw-alias-label-secondary);font-weight:400;font-size:var(--pl-font-micro)}
-.pl-inbox-cards{display:flex;flex-wrap:wrap;gap:8px;padding:8px var(--pl-space-3)}
+/* ── 待决策停靠栏（调整 23）：固定在任务页底部。折叠 = 一条细栏（28px）显示各类数量；展开 = 可拖动上边缘调高度的竖向卡片列表。
+   卡片本体沿用下面 .pl-inbox-card 的样式，这里只把它拉成整行宽度。 ───────────────────────── */
+.pl-inbox-dock{position:relative;flex:0 0 auto;display:flex;flex-direction:column;min-height:0;max-height:60%;margin-top:var(--pl-space-2);border:1px solid var(--dsw-alias-border-l1);border-radius:var(--pl-radius-3);background:var(--dsw-alias-bg-layer-1);overflow:hidden}
+.pl-inbox-dock.open{min-height:min(var(--pl-inbox-dock-min-h),100%)}
+.pl-inbox-bar{display:flex;align-items:center;gap:var(--pl-space-2);flex:0 0 auto;width:100%;height:var(--pl-inbox-bar-h);padding:0 var(--pl-space-3);border:0;background:transparent;color:var(--dsw-alias-label-primary);font:inherit;text-align:left}
+button.pl-inbox-bar{cursor:pointer} button.pl-inbox-bar:disabled{cursor:default}
+.pl-inbox-bar-title{flex:none;font-weight:600;font-size:var(--pl-font-sm)}
+.pl-inbox-bar:not(:disabled) .pl-inbox-bar-title::after,.pl-inbox-bar-part+.pl-inbox-bar-part::before{content:"·";margin:0 var(--pl-space-2);color:var(--dsw-alias-label-secondary);font-weight:400}
+.pl-inbox-bar-parts{display:flex;align-items:center;min-width:0;overflow:hidden;white-space:nowrap}
+.pl-inbox-bar-part,.pl-inbox-bar-count,.pl-inbox-bar-empty{flex:none;color:var(--dsw-alias-label-secondary);font-weight:400;font-size:var(--pl-font-xs)}
+.pl-inbox-collapse{display:inline-flex;align-items:center;gap:var(--pl-space-1);flex:none;height:20px;padding:0 var(--pl-space-2);border:1px solid var(--dsw-alias-border-l1);border-radius:var(--pl-radius-1);background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:var(--pl-font-xs);cursor:pointer}
+.pl-inbox-collapse:hover{color:var(--dsw-alias-label-primary);border-color:var(--dsw-alias-border-l2)}
+.pl-inbox-filters,.pl-inbox-tasks{display:flex;flex-wrap:wrap;align-items:center;gap:var(--pl-space-1);flex:0 0 auto;padding:var(--pl-space-1) var(--pl-space-3) 0}
+.pl-inbox-tasks{padding-bottom:var(--pl-space-2)}
+.pl-inbox-chip{display:inline-flex;align-items:center;flex:none;height:22px;padding:0 var(--pl-space-2);border:1px solid var(--dsw-alias-border-l1);border-radius:var(--pl-radius-1);background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:var(--pl-font-xs);white-space:nowrap;cursor:pointer}
+.pl-inbox-chip:hover{border-color:var(--dsw-alias-border-l2);color:var(--dsw-alias-label-primary)}
+.pl-inbox-chip.on{background:var(--dsw-alias-brand-primary);border-color:var(--dsw-alias-brand-primary);color:var(--dsw-alias-bg-base)}
+.pl-inbox-dock-cards{flex:1 1 auto;min-height:0;overflow:auto;display:flex;flex-direction:column;align-items:stretch;gap:var(--pl-space-2);padding:var(--pl-space-2) var(--pl-space-3) var(--pl-space-3)}
+.pl-inbox-dock .pl-inbox-card{flex:0 0 auto;width:100%;max-width:none;min-width:0}
+.pl-inbox-dock-none{padding:var(--pl-space-4);color:var(--dsw-alias-label-secondary);font-size:var(--pl-font-sm);text-align:center}
+.pl-inbox-grip{position:absolute;top:-6px;left:0;right:0;height:11px;z-index:3;cursor:row-resize;touch-action:none;background:transparent}
+.pl-inbox-grip::after{content:"";position:absolute;top:5px;left:0;right:0;height:1px;background:var(--dsw-alias-border-l1);transition:background var(--pl-dur-1)}
+.pl-inbox-grip:hover::after,.pl-inbox-grip.on::after{top:4px;height:3px;border-radius:2px;background:var(--dsw-alias-brand-primary)}
+.pl-inbox-dock.resizing{user-select:none}
+.pl-inbox-dock.resizing .pl-inbox-dock-cards{pointer-events:none}
 /* ── 待决策卡（轻询问 / 重决策 / 受阻）────────────────────────────────────────
    三类卡片共用同一套结构与样式，只有强调色与文案不同：每张卡按 kind 设一个 --pl-inbox-accent，
    下面每条规则都读它。改观感只改这里，不用再逐类加规则。 */

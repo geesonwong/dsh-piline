@@ -11,7 +11,6 @@ import { scopeRectOf } from '../../bridge/overlay';
 import { openAgentSession } from '../../bridge/resource';
 import { ASK_LETTERS } from '../../../shared/ask-batch';
 import { isClosedTaskStatus, taskStatusOf } from '../../../shared/status';
-import { FoldIcon } from '../../components/Icons';
 import type { UiRow } from '../../lib/types';
 import { decisionSuccessToast } from './decisionMessage';
 
@@ -253,8 +252,9 @@ const KIND: Record<DecisionKind, { badge: string; source: (c: DecisionCard) => s
   blocked: { badge: 'inbox.kindBlocked', source: (c) => tr('inbox.blockedBy', { name: c.fromName }), foot: 'inbox.needsHuman', action: 'inbox.openTask', open: null as any },
 };
 
-/** 单张待决策卡。四行固定结构：任务行 / 来源行 /（仅受阻）原因行 / 页脚行。 */
-function InboxCard({ card }: { card: DecisionCard }) {
+/** 单张待决策卡。四行固定结构：任务行 / 来源行 /（仅受阻）原因行 / 页脚行。
+ *  调整 23：卡片本体只保留这一个组件，由底部停靠栏（InboxDock）竖向排列；卡片内部结构与交互不变。 */
+export function InboxCard({ card }: { card: DecisionCard }) {
   const k = KIND[card.kind];
   const words = card.taskLabel.split(' ');
   const foot = card.kind === 'light' ? tr(k.foot, { n: card.count }) : tr(k.foot);
@@ -270,23 +270,4 @@ function InboxCard({ card }: { card: DecisionCard }) {
       {card.expired ? <span className="pl-inbox-expired">{tr('inbox.expired')}</span> : null}<span className="pl-spacer" />
       <span className="go">{tr(k.action)} →</span></span>
   </button>);
-}
-
-/** 插件页顶部提醒卡：只写来源（任务 · 环节 · Agent · 时间），不展示题目；点击在弹框里逐题作答。 */
-const COLLAPSE_KEY = 'piline.inbox.collapsed';
-/** 待决策「篮子」：可折叠（状态记在本机），卡片小固定宽度横向流式排列，尽量少占地方。 */
-export function DecisionInbox({ state }: UiRow) {
-  const cards = decisionCards(state);
-  const [collapsed, setCollapsed] = useState<boolean>(() => { try { return localStorage.getItem(COLLAPSE_KEY) === '1'; } catch { return false; } });
-  const toggle = () => setCollapsed((v) => { const n = !v; try { localStorage.setItem(COLLAPSE_KEY, n ? '1' : '0'); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ } return n; });
-  if (!cards.length) return null;
-  const expanded = !collapsed;
-  return (<div className={'pl-inbox' + (expanded ? '' : ' collapsed')} role="region" aria-label={tr('inbox.title')}>
-    <button type="button" className="pl-inbox-head" onClick={toggle} aria-expanded={expanded} title={tr(expanded ? 'inbox.collapse' : 'inbox.expand')}>
-      <span className="pl-chev-btn" aria-hidden="true"><FoldIcon open={expanded} size={13} /></span>
-      <span className="pl-inbox-badge">{cards.length}</span>{tr('inbox.title')}
-      {collapsed ? <span className="pl-inbox-sum">{cards.map((c) => c.taskLabel.split(' ')[0]).filter((v, i, a) => a.indexOf(v) === i).join(' · ')}</span> : null}
-      <span className="pl-spacer" /><span className="pl-inbox-hint">{tr(expanded ? 'inbox.collapse' : 'inbox.expand')}</span></button>
-    <div className="pl-inbox-cards" hidden={collapsed}>{cards.map((c) => <InboxCard key={c.key} card={c} />)}</div>
-  </div>);
 }

@@ -87,7 +87,7 @@ await build({
 
 /* 客户端纯逻辑三合一份：画布几何、任务筛选/视图/diff、文本/时间/归属解析。 */
 await build({
-  entryPoints: ['src/client/lib/canvas-math.ts', 'src/client/lib/task-logic.ts', 'src/client/lib/text-utils.ts', 'src/client/lib/node-track.ts', 'src/client/lib/runner-moves.ts', 'src/client/runner-clips.ts'],
+  entryPoints: ['src/client/lib/canvas-math.ts', 'src/client/lib/task-logic.ts', 'src/client/lib/text-utils.ts', 'src/client/lib/node-track.ts', 'src/client/lib/runner-moves.ts', 'src/client/lib/inbox-dock.ts', 'src/client/runner-clips.ts'],
   outdir: 'lib',
   outbase: 'src',
   entryNames: '[dir]/[name]',

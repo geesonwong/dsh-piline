@@ -11,7 +11,7 @@ import { useResize, useOutsideClose } from '../../store/piline-store';
 import { usePanel } from '../../store/panel-context';
 import { TaskCanvas } from '../../components/FlowCanvasCore';
 import { copyToast } from '../shells/PanelShell';
-import { DecisionInbox } from '../gate/DecisionPanel';
+import { InboxDock } from '../gate/InboxDock';
 import { PipelineView } from './PipelineView';
 import { TASK_COLUMN_IDS } from '../../../shared/contracts';
 import { isClosedTaskStatus, taskStatusOf, statusTone, TASK_STATUSES, TASK_STATUS_LABEL } from '../../../shared/status';
@@ -132,7 +132,6 @@ export function TasksView(props: UiRow) {
   /* 列表 / 看板切换：放在 spacer 之后、全部展开按钮左侧（筛选区不再有分段控件）。 */
   const viewSeg = <div className="pl-seg" role="group" aria-label={tr('pipeline.viewLabel')}><button className={view === 'list' ? 'on' : ''} aria-pressed={view === 'list'} onClick={() => setView('list')}>{tr('pipeline.viewList')}</button><button className={view === 'pipeline' ? 'on' : ''} aria-pressed={view === 'pipeline'} onClick={() => setView('pipeline')}>{tr('pipeline.viewPipeline')}</button></div>;
   return (<div ref={mainRef} className={'pl-tv ' + bp + (view === 'pipeline' ? ' pl-tv-pipe' : '')}>
-    <DecisionInbox state={state} act={act} busy={busy} openTask={openTask} />
     <div className="pl-task-toolbar">
       <StatusFilterMenu statusSet={statusSet} onChange={setStatusSet} />
       <span className="pl-spacer" />
@@ -221,7 +220,7 @@ export function StatusFilterMenu({ statusSet, onChange }: { statusSet: TaskStatu
   );
 }
 
-/* ===== 任务工作区：仅任务列表，占满整个面板宽度（Agent 树与 Solo 入口已取消） ===== */
+/* ===== 任务工作区：上下两块——任务看板占剩余高度并可滚动；待决策停靠栏固定在页面底部（调整 23；Agent 树与 Solo 入口已取消） ===== */
 export function TaskWorkspace(props: UiRow) {
   const panel = usePanel(), p: UiRow = panel ? { ...props, state: props.state ?? panel.state, agents: props.agents ?? panel.agents, act: props.act ?? panel.act, busy: props.busy ?? panel.busy, ctx: props.ctx ?? panel.ctx, setToast: props.setToast ?? panel.setToast, sessionId: props.sessionId ?? panel.sessionId } : props;
   const [avail, setAvail] = useState<number | null>(null);
@@ -238,5 +237,6 @@ export function TaskWorkspace(props: UiRow) {
 
   return (<div className="pl-task-layout" ref={rootRef} style={avail ? { height: `${avail}px` } : undefined}>
     <div className="pl-task-main"><TasksView {...p} /></div>
+    <InboxDock state={p.state} panelHeight={avail} />
   </div>);
 }
