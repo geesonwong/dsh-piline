@@ -5,8 +5,10 @@ import { KindHumanIco } from '../../components/Icons';
 import { TimeCell, nodeDisplayStatus, nodeOwnerOf, nodeStatusText, taskSegments } from '../../lib/format';
 import { openAgentSession } from '../../bridge/resource';
 import { useResize } from '../../store/piline-store';
-import { TRACK_CELL_MIN_WIDTH, runnerAnchor, runnerX, trackCardLayout, trackCells, trackToneClass } from '../../lib/node-track';
+import { TRACK_CELL_MIN_WIDTH, runnerAnchor, runnerX, trackCardLayout, trackCells, trackFlora, trackToneClass } from '../../lib/node-track';
 import type { CellBox, TrackCell } from '../../lib/node-track';
+import { nextRunnerMove, runnerMoveIsHalt, runnerMoveState } from '../../lib/runner-moves';
+import type { RunnerMoveName, RunnerMoveState } from '../../lib/runner-moves';
 import type { SetToast, UiRow } from '../../lib/types';
 import { taskStatusOf } from '../../../shared/status';
 
@@ -14,20 +16,41 @@ const agentName = (a: { displayName?: unknown; name?: unknown } | null | undefin
 
 type AgentLike = { name?: string; displayName?: string; avatarSeed?: string; avatarColor?: string; [key: string]: unknown };
 
-function RunnerFigure({ running, jumping }: { running: boolean; jumping: boolean }) {
+function RunnerFigure({ running, move }: { running: boolean; move: RunnerMoveName }) {
+  const halt = running && runnerMoveIsHalt(move);
+  const cls = 'pl-track-runner-figure' + (running ? ' run' : ' stand') + ' move-' + (running ? move : 'stand') + (halt ? ' is-halt' : '');
   return (
-    <span className={'pl-track-runner-figure' + (running ? ' run' : ' stand')}>
-      <span className={'pl-track-runner-jump' + (jumping && running ? ' jumping' : '')}>
-        <svg viewBox="0 0 28 32" width="26" height="30" aria-hidden="true" focusable="false">
-          <circle className="pl-run-head" cx="15" cy="5.5" r="3.2" />
-          <g className="pl-run-torso"><path d="M15 10 L13.2 17.5" /></g>
-          <g className="pl-run-arm back"><path d="M14.4 11.5 L10.5 14.8 L8 13.2" /></g>
-          <g className="pl-run-arm front"><path d="M15 11.5 L18.8 14.6 L21.5 12.6" /></g>
-          <g className="pl-run-leg back"><path d="M13.2 17.5 L10 22 L11.2 27" /></g>
-          <g className="pl-run-leg front"><path d="M13.2 17.5 L17 21.5 L15.8 27" /></g>
+    <span className={cls}>
+      <span className="pl-track-runner-pose">
+        <svg viewBox="0 0 36 34" width="34" height="32" aria-hidden="true" focusable="false">
+          <circle className="pl-run-head" cx="26" cy="7" r="3.4" />
+          <g className="pl-run-torso"><path d="M22.4 11.5 L14 19.5" /></g>
+          <g className="pl-run-arm back"><path d="M21 12.6 L14.5 10.4 L10.5 13" /></g>
+          <g className="pl-run-arm front"><path d="M22 12.8 L27.2 17 L31.4 15.2" /></g>
+          <g className="pl-run-leg back"><path d="M14 19.5 L7.2 20.6 L3.4 27" /></g>
+          <g className="pl-run-leg front"><path d="M14 19.5 L20.4 24.2 L19.6 31" /></g>
         </svg>
       </span>
     </span>
+  );
+}
+
+function GrassGlyph({ blades }: { blades: number }) {
+  const d = blades >= 4
+    ? ['M8 17 L4 6', 'M8 17 L7 3', 'M8 17 L10 4', 'M8 17 L13 7']
+    : blades === 3
+      ? ['M8 17 L4.4 6.6', 'M8 17 L8 3.4', 'M8 17 L12 7']
+      : ['M8 17 L5 6', 'M8 17 L11.4 5.4'];
+  return <svg viewBox="0 0 16 18" aria-hidden="true" focusable="false">{d.map((p, i) => <path key={i} d={p} />)}</svg>;
+}
+
+function FlowerGlyph() {
+  return (
+    <svg viewBox="0 0 16 18" aria-hidden="true" focusable="false">
+      <path d="M8 18 L8 8 M8 12 L5 9 M8 11 L11 8" />
+      <circle className="pl-flora-petal" cx="8" cy="5.4" r="2.7" />
+      <circle className="pl-flora-center" cx="8" cy="5.4" r="1.1" />
+    </svg>
   );
 }
 
@@ -42,9 +65,10 @@ export function NodeTrack({ task, agents, ctx, openTask, setToast }: {
   const taskStatus = taskStatusOf(task);
   const anchor = runnerAnchor(taskStatus, cells);
   const [runnerPos, setRunnerPos] = useState<number | null>(null);
-  const [jumping, setJumping] = useState(false);
+  const [move, setMove] = useState<RunnerMoveState>(() => runnerMoveState('run', Math.random));
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [viewport, setViewport] = useState({ width: 0, min: TRACK_CELL_MIN_WIDTH });
+  const [grown, setGrown] = useState({ key: '', x: -Infinity });
   const cellsRef = useRef<HTMLDivElement>(null);
   const cellRefs = useRef<Array<HTMLDivElement | null>>([]);
 
@@ -53,12 +77,11 @@ export function NodeTrack({ task, agents, ctx, openTask, setToast }: {
 
   const recalcRunner = () => {
     if (!anchor) { setRunnerPos(null); return; }
-    const cellsLeft = cellsRef.current?.offsetLeft || 0;
     const boxes: CellBox[] = [];
     for (let i = 0; i < cells.length; i++) {
       const el = cellRefs.current[i];
       if (!el) { setRunnerPos(null); return; }
-      boxes.push({ left: el.offsetLeft + cellsLeft, width: el.offsetWidth });
+      boxes.push({ left: el.offsetLeft, width: el.offsetWidth });
     }
     const next = runnerX(anchor, boxes);
     setRunnerPos(prev => (prev === next ? prev : next));
@@ -78,25 +101,32 @@ export function NodeTrack({ task, agents, ctx, openTask, setToast }: {
   useResize(cellsRef, applyLayout, [task.id, task.status, task.updatedAt, cellsKey, anchorKey, viewport.width, viewport.min]);
 
   const running = !!anchor?.running;
+  /* 动作调度：奔跑常态 → 随机特殊动作 → 回落奔跑；暂停/结束回到奔跑初始态，定时器随卸载与切换清理。 */
   useEffect(() => {
-    if (!running) { setJumping(false); return; }
-    let jumpTimer: ReturnType<typeof setTimeout> | undefined;
-    let nextTimer: ReturnType<typeof setTimeout> | undefined;
-    let disposed = false;
-    const schedule = () => {
-      nextTimer = setTimeout(() => {
-        if (disposed) return;
-        setJumping(true);
-        jumpTimer = setTimeout(() => { if (disposed) return; setJumping(false); schedule(); }, 460);
-      }, 2600 + Math.floor(Math.random() * 3200));
-    };
-    schedule();
-    return () => {
-      disposed = true;
-      if (nextTimer) clearTimeout(nextTimer);
-      if (jumpTimer) clearTimeout(jumpTimer);
-    };
-  }, [running, task.id]);
+    setMove(runnerMoveState('run', Math.random));
+  }, [task.id]);
+
+  useEffect(() => {
+    if (!running) setMove(prev => (prev.move === 'run' ? prev : runnerMoveState('run', Math.random)));
+  }, [running]);
+
+  useEffect(() => {
+    if (!running) return;
+    const timer = setTimeout(() => {
+      setMove(prev => nextRunnerMove(prev, prev.duration, Math.random));
+    }, move.duration);
+    return () => clearTimeout(timer);
+  }, [running, task.id, move.move, move.duration]);
+
+  const floraSeed = String(task.id || task.displayId || 'track');
+  const grownKey = floraSeed + ':' + viewport.width;
+  useEffect(() => {
+    if (runnerPos == null) return;
+    setGrown(prev => {
+      if (prev.key !== grownKey) return { key: grownKey, x: runnerPos };
+      return runnerPos > prev.x ? { key: grownKey, x: runnerPos } : prev;
+    });
+  }, [runnerPos, grownKey]);
 
   const onCellKey = (e: React.KeyboardEvent<HTMLDivElement>) => {
     if (e.target !== e.currentTarget) return;
@@ -110,12 +140,23 @@ export function NodeTrack({ task, agents, ctx, openTask, setToast }: {
 
   if (!cells.length) return null;
   const layout = trackCardLayout(viewport.width, cells.length, viewport.min);
+  const passed = Math.min(viewport.width, grown.key === grownKey ? grown.x : (runnerPos ?? -Infinity));
+  const flora = trackFlora(viewport.width, floraSeed, passed);
+  const showDust = running && move.move === 'run';
 
   return (
     <div className="pl-track" onClick={e => e.stopPropagation()}>
       <div className="pl-track-scroll">
         <div className="pl-track-inner">
           <div className="pl-track-cells" ref={cellsRef}>
+            <div className="pl-track-runway" aria-hidden="true" />
+            <div className="pl-track-flora" aria-hidden="true">
+              {flora.map((f, i) => (
+                <span key={i} className={'pl-flora-item is-' + f.kind} style={{ left: f.x, height: f.height }}>
+                  {f.kind === 'flower' ? <FlowerGlyph /> : <GrassGlyph blades={f.blades} />}
+                </span>
+              ))}
+            </div>
             {cells.map((c, i) => {
               const { who, label } = whoOf(c);
               const statusWord = nodeStatusText(c.status);
@@ -179,13 +220,17 @@ export function NodeTrack({ task, agents, ctx, openTask, setToast }: {
                 </div>
               );
             })}
+            {anchor && runnerPos != null ? (
+              <div className="pl-track-runner" style={{ transform: `translateX(${runnerPos}px)` }} role="img" aria-label={tr('tasks.track.runnerAria')}>
+                {showDust ? (
+                  <span className="pl-track-fx" aria-hidden="true">
+                    <i className="pl-dust a" /><i className="pl-dust b" /><i className="pl-dust c" /><i className="pl-jet" />
+                  </span>
+                ) : null}
+                <RunnerFigure running={running} move={move.move} />
+              </div>
+            ) : null}
           </div>
-          <div className="pl-track-rail" aria-hidden="true" />
-          {anchor && runnerPos != null ? (
-            <div className="pl-track-runner" style={{ transform: `translateX(${runnerPos}px)` }} role="img" aria-label={tr('tasks.track.runnerAria')}>
-              <RunnerFigure running={running} jumping={jumping} />
-            </div>
-          ) : null}
         </div>
       </div>
     </div>

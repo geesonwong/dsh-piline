@@ -66,6 +66,13 @@ export interface CellBox {
   width: number;
 }
 
+export interface TrackFloraItem {
+  x: number;
+  kind: 'grass' | 'flower';
+  height: number;
+  blades: number;
+}
+
 const TRACK_TONES: Record<string, TrackTone> = {
   completed: { tone: 'success', lit: true, dim: false },
   running: { tone: 'current', lit: true, dim: false },
@@ -159,4 +166,44 @@ export function runnerX(anchor: RunnerAnchor | null, boxes: readonly CellBox[], 
   if (anchor.mode === 'end') { const last = boxes[boxes.length - 1]; return last.left + last.width + edgeGap; }
   const box = boxes[anchor.cellIndex];
   return box ? box.left + box.width / 2 : null;
+}
+
+/* 跑道花草：按赛道宽度与任务种子确定性生成（同一输入同一输出，不随帧抖动）；
+   只返回已过路段（x <= passedX）里的花草，奔跑前进时自然逐枝冒出。 */
+const floraHash = (seed: number | string): number => {
+  let h = 2166136261 >>> 0;
+  for (const ch of String(seed ?? '')) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); }
+  return h >>> 0;
+};
+
+const floraRand = (hash: number, n: number): number => {
+  let x = (hash ^ Math.imul(n + 1, 0x9e3779b1)) >>> 0;
+  x ^= x << 13; x >>>= 0;
+  x ^= x >>> 17;
+  x ^= x << 5; x >>>= 0;
+  return x / 4294967296;
+};
+
+export function trackFlora(trackWidth: number, seed: number | string, passedX: number): TrackFloraItem[] {
+  const w = Number(trackWidth);
+  if (!Number.isFinite(w) || w <= 0) return [];
+  const limit = Number.isFinite(passedX) ? passedX : 0;
+  if (limit <= 0) return [];
+  const hash = floraHash(seed);
+  const items: TrackFloraItem[] = [];
+  let x = 6 + floraRand(hash, 0) * 6;
+  let i = 0;
+  while (x < w && i < 400) {
+    const kindRand = floraRand(hash, i * 5 + 1);
+    const heightRand = floraRand(hash, i * 5 + 2);
+    const bladesRand = floraRand(hash, i * 5 + 3);
+    const stepRand = floraRand(hash, i * 5 + 4);
+    const kind: TrackFloraItem['kind'] = kindRand < 0.34 ? 'flower' : 'grass';
+    const height = Math.round(kind === 'flower' ? 11 + heightRand * 6 : 6 + heightRand * 6);
+    const blades = 2 + Math.floor(bladesRand * 3);
+    if (x <= limit) items.push({ x: Math.round(x * 10) / 10, kind, height, blades });
+    x += (kind === 'flower' ? 17 : 13) + stepRand * 9;
+    i++;
+  }
+  return items;
 }

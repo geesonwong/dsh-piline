@@ -37,8 +37,8 @@
 .pl-tv.narrow .pl-tc-track{margin:2px -8px -5px;padding:4px 8px 4px}
 .pl-track{width:100%;min-width:0}
 .pl-track-scroll{width:100%;overflow-x:auto;overflow-y:hidden}
-.pl-track-inner{position:relative;width:100%;min-width:0;vertical-align:top;padding:0 24px 28px}
-.pl-tv.narrow .pl-track-inner{padding:0 12px 28px}
+.pl-track-inner{position:relative;width:100%;min-width:0;vertical-align:top;padding:36px 24px 0}
+.pl-tv.narrow .pl-track-inner{padding:36px 12px 0}
 .pl-track-cells{position:relative;width:100%;height:104px}
 .pl-track-cell{position:absolute;top:0;display:flex;align-items:stretch;gap:10px;min-width:var(--pl-track-cell-min);height:100%;padding:9px 11px;border:1px solid var(--pl-track-tone);border-radius:var(--pl-radius-2);background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);cursor:pointer;opacity:var(--pl-track-dim-opacity);transition:opacity var(--pl-dur-2),border-color var(--pl-dur-2),background var(--pl-dur-2),box-shadow var(--pl-dur-2)}
 .pl-track-cell.tone-success,.pl-track-pcell.tone-success{--pl-track-tone:var(--pl-track-success)}
@@ -70,21 +70,57 @@ button.pl-track-person:hover .nm2{text-decoration:underline;text-underline-offse
 .pl-track-ava{display:block;flex:none;line-height:0}
 .pl-track-ava.dim{opacity:.45}
 .pl-track-person.is-human svg{display:block;flex:none;color:var(--dsw-alias-label-secondary)}
-.pl-track-rail{position:absolute;left:0;right:0;bottom:1px;height:1px;background:var(--dsw-alias-border-l2);z-index:0}
-.pl-track-runner{position:absolute;bottom:0;left:0;width:26px;height:30px;margin-left:-13px;z-index:2;color:var(--dsw-alias-brand-primary);pointer-events:none;will-change:transform;transition:transform .5s cubic-bezier(.34,1.56,.64,1)}
-.pl-track-runner-figure,.pl-track-runner-jump{display:block;width:26px;height:30px}
-.pl-track-runner-jump.jumping{animation:pl-track-jump .45s cubic-bezier(.34,1.56,.64,1)}
+/* 调整 8：跑道贴卡片上沿；小人脚踩卡片顶边、身体在上沿之上；花草只长在已过路段，奔跑时脚下扬灰/喷气。 */
+.pl-track-runway{position:absolute;left:0;right:0;top:-4px;height:5px;border-radius:3px;background:var(--pl-runway-bg);box-shadow:inset 0 -1px 0 color-mix(in srgb,var(--dsw-alias-label-secondary) 30%,transparent);z-index:18;pointer-events:none}
+.pl-track-runway::after{content:"";position:absolute;left:4px;right:4px;top:calc(50% - .5px);height:1px;background:repeating-linear-gradient(90deg,var(--pl-runway-dash) 0 5px,transparent 5px 11px)}
+.pl-track-flora{position:absolute;left:0;right:0;top:-4px;height:0;z-index:22;pointer-events:none}
+.pl-flora-item{position:absolute;bottom:0;display:block;line-height:0;transform-origin:bottom center;animation:pl-flora-grow .55s cubic-bezier(.22,1.3,.36,1) both}
+.pl-flora-item svg{display:block;height:100%;width:auto;overflow:visible}
+.pl-flora-item svg path{fill:none;stroke:currentColor;stroke-width:1.2;stroke-linecap:round}
+.pl-flora-item.is-grass{color:var(--pl-flora-grass)}
+.pl-flora-item.is-flower{color:var(--pl-flora-flower)}
+.pl-flora-item.is-flower .pl-flora-petal{fill:currentColor;stroke:none}
+.pl-flora-item.is-flower .pl-flora-center{fill:var(--pl-flora-center);stroke:none}
+@keyframes pl-flora-grow{from{transform:scaleY(.08) scaleX(.7);opacity:.2}to{transform:scaleY(1) scaleX(1);opacity:1}}
+.pl-track-runner{position:absolute;left:0;bottom:100%;width:34px;height:32px;margin-left:-17px;z-index:32;color:var(--dsw-alias-brand-primary);pointer-events:none;will-change:transform;transition:transform .5s cubic-bezier(.34,1.56,.64,1)}
+.pl-track-runner-figure,.pl-track-runner-pose{display:block;width:34px;height:32px}
 .pl-track-runner svg{display:block;overflow:visible}
-.pl-track-runner svg path{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.pl-track-runner svg path{fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
 .pl-track-runner svg .pl-run-head{fill:currentColor;stroke:none}
-.pl-track-runner-figure.run{animation:pl-track-bob .5s ease-in-out infinite}
-.pl-run-arm,.pl-run-leg{transform-box:fill-box;transform-origin:center top}
-.pl-track-runner-figure.run .pl-run-arm.front,.pl-track-runner-figure.run .pl-run-leg.back{animation:pl-track-swing-a .5s ease-in-out infinite}
-.pl-track-runner-figure.run .pl-run-arm.back,.pl-track-runner-figure.run .pl-run-leg.front{animation:pl-track-swing-b .5s ease-in-out infinite}
+.pl-run-torso{transform-box:fill-box;transform-origin:center bottom;transform:rotate(-10deg)}
+.pl-run-arm,.pl-run-leg{transform-box:fill-box}
+.pl-run-arm.back{transform-origin:100% 20%}
+.pl-run-arm.front{transform-origin:0% 15%}
+.pl-run-leg.back{transform-origin:100% 0%}
+.pl-run-leg.front{transform-origin:0% 0%}
+.pl-track-runner-figure.run.move-run{animation:pl-track-bob .48s ease-in-out infinite}
+.pl-track-runner-figure.run.move-run .pl-run-arm.front,.pl-track-runner-figure.run.move-run .pl-run-leg.back{animation:pl-track-swing-a .48s ease-in-out infinite}
+.pl-track-runner-figure.run.move-run .pl-run-arm.back,.pl-track-runner-figure.run.move-run .pl-run-leg.front{animation:pl-track-swing-b .48s ease-in-out infinite}
+.pl-track-runner-figure.run.move-jump .pl-track-runner-pose{animation:pl-track-jump .46s cubic-bezier(.34,1.4,.64,1)}
+.pl-track-runner-figure.run.move-jump .pl-run-arm.front,.pl-track-runner-figure.run.move-jump .pl-run-leg.back{transform:rotate(24deg)}
+.pl-track-runner-figure.run.move-jump .pl-run-arm.back,.pl-track-runner-figure.run.move-jump .pl-run-leg.front{transform:rotate(-24deg)}
+.pl-track-runner-figure.run.move-wipe .pl-run-arm.front{animation:pl-run-wipe .45s ease-in-out infinite alternate}
+.pl-track-runner-figure.run.move-pant .pl-track-runner-pose{animation:pl-run-pant .42s ease-in-out infinite alternate}
+.pl-track-runner-figure.run.move-drink .pl-run-arm.front{animation:pl-run-drink .5s ease-in-out infinite alternate}
+.pl-track-runner-figure.is-halt{animation:none}
+.pl-track-runner-figure.is-halt .pl-run-arm,.pl-track-runner-figure.is-halt .pl-run-leg{animation:none}
+.pl-track-fx{position:absolute;left:0;bottom:0;width:0;height:0;z-index:-1;pointer-events:none}
+.pl-track-fx i{position:absolute;display:block;pointer-events:none;opacity:0}
+.pl-dust{width:5px;height:5px;border-radius:50%;background:var(--pl-runner-dust)}
+.pl-dust.a{left:-4px;bottom:1px;animation:pl-dust-puff .62s ease-out infinite}
+.pl-dust.b{left:-8px;bottom:3px;width:4px;height:4px;animation:pl-dust-puff .72s ease-out .18s infinite}
+.pl-dust.c{left:-11px;bottom:0;width:3px;height:3px;animation:pl-dust-puff .8s ease-out .36s infinite}
+.pl-jet{left:-6px;bottom:4px;width:9px;height:3px;border-radius:3px;background:var(--pl-runner-dust);animation:pl-dust-jet .55s ease-out infinite}
 @keyframes pl-track-bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-2px)}}
-@keyframes pl-track-swing-a{0%,100%{transform:rotate(26deg)}50%{transform:rotate(-26deg)}}
-@keyframes pl-track-swing-b{0%,100%{transform:rotate(-26deg)}50%{transform:rotate(26deg)}}
-@keyframes pl-track-jump{0%,100%{transform:translateY(0)}40%{transform:translateY(-8px)}}
+@keyframes pl-track-swing-a{0%,100%{transform:rotate(28deg)}50%{transform:rotate(-28deg)}}
+@keyframes pl-track-swing-b{0%,100%{transform:rotate(-28deg)}50%{transform:rotate(28deg)}}
+@keyframes pl-track-jump{0%{transform:translate(0,0)}40%{transform:translate(5px,-10px)}100%{transform:translate(0,0)}}
+@keyframes pl-run-wipe{from{transform:rotate(0)}to{transform:rotate(-105deg)}}
+@keyframes pl-run-drink{from{transform:rotate(0)}to{transform:rotate(-95deg)}}
+@keyframes pl-run-pant{from{transform:translateY(0) scaleY(.97)}to{transform:translateY(-1px) scaleY(1.03)}}
+@keyframes pl-dust-puff{0%{transform:translate(0,0) scale(.5);opacity:.75}70%{opacity:.35}100%{transform:translate(-14px,-8px) scale(1.5);opacity:0}}
+@keyframes pl-dust-jet{0%{transform:translate(0,0) scaleX(.4);opacity:.7}100%{transform:translate(-16px,-1px) scaleX(1.6);opacity:0}}
+@media (prefers-reduced-motion: reduce){.pl-track-runner-figure,.pl-track-runner-pose,.pl-run-arm,.pl-run-leg,.pl-flora-item,.pl-track-fx i{animation:none!important}.pl-track-fx{display:none}}
 .pl-task-progress-cells{display:flex;align-items:center;gap:2px;width:100%;height:7px}
 .pl-track-pcell{display:block;flex:1 1 0;min-width:3px;height:100%;border-radius:2px;border:1px solid var(--pl-track-tone);background:var(--dsw-alias-bg-layer-1)}
 .pl-track-pcell.lit{background:var(--pl-track-tone);border-color:var(--pl-track-tone);box-shadow:0 0 4px color-mix(in srgb,var(--pl-track-tone) 55%,transparent)}

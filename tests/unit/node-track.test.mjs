@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { runnerAnchor, runnerX, trackCardLayout, trackCells, trackToneClass, trackToneOf } from '../../lib/client/lib/node-track.js';
+import { runnerAnchor, runnerX, trackCardLayout, trackCells, trackFlora, trackToneClass, trackToneOf } from '../../lib/client/lib/node-track.js';
 
 const statusOf = n => String(n.displayStatus || n.status || '');
 const node = (id, displayId, status, extra = {}) => ({ id, displayId, name: 'n-' + id, kind: 'agent', nodeRole: 'normal', status, ...extra });
@@ -108,4 +108,26 @@ test('runnerX: aligns to cell center and start/end lines with configurable edge 
   assert.equal(runnerX(null, boxes), null);
   assert.equal(runnerX({ mode: 'cell', cellIndex: 9, cellId: 'x', running: true }, boxes), null);
   assert.equal(runnerX({ mode: 'start', cellIndex: -1, cellId: null, running: true }, []), null);
+});
+
+test('trackFlora: deterministic layout, varied kinds/heights, only passed segments and monotonic growth', () => {
+  const full = trackFlora(400, 'task-abc', 400);
+  assert.ok(full.length > 8, 'enough clusters across a wide track');
+  assert.deepEqual(trackFlora(400, 'task-abc', 400), full, 'same input yields the same layout');
+  for (let i = 1; i < full.length; i++) assert.ok(full[i].x > full[i - 1].x, 'clusters are strictly ordered');
+  for (const f of full) {
+    assert.ok(f.x >= 0 && f.x <= 400);
+    assert.ok(f.height > 0);
+    assert.ok(f.kind === 'grass' || f.kind === 'flower');
+    assert.ok(f.blades >= 2 && f.blades <= 4);
+  }
+  assert.ok(new Set(full.map(f => f.height)).size > 1, 'heights vary');
+  assert.ok(full.some(f => f.kind === 'grass') && full.some(f => f.kind === 'flower'), 'grass and flowers both exist');
+  const passed = trackFlora(400, 'task-abc', 180);
+  assert.ok(passed.length > 0 && passed.length < full.length);
+  assert.ok(passed.every(f => f.x <= 180), 'nothing grows beyond the passed segment');
+  assert.deepEqual(passed, full.filter(f => f.x <= 180), 'passed items are a prefix of the full layout');
+  assert.deepEqual(trackFlora(400, 'task-abc', -5), []);
+  assert.deepEqual(trackFlora(0, 'task-abc', 10), []);
+  assert.notDeepEqual(trackFlora(400, 'task-xyz', 400), full, 'seed changes the layout');
 });
