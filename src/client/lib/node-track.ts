@@ -118,6 +118,14 @@ export function trackCardLayout(containerWidth: number, count: number, minWidth:
   return { boxes: Array.from({ length: n }, (_, i) => ({ width: min + extra, left: step * i, z: i + 1 })), topZ: n + 1, overlap: true };
 }
 
+/** 第 index 张卡右侧被下一张盖住的宽度（末张、单张或传入不完整盒子时为 0）。 */
+export function trackCardCover(boxes: readonly TrackCardBox[], index: number): number {
+  const box = boxes[index];
+  const next = boxes[index + 1];
+  if (!box || !next) return 0;
+  return Math.max(0, box.width - Math.max(0, next.left - box.left));
+}
+
 export const isCurrentTrackStatus = (status: string | null | undefined): boolean => {
   const s = String(status || '');
   return s === 'running' || s === 'awaiting' || s === 'blocked';

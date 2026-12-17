@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { TRACK_CELL_OVERLAP, runnerAnchor, runnerX, trackCardLayout, trackCells, trackDuration, trackGrassPercent, trackToneClass, trackToneOf } from '../../lib/client/lib/node-track.js';
+import { TRACK_CELL_OVERLAP, runnerAnchor, runnerX, trackCardCover, trackCardLayout, trackCells, trackDuration, trackGrassPercent, trackToneClass, trackToneOf } from '../../lib/client/lib/node-track.js';
 
 const statusOf = n => String(n.displayStatus || n.status || '');
 const node = (id, displayId, status, extra = {}) => ({ id, displayId, name: 'n-' + id, kind: 'agent', nodeRole: 'normal', status, ...extra });
@@ -86,6 +86,17 @@ test('trackCardLayout: single card and empty/unmeasured edges', () => {
   assert.deepEqual(trackCardLayout(320, 1, 200), { boxes: [{ width: 320 + TRACK_CELL_OVERLAP, left: 0, z: 1 }], topZ: 2, overlap: false });
   assert.equal(trackCardLayout(0, 3, 200).overlap, true, 'unmeasured width still overlaps adjacent cards');
   assert.deepEqual(trackCardLayout(900, 0, 200), { boxes: [], topZ: 1, overlap: false });
+});
+
+test('trackCardCover: reserves only the width covered by the next card; last card has none', () => {
+  const boxes = trackCardLayout(900, 4, 200).boxes;
+  for (let i = 0; i < boxes.length - 1; i++) assert.equal(trackCardCover(boxes, i), 20);
+  assert.equal(trackCardCover(boxes, boxes.length - 1), 0);
+  assert.equal(trackCardCover([{ left: 0, width: 240 }], 0), 0);
+  assert.equal(trackCardCover([], 0), 0);
+  const narrow = trackCardLayout(600, 4, 200).boxes;
+  const expected = narrow[0].width - (narrow[1].left - narrow[0].left);
+  assert.equal(trackCardCover(narrow, 0), expected);
 });
 
 test('runnerAnchor: start line runs in place; completed/terminated stand at end line', () => {

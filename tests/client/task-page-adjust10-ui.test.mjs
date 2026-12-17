@@ -32,52 +32,46 @@ test('调整 10：卡片高度走令牌，卡片无 opacity，活跃/非活跃�
   assert.ok(!nodeTrackLib.includes('trackFlora'), '旧花草纯逻辑已删除');
 });
 
-test('调整 10：头像左上角，左/上边距同一令牌；右栏只显示角色，不再显示 Agent 名或实例名', () => {
+test('调整 10/14：头像左上角，左右上边距相等；右栏只显示角色，不再显示 Agent 名或实例名', () => {
   const base = /\.pl-track-cell\{([^}]*)\}/.exec(tasksCss)?.[1] || '';
-  assert.match(base, /padding:var\(--pl-track-pad\)/, '卡片四边使用同一个 padding 令牌（左/上相等）');
+  assert.match(base, /padding:10px calc\(var\(--pl-track-cover,0px\) \+ 8px\) 8px 10px/, '卡片上/左 10px，右留出被后一张叠压的让位区');
+  assert.match(base, /align-items:flex-start/, '头像行贴卡片上沿');
   const left = /\.pl-track-left\{([^}]*)\}/.exec(tasksCss)?.[1] || '';
-  assert.match(left, /align-items:flex-start/);
+  assert.match(left, /align-items:center/, '头像与名字在左栏内居中');
   assert.ok(!/padding-left\s*:/.test(left), '左栏不再追加左边距，头像左边距只由卡片 padding 决定');
-  assert.match(tasksCss, /\.pl-track-person\{[^}]*align-items:flex-start/);
+  assert.match(tasksCss, /\.pl-track-person\{[^}]*align-items:center/);
   assert.match(tasksCss, /\.pl-track-ava\{[^}]*width:var\(--pl-track-avatar\)/, '头像尺寸走令牌');
   assert.match(tokensCss, /--pl-track-avatar:32px/, '头像随 83px 卡片缩到 32px');
   assert.match(nodeTrackTsx, /<Avatar agent=\{who\} size=\{32\} \/>/, '头像组件同步使用 32px');
-  const pad = /--pl-track-pad:(\d+(?:\.\d+)?)px/.exec(tokensCss);
-  assert.ok(pad && Number(pad[1]) <= 4, '上下/左右 padding 收到 4px 左右');
   assert.ok(!nodeTrackTsx.includes('assigneeName'), '卡片不引用 Agent 名字');
   assert.ok(!nodeTrackTsx.includes('assigneeSessionName') && !nodeTrackTsx.includes('assigneeRuntimeName'), '卡片右栏不拼接实例名');
   assert.match(nodeTrackTsx, /const role = String\(c\.node\.assigneeRole \|\| ''\)\.trim\(\) \|\| '—'/, '右栏只保留角色文字，空时显示占位');
 });
 
-test('调整 10 高度压缩：右栏压缩为 4 行信息 + 两行说明，状态/会话/角色同一行、不换行且窄处省略', () => {
+test('调整 14：C 版式——三行网格、状态药丸与时间胶囊、说明默认隐藏并在悬停/聚焦时向下展开', () => {
   const right = /\.pl-track-right\{([^}]*)\}/.exec(tasksCss)?.[1] || '';
-  assert.match(right, /gap:1px/, '右侧行间隙 1px');
-  assert.match(right, /overflow:hidden/);
+  assert.match(right, /gap:2px/, 'C 版右栏间距 2px');
+  assert.match(right, /overflow:visible/, '说明展开不被右栏裁切');
   const name = /\.pl-track-name\{([^}]*)\}/.exec(tasksCss)?.[1] || '';
-  assert.match(name, /font-size:var\(--pl-font-md\)/, '名称行用 --pl-font-md');
-  const meta = /\.pl-track-line\.meta\{([^}]*)\}/.exec(tasksCss)?.[1] || '';
-  assert.match(meta, /font-size:var\(--pl-font-xs\)/, '其余信息行用 --pl-font-xs');
-  for (const [label, rule] of [
-    ['状态文字', /\.pl-track-status-txt\{([^}]*)\}/],
-    ['会话标记', /\.pl-track-sess\{([^}]*)\}/],
-    ['角色', /\.pl-track-role\{([^}]*)\}/],
-    ['最后活跃', /\.pl-track-line\.meta\.time \.pl-time\{([^}]*)\}/],
-    ['说明', /\.pl-track-desc\{([^}]*)\}/],
-  ]) {
-    const body = rule.exec(tasksCss)?.[1] || '';
-    assert.match(body, /font-size:var\(--pl-font-xs\)/, `${label}用 --pl-font-xs`);
-  }
+  assert.match(name, /font-size:var\(--pl-font-sec\)/, '名称行用 --pl-font-sec');
+  assert.match(name, /font-weight:700/, '名称字重 700');
+  assert.match(tasksCss, /\.pl-track-head\{[^}]*height:19px/, '标题行高 19px');
+  assert.match(tasksCss, /\.pl-track-pill\{[^}]*height:18px[^}]*padding:0 7px 0 6px/, '状态药丸高 18px、左右内边距按样张 C');
+  assert.match(tasksCss, /\.pl-track-meta\{[^}]*height:17px/, '元信息行高 17px');
+  assert.match(tasksCss, /\.pl-track-sess,\.pl-track-tag\{[^}]*height:17px/, '会话小标与时间胶囊 17px');
+  assert.match(tasksCss, /\.pl-track-desc\{[^}]*line-height:13px/, '说明两行行高 13px');
+  assert.match(tasksCss, /\.pl-track-desc\{[^}]*max-height:0/, '说明默认隐藏（max-height:0）');
+  assert.match(tasksCss, /\.pl-track-cell:hover \.pl-track-desc,\.pl-track-cell:focus-within \.pl-track-desc,\.pl-track-cell\.is-active \.pl-track-desc\{[^}]*max-height:26px;margin:1px 0 0/, '悬停/聚焦/激活时展开两行说明');
   assert.match(tasksCss, /\.pl-track-role\{[^}]*overflow:hidden[^}]*text-overflow:ellipsis[^}]*white-space:nowrap/, '角色可被截断且不换行');
-  assert.match(tasksCss, /\.pl-track-line\.status\{[^}]*overflow:hidden/, '状态行不换行溢出');
-  assert.match(tasksCss, /\.pl-track-line\.meta\.facts\{[^}]*white-space:nowrap;overflow:hidden/, '开工/耗时行不换行');
   assert.ok(!/\.pl-track-line\.meta\.role/.test(tasksCss), '原角色独立行已移除');
   assert.ok(!nodeTrackTsx.includes('meta role') && !nodeTrackTsx.includes('pl-track-meta-txt'), '右栏不再有独立角色行');
-  assert.match(nodeTrackTsx, /className="pl-track-line status"[\s\S]*?pl-track-dot[\s\S]*?pl-track-status-txt[\s\S]*?pl-track-sep[\s\S]*?pl-track-sess[\s\S]*?pl-track-sep[\s\S]*?pl-track-role/, '状态圆点+状态文字 · 会话标记 · 角色同行分隔');
-  assert.match(nodeTrackTsx, /\{startedAt != null \? \([\s\S]*?<div className="pl-track-line meta facts">([\s\S]*?)<\/div>\s*\) : null\}/, '没开工时整行不显示开工/耗时');
+  assert.match(nodeTrackTsx, /className="pl-track-head"[\s\S]*?pl-track-seq[\s\S]*?pl-track-name[\s\S]*?pl-track-role[\s\S]*?pl-track-pill[\s\S]*?pl-track-dot[\s\S]*?pl-track-status-txt/, '头行：序号 · 名称 · 角色 · 状态药丸（圆点+状态文字）');
+  assert.match(nodeTrackTsx, /className="pl-track-meta"[\s\S]*?pl-track-sess[\s\S]*?pl-track-tag pl-track-facts[\s\S]*?pl-track-tag pl-track-last/, '元信息行：会话小标 · 时间胶囊 · 最近活跃');
+  assert.match(nodeTrackTsx, /\{startedAt != null \? \([\s\S]*?<span className="pl-track-tag pl-track-facts"[\s\S]*?\{startedText\}[\s\S]*?\) : null\}/, '没开工时整行不显示开工/耗时');
   assert.match(nodeTrackTsx, /const durKey = dur \? \(isCompleted \? DURATION_LABEL\[dur\.unit\] : ELAPSED_LABEL\[dur\.unit\]\) : ''/, '未完成使用已用，完成使用耗时');
   assert.match(nodeTrackTsx, /const ELAPSED_LABEL: Record<TrackDurationUnit, string> = \{[\s\S]*?day: 'tasks\.track\.elapsedDay'/, '已用词表存在');
-  assert.match(nodeTrackTsx, /<div className="pl-track-line meta time">[\s\S]*?<TimeCell/, '最后活跃单独一行（最小宽度下不与开工/耗时合并）');
-  assert.match(tasksCss, /\.pl-track-desc\{[^}]*line-height:1\.07/, '说明两行行高压缩');
+  assert.match(nodeTrackTsx, /className="pl-track-tag pl-track-last"[\s\S]*?<TimeCell/, '最近活跃带标签并复用 TimeCell');
+  assert.match(tasksCss, /\.pl-track-desc\{[^}]*font-size:var\(--pl-font-xs\)/, '说明字号走令牌');
 });
 
 test('调整 10：花草移除，跑道为草地/沙土两段且颜色由主题别名派生', () => {
@@ -129,10 +123,10 @@ test('调整 12：开始时间/耗时/会话状态/说明四项有数据来源�
   const desc = /\.pl-track-desc\{([^}]*)\}/.exec(tasksCss)?.[1] || '';
   assert.match(desc, /-webkit-line-clamp:2/, '说明最多两行 CSS 截断');
   assert.match(desc, /-webkit-box-orient:vertical/);
-  for (const key of ['tasks.track.started', 'tasks.track.durationSec', 'tasks.track.durationMin', 'tasks.track.durationHour', 'tasks.track.durationDay', 'tasks.track.elapsedSec', 'tasks.track.elapsedMin', 'tasks.track.elapsedHour', 'tasks.track.elapsedDay', 'tasks.track.sessionStatus']) {
+  for (const key of ['tasks.track.started', 'tasks.track.durationSec', 'tasks.track.durationMin', 'tasks.track.durationHour', 'tasks.track.durationDay', 'tasks.track.elapsedSec', 'tasks.track.elapsedMin', 'tasks.track.elapsedHour', 'tasks.track.elapsedDay', 'tasks.track.sessionStatus', 'tasks.track.lastActive']) {
     assert.equal(typeof dict.zh[key], 'string', `zh ${key}`);
     assert.equal(typeof dict.en[key], 'string', `en ${key}`);
   }
-  assert.equal(dict.meta.totals.zh, 1004);
-  assert.equal(dict.meta.totals.en, 1004);
+  assert.equal(dict.meta.totals.zh, 1005);
+  assert.equal(dict.meta.totals.en, 1005);
 });
