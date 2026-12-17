@@ -37,8 +37,9 @@ test('调整 13：环节卡片行左右 padding 归零，卡片行填满 100%', 
 test('调整 13：卡片宽度基础值之外每张再加 --pl-track-cell-overlap=20px，左边缘不变，永远叠压', () => {
   assert.match(tokensCss, /--pl-track-cell-overlap:20px/, '重叠量令牌存在');
   assert.match(nodeTrackLib, /export const TRACK_CELL_OVERLAP = 20/);
-  const widthLine = /width:\s*([^,}]+)/.exec(nodeTrackLib.match(/function trackCardLayout[\s\S]*?\n\}/)?.[0] || '')?.[1] || '';
-  assert.match(widthLine, /\+ extra/, '卡片宽度加上 overlap extra');
+  const layoutBody = nodeTrackLib.match(/function trackCardLayout[\s\S]*?\n\}/)?.[0] || '';
+  assert.match(layoutBody, /box\(each \+ extra,/, '宽容器下卡片宽度加上 overlap extra');
+  assert.match(layoutBody, /box\(min \+ extra,/, '窄容器/单卡宽度同样加上 overlap extra');
   assert.match(nodeTrackTsx, /--pl-track-cell-overlap/, '组件读取 CSS 重叠令牌');
   assert.match(nodeTrackTsx, /TRACK_CELL_OVERLAP/, '组件有缺省重叠常量');
   assert.match(nodeTrackTsx, /trackCardLayout\(viewport\.width, cells\.length, viewport\.min, viewport\.overlap\)/, '布局函数收到 overlap');

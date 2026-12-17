@@ -1,12 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { tr } from '../../i18n';
 import { Avatar } from '../../components/Avatar';
-import { KindHumanIco } from '../../components/Icons';
 import { TimeCell, nodeDisplayStatus, nodeOwnerOf, nodeStatusText, taskSegments } from '../../lib/format';
 import { absoluteTime } from '../../lib/text-utils';
 import { openAgentSession } from '../../bridge/resource';
 import { useResize } from '../../store/piline-store';
-import { TRACK_CELL_MIN_WIDTH, TRACK_CELL_OVERLAP, runnerAnchor, runnerX, trackCardCover, trackCardLayout, trackCells, trackDuration, trackGrassPercent, trackToneClass } from '../../lib/node-track';
+import { TRACK_CELL_MIN_WIDTH, TRACK_CELL_OVERLAP, runnerAnchor, runnerX, trackCardCover, trackCardLayout, trackCells, trackDuration, trackGrassPercent, trackTiltDeg, trackToneClass } from '../../lib/node-track';
 import type { TrackDurationUnit } from '../../lib/node-track';
 import type { CellBox, TrackCell } from '../../lib/node-track';
 import { nextRunnerMove, runnerMoveState } from '../../lib/runner-moves';
@@ -14,7 +13,7 @@ import type { RunnerMoveName, RunnerMoveState } from '../../lib/runner-moves';
 import { RUNNER_HEAD_RADIUS, RUNNER_POSES, RUNNER_STAND_POSE } from '../../lib/runner-poses';
 import type { RunnerActionName, RunnerPoint, RunnerPose } from '../../lib/runner-poses';
 import type { SetToast, UiRow } from '../../lib/types';
-import { SESSION_STATUS_LABEL, taskStatusOf } from '../../../shared/status';
+import { taskStatusOf } from '../../../shared/status';
 
 const agentName = (a: { displayName?: unknown; name?: unknown } | null | undefined): string => String(a?.displayName || a?.name || '');
 
@@ -229,17 +228,22 @@ export function NodeTrack({ task, agents, ctx, openTask, setToast }: {
           <div className="pl-track-cells" ref={cellsRef}>
             <div className="pl-track-runway" aria-hidden="true" style={runwayStyle} />
             {cells.map((c, i) => {
-              const { who, label } = whoOf(c);
+              const { who, label: ownerLabel } = whoOf(c);
               const statusKey = TRACK_STATUS_LABEL_KEY[c.status];
               const statusWord = statusKey ? tr(statusKey) : nodeStatusText(c.status);
               const isHuman = String(c.node.kind || '') === 'human' || String(c.node.assigneeKind || '') === 'human';
               const sid = String(c.node.assigneeRuntimeSessionId || '');
-              const box = layout.boxes[i] || { width: viewport.min, left: 0, z: i + 1 };
-              const role = String(c.node.assigneeRole || '').trim() || '—';
-              const desc = String(c.node.prompt || '').trim();
-              const sessionStatus = String(c.node.assigneeSessionStatus || '');
-              const sessionKey = SESSION_STATUS_LABEL[sessionStatus as keyof typeof SESSION_STATUS_LABEL];
-              const sessionWord = sessionKey ? tr(sessionKey) : '';
+              const box = layout.boxes[i] || { width: viewport.min, left: 0, z: i + 1, tiltDeg: trackTiltDeg(viewport.min) };
+              const nodeAssignee = String(c.node.assigneeName || '').trim();
+              const label = isHuman ? (nodeAssignee || ownerLabel) : ownerLabel;
+              /* 人工节点直接消费节点行上的真人头像/名字字段，不依赖 agents 列表命中。 */
+              const humanOwner: AgentLike = {
+                name: nodeAssignee || ownerLabel,
+                displayName: nodeAssignee || ownerLabel,
+                avatarSeed: c.node.assigneeAvatarSeed as string | undefined,
+                avatarColor: c.node.assigneeAvatarColor as string | undefined,
+                kind: 'human',
+              };
               const startedNum = Number(c.node.startedAt);
               const completedNum = Number(c.node.completedAt);
               const startedAt = Number.isFinite(startedNum) && startedNum > 0 ? startedNum : null;
@@ -254,13 +258,11 @@ export function NodeTrack({ task, agents, ctx, openTask, setToast }: {
               const durKey = dur ? (isCompleted ? DURATION_LABEL[dur.unit] : ELAPSED_LABEL[dur.unit]) : '';
               const durText = dur && durKey ? tr(durKey, { n: dur.n }) : '';
               const startedText = startedAt != null ? tr('tasks.track.started', { t: absoluteTime(startedAt, now) }) : '';
-              const startedTitle = startedText + (durText ? ` · ${durText}` : '');
-              const ownerWord = isHuman ? tr('tasks.track.humanSelf') : label;
-              const aria = tr('tasks.track.cellAria', { seq: c.seq, name: String(c.node.name || ''), status: statusWord || c.status, owner: ownerWord });
+              const aria = tr('tasks.track.cellAria', { seq: c.seq, name: String(c.node.name || ''), status: statusWord || c.status, owner: label });
               const person = isHuman ? (
-                <span className="pl-track-person is-human" onClick={e => e.stopPropagation()}>
-                  <span className="pl-track-ava pl-track-ava-human"><KindHumanIco size={28} /></span>
-                  <span className="nm2">{tr('tasks.track.humanSelf')}</span>
+                <span className="pl-track-person is-human">
+                  <span className="pl-track-ava"><Avatar agent={humanOwner} size={32} /></span>
+                  <span className="nm2">{label}</span>
                 </span>
               ) : who ? (
                 <button type="button" className={'pl-track-person' + (sid ? '' : ' no-session')}
@@ -271,7 +273,7 @@ export function NodeTrack({ task, agents, ctx, openTask, setToast }: {
                     if (!sid) { setToast?.({ text: tr('tasks.track.noSession') }); return; }
                     if (ctx) openAgentSession(ctx, sid);
                   }}>
-                  <span className={'pl-track-ava' + (sid ? '' : ' dim')}><Avatar agent={who} size={32} /></span>
+                  <span className="pl-track-ava"><Avatar agent={who} size={32} /></span>
                   <span className="nm2">{label}</span>
                 </button>
               ) : (
@@ -286,7 +288,7 @@ export function NodeTrack({ task, agents, ctx, openTask, setToast }: {
                   key={c.id}
                   ref={(el: HTMLDivElement | null) => { cellRefs.current[i] = el; }}
                   className={'pl-track-cell ' + trackToneClass(c.status) + (activeId === c.id ? ' is-active' : '')}
-                  style={{ width: box.width, left: box.left, zIndex: activeId === c.id ? layout.topZ : box.z, '--pl-track-cover': `${cover}px` } as React.CSSProperties}
+                  style={{ width: box.width, left: box.left, zIndex: activeId === c.id ? layout.topZ : box.z, '--pl-track-cover': `${cover}px`, '--pl-track-tilt': `${box.tiltDeg}deg` } as React.CSSProperties}
                   role="button"
                   tabIndex={0}
                   aria-label={aria}
@@ -306,35 +308,17 @@ export function NodeTrack({ task, agents, ctx, openTask, setToast }: {
                     <div className="pl-track-head">
                       <span className="pl-track-seq">{c.seq}</span>
                       <span className="pl-track-name" title={String(c.node.name || '')}>{String(c.node.name || '')}</span>
-                      <span className="pl-track-role" title={role}>{role}</span>
-                      <span className="pl-track-pill">
+                    </div>
+                    <div className="pl-track-sub">
+                      <span className="pl-track-status">
                         <span className="pl-track-dot" aria-hidden="true" />
-                        <span className="pl-track-status-txt">{statusWord}</span>
+                        <span className="pl-track-status-txt">〔{statusWord}〕</span>
                       </span>
+                      <span className="pl-track-last"><TimeCell at={c.node.assigneeLastActiveAt as string | number | Date | null | undefined} /></span>
                     </div>
-                    <div className="pl-track-meta">
-                      {sessionWord ? (
-                        <span className="pl-track-sess" title={`${tr('tasks.track.sessionStatus')} · ${sessionWord}`} aria-label={`${tr('tasks.track.sessionStatus')} · ${sessionWord}`}>
-                          <svg className="pl-track-sess-ico" viewBox="0 0 8 8" aria-hidden="true" focusable="false">
-                            {sessionStatus === 'running'
-                              ? <path d="M2 1.2 6.6 4 2 6.8Z" fill="currentColor" />
-                              : <circle cx="4" cy="4" r="2.4" fill="none" stroke="currentColor" strokeWidth="1.2" strokeDasharray={sessionStatus === 'planned' ? '1.5 1.5' : undefined} />}
-                          </svg>
-                          {sessionWord}
-                        </span>
-                      ) : null}
-                      {startedAt != null ? (
-                        <span className="pl-track-tag pl-track-facts" title={startedTitle}>
-                          {startedText}{durText ? ` · ${durText}` : ''}
-                        </span>
-                      ) : null}
-                      <span className="pl-track-tag pl-track-last">
-                        <span className="pl-track-last-label">{tr('tasks.track.lastActive')}</span>
-                        <TimeCell at={c.node.assigneeLastActiveAt as string | number | Date | null | undefined} />
-                      </span>
-                    </div>
-                    <div className={'pl-track-desc' + (desc ? '' : ' is-empty')} title={desc}>
-                      {desc || '—'}
+                    <div className="pl-track-extra">
+                      {startedAt != null ? <span className="pl-track-tag">{startedText}</span> : null}
+                      {durText ? <span className="pl-track-tag">{durText}</span> : null}
                     </div>
                   </div>
                 </div>

@@ -28,12 +28,13 @@ test('status icon ①: statusTone maps the five session states to distinct tone 
    2026-12-18：v0.5 调整 12（卡片展示内容）——新增 tasks.track.started / durationSec / durationMin / durationHour / durationDay / sessionStatus（+6），totals 同步为 1000。
    2026-12-18：v0.5 调整 10 高度压缩——新增 tasks.track.elapsedSec / elapsedMin / elapsedHour / elapsedDay（+4），totals 同步为 1004。
    2026-12-18：v0.5 调整 14（环节卡片定为样张 C + A 的说明收起）——新增 tasks.track.lastActive（+1）；卡片状态词改走共享词表，不自造键；totals 同步为 1005。
+   2026-12-18：v0.5 调整 16（环节卡片定版）——删除 tasks.track.humanSelf / sessionStatus / lastActive（-3），新增 session.status.closed（+1），totals 同步为 1003。
    保留其行为侧契约：字典键数与 meta.totals 同步。 */
-test('i18n totals: zh/en 键数与 meta.totals 一致，当前定稿值 1005', () => {
+test('i18n totals: zh/en 键数与 meta.totals 一致，当前定稿值 1003', () => {
   assert.equal(Object.keys(dict.zh).length, dict.meta.totals.zh, 'zh totals synced');
   assert.equal(Object.keys(dict.en).length, dict.meta.totals.en, 'en totals synced');
-  assert.equal(dict.meta.totals.zh, 1005);
-  assert.equal(dict.meta.totals.en, 1005);
+  assert.equal(dict.meta.totals.zh, 1003);
+  assert.equal(dict.meta.totals.en, 1003);
 });
 
 test('tree-only dictionary keys are gone; session status labels stay for shared status maps', () => {

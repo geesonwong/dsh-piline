@@ -57,7 +57,7 @@ export const NODE_STATUS_LABEL: Record<NodeStatus, string> = { not_started: 'can
   paused: 'canvas.nodeStatus.paused' };
 
 export const SESSION_STATUS_LABEL: Record<SessionStatus, string> = { planned: 'agents.tree.st.planned',
-  running: 'agents.tree.st.running', idle: 'agents.tree.st.idle', closed: 'agents.tree.st.completed',
+  running: 'agents.tree.st.running', idle: 'agents.tree.st.idle', closed: 'session.status.closed',
   failed: 'agents.tree.st.failed' };
 
 export const ATTENTION_LABEL: Record<AttentionFlag,

@@ -24,13 +24,10 @@ export interface TrackNode {
   updatedAt?: unknown;
   assigneeAgentId?: unknown;
   assigneeName?: unknown;
+  assigneeAvatarSeed?: unknown;
+  assigneeAvatarColor?: unknown;
   assigneeRuntimeSessionId?: unknown;
-  assigneeRole?: unknown;
-  assigneeSessionName?: unknown;
-  assigneeRuntimeName?: unknown;
   assigneeLastActiveAt?: unknown;
-  assigneeSessionStatus?: unknown;
-  prompt?: unknown;
   startedAt?: unknown;
   completedAt?: unknown;
   [key: string]: unknown;
@@ -47,6 +44,8 @@ export interface TrackCardBox {
   width: number;
   left: number;
   z: number;
+  /** 默认倾斜角（度）：固定左右高低差 10px，按卡片宽度换算。 */
+  tiltDeg: number;
 }
 
 export interface TrackCardLayout {
@@ -100,6 +99,15 @@ export function trackToneClass(status: string | null | undefined): string {
 export const TRACK_CELL_MIN_WIDTH = 200;
 /** 每张卡片在基础宽度上额外加宽的重叠量（与 CSS 令牌 --pl-track-cell-overlap 同步）。 */
 export const TRACK_CELL_OVERLAP = 20;
+/** 卡片默认倾斜时左右两端固定高低差（px），角度随宽度变化。 */
+export const TRACK_TILT_RISE = 10;
+
+/** 固定高低差 10px 的倾斜角：atan(10 / 卡片宽度)，单位度；非法宽度返回 0。 */
+export function trackTiltDeg(width: number): number {
+  const w = Number(width);
+  if (!Number.isFinite(w) || w <= 0) return 0;
+  return Math.atan2(TRACK_TILT_RISE, w) * 180 / Math.PI;
+}
 
 /** 叠放几何：左边缘按原规则（够宽均分 / 不够宽按 min 与步进），每张在基础宽度上再加 overlap，保证相邻卡片至少叠压 overlap。 */
 export function trackCardLayout(containerWidth: number, count: number, minWidth: number = TRACK_CELL_MIN_WIDTH, overlap: number = TRACK_CELL_OVERLAP): TrackCardLayout {
@@ -107,15 +115,16 @@ export function trackCardLayout(containerWidth: number, count: number, minWidth:
   const min = Number.isFinite(minWidth) && minWidth > 0 ? minWidth : TRACK_CELL_MIN_WIDTH;
   const extra = Number.isFinite(overlap) && overlap >= 0 ? overlap : TRACK_CELL_OVERLAP;
   if (!n) return { boxes: [], topZ: 1, overlap: false };
+  const box = (width: number, left: number, z: number): TrackCardBox => ({ width, left, z, tiltDeg: trackTiltDeg(width) });
   let w = Number(containerWidth);
   if (!Number.isFinite(w) || w <= 0) w = n * min;
   if (w >= n * min) {
     const each = w / n;
-    return { boxes: Array.from({ length: n }, (_, i) => ({ width: each + extra, left: each * i, z: i + 1 })), topZ: n + 1, overlap: n > 1 };
+    return { boxes: Array.from({ length: n }, (_, i) => box(each + extra, each * i, i + 1)), topZ: n + 1, overlap: n > 1 };
   }
-  if (n === 1) return { boxes: [{ width: min + extra, left: 0, z: 1 }], topZ: 2, overlap: true };
+  if (n === 1) return { boxes: [box(min + extra, 0, 1)], topZ: 2, overlap: true };
   const step = (w - min) / (n - 1);
-  return { boxes: Array.from({ length: n }, (_, i) => ({ width: min + extra, left: step * i, z: i + 1 })), topZ: n + 1, overlap: true };
+  return { boxes: Array.from({ length: n }, (_, i) => box(min + extra, step * i, i + 1)), topZ: n + 1, overlap: true };
 }
 
 /** 第 index 张卡右侧被下一张盖住的宽度（末张、单张或传入不完整盒子时为 0）。 */

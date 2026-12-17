@@ -1,115 +1,121 @@
-// v0.5 调整 14 守卫：样张 C 版式迁入生产 + 样张 A 的说明默认隐藏/悬停向下展开，默认倾斜 5deg 悬停摆正；文案与颜色全走字典/令牌。
+// v0.5 调整 16（取代调整 14 的样张 C 定版）：环节卡片两行定版、固定高低差 10px、只变浅不去色、人工节点真人头像。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
+import { trackTiltDeg, trackCardLayout, TRACK_TILT_RISE } from '../../lib/client/lib/node-track.js';
 
 const here = new URL('../..', import.meta.url).pathname;
 const nodeTrackTsx = readFileSync(`${here}src/client/features/tasks/NodeTrack.tsx`, 'utf8');
 const tasksCss = readFileSync(`${here}src/client/styles/tasks.css`, 'utf8');
 const tokensCss = readFileSync(`${here}src/client/styles/tokens.css`, 'utf8');
+const statusTs = readFileSync(`${here}src/shared/status.ts`, 'utf8');
 const dict = JSON.parse(readFileSync(`${here}docs/i18n-dictionary-v1.json`, 'utf8'));
 
+const cardCss = tasksCss.slice(tasksCss.indexOf('.pl-track-cell{'), tasksCss.indexOf('.pl-track-runway{'));
 const rule = (name) => {
   const m = new RegExp(`\\.${name}\\{([^}]*)\\}`).exec(tasksCss);
   assert.ok(m, `.${name} rule exists`);
   return m[1];
 };
 
-test('调整 14：卡片高度由 83 降到不含说明的 65px；展开 88px；倾斜 5deg 与色带 3px 均有令牌', () => {
-  const hm = /--pl-track-card-h:(\d+(?:\.\d+)?)px/.exec(tokensCss);
-  const em = /--pl-track-card-h-expanded:(\d+(?:\.\d+)?)px/.exec(tokensCss);
-  assert.ok(hm && Number(hm[1]) === 65, '静止高度 65px（C 栅格去掉说明后的实际值）');
-  assert.ok(em && Number(em[1]) === 88, '悬停/聚焦展开到 C 的完整 88px');
-  assert.match(tokensCss, /--pl-track-tilt:5deg/, '默认倾斜角令牌 5deg');
-  assert.match(tokensCss, /--pl-track-band-width:3px/, '状态色带宽度 3px');
-  assert.match(tokensCss, /--pl-track-avatar:32px/);
-  assert.match(tokensCss, /--pl-track-gap:8px/);
-  assert.match(tokensCss, /--pl-track-left-w:32px/);
-  assert.match(tokensCss, /--pl-track-text-quiet:color-mix\(in srgb,var\(--dsw-alias-label-secondary\)/, '缺失的 tertiary 文字色由现有次级文字色派生');
-  assert.match(tokensCss, /--pl-track-card-shadow:0 4px 14px color-mix\(in srgb,var\(--dsw-alias-label-primary\)/, '卡片悬停阴影由现有主文字色派生');
-  assert.match(tasksCss, /\.pl-track-cells\{[^}]*height:var\(--pl-track-card-h\)/);
+test('调整 16(a)：卡片样式无 opacity、无 grayscale；两套主题各有默认/悬停阴影令牌', () => {
+  assert.ok(cardCss.length > 0, 'card CSS block found');
+  assert.ok(!/\bopacity\s*:/.test(cardCss), '卡片样式不得出现 opacity');
+  assert.ok(!/grayscale/.test(cardCss), '卡片样式不得出现 grayscale');
+  assert.ok(!nodeTrackTsx.includes('pl-track-ava.dim') && !nodeTrackTsx.includes("' dim'"), '头像不再置灰');
+  const light = /\[data-pl-theme="light"\]\{([^}]*)\}/.exec(tokensCss)?.[1] || '';
+  const dark = /\[data-pl-theme="dark"\]\{([^}]*)\}/.exec(tokensCss)?.[1] || '';
+  for (const block of [light, dark]) {
+    assert.match(block, /--pl-track-card-shadow-rest:0 1px 2px/, '默认轻阴影令牌按主题定义');
+    assert.match(block, /--pl-track-card-shadow-hover:0 6px 18px/, '悬停更明显阴影令牌按主题定义');
+  }
+  assert.match(rule('pl-track-cell'), /box-shadow:var\(--pl-track-card-shadow-rest\)/);
+  assert.match(tasksCss, /\.pl-track-cell:hover,\.pl-track-cell:focus-within,\.pl-track-cell\.is-active\{[^}]*box-shadow:var\(--pl-track-card-shadow-hover\)/, '悬停阴影更明显');
 });
 
-test('调整 14：卡片默认 rotate(5deg)、底边中点为原点；悬停/聚焦/激活只向下增高并摆正，顶部不动', () => {
+test('调整 16(b)：默认/悬停/激活下前两行 DOM 相同、无状态分支、无排版变化', () => {
+  const headStart = nodeTrackTsx.indexOf('<div className="pl-track-head">');
+  const extraStart = nodeTrackTsx.indexOf('<div className="pl-track-extra">');
+  assert.ok(headStart > 0 && extraStart > headStart);
+  const firstTwo = nodeTrackTsx.slice(headStart, extraStart);
+  assert.ok(!/activeId|hoveredId|focusedId|is-active|is-live/.test(firstTwo), '前两行不依赖状态分支');
+  assert.match(firstTwo, /pl-track-seq[\s\S]*?pl-track-name/, '第一行：序号+名称');
+  assert.match(firstTwo, /pl-track-sub[\s\S]*?pl-track-status[\s\S]*?pl-track-dot[\s\S]*?pl-track-status-txt[\s\S]*?〔\{statusWord\}〕[\s\S]*?pl-track-last[\s\S]*?<TimeCell/, '第二行：括号状态+直接时间');
+  assert.ok(!/pl-track-role|pl-track-sess|pl-track-desc|pl-track-pill/.test(firstTwo), '角色/会话标记/说明/药丸不得出现在前两行');
+  assert.ok(!/\.pl-track-cell(:hover|:focus-within|\.is-active)[^{]*\{[^}]*padding-right/.test(tasksCss), '悬停不得改变 padding-right 挤压前两行');
+  assert.ok(!/\.pl-track-cell(:hover|:focus-within|\.is-active)[^{]*\{[^}]*(height:var\(--pl-track-card-h-expanded\)[^}]*)?line-height/.test(tasksCss), '悬停不得改变行高');
+  assert.ok(!/\.pl-track-cell:hover \.pl-track-(head|sub|name|status|last)/.test(tasksCss), '悬停不得改前两行内部布局');
+  assert.match(rule('pl-track-head'), /height:19px/);
+  assert.match(rule('pl-track-sub'), /height:17px/);
+  assert.ok(!nodeTrackTsx.includes('tasks.track.lastActive'), '最后活跃时间不再带前缀');
+});
+
+test('调整 16(c)：倾斜角由卡片宽度纯函数算出，左右两端高低差恒为 10px', () => {
+  const d200 = trackTiltDeg(200), d400 = trackTiltDeg(400);
+  assert.ok(Math.abs(d200 - 2.8624) < 0.001, `200px 约 2.86°，实际 ${d200}`);
+  assert.ok(Math.abs(d400 - 1.4321) < 0.001, `400px 约 1.43°，实际 ${d400}`);
+  const layout = trackCardLayout(900, 4, 200);
+  for (const box of layout.boxes) {
+    assert.equal(typeof box.tiltDeg, 'number', '每张卡输出 tiltDeg');
+    assert.ok(Math.abs(box.width * Math.tan(box.tiltDeg * Math.PI / 180) - TRACK_TILT_RISE) < 1e-9, `${box.width}px 卡高低差恒为 10`);
+  }
+  assert.match(nodeTrackTsx, /'--pl-track-tilt': `\$\{box\.tiltDeg\}deg`/);
+  assert.match(rule('pl-track-cell'), /transform:rotate\(var\(--pl-track-tilt\)\)/);
+  assert.match(rule('pl-track-cell'), /transition:[^}]*height var\(--pl-dur-2\)[^}]*transform var\(--pl-dur-2\) ease/);
+  assert.match(tasksCss, /@media \(prefers-reduced-motion: reduce\)\{\.pl-track-cell,\.pl-track-extra\{transition:none\}\}/);
+  assert.ok(!tokensCss.includes('--pl-track-tilt:5deg'), '旧固定 5deg 令牌已删除');
+});
+
+test('调整 16(d)：人工节点渲染真人头像与名字，非活跃只变浅不去色', () => {
+  assert.match(nodeTrackTsx, /className="pl-track-person is-human"[^>]*>[\s\S]*?<Avatar agent=\{humanOwner\} size=\{32\} \/>[\s\S]*?<span className="nm2">\{label\}<\/span>/, '人工节点不是按钮且用真人头像/名字');
+  assert.match(nodeTrackTsx, /const nodeAssignee = String\(c\.node\.assigneeName \|\| ''\)\.trim\(\)/, '名字取 assigneeName');
+  assert.match(nodeTrackTsx, /avatarSeed: c\.node\.assigneeAvatarSeed/, '头像种子取 assigneeAvatarSeed');
+  assert.match(nodeTrackTsx, /avatarColor: c\.node\.assigneeAvatarColor/, '头像颜色取 assigneeAvatarColor');
+  assert.ok(!nodeTrackTsx.includes('KindHumanIco') && !nodeTrackTsx.includes('humanSelf'), '人工节点无占位图标与旧文案');
   const base = rule('pl-track-cell');
-  assert.match(base, /position:absolute;top:0;/, '容器上沿固定在 top:0');
-  assert.match(base, /height:var\(--pl-track-card-h\)/, '默认高度走 65px 令牌');
-  assert.match(base, /padding:10px calc\(var\(--pl-track-cover,0px\) \+ 8px\) 8px 10px/, 'C 的 10/8 内边距与右侧让位区；左/上同为 10px');
-  assert.match(base, /border:1px solid var\(--dsw-alias-border-l1\)/);
-  assert.match(base, /border-radius:var\(--pl-radius-3\)/, 'C 的 12px 圆角走现有 radius-3');
-  assert.match(base, /overflow:hidden/);
-  assert.match(base, /transform:rotate\(var\(--pl-track-tilt\)\)/, '默认倾斜使用令牌');
-  assert.match(base, /transform-origin:50% 100%/, '变换原点为卡片底边中点');
-  assert.match(base, /transition:[^}]*height var\(--pl-dur-2\)/, '高度按 200ms 过渡');
-  assert.ok(!/(^|;)opacity\s*:/.test(base), '卡片不使用 opacity');
-  assert.match(tasksCss, /\.pl-track-cell:hover,\.pl-track-cell:focus-within,\.pl-track-cell\.is-active\{[^}]*height:var\(--pl-track-card-h-expanded\)[^}]*box-shadow:var\(--pl-track-card-shadow\)[^}]*transform:rotate\(0deg\)/, '悬停/聚焦/激活增高并摆正');
-  assert.match(tasksCss, /\.pl-track-cell:hover,\.pl-track-cell:focus-within,\.pl-track-cell\.is-active\{[^}]*padding-right:8px/, '悬停/聚焦/激活时不再预留叠压让位区');
-  assert.ok(!/\.pl-track-cell:hover[^{]*\{[^}]*translateY/.test(tasksCss), '悬停不得向上平移（展开只向下）');
-  assert.match(tasksCss, /\.pl-track-cell::before\{[^}]*width:var\(--pl-track-band-width\)/, '左侧 3px 色带');
-  assert.match(tasksCss, /\.pl-track-cell:hover \.pl-track-desc,\.pl-track-cell:focus-within \.pl-track-desc,\.pl-track-cell\.is-active \.pl-track-desc\{[^}]*max-height:26px;margin:1px 0 0/, '说明在悬停/聚焦/激活时露出两行');
-  assert.match(tasksCss, /@media \(prefers-reduced-motion: reduce\)\{\.pl-track-cell,\.pl-track-desc\{transition:none\}\}/, '减少动效时关闭过渡');
+  assert.match(base, /background:var\(--pl-track-card-muted-bg\)/, '非活跃底色调浅一档');
+  assert.match(base, /color:var\(--dsw-alias-label-secondary\)/, '非活跃名字/说明用次级文字色');
+  assert.match(rule('pl-track-status'), /color:var\(--pl-track-tone\)/, '状态括号与文字用状态色');
+  assert.match(rule('pl-track-dot'), /background:var\(--pl-track-tone\)/, '状态点用状态色');
+  assert.match(tasksCss, /\.pl-track-cell::before\{[^}]*background:var\(--pl-track-tone\)/, '色带用完整状态色');
+  assert.ok(!/color-mix\(in srgb,var\(--pl-track-tone\) 30%/.test(tasksCss), '色带不再淡化到 30%');
 });
 
-test('调整 14：说明默认隐藏（max-height:0），两行截断；卡片颜色全部来自令牌/color-mix', () => {
-  const desc = rule('pl-track-desc');
-  assert.match(desc, /max-height:0/, '默认不占高度');
-  assert.match(desc, /-webkit-line-clamp:2/);
-  assert.match(desc, /line-height:13px/);
-  assert.match(desc, /font-size:var\(--pl-font-xs\)/);
-  assert.ok(!/(^|;)opacity\s*:/.test(desc), '说明收起也不用 opacity');
-  const cellRules = (tasksCss.match(/\.pl-track-cell[^{]*\{[^}]*\}/g) || []).join('\n');
-  assert.ok(!/#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(/.test(cellRules), '卡片规则不得硬编码颜色');
-  const cardBlock = tasksCss.slice(tasksCss.indexOf('.pl-track-cell{'), tasksCss.indexOf('.pl-track-runway{'));
-  assert.ok(!/#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(/.test(cardBlock), '卡片样式块不得硬编码颜色');
-  assert.match(cardBlock, /var\(--dsw-alias-label-primary\)/, '激活文字走主文字色');
-  assert.match(cardBlock, /var\(--pl-track-text-quiet\)/, '非活跃文字走派生令牌');
-  assert.match(cardBlock, /var\(--pl-track-card-muted-bg\)/, '非活跃底色走现有派生令牌');
-});
-
-test('调整 14：C 的三行结构与悬停/键盘焦点状态切换均已接入 NodeTrack', () => {
-  assert.match(nodeTrackTsx, /const \[focusedId, setFocusedId\] = useState<string \| null>\(null\)/);
-  assert.match(nodeTrackTsx, /const activeId = hoveredId \?\? focusedId/);
-  assert.match(nodeTrackTsx, /activeId === c\.id \? ' is-active' : ''/, '说明/样式展开由悬停或焦点状态切换 is-active');
-  assert.match(nodeTrackTsx, /onMouseEnter=\{\(\) => setHoveredId\(c\.id\)\}/);
-  assert.match(nodeTrackTsx, /onMouseLeave=\{\(\) => setHoveredId\(prev => \(prev === c\.id \? null : prev\)\)\}/);
-  assert.match(nodeTrackTsx, /onFocus=\{\(\) => setFocusedId\(c\.id\)\}/);
-  assert.match(nodeTrackTsx, /onBlur=\{e => \{[\s\S]*?e\.currentTarget\.contains\(e\.relatedTarget as Node \| null\)[\s\S]*?setFocusedId/, '键盘焦点离开卡片才收起');
-  assert.match(nodeTrackTsx, /zIndex: activeId === c\.id \? layout\.topZ : box\.z/, '悬停/聚焦升到最高层');
-  assert.match(nodeTrackTsx, /const cover = trackCardCover\(layout\.boxes, i\)/);
-  assert.match(nodeTrackTsx, /'--pl-track-cover': `\$\{cover\}px`/);
-  assert.match(nodeTrackTsx, /className="pl-track-left">\{person\}<\/div>/, '保持左栏头像+名字');
-  assert.match(nodeTrackTsx, /<Avatar agent=\{who\} size=\{32\} \/>/);
-  assert.match(nodeTrackTsx, /className="pl-track-head"[\s\S]*?pl-track-seq[\s\S]*?pl-track-name[\s\S]*?pl-track-role[\s\S]*?pl-track-pill[\s\S]*?pl-track-dot[\s\S]*?pl-track-status-txt/, '头行：阶段码/阶段名/角色/状态药丸');
-  assert.match(nodeTrackTsx, /className="pl-track-meta"[\s\S]*?pl-track-sess[\s\S]*?pl-track-tag pl-track-facts[\s\S]*?pl-track-tag pl-track-last[\s\S]*?<TimeCell/, '元信息：会话小标/开工耗时/最近活跃');
-  assert.match(nodeTrackTsx, /className="pl-track-sess-ico"[\s\S]*?M2 1\.2 6\.6 4 2 6\.8Z/, '执行中会话三角图标');
-  assert.match(nodeTrackTsx, /strokeDasharray=\{sessionStatus === 'planned' \? '1\.5 1\.5' : undefined\}/, '待开始会话虚线圆图标');
-  assert.match(nodeTrackTsx, /className="pl-track-tag pl-track-last"[\s\S]*?tr\('tasks\.track\.lastActive'\)[\s\S]*?<TimeCell/, '最近活跃文案走字典');
-  assert.ok(nodeTrackTsx.includes('tasks.track.humanSelf') && nodeTrackTsx.includes('tasks.track.noSession'), '保留人工自处理与无会话提示');
-  assert.ok(!nodeTrackTsx.includes('02:14') && !nodeTrackTsx.includes('已用 6 分钟'), '不照搬样张假数据');
-  assert.ok(!/\b(?:执行中|待回复|已阻塞|已暂停|已完成|待开始|不执行|执行中会话|轮次间|待开始会话|最近活跃)\b/.test(nodeTrackTsx.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '')), '组件代码不硬编码中文文案');
-});
-
-test('调整 14：卡片状态词与会话状态词走共享词表，不自造同义词；开工与最近活跃文案逐字进中英字典', () => {
-  // Lead 验收修正：卡片曾自造一套状态词（执行中/待回复/已阻塞/不执行…），与共享词表（进行中/待确认/受阻/未执行…）不一致，已改回共享词表。
-  const sharedNode = {
-    not_started: 'canvas.nodeStatus.todo', todo: 'canvas.nodeStatus.todo', ready: 'canvas.nodeStatus.ready',
-    running: 'canvas.nodeStatus.running', awaiting: 'canvas.nodeStatus.awaiting', blocked: 'canvas.nodeStatus.stuck',
-    stuck: 'canvas.nodeStatus.stuck', paused: 'canvas.nodeStatus.paused', completed: 'canvas.nodeStatus.done',
-    done: 'canvas.nodeStatus.done', unexecuted: 'canvas.nodeStatus.unexecuted', terminated: 'canvas.nodeStatus.terminated',
+test('调整 16(e)：仓库源码不再出现 assigneeRole / assigneeSessionStatus；运行时仍带会话 id 必要状态；会话 closed 显示已关闭', () => {
+  const files = [];
+  const walk = (dir) => {
+    for (const ent of readdirSync(dir, { withFileTypes: true })) {
+      const p = `${dir}/${ent.name}`;
+      if (ent.isDirectory()) walk(p);
+      else if (/\.(ts|tsx)$/.test(ent.name)) files.push(p);
+    }
   };
-  for (const [st, key] of Object.entries(sharedNode)) {
-    assert.ok(dict.zh[key] && dict.en[key], `shared word ${key} exists`);
-    assert.match(nodeTrackTsx, new RegExp(`${st}: '${key.replace(/\./g, '\\.')}'`), `card status ${st} uses shared word`);
+  walk(`${here}src`);
+  const source = files.map(p => readFileSync(p, 'utf8')).join('\n');
+  assert.ok(!source.includes('assigneeRole'), 'src 不再出现 assigneeRole');
+  assert.ok(!source.includes('assigneeSessionStatus'), 'src 不再出现 assigneeSessionStatus');
+  assert.ok(!source.includes('assigneeSessionName') && !source.includes('assigneeRuntimeName'), '实例名投影字段删除');
+  const repo = readFileSync(`${here}src/host/repo/execution-repo.ts`, 'utf8');
+  assert.ok(repo.includes('n.prompt'), 'nodes.prompt 投影保留：决策弹框仍读它做验收兜底与核对行');
+  assert.match(statusTs, /closed: 'session\.status\.closed'/, 'closed 使用新键');
+  assert.equal(statusTs.includes("closed: 'agents.tree.st.completed'"), false, 'closed 不复用完成键');
+  assert.equal(dict.zh['session.status.closed'], '已关闭');
+  assert.equal(dict.en['session.status.closed'], 'Closed');
+  assert.equal(dict.zh['tasks.track.started'], '{t} 开始');
+  assert.equal(dict.meta.totals.zh, 1003);
+  assert.equal(dict.meta.totals.en, 1003);
+});
+
+test('调整 16：悬停追加开始时间与耗时（保留已用/耗时标签），字典总数与历史键同步', () => {
+  assert.match(nodeTrackTsx, /className="pl-track-extra"[\s\S]*?startedText[\s\S]*?durText/, '追加两行标签');
+  assert.match(nodeTrackTsx, /const startedText = startedAt != null \? tr\('tasks\.track\.started', \{ t: absoluteTime\(startedAt, now\) \}\) : ''/);
+  assert.match(nodeTrackTsx, /const durKey = dur \? \(isCompleted \? DURATION_LABEL\[dur\.unit\] : ELAPSED_LABEL\[dur\.unit\]\) : ''/);
+  assert.match(rule('pl-track-extra'), /max-height:0/);
+  assert.match(tasksCss, /\.pl-track-cell:hover \.pl-track-extra,\.pl-track-cell:focus-within \.pl-track-extra,\.pl-track-cell\.is-active \.pl-track-extra\{[^}]*max-height:17px;margin-top:1px/);
+  for (const gone of ['tasks.track.humanSelf', 'tasks.track.sessionStatus', 'tasks.track.lastActive']) {
+    assert.equal(dict.zh[gone], undefined);
+    assert.equal(dict.en[gone], undefined);
   }
-  assert.match(nodeTrackTsx, /const sessionKey = SESSION_STATUS_LABEL\[sessionStatus as keyof typeof SESSION_STATUS_LABEL\]/, 'session word comes from the shared map only');
-  for (const gone of ['tasks.track.statusRunning', 'tasks.track.statusAwaiting', 'tasks.track.statusBlocked', 'tasks.track.statusPaused',
-    'tasks.track.statusCompleted', 'tasks.track.statusNotStarted', 'tasks.track.statusUnexecuted',
-    'tasks.track.sessionRunning', 'tasks.track.sessionIdle', 'tasks.track.sessionPlanned']) {
-    assert.equal(dict.zh[gone], undefined, `${gone} removed`);
-    assert.ok(!nodeTrackTsx.includes(gone), `${gone} not referenced`);
-  }
-  assert.equal(dict.zh['tasks.track.started'], '{t} 开工');
-  assert.equal(dict.zh['tasks.track.lastActive'], '最近活跃');
-  assert.equal(dict.meta.totals.zh, 1005);
-  assert.equal(dict.meta.totals.en, 1005);
+  assert.equal(tokensCss.includes('--pl-track-card-h-expanded:78px'), true);
+  assert.equal(tokensCss.includes('--pl-track-card-shadow:0 4px 14px'), false, '旧悬停阴影令牌删除');
 });

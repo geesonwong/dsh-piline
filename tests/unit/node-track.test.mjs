@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { TRACK_CELL_OVERLAP, runnerAnchor, runnerX, trackCardCover, trackCardLayout, trackCells, trackDuration, trackGrassPercent, trackToneClass, trackToneOf } from '../../lib/client/lib/node-track.js';
+import { TRACK_CELL_OVERLAP, TRACK_TILT_RISE, runnerAnchor, runnerX, trackCardCover, trackCardLayout, trackCells, trackDuration, trackGrassPercent, trackTiltDeg, trackToneClass, trackToneOf } from '../../lib/client/lib/node-track.js';
 
 const statusOf = n => String(n.displayStatus || n.status || '');
 const node = (id, displayId, status, extra = {}) => ({ id, displayId, name: 'n-' + id, kind: 'agent', nodeRole: 'normal', status, ...extra });
@@ -56,10 +56,10 @@ test('trackCardLayout: wide container splits evenly and every adjacent pair over
   assert.equal(out.overlap, true);
   assert.equal(out.topZ, 5);
   assert.deepEqual(out.boxes, [
-    { width: 225 + TRACK_CELL_OVERLAP, left: 0, z: 1 },
-    { width: 225 + TRACK_CELL_OVERLAP, left: 225, z: 2 },
-    { width: 225 + TRACK_CELL_OVERLAP, left: 450, z: 3 },
-    { width: 225 + TRACK_CELL_OVERLAP, left: 675, z: 4 },
+    { width: 225 + TRACK_CELL_OVERLAP, left: 0, z: 1, tiltDeg: trackTiltDeg(225 + TRACK_CELL_OVERLAP) },
+    { width: 225 + TRACK_CELL_OVERLAP, left: 225, z: 2, tiltDeg: trackTiltDeg(225 + TRACK_CELL_OVERLAP) },
+    { width: 225 + TRACK_CELL_OVERLAP, left: 450, z: 3, tiltDeg: trackTiltDeg(225 + TRACK_CELL_OVERLAP) },
+    { width: 225 + TRACK_CELL_OVERLAP, left: 675, z: 4, tiltDeg: trackTiltDeg(225 + TRACK_CELL_OVERLAP) },
   ]);
   for (let i = 0; i < out.boxes.length - 1; i++) {
     const overlap = out.boxes[i].left + out.boxes[i].width - out.boxes[i + 1].left;
@@ -83,9 +83,23 @@ test('trackCardLayout: narrow container steps 200px left edges, keeps +20px widt
 });
 
 test('trackCardLayout: single card and empty/unmeasured edges', () => {
-  assert.deepEqual(trackCardLayout(320, 1, 200), { boxes: [{ width: 320 + TRACK_CELL_OVERLAP, left: 0, z: 1 }], topZ: 2, overlap: false });
+  assert.deepEqual(trackCardLayout(320, 1, 200), { boxes: [{ width: 320 + TRACK_CELL_OVERLAP, left: 0, z: 1, tiltDeg: trackTiltDeg(320 + TRACK_CELL_OVERLAP) }], topZ: 2, overlap: false });
   assert.equal(trackCardLayout(0, 3, 200).overlap, true, 'unmeasured width still overlaps adjacent cards');
   assert.deepEqual(trackCardLayout(900, 0, 200), { boxes: [], topZ: 1, overlap: false });
+});
+
+test('trackTiltDeg: fixed 10px end-to-end rise, angle shrinks as card grows', () => {
+  const deg200 = trackTiltDeg(200), deg400 = trackTiltDeg(400);
+  assert.ok(Math.abs(deg200 - 2.8624) < 0.001, `200px card is about 2.86deg, got ${deg200}`);
+  assert.ok(Math.abs(deg400 - 1.4321) < 0.001, `400px card is about 1.43deg, got ${deg400}`);
+  for (const width of [200, 245, 340, 400, 900]) {
+    const deg = trackTiltDeg(width);
+    const rise = width * Math.tan(deg * Math.PI / 180);
+    assert.ok(Math.abs(rise - TRACK_TILT_RISE) < 1e-9, `${width}px card rises ${rise}px`);
+  }
+  assert.ok(Math.abs(trackCardLayout(900, 4, 200).boxes[0].tiltDeg - trackTiltDeg(245)) < 1e-12);
+  assert.equal(trackTiltDeg(0), 0);
+  assert.equal(trackTiltDeg(Number.NaN), 0);
 });
 
 test('trackCardCover: reserves only the width covered by the next card; last card has none', () => {
