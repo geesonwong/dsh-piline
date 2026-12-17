@@ -1,68 +1,83 @@
-/* v0.5 调整 8：跑道小人的动作调度纯逻辑（零依赖，随机源由调用方注入以便测试）。
-   随机动作：连续跳跃两次 / 擦汗 / 喝水 / 停下来休息 / 蹲着；
-   奔跑是常态；停下类动作原地约一秒，跳跃与奔跑照常前进。 */
+/* v0.5 调整 15：跑道小人的动作调度纯逻辑（零依赖，随机源由调用方注入以便测试）。
+   动作集合对齐墨笔小人素材（scripts/gen-runner-clips.mjs 的产物）：
+   奔跑（run）是常态；pant（半蹲喘气）/ wipe（站立擦汗）/ drink（停下喝水）是停下类原地动作，cheer（欢呼跳起）照常前进；
+   四个动作片段各自是「急刹 → 动作 → 恢复奔跑」的闭环，播完一次即回奔跑。随机出现、不是固定循环。 */
 
-export type RunnerMoveName = 'run' | 'doubleJump' | 'wipe' | 'drink' | 'rest' | 'squat';
+export type RunnerMoveName = 'run' | 'pant' | 'cheer' | 'wipe' | 'drink';
 
 export type RandomSource = () => number;
 
 export interface RunnerMoveParams {
-  /** 奔跑常态持续时间的随机下界（ms）。 */
+  /** 奔跑常态持续时间的随机下界（ms，速度系数为 1 时）。 */
   runMin: number;
-  /** 奔跑常态持续时间的随机上界（ms）。 */
+  /** 奔跑常态持续时间的随机上界（ms，速度系数为 1 时）。 */
   runMax: number;
-  /** 连续跳跃两次（两段跳跃）的总时长（ms）。 */
-  doubleJumpMs: number;
-  /** 擦汗 / 喝水 / 休息 / 蹲着的原地停下时长（ms）。 */
-  haltMs: number;
+  /** 四个动作片段一次完整播放的时长（ms，速度系数为 1 时）；必须与素材时长一致（见 tests/unit/runner-clips-assets 守卫）。 */
+  clipMs: Record<Exclude<RunnerMoveName, 'run'>, number>;
 }
 
-export const RUNNER_MOVE_PARAMS: RunnerMoveParams = { runMin: 2600, runMax: 5800, doubleJumpMs: 840, haltMs: 1000 };
+export const RUNNER_MOVE_PARAMS: RunnerMoveParams = {
+  runMin: 2600,
+  runMax: 5800,
+  clipMs: { pant: 3700, cheer: 2700, wipe: 3400, drink: 4400 },
+};
+
+/** 奔跑循环一个周期（ms，速度系数为 1 时），供内联奔跑片段的 --plrc-dur 使用。 */
+export const RUNNER_RUN_CYCLE_MS = 847;
 
 export interface RunnerMoveState {
   move: RunnerMoveName;
-  /** 当前动作总时长（ms）；奔跑时为下一次随机动作前的间隔。 */
+  /** 当前动作总时长（ms，已按速度系数缩放）；奔跑时为下一次随机动作前的间隔。 */
   duration: number;
 }
 
-const SPECIAL_MOVES: readonly RunnerMoveName[] = ['doubleJump', 'wipe', 'drink', 'rest', 'squat'];
+const SPECIAL_MOVES: readonly RunnerMoveName[] = ['pant', 'cheer', 'wipe', 'drink'];
 
 const clamp01 = (v: number): number => (!Number.isFinite(v) ? 0 : v < 0 ? 0 : v > 1 ? 1 : v);
 
+/** 速度系数归一：非法或非正数一律按 1 处理。 */
+export const runnerSpeedOf = (speed: number | undefined | null): number => (Number.isFinite(speed as number) && (speed as number) > 0 ? (speed as number) : 1);
+
+/** 动作在速度系数 1 下的基础时长（ms）；奔跑返回随机下界。 */
 export function runnerMoveDuration(move: RunnerMoveName, params: RunnerMoveParams = RUNNER_MOVE_PARAMS): number {
-  if (move === 'doubleJump') return params.doubleJumpMs;
   if (move === 'run') return params.runMin;
-  return params.haltMs;
+  return params.clipMs[move];
 }
 
-/** 生成某个动作的初始状态；奔跑的间隔从 [runMin, runMax] 随机取。 */
-export function runnerMoveState(move: RunnerMoveName, random: RandomSource, params: RunnerMoveParams = RUNNER_MOVE_PARAMS): RunnerMoveState {
+/** 按速度系数缩放后的片段时长（ms），即渲染层 --plrc-dur 的取值来源。 */
+export function runnerClipDurationMs(move: RunnerMoveName, speed = 1, params: RunnerMoveParams = RUNNER_MOVE_PARAMS): number {
+  const base = move === 'run' ? RUNNER_RUN_CYCLE_MS : runnerMoveDuration(move, params);
+  return Math.max(1, Math.round(base / runnerSpeedOf(speed)));
+}
+
+/** 生成某个动作的初始状态；奔跑的间隔从 [runMin, runMax] 随机取；时长按速度系数缩放。 */
+export function runnerMoveState(move: RunnerMoveName, random: RandomSource, params: RunnerMoveParams = RUNNER_MOVE_PARAMS, speed = 1): RunnerMoveState {
+  const k = runnerSpeedOf(speed);
   if (move === 'run') {
     const t = clamp01(random());
     const duration = params.runMin + Math.round(t * (params.runMax - params.runMin));
-    return { move, duration };
+    return { move, duration: Math.max(1, Math.round(duration / k)) };
   }
-  return { move, duration: runnerMoveDuration(move, params) };
+  return { move, duration: Math.max(1, Math.round(runnerMoveDuration(move, params) / k)) };
 }
 
-/** 调度一步：未到时长保持；奔跑到点随机挑一个特殊动作；特殊动作到点回落奔跑。 */
-export function nextRunnerMove(state: RunnerMoveState, elapsed: number, random: RandomSource, params: RunnerMoveParams = RUNNER_MOVE_PARAMS): RunnerMoveState {
+/** 调度一步：未到时长保持；奔跑到点随机挑一个动作片段；片段播完回落奔跑。 */
+export function nextRunnerMove(state: RunnerMoveState, elapsed: number, random: RandomSource, params: RunnerMoveParams = RUNNER_MOVE_PARAMS, speed = 1): RunnerMoveState {
   const t = Number.isFinite(elapsed) ? elapsed : 0;
   if (t < state.duration) return state;
   if (state.move === 'run') {
     const idx = Math.min(SPECIAL_MOVES.length - 1, Math.floor(clamp01(random()) * SPECIAL_MOVES.length));
-    const move = SPECIAL_MOVES[idx];
-    return { move, duration: runnerMoveDuration(move, params) };
+    return runnerMoveState(SPECIAL_MOVES[idx], random, params, speed);
   }
-  return runnerMoveState('run', random, params);
+  return runnerMoveState('run', random, params, speed);
 }
 
-/** 擦汗 / 喝水 / 休息 / 蹲着：原地停下，水平位置不前进。 */
+/** 半蹲喘气 / 站立擦汗 / 停下喝水：原地停下，水平位置不前进。 */
 export function runnerMoveIsHalt(move: RunnerMoveName): boolean {
-  return move === 'wipe' || move === 'drink' || move === 'rest' || move === 'squat';
+  return move === 'pant' || move === 'wipe' || move === 'drink';
 }
 
-/** 奔跑、跳跃与连续跳跃照常前进；停下类动作不前进。 */
+/** 奔跑与欢呼跳起照常前进；停下类动作不前进。 */
 export function runnerMoveAdvancesX(move: RunnerMoveName): boolean {
   return !runnerMoveIsHalt(move);
 }
@@ -72,4 +87,88 @@ export function runnerAdvanceX(move: RunnerMoveName, dtMs: number, speedPxPerSec
   if (runnerMoveIsHalt(move)) return 0;
   const dt = Number.isFinite(dtMs) && dtMs > 0 ? dtMs : 0;
   return speedPxPerSec * dt / 1000;
+}
+
+/* ---------- 片段资源：奔跑循环内联在 bundle，四个动作片段经 Host 静态路由按需取 ---------- */
+
+export interface RunnerClipSource {
+  name: RunnerMoveName;
+  /** true = 已内联在 bundle（runner-clips.ts），无需网络。 */
+  inline: boolean;
+  /** 静态路由路径；内联片段为 null。 */
+  path: string | null;
+}
+
+const ASSET_DIR = '/api/piline/assets/runner';
+
+export function runnerClipSource(move: RunnerMoveName): RunnerClipSource {
+  if (move === 'run') return { name: move, inline: true, path: null };
+  return { name: move, inline: false, path: `${ASSET_DIR}/ink-runner-${move}.svg` };
+}
+
+/** 片段的静态路由路径；内联片段为 null。 */
+export function runnerClipAssetPath(move: RunnerMoveName): string | null {
+  return runnerClipSource(move).path;
+}
+
+/** 静态路由只认这四个文件名（Host 端白名单同源，见 transport/routes.ts）。 */
+export const RUNNER_CLIP_FILES: readonly string[] = SPECIAL_MOVES.map((m) => `ink-runner-${m}.svg`);
+
+export interface RunnerClipParts {
+  /** <style> 文本：类名前缀、--plrc-dur 默认值、keyframes 与逐帧 animation-delay。 */
+  css: string;
+  /** <svg> 内除 <style> 外的全部内容（defs + 帧组）。 */
+  body: string;
+}
+
+const STYLE_RE = /<style>([\s\S]*?)<\/style>/;
+const OPEN_SVG_RE = /^\s*<\?xml[^>]*>\s*(?:<!--[\s\S]*?-->\s*)?<svg\b[^>]*>/;
+const CLOSE_SVG_RE = /<\/svg>\s*$/;
+
+/**
+ * 把静态路由取回的整份 SVG 文档拆成可注入的两段（样式单独上提，避免同一片段被多个实例重复注入 <style>）。
+ * 只接受「含 <style>、恰好一对 <svg>…</svg>、样式里带该片段类名前缀」的文档；结构不对返回 null，调用方按加载失败处理，绝不注入。
+ */
+export function runnerClipParts(svgText: string, move: RunnerMoveName): RunnerClipParts | null {
+  if (typeof svgText !== 'string' || svgText.length > 2_000_000) return null;
+  const style = svgText.match(STYLE_RE);
+  if (!style || svgText.indexOf('<style>') !== svgText.lastIndexOf('<style>')) return null;
+  const head = svgText.match(OPEN_SVG_RE);
+  if (!head || (svgText.match(/<svg\b/g) || []).length !== 1) return null;
+  const parts = { css: style[1], body: svgText.slice(head[0].length, svgText.search(CLOSE_SVG_RE)).replace(style[0], '') };
+  return runnerClipPartsMatch(parts, move) ? parts : null;
+}
+
+/** 已拆好的两段是否确实属于该片段（样式与第 0 帧都带该片段的类名前缀）。 */
+export function runnerClipPartsMatch(parts: RunnerClipParts | null | undefined, move: RunnerMoveName): boolean {
+  if (!parts || typeof parts.css !== 'string' || typeof parts.body !== 'string') return false;
+  const prefix = `plrc-${move}`;
+  return parts.css.includes(`.${prefix}-root{`) && parts.css.includes(`.${prefix}-f{`) && parts.body.includes(`class="${prefix}-f ${prefix}-f0"`);
+}
+
+/* ---------- 片段加载状态机（渲染层据此决定显示哪一层） ---------- */
+
+export type RunnerClipLoadStatus = 'inline' | 'idle' | 'loading' | 'ready' | 'failed';
+
+export interface RunnerClipLoadState {
+  move: RunnerMoveName;
+  status: RunnerClipLoadStatus;
+  /** 已拆好的片段内容；status=ready 时非空。 */
+  parts: RunnerClipParts | null;
+}
+
+export type RunnerClipLoadEvent =
+  | { type: 'start'; move: RunnerMoveName }
+  | { type: 'loaded'; move: RunnerMoveName; parts: RunnerClipParts }
+  | { type: 'failed'; move: RunnerMoveName };
+
+/** 纯归约：加载事件只对应当前 move 才生效，迟到的结果（片段已切走）一律丢弃。 */
+export function runnerClipLoadReduce(state: RunnerClipLoadState, event: RunnerClipLoadEvent): RunnerClipLoadState {
+  if (event.type === 'start') {
+    if (event.move === state.move && state.status !== 'idle' && state.status !== 'failed') return state;
+    return runnerClipSource(event.move).inline ? { move: event.move, status: 'inline', parts: null } : { move: event.move, status: 'loading', parts: null };
+  }
+  if (event.move !== state.move || state.status !== 'loading') return state;
+  if (event.type === 'loaded') return runnerClipPartsMatch(event.parts, state.move) ? { move: state.move, status: 'ready', parts: event.parts } : { move: state.move, status: 'failed', parts: null };
+  return { move: state.move, status: 'failed', parts: null };
 }

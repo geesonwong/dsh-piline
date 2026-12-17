@@ -204,3 +204,29 @@ test('GET state, POST action, export and import through the JSON routes', async 
     assert.ok(imported.data.graphs.some(g => g.key === 'dev-2'));
   } finally { done(x); }
 });
+
+test('runner clip assets: whitelisted names are served with immutable caching, anything else is 404', async () => {
+  const x = make();
+  try {
+    const route = x.routes.get('/api/piline/assets/runner/');
+    assert.ok(route, 'asset route registered as a prefix');
+    assert.deepEqual([...route.methods], ['GET', 'HEAD']);
+    const hit = await route.fetch(new Request('http://local/api/piline/assets/runner/ink-runner-pant.svg'));
+    assert.equal(hit.status, 200);
+    assert.match(hit.headers.get('content-type') || '', /^image\/svg\/svg|^image\/svg\+xml/);
+    assert.equal(hit.headers.get('cache-control'), 'public, max-age=31536000, immutable');
+    const disk = readFileSync(new URL('../../assets/runner/ink-runner-pant.svg', import.meta.url));
+    const served = new Uint8Array(await hit.arrayBuffer());
+    assert.deepEqual([...served], [...disk], 'served bytes equal the packaged asset');
+    assert.equal((await route.fetch(new Request('http://local/api/piline/assets/runner/ink-runner-pant.svg?v=1'))).status, 200, 'query string is ignored');
+    const head = await route.fetch(new Request('http://local/api/piline/assets/runner/ink-runner-pant.svg', { method: 'HEAD' }));
+    assert.equal(head.status, 200);
+    assert.equal(await head.text(), '', 'HEAD carries headers only');
+    /* 路径不做文件系统拼接：URL 规范化后剩下的那段必须恰好是白名单文件名，否则一律 404。 */
+    for (const bad of ['ink-runner-run.svg', '../../package.json', '..%2F..%2Fpackage.json', 'index.js', 'ink-runner-PANT.svg', 'ink-runner-pant.svg/', '']) {
+      const res = await route.fetch(new Request(`http://local/api/piline/assets/runner/${bad}`));
+      assert.equal(res.status, 404, `${bad} must be 404`);
+      assert.equal((await res.json()).ok, false);
+    }
+  } finally { done(x); }
+});

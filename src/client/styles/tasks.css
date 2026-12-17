@@ -270,3 +270,14 @@ button.pl-pipe-col-head:hover{background:color-mix(in srgb,var(--dsw-alias-brand
 .pl-pipe-owner{flex:0 1 auto;max-width:45%;min-width:0;display:inline-flex;overflow:hidden}
 .pl-pipe-owners{flex:none;display:inline-flex;align-items:center}
 .pl-pipe-owners > * + *{margin-left:-4px}
+
+/* v0.5 调整 15：墨笔小人片段层（RunnerClip，阶段一独立组件，尚未接进跑道）。
+   画布按素材人体区 308×290 的比例裁剪，高度约 64px；腾空与残影允许越出画布。
+   旧小人样式（.pl-track-runner* / .pl-runway* / .pl-dust / .pl-jet）阶段二接线后再清理，此处不动。 */
+.pl-runclip{position:relative;display:block;width:68px;height:64px;color:var(--dsw-alias-brand-primary);pointer-events:none;overflow:visible}
+.pl-runclip-svg{position:absolute;left:0;top:0;width:100%;height:100%;display:block;overflow:visible;opacity:1;transition:opacity 80ms linear}
+.pl-runclip-svg.pl-runclip-out{opacity:0}
+/* 停帧：减少动态效果或非运行状态时，只显示第 0 帧（奔跑态）或单帧素材（站姿 / 腾空）。 */
+.pl-runclip-still .plrc-run-f{animation:none;opacity:0}
+.pl-runclip-still .plrc-run-f0{opacity:1}
+@media (prefers-reduced-motion: reduce){.pl-runclip-svg [class*="-f "],.pl-runclip-svg [class*="-f0"]{animation:none;opacity:0}.pl-runclip-svg .plrc-run-f0{opacity:1}}

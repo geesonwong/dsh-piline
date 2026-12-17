@@ -48,7 +48,7 @@
 | `src/client/` | `index.tsx`（65 行入口）＋ `features/`（tasks/workflows/agents/skills/settings/gate/shells）＋ `components/`（公共组件）＋ `store/`（api、状态缓存、SSE）＋ `bridge/`（宿主桥）＋ `styles/` | 一域一目录；跨域复用上提 `components/` |
 | `db/global/`、`db/workspace/` | `schema.sql`（终态）＋ 编号增量迁移（`019_*`…`031_*`；最新 `031_drop_unused_columns.sql`（工作区 v31）；会话表见 `021_graph_sessions.sql`，会话默认模型见 `024_session_model.sql`，实例模型见 `025_instance_model.sql`，提问成组见 `026_ask_batches.sql`） | 新增迁移必须同步三处，见 §5-R6 |
 | `db/verify.mjs` | 五维数据库不变量门禁 | 改 schema 必须同步其表/索引/触发器计数与 EQP 探针 |
-| `scripts/` | `build.mjs`、`gen-file-icons.mjs`、`export-presets.mjs` | — |
+| `scripts/` | `build.mjs`、`gen-file-icons.mjs`、`gen-runner-clips.mjs`（墨笔小人素材 → `src/client/runner-clips.ts` + `assets/runner/*.svg`，勿手改产物）、`export-presets.mjs` | — |
 | `tests/` | 全量测试文件（`tests/*/*.test.mjs`）按 `unit/`（纯函数）、`protocol/`（RP 验收）、`integration/`（真实 SQLite）、`client/`（前端与产物守卫）分类 ＋ `fixtures/` 夹具 | 跑的是 `lib/` 产物，**必须在 build 之后**；约定见 `tests/README.md` |
 | `docs/` | 5 份正本：`ARCHITECTURE.md`、`DETAIL.md`、`automation-protocol.md`、`runtime-protocol-v1.md`、`i18n-dictionary-v1.json`；`docs/design/` 存**待实施或实施中的设计方案**（一题一文，顶部写状态与日期，落地后把结论并入正本并把该文标为已落地） | 根目录禁新增过程性/历史性文档；设计稿只进 `docs/design/` |
 

@@ -24,7 +24,8 @@ const runnerPath = (points: readonly RunnerPoint[]): string =>
 const runnerFootPath = (ankle: RunnerPoint): string => `M ${ankle.x} ${ankle.y} L ${ankle.x + 3} ${ankle.y}`;
 
 function RunnerFigure({ running, move }: { running: boolean; move: RunnerMoveName }) {
-  const action: RunnerActionName = move;
+  /* 过渡映射（阶段一 → 阶段二）：调度层已换成新素材的动作名（pant/cheer），旧的关节坐标小人还没有这两个动作，先借 rest/doubleJump 显示；阶段二换成新的墨笔小人组件后删除这一行。 */
+  const action: RunnerActionName = move === 'pant' ? 'rest' : move === 'cheer' ? 'doubleJump' : move;
   const [frameIndex, setFrameIndex] = useState(0);
   const [reduceMotion, setReduceMotion] = useState(() => {
     if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;

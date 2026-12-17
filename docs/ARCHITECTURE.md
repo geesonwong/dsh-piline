@@ -85,7 +85,7 @@
 | `actions.ts` | `GLOBAL`（11 条）/ `WORKSPACE`（51 条）action 路由表、`dispatchGlobalAction`/`dispatchWorkspaceAction`（写路由先 `validateActionPayload`）、`createAgentStore`/`createGraphStore` |
 | `tools.ts` | 48 个原生工具（表驱动 + 角色门禁 `when`）、4 个协议 Skill、6 条命令、5 个 Hook、`buildDiagnostics`（含 `clientErrors`）、`registerAutomation` |
 | `commands.ts` | 6 条 `/piline-*` 斜杠命令（/piline-run、tasks、workflows、pause、resume、stop） |
-| `routes.ts` | 10 条 JSON 路由 + `/api/piline/events/v2` SSE（帧 `{rev, scopes?}`，无 scopes 时客户端回退全量）；写 `writeOk` 按 scope 推 `['workspace']` 或 `['global','globalDesign']`；请求体可选 `clientErrors` |
+| `routes.ts` | 10 条 JSON 路由 + `/api/piline/assets/runner/` 静态片段路由（GET/HEAD，白名单 4 个文件名，其余 404）+ `/api/piline/events/v2` SSE（帧 `{rev, scopes?}`，无 scopes 时客户端回退全量）；写 `writeOk` 按 scope 推 `['workspace']` 或 `['global','globalDesign']`；请求体可选 `clientErrors` |
 | `src/host/service.ts` | `PilineService` 组合根/薄门面（StoreManager + State + ChangeBus + runtime），`noteChange(scopes)`→ChangeBus |
 | `src/host/plugin.ts` | DSH `inject`/`apply` 入口，装配 routes/automation/prompt-section 并做 disposer 回滚 |
 | `src/host/prompt-section.ts` | `piline/project-context` 系统提示注入（order 4000）：项目提示词 + Agent 提示词 + 任务/环节协议 |
@@ -105,7 +105,7 @@
 | `ask-batch.ts` | 提问选项解析/组编号（`parseStoredOptions`、`batchLabel` 类纯逻辑） |
 | `bounded-map.ts` | 全仓唯一 `BoundedMap`（host change-bus 与 client store 共用） |
 
-### 2.6 `src/client/`（53 TS/TSX + 6 CSS）— 统一底座与高内聚域模块
+### 2.6 `src/client/`（55 TS/TSX + 6 CSS）— 统一底座与高内聚域模块
 
 | 目录 | 文件与职责 |
 |---|---|
@@ -113,21 +113,22 @@
 | `store/` | `store-core.ts`（scope 缓存、`selectRefreshTargets`、change 帧）；`piline-store.tsx`（`usePiline`/`load`/`refreshLoadedScopes` + 三单点 hook `useOutsideClose`/`useResize`/`useStoreSync`）；`panel-context.tsx`（`PanelProvider`/`usePanel`/`useAsyncAction`，消除多层 Props Drilling）；`sse.tsx`；`api.tsx`；`client-errors.ts`；`prefs.tsx`；`theme.tsx`；`decision-bus.tsx` |
 | `bridge/` | `autoOpen.ts`（自动打开侧栏状态机）、`overlay.tsx`（overlay slot 适配）、`resource.tsx`（`openAgentSession`/composer/剪贴板） |
 | `components/` | `FormKit`（合并原 FormPrimitives/SearchableCombo/PromptField：所有表单字段与通用控件）；`Modal`（含 ConfirmButton/PromptDialog/TemplateModal）；`FlowCanvasCore`（双画布共享 `CanvasArrows`/`CanvasEdgeLayer`/`CanvasNodeFrame`/`TaskFlowCanvas`/`FitToBox`）；`SkillConfigDialog`（双栏共享 `SkillRow`）；`ColumnOrderEditor`；`Avatar`（含 `TaskCells`）；`Icons` |
-| `features/tasks/` | `TasksView`（含 TaskWorkspace/StatusFilterMenu）、`NodeTrack`（三色跑道格子/分格进度条/跑道小人）、`PipelineView`、`pipelineLayout`、`TaskDetailDrawer`（含 WorkspaceFiles）、`NewTaskDialog`（与 SessionManageModal 共用 `SessionGridRow`） |
+| `features/tasks/` | `TasksView`（含 TaskWorkspace/StatusFilterMenu）、`NodeTrack`（三色跑道格子/分格进度条/跑道小人；阶段一含一行过渡映射）、`RunnerClip`（墨笔小人片段层：奔跑循环内联、四段动作按需取、交叉淡入、停帧；阶段一尚未接进跑道）、`PipelineView`、`pipelineLayout`、`TaskDetailDrawer`（含 WorkspaceFiles）、`NewTaskDialog`（与 SessionManageModal 共用 `SessionGridRow`） |
 | `features/workflows/` | `WorkflowWorkspace`（共享 `WorkflowCard`/`TemplateModal`）、`WorkflowEditor`（含 AgentPicker）、`WorkflowCanvas`、`WorkflowInspector`（声明式 `FieldControl`）、`useWorkflowDraft`（规则表校验）、`SessionManageModal`（复用 `SearchableCombo`） |
 | `features/agents/` | `AgentPage`（含 AgentCard/AgentProfile/TemplateModal）、`AgentChat`、`agentChatLogic`（Agent 树与 Solo 入口已取消） |
 | `features/gate/` | `DecisionPanel`（含 `decisionCards` 与 `DecisionInbox`） |
 | `features/skills/` / `features/settings/` | `SkillsPage`；`WorkspaceSettingsPage`（已移除未挂载死代码 PromptSection） |
 | `features/shells/` | `PanelShell`（含 LangButton 与 `PanelProvider` 挂载）、`WorkspacePanel`、`GlobalPanel` |
-| `lib/` | `types.ts`（核心前端视图类型）；`format.tsx`（显示格式化）；6 个零依赖纯逻辑 ESM 模块：`canvas-math.ts`、`task-logic.ts`、`text-utils.ts`、`node-track.ts`、`runner-moves.ts`、`runner-poses.ts` |
+| `lib/` | `types.ts`（核心前端视图类型）；`format.tsx`（显示格式化）；7 个零依赖纯逻辑 ESM 模块：`canvas-math.ts`、`task-logic.ts`、`text-utils.ts`、`node-track.ts`、`runner-moves.ts`（动作调度 + 片段资源/加载归约）、`runner-poses.ts`（旧关节小人，阶段二退役）； |
+| `runner-clips.ts` | 生成物（`scripts/gen-runner-clips.mjs`，勿手改）：内联的奔跑循环、站姿帧与欢呼腾空帧，色值全部为令牌 |
 | `i18n/index.tsx` | `tr()`/`useLang`（零 UI 依赖，无环）；字典正本 `docs/i18n-dictionary-v1.json` |
 | `styles/` | 6 份：`tokens.css`、`primitives.css`、`tasks.css`、`workflow.css`、`agents-skills.css`、`settings-gate.css` |
 
 ### 2.7 `src/host` 之外的资产
 
 - `db/workspace/schema.sql`（v31 终态）、`db/global/schema.sql`（v24 终态）、增量 `db/{workspace,global}/0NN_*.sql`、`db/verify.mjs`（五维门禁）。
-- `scripts/build.mjs`（重建 `lib/`）、`scripts/gen-file-icons.mjs`、`scripts/export-presets.mjs`。
-- `tests/{unit,protocol,integration,client,fixtures}`；`docs/`（ARCHITECTURE、DETAIL、automation-protocol、runtime-protocol-v1、i18n-dictionary-v1.json、design/）；`presets/`、`assets/`、`locale/`。
+- `scripts/build.mjs`（重建 `lib/`）、`scripts/gen-file-icons.mjs`、`scripts/gen-runner-clips.mjs`（墨笔小人素材后处理，`npm run gen:runner`）、`scripts/export-presets.mjs`。
+- `tests/{unit,protocol,integration,client,fixtures}`；`docs/`（ARCHITECTURE、DETAIL、automation-protocol、runtime-protocol-v1、i18n-dictionary-v1.json、design/）；`presets/`、`assets/`（`file-icons/` 图标源；`runner/` 墨笔小人四段动作 SVG，经 `GET /api/piline/assets/runner/<name>.svg` 白名单静态路由按需取，长缓存）、`locale/`。
 
 ## 3. 数据设计（工作区 v31 / 全局 v24）
 
@@ -217,5 +218,5 @@ node --test --experimental-test-coverage tests/*/*.test.mjs   # 覆盖率（当�
 - **本轮（v0.5 架构重构，`refactor/v05-vertical-arch`）收口实测**：`src` **102 文件**（96 TS/TSX + 6 CSS，较基线 130 文件 **−21.5%**），**SLOC 11,295**（基线 12,214，**−919 / −7.52%**），**avgLineLen 84.1**（≤85.0 可读性红线通过）；全量测试 **720 pass / 0 fail / 0 skipped**（`node --test tests/*/*.test.mjs`）；`node db/verify.mjs` ALL PASS（EQP 9/9）；**`: any` 1,519 → 156（−89.7%，棘轮收紧至 ≤180）**、`as any` 27 → 25（棘轮收紧至 ≤26）；`import-graph` SCC=0；`.prepare(` 仅在 4 聚合根 repo + core。
 - **v0.5 实际交付**：① `core/db.ts` 泛型 `table()` 底座 + 14 薄壳 repo 收口为 **4 个聚合根 Repository + `sql-types.ts`**（5 文件；repo SLOC −33.75%）；② 只读 action 白名单收口至 `shared/action-contracts.ts` 单一真身 + 删 27 个冗余 service 转发方法 + `service/tools/commands/plugin/host/domain` 几乎全量清零 `: any`；③ 合流 L1/Solo 顶层会话 `openTopLevelSession`、表驱动 `dispatch-message`/`status`/`wfValidate`、合并任务推进/受阻清理公共骨架；④ 净化 8 个假 shared 迁回 `client/lib/`、合并 18 个碎片文件、引入 `PilinePanelContext`/`useAsyncAction`、合流双画布 `FlowCanvasCore` 与 `SearchableCombo`/`SkillRow`/`SessionGridRow`/`TemplateModal`。
 - **已知边界/债务（诚实记录）**：在「零功能损失 + 保留 `.piline/config/` 镜像 + 不压行（avgLineLen ≤ 85）」三重硬约束下，SLOC 实降 **−7.52%（−919 行）**，未触及原 −20% 目标（差额主要来自 62 条 action/48 个 tool 字面量与测试直调接口、`.piline/config/` 镜像、及既有 83+ 字符高密度基线）；后续若要继续减重，需经人拍板裁剪历史功能（如 `.piline/config/` 镜像）或退役 84 个绑定源码结构的集成测试直调入口。
-- **快照说明**：以上「本轮收口实测」为 v0.5 合入 `05dd2d7` 时的读数；2026-12-16 Agents 页 UI 修复后 `node scripts/arch-metrics.mjs` 为 **SLOC 11,293（−7.54%）**、测试 **721/721 PASS**，其余读数不变。2026-12-18 v0.5 任务页改造（`feat/v050-task-page`）调整 9 后为 **`src` 102 文件（96 TS/TSX + 6 CSS）、SLOC 11,658、avgLineLen 81.9、`: any` 142、`as any` 22**；调整 11 后为 **`src` 103 文件（97 TS/TSX + 6 CSS）、SLOC 11,940、avgLineLen 81、`: any` 142、`as any` 22**；调整 13 后为 **`src` 103 文件（97 TS/TSX + 6 CSS）、SLOC 11,968、avgLineLen 81、`: any` 142、`as any` 22**；调整 14 后为 **`src` 103 文件（97 TS/TSX + 6 CSS）、SLOC 12,019、avgLineLen 81.1、`: any` 142、`as any` 22，测试 770 pass**；文件数桩随之为 97。
+- **快照说明**：以上「本轮收口实测」为 v0.5 合入 `05dd2d7` 时的读数；2026-12-16 Agents 页 UI 修复后 `node scripts/arch-metrics.mjs` 为 **SLOC 11,293（−7.54%）**、测试 **721/721 PASS**，其余读数不变。2026-12-18 v0.5 任务页改造（`feat/v050-task-page`）调整 9 后为 **`src` 102 文件（96 TS/TSX + 6 CSS）、SLOC 11,658、avgLineLen 81.9、`: any` 142、`as any` 22**；调整 11 后为 **`src` 103 文件（97 TS/TSX + 6 CSS）、SLOC 11,940、avgLineLen 81、`: any` 142、`as any` 22**；调整 13 后为 **`src` 103 文件（97 TS/TSX + 6 CSS）、SLOC 11,968、avgLineLen 81、`: any` 142、`as any` 22**；调整 14 后为 **`src` 103 文件（97 TS/TSX + 6 CSS）、SLOC 12,019、avgLineLen 81.1、`: any` 142、`as any` 22，测试 770 pass**；文件数桩随之为 97。2026-12-18 调整 15（墨笔小人阶段一：素材生成、片段调度、`RunnerClip`、静态片段路由）后为 **`src` 105 文件（99 TS/TSX + 6 CSS）、SLOC 12,201、`: any` 142、`as any` 22，测试 781 pass**（`avgLineLen 97.2` 是被生成物 `runner-clips.ts` 的超长行抬高的读数，剔除该文件约 80）；文件数桩随之为 99。
 - **延伸阅读**：`docs/DETAIL.md`（归属 Skill 等细节）、`docs/automation-protocol.md`（action/tool/协议）、`docs/runtime-protocol-v1.md`（RP v1）、`docs/i18n-dictionary-v1.json`（双语正本）；`docs/design/*.md` 是历史设计稿（实现以代码+本文件为准）。

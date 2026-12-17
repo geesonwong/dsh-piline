@@ -10,7 +10,6 @@ import {
   runnerActionDuration,
   runnerPoseAt,
 } from '../../lib/client/lib/runner-poses.js';
-import { runnerMoveDuration } from '../../lib/client/lib/runner-moves.js';
 
 const ACTIONS = ['run', 'doubleJump', 'drink', 'wipe', 'rest', 'squat'];
 const expectedIds = {
@@ -48,7 +47,6 @@ test('runner poses ①: every action/frame has the same 15 joints, finite coordi
     }
     assert.equal(runnerActionDuration(action), expectedDuration[action]);
     if (action !== 'run') {
-      assert.equal(runnerActionDuration(action), runnerMoveDuration(action), `${action} pose duration matches scheduler`);
     }
   }
 });

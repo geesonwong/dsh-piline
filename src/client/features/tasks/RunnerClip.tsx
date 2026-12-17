@@ -1,0 +1,142 @@
+/* v0.5 调整 15（阶段一）：墨笔小人片段层。按调度层给的 move 与任务/环节状态显示：
+   - running：奔跑循环（内联常量）；move 切到四个动作片段之一时，首次经 Host 静态路由取回、之后用模块级缓存，
+     片段播完由调度层（runner-moves.ts 的 duration 定时）切回 run，本组件只负责渲染与切换处的交叉淡入。
+   - paused / terminated → 站姿单帧；completed → 欢呼腾空顶点单帧；prefers-reduced-motion → 奔跑第 0 帧停帧。
+   SVG 帧体不进 React 树（一次性 dangerouslySetInnerHTML 注入），样式按片段名上提到 <head> 只注入一份。
+   本阶段尚未接进 NodeTrack.tsx（阶段二接线并退役旧的关节坐标小人）。 */
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { RUNNER_CHEER_APEX_FRAME, RUNNER_RUN_CLIP, RUNNER_STAND_FRAME, RUNNER_VIEW_BOX } from '../../runner-clips';
+import type { RunnerClipName } from '../../runner-clips';
+import { runnerClipDurationMs, runnerClipLoadReduce, runnerClipParts, runnerClipSource } from '../../lib/runner-moves';
+import type { RunnerClipLoadState, RunnerClipParts, RunnerMoveName } from '../../lib/runner-moves';
+
+export type RunnerClipStatus = 'running' | 'paused' | 'completed' | 'terminated';
+
+export interface RunnerClipProps {
+  move: RunnerMoveName;
+  status: RunnerClipStatus;
+  /** 速度系数（1 = 素材原速）；片段时长按它缩放。 */
+  speed?: number;
+  className?: string;
+}
+
+/** 一个可见层：奔跑循环 / 外取片段 / 单帧。 */
+interface Layer {
+  kind: 'run' | 'clip' | 'still';
+  /** 变化即重建 DOM：同一段再次进入时从头播。 */
+  key: string;
+  /** 片段名（run 层与单帧为 run）。 */
+  name: RunnerClipName;
+  /** 层内变体：clip = 片段名，still = 状态词，run = 空串。 */
+  variant: string;
+  /** 只对 clip 有效（外取片段的帧体）。 */
+  parts: RunnerClipParts | null;
+  /** 只对 still 有效（单帧帧体）。 */
+  body: string;
+  /** 停帧（减少动态效果下的奔跑第 0 帧）。 */
+  still: boolean;
+}
+
+/* 模块级缓存：同一片段全页面只取一次；失败不缓存，下次用到再试。 */
+const clipCache = new Map<RunnerClipName, Promise<RunnerClipParts | null>>();
+
+function loadClip(name: RunnerClipName): Promise<RunnerClipParts | null> {
+  const hit = clipCache.get(name);
+  if (hit) return hit;
+  const source = runnerClipSource(name);
+  const p = fetch(source.path as string, { credentials: 'same-origin', headers: { accept: 'image/svg+xml' } })
+    .then((res) => (res.ok ? res.text() : null))
+    .then((text) => (text === null ? null : runnerClipParts(text, name)))
+    .catch(() => null);
+  clipCache.set(name, p);
+  void p.then((parts) => { if (!parts) clipCache.delete(name); });
+  return p;
+}
+
+/* 样式只注入一份：同一 id 已存在就跳过。幂等，可在渲染期调用（首帧即有样式，避免帧组叠影闪一下）。 */
+function ensureStyle(id: string, css: string): void {
+  if (typeof document === 'undefined' || !css || document.getElementById(id)) return;
+  const el = document.createElement('style');
+  el.id = id;
+  el.textContent = css;
+  document.head.appendChild(el);
+}
+
+function useReducedMotion(): boolean {
+  const [reduce, setReduce] = useState(() => typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const sync = () => setReduce(mq.matches);
+    sync();
+    mq.addEventListener?.('change', sync);
+    return () => mq.removeEventListener?.('change', sync);
+  }, []);
+  return reduce;
+}
+
+/** 层的身份：身份不变就不重建 DOM；身份变了就新建一层并把旧层淡出。 */
+const layerIdentity = (l: Layer): string => `${l.kind}:${l.variant}:${l.still ? 'still' : 'play'}`;
+
+const RUN: RunnerClipName = 'run';
+
+export function RunnerClip({ move, status, speed = 1, className }: RunnerClipProps) {
+  const reduceMotion = useReducedMotion();
+  /* 归约器用 setState 的函数式更新串行应用（宿主 React 类型不导出 useReducer），保证并发事件按序归约、迟到的结果被丢弃。 */
+  const [load, setLoad] = useState<RunnerClipLoadState>({ move: RUN, status: 'inline', parts: null });
+  const seq = useRef(0);
+  const [visible, setVisible] = useState<{ current: Layer; previous: Layer | null }>(() => ({
+    current: { kind: 'run', key: 'run-0', name: RUN, variant: '', parts: null, body: '', still: false },
+    previous: null,
+  }));
+
+  /* 外取片段按需加载：move 是外取片段时发起；结果经归约，迟到的（片段已切走）一律丢弃。 */
+  useEffect(() => {
+    const name = move as RunnerClipName;
+    if (runnerClipSource(name).inline) return;
+    setLoad((prev) => runnerClipLoadReduce(prev, { type: 'start', move: name }));
+    void loadClip(name).then((parts) => setLoad((prev) => runnerClipLoadReduce(prev, parts ? { type: 'loaded', move: name, parts } : { type: 'failed', move: name })));
+  }, [move]);
+
+  /* 目标层：按状态与加载结果决定显示什么；外取片段未就绪时继续显示奔跑层。 */
+  const target: Layer = (() => {
+    if (status !== 'running') return { kind: 'still', key: '', name: RUN, variant: status, parts: null, body: status === 'completed' ? RUNNER_CHEER_APEX_FRAME : RUNNER_STAND_FRAME, still: true };
+    const name = move as RunnerClipName;
+    if (!reduceMotion && name !== RUN && load.move === name && load.status === 'ready' && load.parts) return { kind: 'clip', key: '', name, variant: name, parts: load.parts, body: '', still: false };
+    return { kind: 'run', key: '', name: RUN, variant: '', parts: null, body: '', still: reduceMotion };
+  })();
+  const identity = layerIdentity(target);
+  const identityRef = useRef(identity);
+
+  /* 切换处交叉淡入：新层立即出现，旧层带 .pl-runclip-out 在 80ms 内淡出后卸载。 */
+  useLayoutEffect(() => {
+    if (identityRef.current === identity) return;
+    identityRef.current = identity;
+    seq.current += 1;
+    const next = { ...target, key: `${identity}-${seq.current}` };
+    setVisible((prev) => ({ current: next, previous: prev.current }));
+    const timer = setTimeout(() => setVisible((prev) => (prev.previous ? { current: prev.current, previous: null } : prev)), 80);
+    return () => clearTimeout(timer);
+  }, [identity]); // target 的内容只随 identity 变化
+
+  const layers = [visible.previous, visible.current];
+  for (const layer of layers) {
+    if (layer && layer.kind === 'run') ensureStyle('pl-runclip-style-run', RUNNER_RUN_CLIP.css);
+    if (layer && layer.kind === 'clip' && layer.parts) ensureStyle(`pl-runclip-style-${layer.name}`, layer.parts.css);
+  }
+
+  const renderLayer = (layer: Layer | null, out: boolean) => {
+    if (!layer) return null;
+    const cls = 'pl-runclip-svg' + (out ? ' pl-runclip-out' : '') + (layer.still ? ' pl-runclip-still' : '');
+    const duration = layer.kind === 'still' ? {} : { '--plrc-dur': `${runnerClipDurationMs(layer.name, speed)}ms` } as React.CSSProperties;
+    const html = layer.kind === 'run' ? RUNNER_RUN_CLIP.body : layer.kind === 'clip' ? (layer.parts as RunnerClipParts).body : layer.body;
+    return <svg key={layer.key} className={cls} viewBox={RUNNER_VIEW_BOX} aria-hidden="true" focusable="false" style={duration} dangerouslySetInnerHTML={{ __html: html }} />;
+  };
+
+  return (
+    <span className={'pl-runclip' + (className ? ' ' + className : '')} aria-hidden="true">
+      {renderLayer(visible.previous, true)}
+      {renderLayer(visible.current, false)}
+    </span>
+  );
+}
