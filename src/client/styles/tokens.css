@@ -1,12 +1,22 @@
 /* PiLine visual tokens, theme palettes, layout roots & global motion rules */
 [data-pl-theme="light"]{
   --pl-todo-color:color-mix(in srgb,var(--dsw-alias-state-idle-primary) 68%,#000);
+
+  --pl-track-tint:6%; --pl-track-tint-live:16%; --pl-track-running:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 80%,#fff);
+  --pl-runner-far:color-mix(in srgb,var(--dsw-alias-brand-primary) 62%,var(--dsw-alias-label-primary));
+  --pl-track-card-shadow-rest:0 1px 2px rgba(0,0,0,.06),0 1px 3px rgba(0,0,0,.04);
+  --pl-track-card-shadow-hover:0 6px 18px rgba(0,0,0,.14),0 2px 4px rgba(0,0,0,.06);
   --dsw-alias-bg-base:#e9e9e9; --dsw-alias-bg-layer-1:#faf7f1; --dsw-alias-bg-layer-2:#f3efe7; --dsw-alias-border-l1:rgba(61,55,48,.12); --dsw-alias-border-l2:rgba(61,55,48,.16);
   --dsw-alias-brand-primary:#0e6e63; --dsw-alias-label-primary:#3d3730; --dsw-alias-label-secondary:#5a5348;
   --dsw-alias-state-error-primary:#9c4436; --dsw-alias-state-idle-primary:#857d70; --dsw-alias-state-success-primary:#4e7a4e; --dsw-alias-state-warn-primary:#a97323;
 }
 [data-pl-theme="dark"]{
   --pl-todo-color:var(--dsw-alias-state-idle-primary);
+
+  --pl-track-tint:10%; --pl-track-tint-live:18%; --pl-track-running:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 85%,#fff);
+  --pl-runner-far:color-mix(in srgb,var(--dsw-alias-brand-primary) 70%,var(--dsw-alias-bg-base));
+  --pl-track-card-shadow-rest:0 1px 2px rgba(0,0,0,.32),0 1px 3px rgba(0,0,0,.22);
+  --pl-track-card-shadow-hover:0 6px 18px rgba(0,0,0,.5),0 2px 4px rgba(0,0,0,.32);
   --dsw-alias-bg-base:#1e1c1b; --dsw-alias-bg-layer-1:#262322; --dsw-alias-bg-layer-2:#2a2725; --dsw-alias-border-l1:rgba(207,199,189,.1); --dsw-alias-border-l2:rgba(207,199,189,.14);
   --dsw-alias-brand-primary:#6db3a3; --dsw-alias-label-primary:#cfc7bd; --dsw-alias-label-secondary:#b0a89c;
   --dsw-alias-state-error-primary:#c76f5e; --dsw-alias-state-idle-primary:#948d83; --dsw-alias-state-success-primary:#84b489; --dsw-alias-state-warn-primary:#d3a765;
@@ -19,6 +29,15 @@
   --pl-pri-p2-bg:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 30%,#ffdf6b); --pl-pri-p2-fg:#fff; --pl-pri-p3-bg:color-mix(in srgb,#3b6ea5 88%,var(--dsw-alias-label-primary)); --pl-pri-p3-fg:#fff;
   --pl-pri-p4-bg:#fff; --pl-pri-p4-fg:#12100e; --pl-scope-own:var(--dsw-alias-brand-primary); --pl-scope-global:color-mix(in srgb,var(--dsw-alias-brand-primary) 45%,var(--dsw-alias-label-secondary));
   --pl-node-agent:var(--dsw-alias-brand-primary); --pl-node-human:var(--dsw-alias-label-secondary); --pl-node-collab:color-mix(in srgb,var(--dsw-alias-brand-primary) 55%,var(--dsw-alias-label-secondary));
+  --pl-track-cell-min:170px; --pl-track-cell-overlap:20px; --pl-track-card-h:32px; --pl-track-card-h-expanded:109px; --pl-track-gap:2px; --pl-track-pad-compact:5px; --pl-track-seq-size:20px; --pl-track-perspective:800px; --pl-track-flip-dur:340ms; --pl-track-flip-back-dur:220ms; --pl-track-flip-dip-at:45%; --pl-track-flip-dip:3px; --pl-track-flip-scale:1.04; --pl-track-flip-rx:3deg; --pl-track-flip-ry:6deg; --pl-track-flip-ease:cubic-bezier(.2,.7,.3,1); --pl-track-pad:10px; --pl-track-col-gap:8px; --pl-track-left-w:32px; --pl-track-avatar:32px; --pl-track-band-width:3px;
+  --pl-track-pcell-off:color-mix(in srgb,var(--dsw-alias-label-secondary) 28%,var(--dsw-alias-bg-layer-2));
+  --pl-track-success:var(--dsw-alias-state-success-primary); --pl-track-current:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 60%,var(--dsw-alias-state-success-primary)); --pl-track-warn:var(--dsw-alias-state-warn-primary); --pl-track-danger:var(--dsw-alias-state-error-primary); --pl-track-off:var(--dsw-alias-border-l2); --pl-track-skip:var(--dsw-alias-state-idle-primary);
+  --pl-runway-grass:color-mix(in srgb,var(--dsw-alias-state-success-primary) 82%,var(--dsw-alias-bg-layer-2)); --pl-runway-sand:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 78%,var(--dsw-alias-bg-layer-2));
+  --pl-runner-dust:color-mix(in srgb,var(--dsw-alias-label-secondary) 45%,transparent);
+  /* v0.5 调整 15（D14）：墨笔小人的围巾与手脚弧线残影用橙红点缀，由错误色与 P1 橙色令牌派生，明暗两套随别名自动取值。 */
+  --pl-runner-accent:color-mix(in srgb,var(--dsw-alias-state-error-primary) 62%,var(--pl-pri-p1-bg));
+  /* 小人显示尺寸（D12 拍板：高 64px；宽 = 高 × 308/290，按素材人体区比例）。 */
+  --pl-inbox-bar-h:36px; --pl-inbox-dock-min-h:280px; --pl-inbox-card-min:280px; --pl-inbox-card-max:360px; --pl-runner-h:43px; --pl-runner-w:45.6px;
 }
 /* 深色下 P0 白字，P1 / P2 黑字（Geeson 拍板）。放在基础令牌块之后：同等特异度靠后者覆盖，写在上面那个深色块里会被基础块盖掉。 */
 [data-pl-theme="dark"]{--pl-pri-p0-bg:#ff5d5d; --pl-pri-p0-fg:#fff; --pl-pri-p1-bg:#ffa02e; --pl-pri-p1-fg:#12100e; --pl-pri-p2-fg:#12100e}

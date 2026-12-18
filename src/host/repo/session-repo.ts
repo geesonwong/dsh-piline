@@ -117,7 +117,7 @@ export function listSoloChats(wctx: { db: SqlDb; globalDb: SqlDb }, limit = 100)
     agentGone: r.globalAgentId ? Boolean(globalById.get(String(r.globalAgentId))?.agentDeleted) : !r.agentName,
   }));
 }
-export const agentListRows = (db: SqlDb) => table(db, 'agents').findAll().map((a: SqlRow) => ({ id: a.id, name: a.name, displayName: a.display_name, role: a.role, avatarSeed: a.avatar_seed, avatarColor: a.avatar_color }));
+export const agentListRows = (db: SqlDb) => table(db, 'agents').findAll().map((a: SqlRow) => ({ id: a.id, name: a.name, displayName: a.display_name, avatarSeed: a.avatar_seed, avatarColor: a.avatar_color }));
 export const taskIndexRows = (db: SqlDb) => table(db, 'tasks').findAll().map((t: SqlRow) => ({ id: t.id, displayId: t.display_id, title: t.title, status: t.status }));
 
 export const activeNodePromptOf = (db: SqlDb, taskId: string, sessionId: string, sid: string) =>

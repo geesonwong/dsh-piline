@@ -25,6 +25,12 @@ function make() {
   return { root, ctx };
 }
 function close(svc, root) { try { svc.close(); } finally { rmSync(root, { recursive: true, force: true }); } }
+/* 历史 020 迁移读取 agents.role；当前终态已删该列，这里在测试库临时补回，
+   只用于驱动 020 SQL 的行为验证，不代表终态 schema。 */
+function addLegacyRoleColumns(svc) {
+  svc.db.exec("ALTER TABLE agents ADD COLUMN role TEXT NOT NULL DEFAULT ''");
+  svc.global.exec("ALTER TABLE global_agents ADD COLUMN role TEXT NOT NULL DEFAULT ''");
+}
 
 const ROLE_AGENTS = [
   ['id-dev', 'larry', 'Larry（Dev）', '开发·Developer', 'developer'],
@@ -39,6 +45,7 @@ test('020 global migration: 全局活真人全部软删改名，human 指派 age
   const svc = newTestService(ctx, {});
   try {
     svc.ensure('main-1');
+    addLegacyRoleColumns(svc);
     const g = svc.global;
     const ins = g.prepare("INSERT INTO global_agents (id,kind,name,display_name,role,created_at) VALUES (?,?,?,?,?,?)");
     for (const [id, name, disp, role] of ROLE_AGENTS) ins.run(id, 'agent', name, disp, role, 1000);
@@ -78,6 +85,7 @@ for (const scope of ['global', 'workspace']) {
     const svc = newTestService(ctx, {});
     try {
       svc.ensure('main-1');
+      addLegacyRoleColumns(svc);
       const db = scope === 'global' ? svc.global : svc.db;
       const tbl = scope === 'global' ? 'global_agents' : 'agents';
       const ins = scope === 'global'
@@ -123,7 +131,7 @@ test('sharedAgentsProjection 过滤真人（含反向探针）', async () => {
     svc.ensure('main-1');
     const { sharedAgentsProjection } = await import('../../lib/host/domain/agent.js');
     // 人为塞一个活真人（模拟未迁移的旧库），投影不得泄漏
-    svc.global.prepare("INSERT OR IGNORE INTO global_agents (id,kind,name,display_name,role) VALUES ('h-ghost','human','human','幽灵真人','真人')").run();
+    svc.global.prepare("INSERT OR IGNORE INTO global_agents (id,kind,name,display_name) VALUES ('h-ghost','human','human','幽灵真人')").run();
     const listed = sharedAgentsProjection(svc.global);
     assert.ok(listed.every(a => a.kind !== 'human'), 'projection filters humans');
     /* 反向探针：无过滤的朴素投影会把真人带出来——证明上面这条断言有判别力。 */

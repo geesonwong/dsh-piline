@@ -1,13 +1,13 @@
-// 归档筛选纯逻辑守卫（A6 校准：源码/CSS 形状断言已退役，见 R3/shape-guard-ledger.md）。
+// 归档标记守卫（Agent 树 UI 已取消；isArchived 仍被 Agents 页的直接对话列表使用）。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { isArchived, normalizeTreeShowArchived } from '../../lib/client/features/agents/treeFilter.js';
+import { isArchived } from '../../lib/client/lib/task-logic.js';
 
-test('v30 tree UI ③: 「显示已归档」勾选项进 TreeMenu 的 checkItem 区域、默认不勾、持久化 showArchived（旧偏好无字段→false）', () => {
-  assert.equal(normalizeTreeShowArchived(undefined), false);
-  assert.equal(normalizeTreeShowArchived(null), false);
-  assert.equal(normalizeTreeShowArchived('true'), false);
-  assert.equal(normalizeTreeShowArchived(true), true);
+test('v30 isArchived: archivedAt null / undefined means not archived; any non-null marker means archived', () => {
   assert.equal(isArchived({ archivedAt: null }), false);
+  assert.equal(isArchived({ archivedAt: undefined }), false);
+  assert.equal(isArchived({}), false);
+  assert.equal(isArchived(null), false);
+  assert.equal(isArchived({ archivedAt: 0 }), true, '0 is still a non-null timestamp marker (never produced by the host)');
   assert.equal(isArchived({ archivedAt: 1700000000000 }), true);
 });

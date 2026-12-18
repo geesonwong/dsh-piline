@@ -1,7 +1,7 @@
 # AGENTS.md · dsh-piline 开发指南
 
 > **读者**：接手本仓的 Agent。**目标**：3 分钟内知道这是什么、改哪里、怎么验、踩什么会炸。
-> **本文件只写入口与硬约束**；分层架构全景、双库（工作区 v31 / 全局 v24）数据模型、48 个工具清单与完整「改什么去哪里」速查表见 **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)**，不在此复述。
+> **本文件只写入口与硬约束**；分层架构全景、双库（工作区 v32 / 全局 v25）数据模型、48 个工具清单与完整「改什么去哪里」速查表见 **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)**，不在此复述。
 > **书写规范**：祈使句 ＋ 判据 ＋ 表格。不写解释、举例、沿革、辩解。
 
 ---
@@ -13,7 +13,7 @@
 | 是什么 | **PiLine 的 DSH 插件**（DeepSeek Harness 插件）。任务编排、工作流、Agent、Skill 与人工闸门，全部跑在本机 SQLite。 |
 | 不是什么 | 不是 PiLine 产品主仓（`/Volumes/WorkSpace/CodeProjects/piline`，Python/Vue/PostgreSQL）。**本仓无 Alembic、无 PG、无 Vue**。 |
 | 与主仓关系 | 主仓的研发宪法（角色、任务流水线、验收门禁）管**主仓**；本仓只承接其中的提交纪律与门禁思想，不复述角色体系。 |
-| 语言 | TypeScript（Host ESM ＋ Client 单文件 Bundle）、SQLite（工作区 v31 / 全局 v24）、React（宿主提供的 React，不自带）。 |
+| 语言 | TypeScript（Host ESM ＋ Client 单文件 Bundle）、SQLite（工作区 v32 / 全局 v25）、React（宿主提供的 React，不自带）。 |
 | 运行时 | Node.js ≥ 22.5（依赖内置 `node:sqlite`）；DSH `>=0.2.2-rc.5`（已在 0.3.0-alpha.1 上运行）。 |
 | 数据位置 | 全局库 `<DSH profile>/.piline/db/global.db`；工作区库 `<工作区>/.piline/db/piline.db`。 |
 
@@ -23,7 +23,7 @@
 
 | 事实 | 说明 |
 |---|---|
-| 类型系统 | 全仓 `tsconfig.json` **`strict: true`**，94 个 TS/TSX 源文件 0 error（另有 6 份 CSS）。禁 `any` 兜底、禁 `@ts-ignore`（确需时须在提交说明写明理由）。 |
+| 类型系统 | 全仓 `tsconfig.json` **`strict: true`**，100 个 TS/TSX 源文件 0 error（另有 6 份 CSS）。禁 `any` 兜底、禁 `@ts-ignore`（确需时须在提交说明写明理由）。 |
 | 构建 | `node scripts/build.mjs`：清空重建 `lib/`。逐文件编译 `src/shared/**`、`src/host/**`、`src/entry.ts` → `lib/index.js`；用 `single-host-react` 插件打包 `src/client/index.tsx` → `lib/client.js`。 |
 | 前端形态 | **Classic JSX**（非 automatic runtime）。全包只允许 **1 次 `require('react')`**，由构建插件保证；新增组件一律 `import React from 'react'` 走同一入口。 |
 | CSS | 6 份独立 CSS（`tokens / primitives / tasks / workflow / agents-skills / settings-gate`），由构建脚本以 text loader 内联。禁新增第 7 份全局样式表。 |
@@ -46,9 +46,9 @@
 | `src/host/service.ts` | 组合根 ＋ 薄门面（224 行）。宿主只认它 | 只做装配与委托，禁写业务逻辑 |
 | `src/host/*.ts`（根） | 组合根 plugin/service、调度 dispatch、提示注入 prompt-section、协议 skills + 2 个 1 行 re-export（routes/tools） | 新业务逻辑不要加到根；新模块直接进分层目录 |
 | `src/client/` | `index.tsx`（65 行入口）＋ `features/`（tasks/workflows/agents/skills/settings/gate/shells）＋ `components/`（公共组件）＋ `store/`（api、状态缓存、SSE）＋ `bridge/`（宿主桥）＋ `styles/` | 一域一目录；跨域复用上提 `components/` |
-| `db/global/`、`db/workspace/` | `schema.sql`（终态）＋ 编号增量迁移（`019_*`…`031_*`；最新 `031_drop_unused_columns.sql`（工作区 v31）；会话表见 `021_graph_sessions.sql`，会话默认模型见 `024_session_model.sql`，实例模型见 `025_instance_model.sql`，提问成组见 `026_ask_batches.sql`） | 新增迁移必须同步三处，见 §5-R6 |
+| `db/global/`、`db/workspace/` | `schema.sql`（终态）＋ 编号增量迁移（`019_*`…`032_*`；工作区最新 `032_drop_agent_role.sql`（v32），全局最新 `025_drop_agent_role.sql`（v25）；会话表见 `021_graph_sessions.sql`，会话默认模型见 `024_session_model.sql`，实例模型见 `025_instance_model.sql`，提问成组见 `026_ask_batches.sql`） | 新增迁移必须同步三处，见 §5-R6 |
 | `db/verify.mjs` | 五维数据库不变量门禁 | 改 schema 必须同步其表/索引/触发器计数与 EQP 探针 |
-| `scripts/` | `build.mjs`、`gen-file-icons.mjs`、`export-presets.mjs` | — |
+| `scripts/` | `build.mjs`、`gen-file-icons.mjs`、`gen-runner-clips.mjs`（墨笔小人素材 → `src/client/runner-clips.ts` + `assets/runner/*.svg`，勿手改产物）、`export-presets.mjs` | — |
 | `tests/` | 全量测试文件（`tests/*/*.test.mjs`）按 `unit/`（纯函数）、`protocol/`（RP 验收）、`integration/`（真实 SQLite）、`client/`（前端与产物守卫）分类 ＋ `fixtures/` 夹具 | 跑的是 `lib/` 产物，**必须在 build 之后**；约定见 `tests/README.md` |
 | `docs/` | 5 份正本：`ARCHITECTURE.md`、`DETAIL.md`、`automation-protocol.md`、`runtime-protocol-v1.md`、`i18n-dictionary-v1.json`；`docs/design/` 存**待实施或实施中的设计方案**（一题一文，顶部写状态与日期，落地后把结论并入正本并把该文标为已落地） | 根目录禁新增过程性/历史性文档；设计稿只进 `docs/design/` |
 
@@ -82,7 +82,7 @@ export PATH="/opt/homebrew/bin:$PATH"
 npx tsc --noEmit               # 门禁 1：strict 类型检查
 node scripts/build.mjs         # 门禁 2：重建 lib/（Host ESM + Client Bundle）
 node --test tests/*/*.test.mjs # 门禁 3：全量测试（跑的是 lib/ 产物）
-node db/verify.mjs             # 门禁 4：双库（工作区 v31 / 全局 v24）五维不变量
+node db/verify.mjs             # 门禁 4：双库（工作区 v32 / 全局 v25）五维不变量
 ```
 
 - **顺序不可颠倒**：门禁 3、4 读 `lib/` 产物，未 build 的测试结果无效。
@@ -119,7 +119,7 @@ node db/verify.mjs             # 门禁 4：双库（工作区 v31 / 全局 v24�
 
 | 内容 | 位置 |
 |---|---|
-| 分层架构全景、双库（工作区 v31 / 全局 v24）数据模型、Host 四层与 Client 组件体系、**完整修改速查表** | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) |
+| 分层架构全景、双库（工作区 v32 / 全局 v25）数据模型、Host 四层与 Client 组件体系、**完整修改速查表** | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) |
 | 归属 Skill、模板复制与四来源统计 | [docs/DETAIL.md](docs/DETAIL.md) |
 | 自动化控制面与派发协议 | [docs/automation-protocol.md](docs/automation-protocol.md) |
 | 运行时协作协议 RP v1 | [docs/runtime-protocol-v1.md](docs/runtime-protocol-v1.md) |

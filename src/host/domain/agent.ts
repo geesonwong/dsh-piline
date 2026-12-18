@@ -10,7 +10,6 @@ import { deleteSetting, getSetting, insertTaskEvent, setSetting } from '../repo/
 import { DEFAULT_L1_AGENT_KEY, validateOwnedSkillListSync } from './skills-config.js';
 import { type SqlDb } from '../repo/sql-types.js';
 
-const ROLE_CN_TOKEN: Record<string, string> = { '产品策划': 'pm', '开发': 'dev', '验收': 'aud', '架构': 'arch', '设计': 'design', '调研': 'research' };
 /* v0.3.0 M1：Agent Slug ID 契约——[a-z0-9_]{1,48}，创建后不可变；真人 slug 恒为 human。 */
 
 export const AGENT_SLUG_RE = /^[a-z0-9_]{1,48}$/;
@@ -40,9 +39,6 @@ const assertEditableAgent = (scope: Scope, id: unknown) =>
 export function instanceRoleToken(a: Row): string {
   const paren = String(a?.display_name || '').match(/[（(]\s*([A-Za-z]{1,12})\s*[)）]/);
   if (paren && asciiToken(paren[1])) return asciiToken(paren[1]);
-  const role = String(a?.role || ''), roleAscii = role.match(/[A-Za-z]{2,12}/g)?.map(asciiToken).filter(t => t && t !== 'agent');
-  if (roleAscii?.length) return roleAscii[roleAscii.length - 1];
-  for (const [cn, tok] of Object.entries(ROLE_CN_TOKEN)) if (role.includes(cn)) return tok;
   return asciiToken(a?.name) || 'agent';
 }
 
@@ -115,7 +111,7 @@ export function createAgentDomain(db: unknown, scope: Scope, workspaceId: string
   try {
     withImmediateTx(d, tx => {
       insertRow(tx, t.agents, {
-        id, ...(t.hasWorkspaceId ? { workspace_id: workspaceId } : {}), kind, name, display_name: p.displayName || p.name || name, role: p.role || '',
+        id, ...(t.hasWorkspaceId ? { workspace_id: workspaceId } : {}), kind, name, display_name: p.displayName || p.name || name,
         avatar_color: p.avatarColor || '#64748b', avatar_seed: p.avatarSeed || name, base_prompt: p.basePrompt || '',
         owned_skills_json: ownedJsonFor(scope, owned),
       });
@@ -138,7 +134,7 @@ export function saveAgentDomain(db: unknown, scope: Scope, p: Row = {}) {
   const name = String(a.name);
   const owned = p.ownedSkills !== undefined ? validateOwnedSkillListSync(p.ownedSkills, `Agent ${name}`, scope === 'workspace') : null, ownedJson = owned ? ownedJsonFor(scope, owned) : null;
   withImmediateTx(d, tx => {
-    table(tx, t.agents).patch(a.id, { name, display_name: p.displayName || name, role: p.role ?? a.role, avatar_color: p.avatarColor || a.avatar_color, avatar_seed: p.avatarSeed || a.avatar_seed, base_prompt: p.basePrompt ?? a.base_prompt, owned_skills_json: ownedJson ?? a.owned_skills_json, updated_at: Date.now() });
+    table(tx, t.agents).patch(a.id, { name, display_name: p.displayName || name, avatar_color: p.avatarColor || a.avatar_color, avatar_seed: p.avatarSeed || a.avatar_seed, base_prompt: p.basePrompt ?? a.base_prompt, owned_skills_json: ownedJson ?? a.owned_skills_json, updated_at: Date.now() });
     if (Array.isArray(p.skills) || (scope === 'workspace' && owned)) {
       const base = Array.isArray(p.skills) ? p.skills : table(tx, t.agentSkills).findAll('agent_id=?', a.id).map((r: { skill_key: string }) => r.skill_key);
       replaceAgentSkills(tx, scope, a.id, [...base, ...(scope === 'workspace' ? ownedSkillNames(ownedJson ?? a.owned_skills_json) : [])]);

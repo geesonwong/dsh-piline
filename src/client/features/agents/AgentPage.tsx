@@ -36,7 +36,7 @@ export function AgentPage(props: UiRow) {
   /* v0.3.0 M2：模板创建弹框的数据源＝全局 Agent 模板。 */
   /* 真人不是模板：v20 起全局库已无真人，这里再挡一道，避免旧库或投影残留把真人列进来。 */
   const tplPool = all.filter((a: UiRow) => isShared(a.id) && a.kind !== 'human'), tplAgent = tplPool.find((a: UiRow) => a.id === tplPicked) || null;
-  const needle = query.trim().toLowerCase(), match = (a: UiRow) => !needle || [a.displayName, a.name, a.role, ...(a.skills || [])].join(' ').toLowerCase().includes(needle);
+  const needle = query.trim().toLowerCase(), match = (a: UiRow) => !needle || [a.displayName, a.name, ...(a.skills || [])].join(' ').toLowerCase().includes(needle);
   const sortList = (list: UiRow[]) => [...list].sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')) || String(a.displayName || a.name || '').localeCompare(String(b.displayName || b.name || '')));
   const localList = sortList(local.filter(match)), globalList = sortList(global.filter(match));
   const open = (agent: UiRow | null, isNew = false, initialKind = 'agent') => setDetail({ agent, isNew, initialKind }), onCopy = (agent: UiRow) => copyAgent?.(agent);
@@ -131,7 +131,7 @@ export function AgentProfile({ agent, isNew, scope, graphs, act, busy, catalog, 
   const shared = scope !== 'global' && agent && isShared(agent.id), readOnly = Boolean(shared);
   const [f, setF] = useState(() => {
     const displayName = agent?.displayName || agent?.name || '', avatarSeed = agent?.avatarSeed || agent?.name || '';
-    return { displayName, role: agent?.role || '', kind: agent?.kind || initialKind || 'agent', slug: agent?.name || slugifyName(displayName), basePrompt: agent?.basePrompt || '', avatarSeed, avatarColor: avatarBg({ avatarColor: agent?.avatarColor, avatarSeed: avatarSeed || displayName }), skills: Array.isArray(agent?.skills) ? [...agent.skills] : [], ownedSkills: parseOwnedSkills(agent?.ownedSkills) };
+    return { displayName, kind: agent?.kind || initialKind || 'agent', slug: agent?.name || slugifyName(displayName), basePrompt: agent?.basePrompt || '', avatarSeed, avatarColor: avatarBg({ avatarColor: agent?.avatarColor, avatarSeed: avatarSeed || displayName }), skills: Array.isArray(agent?.skills) ? [...agent.skills] : [], ownedSkills: parseOwnedSkills(agent?.ownedSkills) };
   });
   const human = f.kind === 'human', [skillDialog, setSkillDialog] = useState(false), [error, setError] = useState<string | null>(null), [slugTouched, setSlugTouched] = useState(false);
   const [dirty, setDirty] = useState(false), [leave, setLeave] = useState(false), usage = useMemo(() => agent ? usageOf(agent.id, graphs) : [], [agent, graphs]);
@@ -144,7 +144,7 @@ export function AgentProfile({ agent, isNew, scope, graphs, act, busy, catalog, 
     if (!String(f.displayName).trim()) { setError(tr('agents.nameEmpty')); return; }
     if (slugInvalid) { setError(tr('agents.slugInvalid')); return; }
     const payload: UiRow = {
-      name: human ? 'human' : (f.slug || agent?.name || agentKeyOf(f.displayName)), displayName: f.displayName.trim(), role: f.role, basePrompt: f.basePrompt,
+      name: human ? 'human' : (f.slug || agent?.name || agentKeyOf(f.displayName)), displayName: f.displayName.trim(), basePrompt: f.basePrompt,
       avatarSeed: f.avatarSeed || agentKeyOf(f.displayName), avatarColor: f.avatarColor || macaronFor(f.avatarSeed || f.displayName),
       ...(!human ? { skills: f.skills, ownedSkills: f.ownedSkills } : {}), ...(isNew ? { kind: human ? 'human' : 'agent' } : { agentId: agent.agentId || agent.id }),
     };
@@ -173,7 +173,7 @@ export function AgentProfile({ agent, isNew, scope, graphs, act, busy, catalog, 
     <div className="pl-agent-detail-grid">
       <div className="pl-agent-block">
         <div className="pl-agent-identity"><Avatar agent={{ ...agent, ...f, avatarSeed: f.avatarSeed, avatarColor: f.avatarColor }} size="big" />
-          <div className="who"><div className="n">{f.displayName || tr('common.unnamed')}</div><div className="s">{human ? tr('agents.humanGateBadge') : (f.slug || agent?.name || tr('agents.noRole'))}</div></div>
+          <div className="who"><div className="n">{f.displayName || tr('common.unnamed')}</div><div className="s">{human ? tr('agents.humanGateBadge') : (f.slug || agent?.name || '—')}</div></div>
           {readOnly ? null : <button className="pl-mini" onClick={shuffleAvatar}>{tr('common.shuffle')}</button>}</div>
         <div className="pl-agent-form">
           <div className="field"><label>{tr('agents.nameField')}</label><input value={f.displayName} disabled={readOnly} placeholder={tr('agents.namePlaceholder')} onChange={e => { if (!slugTouched) setF(p => ({ ...p, displayName: e.target.value, slug: slugifyName(e.target.value) })); else set('displayName', e.target.value); }} /></div>

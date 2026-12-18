@@ -8,9 +8,11 @@ import { usePanel, useAsyncAction } from '../../store/panel-context';
 import { decisionBus, isInVisiblePlRoot } from '../../store/decision-bus';
 import { useDialogFocus, useScopeRect, scopedStyle } from '../../components/Modal';
 import { scopeRectOf } from '../../bridge/overlay';
+import { openAgentSession } from '../../bridge/resource';
 import { ASK_LETTERS } from '../../../shared/ask-batch';
-import { FoldIcon } from '../../components/Icons';
+import { isClosedTaskStatus, taskStatusOf } from '../../../shared/status';
 import type { UiRow } from '../../lib/types';
+import { decisionSuccessToast } from './decisionMessage';
 
 const isStepDone = (st: any) => st === 'done' || st === 'completed';
 const RESOLVE_ACTIONS = [
@@ -29,21 +31,23 @@ const answered = (d?: AskDraft) => Boolean(d && (d.selected.length || d.text.tri
 export function DecisionPanel(props: UiRow) {
   const panel = usePanel(), state = props.state ?? panel?.state, sessionId = props.sessionId ?? panel?.sessionId;
   useLang();
-  /* 这组提问已在别处入账（另一个面板/会话先答了，本面板缓存还没刷新）：不算失败——按已处理收尾并补刷缓存，卡片随之消失。 */
-  const answeredElsewhere = (code: any) => { if (code !== 'ask/answered') return false; refreshLoadedScopes(); setDone(tr('dp.batchAnsweredElsewhere')); return true; };
   const panelRef = useRef<HTMLDivElement>(null), anchorRef = useRef<HTMLSpanElement>(null), [target, setTarget] = useState<any>(null), [choice, setChoice] = useState('approve'), [dest, setDest] = useState<string | null>(null);
   const [comment, setComment] = useState(''), [step, setStep] = useState(0), [drafts, setDrafts] = useState<Record<string, AskDraft>>({});
-  const [done, setDone] = useState<string | null>(null), { busy, error, setError, run } = useAsyncAction();
+  const { busy, error, setError, run } = useAsyncAction();
   /* 「忽略」要二次确认：confirmIgnore=true 时正文换成确认视图，说清忽略代表什么。 */
-  const [confirmIgnore, setConfirmIgnore] = useState(false), [ignored, setIgnored] = useState(false);
+  const [confirmIgnore, setConfirmIgnore] = useState(false);
 
   useEffect(() => decisionBus.subscribe((t: UiRow) => {
     if (!isInVisiblePlRoot(anchorRef.current)) return false;
-    setTarget(t); setChoice(t?.kind === 'blocked' ? 'resume' : 'approve'); setDest(null); setComment(''); setStep(0); setDrafts({}); setError(null); setDone(null); setConfirmIgnore(false); setIgnored(false);
+    setTarget(t); setChoice(t?.kind === 'blocked' ? 'resume' : 'approve'); setDest(null); setComment(''); setStep(0); setDrafts({}); setError(null); setConfirmIgnore(false);
     return true;
   }), []);
   const busyRef = useRef(busy); busyRef.current = busy;
   const close = useCallback(() => { if (!busyRef.current) setTarget(null); }, []);
+  /* 成功：关闭弹框后由面板底部提示条告知，不再停留在弹框的「已完成」页。 */
+  const finish = (text: string) => { setTarget(null); panel?.setToast?.({ text }); };
+  /* 这组提问已在别处入账（另一个面板/会话先答了，本面板缓存还没刷新）：不算失败——关闭弹框、提示并补刷缓存，卡片随之消失。 */
+  const answeredElsewhere = (code: string | undefined) => { if (code !== 'ask/answered') return false; refreshLoadedScopes(); finish(tr('toast.askAnsweredElsewhere')); return true; };
   useDialogFocus(panelRef, close, !!target);
   const scope = useScopeRect(anchorRef, scopeRectOf, '.pl-root');
   const anchor = <span ref={anchorRef} aria-hidden="true" style={{ display: 'none' }} />;
@@ -57,6 +61,9 @@ export function DecisionPanel(props: UiRow) {
   const reassignable = isBlocked && task ? (task.instances || []).filter((i: UiRow) => i.kind === 'L2' && i.agentId && i.agentId !== node?.assigneeAgentId).map((i: UiRow) => ({ agentId: i.agentId, name: agentName(i.agentId) })) : [];
   const batch = isBatch ? (state?.asks || []).filter((m: UiRow) => m.batchId === target.batchId && m.status !== 'answered').sort((a: UiRow, b: UiRow) => (a.seq || 0) - (b.seq || 0)) : [];
   const cur = batch[step] || batch[0] || null, curDraft = cur ? (drafts[cur.id] || { selected: [], text: '' }) : { selected: [], text: '' }, asker = target.fromName || cur?.batchFromName || cur?.fromName || 'Agent';
+  /* 去会话回答：只看这组提问自己的发问 Agent 运行时会话 id（repo 投影的 actorRuntimeSessionId）。 */
+  const goChatId = isBatch ? String(cur?.actorRuntimeSessionId || batch.find((m: UiRow) => String(m.actorRuntimeSessionId || '').trim())?.actorRuntimeSessionId || '').trim() : '';
+  const goChat = () => { if (!goChatId) return; setTarget(null); openAgentSession(panel?.ctx || {}, goChatId); };
   const targets = isGate && task ? (task.edges || []).filter((e: UiRow) => e.kind === 'rework' && e.fromId === target.nodeId).map((e: UiRow) => ({ nodeId: e.toId, name: (task.nodes || []).find((n: UiRow) => n.id === e.toId)?.name || e.toId, used: e.currentIterations || 0, max: e.maxIterations || 0 })) : [];
   const steps = isGate && task ? (task.nodes || []).filter((n: UiRow) => n.nodeRole !== 'start' && n.nodeRole !== 'end') : [], history = isGate && task ? [...(task.decisions || [])].reverse() : [];
   const togglePick = (id: string, label: string, multi: boolean) => setDrafts((p) => { const d = p[id] || { selected: [], text: '' }; return { ...p, [id]: { ...d, selected: multi ? (d.selected.includes(label) ? d.selected.filter((x) => x !== label) : [...d.selected, label]) : [label] } }; });
@@ -81,7 +88,14 @@ export function DecisionPanel(props: UiRow) {
     const r = await request(type, payload);
     if (!r) return;
     if (!r.ok) { if (!answeredElsewhere(r.code)) setError(errText(r.error, r.code)); return; }
-    setDone(isGate ? choice : String(r.data?.result?.receipt || tr('inbox.answered')));
+    if (isBatch) {
+      const label = String(r.data?.result?.batchLabel || batch[0]?.batchLabel || target.batchId || ''), receipt = String(r.data?.result?.receipt || tr('inbox.answered'));
+      finish(decisionSuccessToast({ kind: 'ask', label, receipt }, tr));
+    } else if (isGate) {
+      finish(decisionSuccessToast({ kind: 'gate', verdict: choice }, tr));
+    } else {
+      finish(decisionSuccessToast({ kind: 'blocked', action: choice }, tr));
+    }
   };
   /* 忽略 = 这组问题不答了、按「人工忽略」关闭，并通知发问 Agent 不要再追问。 */
   const ignore = async () => {
@@ -89,32 +103,30 @@ export function DecisionPanel(props: UiRow) {
     const r = await request('ask.ignore', { batchId: target.batchId, note: comment.trim() || tr('inbox.ignoredNote') });
     if (!r) return;
     if (!r.ok) { if (!answeredElsewhere(r.code)) setError(errText(r.error, r.code)); return; }
-    setIgnored(true); setDone(String(r.data?.result?.ignored ?? batch.length));
+    finish(decisionSuccessToast({ kind: 'ignored', label: String(batch[0]?.batchLabel || target.batchId || ''), name: asker }, tr));
   };
 
   /* 验收结论：优先执行者写进 note.verdict 的结论；没写就退回它交付环节时的证据；都没有给明确提示。 */
   const delivered = (task?.events || []).find((e: any) => e?.nodeId === target.nodeId && ['node.collab-wait', 'node.complete'].includes(e.type) && String(e?.payload?.evidence || '').trim());
   const verdict = String(task?.note?.verdict || delivered?.payload?.evidence || node?.prompt || '').trim(), title = tr(isBlocked ? 'dp.blockedTitle' : isGate ? 'dp.gateTitle' : 'dp.askTitle');
-  const submitLabel = isBlocked ? (busy ? tr('dp.working') : done ? tr('dp.resolved') : tr('dp.resolveSubmit')) : isGate ? (busy ? tr('dp.working') : done ? tr('dp.decided') : choice === 'approve' ? tr('dp.submitDecision') : choice === 'rework' ? tr('dp.submitRework') : tr('gate.abort')) : (busy ? tr('dp.working') : tr('dp.submitBatch'));
+  const submitLabel = busy ? tr('dp.working') : isBlocked ? tr('dp.resolveSubmit') : isGate ? (choice === 'approve' ? tr('dp.submitDecision') : choice === 'rework' ? tr('dp.submitRework') : tr('gate.abort')) : tr('dp.submitBatch');
   const last = step >= batch.length - 1;
-  const doneText = isBlocked ? tr('dp.resolved') : ignored ? tr('dp.ignoredDone', { name: asker, n: done }) : isGate ? tr('dp.decided') : tr('dp.batchDone', { name: asker, receipt: done });
   const closeBar = (label = tr('dp.close')) => <div className="pl-dp-bar"><button className="pl-button" onClick={close}>{label}</button></div>;
   const gone = <div className="pl-dp-body">{tr('dp.gone')}{closeBar()}</div>;
   const area = (rows: number, placeholder: string, disabled: boolean, value: string, onChange: (v: string) => void) => <textarea className="pl-dp-text" rows={rows} value={value} placeholder={placeholder} disabled={disabled} onChange={e => onChange(e.target.value)} />;
   const footer = (<>{error ? <div className="pl-dp-error" role="alert">{error}</div> : null}
-    {done ? <div className="pl-dp-done">{doneText}</div> : null}
     <div className="pl-dp-bar">
-      {isBatch && !done && !confirmIgnore ? <button className="pl-button ghost danger" onClick={() => setConfirmIgnore(true)} disabled={busy} title={tr('inbox.ignoreTip')}>{tr('inbox.ignore')}</button> : null}
+      {isBatch && !confirmIgnore ? <button className="pl-button ghost danger" onClick={() => setConfirmIgnore(true)} disabled={busy} title={tr('inbox.ignoreTip')}>{tr('inbox.ignore')}</button> : null}
+      {isBatch && goChatId ? <button type="button" className="pl-button" onClick={goChat} disabled={busy}>{tr('dp.goToChat')}</button> : null}
       <button className="pl-button ghost" onClick={close} disabled={busy}>{tr('dp.later')}</button>
       {!isGate && step > 0 ? <button className="pl-button" onClick={() => setStep((s) => s - 1)} disabled={busy}>{tr('dp.prev')}</button> : null}
       {!isGate && !last ? <button className="pl-button primary" onClick={() => setStep((s) => s + 1)} disabled={busy}>{tr('dp.next')}</button> : null}
-      <button className={'pl-button primary' + ((isGate && choice === 'rework') || (isBlocked && (choice === 'skip' || choice === 'terminate')) ? ' warn' : '')} onClick={submit} disabled={busy || !!done || (isBatch && !last) || (isBlocked && choice === 'reassign' && !reassignable.length)}>{submitLabel}</button></div></>);
+      <button className={'pl-button primary' + ((isGate && choice === 'rework') || (isBlocked && (choice === 'skip' || choice === 'terminate')) ? ' warn' : '')} onClick={submit} disabled={busy || (isBatch && !last) || (isBlocked && choice === 'reassign' && !reassignable.length)}>{submitLabel}</button></div></>);
 
   return (<>{anchor}<div className="pl-modal pl-modal-dp" style={scopedStyle(scope)} onClick={close} role="presentation">
     <div className={'pl-dp-panel' + (isGate ? ' wide' : '')} ref={panelRef} onClick={e => e.stopPropagation()} role="dialog" aria-modal="true" aria-label={title}>
       <div className="pl-dp-head"><span className="pl-dp-title">{title}</span>{task ? <><span className="pl-id">{task.displayId}</span><span className="pl-dp-sub">{task.title}</span></> : null}<span className="pl-spacer" /><button className="pl-button ghost" onClick={close} aria-label={tr('dp.close')}>✕</button></div>
-      {done ? <div className="pl-dp-body"><div className="pl-dp-done">{doneText}</div><div className="pl-dp-bar"><button className="pl-button primary" onClick={close}>{tr('dp.close')}</button></div></div>
-        : confirmIgnore && isBatch ? (<div className="pl-dp-body">
+      {confirmIgnore && isBatch ? (<div className="pl-dp-body">
           <div className="pl-dp-sec">{tr('dp.ignoreConfirmTitle')}</div>
           <div className="pl-dp-bg"><div className="pl-dp-qdetail pl-md" dangerouslySetInnerHTML={{ __html: renderMarkdown(tr('dp.ignoreConfirmBody', { name: asker, n: batch.length })) }} /></div>
           <div className="pl-dp-opt static" role="presentation"><span className="tx"><span className="l">{tr('dp.ignoreNoteLabel', { name: asker })}</span></span></div>
@@ -133,7 +145,7 @@ export function DecisionPanel(props: UiRow) {
             <OptionRow label={tr(label)} desc={id === 'reassign' && !reassignable.length ? tr('dp.noReassignable') : tr(desc)} on={choice === id} onClick={() => { setChoice(id); setDest(id === 'reassign' ? (reassignable[0]?.agentId || null) : null); }} />
             {id === 'reassign' && choice === 'reassign' && reassignable.length ? <div className="pl-dp-dest">{tr('dp.pickAgent')}{reassignable.map((s: UiRow) => <button key={s.agentId} className={'pl-button sm' + (dest === s.agentId ? ' primary' : '')} onClick={() => setDest(s.agentId)}>{s.name}</button>)}</div> : null}
           </React.Fragment>))}
-          {area(2, tr('dp.resolveNote'), busy || !!done, comment, setComment)}{footer}</>)}
+          {area(2, tr('dp.resolveNote'), busy, comment, setComment)}{footer}</>)}
         </div>)
         : isGate ? (<div className="pl-dp-body">
           <div className="pl-dp-flow">{steps.map((s: UiRow, i: number) => <React.Fragment key={s.id}>{i ? <span className={'ln' + (isStepDone(s.status) ? ' done' : '')} /> : null}<span className={'st' + (isStepDone(s.status) ? ' done' : '') + (s.id === node?.id ? ' cur' : '')}><i />{s.name}</span></React.Fragment>)}</div>
@@ -160,7 +172,7 @@ export function DecisionPanel(props: UiRow) {
           <div className="pl-dp-bg">{cur.question ? <div className="pl-dp-q pl-md" dangerouslySetInnerHTML={{ __html: renderMarkdown(cur.question) }} /> : null}{cur.detail ? <div className="pl-dp-qdetail pl-md" dangerouslySetInnerHTML={{ __html: renderMarkdown(cur.detail) }} /> : null}</div>
           {(cur.options || []).length ? <div className="pl-dp-sec">{tr(cur.multi ? 'dp.pickMulti' : 'dp.pick')}</div> : null}
           {(cur.options || []).map((o: UiRow, i: number) => <OptionRow key={'o' + i} label={o.label} desc={o.description} recommended={o.recommended} multi={!!cur.multi} letter={ASK_LETTERS[i]} on={curDraft.selected.includes(o.label)} onClick={() => togglePick(cur.id, o.label, !!cur.multi)} />)}
-          {area(3, tr('dp.freeTextAsk'), busy || !!done, curDraft.text, v => setText(cur.id, v))}{footer}</div>)
+          {area(3, tr('dp.freeTextAsk'), busy, curDraft.text, v => setText(cur.id, v))}{footer}</div>)
         : gone}
     </div></div></>);
 }
@@ -185,7 +197,8 @@ export function decisionCards(state: UiRow): DecisionCard[] {
   const label = (t: UiRow) => `${t.displayId || ''} ${t.title || ''}`.trim();
   /* 任务已关（终止 / 完成 / 归档）就不再出卡：它的问题已无人可答、环节已无需解除，留着只会像 T010 那样悬在那。
      注意这与 D7「超时问题仍留收件箱可补答」不冲突——D7 说的是仍然开着的任务。 */
-  const open = (t: UiRow) => !t?.archivedAt && t?.status !== 'terminated' && t?.status !== 'completed';
+  /* 调整 22：任务视图的 status 是旧 UI 名（完成 = 'done'），只经 taskStatusOf 归一后比较；直接比 'completed' 会让已完成任务继续出卡。 */
+  const open = (t: UiRow) => !t?.archivedAt && !isClosedTaskStatus(taskStatusOf(t));
   const tasks = state?.tasks || [], taskById: Map<string, UiRow> = new Map(tasks.map((t: UiRow) => [String(t.id), t] as const));
   for (const t of tasks) {
     if (!open(t)) continue;
@@ -239,8 +252,9 @@ const KIND: Record<DecisionKind, { badge: string; source: (c: DecisionCard) => s
   blocked: { badge: 'inbox.kindBlocked', source: (c) => tr('inbox.blockedBy', { name: c.fromName }), foot: 'inbox.needsHuman', action: 'inbox.openTask', open: null as any },
 };
 
-/** 单张待决策卡。四行固定结构：任务行 / 来源行 /（仅受阻）原因行 / 页脚行。 */
-function InboxCard({ card }: { card: DecisionCard }) {
+/** 单张待决策卡。四行固定结构：任务行 / 来源行 /（仅受阻）原因行 / 页脚行。
+ *  调整 23：卡片本体只保留这一个组件，由底部停靠栏（InboxDock）竖向排列；卡片内部结构与交互不变。 */
+export function InboxCard({ card }: { card: DecisionCard }) {
   const k = KIND[card.kind];
   const words = card.taskLabel.split(' ');
   const foot = card.kind === 'light' ? tr(k.foot, { n: card.count }) : tr(k.foot);
@@ -256,23 +270,4 @@ function InboxCard({ card }: { card: DecisionCard }) {
       {card.expired ? <span className="pl-inbox-expired">{tr('inbox.expired')}</span> : null}<span className="pl-spacer" />
       <span className="go">{tr(k.action)} →</span></span>
   </button>);
-}
-
-/** 插件页顶部提醒卡：只写来源（任务 · 环节 · Agent · 时间），不展示题目；点击在弹框里逐题作答。 */
-const COLLAPSE_KEY = 'piline.inbox.collapsed';
-/** 待决策「篮子」：可折叠（状态记在本机），卡片小固定宽度横向流式排列，尽量少占地方。 */
-export function DecisionInbox({ state }: UiRow) {
-  const cards = decisionCards(state);
-  const [collapsed, setCollapsed] = useState<boolean>(() => { try { return localStorage.getItem(COLLAPSE_KEY) === '1'; } catch { return false; } });
-  const toggle = () => setCollapsed((v) => { const n = !v; try { localStorage.setItem(COLLAPSE_KEY, n ? '1' : '0'); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ } return n; });
-  if (!cards.length) return null;
-  const expanded = !collapsed;
-  return (<div className={'pl-inbox' + (expanded ? '' : ' collapsed')} role="region" aria-label={tr('inbox.title')}>
-    <button type="button" className="pl-inbox-head" onClick={toggle} aria-expanded={expanded} title={tr(expanded ? 'inbox.collapse' : 'inbox.expand')}>
-      <span className="pl-chev-btn" aria-hidden="true"><FoldIcon open={expanded} size={13} /></span>
-      <span className="pl-inbox-badge">{cards.length}</span>{tr('inbox.title')}
-      {collapsed ? <span className="pl-inbox-sum">{cards.map((c) => c.taskLabel.split(' ')[0]).filter((v, i, a) => a.indexOf(v) === i).join(' · ')}</span> : null}
-      <span className="pl-spacer" /><span className="pl-inbox-hint">{tr(expanded ? 'inbox.collapse' : 'inbox.expand')}</span></button>
-    <div className="pl-inbox-cards" hidden={collapsed}>{cards.map((c) => <InboxCard key={c.key} card={c} />)}</div>
-  </div>);
 }

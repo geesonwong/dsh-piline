@@ -6,7 +6,6 @@ export const PL_LANGS = ['zh', 'en'];
 const PL_THEME_KEY = 'piline.theme';
 
 export const PL_THEME_MODES = ['auto', 'light', 'dark'];
-const PL_TREE_UI_KEY = 'piline.agentTree.ui.v1';
 const PL_WT_PREFS_PREFIX = 'piline.wt.';
 const PL_DRAWER_W_KEY = 'piline.drawerWidth';
 const PL_DRAWER_TAB_KEY = 'piline.drawerTab';
@@ -29,10 +28,6 @@ export const saveLang = (lang: string): void => writeRaw(PL_LANG_KEY, pick(lang,
 export const loadThemeMode = (): string => pick(readRaw(PL_THEME_KEY), PL_THEME_MODES, 'auto');
 
 export const saveThemeMode = (mode: string): void => writeRaw(PL_THEME_KEY, pick(mode, PL_THEME_MODES, 'auto'));
-
-export const loadTreeUi = (): Record<string, any> => { const v = loadJson<any>(PL_TREE_UI_KEY, null); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; };
-
-export const saveTreeUi = (patch: Record<string, any>): void => saveJson(PL_TREE_UI_KEY, { ...loadTreeUi(), ...patch });
 
 const DRAWER_TABS = ['b', 'c', 'd'] as const;
 

@@ -514,7 +514,7 @@ export function syncConfigSafe(store: Row, kind: string, fn: () => void) { try {
 const agentFileData = (db: SqlDb, a: Row) => ({
   format: AGENT_FILE_FORMAT, formatVersion: 1, exportedAt: new Date().toISOString(),
   agent: {
-    name: a.name, displayName: a.display_name, role: a.role || '', kind: a.kind, avatarColor: a.avatar_color, avatarSeed: a.avatar_seed, basePrompt: a.base_prompt || '',
+    name: a.name, displayName: a.display_name, kind: a.kind, avatarColor: a.avatar_color, avatarSeed: a.avatar_seed, basePrompt: a.base_prompt || '',
     skills: table(db, 'agent_skills').findAll('agent_id=? ORDER BY skill_key', a.id).map((x: { skill_key: string }) => x.skill_key), ownedSkills: ownedSkillNames(a.owned_skills_json),
   },
 });

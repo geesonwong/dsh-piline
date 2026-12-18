@@ -87,7 +87,7 @@ await build({
 
 /* 客户端纯逻辑三合一份：画布几何、任务筛选/视图/diff、文本/时间/归属解析。 */
 await build({
-  entryPoints: ['src/client/lib/canvas-math.ts', 'src/client/lib/task-logic.ts', 'src/client/lib/text-utils.ts'],
+  entryPoints: ['src/client/lib/canvas-math.ts', 'src/client/lib/task-logic.ts', 'src/client/lib/text-utils.ts', 'src/client/lib/node-track.ts', 'src/client/lib/runner-moves.ts', 'src/client/lib/inbox-dock.ts', 'src/client/runner-clips.ts'],
   outdir: 'lib',
   outbase: 'src',
   entryNames: '[dir]/[name]',
@@ -99,10 +99,10 @@ await build({
   logLevel: 'info',
 });
 
-/* Agent 树默认收口规则与筛选的纯逻辑，同样单独产出供 tests/unit 引用。 */
+/* 决策弹框成功提示的纯逻辑（按类型/结论/动作/编号/回执拼接），单独产出供单测引用。 */
 await build({
-  entryPoints: ['src/client/features/agents/treeFilter.ts'],
-  outfile: 'lib/client/features/agents/treeFilter.js',
+  entryPoints: ['src/client/features/gate/decisionMessage.ts'],
+  outfile: 'lib/client/features/gate/decisionMessage.js',
   format: 'esm',
   target: 'es2022',
   charset: 'utf8',

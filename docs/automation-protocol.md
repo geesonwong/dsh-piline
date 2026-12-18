@@ -99,7 +99,7 @@ Agent 只能通过 Tools 改状态；每次节点完成后，由插件计算并�
 | `piline_agent_bind` | L1 | 把派生出的 L2 session 绑定到本 Task/Node | 对话 Tool 调用 |
 | `piline_task_dir` | L1/L2 | 返回本 Task 临时目录；创建/校验目录 | 对话 Tool 调用 |
 | `piline_ask_user` | L1/L2 | 登记一组提问并立即返回回复正文清单（不等待） | Agent 回复正文 + 插件页「待决策」卡片 |
-| `piline_agent_tree` | L0/L1 | 读当前工作区 Agent 树、状态、会话 ID | 对话 Tool 调用 / 左栏数据源 |
+| `piline_agent_tree` | L0/L1 | 读当前工作区 Agent 树、状态、会话 ID | 对话 Tool 调用 / 自动打开会话判定 |
 | `piline_task_archive` | L0 | 归档/软删 Task；不物理删数据库 | 对话 Tool 调用 / UI |
 
 `piline_task_update` 的字段白名单：
@@ -209,7 +209,7 @@ Agent 只能通过 Tools 改状态；每次节点完成后，由插件计算并�
 | `ctx.on('subagent/start')` | 记录 L1/L2 child session，补绑定；不替代显式 Tool |
 | `ctx.on('subagent/end')` | 标记 Agent inactive；L1 提前退出则 Task blocked，通知 main |
 | `ctx.on('tools/result')` | 审计 `piline_*` 调用，做发送失败/漏报兜底 |
-| `ctx.on('agent/status')` | 仅用于 Agent 树 UI 的运行状态，不驱动工作流 |
+| `ctx.on('agent/status')` | 触发 Agent 树数据刷新（`piline_agent_tree` 工具与自动打开会话判定），不驱动工作流 |
 
 **不**用 `agent/pre-step` 注入工作流消息；**不**用 `session/event` 全量重扫。
 
@@ -284,19 +284,12 @@ Task 内容、状态、证据必须通过 piline_* Tools 更新，不要直接�
 
 ---
 
-## 7. 任务页左侧 Agent 树
+## 7. 任务页会话入口（原左侧 Agent 树已取消）
 
-- 任务页新增左侧栏，展示**当前工作区全部 Agent 树**：
-  - L0：工作区根会话/main；
-  - L1：Task owner；
-  - L2：由 L1 派生；
-  - 继续向下递归，支持任意深度。
-- 节点显示：显示名、角色、层级、当前 Task/Node、运行状态（running/idle/blocked/completed/failed）。
-- 支持展开/折叠；折叠状态本地保存。
-- 点击 Agent：打开对应 DSH 会话（`ctx.uiWorkspace.openSession` 或 Host openSession action）。
-- 数据来源：DSH `subagents.listDescendants` + `agents`/session 状态 + 插件 `agent_sessions`；不靠扫描聊天记录。
-- 实时：官方 wire view / Remote stream；Agent 状态变化与插件 Task 状态合并展示。
-- 只显示当前工作区；跨 L0 可见但不允许跨树发消息。
+- 2026-12-18 调整 9 起，任务页不再渲染左侧 Agent 树与 Solo 标签页；Solo 入口改用 DSH 左侧边栏，环节卡片与负责人列承担打开对应会话的入口。
+- 环节卡片点头像或名字打开该环节执行者会话（无会话时提示）；任务列表「负责人」列点头像或名字打开负责人运行时会话（无会话时提示且不冒泡）。
+- 任务页数据只保留任务列表；Host 的 `buildAgentTreeFromContext` / `state.agentTree` 仍供 `piline_agent_tree` 工具与自动打开会话判定使用，不驱动任务页渲染。
+- Host 读侧树数据仍按 `Task`/`Node`/会话状态合并；只暴露当前工作区，不跨工作区。
 
 ---
 
@@ -430,6 +423,6 @@ not_started → running → completed
 - 人工 Node → 插件页「待决策」卡片/任务页按钮 → 用户确认 → 自动推进。
 - 工作流/Agent 只能由 main 创建/修改/删除；L1/L2 看不到管理工具。
 - L1/L2 能读写 Task 内容与 `<workspace>/dsh-piline/YYMMDD-Txx/`。
-- 任务页左栏显示完整 Agent 树、状态、点击跳会话。
+- 任务页环节卡片与负责人列可点击跳转对应会话（不再渲染 Agent 树与 Solo 入口）。
 - UI 数据变化实时可见；刷新不丢抽屉/编辑态。
 - 40+ 测试、`db/verify.mjs`、EGO 实机验证通过。

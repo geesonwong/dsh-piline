@@ -95,6 +95,8 @@ test('ask_user persists a pending ask row with the right fields and targets the 
     assert.equal(m.task_id, run.taskId);
     assert.equal(m.node_id, n1.id);
     assert.ok(m.actor_session_id, 'from is the asking agent instance');
+    assert.equal(m.actor_runtime_session_id, l1, 'the asking agent runtime session id is stored');
+    assert.equal(svc.state().asks.find((a) => a.id === result.messageId)?.actorRuntimeSessionId, l1, 'repo state projects actorRuntimeSessionId for go-to-chat');
   } finally { close(svc, root); }
 });
 
