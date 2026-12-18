@@ -123,6 +123,27 @@ test('runnerAnchor: first current cell, multiple running picks first, paused sto
   assert.deepEqual(runnerAnchor('paused', paused), { mode: 'cell', cellIndex: 1, cellId: 'b', running: false });
 });
 
+test('runnerAnchor (调整 41 缺陷守卫): ready 格算当前；无当前格时对准就绪/下一未完成/最后环节，不回退第一卡', () => {
+  /* T005 现场：S3 返工就绪、S6 已重置未开始，任务仍为进行中——应落在 S3，不是 S1。 */
+  const rework = trackCells({ nodes: [
+    node('a', '1', 'completed'), node('b', '2', 'completed'), node('c', '3', 'ready'),
+    node('d', '4', 'completed'), node('e', '5', 'completed'), node('f', '6', 'not_started'),
+  ] }, statusOf);
+  assert.deepEqual(runnerAnchor('running', rework), { mode: 'cell', cellIndex: 2, cellId: 'c', running: true });
+  /* 所有普通环节已结束、结束节点还在执行（任务状态仍为 running）——应停在最后环节，不是 S1。 */
+  const finalizing = trackCells({ nodes: [node('a', '1', 'completed'), node('b', '2', 'completed')] }, statusOf);
+  assert.deepEqual(runnerAnchor('running', finalizing), { mode: 'cell', cellIndex: 1, cellId: 'b', running: true });
+  /* 全部未开始：仍从第一环节开始。 */
+  const fresh = trackCells({ nodes: [node('a', '1', 'not_started'), node('b', '2', 'not_started')] }, statusOf);
+  assert.deepEqual(runnerAnchor('running', fresh), { mode: 'cell', cellIndex: 0, cellId: 'a', running: true });
+  /* 有跳跃未完成：落到第一个未完成环节，不越级到后面的不相关格。 */
+  const gap = trackCells({ nodes: [node('a', '1', 'completed'), node('b', '2', 'not_started'), node('c', '3', 'not_started')] }, statusOf);
+  assert.deepEqual(runnerAnchor('running', gap), { mode: 'cell', cellIndex: 1, cellId: 'b', running: true });
+  /* 暂停任务没有 paused 格且全部完成：停在最后一格且不跑。 */
+  const pausedDone = trackCells({ nodes: [node('a', '1', 'completed'), node('b', '2', 'completed')] }, statusOf);
+  assert.deepEqual(runnerAnchor('paused', pausedDone), { mode: 'cell', cellIndex: 1, cellId: 'b', running: false });
+});
+
 test('runnerX: aligns to cell center; start/end lines are the centers of the first/last card (调整 19)', () => {
   const boxes = [{ left: 20, width: 80 }, { left: 110, width: 200 }, { left: 320, width: 80 }];
   assert.equal(runnerX({ mode: 'start', cellIndex: -1, cellId: null, running: true }, boxes), 60, '起点 = 第一张卡片水平中心');
