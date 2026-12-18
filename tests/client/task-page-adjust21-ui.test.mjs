@@ -66,13 +66,13 @@ test('调整 21 B2/22：卡片距上方跑道 3px，与下一条任务零距离�
   const h = num(/--pl-track-card-h:(\d+)px/);
   assert.match(rule('pl-track-cells'), new RegExp(`height:var\\(--pl-track-card-h\\)`), `行高 = ${h}px`);
   assert.equal(tokensCss.includes('--pl-track-card-grow'), false, '展开增量不再计入行高');
-  assert.match(rule('pl-track-cell'), /transform:rotate\(var\(--pl-track-tilt\)\)[^}]*transform-origin:0 50%/, '调整 26：默认带倾斜，绕左侧中点，无下沉量');
+  assert.match(rule('pl-track-cell'), /transform:rotate\(0deg\)[^}]*transform-origin:0 50%/, '默认摆正，原点在左侧中点，无下沉量');
 });
 
 test('调整 21 B4/26：序号块 = 浅灰底、无边框、次级灰字、小号；减少动态下说明与切换都不过渡', () => {
   const seq = rule('pl-track-seq-ava');
   assert.match(seq, /background:var\(--dsw-alias-border-l2\)/, '浅灰底');
-  assert.ok(!/border:/.test(seq), '无边框');
+  assert.doesNotMatch(seq, /border:(?!0)/, '无边框');
   assert.match(seq, /font-size:var\(--pl-font-xs\);font-weight:700/, '小号加粗');
   assert.match(tasksCss, /@media \(prefers-reduced-motion: reduce\)\{\.pl-track-cell,\.pl-track-extra,\.pl-track-desc,\.pl-track-ava,\.pl-track-seq-ava\{transition:none\}\.pl-track-cell,\.pl-track-cell\.is-active,\.pl-track-cell\.is-leaving:not\(\.is-active\)\{animation:none\}\}/, '减少动态下不过渡、不播掀卡动效');
 });

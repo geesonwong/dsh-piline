@@ -36,7 +36,7 @@ test('调整 20 ②/26：序号块回来了——浅灰底、次级灰字、小�
   assert.match(seq, /background:var\(--dsw-alias-border-l2\)/, '浅灰底（别名）');
   assert.match(seq, /color:var\(--dsw-alias-label-secondary\)/, '次级灰字');
   assert.match(seq, /font-size:var\(--pl-font-xs\)/, '小号字');
-  assert.ok(!/border:/.test(seq), '无边框');
+  assert.doesNotMatch(seq, /border:(?!0)/, '无边框');
   assert.ok(!tokensCss.includes('--pl-track-seq-bg') && !tokensCss.includes('--pl-track-seq-fg'), '旧的专用令牌不恢复');
   assert.match(tokensCss, /--pl-track-gap:2px/, '调整 25：缝令牌 2px');
 });
@@ -55,7 +55,7 @@ test('调整 20 ④：追加区对齐卡片左内边距；先耗时（复合单�
   assert.match(rule('pl-track-extra'), /position:absolute;left:var\(--pl-track-pad\);right:8px/, '绝对定位到卡片左内边距');
   /* 调整 25：完整内边距在展示状态规则里（追加区只在展示状态进 DOM） */
   const hover = /\.pl-track-cell:hover,\.pl-track-cell:focus-within,\.pl-track-cell\.is-active\{([^}]*)\}/.exec(tasksCss)?.[1] || '';
-  assert.match(hover, /padding:var\(--pl-track-pad\) 8px 8px var\(--pl-track-pad\)/, '与展示状态卡片 padding 同一个令牌');
+  assert.match(hover, /padding:var\(--pl-track-pad\) 8px 8px calc\(var\(--pl-track-pad\) \+ var\(--pl-track-band-width\)\)/, '展示状态左内边距 = 令牌 + 色带');
   assert.match(nodeTrackTsx, /\{full && startedAt != null \? \(\s*<div className="pl-track-extra">\s*\{durText[^\n]*\n\s*<span className="pl-track-tag">\{startedText\}<\/span>/, '调整 22/25：展示状态且有开始时间才渲染第三行；先耗时、后开始时间');
   assert.match(nodeTrackTsx, /<\/div>\s*\{\/\* 调整 20[^*]*\*\/\}\s*\{full && startedAt != null \? \(/, '追加区是卡片的直接子元素（不在右栏里）');
   assert.match(nodeTrackTsx, /return tr\('tasks\.track\.duration', \{ d: text \}\);/, '调整 22：耗时带「耗时」前缀');

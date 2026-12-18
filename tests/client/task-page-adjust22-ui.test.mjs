@@ -32,7 +32,7 @@ test('调整 22 ②：跑道底边与卡片上沿重合（距离 0）', () => {
 
 test('调整 22 ③/26：序号块 = 浅灰底、无边框、次级灰字（不用专用令牌）', () => {
   const seq = rule('pl-track-seq-ava');
-  assert.ok(!/border:/.test(seq), '没有边框');
+  assert.doesNotMatch(seq, /border:(?!0)/, '没有边框');
   assert.match(seq, /background:var\(--dsw-alias-border-l2\)/, '浅灰底');
   assert.match(seq, /color:var\(--dsw-alias-label-secondary\)/, '次级文字灰');
   assert.ok(!tokensCss.includes('--pl-track-seq-bg') && !tokensCss.includes('--pl-track-seq-fg'), '专用令牌不恢复');
@@ -51,12 +51,12 @@ test('调整 22 ⑤：说明行距 12 → 14px，展开高度随之 105 → 109p
   assert.match(tokensCss, /--pl-track-card-h-expanded:109px/);
 });
 
-test('调整 22 ⑥/26：切换动效 = 掀卡——默认带倾斜、绕左侧中点；展示状态摆正并播 pl-track-flip（下沉放大 + rotateX），离开播 pl-track-flip-back；参数走令牌', () => {
-  assert.match(rule('pl-track-cell'), /transform:rotate\(var\(--pl-track-tilt\)\)[^}]*transform-origin:0 50%/, '默认带倾斜、绕左侧中点，无下沉量');
+test('调整 22 ⑥/27：切换动效 = 掀卡——两态摆正、原点在左；展示状态摆正并播 pl-track-flip（下沉放大 + rotateX），离开播 pl-track-flip-back；参数走令牌', () => {
+  assert.match(rule('pl-track-cell'), /transform:rotate\(0deg\)[^}]*transform-origin:0 50%/, '默认摆正、原点在左侧中点，无下沉量');
   assert.ok(!rule('pl-track-cell').includes('--pl-track-lift'), '无整体下沉量');
   const hover = /\.pl-track-cell:hover,\.pl-track-cell:focus-within,\.pl-track-cell\.is-active\{([^}]*)\}/.exec(tasksCss)?.[1] || '';
   assert.match(hover, /transform:rotate\(0deg\)/, '展示状态摆正');
-  assert.match(tasksCss, /@keyframes pl-track-flip\{0%\{transform:rotate\(var\(--pl-track-tilt\)\)[^}]*\}var\(--pl-track-flip-dip-at,45%\)\{transform:rotate\(0deg\) translateY\(var\(--pl-track-flip-dip\)\) scale\(var\(--pl-track-flip-scale\)\) rotateX\(var\(--pl-track-flip-rx\)\)/, '中途下沉、放大、带透视角');
+  assert.match(tasksCss, /@keyframes pl-track-flip\{0%\{transform:rotate\(0deg\)[^}]*\}var\(--pl-track-flip-dip-at,45%\)\{transform:rotate\(var\(--pl-track-tilt\)\) rotateY\(var\(--pl-track-flip-ry\)\) rotateX\(var\(--pl-track-flip-rx\)\) translateY\(var\(--pl-track-flip-dip\)\) scale\(var\(--pl-track-flip-scale\)\)/, '中途下沉、放大、带透视角');
   assert.match(tasksCss, /@keyframes pl-track-flip-back\{/, '离开有盖回去的动画');
   for (const t of ['--pl-track-flip-dur', '--pl-track-flip-back-dur', '--pl-track-flip-dip', '--pl-track-flip-scale', '--pl-track-flip-rx', '--pl-track-flip-ease', '--pl-track-perspective']) assert.ok(tokensCss.includes(t), `令牌 ${t}`);
   assert.ok(!/pl-track-swing/.test(tasksCss) && !tokensCss.includes('--pl-track-swing-dur'), '旧的摆动动画已并入掀卡');

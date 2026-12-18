@@ -18,14 +18,15 @@ test('调整 17 ①：卡片不再为遮挡预留空白，trackCardCover 连同�
   assert.equal(nodeTrackTsx.includes('trackCardCover'), false, '组件不再调用 trackCardCover');
   assert.equal(nodeTrackLib.includes('trackCardCover'), false, '纯函数已删除');
   /* 调整 25：默认状态贴边；完整内边距在展示状态规则里，右内边距仍是固定 8px */
-  assert.match(rule('pl-track-cell'), /padding:var\(--pl-track-pad-compact\) 8px var\(--pl-track-pad-compact\) var\(--pl-track-pad-compact\)/, '调整 26：默认状态上/左/下同一个内边距令牌');
-  assert.match(/\.pl-track-cell:hover,\.pl-track-cell:focus-within,\.pl-track-cell\.is-active\{([^}]*)\}/.exec(tasksCss)?.[1] || '', /padding:var\(--pl-track-pad\) 8px 8px var\(--pl-track-pad\)/, '展示状态右内边距是固定 8px');
+  assert.match(rule('pl-track-cell'), /padding:var\(--pl-track-pad-compact\) 8px var\(--pl-track-pad-compact\);/, '默认状态内边距走令牌');
+  assert.match(/\.pl-track-cell:hover,\.pl-track-cell:focus-within,\.pl-track-cell\.is-active\{([^}]*)\}/.exec(tasksCss)?.[1] || '', /padding:var\(--pl-track-pad\) 8px 8px calc\(var\(--pl-track-pad\) \+ var\(--pl-track-band-width\)\)/, '展示状态右内边距是固定 8px');
   assert.doesNotMatch(rule('pl-track-cell'), /padding-right:(var|calc)/, '没有为遮挡预留的右内边距');
 });
 
 test('调整 17 ②：默认规则不带 rotate(var(--pl-track-tilt))；悬停/聚焦/激活才倾斜；过渡与减少动态', () => {
   const base = rule('pl-track-cell');
-  assert.match(base, /transform:rotate\(var\(--pl-track-tilt\)\)/, '调整 26：默认带倾斜（像被压在卡叠里）');
+  assert.match(base, /transform:rotate\(0deg\)/, '默认摆正');
+  assert.doesNotMatch(base, /rotate\(var\(--pl-track-tilt\)\)/, '默认不倾斜');
   assert.doesNotMatch(base, /translateY\([^)]*\)(?![^}]*var)/, '默认没有整体下沉量');
   const hover = /\.pl-track-cell:hover,\.pl-track-cell:focus-within,\.pl-track-cell\.is-active\{([^}]*)\}/.exec(tasksCss)?.[1] || '';
   assert.match(hover, /transform:rotate\(0deg\)/, '调整 26：悬停/聚焦/激活摆正');

@@ -58,7 +58,7 @@ test('调整 25 ④：展开动画从 32 长到完整高度，高度/内边距/�
   has(t, /height var\(--pl-dur-2\) ease/, '高度过渡');
   has(t, /padding var\(--pl-dur-2\) ease/, '内边距同步过渡');
   has(t, /border-radius var\(--pl-dur-2\) ease/, '圆角同步过渡');
-  assert.match(hover, /padding:var\(--pl-track-pad\) 8px 8px var\(--pl-track-pad\)/, '展示状态完整内边距');
+  assert.match(hover, /padding:var\(--pl-track-pad\) 8px 8px calc\(var\(--pl-track-pad\) \+ var\(--pl-track-band-width\)\)/, '展示状态完整内边距');
   assert.match(rule('pl-track-cell'), /;overflow:hidden;box-shadow/, '内容随高度裁切（不闪现）');
   has(css, /@media \(prefers-reduced-motion: reduce\)\{\.pl-track-cell,[^}]*\{transition:none\}\.pl-track-cell,\.pl-track-cell\.is-active,\.pl-track-cell\.is-leaving:not\(\.is-active\)\{animation:none\}\}/, '减少动态：高度切换不过渡、不播掀卡');
 });
@@ -66,6 +66,6 @@ test('调整 25 ④：展开动画从 32 长到完整高度，高度/内边距/�
 test('调整 25 ⑤/26：展示状态不出现数字序号，序号块只在左栏并与头像交叉淡入', () => {
   const tasksCss25Seq = () => rule('pl-track-seq-ava');
   has(cell, /className="pl-track-head">\s*<span className="pl-track-name"/, '展示状态名称前没有序号前缀（调整 26）');
-  assert.match(tasksCss25Seq(), /left:50%;top:50%;translate:-50% -50%/, '序号块在左栏垂直居中');
+  assert.match(tasksCss25Seq(), /left:0;top:50%;translate:0 -50%/, '序号块贴左、垂直居中');
   assert.match(css, /\.pl-track-cell:hover \.pl-track-seq-ava,[^{]*\{opacity:0;transform:scale\(\.8\)\}/, '展示状态序号淡出');
 });

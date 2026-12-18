@@ -30,27 +30,27 @@ test('调整 26 ① 默认状态内容：左边序号块 + 环节名；头像默
   assert.equal(/transition:[^}]*font-size/.test(rule('pl-track-cell')), false, '字号分状态切换，不做 font-size 过渡');
 });
 
-test('调整 26 ② 三边等距：上/左/下同一个令牌；序号在块内垂直居中；默认高度 = 上下边距 ×2 + 序号块 + 边框 ×2', () => {
+test('调整 26 ② 序号块等距：上/左/下同一个令牌；序号在块内垂直居中；默认高度 = 上下边距 ×2 + 序号块 + 边框 ×2', () => {
   const pad = Number(/--pl-track-pad-compact:(\d+)px/.exec(tokens)?.[1]);
   const seq = Number(/--pl-track-seq-size:(\d+)px/.exec(tokens)?.[1]);
   const h = Number(/--pl-track-card-h:(\d+)px/.exec(tokens)?.[1]);
   assert.ok(pad >= 5 && pad <= 6, `三边内边距 ${pad}px`);
-  has(rule('pl-track-cell'), new RegExp(`padding:var\\(--pl-track-pad-compact\\) 8px var\\(--pl-track-pad-compact\\) var\\(--pl-track-pad-compact\\)`), '上/左/下同一令牌，右 8px');
+  has(rule('pl-track-cell'), new RegExp(`padding:var\\(--pl-track-pad-compact\\) 8px var\\(--pl-track-pad-compact\\);`), '上/下 = --pl-track-pad-compact');
   assert.equal(pad * 2 + seq + 2, h, `默认高度 ${h} = ${pad}×2 + 序号块 ${seq} + 边框 2`);
-  has(rule('pl-track-seq-ava'), /left:50%;top:50%;translate:-50% -50%/, '序号在左栏垂直居中');
+  has(rule('pl-track-seq-ava'), /left:0;top:50%;translate:0 -50%/, '序号块贴左、垂直居中');
   has(rule('pl-track-seq-ava'), /width:var\(--pl-track-seq-size\);height:var\(--pl-track-seq-size\)/, '序号块尺寸走令牌');
   has(rule('pl-track-cell'), /align-items:center/, '默认垂直居中');
 });
 
-test('调整 26 ③ 掀卡动效：透视令牌、进入/离开两条 keyframes、层级等离开动画结束再回落、常量与令牌同值、减少动态不播', () => {
+test('调整 26 ③ 掀卡动效（27：两态摆正）：透视令牌、进入/离开两条 keyframes、层级等离开动画结束再回落、常量与令牌同值、减少动态不播', () => {
   has(rule('pl-track-cells'), /perspective:var\(--pl-track-perspective\)/, '父容器透视');
-  has(rule('pl-track-cell'), /transform:rotate\(var\(--pl-track-tilt\)\)[^}]*transform-origin:0 50%/, '默认带倾斜、原点在左');
+  has(rule('pl-track-cell'), /transform:rotate\(0deg\)[^}]*transform-origin:0 50%/, '默认摆正、原点在左');
   has(hover, /transform:rotate\(0deg\)/, '展示摆正');
   has(css, /\.pl-track-cell\.is-active\{animation:pl-track-flip var\(--pl-track-flip-dur\) var\(--pl-track-flip-ease\) both\}/, '进入动画');
   has(css, /\.pl-track-cell\.is-leaving:not\(\.is-active\)\{animation:pl-track-flip-back var\(--pl-track-flip-back-dur\) var\(--pl-track-flip-ease\) both\}/, '离开动画（约 2/3 时长）');
-  has(css, /@keyframes pl-track-flip\{0%\{transform:rotate\(var\(--pl-track-tilt\)\)[^}]*\}var\(--pl-track-flip-dip-at,45%\)\{transform:rotate\(0deg\) translateY\(var\(--pl-track-flip-dip\)\) scale\(var\(--pl-track-flip-scale\)\) rotateX\(var\(--pl-track-flip-rx\)\)/, '中途下沉、放大、带透视');
+  has(css, /@keyframes pl-track-flip\{0%\{transform:rotate\(0deg\)[^}]*\}var\(--pl-track-flip-dip-at,45%\)\{transform:rotate\(var\(--pl-track-tilt\)\) rotateY\(var\(--pl-track-flip-ry\)\) rotateX\(var\(--pl-track-flip-rx\)\) translateY\(var\(--pl-track-flip-dip\)\) scale\(var\(--pl-track-flip-scale\)\)/, '中途下沉、放大、带透视');
   has(css, /@keyframes pl-track-flip\{[^@]*box-shadow:var\(--pl-track-card-shadow-rest\)\}[^@]*box-shadow:var\(--pl-track-card-shadow-hover\)/, '阴影由浅到深');
-  has(css, /@keyframes pl-track-flip-back\{0%\{transform:rotate\(0deg\)[^}]*\}100%\{transform:rotate\(var\(--pl-track-tilt\)\)/, '离开反向盖回去');
+  has(css, /@keyframes pl-track-flip-back\{0%\{transform:rotate\(0deg\)[^@]*100%\{transform:rotate\(0deg\)/, '离开反向盖回去');
   for (const t of ['--pl-track-perspective', '--pl-track-flip-dur', '--pl-track-flip-back-dur', '--pl-track-flip-dip-at', '--pl-track-flip-dip', '--pl-track-flip-scale', '--pl-track-flip-rx', '--pl-track-flip-ease']) assert.match(tokens, new RegExp(t + ':'), `令牌 ${t}`);
   const dur = Number(/--pl-track-flip-dur:(\d+)ms/.exec(tokens)?.[1]), back = Number(/--pl-track-flip-back-dur:(\d+)ms/.exec(tokens)?.[1]);
   assert.ok(back < dur && back >= dur * 0.5 && back <= dur * 0.8, `离开时长 ${back}ms ≈ 进入 ${dur}ms 的 2/3`);

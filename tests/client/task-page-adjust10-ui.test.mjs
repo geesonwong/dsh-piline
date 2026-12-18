@@ -37,9 +37,9 @@ test('调整 10/16：卡片高度走令牌、无 opacity，活跃/非活跃只�
 test('调整 10/16：头像左上角、左右上边距同令牌；人工节点渲染真人头像与名字；右栏只两行', () => {
   const base = /\.pl-track-cell\{([^}]*)\}/.exec(tasksCss)?.[1] || '';
   /* 调整 25：默认状态是 32px 紧凑条（贴边、垂直居中）；完整内边距只在展示状态规则里，上/左同一个 10px 令牌（调整 17） */
-  assert.match(base, /padding:var\(--pl-track-pad-compact\) 8px var\(--pl-track-pad-compact\) var\(--pl-track-pad-compact\)/, '调整 26：默认状态上/左/下三边同一个内边距令牌');
+  assert.match(base, /padding:var\(--pl-track-pad-compact\) 8px var\(--pl-track-pad-compact\);/, '默认状态上/下 = --pl-track-pad-compact，左右 8px');
   assert.match(base, /align-items:center/, '调整 25：头像与环节名同一行垂直居中');
-  assert.match(tasksCss, /\.pl-track-cell:hover,\.pl-track-cell:focus-within,\.pl-track-cell\.is-active\{[^}]*padding:var\(--pl-track-pad\) 8px 8px var\(--pl-track-pad\)/, '调整 17/25：展示状态上/左同一个 10px 令牌，右不再为遮挡预留空白');
+  assert.match(tasksCss, /\.pl-track-cell:hover,\.pl-track-cell:focus-within,\.pl-track-cell\.is-active\{[^}]*padding:var\(--pl-track-pad\) 8px 8px calc\(var\(--pl-track-pad\) \+ var\(--pl-track-band-width\)\)/, '调整 17/25：展示状态上/左同一个 10px 令牌，右不再为遮挡预留空白');
   const left = /\.pl-track-left\{([^}]*)\}/.exec(tasksCss)?.[1] || '';
   assert.match(left, /align-items:center/, '头像与名字在左栏内居中');
   assert.ok(!/padding-left\s*:/.test(left), '左栏不追加左边距');
@@ -79,7 +79,7 @@ test('调整 16/20：两行定版——名称、状态标签+直接时间；悬�
   assert.ok(!/className="pl-track-head"[\s\S]*?<div className="pl-track-extra">[\s\S]*?pl-track-desc/.test(nodeTrackTsx.slice(nodeTrackTsx.indexOf('pl-track-head'), nodeTrackTsx.indexOf('pl-track-extra'))), '前两行里没有说明（调整 21：说明只在展示状态的第四、五行）');
   assert.ok(!tokensCss.includes('--pl-track-tilt:5deg'), '不再固定 5deg 倾斜角');
   assert.match(nodeTrackTsx, /'--pl-track-tilt': `\$\{box\.tiltDeg\}deg`/, '每张卡的角度来自 trackCardLayout 输出');
-  assert.match(tasksCss, /\.pl-track-cell\{[^}]*transform:rotate\(var\(--pl-track-tilt\)\)[^}]*transform-origin:0 50%/, '调整 26：默认带倾斜、绕左侧中点旋转');
+  assert.match(tasksCss, /\.pl-track-cell\{[^}]*transform:rotate\(0deg\)[^}]*transform-origin:0 50%/, '默认摆正、原点在左侧中点');
   assert.match(tasksCss, /\.pl-track-cell:hover,\.pl-track-cell:focus-within,\.pl-track-cell\.is-active\{[^}]*transform:rotate\(0deg\)/, '调整 26：悬停/聚焦/激活摆正');
   assert.match(tasksCss, /\.pl-track-cell\.is-active\{animation:pl-track-flip var\(--pl-track-flip-dur\) var\(--pl-track-flip-ease\) both\}/, '调整 26：掀卡动效');
   assert.match(tasksCss, /transition:[^}]*transform var\(--pl-dur-2\) ease/, '倾斜↔摆正有 transform 过渡');
