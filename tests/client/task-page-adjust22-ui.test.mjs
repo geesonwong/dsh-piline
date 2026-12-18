@@ -49,7 +49,7 @@ test('调整 22 ⑤：说明行距 12 → 14px，展开高度随之 105 → 109p
   assert.match(rule('pl-track-desc'), /line-height:var\(--pl-track-desc-lh\)/, '调整 29：行高走令牌');
   assert.match(tokensCss, /--pl-track-desc-lh:1\.5/, '调整 29：说明行高 1.5');
   assert.match(rule('pl-track-desc'), /font-size:var\(--pl-font-sm\)/, '调整 29：字号 sm（11.5px）');
-  assert.match(tokensCss, /--pl-track-card-h-expanded:119px/, '调整 26：展开高度 119px');
+  assert.match(tokensCss, /--pl-track-card-h-expanded:117px/, '调整 38：展开高度 117px');
 });
 
 test('调整 22 ⑥/27：切换动效 = 掀卡——两态摆正、原点在左；展示状态摆正并播 pl-track-flip（下沉放大 + rotateX），离开播 pl-track-flip-back；参数走令牌', () => {

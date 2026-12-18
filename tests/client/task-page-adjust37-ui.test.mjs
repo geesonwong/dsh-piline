@@ -1,4 +1,4 @@
-// v0.5 调整 37（轮 24 收尾）：出场缓动无过冲、任务编号徽标、序号块撑满左栏（三距 = 内边距）。
+// v0.5 调整 37（轮 24 收尾，轮 38 更新）：奔跑 1 秒与终态 0.2 秒出场缓动无过冲、任务编号徽标、序号块绝对定位。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -9,18 +9,30 @@ const tokensCss = readFileSync(`${here}src/client/styles/tokens.css`, 'utf8');
 const primitivesCss = readFileSync(`${here}src/client/styles/primitives.css`, 'utf8');
 const nodeTrackTsx = readFileSync(`${here}src/client/features/tasks/NodeTrack.tsx`, 'utf8');
 
-test('调整 37 (a)：小人出场缓动无过冲（控制点 y 在 0..1 内），到位后才摘出场类、不触发第二次位置过渡', () => {
+test('调整 37/38 (a)：奔跑 1 秒与终态 0.2 秒出场缓动无过冲，到位后才摘出场类、不触发第二次位置过渡', () => {
   const ease = /--pl-runner-enter-ease:cubic-bezier\(([^)]*)\)/.exec(tokensCss)?.[1];
   assert.ok(ease, '存在 --pl-runner-enter-ease 令牌');
   const ys = ease.split(',').map(Number).filter((_, i) => i % 2 === 1);
   assert.ok(ys.every((y) => y >= 0 && y <= 1), `控制点 y 不超出 0..1（无过冲）：${ys.join(', ')}`);
+  const termEase = /--pl-runner-terminal-enter-ease:cubic-bezier\(([^)]*)\)/.exec(tokensCss)?.[1];
+  assert.ok(termEase, '存在 --pl-runner-terminal-enter-ease 令牌');
+  const termYs = termEase.split(',').map(Number).filter((_, i) => i % 2 === 1);
+  assert.ok(termYs.every((y) => y >= 0 && y <= 1), `终态控制点 y 不超出 0..1（无过冲）：${termYs.join(', ')}`);
   assert.match(tasksCss, /\.pl-track-runner\.is-entering\{transition:transform var\(--pl-runner-enter-dur\) var\(--pl-runner-enter-ease\)\}/, '出场过渡走无过冲缓动');
+  assert.match(tasksCss, /\.pl-track-runner\.is-entering-terminal\{transition:transform var\(--pl-runner-terminal-enter-dur\) var\(--pl-runner-terminal-enter-ease\)\}/, '终态出场走 0.2 秒快速过渡');
   assert.match(tokensCss, /--pl-runner-enter-dur:1000ms/, '出场时长 1 秒');
+  assert.match(tokensCss, /--pl-runner-terminal-enter-dur:200ms/, '终态出场时长 0.2 秒');
+  assert.match(tokensCss, /--pl-runner-terminal-enter-offset:200px/, '终态起点在目标左侧 200px');
+  assert.match(nodeTrackTsx, /const RUNNER_TERMINAL_ENTER_MS = 200;/, '终态兜底定时 200ms 与令牌同步');
+  assert.match(nodeTrackTsx, /const RUNNER_TERMINAL_ENTER_OFFSET = 200;/, '终态起点偏移 200px 与令牌同步');
   assert.match(nodeTrackTsx, /el\?\.addEventListener\('transitionend', onEnd\)/, '等出场过渡结束再摘类');
   assert.match(nodeTrackTsx, /if \(ev\.propertyName === 'transform'\) settle\(\)/, '只认 transform 的过渡结束');
-  assert.match(nodeTrackTsx, /className=\{'pl-track-runner' \+ \(enterPhase === 1 \? ' is-entering' : ''\)\}/, '角色类只在出场阶段挂');
+  assert.match(nodeTrackTsx, /className=\{'pl-track-runner' \+ \(enterPhase === 1 \? \(terminalState \? ' is-entering-terminal' : ' is-entering'\) : ''\)\}/, '角色类只在出场阶段挂：奔跑 is-entering，终态 is-entering-terminal');
   assert.match(nodeTrackTsx, /setEnterPhase\(2\);/, '到位后摘类（enterPhase 2）');
-  assert.match(nodeTrackTsx, /enterPhase === 0 && !terminalState && !prefersReducedMotion\(\) \? 0 : runnerPos/, '终态与减少动态下首帧即锚点，不触发出场过渡');
+  assert.match(nodeTrackTsx, /enterPhase === 0 && !prefersReducedMotion\(\) \? \(terminalState \? runnerPos - RUNNER_TERMINAL_ENTER_OFFSET : 0\) : runnerPos/, '奔跑首帧在最左端 0，终态首帧在目标左侧 200px，减少动态直接到位');
+  assert.match(nodeTrackTsx, /if \(prefersReducedMotion\(\)\) \{ setEnterPhase\(2\); return; \}/, '减少动态直接到位');
+  assert.match(nodeTrackTsx, /if \(anchor == null\) \{ setEnterPhase\(0\); return; \}\s*if \(enterPhase !== 0\) return;\s*if \(prefersReducedMotion\(\)\) \{ setEnterPhase\(2\); return; \}/, '调整 38：终态不跳过入场，只有锚点为空才复位、减少动态才直接到位');
+  assert.match(nodeTrackTsx, /const timer = setTimeout\(settle, \(terminalState \? RUNNER_TERMINAL_ENTER_MS : RUNNER_ENTER_MS\) \+ 80\);/, '终态兜底定时 200ms、奔跑 1000ms');
 });
 
 test('调整 37 (b)：任务编号 .pl-id 透明底 + 边框，尺寸/字号/圆角/边框全部走 --pl-badge-* 令牌', () => {
@@ -36,10 +48,10 @@ test('调整 37 (b)：任务编号 .pl-id 透明底 + 边框，尺寸/字号/圆
   assert.match(tasksCss, /\.pl-pipe-id\{[^}]*height:var\(--pl-badge-h\)/, '流水线编号高度同令牌');
 });
 
-test('调整 37 (c)：序号块绝对定位钉在卡片 padding box 左上，宽高 = 徽标令牌；左栏不再作定位基准', () => {
+test('调整 37/38 (c)：序号块绝对定位钉在卡片 padding box 左上，左距让开色带与边框，宽高 = 徽标令牌；左栏不再作定位基准', () => {
   const seq = /(?:^|\n)\.pl-track-seq-ava\{([^}]*)\}/.exec(tasksCss)?.[1] || '';
   const left = /(?:^|\n)\.pl-track-left\{([^}]*)\}/.exec(tasksCss)?.[1] || '';
-  assert.match(seq, /position:absolute;left:var\(--pl-track-pad-compact\);top:var\(--pl-track-pad-compact\)/, '调整 26：序号块相对卡片 padding box 左上定位');
+  assert.match(seq, /position:absolute;left:calc\(var\(--pl-track-band-width\) \+ var\(--pl-track-pad-compact\) \+ 1px\);top:var\(--pl-track-pad-compact\)/, '调整 38：序号块相对卡片 padding box 左上定位，左距计入色带与边框');
   assert.match(seq, /width:var\(--pl-badge-h\);height:var\(--pl-badge-h\)/, '调整 26：宽高 = 20px 徽标令牌');
   assert.ok(!/top:50%|translate:0 -50%|height:100%/.test(seq), '不再用 50% 居中或撑满左栏高度');
   assert.ok(!/position:relative/.test(left), '调整 26：左栏不再作为绝对定位基准');

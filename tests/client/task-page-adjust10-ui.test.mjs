@@ -45,9 +45,10 @@ test('调整 10/16：头像左上角、左右上边距同令牌；人工节点�
   assert.ok(!/padding-left\s*:/.test(left), '左栏不追加左边距');
   assert.match(tasksCss, /\.pl-track-person\{[^}]*align-items:center/);
   assert.match(tasksCss, /\.pl-track-ava\{[^}]*width:var\(--pl-track-avatar\)/, '头像尺寸走令牌');
-  assert.match(tokensCss, /--pl-track-avatar:32px/);
-  assert.match(nodeTrackTsx, /<Avatar agent=\{humanOwner\} size=\{32\} \/>/, '人工节点用 Avatar 渲染真人头像');
-  assert.match(nodeTrackTsx, /<Avatar agent=\{who\} size=\{32\} \/>/, '普通节点用 Avatar 渲染 Agent 头像（默认隐藏，展示状态 32px）');
+  assert.match(tokensCss, /--pl-track-avatar:28px/, '调整 38：头像缩到 28px，给名字让出宽度');
+  assert.match(tokensCss, /--pl-track-left-w:48px/, '调整 38：展示态左栏/名字宽 48px');
+  assert.match(nodeTrackTsx, /<Avatar agent=\{humanOwner\} size=\{28\} \/>/, '人工节点用 Avatar 渲染真人头像');
+  assert.match(nodeTrackTsx, /<Avatar agent=\{who\} size=\{28\} \/>/, '普通节点用 Avatar 渲染 Agent 头像（默认隐藏，展示状态 28px）');
   assert.match(nodeTrackTsx, /const nodeAssignee = String\(c\.node\.assigneeName \|\| ''\)\.trim\(\)/, '人工节点读节点行 assigneeName');
   assert.match(nodeTrackTsx, /avatarSeed: c\.node\.assigneeAvatarSeed as string \| undefined/, '人工节点读节点行头像种子');
   assert.match(nodeTrackTsx, /avatarColor: c\.node\.assigneeAvatarColor as string \| undefined/, '人工节点读节点行头像颜色');
@@ -83,7 +84,7 @@ test('调整 16/20：两行定版——名称、状态标签+直接时间；悬�
   assert.match(tasksCss, /\.pl-track-cell:hover,\.pl-track-cell:focus-within,\.pl-track-cell\.is-active\{[^}]*transform:rotate\(0deg\) translateY\(var\(--pl-track-lift-y\)\)/, '调整 26/31：悬停/聚焦/激活摆正并上浮');
   assert.match(tasksCss, /\.pl-track-cell\.is-active\{animation:pl-track-flip var\(--pl-track-flip-dur\) var\(--pl-track-flip-ease\) both\}/, '调整 26：掀卡动效');
   assert.match(tasksCss, /transition:[^}]*height var\(--pl-track-expand-dur\) var\(--pl-track-flip-ease\)[^}]*transform var\(--pl-track-expand-dur\) var\(--pl-track-flip-ease\)/, '调整 29：高度与 transform 同一时长令牌过渡');
-  assert.match(tokensCss, /--pl-track-card-h-expanded:119px/, '调整 26：展开高度 119px（容纳左栏 45px 行 + 第三行 + 两行说明 + 内边距与边框）');
+  assert.match(tokensCss, /--pl-track-card-h-expanded:117px/, '调整 38：头像 28px 后首行 43px，展开高度 117px（43 + 第三行 + 两行说明 + 内边距与边框）');
   assert.match(tokensCss, /--pl-track-card-shadow-rest:0 1px 2px/, '两套主题都有默认轻阴影令牌');
   assert.match(tokensCss, /--pl-track-card-shadow-hover:0 12px 28px/, '两套主题都有悬停阴影令牌');
 });

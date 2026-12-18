@@ -32,7 +32,7 @@ test('调整 25 ①：默认状态 DOM 里没有状态行 / 结束时间 / 耗�
 
 test('调整 25 ②：默认高度约 32px（65 减半取整）；展开高度保持 109px 不裁切；头像默认 22px', () => {
   assert.equal(/--pl-track-card-h:(\d+)px/.exec(tokens)?.[1], '32');
-  assert.equal(/--pl-track-card-h-expanded:(\d+)px/.exec(tokens)?.[1], '119', '调整 26：展开高度 119px');
+  assert.equal(/--pl-track-card-h-expanded:(\d+)px/.exec(tokens)?.[1], '117', '调整 38：展开高度 117px');
   assert.match(tokens, /--pl-track-seq-size:var\(--pl-badge-h\)/, '调整 34：序号块尺寸引用共用徽标令牌（20px）');
   assert.match(rule('pl-track-cells'), /height:var\(--pl-track-card-h\)/, '容器高度随卡片高度');
   assert.match(rule('pl-track-cell'), /height:var\(--pl-track-card-h\)/);
@@ -66,6 +66,6 @@ test('调整 25 ④：展开动画从 32 长到完整高度，高度/内边距/�
 test('调整 25 ⑤/26：展示状态不出现数字序号，序号块只在左栏并与头像交叉淡入', () => {
   const tasksCss25Seq = () => rule('pl-track-seq-ava');
   has(cell, /className="pl-track-head">\s*<span className="pl-track-name"/, '展示状态名称前没有序号前缀（调整 26）');
-  assert.match(tasksCss25Seq(), /position:absolute;left:var\(--pl-track-pad-compact\);top:var\(--pl-track-pad-compact\);box-sizing:border-box;flex:none;width:var\(--pl-badge-h\);height:var\(--pl-badge-h\)/, '调整 26：序号块绝对定位钉在卡片 padding box 左上（三距都等外边距）');
+  assert.match(tasksCss25Seq(), /position:absolute;left:calc\(var\(--pl-track-band-width\) \+ var\(--pl-track-pad-compact\) \+ 1px\);top:var\(--pl-track-pad-compact\);box-sizing:border-box;flex:none;width:var\(--pl-badge-h\);height:var\(--pl-badge-h\)/, '调整 38：序号块绝对定位钉在卡片 padding box 左上，左距让开 3px 色带与 1px 边框，视觉三距一致');
   assert.match(css, /\.pl-track-cell:hover \.pl-track-seq-ava,[^{]*\{opacity:0;transform:scale\(\.8\)\}/, '展示状态序号淡出');
 });

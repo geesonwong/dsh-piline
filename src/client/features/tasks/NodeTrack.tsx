@@ -42,8 +42,10 @@ const TRACK_STATUS_LABEL_KEY: Record<string, string> = {
   terminated: 'canvas.nodeStatus.terminated',
 };
 
-/** 调整 37：出场时长（须与令牌 --pl-runner-enter-dur 同值）；transitionend 的兜底定时用。 */
+/** 调整 37/38：出场时长（须与令牌同值）；transitionend 的兜底定时用。 */
 const RUNNER_ENTER_MS = 1000;
+const RUNNER_TERMINAL_ENTER_MS = 200;
+const RUNNER_TERMINAL_ENTER_OFFSET = 200;
 const prefersReducedMotion = () => typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 export function NodeTrack({ task, agents, ctx, openTask, setToast, instances }: {
@@ -59,10 +61,12 @@ export function NodeTrack({ task, agents, ctx, openTask, setToast, instances }: 
   const taskStatus = taskStatusOf(task);
   const anchor = runnerAnchor(taskStatus, cells);
   const [runnerPos, setRunnerPos] = useState<number | null>(null);
-  /* 调整 34/37：小人出场——首次出现（挂载，或从不存在变为存在）时从跑道最左端跑到锚点。
-     phase 0 = 在起点（不出场动画）；1 = 正在出场（挂 .is-entering，用无过冲缓动走 1 秒）；2 = 已到位（摘类，走常规位置过渡）。
+  /* 调整 34/37/38：小人出场——首次出现（挂载，或从不存在变为存在）时播放对应状态的入场。
+     奔跑：从跑道最左端（translateX(0)）用 1 秒、低速加速→中后段减速到停的缓动跑到锚点（.is-entering）。
+     终态（插旗 / 打坐）：从目标位置左侧 200px 处突然出现，用 0.2 秒快速移到锚点后停住（.is-entering-terminal）。
+     phase 0 = 在起点（不出场动画）；1 = 正在出场；2 = 已到位（摘类，走常规位置过渡）。
      必须等出场过渡结束（transitionend）才摘类：同一帧里改目标值又摘类，实际跑的会是带过冲的常规过渡，看起来像反弹回撤。
-     phase 只在锚点为 null 时复位，所以快速滚动与重渲染不会重复播；终态（插旗 / 打坐）与减少动态效果下直接到位。 */
+     phase 只在锚点为 null 时复位，所以快速滚动与重渲染不会重复播；减少动态效果下直接到位。 */
   const [enterPhase, setEnterPhase] = useState<0 | 1 | 2>(0);
   const terminalState = taskStatus === 'completed' || taskStatus === 'terminated';
 
@@ -73,19 +77,19 @@ export function NodeTrack({ task, agents, ctx, openTask, setToast, instances }: 
   useEffect(() => {
     if (anchor == null) { setEnterPhase(0); return; }
     if (enterPhase !== 0) return;
-    if (terminalState || prefersReducedMotion()) { setEnterPhase(2); return; }
+    if (prefersReducedMotion()) { setEnterPhase(2); return; }
     let raf2 = 0; const raf1 = requestAnimationFrame(() => { raf2 = requestAnimationFrame(() => setEnterPhase(1)); });
     return () => { cancelAnimationFrame(raf1); cancelAnimationFrame(raf2); };
-  }, [anchor == null, enterPhase, terminalState]);
+  }, [anchor == null, enterPhase]);
   useEffect(() => {
     if (enterPhase !== 1) return;
     const el = runnerRef.current; let done = false;
     const settle = () => { if (!done) { done = true; setEnterPhase(2); } };
     const onEnd = (ev: TransitionEvent) => { if (ev.propertyName === 'transform') settle(); };
     el?.addEventListener('transitionend', onEnd);
-    const timer = setTimeout(settle, RUNNER_ENTER_MS + 80);
+    const timer = setTimeout(settle, (terminalState ? RUNNER_TERMINAL_ENTER_MS : RUNNER_ENTER_MS) + 80);
     return () => { el?.removeEventListener('transitionend', onEnd); clearTimeout(timer); };
-  }, [enterPhase]);
+  }, [enterPhase, runnerPos, terminalState]);
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [focusedId, setFocusedId] = useState<string | null>(null);
   const [viewport, setViewport] = useState({ width: 0, min: TRACK_CELL_MIN_WIDTH, overlap: TRACK_CELL_OVERLAP });
@@ -242,7 +246,7 @@ export function NodeTrack({ task, agents, ctx, openTask, setToast, instances }: 
               const aria = tr('tasks.track.cellAria', { seq: c.seq, name: String(c.node.name || ''), status: statusWord || c.status, owner: label });
               const person = isHuman ? (
                 <span className="pl-track-person is-human">
-                  <span className="pl-track-ava"><Avatar agent={humanOwner} size={32} /></span>
+                  <span className="pl-track-ava"><Avatar agent={humanOwner} size={28} /></span>
                   {full ? <span className="nm2">{label}</span> : null}
                 </span>
               ) : who ? (
@@ -255,7 +259,7 @@ export function NodeTrack({ task, agents, ctx, openTask, setToast, instances }: 
                     /* 调整 24：宿主桥缺失或打开失败都要说出来，不能静默没反应。 */
                     if (!ctx || !openAgentSession(ctx, sid)) setToast?.({ text: tr('tasks.file.openFailed'), kind: 'warn' });
                   }}>
-                  <span className="pl-track-ava"><Avatar agent={who} size={32} /></span>
+                  <span className="pl-track-ava"><Avatar agent={who} size={28} /></span>
                   {full ? <span className="nm2">{label}</span> : null}
                 </button>
               ) : (
@@ -315,7 +319,7 @@ export function NodeTrack({ task, agents, ctx, openTask, setToast, instances }: 
               );
             })}
             {anchor && runnerPos != null ? (
-              <div ref={runnerRef} className={'pl-track-runner' + (enterPhase === 1 ? ' is-entering' : '')} style={{ transform: `translateX(${enterPhase === 0 && !terminalState && !prefersReducedMotion() ? 0 : runnerPos}px)` }} role="img" aria-label={tr('tasks.track.runnerAria')}>
+              <div ref={runnerRef} className={'pl-track-runner' + (enterPhase === 1 ? (terminalState ? ' is-entering-terminal' : ' is-entering') : '')} style={{ transform: `translateX(${enterPhase === 0 && !prefersReducedMotion() ? (terminalState ? runnerPos - RUNNER_TERMINAL_ENTER_OFFSET : 0) : runnerPos}px)` }} role="img" aria-label={tr('tasks.track.runnerAria')}>
                 <RunnerClip move={move.move} status={clipStatus} loop={runnerLoopMoveFor(clipStatus)} paused={!runnerInView} />
               </div>
             ) : null}
