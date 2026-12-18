@@ -244,10 +244,14 @@ export function NodeTrack({ task, agents, ctx, openTask, setToast, instances }: 
               const startedText = startedAt != null ? tr('tasks.track.started', { t: timeLabel(startedAt) }) : '';
               const promptText = String(c.node.prompt || '').trim();
               const aria = tr('tasks.track.cellAria', { seq: c.seq, name: String(c.node.name || ''), status: statusWord || c.status, owner: label });
+              const openSession = () => {
+                if (!sid) { setToast?.({ text: tr('tasks.track.noSession') }); return; }
+                /* 调整 24：宿主桥缺失或打开失败都要说出来，不能静默没反应。 */
+                if (!ctx || !openAgentSession(ctx, sid)) setToast?.({ text: tr('tasks.file.openFailed'), kind: 'warn' });
+              };
               const person = isHuman ? (
                 <span className="pl-track-person is-human">
-                  <span className="pl-track-ava"><Avatar agent={humanOwner} size={28} /></span>
-                  {full ? <span className="nm2">{label}</span> : null}
+                  <span className="pl-track-ava"><Avatar agent={humanOwner} size={40} /></span>
                 </span>
               ) : who ? (
                 <button type="button" className={'pl-track-person' + (sid ? '' : ' no-session')}
@@ -255,17 +259,13 @@ export function NodeTrack({ task, agents, ctx, openTask, setToast, instances }: 
                   aria-label={sid ? tr('tasks.openNodeSession', { name: label }) : tr('tasks.track.noSession')}
                   onClick={e => {
                     e.stopPropagation();
-                    if (!sid) { setToast?.({ text: tr('tasks.track.noSession') }); return; }
-                    /* 调整 24：宿主桥缺失或打开失败都要说出来，不能静默没反应。 */
-                    if (!ctx || !openAgentSession(ctx, sid)) setToast?.({ text: tr('tasks.file.openFailed'), kind: 'warn' });
+                    openSession();
                   }}>
-                  <span className="pl-track-ava"><Avatar agent={who} size={28} /></span>
-                  {full ? <span className="nm2">{label}</span> : null}
+                  <span className="pl-track-ava"><Avatar agent={who} size={40} /></span>
                 </button>
               ) : (
                 <span className="pl-track-person is-empty">
                   <span className="pl-track-ava pl-track-ava-empty" aria-hidden="true">—</span>
-                  {full ? <span className="nm2">—</span> : null}
                 </span>
               );
               return (
@@ -298,6 +298,14 @@ export function NodeTrack({ task, agents, ctx, openTask, setToast, instances }: 
                     </div>
                     {full ? (
                       <div className="pl-track-sub">
+                        {who && !isHuman ? (
+                          <button type="button" className="pl-track-owner"
+                            title={sid ? tr('tasks.detail.openSession') : tr('tasks.track.noSession')}
+                            aria-label={sid ? tr('tasks.openNodeSession', { name: label }) : tr('tasks.track.noSession')}
+                            onClick={e => { e.stopPropagation(); openSession(); }}>{label}</button>
+                        ) : (
+                          <span className="pl-track-owner">{label}</span>
+                        )}
                         <span className="pl-track-status">
                           <span className="pl-track-dot" aria-hidden="true" />
                           <span className="pl-track-status-txt">{statusWord}</span>

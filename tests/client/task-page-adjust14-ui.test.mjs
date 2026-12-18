@@ -72,7 +72,8 @@ test('调整 16(c)/19：倾斜角由卡片宽度纯函数算出，左右两端�
 });
 
 test('调整 16(d)：人工节点渲染真人头像与名字，非活跃只变浅不去色', () => {
-  assert.match(nodeTrackTsx, /className="pl-track-person is-human"[^>]*>[\s\S]*?<Avatar agent=\{humanOwner\} size=\{28\} \/>[\s\S]*?\{full \? <span className="nm2">\{label\}<\/span> : null\}/, '人工节点不是按钮且用真人头像/名字（名字下的 nm2 只在展示状态）');
+  assert.match(nodeTrackTsx, /<span className="pl-track-person is-human">\s*<span className="pl-track-ava"><Avatar agent=\{humanOwner\} size=\{40\} \/><\/span>\s*<\/span>/, '人工节点不是按钮，左栏只放真人头像');
+  assert.match(nodeTrackTsx, /<div className="pl-track-sub">[\s\S]*?className="pl-track-owner"[\s\S]*?pl-track-status/, '调整 40：真人名字也在第二行、状态标签左侧');
   assert.match(nodeTrackTsx, /const nodeAssignee = String\(c\.node\.assigneeName \|\| ''\)\.trim\(\)/, '名字取 assigneeName');
   assert.match(nodeTrackTsx, /avatarSeed: c\.node\.assigneeAvatarSeed/, '头像种子取 assigneeAvatarSeed');
   assert.match(nodeTrackTsx, /avatarColor: c\.node\.assigneeAvatarColor/, '头像颜色取 assigneeAvatarColor');

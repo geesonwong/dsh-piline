@@ -91,9 +91,7 @@ background:color-mix(in srgb,var(--pl-track-tone) var(--pl-track-tint),var(--dsw
 .pl-track-seq-ava{position:absolute;left:calc(var(--pl-track-band-width) + var(--pl-track-pad-compact) + 1px);top:var(--pl-track-pad-compact);box-sizing:border-box;flex:none;width:var(--pl-badge-h);height:var(--pl-badge-h);min-width:0;min-height:0;margin:0;padding:0;display:flex;align-items:center;justify-content:center;border:var(--pl-badge-border) solid currentColor;border-radius:var(--pl-badge-radius);background:transparent;color:var(--dsw-alias-label-primary);font-family:ui-monospace,Menlo,monospace;font-size:var(--pl-badge-fs);font-weight:700;line-height:1;font-variant-numeric:tabular-nums;vertical-align:top;opacity:1;transform:scale(1);pointer-events:none;transition:opacity var(--pl-dur-2) ease,transform var(--pl-dur-2) ease}
 /* 调整 26：展示态左栏按内容高度排（不再撑满卡片内容盒），头像+名字靠左上、与右栏第一行对齐；否则左栏占满整个内容区会把第三行与说明挤出卡片。 */
 .pl-track-cell:hover .pl-track-left,.pl-track-cell:focus-within .pl-track-left,.pl-track-cell.is-active .pl-track-left{justify-content:flex-start;height:auto;align-self:flex-start}
-/* 调整 39：展示态头像与名字不再在 48px 左栏里水平居中，改为左对齐；头像左边距 = 上边距 = 卡片内边距，不再随名字栏加宽而变大。 */
-.pl-track-cell:hover .pl-track-person,.pl-track-cell:focus-within .pl-track-person,.pl-track-cell.is-active .pl-track-person{align-items:flex-start}
-.pl-track-cell:hover .pl-track-person .nm2,.pl-track-cell:focus-within .pl-track-person .nm2,.pl-track-cell.is-active .pl-track-person .nm2{text-align:left}
+/* 调整 40：展示态左栏只放头像（40px，占原来头像+名字的高度）；名字移至右栏第二行、环节状态左侧。 */
 .pl-track-cell:hover .pl-track-seq-ava,.pl-track-cell:focus-within .pl-track-seq-ava,.pl-track-cell.is-active .pl-track-seq-ava{opacity:0;transform:scale(.8)}
 .pl-track-cell:hover .pl-track-ava,.pl-track-cell:focus-within .pl-track-ava,.pl-track-cell.is-active .pl-track-ava{opacity:1;transform:scale(1)}
 /* 调整 26/38：标题字号与字重分状态切换（默认 sm/400 不比任务标题大，展示 lg/700），不做 font-size 过渡（过渡会让文字发虚并反复回流）。 */
@@ -112,10 +110,11 @@ background:color-mix(in srgb,var(--pl-track-tone) var(--pl-track-tint),var(--dsw
 .pl-root .pl-track-person{font-size:var(--pl-font-xs)}
 .pl-track-person.is-human,.pl-track-person.is-empty{cursor:default;color:var(--dsw-alias-label-secondary)}
 .pl-track-person:focus-visible{outline:2px solid color-mix(in srgb,var(--dsw-alias-brand-primary) 40%,transparent);outline-offset:2px}
-.pl-track-person .nm2{width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;text-align:center;font-size:var(--pl-font-xs);line-height:12px;color:var(--dsw-alias-label-secondary)}
-.pl-track-cell.is-live .pl-track-person .nm2,.pl-track-cell:hover .pl-track-person .nm2,.pl-track-cell:focus-within .pl-track-person .nm2,.pl-track-cell.is-active .pl-track-person .nm2{color:var(--dsw-alias-label-primary)}
-button.pl-track-person:hover .nm2{text-decoration:underline;text-underline-offset:2px}
-.pl-track-ava{display:flex;align-items:center;justify-content:center;flex:none;width:var(--pl-track-avatar);height:var(--pl-track-avatar);line-height:0;border-radius:9px;overflow:hidden;opacity:0;transform:scale(.8);transition:opacity var(--pl-dur-2) ease,transform var(--pl-dur-2) ease}
+/* 调整 40：Agent 名字移到第二行（环节状态左侧），超长省略；点击名字与头像同样打开对应会话。 */
+.pl-track-owner{flex:0 1 auto;min-width:0;max-width:100%;padding:0;border:0;background:none;font-family:inherit;font-size:var(--pl-font-xs);line-height:12px;color:var(--dsw-alias-label-primary);text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+button.pl-track-owner{cursor:pointer}
+button.pl-track-owner:hover{text-decoration:underline;text-underline-offset:2px}
+.pl-track-ava{display:flex;align-items:center;justify-content:center;flex:none;width:var(--pl-track-avatar);height:var(--pl-track-avatar);line-height:0;border-radius:calc(var(--pl-track-avatar) * .28);overflow:hidden;opacity:0;transform:scale(.8);transition:opacity var(--pl-dur-2) ease,transform var(--pl-dur-2) ease}
 .pl-track-cell:hover .pl-track-person.no-session .pl-track-ava,.pl-track-cell:focus-within .pl-track-person.no-session .pl-track-ava,.pl-track-cell.is-active .pl-track-person.no-session .pl-track-ava{opacity:.55}
 .pl-track-ava-empty{background:var(--dsw-alias-bg-layer-2);box-shadow:inset 0 0 0 1px var(--dsw-alias-border-l1);color:var(--dsw-alias-label-secondary)}
 .pl-track-ava-empty{font-size:var(--pl-font-xs)}

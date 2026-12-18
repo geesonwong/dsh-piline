@@ -23,8 +23,8 @@ test('调整 25 ①：默认状态 DOM 里没有状态行 / 结束时间 / 耗�
   has(cell, /\{full && promptText \? <div className="pl-track-desc"/, '说明只在展示状态进 DOM');
   assert.match(tsx, /<div className="pl-track-left">\s*<span className="pl-track-seq-ava" aria-hidden="true">\{c\.seq\}<\/span>/, '调整 26：默认状态左边是序号块');
   assert.equal(/className="pl-track-sub">/.test(cell.replace(/\{full \? \(\s*<div className="pl-track-sub">/, '')), false, '状态行没有不带条件的第二处渲染');
-  assert.equal((tsx.match(/\{full \? <span className="nm2">\{label\}<\/span> : null\}/g) || []).length, 2, '头像下的名字（真人 / Agent 两处）只在展示状态');
-  assert.equal(/<span className="nm2">\{label\}<\/span>\s*<\/span>/.test(tsx), false, '没有不带条件的名字');
+  assert.equal((tsx.match(/className="pl-track-owner"/g) || []).length, 2, '第二行 Agent 名字（按钮 / span 两处）只在展示状态');
+  assert.equal(/className="nm2"/.test(tsx), false, '旧的头像下方名字已移除');
   /* 默认状态只有两样：头像 + 环节名 */
   has(cell, /<div className="pl-track-left">/, '左栏');
   has(cell, /<span className="pl-track-name" title=\{String\(c\.node\.name \|\| ''\)\}>\{String\(c\.node\.name \|\| ''\)\}<\/span>/, '环节名，title 放全名');
