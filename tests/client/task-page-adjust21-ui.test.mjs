@@ -25,11 +25,12 @@ test('调整 21 A：五行内容——第二行结束时间、第三行耗时+�
   assert.match(nodeTrackTsx, /const promptText = String\(c\.node\.prompt \|\| ''\)\.trim\(\)/, '说明取 node.prompt');
   const desc = rule('pl-track-desc');
   assert.match(desc, /display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2/, '两行截断');
-  assert.match(desc, /max-height:0;[\s\S]*overflow:hidden/, '默认收起');
-  assert.match(desc, /left:var\(--pl-track-pad\);right:8px/, '左缘 = 卡片左内边距');
-  assert.match(desc, /line-height:14px/, '说明行距 14px（调整 22：12 → 14）');
-  assert.match(onRule('pl-track-desc'), /max-height:28px;margin-top:1px/, '展示状态展开两行（14px × 2）');
-  assert.match(onRule('pl-track-extra'), /max-height:17px;margin-top:1px/, '展示状态展开第三行');
+  assert.match(desc, /flex:0 0 100%/, '调整 29：文档流里占满一行，左缘 = 卡片内边距');
+  assert.match(desc, /line-height:var\(--pl-track-desc-lh\)/, '调整 29：行高走令牌（1.5）');
+  assert.match(tokensCss, /--pl-track-desc-lh:1\.5/, '调整 29：说明行高 1.5');
+  assert.match(desc, /font-size:var\(--pl-font-sm\)/, '调整 29：说明字号 sm');
+  assert.ok(!/max-height/.test(desc), '调整 29：不再用 max-height 收起');
+  assert.match(rule('pl-track-extra'), /flex:0 0 100%/, '调整 29：追加行同为文档流一行');
   for (const k of ['tasks.track.duration']) assert.equal(typeof dict.zh[k], 'string') && assert.equal(typeof dict.en[k], 'string');
   assert.deepEqual([dict.zh['tasks.track.duration'], dict.en['tasks.track.duration']], ['耗时 {d}', 'Duration {d}']);
   assert.equal(dict.zh['tasks.track.notStarted'], undefined, '调整 22：「未开始」文案键已删除');
@@ -46,15 +47,13 @@ test('调整 21 B3：第一行加大一档，第一二行 ≈ 头像+名字；�
   const pad = num(/--pl-track-pad:(\d+)px/), ava = num(/--pl-track-avatar:(\d+)px/), h = num(/--pl-track-card-h:(\d+)px/), hx = num(/--pl-track-card-h-expanded:(\d+)px/);
   const rows12 = 24 + 2 + 17, leftCol = ava + 1 + 12;
   assert.ok(Math.abs(rows12 - leftCol) <= 2, `第一二行 ${rows12}px ≈ 头像+名字 ${leftCol}px`);
-  const extraTop = pad + ava + 15, descTop = pad + ava + 33;
-  assert.equal(extraTop, pad + leftCol + 2, '第三行紧贴头像+名字之下（留 2px）');
-  assert.match(rule('pl-track-extra'), new RegExp(`top:calc\\(var\\(--pl-track-pad\\) \\+ var\\(--pl-track-avatar\\) \\+ ${extraTop - pad - ava}px\\)`), `第三行 top = ${extraTop}px`);
-  assert.match(rule('pl-track-extra'), /left:var\(--pl-track-pad\)/, '第三行从卡片左边开始（与内边距同令牌）');
-  assert.match(rule('pl-track-desc'), new RegExp(`top:calc\\(var\\(--pl-track-pad\\) \\+ var\\(--pl-track-avatar\\) \\+ ${descTop - pad - ava}px\\)`), `第四行 top = ${descTop}px`);
-  const bottom = descTop + 1 + 28;
-  assert.equal(hx, bottom + (hx - bottom), '展开高度是整数像素');
+  /* 调整 29：第三行与说明改为文档流，落在左右两栏之下、卡片内边距之内 */
+  assert.match(rule('pl-track-cell'), /flex-wrap:wrap;gap:1px var\(--pl-track-col-gap\)/, '调整 29/37：可折行，折行行距 1px');
+  assert.match(rule('pl-track-extra'), /flex:0 0 100%/, '第三行占满一行');
+  assert.match(rule('pl-track-desc'), /flex:0 0 100%/, '说明占满一行');
+  const extraH = 1 + 17, descH = 1 + 34.5, bottom = pad + 24 + 2 + 17 + extraH + descH + 8;
   assert.ok(hx >= bottom, `展开高度 ${hx}px ≥ 五行底 ${bottom}px`);
-  assert.ok(hx - bottom <= 8, `五行底下只留 ${hx - bottom}px 内边距`);
+  assert.ok(hx - bottom <= 2, `五行底下只留 ${hx - bottom}px（向上取整到整数像素）`);
   assert.equal(h, 32, '调整 25：默认状态高度 65 → 32（减半取整），只容头像 22px + 上下边框');
   assert.ok(h >= 22 + 2, `默认高度 ${h}px 容得下 22px 头像`);
 });
@@ -69,10 +68,10 @@ test('调整 21 B2/22：卡片距上方跑道 3px，与下一条任务零距离�
   assert.match(rule('pl-track-cell'), /transform:rotate\(0deg\)[^}]*transform-origin:0 50%/, '默认摆正，原点在左侧中点，无下沉量');
 });
 
-test('调整 21 B4/26：序号块 = 浅灰底、无边框、次级灰字、小号；减少动态下说明与切换都不过渡', () => {
+test('调整 21 B4/26（调整 34/36）：序号块透明底、1px 边框、字色随主题，字号加粗走令牌；减少动态下说明与切换都不过渡', () => {
   const seq = rule('pl-track-seq-ava');
-  assert.match(seq, /background:var\(--dsw-alias-border-l2\)/, '浅灰底');
-  assert.doesNotMatch(seq, /border:(?!0)/, '无边框');
-  assert.match(seq, /font-size:var\(--pl-font-xs\);font-weight:700/, '小号加粗');
-  assert.match(tasksCss, /@media \(prefers-reduced-motion: reduce\)\{\.pl-track-cell,\.pl-track-extra,\.pl-track-desc,\.pl-track-ava,\.pl-track-seq-ava\{transition:none\}\.pl-track-cell,\.pl-track-cell\.is-active,\.pl-track-cell\.is-leaving:not\(\.is-active\)\{animation:none\}\}/, '减少动态下不过渡、不播掀卡动效');
+  assert.match(seq, /background:transparent/, '调整 34：透明底');
+  assert.match(seq, /border:var\(--pl-badge-border\) solid currentColor/, '调整 34/35：1px 边框 = 字色');
+  assert.match(seq, /font-size:var\(--pl-badge-fs\);font-weight:700/, '加粗，字号走共用令牌');
+  assert.match(tasksCss, /@media \(prefers-reduced-motion: reduce\)\{\.pl-track-cell,\.pl-track-ava,\.pl-track-seq-ava\{transition:none\}\.pl-track-cell,\.pl-track-cell\.is-active,\.pl-track-cell\.is-leaving:not\(\.is-active\)\{animation:none\}\}/, '减少动态下不过渡、不播掀卡动效');
 });

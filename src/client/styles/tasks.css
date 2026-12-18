@@ -15,7 +15,7 @@
 .pl-status-check{display:flex;align-items:center;gap:8px;flex:1 1 auto;min-width:0;padding:4px 6px;border-radius:var(--pl-radius-1);cursor:pointer}.pl-status-check:hover{background:var(--dsw-alias-bg-layer-2)}
 .pl-status-focus{flex:none;display:inline-grid;place-items:center;width:20px;height:20px;margin-right:2px;padding:0;border:0;border-radius:var(--pl-radius-1);background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer}
 .pl-status-focus:hover{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-brand-primary)}.pl-status-focus.on{color:var(--dsw-alias-brand-primary)}
-.pl-task-group{margin-bottom:10px;max-width:100%;min-width:0;border:1px solid var(--dsw-alias-border-l1);border-radius:var(--pl-radius-3);background:var(--dsw-alias-bg-layer-1);overflow:hidden}
+.pl-task-group{padding-bottom:var(--pl-track-bottom-reserve);margin-bottom:10px;max-width:100%;min-width:0;border:1px solid var(--dsw-alias-border-l1);border-radius:var(--pl-radius-3);background:var(--dsw-alias-bg-layer-1);overflow:hidden}
 .pl-inbox-badge,.pl-tab-badge{display:inline-grid;place-items:center;flex:none;background:var(--dsw-alias-state-warn-primary);color:var(--dsw-alias-bg-base);font-family:ui-monospace,Menlo,monospace;font-size:var(--pl-font-micro);font-weight:700}
 .pl-inbox-badge{min-width:18px;height:18px;padding:0 5px;border-radius:9px} .pl-tab-badge{min-width:16px;height:16px;margin-left:6px;padding:0 4px;border-radius:8px}
 .pl-root.compact .pl-agent-detail .pl-agent-usage-row .u{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:break-word}
@@ -44,9 +44,10 @@
 .pl-track-inner{position:relative;width:100%;min-width:0;vertical-align:top;padding:var(--pl-track-gap) 0 0;overflow:visible}
 /* 调整 26：父容器给透视距离，卡片掀到前面时带 rotateX 的立体感。 */
 .pl-track-cells{position:relative;width:100%;height:var(--pl-track-card-h);overflow:visible;perspective:var(--pl-track-perspective)}
-.pl-track-cell{position:absolute;top:0;display:flex;align-items:center;gap:var(--pl-track-col-gap);min-width:var(--pl-track-cell-min);height:var(--pl-track-card-h);box-sizing:border-box;/* 调整 25/26：默认状态 = 32px 紧凑条：序号块 + 小一号的环节名同一行垂直居中，上/左/下三边同一个内边距令牌；近直角、内容随高度裁切；默认与展示两个静止态都摆正，只在过渡中途做小角度倾斜（调整 27）；序号块到状态色带右缘的左距与到卡片内容区的上/下距相等（同一个内边距令牌）。 */
-padding:var(--pl-track-pad-compact) 8px var(--pl-track-pad-compact);--pl-track-name-fs:var(--pl-font-md);align-items:center;gap:var(--pl-track-col-gap);border:1px solid var(--dsw-alias-border-l1);border-radius:2px;scroll-margin-bottom:calc(var(--pl-track-card-h-expanded) - var(--pl-track-card-h) - var(--pl-track-gap));/* 调整 19：所有卡片都带一层极浅的自身状态色底（比例按主题取 --pl-track-tint）。 */
-background:color-mix(in srgb,var(--pl-track-tone) var(--pl-track-tint),var(--dsw-alias-bg-layer-1));color:var(--dsw-alias-label-secondary);line-height:1.07;cursor:pointer;overflow:hidden;box-shadow:var(--pl-track-card-shadow-rest);transform:rotate(0deg);transform-origin:0 50%;transform-style:preserve-3d;transition:height var(--pl-dur-2) ease,padding var(--pl-dur-2) ease,border-radius var(--pl-dur-2) ease,border-color var(--pl-dur-2),background var(--pl-dur-2),color var(--pl-dur-2),box-shadow var(--pl-dur-2),transform var(--pl-dur-2) ease}
+.pl-track-cell{position:absolute;top:0;display:flex;align-items:center;flex-wrap:wrap;gap:1px var(--pl-track-col-gap);min-width:var(--pl-track-cell-min);height:var(--pl-track-card-h);box-sizing:border-box;/* 调整 25/26：默认状态 = 32px 紧凑条：序号块 + 小一号的环节名同一行垂直居中，上/左/下三边同一个内边距令牌；近直角、内容随高度裁切；默认与展示两个静止态都摆正，只在过渡中途做小角度倾斜（调整 27）；序号块到状态色带右缘的左距与到卡片内容区的上/下距相等（同一个内边距令牌）。 */
+/* 调整 37：默认态也画状态色带（::before 始终存在），左内边距要把色宽带算进去，序号块才不会压在色带上；到色带右缘的左距 = 上/下距。 */
+padding:var(--pl-track-pad-compact) 8px var(--pl-track-pad-compact) calc(var(--pl-track-pad-compact) + var(--pl-track-band-width));--pl-track-name-fs:var(--pl-font-md);align-items:center;gap:1px var(--pl-track-col-gap);border:1px solid var(--dsw-alias-border-l1);border-radius:2px;scroll-margin-bottom:calc(var(--pl-track-card-h-expanded) - var(--pl-track-card-h) - var(--pl-track-gap) - var(--pl-track-lift-y));/* 调整 19：所有卡片都带一层极浅的自身状态色底（比例按主题取 --pl-track-tint）。 */
+background:color-mix(in srgb,var(--pl-track-tone) var(--pl-track-tint),var(--dsw-alias-bg-layer-1));color:var(--dsw-alias-label-secondary);line-height:1.07;cursor:pointer;overflow:hidden;box-shadow:var(--pl-track-card-shadow-rest);transform:rotate(0deg);transform-origin:0 50%;transform-style:preserve-3d;transition:height var(--pl-track-expand-dur) var(--pl-track-flip-ease),padding var(--pl-track-expand-dur) var(--pl-track-flip-ease),border-radius var(--pl-track-expand-dur) var(--pl-track-flip-ease),width var(--pl-track-expand-dur) var(--pl-track-flip-ease),left var(--pl-track-expand-dur) var(--pl-track-flip-ease),box-shadow var(--pl-track-expand-dur) var(--pl-track-flip-ease),border-color var(--pl-track-expand-dur) var(--pl-track-flip-ease),background var(--pl-track-expand-dur) var(--pl-track-flip-ease),color var(--pl-track-expand-dur) var(--pl-track-flip-ease),transform var(--pl-track-expand-dur) var(--pl-track-flip-ease)}
 .pl-track-cell::before{content:"";position:absolute;left:0;top:0;bottom:0;width:var(--pl-track-band-width);background:var(--pl-track-tone);transition:background var(--pl-dur-2)}
 .pl-track-cell:focus-visible{outline:2px solid color-mix(in srgb,var(--dsw-alias-brand-primary) 40%,transparent);outline-offset:2px}
 .pl-track-cell.tone-success,.pl-track-pcell.tone-success{--pl-track-tone:var(--pl-track-success)}
@@ -58,13 +59,18 @@ background:color-mix(in srgb,var(--pl-track-tone) var(--pl-track-tint),var(--dsw
 /* 运行状态（running/paused/awaiting/blocked）底色更明显：进行中用更亮的橙色，其余用自身状态色的同等比例。 */
 .pl-track-cell.is-live{background:color-mix(in srgb,var(--pl-track-tone) var(--pl-track-tint-live),var(--dsw-alias-bg-layer-1));border-color:var(--pl-track-tone);color:var(--dsw-alias-label-primary)}
 .pl-track-cell.is-running{background:color-mix(in srgb,var(--pl-track-running) var(--pl-track-tint-live),var(--dsw-alias-bg-layer-1))}
-.pl-track-cell:hover,.pl-track-cell:focus-within,.pl-track-cell.is-active{--pl-track-name-fs:var(--pl-font-lg);border-color:var(--pl-track-tone);color:var(--dsw-alias-label-primary);height:var(--pl-track-card-h-expanded);padding:var(--pl-track-pad) 8px 8px calc(var(--pl-track-pad) + var(--pl-track-band-width));border-radius:var(--pl-radius-3);align-items:flex-start;box-shadow:var(--pl-track-card-shadow-hover);transform:rotate(0deg)}
+/* 调整 37：修复调整 30 的回归——下面这条选择器列表曾被注释截断，导致 :hover / :focus-within 只拿到 min-width:250、拿不到展开样式。 */
+.pl-track-cell:hover,.pl-track-cell:focus-within,.pl-track-cell.is-active{--pl-track-name-fs:var(--pl-font-lg);border-color:var(--pl-track-tone);color:var(--dsw-alias-label-primary);height:var(--pl-track-card-h-expanded);padding:var(--pl-track-pad) 8px 8px calc(var(--pl-track-pad) + var(--pl-track-band-width));border-radius:var(--pl-radius-3);align-items:flex-start;box-shadow:var(--pl-track-card-shadow-hover);transform:rotate(0deg) translateY(var(--pl-track-lift-y))}
+/* 展示状态最小宽度只挂在 .is-active：离开时由 width 过渡自己收回，避免类摘掉的瞬间从 250 跳到布局宽度。 */
+.pl-track-cell.is-active{min-width:var(--pl-track-cell-min-expanded)}
 /* 调整 26 掀卡：进入 = 从被压住的倾斜位置微微下沉、放大并带一点 rotateX 掀到正对视角，阴影由浅到深；离开 = 反向盖回去（约 2/3 时长），由 .is-leaving 触发。 */
 .pl-track-cell.is-active{animation:pl-track-flip var(--pl-track-flip-dur) var(--pl-track-flip-ease) both}
 .pl-track-cell.is-leaving:not(.is-active){animation:pl-track-flip-back var(--pl-track-flip-back-dur) var(--pl-track-flip-ease) both}
-@keyframes pl-track-flip{0%{transform:rotate(0deg) translateY(0) scale(1);box-shadow:var(--pl-track-card-shadow-rest)}var(--pl-track-flip-dip-at,45%){transform:rotate(var(--pl-track-tilt)) rotateY(var(--pl-track-flip-ry)) rotateX(var(--pl-track-flip-rx)) translateY(var(--pl-track-flip-dip)) scale(var(--pl-track-flip-scale));box-shadow:var(--pl-track-card-shadow-hover)}100%{transform:rotate(0deg) translateY(0) scale(1);box-shadow:var(--pl-track-card-shadow-hover)}}
-@keyframes pl-track-flip-back{0%{transform:rotate(0deg) translateY(0) scale(1);box-shadow:var(--pl-track-card-shadow-hover)}var(--pl-track-flip-dip-at,45%){transform:rotate(calc(var(--pl-track-tilt) * -1)) rotateY(calc(var(--pl-track-flip-ry) * -1)) translateY(calc(var(--pl-track-flip-dip) * 0.5)) scale(1);box-shadow:var(--pl-track-card-shadow-rest)}100%{transform:rotate(0deg) translateY(0) scale(1);box-shadow:var(--pl-track-card-shadow-rest)}}
-.pl-track-left{position:relative;flex:0 0 var(--pl-track-left-w);display:flex;flex-direction:column;align-items:center;justify-content:flex-start;min-width:0;height:auto;padding:0}
+/* 调整 31：进入 = 原位 → 中段小角度倾斜并开始上浮 → 摆正、上浮到位（不倾斜），阴影由浅到深。 */
+@keyframes pl-track-flip{0%{transform:rotate(0deg) translateY(0) scale(1);box-shadow:var(--pl-track-card-shadow-rest)}var(--pl-track-flip-dip-at,45%){transform:rotate(var(--pl-track-tilt)) rotateY(var(--pl-track-flip-ry)) rotateX(var(--pl-track-flip-rx)) translateY(calc(var(--pl-track-lift-y) * 0.5)) scale(var(--pl-track-flip-scale));box-shadow:var(--pl-track-card-shadow-hover)}100%{transform:rotate(0deg) translateY(var(--pl-track-lift-y)) scale(1);box-shadow:var(--pl-track-card-shadow-hover)}}
+/* 调整 31：离开 = 上浮位 → 中段反向小角度倾斜、回到一半高度 → 原位，阴影收回。 */
+@keyframes pl-track-flip-back{0%{transform:rotate(0deg) translateY(var(--pl-track-lift-y)) scale(1);box-shadow:var(--pl-track-card-shadow-hover)}var(--pl-track-flip-dip-at,45%){transform:rotate(calc(var(--pl-track-tilt) * -1)) rotateY(calc(var(--pl-track-flip-ry) * -1)) translateY(calc(var(--pl-track-lift-y) * 0.5)) scale(1);box-shadow:var(--pl-track-card-shadow-hover)}100%{transform:rotate(0deg) translateY(0) scale(1);box-shadow:var(--pl-track-card-shadow-rest)}}
+.pl-track-left{position:relative;flex:0 0 var(--pl-track-left-w);display:flex;flex-direction:column;align-items:center;justify-content:flex-start;min-width:0;height:100%;padding:0}
 /* 调整 25：默认状态左栏收窄到头像本身，名字与头像同行。 */
 /* 调整 26：默认状态左栏 = 序号块宽度；展示状态 = 头像宽度。 */
 .pl-track-cell:not(:hover):not(:focus-within):not(.is-active) .pl-track-left{flex-basis:var(--pl-track-seq-size)}
@@ -72,7 +78,10 @@ background:color-mix(in srgb,var(--pl-track-tone) var(--pl-track-tint),var(--dsw
 /* 调整 21：第一行字号加大一档；第一、二行（24 + 2 + 17 = 43px）≈ 左栏头像 + 名字（32 + 1 + 12 = 45px）。 */
 .pl-track-head{display:flex;align-items:center;gap:5px;height:24px;min-width:0;overflow:hidden}
 /* 调整 26：序号块与头像叠在左栏同一位置（垂直居中），用透明度 + 缩放交叉淡入：默认序号可见，展示状态换头像。 */
-.pl-track-seq-ava{position:absolute;left:0;top:50%;translate:0 -50%;box-sizing:border-box;flex:none;width:var(--pl-track-seq-size);height:var(--pl-track-seq-size);min-width:0;min-height:0;margin:0;padding:0;display:flex;align-items:center;justify-content:center;border:0;border-radius:var(--pl-radius-1);background:var(--dsw-alias-border-l2);color:var(--dsw-alias-label-secondary);font-family:ui-monospace,Menlo,monospace;font-size:var(--pl-font-xs);font-weight:700;line-height:1;font-variant-numeric:tabular-nums;vertical-align:top;opacity:1;transform:scale(1);pointer-events:none;transition:opacity var(--pl-dur-2) ease,transform var(--pl-dur-2) ease}
+/* 调整 36：序号块撑满左栏（= 卡片内容盒），top:0 不居中——上 / 左 / 下三距都正好是内边距，零余量。 */
+.pl-track-seq-ava{position:absolute;left:0;top:0;box-sizing:border-box;flex:none;width:var(--pl-badge-h);height:100%;min-width:0;min-height:0;margin:0;padding:0;display:flex;align-items:center;justify-content:center;border:var(--pl-badge-border) solid currentColor;border-radius:var(--pl-badge-radius);background:transparent;color:var(--dsw-alias-label-primary);font-family:ui-monospace,Menlo,monospace;font-size:var(--pl-badge-fs);font-weight:700;line-height:1;font-variant-numeric:tabular-nums;vertical-align:top;opacity:1;transform:scale(1);pointer-events:none;transition:opacity var(--pl-dur-2) ease,transform var(--pl-dur-2) ease}
+/* 调整 36：展示态头像保持固定尺寸，在左栏用 flex 垂直居中（不用绝对定位）。 */
+.pl-track-cell:hover .pl-track-left,.pl-track-cell:focus-within .pl-track-left,.pl-track-cell.is-active .pl-track-left{justify-content:center}
 .pl-track-cell:hover .pl-track-seq-ava,.pl-track-cell:focus-within .pl-track-seq-ava,.pl-track-cell.is-active .pl-track-seq-ava{opacity:0;transform:scale(.8)}
 .pl-track-cell:hover .pl-track-ava,.pl-track-cell:focus-within .pl-track-ava,.pl-track-cell.is-active .pl-track-ava{opacity:1;transform:scale(1)}
 /* 调整 26：标题字号分状态切换（默认小一号 md，展示 lg），不做 font-size 过渡（过渡会让文字发虚并反复回流）。 */
@@ -84,12 +93,8 @@ background:color-mix(in srgb,var(--pl-track-tone) var(--pl-track-tint),var(--dsw
 .pl-track-status-txt{flex:none;font-size:var(--pl-font-xs);font-weight:600;line-height:1;color:var(--pl-track-tone);white-space:nowrap}
 .pl-track-last{flex:none;margin-left:auto;display:inline-flex;align-items:center;min-width:0;white-space:nowrap}
 .pl-track-last .pl-time{font-size:var(--pl-font-micro);line-height:1;white-space:nowrap;font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-secondary)}
-/* 调整 21：第三行在头像 + 名字之下（top = 上内边距 + 头像 32 + 名字区 15），左缘 = 卡片左内边距；默认收起，展示状态展开。 */
-.pl-track-extra{position:absolute;left:var(--pl-track-pad);right:8px;top:calc(var(--pl-track-pad) + var(--pl-track-avatar) + 15px);display:flex;align-items:center;gap:4px;height:17px;max-height:0;margin-top:0;min-width:0;overflow:hidden;white-space:nowrap;font-size:var(--pl-font-micro);line-height:1;color:var(--dsw-alias-label-secondary);transition:max-height var(--pl-dur-2) ease,margin var(--pl-dur-2) ease}
-.pl-track-cell:hover .pl-track-extra,.pl-track-cell:focus-within .pl-track-extra,.pl-track-cell.is-active .pl-track-extra{max-height:17px;margin-top:1px}
-/* 调整 21：第四、五行 = 环节说明，两行截断（10.5px / 12px × 2 = 24px）；为空不渲染。 */
-.pl-track-desc{position:absolute;left:var(--pl-track-pad);right:8px;top:calc(var(--pl-track-pad) + var(--pl-track-avatar) + 33px);max-height:0;margin-top:0;overflow:hidden;font-size:var(--pl-font-xs);line-height:14px;color:var(--dsw-alias-label-secondary);white-space:normal;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;transition:max-height var(--pl-dur-2) ease,margin var(--pl-dur-2) ease}
-.pl-track-cell:hover .pl-track-desc,.pl-track-cell:focus-within .pl-track-desc,.pl-track-cell.is-active .pl-track-desc{max-height:28px;margin-top:1px}
+.pl-track-extra{flex:0 0 100%;display:flex;align-items:center;gap:4px;min-width:0;overflow:hidden;white-space:nowrap;font-size:var(--pl-font-micro);line-height:17px;color:var(--dsw-alias-label-secondary)}
+.pl-track-desc{flex:0 0 100%;overflow:hidden;font-size:var(--pl-font-sm);line-height:var(--pl-track-desc-lh);color:var(--dsw-alias-label-secondary);white-space:normal;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}
 .pl-track-tag{flex:none;display:inline-flex;align-items:center;height:17px;padding:0 4px;border-radius:5px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);font-size:var(--pl-font-micro);line-height:1;white-space:nowrap;font-variant-numeric:tabular-nums;box-shadow:inset 0 0 0 1px var(--dsw-alias-border-l1)}
 .pl-track-person{display:flex;flex-direction:column;align-items:center;gap:1px;width:100%;min-width:0;padding:0;border:0;border-radius:var(--pl-radius-1);background:transparent;color:inherit;font-family:inherit;font-size:var(--pl-font-xs);text-align:center;cursor:pointer}
 .pl-root .pl-track-person{font-size:var(--pl-font-xs)}
@@ -102,9 +107,11 @@ button.pl-track-person:hover .nm2{text-decoration:underline;text-underline-offse
 .pl-track-cell:hover .pl-track-person.no-session .pl-track-ava,.pl-track-cell:focus-within .pl-track-person.no-session .pl-track-ava,.pl-track-cell.is-active .pl-track-person.no-session .pl-track-ava{opacity:.55}
 .pl-track-ava-empty{background:var(--dsw-alias-bg-layer-2);box-shadow:inset 0 0 0 1px var(--dsw-alias-border-l1);color:var(--dsw-alias-label-secondary)}
 .pl-track-ava-empty{font-size:var(--pl-font-xs)}
-@media (prefers-reduced-motion: reduce){.pl-track-cell,.pl-track-extra,.pl-track-desc,.pl-track-ava,.pl-track-seq-ava{transition:none}.pl-track-cell,.pl-track-cell.is-active,.pl-track-cell.is-leaving:not(.is-active){animation:none}}
+@media (prefers-reduced-motion: reduce){.pl-track-cell,.pl-track-ava,.pl-track-seq-ava{transition:none}.pl-track-cell,.pl-track-cell.is-active,.pl-track-cell.is-leaving:not(.is-active){animation:none}}
 /* 调整 10：跑道贴卡片上沿；小人脚踩卡片顶边、身体在上沿之上；已跑过路段为草地，未跑为沙土，奔跑时脚下扬灰/喷气。 */
 .pl-track-runway{position:absolute;left:0;right:0;top:-5px;height:5px;border-radius:3px;background:linear-gradient(90deg,var(--pl-runway-grass) 0%,var(--pl-runway-grass) var(--pl-runway-grass-end,0%),var(--pl-runway-sand) var(--pl-runway-sand-start,100%),var(--pl-runway-sand) 100%);box-shadow:inset 0 -1px 0 color-mix(in srgb,var(--dsw-alias-label-secondary) 30%,transparent);z-index:18;pointer-events:none}
+/* 调整 34：出场动画——从最左端（translateX(0)）过渡到锚点，1 秒；进入常规定位后走下面的 .5s。 */
+.pl-track-runner.is-entering{transition:transform var(--pl-runner-enter-dur) var(--pl-runner-enter-ease)}
 .pl-track-runner{position:absolute;left:0;bottom:100%;width:calc(var(--pl-runner-w));height:var(--pl-runner-h);margin-left:calc(var(--pl-runner-w) / -2);z-index:32;color:var(--dsw-alias-brand-primary);pointer-events:none;will-change:transform;transition:transform .5s cubic-bezier(.34,1.56,.64,1)}
 /* v0.5 调整 15：小人本体改由 .pl-runclip* 画（见本文件末尾）；旧关节小人与 CSS 画的那套扬灰粒子已删除，扬灰由素材自带。 */
 .pl-task-progress-cells{display:flex;align-items:center;gap:2px;width:100%;height:7px}
@@ -113,11 +120,20 @@ button.pl-track-person:hover .nm2{text-decoration:underline;text-underline-offse
 .pl-track-pcell.is-dim{background:color-mix(in srgb,var(--pl-track-tone) 45%,var(--pl-track-pcell-off))}
 .pl-colpop{position:absolute;top:calc(100% + 6px);z-index:36;width:252px;max-height:min(420px,60vh);overflow:auto;padding:var(--pl-space-2);background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l1);border-radius:10px;box-shadow:0 10px 30px rgba(0,0,0,.14);display:flex;flex-direction:column;gap:2px}
 .pl-colpop-head{display:flex;align-items:center;gap:6px;padding:2px 4px 6px;margin-bottom:4px;border-bottom:1px dashed var(--dsw-alias-border-l1);color:var(--dsw-alias-label-secondary);font-size:var(--pl-font-xs)}
+.pl-colpop-row,.pl-ws-colitem{position:relative}
+/* 调整 30：拖动排序列时，在落点相邻两项之间画一条 2px 品牌色插入线（第一项之前 / 最后一项之后也能画）。 */
+.pl-colpop-row.ins-before::before,.pl-ws-colitem.ins-before::before,.pl-colpop-row.ins-after::after,.pl-ws-colitem.ins-after::after{content:"";position:absolute;left:0;right:0;height:2px;border-radius:1px;background:var(--dsw-alias-brand-primary);pointer-events:none;z-index:1}
+.pl-colpop-row.ins-before::before,.pl-ws-colitem.ins-before::before{top:-2px}
+.pl-colpop-row.ins-after::after,.pl-ws-colitem.ins-after::after{bottom:-2px}
 .pl-colpop-row{display:flex;align-items:center;gap:8px;padding:3px 4px;border-radius:6px;color:var(--dsw-alias-label-primary);font-size:var(--pl-font-sm)}
 .pl-colpop-row.over{background:color-mix(in srgb,var(--dsw-alias-brand-primary) 8%,transparent)} .pl-colpop-row.dragging,.pl-ws-colitem.dragging,.pl-a-sep{opacity:.5}
 .pl-colpop-row input,.pl-ws-colitem input{flex:none;accent-color:var(--dsw-alias-brand-primary)} .pl-colpop-row label,.pl-ws-colitem label{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer}
 .pl-colpop-row input:disabled + label,.pl-ws-colitem input:disabled + label,.pl-taskdirs-row .pl-taskdirs-path.pl-taskdirs-missing{cursor:default;color:var(--dsw-alias-label-secondary)}
 .pl-colpop-grip{flex:none;width:22px;height:22px;display:grid;place-items:center;padding:0;border:0;border-radius:5px;background:transparent;color:var(--dsw-alias-label-secondary);font-size:var(--pl-font-sm);cursor:grab}
+.pl-colquick{display:flex;gap:var(--pl-space-1);margin:0 0 var(--pl-space-2)}
+.pl-colquick button{display:inline-flex;align-items:center;justify-content:center;gap:var(--pl-space-1);flex:1 1 0;min-width:0;height:26px;padding:0 var(--pl-space-2);border:1px solid var(--dsw-alias-border-l1);border-radius:var(--pl-radius-1);background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:var(--pl-font-xs);white-space:nowrap;cursor:pointer}
+.pl-colquick button:hover{border-color:var(--dsw-alias-border-l2);color:var(--dsw-alias-label-primary)}
+.pl-colquick button.on{background:var(--dsw-alias-brand-primary);border-color:var(--dsw-alias-brand-primary);color:var(--dsw-alias-bg-base)}
 .pl-colpop-err{padding:4px;color:var(--dsw-alias-state-error-primary);font-size:var(--pl-font-xs)} .pl-task-progress,.pl-note-item,.pl-wf-inspector .field,.pl-agent-form .field{display:flex;flex-direction:column;gap:3px;min-width:0}
 .pl-task-progress-bar{display:flex;width:100%;height:6px;border-radius:3px;overflow:hidden;background:var(--dsw-alias-border-l1)} .pl-task-progress-bar i{display:block;height:100%;flex:none}
 .pl-task-progress-bar i.done{background:var(--dsw-alias-state-success-primary)} .pl-task-progress-bar i.running,.pl-dp-flow .st.done i,.pl-dp-flow .st.cur i,.pl-dp-flow .ln.done{background:var(--dsw-alias-brand-primary)}
@@ -301,7 +317,7 @@ button.pl-pipe-col-head:hover{background:color-mix(in srgb,var(--dsw-alias-brand
 .pl-pipe-row.meta > * + *{margin-left:4px}
 .pl-pipe-chip{display:inline-block;vertical-align:middle;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:0 5px;border:1px dashed var(--dsw-alias-border-l2);border-radius:var(--pl-radius-1);color:var(--dsw-alias-label-secondary);font-size:var(--pl-font-micro);font-weight:600;line-height:14px}
 .pl-pipe-att{display:inline-grid;place-items:center;flex:none;min-width:16px;height:16px;padding:0 4px;border-radius:8px;background:var(--dsw-alias-state-warn-primary);color:var(--dsw-alias-bg-base);font-size:var(--pl-font-micro);font-weight:700;line-height:1}
-.pl-pipe-id{flex:none;height:16px;padding:0 4px;border:0;cursor:pointer}
+.pl-pipe-id{flex:none;height:var(--pl-badge-h);padding:0 4px;cursor:pointer}
 /* 第三行：状态 + 关注标记数，更新时间靠右。 */
 .pl-pipe-foot{display:flex;align-items:center;gap:4px;min-width:0}
 .pl-pipe-time{flex:none;margin-left:auto;white-space:nowrap;color:var(--dsw-alias-label-secondary);font-size:var(--pl-font-micro)}
@@ -321,3 +337,7 @@ button.pl-pipe-col-head:hover{background:color-mix(in srgb,var(--dsw-alias-brand
 .pl-runclip-still .plrc-run-f{animation:none;opacity:0}
 .pl-runclip-still .plrc-run-f0{opacity:1}
 @media (prefers-reduced-motion: reduce){.pl-runclip-svg [class*="-f "],.pl-runclip-svg [class*="-f0"]{animation:none;opacity:0}.pl-runclip-svg .plrc-run-f0{opacity:1}.pl-runclip-paused .pl-runclip-svg [class*="-f "]{animation-play-state:running}}
+
+/* 调整 37：任务列表底部固定留白——表格、卡片组、手风琴展开行的外层都留出展开增量 + 上浮 + 小人 + 缝，末行展开不被裁。 */
+.pl-tv{padding-bottom:var(--pl-track-bottom-reserve)}
+.pl-task-card + .pl-track{padding-bottom:var(--pl-track-bottom-reserve)}

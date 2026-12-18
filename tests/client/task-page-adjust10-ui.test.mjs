@@ -37,7 +37,7 @@ test('调整 10/16：卡片高度走令牌、无 opacity，活跃/非活跃只�
 test('调整 10/16：头像左上角、左右上边距同令牌；人工节点渲染真人头像与名字；右栏只两行', () => {
   const base = /\.pl-track-cell\{([^}]*)\}/.exec(tasksCss)?.[1] || '';
   /* 调整 25：默认状态是 32px 紧凑条（贴边、垂直居中）；完整内边距只在展示状态规则里，上/左同一个 10px 令牌（调整 17） */
-  assert.match(base, /padding:var\(--pl-track-pad-compact\) 8px var\(--pl-track-pad-compact\);/, '默认状态上/下 = --pl-track-pad-compact，左右 8px');
+  assert.match(base, /padding:var\(--pl-track-pad-compact\) 8px var\(--pl-track-pad-compact\) calc\(var\(--pl-track-pad-compact\) \+ var\(--pl-track-band-width\)\);/, '调整 37：默认状态上/下 = --pl-track-pad-compact，左 = 同一令牌 + 色带宽（序号块到色带右缘 = 上/下距），右 8px');
   assert.match(base, /align-items:center/, '调整 25：头像与环节名同一行垂直居中');
   assert.match(tasksCss, /\.pl-track-cell:hover,\.pl-track-cell:focus-within,\.pl-track-cell\.is-active\{[^}]*padding:var\(--pl-track-pad\) 8px 8px calc\(var\(--pl-track-pad\) \+ var\(--pl-track-band-width\)\)/, '调整 17/25：展示状态上/左同一个 10px 令牌，右不再为遮挡预留空白');
   const left = /\.pl-track-left\{([^}]*)\}/.exec(tasksCss)?.[1] || '';
@@ -66,26 +66,26 @@ test('调整 16/20：两行定版——名称、状态标签+直接时间；悬�
   assert.match(tasksCss, /\.pl-track-status\{[^}]*color:var\(--pl-track-tone\)/, '状态标签与文字走状态色');
   assert.match(tasksCss, /\.pl-track-dot\{[^}]*background:var\(--pl-track-tone\)/, '状态点走状态色');
   assert.match(tasksCss, /\.pl-track-cell::before\{[^}]*background:var\(--pl-track-tone\)/, '色带走完整状态色（非活跃不去色）');
-  assert.match(tasksCss, /\.pl-track-extra\{[^}]*height:17px;max-height:0/, '追加信息默认隐藏');
-  assert.match(tasksCss, /\.pl-track-cell:hover \.pl-track-extra,\.pl-track-cell:focus-within \.pl-track-extra,\.pl-track-cell\.is-active \.pl-track-extra\{[^}]*max-height:17px;margin-top:1px/, '悬停/聚焦/激活向下展开追加信息');
+  assert.match(nodeTrackTsx, /\{full && startedAt != null \? \(\s*<div className="pl-track-extra">/, '调整 29：追加行只在展示状态进 DOM（默认不渲染，不靠 max-height 收起）');
+  assert.match(tasksCss, /\.pl-track-extra\{flex:0 0 100%;display:flex;align-items:center;[^}]*line-height:17px/, '调整 29：追加行是文档流里占满一行的第三行，行高 17px');
   assert.ok(!/\.pl-track-cell:hover,\.pl-track-cell:focus-within,\.pl-track-cell\.is-active\{[^}]*padding-right/.test(tasksCss), '悬停不改变右内边距（前两行不被挤压）');
   assert.ok(!/\.pl-track-cell:hover \.pl-track-(head|sub)/.test(tasksCss), '首两行不因悬停改排版');
   assert.match(nodeTrackTsx, /className="pl-track-head">\s*<span className="pl-track-name"/, '调整 26：名称前没有序号（展示状态不出现数字序号）');
   assert.match(nodeTrackTsx, /className="pl-track-head"[\s\S]*?pl-track-name[\s\S]*?<\/div>\s*\{full \? \(\s*<div className="pl-track-sub">/, '调整 25：第二行只在展示状态进 DOM');
   assert.match(nodeTrackTsx, /className="pl-track-sub"[\s\S]*?pl-track-status[\s\S]*?pl-track-dot[\s\S]*?pl-track-status-txt[\s\S]*?\{statusWord\}[\s\S]*?pl-track-last[\s\S]*?<TimeCell/, '第二行是状态标签 + 结束时间');
   assert.match(nodeTrackTsx, /className="pl-track-extra">\s*\{durText[^\n]*\n\s*<span className="pl-track-tag">\{startedText\}<\/span>/, '调整 20：追加行先耗时、后开始时间');
-  assert.match(tasksCss, /\.pl-track-extra\{position:absolute;left:var\(--pl-track-pad\);right:8px/, '追加区对齐卡片左内边距');
+  assert.match(tasksCss, /\.pl-track-cell\{[^}]*flex-wrap:wrap;gap:1px var\(--pl-track-col-gap\)/, '调整 29/37：卡片可折行，折行行距 1px、列间距走令牌——第三行与说明落在左右两栏之下、左缘 = 卡片内边距');
   assert.ok(!nodeTrackTsx.includes('pl-track-role') && !nodeTrackTsx.includes('pl-track-sess') && !nodeTrackTsx.includes('pl-track-pill'), '角色/会话标记/药丸删除');
   assert.ok(!/className="pl-track-head"[\s\S]*?<div className="pl-track-extra">[\s\S]*?pl-track-desc/.test(nodeTrackTsx.slice(nodeTrackTsx.indexOf('pl-track-head'), nodeTrackTsx.indexOf('pl-track-extra'))), '前两行里没有说明（调整 21：说明只在展示状态的第四、五行）');
   assert.ok(!tokensCss.includes('--pl-track-tilt:5deg'), '不再固定 5deg 倾斜角');
   assert.match(nodeTrackTsx, /'--pl-track-tilt': `\$\{box\.tiltDeg\}deg`/, '每张卡的角度来自 trackCardLayout 输出');
   assert.match(tasksCss, /\.pl-track-cell\{[^}]*transform:rotate\(0deg\)[^}]*transform-origin:0 50%/, '默认摆正、原点在左侧中点');
-  assert.match(tasksCss, /\.pl-track-cell:hover,\.pl-track-cell:focus-within,\.pl-track-cell\.is-active\{[^}]*transform:rotate\(0deg\)/, '调整 26：悬停/聚焦/激活摆正');
+  assert.match(tasksCss, /\.pl-track-cell:hover,\.pl-track-cell:focus-within,\.pl-track-cell\.is-active\{[^}]*transform:rotate\(0deg\) translateY\(var\(--pl-track-lift-y\)\)/, '调整 26/31：悬停/聚焦/激活摆正并上浮');
   assert.match(tasksCss, /\.pl-track-cell\.is-active\{animation:pl-track-flip var\(--pl-track-flip-dur\) var\(--pl-track-flip-ease\) both\}/, '调整 26：掀卡动效');
-  assert.match(tasksCss, /transition:[^}]*transform var\(--pl-dur-2\) ease/, '倾斜↔摆正有 transform 过渡');
-  assert.match(tokensCss, /--pl-track-card-h-expanded:109px/, '调整 22：展开高度 109px（说明行距 14px）');
+  assert.match(tasksCss, /transition:[^}]*height var\(--pl-track-expand-dur\) var\(--pl-track-flip-ease\)[^}]*transform var\(--pl-track-expand-dur\) var\(--pl-track-flip-ease\)/, '调整 29：高度与 transform 同一时长令牌过渡');
+  assert.match(tokensCss, /--pl-track-card-h-expanded:115px/, '调整 29：展开高度 115px（说明字号 sm、行高 1.5）');
   assert.match(tokensCss, /--pl-track-card-shadow-rest:0 1px 2px/, '两套主题都有默认轻阴影令牌');
-  assert.match(tokensCss, /--pl-track-card-shadow-hover:0 6px 18px/, '两套主题都有悬停阴影令牌');
+  assert.match(tokensCss, /--pl-track-card-shadow-hover:0 12px 28px/, '两套主题都有悬停阴影令牌');
 });
 
 test('调整 10：花草移除，跑道为草地/沙土两段且颜色由主题别名派生', () => {
@@ -118,7 +118,7 @@ test('调整 10：进度格无边框、统一灰底，亮灯为状态色实心+�
   assert.ok(!/\.pl-track-pcell[^{]*\{[^}]*opacity\s*:/.test(tasksCss), '进度格不使用 opacity');
 });
 
-test('调整 16/20：开始/耗时数据来源保留，角色/会话状态/说明/旧文案键清理，字典总数 1003', () => {
+test('调整 16/20：开始/耗时数据来源保留，角色/会话状态/说明/旧文案键清理，字典总数 1007', () => {
   assert.match(repo, /n\.assigneeRuntimeStatus/, 'SELECT 取运行时状态以决定会话 id 是否可打开');
   assert.ok(repo.includes('n.prompt'), 'SELECT 仍取 nodes.prompt：决策弹框仍读它');
   assert.ok(!repo.includes('assigneeRole') && repo.includes('assigneeSessionStatus') && repo.includes('assigneeSessionName') && repo.includes('assigneeRuntimeName'), '节点行不再投影已删除字段');
@@ -143,6 +143,6 @@ test('调整 16/20：开始/耗时数据来源保留，角色/会话状态/说�
     assert.equal(dict.en[gone], undefined, `${gone} en deleted`);
     assert.ok(!nodeTrackTsx.includes(gone), `${gone} not referenced`);
   }
-  assert.equal(dict.meta.totals.zh, 1003);
-  assert.equal(dict.meta.totals.en, 1003);
+  assert.equal(dict.meta.totals.zh, 1007);
+  assert.equal(dict.meta.totals.en, 1007);
 });

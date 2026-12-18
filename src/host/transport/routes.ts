@@ -8,7 +8,7 @@ import type { Row } from '../../shared/action-contracts.js';
    只认白名单内的四个文件名，路径不做拼接，未知名字 404；内容不可变所以长缓存。读到的字节缓存在模块级 Map。 */
 const RUNNER_ASSET_DIR = new URL('../../../assets/runner/', import.meta.url);
 const RUNNER_ASSET_ROUTE = '/api/piline/assets/runner/';
-const RUNNER_ASSET_FILES: ReadonlySet<string> = new Set(['ink-runner-pant.svg', 'ink-runner-cheer.svg', 'ink-runner-wipe.svg', 'ink-runner-drink.svg']);
+const RUNNER_ASSET_FILES: ReadonlySet<string> = new Set(['ink-runner-pant.svg', 'ink-runner-cheer.svg', 'ink-runner-wipe.svg', 'ink-runner-drink.svg', 'ink-runner-summit.svg', 'ink-runner-meditate.svg']);
 const RUNNER_ASSET_HEADERS = { 'content-type': 'image/svg+xml; charset=utf-8', 'cache-control': 'public, max-age=31536000, immutable' };
 const runnerAssetCache = new Map<string, Uint8Array>();
 async function serveRunnerAsset(req: Row): Promise<Response> {

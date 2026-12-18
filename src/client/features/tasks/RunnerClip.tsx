@@ -7,7 +7,7 @@
    SVG 帧体不进 React 树（一次性 dangerouslySetInnerHTML 注入），样式按片段名上提到 <head> 只注入一份。
    已接进 NodeTrack.tsx（替换旧的关节坐标小人）；离开视口时由 paused 暂停动画。 */
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { RUNNER_CHEER_APEX_FRAME, RUNNER_PANT_CROUCH_FRAME, RUNNER_RUN_CLIP, RUNNER_STAND_FRAME, RUNNER_VIEW_BOX } from '../../runner-clips';
+import { RUNNER_CHEER_APEX_FRAME, RUNNER_MEDITATE_STILL_FRAME, RUNNER_PANT_CROUCH_FRAME, RUNNER_RUN_CLIP, RUNNER_SUMMIT_STILL_FRAME, RUNNER_STAND_FRAME, RUNNER_VIEW_BOX } from '../../runner-clips';
 import type { RunnerClipName } from '../../runner-clips';
 import { runnerClipContainerClass, runnerClipDurationMs, runnerClipLoadReduce, runnerClipParts, runnerClipSource } from '../../lib/runner-moves';
 import type { RunnerClipLoadState, RunnerClipParts, RunnerClipStatus, RunnerMoveName } from '../../lib/runner-moves';
@@ -27,6 +27,8 @@ export interface RunnerClipProps {
 
 /** 稳态循环在减少动态效果（或片段未就绪）时的代表单帧。 */
 export function runnerLoopStillFrame(loop: RunnerClipName): string {
+  if (loop === 'summit') return RUNNER_SUMMIT_STILL_FRAME;
+  if (loop === 'meditate') return RUNNER_MEDITATE_STILL_FRAME;
   return loop === 'pant' ? RUNNER_PANT_CROUCH_FRAME : RUNNER_CHEER_APEX_FRAME;
 }
 
@@ -149,7 +151,8 @@ export function RunnerClip({ move, status, speed = 1, paused = false, loop = nul
   const renderLayer = (layer: Layer | null, out: boolean) => {
     if (!layer) return null;
     const cls = 'pl-runclip-svg' + (out ? ' pl-runclip-out' : '') + (layer.still ? ' pl-runclip-still' : '');
-    const duration = layer.kind === 'still' ? {} : { '--plrc-dur': `${runnerClipDurationMs(layer.name, speed)}ms` } as React.CSSProperties;
+    /* 终态循环片段（summit / meditate）不参与调度，按素材自带时长播放；只有调度动作才按速度系数缩放。 */
+    const duration = layer.kind === 'still' || layer.name === 'summit' || layer.name === 'meditate' ? {} : { '--plrc-dur': `${runnerClipDurationMs(layer.name, speed)}ms` } as React.CSSProperties;
     const html = layer.kind === 'run' ? RUNNER_RUN_CLIP.body : layer.kind === 'clip' ? (layer.parts as RunnerClipParts).body : layer.body;
     return <svg key={layer.key} className={cls} viewBox={RUNNER_VIEW_BOX} aria-hidden="true" focusable="false" style={duration} dangerouslySetInnerHTML={{ __html: html }} />;
   };

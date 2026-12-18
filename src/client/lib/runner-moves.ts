@@ -4,6 +4,9 @@
    四个动作片段各自是「急刹 → 动作 → 恢复奔跑」的闭环，播完一次即回奔跑。随机出现、不是固定循环。 */
 
 export type RunnerMoveName = 'run' | 'pant' | 'cheer' | 'wipe' | 'drink';
+/** 调整 31：任务终态的稳态循环片段（外取静态资源，不参与调度）。 */
+export type RunnerLoopName = 'summit' | 'meditate';
+export type RunnerClipName = RunnerMoveName | RunnerLoopName;
 
 export type RandomSource = () => number;
 
@@ -92,7 +95,7 @@ export function runnerAdvanceX(move: RunnerMoveName, dtMs: number, speedPxPerSec
 /* ---------- 片段资源：奔跑循环内联在 bundle，四个动作片段经 Host 静态路由按需取 ---------- */
 
 export interface RunnerClipSource {
-  name: RunnerMoveName;
+  name: RunnerClipName;
   /** true = 已内联在 bundle（runner-clips.ts），无需网络。 */
   inline: boolean;
   /** 静态路由路径；内联片段为 null。 */
@@ -101,13 +104,13 @@ export interface RunnerClipSource {
 
 const ASSET_DIR = '/api/piline/assets/runner';
 
-export function runnerClipSource(move: RunnerMoveName): RunnerClipSource {
+export function runnerClipSource(move: RunnerClipName): RunnerClipSource {
   if (move === 'run') return { name: move, inline: true, path: null };
   return { name: move, inline: false, path: `${ASSET_DIR}/ink-runner-${move}.svg` };
 }
 
 /** 片段的静态路由路径；内联片段为 null。 */
-export function runnerClipAssetPath(move: RunnerMoveName): string | null {
+export function runnerClipAssetPath(move: RunnerClipName): string | null {
   return runnerClipSource(move).path;
 }
 
@@ -129,7 +132,7 @@ const CLOSE_SVG_RE = /<\/svg>\s*$/;
  * 把静态路由取回的整份 SVG 文档拆成可注入的两段（样式单独上提，避免同一片段被多个实例重复注入 <style>）。
  * 只接受「含 <style>、恰好一对 <svg>…</svg>、样式里带该片段类名前缀」的文档；结构不对返回 null，调用方按加载失败处理，绝不注入。
  */
-export function runnerClipParts(svgText: string, move: RunnerMoveName): RunnerClipParts | null {
+export function runnerClipParts(svgText: string, move: RunnerClipName): RunnerClipParts | null {
   if (typeof svgText !== 'string' || svgText.length > 2_000_000) return null;
   const style = svgText.match(STYLE_RE);
   if (!style || svgText.indexOf('<style>') !== svgText.lastIndexOf('<style>')) return null;
@@ -140,7 +143,7 @@ export function runnerClipParts(svgText: string, move: RunnerMoveName): RunnerCl
 }
 
 /** 已拆好的两段是否确实属于该片段（样式与第 0 帧都带该片段的类名前缀）。 */
-export function runnerClipPartsMatch(parts: RunnerClipParts | null | undefined, move: RunnerMoveName): boolean {
+export function runnerClipPartsMatch(parts: RunnerClipParts | null | undefined, move: RunnerClipName): boolean {
   if (!parts || typeof parts.css !== 'string' || typeof parts.body !== 'string') return false;
   const prefix = `plrc-${move}`;
   return parts.css.includes(`.${prefix}-root{`) && parts.css.includes(`.${prefix}-f{`) && parts.body.includes(`class="${prefix}-f ${prefix}-f0"`);
@@ -151,16 +154,16 @@ export function runnerClipPartsMatch(parts: RunnerClipParts | null | undefined, 
 export type RunnerClipLoadStatus = 'inline' | 'idle' | 'loading' | 'ready' | 'failed';
 
 export interface RunnerClipLoadState {
-  move: RunnerMoveName;
+  move: RunnerClipName;
   status: RunnerClipLoadStatus;
   /** 已拆好的片段内容；status=ready 时非空。 */
   parts: RunnerClipParts | null;
 }
 
 export type RunnerClipLoadEvent =
-  | { type: 'start'; move: RunnerMoveName }
-  | { type: 'loaded'; move: RunnerMoveName; parts: RunnerClipParts }
-  | { type: 'failed'; move: RunnerMoveName };
+  | { type: 'start'; move: RunnerClipName }
+  | { type: 'loaded'; move: RunnerClipName; parts: RunnerClipParts }
+  | { type: 'failed'; move: RunnerClipName };
 
 /** 纯归约：加载事件只对应当前 move 才生效，迟到的结果（片段已切走）一律丢弃。 */
 export function runnerClipLoadReduce(state: RunnerClipLoadState, event: RunnerClipLoadEvent): RunnerClipLoadState {
@@ -186,10 +189,10 @@ export function runnerClipStatusFor(taskStatus: string | null | undefined): Runn
   return 'paused';
 }
 
-/** 稳态循环片段（调整 7）：completed 在终点循环欢呼、terminated 在起点循环喘气；其余状态没有循环片段（null）。 */
-export function runnerLoopMoveFor(status: RunnerClipStatus): Exclude<RunnerMoveName, 'run'> | null {
-  if (status === 'completed') return 'cheer';
-  if (status === 'terminated') return 'pant';
+/** 稳态循环片段（调整 31，覆盖调整 7）：completed 在终点插旗、terminated 回第一张卡片打坐；其余状态没有循环片段（null）。 */
+export function runnerLoopMoveFor(status: RunnerClipStatus): RunnerLoopName | null {
+  if (status === 'completed') return 'summit';
+  if (status === 'terminated') return 'meditate';
   return null;
 }
 

@@ -35,7 +35,7 @@ test('最终 (c)：卡片两个静止态都摆正；掀卡进入 / 离开两条 
   has(base, /transform:rotate\(0deg\)/, '默认摆正');
   has(base, /transform-origin:0 50%/, '原点在左侧中点');
   const hover = /\.pl-track-cell:hover,\.pl-track-cell:focus-within,\.pl-track-cell\.is-active\{([^}]*)\}/.exec(css)?.[1] || '';
-  has(hover, /transform:rotate\(0deg\)/, '展示状态摆正');
+  has(hover, /transform:rotate\(0deg\) translateY\(var\(--pl-track-lift-y\)\)/, '调整 31：展示状态摆正并上浮');
   for (const name of ['pl-track-flip', 'pl-track-flip-back']) {
     const kf = new RegExp('@keyframes ' + name + '\\{([\\s\\S]*?)\\}\\}').exec(css)?.[1] || '';
     assert.ok(kf, `缺少 @keyframes ${name}`);

@@ -28,7 +28,7 @@ test('调整 16(a)：卡片样式无 opacity、无 grayscale；两套主题各�
   const dark = /\[data-pl-theme="dark"\]\{([^}]*)\}/.exec(tokensCss)?.[1] || '';
   for (const block of [light, dark]) {
     assert.match(block, /--pl-track-card-shadow-rest:0 1px 2px/, '默认轻阴影令牌按主题定义');
-    assert.match(block, /--pl-track-card-shadow-hover:0 6px 18px/, '悬停更明显阴影令牌按主题定义');
+    assert.match(block, /--pl-track-card-shadow-hover:0 12px 28px/, '调整 31：悬停更明显阴影令牌按主题定义');
   }
   assert.match(rule('pl-track-cell'), /box-shadow:var\(--pl-track-card-shadow-rest\)/);
   assert.match(tasksCss, /\.pl-track-cell:hover,\.pl-track-cell:focus-within,\.pl-track-cell\.is-active\{[^}]*box-shadow:var\(--pl-track-card-shadow-hover\)/, '悬停阴影更明显');
@@ -66,8 +66,8 @@ test('调整 16(c)/19：倾斜角由卡片宽度纯函数算出，左右两端�
   assert.match(rule('pl-track-cell'), /transform:rotate\(0deg\)[^}]*transform-origin:0 50%/, '默认摆正、原点在左侧中点');
   assert.match(hover, /transform:rotate\(0deg\)/, '调整 26：展示状态摆正');
   assert.match(tasksCss, /\.pl-track-cell:hover,\.pl-track-cell:focus-within,\.pl-track-cell\.is-active\{[^}]*transform:rotate\(0deg\)/, '调整 26：悬停/聚焦/激活摆正');
-  assert.match(rule('pl-track-cell'), /transition:[^}]*height var\(--pl-dur-2\)[^}]*transform var\(--pl-dur-2\) ease/);
-  assert.match(tasksCss, /@media \(prefers-reduced-motion: reduce\)\{\.pl-track-cell,\.pl-track-extra,\.pl-track-desc,\.pl-track-ava,\.pl-track-seq-ava\{transition:none\}\.pl-track-cell,\.pl-track-cell\.is-active,\.pl-track-cell\.is-leaving:not\(\.is-active\)\{animation:none\}\}/, '调整 19：减少动态下卡片与序号/头像切换都不过渡');
+  assert.match(rule('pl-track-cell'), /transition:[^}]*height var\(--pl-track-expand-dur\) var\(--pl-track-flip-ease\)[^}]*transform var\(--pl-track-expand-dur\) var\(--pl-track-flip-ease\)/, '调整 29：高度与 transform 同一时长令牌');
+  assert.match(tasksCss, /@media \(prefers-reduced-motion: reduce\)\{\.pl-track-cell,\.pl-track-ava,\.pl-track-seq-ava\{transition:none\}\.pl-track-cell,\.pl-track-cell\.is-active,\.pl-track-cell\.is-leaving:not\(\.is-active\)\{animation:none\}\}/, '调整 29：减少动态下卡片与徽标不过渡、不播动效');
   assert.ok(!tokensCss.includes('--pl-track-tilt:5deg'), '旧固定 5deg 令牌已删除');
 });
 
@@ -106,8 +106,8 @@ test('调整 16(e)：仓库源码不再出现 assigneeRole / assigneeSessionStat
   assert.equal(dict.zh['session.status.closed'], '已关闭');
   assert.equal(dict.en['session.status.closed'], 'Closed');
   assert.equal(dict.zh['tasks.track.started'], '{t} 开始');
-  assert.equal(dict.meta.totals.zh, 1003);
-  assert.equal(dict.meta.totals.en, 1003);
+  assert.equal(dict.meta.totals.zh, 1007);
+  assert.equal(dict.meta.totals.en, 1007);
 });
 
 test('调整 16/20：悬停追加耗时与开始时间（复合单位、友好时间），字典总数与历史键同步', () => {
@@ -115,12 +115,12 @@ test('调整 16/20：悬停追加耗时与开始时间（复合单位、友好�
   assert.match(nodeTrackTsx, /const startedText = startedAt != null \? tr\('tasks\.track\.started', \{ t: timeLabel\(startedAt\) \}\) : ''/, '调整 20/22：开始时间走友好时间，没有开始时间就没有文案');
   assert.match(nodeTrackTsx, /const durText = durationText\(dur\);/, '调整 20：复合单位耗时');
   assert.equal(nodeTrackTsx.includes('ELAPSED_LABEL'), false, '旧的「已用/耗时」单单位词表删除');
-  assert.match(rule('pl-track-extra'), /max-height:0/);
-  assert.match(tasksCss, /\.pl-track-cell:hover \.pl-track-extra,\.pl-track-cell:focus-within \.pl-track-extra,\.pl-track-cell\.is-active \.pl-track-extra\{[^}]*max-height:17px;margin-top:1px/);
+  assert.match(rule('pl-track-extra'), /flex:0 0 100%;display:flex;align-items:center;[^}]*line-height:17px/, '调整 29：追加行是文档流第三行，行高 17px（不再用 max-height 收起）');
+  assert.ok(!/max-height/.test(rule('pl-track-extra')), '不再用 max-height 收起');
   for (const gone of ['tasks.track.humanSelf', 'tasks.track.sessionStatus', 'tasks.track.lastActive']) {
     assert.equal(dict.zh[gone], undefined);
     assert.equal(dict.en[gone], undefined);
   }
-  assert.equal(tokensCss.includes('--pl-track-card-h-expanded:109px'), true);
+  assert.equal(tokensCss.includes('--pl-track-card-h-expanded:115px'), true, '调整 29：展开高度 115px');
   assert.equal(tokensCss.includes('--pl-track-card-shadow:0 4px 14px'), false, '旧悬停阴影令牌删除');
 });

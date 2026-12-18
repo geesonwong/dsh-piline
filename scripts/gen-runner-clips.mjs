@@ -31,7 +31,12 @@ const CLIPS = {
   cheer: { file: 'ink-runner-cheer.svg', duration: 4.8, frames: 67, keep: [1.05, 3.75] },
   wipe:  { file: 'ink-runner-wipe.svg',  duration: 5.4, frames: 72, keep: [1.00, 4.40] },
   drink: { file: 'ink-runner-drink.svg', duration: 6.4, frames: 72, keep: [1.00, 5.40] },
+  /* 调整 31：终态循环——summit（终点插旗，旗帜与丝巾飘动）/ meditate（起点盘腿打坐呼吸）。原片本身就是 24 帧整循环，无需裁剪。 */
+  summit: { file: 'ink-runner-summit.svg', duration: 1.65, frames: 24, keep: null },
+  meditate: { file: 'ink-runner-meditate.svg', duration: 2.6, frames: 24, keep: null },
 };
+/* 终态片段带的背景矩形（底色渐变 + 日光晕）不进产物：PiLine 卡片自带底色。 */
+const BG_PAINTS = new Set(['url(#bgGrad)', 'url(#sunGlow)']);
 /* 站姿帧取 wipe 片段急刹立定后的第一帧（t≥1.55s，抬手之前）；腾空顶点帧由脚本按人体最高点自动挑。 */
 const STAND_SOURCE = { clip: 'wipe', t: 1.55 };
 const APEX_SOURCE = { clip: 'cheer' };
@@ -57,6 +62,10 @@ const COLOR_MAP = new Map([
   ['#dfd5c3', 'var(--pl-runner-dust)'],
   ['#8f8476', 'var(--pl-runner-dust)'],              /* 喘气白雾 */
   ['#3489b8', 'var(--dsw-alias-state-success-primary)'], /* 瓶中水 */
+  ['#1f1a16', 'currentColor'], ['#1d1814', 'currentColor'],   /* 旗杆 / 石上暗部 */
+  ['#221c18', 'var(--pl-runner-far)'], ['#3a322b', 'var(--pl-runner-far)'], /* 远侧石头 */
+  ['#908476', 'var(--pl-runner-dust)'], ['#7c6f5e', 'var(--pl-runner-dust)'], /* 石纹 */
+  ['#d4451f', 'var(--pl-runner-accent)'],                      /* 旗面点缀 */
 ]);
 const mapColor = (hex) => { const v = COLOR_MAP.get(hex.toLowerCase()); if (!v) throw new Error(`unmapped colour ${hex}`); return v; };
 
@@ -112,6 +121,7 @@ const attrRe = /([\w-]+)="([^"]*)"/g;
 function processElement(tag, attrs) {
   const a = Object.fromEntries([...attrs.matchAll(attrRe)].map((m) => [m[1], m[2]]));
   const opacity = a.opacity === undefined ? 1 : +a.opacity;
+  if (tag === 'rect' && BG_PAINTS.has(a.fill)) return '';
   if (tag === 'path') {
     if (a.d === undefined) return '';
     if (!(opacity > 0)) return '';                                                   /* 隐形扬灰粒子：导出器烘进去的 opacity=0 */
@@ -127,6 +137,8 @@ function processElement(tag, attrs) {
       if (v.startsWith('#')) { out.push(`${k}="${mapColor(v)}"`); continue; }
       if (v === 'url(#scarfGrad)') { out.push(`${k}="url(#SCARF_ID)"`); continue; }
       if (v === 'url(#shadowGrad)') { out.push(`${k}="url(#SHADOW_ID)"`); continue; }
+      if (v === 'url(#flagGrad)') { out.push(`${k}="url(#FLAG_ID)"`); continue; }
+      if (v === 'url(#rockGrad)') { out.push(`${k}="url(#ROCK_ID)"`); continue; }
       if (v.startsWith('url(')) throw new Error(`unknown paint ${v}`);
       out.push(`${k}="${v}"`); continue;
     }
@@ -177,7 +189,11 @@ function defsFor(prefix) {
     + `<stop offset="0%" stop-color="var(--pl-runner-accent)"/><stop offset="65%" stop-color="var(--pl-runner-accent)" stop-opacity=".85"/><stop offset="100%" stop-color="var(--pl-runner-accent)" stop-opacity=".7"/></linearGradient>`
     + `<radialGradient id="${prefix}-shadow" cx="50%" cy="50%" r="50%"><stop offset="0%" stop-color="var(--dsw-alias-label-primary)" stop-opacity=".28"/><stop offset="70%" stop-color="var(--dsw-alias-label-primary)" stop-opacity=".09"/><stop offset="100%" stop-color="var(--dsw-alias-label-primary)" stop-opacity="0"/></radialGradient></defs>`;
 }
-const finalize = (markup, prefix) => processMarkup(markup).replaceAll('SCARF_ID', `${prefix}-scarf`).replaceAll('SHADOW_ID', `${prefix}-shadow`);
+const flagDefs = (prefix) => `<linearGradient id="${prefix}-flag" x1="1" y1="0" x2="0" y2="0.22"><stop offset="0%" stop-color="var(--pl-runner-accent)"/><stop offset="100%" stop-color="var(--pl-runner-accent)" stop-opacity=".8"/></linearGradient>`
+  + `<linearGradient id="${prefix}-rock" x1="0.2" y1="0" x2="0.8" y2="1"><stop offset="0%" stop-color="var(--pl-runner-dust)"/><stop offset="48%" stop-color="var(--pl-runner-far)"/><stop offset="100%" stop-color="currentColor"/></linearGradient>`;
+const finalize = (markup, prefix) => processMarkup(markup).replaceAll('SCARF_ID', `${prefix}-scarf`).replaceAll('SHADOW_ID', `${prefix}-shadow`).replaceAll('FLAG_ID', `${prefix}-flag`).replaceAll('ROCK_ID', `${prefix}-rock`);
+/* summit 片段多两面渐变（旗面、巨石），其余片段不带。 */
+const extraDefs = (name) => (name === 'summit' ? flagDefs(`plrc-${name}`) : '');
 
 function buildClip(name, frames, fps) {
   const clip = CLIPS[name];
@@ -203,20 +219,21 @@ function buildClip(name, frames, fps) {
   const css = `.${prefix}-root{--plrc-dur:${durationS.toFixed(3).replace(/0+$/, '').replace(/\.$/, '')}s}`
     + `.${prefix}-f{opacity:0;animation:${prefix}-kf ${durVar} steps(1,end) infinite}`
     + `@keyframes ${prefix}-kf{0%{opacity:1}${step}%{opacity:0}100%{opacity:0}}${delays}`;
-  const body = defsFor(prefix) + kept.map((f) => `<g class="${prefix}-f ${prefix}-f${f.out}">${finalize(f.markup, prefix)}</g>`).join('');
+  const body = defsFor(prefix) + extraDefs(name) + kept.map((f) => `<g class="${prefix}-f ${prefix}-f${f.out}">${finalize(f.markup, prefix)}</g>`).join('');
   return { name, prefix, css, body, frames: n, durationMs: Math.round(durationS * 1000), sourceFrames: kept.map((f) => f.idx) };
 }
 
 /* ---------- 单帧 ---------- */
-function buildStill(prefix, frame) {
-  return { prefix, body: defsFor(prefix) + `<g class="${prefix}-still">${finalize(frame.markup, prefix)}</g>` };
+function buildStill(prefix, frame, extras = '') {
+  return { prefix, body: defsFor(prefix) + extras + `<g class="${prefix}-still">${finalize(frame.markup, prefix)}</g>` };
 }
 
 /* ---------- 主流程 ---------- */
 const report = {};
 const loaded = Object.fromEntries(Object.keys(CLIPS).map((k) => [k, readFrames(k)]));
 const run = buildClip('run', loaded.run.frames, FPS);
-const clips = Object.fromEntries(['pant', 'cheer', 'wipe', 'drink'].map((k) => [k, buildClip(k, loaded[k].frames, FPS)]));
+const LOOPS = ['summit', 'meditate'];
+const clips = Object.fromEntries([...['pant', 'cheer', 'wipe', 'drink'], ...LOOPS].map((k) => [k, buildClip(k, loaded[k].frames, FPS)]));
 
 const wipeFrames = loaded.wipe.frames;
 const standFrame = wipeFrames.find((f) => f.t >= STAND_SOURCE.t) || wipeFrames[wipeFrames.length - 1];
@@ -228,6 +245,9 @@ const apex = buildStill('plrc-apex', apexFrame);
 const pantFrame = loaded.pant.frames.filter((f) => f.t >= CLIPS.pant.keep[0] && f.t < CLIPS.pant.keep[1])
   .reduce((best, f) => (bodyTop(f) > bodyTop(best) ? f : best));
 const pant = buildStill('plrc-crouch', pantFrame);
+/* 调整 31：终态代表帧（减少动态效果下用）——插旗、打坐各取循环首帧。 */
+const summitStill = buildStill('plrc-summit', loaded.summit.frames[0], flagDefs('plrc-summit'));
+const meditateStill = buildStill('plrc-meditate', loaded.meditate.frames[0]);
 
 /* 裁剪框核对：人体包围盒必须落在 viewBox 内（腾空帧允许越出上沿）。 */
 const box = { minX: Infinity, maxX: -Infinity, minY: Infinity, maxY: -Infinity };
@@ -246,10 +266,11 @@ const tsOut = `/* Generated by scripts/gen-runner-clips.mjs — do not edit by h
    Source: Geeson's ink-brush runner SVG set (Inbox 261218, self-owned, no third-party attribution), post-processed:
    head/tail run segments trimmed where applicable, resampled, path data compacted, viewBox cropped to the body,
    colours mapped to PiLine tokens (currentColor / --pl-runner-* / --dsw-alias-*). Regenerate: npm run gen:runner */
-import type { RunnerMoveName } from './lib/runner-moves';
+import type { RunnerClipName } from './lib/runner-moves';
 
-/** 与调度层共用同一动作集合（runner-moves.ts 是唯一真身）。 */
-export type RunnerClipName = RunnerMoveName;
+export type { RunnerClipName };
+
+/** 与调度层共用同一集合（runner-moves.ts 是唯一真身）：调度动作 + 终态循环片段。 */
 
 /** Shared viewBox of every runner clip (cropped to the figure; the figure may overflow the top while airborne). */
 export const RUNNER_VIEW_BOX = ${q(`${VIEW_BOX.x} ${VIEW_BOX.y} ${VIEW_BOX.w} ${VIEW_BOX.h}`)} as const;
@@ -277,12 +298,17 @@ export const RUNNER_STAND_STYLE = ${q(`.${stand.prefix}-still{opacity:1}`)} as c
 export const RUNNER_PANT_CROUCH_FRAME = ${q(pant.body)} as const;
 export const RUNNER_PANT_STILL_STYLE = ${q(`.${pant.prefix}-still{opacity:1}`)} as const;
 export const RUNNER_APEX_STYLE = ${q(`.${apex.prefix}-still{opacity:1}`)} as const;
+/** 调整 31：终态代表帧（减少动态效果）——completed 插旗、terminated 打坐。 */
+export const RUNNER_SUMMIT_STILL_FRAME = ${q(summitStill.body)} as const;
+export const RUNNER_MEDITATE_STILL_FRAME = ${q(meditateStill.body)} as const;
+export const RUNNER_SUMMIT_STILL_STYLE = ${q(`.${summitStill.prefix}-still{opacity:1}`)} as const;
+export const RUNNER_MEDITATE_STILL_STYLE = ${q(`.${meditateStill.prefix}-still{opacity:1}`)} as const;
 `;
 writeFileSync(join(root, 'src/client/runner-clips.ts'), tsOut);
 
 const outDir = join(root, 'assets/runner');
 mkdirSync(outDir, { recursive: true });
-for (const k of ['pant', 'cheer', 'wipe', 'drink']) {
+for (const k of ['pant', 'cheer', 'wipe', 'drink', ...LOOPS]) {
   const c = clips[k];
   const svg = `<?xml version="1.0" encoding="UTF-8"?>\n<!-- Generated by scripts/gen-runner-clips.mjs (source: Geeson's ink-brush runner set, Inbox 261218). Do not edit by hand. -->\n`
     + `<svg xmlns="http://www.w3.org/2000/svg" class="${c.prefix}-root" viewBox="${VIEW_BOX.x} ${VIEW_BOX.y} ${VIEW_BOX.w} ${VIEW_BOX.h}" width="${VIEW_BOX.w}" height="${VIEW_BOX.h}">\n<style>${c.css}</style>\n${c.body}\n</svg>\n`;
@@ -293,10 +319,11 @@ if (REPORT) {
   const sz = (s) => Buffer.byteLength(s, 'utf8');
   for (const k of Object.keys(loaded)) report[k] = { source: sz(loaded[k].raw), framesIn: loaded[k].frames.length };
   report.run = { ...report.run, bytes: sz(tsOut), framesOut: run.frames, durationMs: run.durationMs };
-  for (const k of ['pant', 'cheer', 'wipe', 'drink']) report[k] = { ...report[k], bytes: sz(readFileSync(join(outDir, `ink-runner-${k}.svg`))), framesOut: clips[k].frames, durationMs: clips[k].durationMs, sourceFrames: clips[k].sourceFrames.join(',') };
+  for (const k of ['pant', 'cheer', 'wipe', 'drink', ...LOOPS]) report[k] = { ...report[k], bytes: sz(readFileSync(join(outDir, `ink-runner-${k}.svg`))), framesOut: clips[k].frames, durationMs: clips[k].durationMs, sourceFrames: clips[k].sourceFrames.join(',') };
   report.stand = { sourceFrame: `wipe#${standFrame.idx}`, bytes: sz(stand.body) };
   report.apex = { sourceFrame: `cheer#${apexFrame.idx}`, bytes: sz(apex.body) };
 report.pantStill = { sourceFrame: `pant#${pantFrame.idx}`, bytes: sz(pant.body) };
+  report.summitStill = { sourceFrame: 'summit#0', bytes: sz(summitStill.body) }; report.meditateStill = { sourceFrame: 'meditate#0', bytes: sz(meditateStill.body) };
   report.bodyBox = box; report.viewBox = VIEW_BOX;
   console.log(JSON.stringify(report, null, 1));
 }
