@@ -11,12 +11,12 @@
 
 ## 2. 第一批改造
 
-### 2.1 运行停滞不再直接转人工受阻
+### 2.1 运行停滞：同一会话催办，不自动换会话
 
-- `src/host/domain/session.ts`：L2 正常结束回合但环节仍未交付时，仍先在同一会话内自动催办 2 次；第 3 次停下不再直接 `blockNodeForHuman`。
-- 改为 `autoRespawnStalledNode`：关闭本轮运行记录、释放租约、环节回到 `not_started/is_ready=1`、实例 `session_id` 置空并回到 `planned`，由 L2 巡检用**同一个 Agent** 自动派生新会话接手；新会话使用唯一名字（由 `node.respawn` 事件触发重试命名）。
-- 每次自动换会话写 `node.respawn`（payload `auto:true`）和一条 `notify/warn` 通知；不写受阻事件、不出受阻卡。人工操作者也无需点任何东西。
-- 同一环节最多自动换会话 2 次（`PILINE_L2_AUTO_RESPAWN_MAX`，默认 2）；仍反复停下才回到受阻卡，此时给的是“已自动更换会话仍失败”的真实运行异常，供人决定改派/终止。
+- 定口径（Geeson 2026-12-18）：执行者正常停下却不交付，实际都是**判断失误**（没调用交付工具就结束回合），不是系统异常；换新会话必须由人确认，引擎不主动创造会话。
+- `src/host/domain/session.ts`：L2 正常结束回合但环节未交付时，只在**同一个会话**里催办，上限 4 次（`PILINE_L2_NUDGE_MAX`，默认 4；原为 2 次后直接受阻）。
+- 催办文案逐级加重：最后一次明确写“这是最后一次提醒、已 N 次结束回合未交付”，并说明再不交付将交给人。派工 payload 增加 `attempt` / `limit`。
+- 催办用尽才标受阻；通知写明已提醒次数和可选动作（继续 / 改派 / 换新会话 / 终止），是否换会话由人在卡片上决定。
 - 续做次数按最近一次 `node.respawn` / `node.resolve` / `node.reassign` 之后重新计数，避免一次受阻解除后每停一次立刻再次受阻。
 
 ### 2.2 询问卡与受阻卡不再成对
@@ -27,7 +27,7 @@
 
 ## 3. 验收
 
-- `tests/integration/agent-messaging.test.mjs`：两次催办后第 3 次停下自动换会话、不出 `node.block`/受阻通知、新 L2 绑定同一实例并收到派工；等回答期间不催办/不受阻。
+- `tests/integration/agent-messaging.test.mjs`：第 3、4 次停下仍在同一会话催办且最后一次提醒加重；第 5 次才受阻，全程无 `node.respawn`、不新建会话、巡检也不派生；通知写明次数与人工动作；等回答期间不催办/不受阻。
 - `tests/client/inbox-blocked-card.test.mjs`：同一环节存在未答/过期提问时，受阻卡被跳过。
 - 另需覆盖反向探针、四道门禁与热重载。
 

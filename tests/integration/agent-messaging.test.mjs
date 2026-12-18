@@ -129,7 +129,7 @@ test('② 引擎代为派生 L2：挂在 L1 名下、直接派活、幂等，且
   } finally { close(svc, root); }
 });
 
-test('③ D2/0.6：L2 正常停下但环节没做完 → 同一个 L2 继续；两次仍停 → 自动派生新会话接手，不出受阻卡', async () => {
+test('③ D2/0.6：L2 正常停下但环节没做完 → 同一个会话催办到上限；绝不自动换会话，用尽才交给人', async () => {
   const { root, ctx } = make(); const svc = newTestService(ctx, {});
   const fake = fakeRuntime(); svc.attachRuntime(withTopLevelSessions(fake));
   try {
@@ -154,37 +154,30 @@ test('③ D2/0.6：L2 正常停下但环节没做完 → 同一个 L2 继续；�
     svc.onSubagentEnd({ id: l2, parentSessionId: l1, stopReason: 'completed' });
     assert.equal(svc.db.prepare("SELECT count(*) n FROM task_events WHERE task_id=? AND node_id=? AND type='node.resume'").get(run.taskId, work.id).n, 2);
 
-    /* 第 3 次：两次催办后仍停 → 不再标受阻；自动派新会话接手。 */
+    /* v0.6（Geeson 2026-12-18）：第 3、4 次仍停 → 继续在同一个会话催办，最后一次提醒加重；全程不新建会话。 */
+    svc.onSubagentEnd({ id: l2, parentSessionId: l1, stopReason: 'completed' });
+    const mid = svc.db.prepare("SELECT status FROM nodes WHERE id=?").get(work.id);
+    assert.equal(mid.status, 'running', '第 3 次停下仍不标受阻、不换会话');
+    svc.onSubagentEnd({ id: l2, parentSessionId: l1, stopReason: 'completed' });
+    const nudges = svc.db.prepare("SELECT payload_json FROM dispatches WHERE task_id=? AND node_id=? AND type='node.ready' AND target_session_id=? ORDER BY rowid").all(run.taskId, work.id, l2);
+    assert.equal(nudges.length, 5, '首次派工 + 4 次同一会话催办');
+    const lastPayload = JSON.parse(nudges[4].payload_json);
+    assert.equal(lastPayload.attempt, 4); assert.equal(lastPayload.limit, 4);
+    assert.match(lastPayload.note, /最后一次提醒/, '最后一次催办明确指出是未交付就结束回合');
+    /* 第 5 次仍停 → 才交给人；换不换会话由人决定。 */
     svc.onSubagentEnd({ id: l2, parentSessionId: l1, stopReason: 'completed' });
     const after = svc.db.prepare("SELECT status, blocked_reason FROM nodes WHERE id=?").get(work.id);
-    assert.equal(after.status, 'not_started', '节点回到待领取，不回成 blocked');
-    assert.equal(after.blocked_reason, null);
-    assert.equal(svc.db.prepare("SELECT count(*) n FROM task_events WHERE task_id=? AND node_id=? AND type='node.block'").get(run.taskId, work.id).n, 0, '不出受阻事件');
-    assert.equal(svc.db.prepare("SELECT count(*) n FROM task_notices WHERE task_id=? AND title LIKE '%受阻%'").get(run.taskId).n, 0, '不出受阻卡通知');
-    assert.equal(svc.db.prepare("SELECT count(*) n FROM task_events WHERE task_id=? AND node_id=? AND type='node.resume'").get(run.taskId, work.id).n, 2, 'never more than 2 nudges');
-    const respawn = svc.db.prepare("SELECT payload_json FROM task_events WHERE task_id=? AND node_id=? AND type='node.respawn' ORDER BY rowid DESC LIMIT 1").get(run.taskId, work.id);
-    assert.ok(respawn, '记录自动换会话');
-    const rp = JSON.parse(respawn.payload_json);
-    assert.equal(rp.auto, true);
-    assert.equal(rp.attempt, 1);
-    assert.equal(rp.previousSessionId, l2);
-    const instAfter = svc.db.prepare("SELECT id, session_id, status FROM agent_sessions WHERE task_id=? AND role='L2'").get(run.taskId);
-    assert.equal(instAfter.session_id, null, '实例回到无会话，等待巡检派生');
-    assert.equal(instAfter.status, 'planned');
-    assert.equal(fake.calls.activations.length, 2, 'onSubagentEnd itself does not spawn synchronously');
-    assert.equal(await sweepSpawnL2(svc), 1, '巡检自动派生新 L2 会话');
-    assert.equal(fake.calls.activations.length, 3);
-    assert.equal(String(fake.calls.activations[2].parent?.id), l1, '新 L2 仍挂在 L1 名下');
-    assert.notEqual(fake.calls.activations[2].name, fake.calls.activations[1].name, '新会话换唯一名字，避免撞名');
-    const instSpawned = svc.db.prepare("SELECT session_id FROM agent_sessions WHERE id=?").get(instAfter.id);
-    assert.ok(instSpawned.session_id && instSpawned.session_id !== l2, '同一实例绑定新会话');
-    assert.equal(svc.db.prepare("SELECT count(*) n FROM agent_sessions WHERE task_id=? AND role='L2'").get(run.taskId).n, 1, '仍是同一个 L2 实例行');
-    const ready = svc.db.prepare("SELECT target_session_id, payload_json FROM dispatches WHERE task_id=? AND node_id=? AND type='node.ready' ORDER BY rowid DESC LIMIT 1").get(run.taskId, work.id);
-    assert.equal(ready.target_session_id, instSpawned.session_id, '新会话直接收到本环节派工');
-    const notice = svc.db.prepare("SELECT title FROM task_notices WHERE task_id=? AND node_id=? AND kind='notify' ORDER BY created_at DESC LIMIT 1").get(run.taskId, work.id);
-    assert.match(notice.title, /自动派生新会话接手/);
+    assert.equal(after.status, 'blocked', '催办用尽后标受阻交给人');
+    assert.equal(after.blocked_reason, 'external');
+    assert.equal(svc.db.prepare("SELECT count(*) n FROM task_events WHERE task_id=? AND node_id=? AND type='node.respawn'").get(run.taskId, work.id).n, 0, '引擎绝不自动换会话');
+    assert.equal(fake.calls.activations.length, 2, '全程没有新建任何 L2 会话');
+    assert.equal(await sweepSpawnL2(svc), 0, '受阻的环节不会被巡检派生新会话');
+    assert.equal(fake.calls.activations.length, 2);
+    assert.equal(svc.db.prepare("SELECT session_id FROM agent_sessions WHERE task_id=? AND role='L2'").get(run.taskId).session_id, l2, '实例仍绑定原会话');
+    const notice = svc.db.prepare("SELECT title FROM task_notices WHERE task_id=? AND kind='escalate'").get(run.taskId);
+    assert.match(notice.title, /已提醒 4 次仍未交付/, '卡片写明已催办次数');
+    assert.match(notice.title, /继续、改派、换新会话或终止/, '卡片写明可选的人工动作');
     assert.deepEqual([...new Set(toL1(svc, run.taskId, l1).map(r => r.type))], ['node.ready'], 'and the L1 was never woken');
-    /* 环节已交付后再收到 end 事件：不误伤。 */
   } finally { close(svc, root); }
 });
 
