@@ -166,7 +166,13 @@ export function archiveGraphDomain(db: unknown, scope: Scope, p: Row = {}) {
   const raw = String(p.graphId || '');
   assertCond(!(scope === 'workspace' && raw.startsWith('clone:')), 'graph/shared', 'Shared workflow snapshots are read-only; copy the global workflow into the workspace first.', 409);
   const g = getGraphRow(d, scope, raw);
-  if (!p.confirm) return { confirmationNeeded: true, message: scope === 'global' ? `将归档共享工作流 ${g.name}；请向用户确认后带 confirm:true 重试。` : `将归档工作流 ${g.name}；请确认后带 confirm:true 重试。` };
+  if (!p.confirm) {
+    /* v0.6（Geeson 2026-12-18）：删除前把“会删掉什么”讲清楚——工作流本身、它专属且未被别处引用的 Skill；已有任务保留快照。 */
+    const owned = scope === 'workspace' ? exclusiveOwnedSkillNames(d, g.id) : [];
+    return { confirmationNeeded: true, message: scope === 'global' ? `将删除共享工作流 ${g.name}；请向用户确认后带 confirm:true 重试。` : `将删除工作流 ${g.name}；请确认后带 confirm:true 重试。`,
+      graphId: g.id, graphName: g.name, scope, nodeNames: scope === 'workspace' ? table(d, SCOPE_TABLES[scope].nodes).findAll('graph_version_id=?', latestVersionOfGraph(d, scope, g.id)?.id || '').map((n: Row) => n.name) : [],
+      referencedTasks: scope === 'workspace' ? table(d, 'tasks').count('graph_id=?', g.id) : 0, skillsToDelete: owned };
+  }
   const referencedTasks = scope === 'workspace' ? table(d, 'tasks').count('graph_id=?', g.id) : 0, now = Date.now();
   table(d, SCOPE_TABLES[scope].graphs).patch(g.id, { archived_at: now, updated_at: now });
   return { archived: g.id, key: g.key, referencedTasks, onlyArchive: referencedTasks > 0 };

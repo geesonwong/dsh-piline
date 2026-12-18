@@ -357,3 +357,6 @@ button.pl-pipe-col-head:hover{background:color-mix(in srgb,var(--dsw-alias-brand
 /* 调整 26：任务表格外层不再裁切展开卡片（原 .pl-card 的 overflow:hidden 把超出表格的卡片底部截掉）；表格后加同高留白元素，作为滚动容器内真实内容撑出底部空间。卡片视图由 .pl-task-group 的 padding-bottom 留出。 */
 .pl-card.pl-ttable-card{overflow:visible}
 .pl-ttable-reserve{flex:0 0 auto;height:var(--pl-track-bottom-reserve);pointer-events:none}
+/* v0.6：删除工作流前的“会删掉什么”清单（预览卡头部下方的内嵌面板）。 */
+.pl-wf-del-preview{display:flex;flex-direction:column;gap:var(--pl-space-2);padding:var(--pl-space-3) 14px;background:var(--dsw-alias-bg-layer-1);border-bottom:1px solid var(--dsw-alias-border-l1);font-size:var(--pl-font-md);color:var(--dsw-alias-label-primary)}
+.pl-wf-del-list{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:2px}

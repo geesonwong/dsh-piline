@@ -567,3 +567,30 @@ test('⑨ v0.6 任务手动升级（D1-A/D2-A/D3-A）：先预览差异；确认
     assert.equal(fake.calls.activations.length, 2, '升级本身不新建任何运行会话');
   } finally { close(svc, root); }
 });
+
+test('⑩ v0.6 B 模式按 Agent 问询：piline_consult 给 targetAgent 即路由到该 Agent 在本任务的会话，不要求对方环节已完成；按环节的旧用法照旧', async () => {
+  const { root, ctx } = make(); const svc = newTestService(ctx, {});
+  const fake = fakeRuntime(); svc.attachRuntime(withTopLevelSessions(fake));
+  try {
+    const g = await publishDevFlow(svc, '按Agent问询流');
+    const run = await svc.runTask({ graphId: g.id, title: '按Agent问询', description: '验证 consult 路由' }, { id: 'main-1' });
+    passStartNode(svc, run.l1SessionId, run.taskId);
+    await sweepSpawnL2(svc);
+    const l2 = svc.db.prepare("SELECT session_id FROM agent_sessions WHERE task_id=? AND role='L2'").get(run.taskId).session_id;
+    const work = svc.db.prepare("SELECT id FROM nodes WHERE task_id=? AND template_node_key='work'").get(run.taskId);
+    svc.claimNode(l2, { nodeId: work.id });
+    const lead = svc.db.prepare("SELECT id, display_name FROM agents WHERE id=?").get(TEST_LEAD);
+    const c = svc.consult(l2, { targetAgent: lead.display_name || TEST_LEAD, question: '这条 case 的断言口径是按状态码还是按响应体？' });
+    assert.equal(c.status, 'pending', '按 Agent 路由成功（对方环节没有“已完成尝试”也可以问）');
+    assert.equal(c.targetAgent, lead.display_name);
+    const row = svc.db.prepare("SELECT target_session_id, target_runtime_session_id, target_agent_id, status FROM agent_consults WHERE id=?").get(c.messageId);
+    const l1Inst = svc.db.prepare('SELECT id FROM agent_sessions WHERE session_id=?').get(run.l1SessionId);
+    assert.equal(row.target_session_id, l1Inst.id, '记录指向 L1 的实例行');
+    assert.equal(row.target_runtime_session_id, run.l1SessionId, '运行时会话是 L1 的 DSH 会话');
+    assert.equal(row.target_agent_id, TEST_LEAD);
+    assert.ok(svc.db.prepare("SELECT 1 FROM dispatches WHERE task_id=? AND type='consult.incoming' AND target_session_id=?").get(run.taskId, run.l1SessionId), '对方收到一条 consult.incoming');
+    assert.throws(() => svc.consult(l2, { question: '没有目标' }), /targetNodeKey or targetAgent/, '必须给目标');
+    assert.throws(() => svc.consult(l2, { targetAgent: '不存在的Agent', question: '?' }), /not found/, '不存在的 Agent 被拒');
+    assert.equal(svc.db.prepare("SELECT status FROM nodes WHERE id=?").get(work.id).status, 'running', 'B 模式不改变任何环节状态');
+  } finally { close(svc, root); }
+});

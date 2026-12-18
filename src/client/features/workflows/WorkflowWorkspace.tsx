@@ -6,7 +6,7 @@ import { usePanel } from '../../store/panel-context';
 import { adoptState, latestStateOf, latestWorkspaceSessionId } from '../../store/piline-store';
 import { NodeKindIcon } from '../../components/Icons';
 import { Avatar } from '../../components/Avatar';
-import { ConfirmButton, TemplateModal } from '../../components/Modal';
+import { TemplateModal } from '../../components/Modal';
 import { EmptyState, FilterBar, SectionHead } from '../../components/FormKit';
 import { toastError } from '../shells/PanelShell';
 import { agentListOf, l1OwnerOf, resolveNodeAgent } from '../../lib/text-utils';
@@ -69,8 +69,17 @@ export function WorkflowWorkspace(props: UiRow) {
   const pool = isGlobal ? filtered : own;
   const active = pool.find((g: UiRow) => g.id === activeId) || null, filtering = Boolean(q) || filter !== 'all', importClick = () => inputRef.current?.click();
 
+  /* v0.6（Geeson 2026-12-18）：删除前先拿预览，把“会删掉什么”列清楚（工作流、环节、专属 Skill、已有任务是否受影响），确认才真删。 */
+  const [delPreview, setDelPreview] = useState<UiRow | null>(null);
+  const askRemoveGraph = async (g: UiRow) => {
+    if (!g || isGlobal || isShared(g.id)) return;
+    const pv: UiRow = await act('graph.archive', { graphId: g.id }, false);
+    if (!pv.ok) { toastError(setToast, pv.error || pv.message || tr('toast.updated'), pv.code); return; }
+    setDelPreview(pv.confirmationNeeded ? pv : { graphId: g.id, graphName: g.name, skillsToDelete: [], referencedTasks: Number(g.taskCount) || 0 });
+  };
   const removeGraph = async (g: UiRow) => {
     if (!g || isGlobal || isShared(g.id)) return;
+    setDelPreview(null);
     const ar: UiRow = await act('graph.archive', { graphId: g.id, confirm: true }, false);
     if (!ar.ok) { toastError(setToast, ar.error || ar.message || tr('toast.updated'), ar.code); return; }
     /* v0.6（Geeson 2026-12-18）：任务创建时已实例化工作流快照，删除工作流不影响已有任务，所以任何工作流都可以随时删除（软删除 + 移除配置文件）。 */
@@ -139,11 +148,14 @@ export function WorkflowWorkspace(props: UiRow) {
     const checks = wfValidate({ nodes: active.nodes || [], edges: active.edges || [], defaultL1AgentId: active.defaultL1AgentId, defaultL1Name: active.defaultL1Name, sessions: active.sessions || [] }, agents || [], isGlobal ? 'global' : 'workspace');
     const l1Name = l1OwnerOf(active, agents || []).name, nodes = active.nodes || [], agentMap = agentById(agents || []);
     return (<div className="pl-wf-preview-card"><div className="pl-wf-preview-head"><div className="pl-wf-actions">
+      {delPreview && delPreview.graphId === active.id ? <div className="pl-wf-del-preview" data-testid="pl-wf-del-preview"><div className="pl-dp-q">{tr('workflows.delPreviewTitle', { name: delPreview.graphName })}</div>
+        <ul className="pl-wf-del-list"><li>{tr('workflows.delPreviewGraph')}</li>{(delPreview.skillsToDelete || []).length ? <li>{tr('workflows.delPreviewSkills', { list: (delPreview.skillsToDelete || []).join('、') })}</li> : null}<li>{Number(delPreview.referencedTasks) > 0 ? tr('workflows.delPreviewTasks', { n: delPreview.referencedTasks }) : tr('workflows.delPreviewNoTasks')}</li></ul>
+        <div className="pl-drawer-upgrade-actions"><button className="pl-button danger" disabled={busy} onClick={() => removeGraph(active)}>{tr('workflows.delPreviewConfirm')}</button><button className="pl-button" disabled={busy} onClick={() => setDelPreview(null)}>{tr('common.cancel')}</button></div></div> : null}
       {readOnly ? <button className="pl-button primary" disabled={busy} onClick={() => copyGraph(active)}>{tr('workflows.copyToWorkspace')}</button>
         : <button className="pl-button primary" disabled={busy} onClick={() => editGraph(active)}>{tr(active.versionStatus === 'published' ? 'workflows.editNewDraft' : 'common.edit')}</button>}
       {isGlobal && !sharedRow ? <button className="pl-button" disabled={busy || !hasWs} title={tr(hasWs ? 'workflows.copyToWorkspace' : 'workflows.templateNeedWorkspace')} onClick={() => copyGraph(active)}>{tr('workflows.copyToWorkspace')}</button> : null}
       <button className="pl-button" disabled={busy} onClick={() => exportGraph(active)}>{tr('common.export')}</button>
-      {!isGlobal && !sharedRow ? <ConfirmButton label={tr('workflows.archive')} confirmLabel={tr('workflows.archiveConfirm')} className="pl-button danger" armedClassName=" armed" resetMs={2500} disabled={busy} title={tr('workflows.archiveHint')} onConfirm={() => removeGraph(active)} /> : null}</div></div>
+      {!isGlobal && !sharedRow ? <button className="pl-button danger" disabled={busy} title={tr('workflows.archiveHint')} onClick={() => askRemoveGraph(active)}>{tr('workflows.archive')}</button> : null}</div></div>
       <div className="pl-wf-meta"><span className="pill">{tr('workflows.defaultL1Line', { name: l1Name || tr('common.unset') })}</span></div>
       {readOnly ? <div className="pl-wf-notice">{tr('workflows.readonlyBanner')}</div> : null}
       {nodes.length ? <div className="pl-wf-nodes" role="list">{nodes.map((n: UiRow, i: number) => {
