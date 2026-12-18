@@ -43,15 +43,23 @@ function seedBaselineMigration(tx: Row, current: number) {
 export function syncGlobalSkillPackages(tx: Row): number {
   if (!tableExists(tx, 'skill_packages') || !tableExists(tx, 'skill_package_files')) return 0;
   let synced = 0;
+  const desired = new Set<string>();
   const now = Date.now(), insFile = tx.prepare('INSERT INTO skill_package_files (package_id, rel_path, content, is_binary) VALUES (?,?,?,0)');
   for (const tbl of ['global_agents', 'global_graph_nodes']) {
     if (!hasColumn(tx, tbl, 'owned_skills_json')) continue;
-    for (const row of tx.prepare(`SELECT owned_skills_json FROM ${tbl} WHERE owned_skills_json IS NOT NULL AND owned_skills_json <> '[]'`).all()) {
+    /* 新版本取代老版本：工作流只取每个图的最新版本（草稿优先于已发布），老版本的内嵌 Skill 不再进入公共目录。 */
+    const sql = tbl === 'global_graph_nodes'
+      ? `SELECT n.owned_skills_json FROM global_graph_nodes n JOIN global_graph_versions v ON v.id=n.graph_version_id
+         WHERE n.owned_skills_json IS NOT NULL AND n.owned_skills_json <> '[]'
+           AND v.id=(SELECT gv.id FROM global_graph_versions gv WHERE gv.graph_id=v.graph_id ORDER BY gv.version DESC LIMIT 1)`
+      : `SELECT owned_skills_json FROM ${tbl} WHERE owned_skills_json IS NOT NULL AND owned_skills_json <> '[]'`;
+    for (const row of tx.prepare(sql).all()) {
       let list: unknown; try { list = JSON.parse(String(row.owned_skills_json || '[]')); } catch { continue; }
       if (!Array.isArray(list)) continue;
       for (const item of list) {
         const name = typeof item?.name === 'string' ? item.name.trim() : '';
         if (!name || !item?.files || typeof item.files !== 'object' || Array.isArray(item.files)) continue;
+        desired.add(name);
         const entries = Object.entries(item.files).filter(([r, c]) => typeof r === 'string' && r.trim() !== '' && typeof c === 'string').sort(([a], [b]) => a.localeCompare(b));
         if (!entries.length) continue;
         const header = parseSkillFrontmatter(entries.find(([r]) => r === 'SKILL.md')?.[1] || '');
@@ -66,6 +74,12 @@ export function syncGlobalSkillPackages(tx: Row): number {
         synced++;
       }
     }
+  }
+  /* 清掉不再被当前版本引用的旧包（被新版本取代后残留的专属 Skill）。 */
+  for (const pkg of tx.prepare('SELECT id, name FROM skill_packages').all()) {
+    if (desired.has(String(pkg.name))) continue;
+    tx.prepare('DELETE FROM skill_package_files WHERE package_id=?').run(pkg.id);
+    tx.prepare('DELETE FROM skill_packages WHERE id=?').run(pkg.id);
   }
   return synced;
 }
