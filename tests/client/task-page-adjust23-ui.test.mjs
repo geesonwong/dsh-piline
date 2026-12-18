@@ -92,7 +92,7 @@ test('调整 23 ⑤：外壳交互复用原 Agent 树面板实现（9809fac）�
   assert.equal(/useOutsideClose|overlays|createPortal|pl-overlay/.test(dockTsx), false, '停靠栏不新建浮层（点卡片仍走 DecisionPanel 既有弹框）');
   /* 拖动：按下取起点，移动 = 起点 + 位移并钳制；结束清理 */
   has(dockTsx, /const startY = e\.clientY, startH = height;/, '拖动起点');
-  has(dockTsx, /inboxDockStore\.set\(\{ height: clampInboxDockHeight\(startH \+ \(ev\.clientY - startY\), panelHeight\) \}\)/, '向下拖变矮、向上拖变高并钳制');
+  has(dockTsx, /inboxDockStore\.set\(\{ height: clampInboxDockHeight\(startH - \(ev\.clientY - startY\), panelHeight\) \}\)/, '把手在顶边：向上拖变高、向下拖变矮并钳制');
   has(dockTsx, /for \(const ev of \['pointermove', 'pointerup', 'pointercancel'\] as const\)/, '拖动监听三种事件');
   has(dockTsx, /document\.body\.style\.cursor = 'row-resize'/, '拖动时光标为上下调尺寸');
   has(dockTsx, /cleanupRef\.current = finish;/, '卸载时清理');

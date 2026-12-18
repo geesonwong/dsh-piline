@@ -39,7 +39,8 @@ export function InboxDock({ state, panelHeight }: { state: UiRow; panelHeight: n
     if (e.button != null && e.button !== 0) return;
     e.preventDefault(); try { e.currentTarget.focus(); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ } cleanupRef.current?.();
     const startY = e.clientY, startH = height;
-    const onMove = (ev: PointerEvent) => inboxDockStore.set({ height: clampInboxDockHeight(startH + (ev.clientY - startY), panelHeight) });
+    /* 把手在底栏顶边：向上拖（clientY 变小）底栏变高，向下拖变矮。 */
+    const onMove = (ev: PointerEvent) => inboxDockStore.set({ height: clampInboxDockHeight(startH - (ev.clientY - startY), panelHeight) });
     const finish = () => { cleanupRef.current = null; listen(false); document.body.style.userSelect = ''; document.body.style.cursor = ''; setResizing(false); };
     const listen = (on: boolean) => { for (const ev of ['pointermove', 'pointerup', 'pointercancel'] as const) (on ? document.addEventListener : document.removeEventListener).call(document, ev, (ev === 'pointermove' ? onMove : finish) as EventListener); };
     cleanupRef.current = finish; document.body.style.userSelect = 'none'; document.body.style.cursor = 'row-resize'; setResizing(true); listen(true);
