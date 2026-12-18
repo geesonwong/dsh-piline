@@ -38,7 +38,7 @@ test('调整 20 ②/26（调整 34/36）：序号块——透明底、1px 边框
   assert.match(seq, /border:var\(--pl-badge-border\) solid currentColor/, '调整 34/35：1px 边框，颜色 = 字色');
   assert.match(seq, /font-size:var\(--pl-badge-fs\)/, '字号与优先级共用令牌');
   assert.match(seq, /border-radius:var\(--pl-badge-radius\)/, '圆角共用令牌');
-  assert.match(seq, /position:absolute;left:var\(--pl-track-pad-compact\);top:var\(--pl-track-pad-compact\);box-sizing:border-box;flex:none;width:var\(--pl-badge-h\);height:var\(--pl-badge-h\)/, '调整 26：绝对定位钉在卡片 padding box 左上，宽高 = 徽标令牌');
+  assert.match(seq, /position:absolute;left:calc\(var\(--pl-track-band-width\) \+ var\(--pl-track-pad-compact\) \+ 1px\);top:var\(--pl-track-pad-compact\);box-sizing:border-box;flex:none;width:var\(--pl-badge-h\);height:var\(--pl-badge-h\)/, '调整 38：绝对定位钉在卡片 padding box 左上，左距让开色带与边框，宽高 = 徽标令牌');
   assert.ok(!tokensCss.includes('--pl-track-seq-bg') && !tokensCss.includes('--pl-track-seq-fg'), '旧的专用令牌不恢复');
   assert.match(tokensCss, /--pl-track-gap:2px/, '调整 25：缝令牌 2px');
 });

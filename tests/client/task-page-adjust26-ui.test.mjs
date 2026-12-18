@@ -25,8 +25,8 @@ test('调整 26 ① 默认状态内容：左边序号块 + 环节名；头像默
   has(/(?:^|\n)\.pl-track-ava\{([^}]*)\}/.exec(css)?.[1] || '', /opacity:0;transform:scale\(\.8\)/, '默认不显示头像');
   has(css, /\.pl-track-cell:hover \.pl-track-seq-ava,\.pl-track-cell:focus-within \.pl-track-seq-ava,\.pl-track-cell\.is-active \.pl-track-seq-ava\{opacity:0;transform:scale\(\.8\)\}/, '展示状态序号淡出');
   has(css, /\.pl-track-cell:hover \.pl-track-ava,\.pl-track-cell:focus-within \.pl-track-ava,\.pl-track-cell\.is-active \.pl-track-ava\{opacity:1;transform:scale\(1\)\}/, '展示状态头像淡入');
-  has(rule('pl-track-cell'), /--pl-track-name-fs:var\(--pl-font-md\)/, '默认标题小一号');
-  has(hover, /--pl-track-name-fs:var\(--pl-font-lg\)/, '展示标题恢复 lg');
+  has(rule('pl-track-cell'), /--pl-track-name-fs:var\(--pl-font-sm\);--pl-track-name-fw:400/, '调整 38：默认标题 sm/400');
+  has(hover, /--pl-track-name-fs:var\(--pl-font-lg\);--pl-track-name-fw:700/, '展示标题恢复 lg/700');
   assert.equal(/transition:[^}]*font-size/.test(rule('pl-track-cell')), false, '字号分状态切换，不做 font-size 过渡');
 });
 
@@ -38,7 +38,7 @@ test('调整 26 ② 序号块等距：绝对定位钉在卡片 padding box 左�
   has(rule('pl-track-cell'), /padding:var\(--pl-track-pad-compact\) 8px var\(--pl-track-pad-compact\) var\(--pl-track-pad-compact\);/, '调整 26：上/下/左 = --pl-track-pad-compact（序号块三距一致）');
   assert.equal(pad * 2 + seq + 2, h, `默认高度 ${h} = ${pad}×2 + 序号块 ${seq} + 边框 2`);
   /* 调整 26：序号块脱离左栏 flex 对齐，绝对定位钉在卡片 padding box 左上；上/左/下三距都 = 1px 边框 + pad-compact */
-  has(rule('pl-track-seq-ava'), /position:absolute;left:var\(--pl-track-pad-compact\);top:var\(--pl-track-pad-compact\);box-sizing:border-box;flex:none;width:var\(--pl-badge-h\);height:var\(--pl-badge-h\)/, '序号块绝对定位在卡片 padding box 左上、宽高 = 徽标令牌');
+  has(rule('pl-track-seq-ava'), /position:absolute;left:calc\(var\(--pl-track-band-width\) \+ var\(--pl-track-pad-compact\) \+ 1px\);top:var\(--pl-track-pad-compact\);box-sizing:border-box;flex:none;width:var\(--pl-badge-h\);height:var\(--pl-badge-h\)/, '调整 38：序号块绝对定位在卡片 padding box 左上，左距让开色带与边框，宽高 = 徽标令牌');
   assert.equal(/position:relative/.test(rule('pl-track-left')), false, '左栏不再作绝对定位基准');
   has(rule('pl-track-cell'), /align-items:center/, '默认垂直居中');
 });

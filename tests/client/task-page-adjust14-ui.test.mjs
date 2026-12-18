@@ -72,7 +72,7 @@ test('调整 16(c)/19：倾斜角由卡片宽度纯函数算出，左右两端�
 });
 
 test('调整 16(d)：人工节点渲染真人头像与名字，非活跃只变浅不去色', () => {
-  assert.match(nodeTrackTsx, /className="pl-track-person is-human"[^>]*>[\s\S]*?<Avatar agent=\{humanOwner\} size=\{32\} \/>[\s\S]*?\{full \? <span className="nm2">\{label\}<\/span> : null\}/, '人工节点不是按钮且用真人头像/名字（名字下的 nm2 只在展示状态）');
+  assert.match(nodeTrackTsx, /className="pl-track-person is-human"[^>]*>[\s\S]*?<Avatar agent=\{humanOwner\} size=\{28\} \/>[\s\S]*?\{full \? <span className="nm2">\{label\}<\/span> : null\}/, '人工节点不是按钮且用真人头像/名字（名字下的 nm2 只在展示状态）');
   assert.match(nodeTrackTsx, /const nodeAssignee = String\(c\.node\.assigneeName \|\| ''\)\.trim\(\)/, '名字取 assigneeName');
   assert.match(nodeTrackTsx, /avatarSeed: c\.node\.assigneeAvatarSeed/, '头像种子取 assigneeAvatarSeed');
   assert.match(nodeTrackTsx, /avatarColor: c\.node\.assigneeAvatarColor/, '头像颜色取 assigneeAvatarColor');
@@ -121,6 +121,6 @@ test('调整 16/20：悬停追加耗时与开始时间（复合单位、友好�
     assert.equal(dict.zh[gone], undefined);
     assert.equal(dict.en[gone], undefined);
   }
-  assert.equal(tokensCss.includes('--pl-track-card-h-expanded:119px'), true, '调整 26：展开高度 119px');
+  assert.equal(tokensCss.includes('--pl-track-card-h-expanded:117px'), true, '调整 38：展开高度 117px');
   assert.equal(tokensCss.includes('--pl-track-card-shadow:0 4px 14px'), false, '旧悬停阴影令牌删除');
 });
