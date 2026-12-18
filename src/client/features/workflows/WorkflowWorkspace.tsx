@@ -71,10 +71,10 @@ export function WorkflowWorkspace(props: UiRow) {
 
   const removeGraph = async (g: UiRow) => {
     if (!g || isGlobal || isShared(g.id)) return;
-    if ((Number(g.taskCount) || 0) > 0) return setToast({ text: tr('workflows.archiveBlocked', { n: g.taskCount }), kind: 'error' });
     const ar: UiRow = await act('graph.archive', { graphId: g.id, confirm: true }, false);
     if (!ar.ok) { toastError(setToast, ar.error || ar.message || tr('toast.updated'), ar.code); return; }
-    if (activeId === g.id) setActiveId(null); setToast({ text: tr('toast.workflowArchived') });
+    /* v0.6（Geeson 2026-12-18）：任务创建时已实例化工作流快照，删除工作流不影响已有任务，所以任何工作流都可以随时删除（软删除 + 移除配置文件）。 */
+    if (activeId === g.id) setActiveId(null); setToast({ text: Number(g.taskCount) > 0 ? tr('workflows.archivedWithTasks', { n: g.taskCount }) : tr('toast.workflowArchived') });
   };
   const editGraph = async (g: UiRow) => {
     if (!g) return;
@@ -143,7 +143,7 @@ export function WorkflowWorkspace(props: UiRow) {
         : <button className="pl-button primary" disabled={busy} onClick={() => editGraph(active)}>{tr(active.versionStatus === 'published' ? 'workflows.editNewDraft' : 'common.edit')}</button>}
       {isGlobal && !sharedRow ? <button className="pl-button" disabled={busy || !hasWs} title={tr(hasWs ? 'workflows.copyToWorkspace' : 'workflows.templateNeedWorkspace')} onClick={() => copyGraph(active)}>{tr('workflows.copyToWorkspace')}</button> : null}
       <button className="pl-button" disabled={busy} onClick={() => exportGraph(active)}>{tr('common.export')}</button>
-      {!isGlobal && !sharedRow ? <ConfirmButton label={tr('workflows.archive')} confirmLabel={tr('workflows.archiveConfirm')} className="pl-button danger" armedClassName=" armed" resetMs={2500} disabled={busy || blocked} title={blocked ? tr('workflows.archiveBlocked', { n: active.taskCount }) : tr('workflows.archiveHint')} onConfirm={() => removeGraph(active)} /> : null}</div></div>
+      {!isGlobal && !sharedRow ? <ConfirmButton label={tr('workflows.archive')} confirmLabel={tr('workflows.archiveConfirm')} className="pl-button danger" armedClassName=" armed" resetMs={2500} disabled={busy} title={tr('workflows.archiveHint')} onConfirm={() => removeGraph(active)} /> : null}</div></div>
       <div className="pl-wf-meta"><span className="pill">{tr('workflows.defaultL1Line', { name: l1Name || tr('common.unset') })}</span></div>
       {readOnly ? <div className="pl-wf-notice">{tr('workflows.readonlyBanner')}</div> : null}
       {nodes.length ? <div className="pl-wf-nodes" role="list">{nodes.map((n: UiRow, i: number) => {

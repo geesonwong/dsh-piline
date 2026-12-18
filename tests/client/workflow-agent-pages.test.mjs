@@ -12,6 +12,9 @@ test('W4: pluralText is the single plural source in both pages (0/1/2/5 asserted
     assert.equal(pluralText(n, '1 task', '{n} tasks'), en);
   }
   assert.equal(pluralText(1, '1 rework edge', '{n} rework edges'), '1 rework edge');
+  assert.doesNotMatch(readFileSync(`${here}src/client/features/workflows/WorkflowWorkspace.tsx`, 'utf8'), /taskCount \|\| 0\) > 0\)\s*return|disabled=\{busy \|\| blocked\}/, 'v0.6：有任务的工作流也能随时删除，按钮不因 taskCount 禁用');
+  for (const k of ['workflows.archivedWithTasks', 'workflows.archiveHint', 'workflows.archiveConfirm']) assert.ok(dict.zh[k] && dict.en[k], `${k} zh/en 成对`);
+  assert.match(dict.zh['workflows.archiveConfirm'], /已有任务不受影响/);
   assert.equal(pluralText(2, '1 rework edge', '{n} rework edges'), '2 rework edges');
   for (const k of ['plural.taskOne', 'plural.task', 'plural.skillOne', 'plural.skill', 'plural.usedByOne', 'plural.usedBy']) {
     assert.ok(dict.zh[k] && dict.en[k], `plural key missing: ${k}`);
