@@ -28,17 +28,19 @@ test('轮 38 源码口径：标题提权与字号、头像/名字宽度、序号
   assert.match(cell, /--pl-track-name-fs:var\(--pl-font-sm\);--pl-track-name-fw:400/, '默认环节标题 sm/400（改小、不加粗）');
   assert.match(hover, /--pl-track-name-fs:var\(--pl-font-lg\);--pl-track-name-fw:700/, '展示态环节标题 lg/700');
   assert.match(name, /font-size:var\(--pl-track-name-fs\);font-weight:var\(--pl-track-name-fw\)/, '环节标题引用分状态变量');
-  assert.match(tokensCss, /--pl-track-left-w:48px; --pl-track-avatar:28px/, '展示态左栏/名字宽 48px、头像 28px');
+  assert.match(tokensCss, /--pl-track-left-w:40px; --pl-track-avatar:40px/, '调整 40：展示态左栏宽 40px、头像 40px');
   assert.match(tokensCss, /--pl-track-card-h-expanded:117px/, '展开高度 117px');
   assert.match(seq, /left:calc\(var\(--pl-track-band-width\) \+ var\(--pl-track-pad-compact\) \+ 1px\);top:var\(--pl-track-pad-compact\)/, '序号块左距让开色带与边框');
   assert.match(tasksCss, /\.pl-track-runner\.is-enter-start\{transition:none\}/, '起点阶段关闭常规过渡');
-  assert.match(tasksCss, /\.pl-track-cell\.is-active \.pl-track-person\{align-items:flex-start\}/, '调整 39：展示态头像与名字在左栏内左对齐');
+  assert.match(tasksCss, /\.pl-track-owner\{[^}]*text-overflow:ellipsis/, '调整 40：第二行 Agent 名字超长省略');
+  assert.match(nodeTrackTsx, /<div className="pl-track-sub">[\s\S]*?className="pl-track-owner"[\s\S]*?<span className="pl-track-status">/, '调整 40：名字在第二行、状态标签左侧');
   assert.match(tokensCss, /--pl-runner-terminal-enter-ease:linear\(0, 0\.75 60%,/, '调整 39：终态入场匀速再减速到 0');
-  assert.equal((nodeTrackTsx.match(/<Avatar agent=\{(?:humanOwner|who)\} size=\{28\} \/>/g) || []).length, 2, '两处头像都改为 28px');
-  assert.ok(!nodeTrackTsx.includes('size={32}'), '不再残留 32px 头像');
+  assert.equal((nodeTrackTsx.match(/<Avatar agent=\{(?:humanOwner|who)\} size=\{40\} \/>/g) || []).length, 2, '两处头像都改为 40px');
+  assert.ok(!nodeTrackTsx.includes('size={28}') && !nodeTrackTsx.includes('size={32}'), '不再残留 28/32px 头像');
+  assert.ok(!nodeTrackTsx.includes('className="nm2"'), '左栏不再渲染名字');
 });
 
-test('轮 38 渲染实测：计算字号字重、展示态左栏 48px / 头像 28px / Geeson 名字不截断、runner 入场过渡时长', (t) => {
+test('轮 38/40 渲染实测：计算字号字重、展示态左栏 40px / 头像 40px 且左=上边距、Geeson 名字在第二行状态左侧不截断、runner 入场过渡时长', (t) => {
   const candidates = [
     process.env.CHROME_HEADLESS_PATH,
     '/Users/geeson/Library/Caches/ms-playwright/chromium_headless_shell-1255/chrome-headless-shell-mac-arm64/chrome-headless-shell',
@@ -69,10 +71,15 @@ test('轮 38 渲染实测：计算字号字重、展示态左栏 48px / 头像 2
         <span class="pl-track-seq-ava" aria-hidden="true">1</span>
         <button type="button" class="pl-track-person">
           <span class="pl-track-ava" id="ava-active"><span></span></span>
-          <span class="nm2" id="nm2">Geeson</span>
         </button>
       </div>
-      <div class="pl-track-right"><div class="pl-track-head"><span class="pl-track-name" id="name-active">环节一</span></div></div>
+      <div class="pl-track-right">
+        <div class="pl-track-head"><span class="pl-track-name" id="name-active">环节一</span></div>
+        <div class="pl-track-sub">
+          <button type="button" class="pl-track-owner" id="owner">Geeson</button>
+          <span class="pl-track-status" id="status"><span class="pl-track-dot"></span><span class="pl-track-status-txt">未执行</span></span>
+        </div>
+      </div>
     </div>
   </div></div></div></div>
   <div class="pl-track-runner is-entering" id="runner-run"></div>
@@ -81,12 +88,14 @@ test('轮 38 渲染实测：计算字号字重、展示态左栏 48px / 头像 2
 </div><pre id="out"></pre>
 <script>
 const g = (id) => getComputedStyle(document.getElementById(id));
-const nm2 = document.getElementById('nm2');
+const owner = document.getElementById('owner');
+const statusEl = document.getElementById('status');
 const cardActive = document.getElementById('card-active');
 const cardRect = cardActive.getBoundingClientRect();
 const leftActive = document.getElementById('card-active').querySelector('.pl-track-left').getBoundingClientRect();
 const ava = document.getElementById('ava-active').getBoundingClientRect();
-const nm2Rect = nm2.getBoundingClientRect();
+const ownerRect = owner.getBoundingClientRect();
+const statusRect = statusEl.getBoundingClientRect();
 document.getElementById('out').textContent = JSON.stringify({
   tt: { size: g('tt').fontSize, weight: g('tt').fontWeight },
   tc: { size: g('tc').fontSize, weight: g('tc').fontWeight },
@@ -95,8 +104,8 @@ document.getElementById('out').textContent = JSON.stringify({
   nameActive: { size: g('name-active').fontSize, weight: g('name-active').fontWeight },
   leftWidth: leftActive.width,
   avatar: { width: ava.width, height: ava.height, leftGap: ava.left - cardRect.left, topGap: ava.top - cardRect.top },
-  nm2LeftGap: nm2Rect.left - cardRect.left,
-  nm2: { width: nm2.getBoundingClientRect().width, scrollWidth: nm2.scrollWidth, clientWidth: nm2.clientWidth, text: nm2.textContent },
+  owner: { text: owner.textContent, width: ownerRect.width, scrollWidth: owner.scrollWidth, clientWidth: owner.clientWidth, left: ownerRect.left - cardRect.left, top: ownerRect.top - cardRect.top },
+  status: { left: statusRect.left - cardRect.left, top: statusRect.top - cardRect.top },
   expandedHeight: document.getElementById('card-active').getBoundingClientRect().height,
   runnerRun: g('runner-run').transitionDuration,
   runnerTerm: g('runner-term').transitionDuration,
@@ -115,13 +124,15 @@ document.getElementById('out').textContent = JSON.stringify({
     assert.deepEqual(r.pipe, { size: '10.5px', weight: '650' }, '流水线任务名计算值 10.5px/650');
     assert.deepEqual(r.nameDefault, { size: '11.5px', weight: '400' }, '默认环节标题计算值 11.5px/400');
     assert.deepEqual(r.nameActive, { size: '14px', weight: '700' }, '展示态环节标题计算值 14px/700');
-    assert.ok(Math.abs(r.leftWidth - 48) < 0.01, `展示态左栏宽 48px，实测 ${r.leftWidth}`);
-    assert.ok(Math.abs(r.avatar.width - 28) < 0.01 && Math.abs(r.avatar.height - 28) < 0.01, `头像 28×28，实测 ${r.avatar.width}×${r.avatar.height}`);
+    assert.ok(Math.abs(r.leftWidth - 40) < 0.01, `展示态左栏宽 40px，实测 ${r.leftWidth}`);
+    assert.ok(Math.abs(r.avatar.width - 40) < 0.01 && Math.abs(r.avatar.height - 40) < 0.01, `头像 40×40，实测 ${r.avatar.width}×${r.avatar.height}`);
     assert.ok(Math.abs(r.avatar.leftGap - r.avatar.topGap) < 0.5, `展示态头像左边距 = 上边距（left=${r.avatar.leftGap}, top=${r.avatar.topGap}）`);
     assert.ok(Math.abs(r.avatar.leftGap - 11) < 0.5, `展示态头像到卡片左外缘 11px（内边距 10 + 边框 1），实测 ${r.avatar.leftGap}`);
-    assert.ok(Math.abs(r.nm2LeftGap - r.avatar.leftGap) < 0.5, `名字左缘与头像左缘对齐（avatar=${r.avatar.leftGap}, name=${r.nm2LeftGap}）`);
-    assert.equal(r.nm2.text, 'Geeson');
-    assert.ok(r.nm2.scrollWidth <= r.nm2.clientWidth + 0.5, `名字 Geeson 不被截断（scrollWidth=${r.nm2.scrollWidth} clientWidth=${r.nm2.clientWidth} width=${r.nm2.width}）`);
+    assert.equal(r.owner.text, 'Geeson');
+    assert.ok(r.owner.scrollWidth <= r.owner.clientWidth + 0.5, `名字 Geeson 不被截断（scrollWidth=${r.owner.scrollWidth} clientWidth=${r.owner.clientWidth} width=${r.owner.width}）`);
+    assert.ok(r.owner.left > r.avatar.leftGap + 40, `调整 40：名字位于头像右侧的右栏，实测 name.left=${r.owner.left}`);
+    assert.ok(r.owner.left < r.status.left, `调整 40：名字在状态标签左侧（name=${r.owner.left}, status=${r.status.left}）`);
+    assert.ok(r.owner.top > 30 && Math.abs(r.owner.top - r.status.top) < 2, `名字与状态标签同在第二行（name.top=${r.owner.top}, status.top=${r.status.top}）`);
     assert.ok(Math.abs(r.expandedHeight - 117) < 0.01, `展示态高度 117px，实测 ${r.expandedHeight}`);
     assert.equal(r.runnerRun, '1s', '奔跑入场过渡 1 秒');
     assert.equal(r.runnerTerm, '0.2s', '终态入场过渡 0.2 秒');

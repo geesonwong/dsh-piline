@@ -38,20 +38,20 @@ test('调整 21 A：五行内容——第二行结束时间、第三行耗时+�
   assert.equal(dict.meta.totals.en, Object.keys(dict.en).length);
 });
 
-test('调整 21 B3：第一行加大一档，第一二行 ≈ 头像+名字；第三行在头像+名字之下；展开高度容纳五行', () => {
+test('调整 21/40 B3：第一行加大一档，第一二行 ≈ 左栏头像；第三行在头像与第一二行之下；展开高度容纳五行', () => {
   const head = rule('pl-track-head'), name = rule('pl-track-name');
   assert.match(head, /height:24px/);
   assert.match(name, /font-size:var\(--pl-track-name-fs\);font-weight:var\(--pl-track-name-fw\)[^}]*line-height:24px/, '调整 38：第一行字号与字重分状态切换');
   assert.match(rule('pl-track-cell'), /--pl-track-name-fs:var\(--pl-font-sm\);--pl-track-name-fw:400/, '调整 38：默认 sm/400（改小、不加粗）');
   assert.match(/\.pl-track-cell:hover,\.pl-track-cell:focus-within,\.pl-track-cell\.is-active\{([^}]*)\}/.exec(tasksCss)?.[1] || '', /--pl-track-name-fs:var\(--pl-font-lg\);--pl-track-name-fw:700/, '展示 lg/700');
   const pad = num(/--pl-track-pad:(\d+)px/), ava = num(/--pl-track-avatar:(\d+)px/), h = num(/--pl-track-card-h:(\d+)px/), hx = num(/--pl-track-card-h-expanded:(\d+)px/);
-  const rows12 = 24 + 2 + 17, leftCol = ava + 1 + 12;
-  assert.ok(Math.abs(rows12 - leftCol) <= 2, `第一二行 ${rows12}px ≈ 头像+名字 ${leftCol}px`);
+  const rows12 = 24 + 2 + 17, leftCol = ava;
+  assert.ok(Math.abs(rows12 - leftCol) <= 3, `第一二行 ${rows12}px ≈ 左栏头像 ${leftCol}px（调整 40：名字移到第二行）`);
   /* 调整 29：第三行与说明改为文档流，落在左右两栏之下、卡片内边距之内 */
   assert.match(rule('pl-track-cell'), /flex-wrap:wrap;gap:1px var\(--pl-track-col-gap\)/, '调整 29/37：可折行，折行行距 1px');
   assert.match(rule('pl-track-extra'), /flex:0 0 100%/, '第三行占满一行');
   assert.match(rule('pl-track-desc'), /flex:0 0 100%/, '说明占满一行');
-  /* 调整 38：第一行高度取左右两栏较高者（左栏 28px 头像 + 名字 41px < 右栏两行 43px），并计入 2px 上下边框。 */
+  /* 调整 40：左栏只有 40px 头像（< 右栏两行 43px），第一行高度取右栏两行，并计入 2px 上下边框。 */
   const firstH = Math.max(rows12, leftCol), extraH = 1 + 17, descH = 1 + 34.5, border = 2, bottom = pad + firstH + extraH + descH + 8 + border;
   assert.ok(hx >= bottom, `展开高度 ${hx}px ≥ 五行底 ${bottom}px`);
   assert.ok(hx - bottom <= 1, `五行底下只留 ${hx - bottom}px（向上取整到整数像素）`);

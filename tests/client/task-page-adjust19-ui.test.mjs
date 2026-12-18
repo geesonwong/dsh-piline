@@ -65,7 +65,7 @@ test('调整 19 ③/26：默认状态左栏是序号块（20px，块内垂直居
   const ava = rule('pl-track-ava');
   assert.match(ava, /opacity:0;transform:scale\(\.8\)/, '默认状态头像隐藏（默认不显示头像）');
   assert.match(tasksCss, /\.pl-track-cell:hover \.pl-track-ava,\.pl-track-cell:focus-within \.pl-track-ava,\.pl-track-cell\.is-active \.pl-track-ava\{opacity:1;transform:scale\(1\)\}/, '展示状态头像淡入');
-  assert.match(nodeTrackTsx, /<Avatar agent=\{who\} size=\{28\} \/>/, '调整 38：头像 28px，给展示态名字让出宽度');
+  assert.match(nodeTrackTsx, /<Avatar agent=\{who\} size=\{40\} \/>/, '调整 40：头像放大到 40px，展示态名字已移到右栏第二行');
   assert.match(tasksCss, /\.pl-track-cell:not\(:hover\):not\(:focus-within\):not\(\.is-active\) \.pl-track-left\{flex-basis:var\(--pl-track-seq-size\)\}/, '默认状态左栏 = 序号块宽度');
   assert.ok(/\.pl-track-cell:hover \.pl-track-person\.no-session \.pl-track-ava,[^{]*\{opacity:\.55\}/.test(tasksCss), '未派生会话：头像半透明（提示仍走 title）');
   assert.match(nodeTrackTsx, /'pl-track-person' \+ \(sid \? '' : ' no-session'\)/, '未派生会话仍带 no-session');

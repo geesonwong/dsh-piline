@@ -21,7 +21,8 @@ test('调整 26 ① 默认状态内容：左边序号块 + 环节名；头像默
   has(tsx, /\{full \? \(\s*<div className="pl-track-sub">/, '状态行只在展示状态');
   has(tsx, /\{full && startedAt != null \? \(/, '耗时/开始时间只在展示状态');
   has(tsx, /\{full && promptText \? <div className="pl-track-desc"/, '说明只在展示状态');
-  has(tsx, /\{full \? <span className="nm2">\{label\}<\/span> : null\}/, '头像下的小名字只在展示状态');
+  has(tsx, /<div className="pl-track-sub">[\s\S]*?className="pl-track-owner"[\s\S]*?pl-track-status/, '调整 40：小名字在第二行状态标签左侧，只在展示状态');
+  assert.equal(/className="nm2"/.test(tsx), false, '旧的头像下方小名字已移除');
   has(/(?:^|\n)\.pl-track-ava\{([^}]*)\}/.exec(css)?.[1] || '', /opacity:0;transform:scale\(\.8\)/, '默认不显示头像');
   has(css, /\.pl-track-cell:hover \.pl-track-seq-ava,\.pl-track-cell:focus-within \.pl-track-seq-ava,\.pl-track-cell\.is-active \.pl-track-seq-ava\{opacity:0;transform:scale\(\.8\)\}/, '展示状态序号淡出');
   has(css, /\.pl-track-cell:hover \.pl-track-ava,\.pl-track-cell:focus-within \.pl-track-ava,\.pl-track-cell\.is-active \.pl-track-ava\{opacity:1;transform:scale\(1\)\}/, '展示状态头像淡入');
