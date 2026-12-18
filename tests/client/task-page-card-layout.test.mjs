@@ -89,7 +89,7 @@ test('调整 10：进度格无边框、统一灰底，亮灯为状态色实心+�
   assert.ok(!tasksCss.includes('--pl-track-dim-opacity'), '暂停态不再使用 opacity'); assert.match(tasksCss, /\.pl-track-pcell\.is-dim\{[^}]*background:color-mix\(in srgb,var\(--pl-track-tone\) 45%,var\(--pl-track-pcell-off\)\)/, '暂停态用实色混合表示变暗');
   assert.ok(!/\.pl-track-pcell[^{]*\{[^}]*opacity\s*:/.test(tasksCss), '进度格不使用 opacity');
 });
-test('调整 16/20：开始/耗时数据来源保留，角色/会话状态/说明/旧文案键清理，字典总数 1007', () => {
+test('调整 16/20：开始/耗时数据来源保留，角色/会话状态/说明/旧文案键清理，字典总数 1012', () => {
   assert.match(repo, /n\.assigneeRuntimeStatus/, 'SELECT 取运行时状态以决定会话 id 是否可打开'); assert.ok(repo.includes('n.prompt'), 'SELECT 仍取 nodes.prompt：决策弹框仍读它');
   assert.ok(!repo.includes('assigneeRole') && repo.includes('assigneeSessionStatus') && repo.includes('assigneeSessionName') && repo.includes('assigneeRuntimeName'), '节点行不再投影已删除字段');
   assert.match(repo, /\(SELECT MIN\(nr\.started_at\) FROM node_runs nr WHERE nr\.node_id=n\.id\)/, '开始时间取 node_runs.started_at 最早值'); assert.match(repo, /e\.to_status='running' OR e\.type IN \('node\.claim','node\.start','node\.resume'\)/, '无 run 时用 task_events 开工事件回退');
@@ -106,7 +106,7 @@ test('调整 16/20：开始/耗时数据来源保留，角色/会话状态/说�
     assert.equal(dict.zh[gone], undefined, `${gone} zh deleted`); assert.equal(dict.en[gone], undefined, `${gone} en deleted`);
     assert.ok(!nodeTrackTsx.includes(gone), `${gone} not referenced`);
   }
-  assert.equal(dict.meta.totals.zh, 1007); assert.equal(dict.meta.totals.en, 1007);
+  assert.equal(dict.meta.totals.zh, 1012); assert.equal(dict.meta.totals.en, 1012);
 });
 // ================= 调整 13 =================
 test('调整 13：环节卡片行左右 padding 归零，卡片行填满 100%', () => {

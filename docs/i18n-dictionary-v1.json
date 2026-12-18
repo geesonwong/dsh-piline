@@ -3,15 +3,15 @@
     "name": "piline-i18n-dictionary",
     "version": "v1",
     "structure": "{ meta, zh: {key}, en: {key} }；zh/en 键集合必须一致；占位符形如 {n}，切换时由 t(key, vars) 替换",
-    "placeholder": "{n} {t} {age} {name} {id} {field} {first} {reason} {message} {error} {v} {m} {s} {d} {pri} {mode} {label} {decision} {done} {total} {target} {kind} {agents} {skills} {skipped}",
+    "placeholder": "{n} {t} {age} {name} {id} {field} {first} {reason} {message} {error} {v} {m} {s} {d} {pri} {mode} {label} {decision} {done} {total} {target} {kind} {agents} {skills} {skipped} {msg}",
     "source": "src/client/index.ts inventory snapshot @ 2026-12-07 20:29 + docs/workflow-spec-v1.md (confirmed) + docs/interaction-spec-v1.md",
     "extraction": "脚本提取全部含 CJK 的字符串字面量（过滤注释行），人工归并到命名空间；排除注释、内部变量、Host 原始错误码、动态数据示例",
     "inventoryStatus": "inventory snapshot / 待 workflow 合并：workflow-build 正在改 src/client/index.ts（工作流页），合并后须复核 workflows.* 与 toast.* 键与最终实现一致",
     "excluded": "品牌名 PiLine、DSH、Start/End/flow/rework 等协议词保留原文不设键；动态数据（Agent 名、任务标题、工作流名、模型名、Skill 名、工作区名、Cycle 名）不翻译",
     "combos": "组合行由键以 “ · ” 拼接，不单设键：工作流元信息「{n} 节点 · {n} 返工边 · {n} 个任务 · 更新 {age}」= workflows.nodeCount + workflows.reworkCount + workflows.taskCount + common.updatedAge；出边行「{target} · {kind}」= workflows.inspector.outEdgeItem；共享后缀 = common.sharedSuffix",
     "totals": {
-      "zh": 1007,
-      "en": 1007
+      "zh": 1012,
+      "en": 1012
     }
   },
   "zh": {
@@ -213,6 +213,11 @@
     "tasks.detail.cycleLabel": "版本",
     "tasks.detail.fresh": "数据已更新",
     "tasks.detail.eventDerived": "由节点状态推导",
+    "tasks.diag.title": "运行诊断（引擎自动动作与失败）",
+    "tasks.diag.nudges": "停下未交付，已催办 {n} 次",
+    "tasks.diag.reactivates": "崩溃后自动恢复 {n} 次",
+    "tasks.diag.spawnFailures": "派生执行会话失败 {n} 次{msg}",
+    "tasks.diag.deadLetters": "消息投递失败 {n} 条{msg}",
     "tasks.detail.actorHuman": "由用户操作",
     "tasks.detail.noEvents": "暂无事件记录",
     "inbox.title": "待决策",
@@ -1222,6 +1227,11 @@
     "tasks.detail.cycleLabel": "Cycle",
     "tasks.detail.fresh": "Data updated",
     "tasks.detail.eventDerived": "Derived from node status",
+    "tasks.diag.title": "Runtime diagnostics (engine actions and failures)",
+    "tasks.diag.nudges": "Stopped without delivering, nudged {n}×",
+    "tasks.diag.reactivates": "Auto-recovered after crashes {n}×",
+    "tasks.diag.spawnFailures": "Executor spawn failed {n}×{msg}",
+    "tasks.diag.deadLetters": "Undeliverable messages {n}{msg}",
     "tasks.detail.actorHuman": "By user action",
     "tasks.detail.noEvents": "No events yet",
     "inbox.title": "Decisions",

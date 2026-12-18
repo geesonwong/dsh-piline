@@ -449,3 +449,57 @@ test('⑥b 重新激活消息投递耗尽（宿主无法续接该会话）→ �
     assert.equal(fake.calls.activations.length, activationsBefore, 'a dead reactivation never spawns a replacement on its own');
   } finally { close(svc, root); }
 });
+
+test('⑦ v0.6 阻塞语义校验：note 必填且写清要人做什么；只写「等人回答/裁决」被拒绝并指引改用 piline_ask_user', async () => {
+  const { root, ctx } = make(); const svc = newTestService(ctx, {});
+  const fake = fakeRuntime(); svc.attachRuntime(withTopLevelSessions(fake));
+  try {
+    const g = await publishDevFlow(svc, '阻塞语义流');
+    const run = await svc.runTask({ graphId: g.id, title: '阻塞语义', description: '验证受阻 note 口径' }, { id: 'main-1' });
+    passStartNode(svc, run.l1SessionId, run.taskId);
+    await sweepSpawnL2(svc);
+    const l2 = svc.db.prepare("SELECT session_id FROM agent_sessions WHERE task_id=? AND role='L2'").get(run.taskId).session_id;
+    const work = svc.db.prepare("SELECT id FROM nodes WHERE task_id=? AND template_node_key='work'").get(run.taskId);
+    svc.claimNode(l2, { nodeId: work.id });
+    const stuck = () => svc.db.prepare("SELECT status FROM nodes WHERE id=?").get(work.id).status;
+    assert.throws(() => svc.blockNode(l2, { nodeId: work.id, reason: 'external' }), /note/, '没写 note 被拒绝');
+    assert.throws(() => svc.blockNode(l2, { nodeId: work.id, reason: 'external', note: '   ' }), /note/, '空白 note 被拒绝');
+    for (const bad of ['等待 Geeson 拍板', '等用户回答后再继续', '提问还没回，先停在这里', '等用户决定要不要放宽写域']) {
+      assert.throws(() => svc.blockNode(l2, { nodeId: work.id, reason: 'external', note: bad }), /piline_ask_user/, `「${bad}」是指望人回答，不是受阻`);
+    }
+    assert.equal(stuck(), 'running', '被拒绝的调用不改变节点状态');
+    assert.equal(svc.db.prepare("SELECT count(*) n FROM task_events WHERE task_id=? AND type='node.block'").get(run.taskId).n, 0);
+    const ok = '第三方 openapi 配额已用完，需要你补充新的配额或授权换用备用 key';
+    svc.blockNode(l2, { nodeId: work.id, reason: 'external', note: ok });
+    assert.equal(stuck(), 'blocked', '写清缺什么、要人做什么的真实外部阻塞照常受理');
+    const notice = svc.db.prepare("SELECT title FROM task_notices WHERE task_id=? AND kind='escalate' ORDER BY created_at DESC LIMIT 1").get(run.taskId);
+    assert.ok(notice.title.includes(ok.slice(0, 20)), '卡片通知直接带执行者写的原因');
+  } finally { close(svc, root); }
+});
+
+test('⑧ v0.6 运行诊断：任务详情按环节给出催办次数与最近失败原因（只读聚合）', async () => {
+  const { root, ctx } = make(); const svc = newTestService(ctx, {});
+  const fake = fakeRuntime(); svc.attachRuntime(withTopLevelSessions(fake));
+  try {
+    const g = await publishDevFlow(svc, '诊断读数流');
+    const run = await svc.runTask({ graphId: g.id, title: '诊断读数', description: '验证诊断' }, { id: 'main-1' });
+    passStartNode(svc, run.l1SessionId, run.taskId);
+    await sweepSpawnL2(svc);
+    const l2 = svc.db.prepare("SELECT session_id FROM agent_sessions WHERE task_id=? AND role='L2'").get(run.taskId).session_id;
+    const work = svc.db.prepare("SELECT id FROM nodes WHERE task_id=? AND template_node_key='work'").get(run.taskId);
+    svc.claimNode(l2, { nodeId: work.id });
+    svc.onSubagentEnd({ id: l2, parentSessionId: run.l1SessionId, stopReason: 'completed' });
+    svc.onSubagentEnd({ id: l2, parentSessionId: run.l1SessionId, stopReason: 'completed' });
+    svc.db.prepare("INSERT INTO task_events (id,task_id,seq,node_id,subject_kind,type,note,payload_json,created_at) VALUES ('e-sf',?,99,?,'node','node.spawn-failed','引擎派生 L2 失败：gateway 503','{}',?)").run(run.taskId, work.id, Date.now());
+    svc.db.prepare("INSERT INTO dispatches (id,task_id,node_id,target_session_id,target_role,type,payload_json,state,last_error,next_at,dedupe_key,created_at,updated_at) VALUES ('d-dead',?,?,? ,'L2','node.ready','{}','dead','session gone',0,'k-dead',?,?)").run(run.taskId, work.id, l2, Date.now(), Date.now());
+    const task = svc.scopedState(run.taskId).tasks[0];
+    const row = (task.diagnostics || []).find((d) => d.nodeId === work.id);
+    assert.ok(row, '任务详情带 diagnostics');
+    assert.equal(row.nudges, 2);
+    assert.equal(row.spawnFailures, 1);
+    assert.equal(row.lastSpawnError, 'gateway 503', '去掉事件前缀，只留错误本身');
+    assert.equal(row.deadLetters, 1);
+    assert.equal(row.lastDeadError, 'session gone');
+    assert.equal(svc.db.prepare("SELECT status FROM nodes WHERE id=?").get(work.id).status, 'running', '诊断只读，不改任何状态');
+  } finally { close(svc, root); }
+});

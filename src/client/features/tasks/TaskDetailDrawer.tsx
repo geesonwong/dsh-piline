@@ -111,6 +111,18 @@ export function TaskDetailDrawer(props: UiRow) {
   const summaryText = finished
     ? tr(taskStatusOf(task) === 'completed' ? 'tasks.detail.summaryDone' : 'tasks.detail.summaryTerminated', { done: st.done, total: st.total })
     : focusNode ? tr('tasks.detail.summaryNode', { status: nodeStatusText(nodeDisplayStatus(focusNode)), name: `${focusNode.displayId || ''} ${focusNode.name || ''}`.trim() }) : tr('tasks.detail.noEvents');
+  /* v0.6 运行诊断：只列有引擎自动动作或失败的环节（催办 / 崩溃后恢复 / 派生会话失败 / 投递死信），读数来自 Host 的只读聚合。 */
+  const diagRows = useMemo<Array<{ nodeId: string; nodeName: string; lines: string[] }>>(() => {
+    const nodeName = new Map<string, string>((Array.isArray(task.nodes) ? task.nodes : []).map((n: UiRow) => [String(n.id), String(n.name || n.displayId || '')]));
+    return (Array.isArray(task.diagnostics) ? task.diagnostics : []).filter((d: UiRow) => d && (d.nudges || d.reactivates || d.spawnFailures || d.deadLetters)).map((d: UiRow) => {
+      const lines: string[] = [];
+      if (d.nudges) lines.push(tr('tasks.diag.nudges', { n: d.nudges }));
+      if (d.reactivates) lines.push(tr('tasks.diag.reactivates', { n: d.reactivates }));
+      if (d.spawnFailures) lines.push(tr('tasks.diag.spawnFailures', { n: d.spawnFailures, msg: d.lastSpawnError || '' }));
+      if (d.deadLetters) lines.push(tr('tasks.diag.deadLetters', { n: d.deadLetters, msg: d.lastDeadError || '' }));
+      return { nodeId: String(d.nodeId), nodeName: nodeName.get(String(d.nodeId)) || String(d.displayId || d.nodeId), lines };
+    });
+  }, [task.diagnostics, task.nodes]);
   const dynItems = dynamics.slice(0, dynLimit), desc = String(task.description || '');
   const descLong = desc.length > 320 || desc.split('\n').length > 8, currentLabel = focusNode ? String(focusNode.name || '') : '', emptyVal = <span className="pl-muted">{tr('tasks.emptyValue')}</span>;
   const attrs: Array<[string, React.ReactNode]> = [
@@ -159,6 +171,9 @@ export function TaskDetailDrawer(props: UiRow) {
             <textarea rows={3} value={noteEdit.value} placeholder={tr('tasks.note.valuePlaceholder')} onChange={e => setNoteEdit({ ...noteEdit, value: e.target.value })} />
             {noteEdit.error ? <div className="pl-ws-banner" role="alert">{noteEdit.error}</div> : null}
             <div style={{ display: 'flex', gap: 8 }}><button className="pl-button primary" onClick={saveNote}>{tr('common.save')}</button><button className="pl-button" onClick={() => setNoteEdit(null)}>{tr('common.cancel')}</button></div></div> : null}
+          {diagRows.length ? <div className="pl-diag" data-testid="pl-diag"><div className="pl-gsec">{tr('tasks.diag.title')}</div>
+            {diagRows.map((r) => <div className="pl-dyn-row" key={r.nodeId} title={r.lines.join(' · ')}><StatusIcon status="running" size={13} /><span className="pl-dyn-ev"><strong>{r.nodeName}</strong>{r.lines.map((l, i) => <span key={i} className="pl-chip">{l}</span>)}</span></div>)}
+          </div> : null}
           <div className="pl-gsec dyn">{tr('tasks.detail.dynamicLabel')}</div>
           <div className="pl-dyn">{dynItems.length ? dynItems.map((row, i) => <div className="pl-dyn-row" key={row.id || i} title={row.text}><span className="pl-tl-dot" aria-hidden="true" />{row.code ? <code className="pl-dyn-code">{row.code}</code> : <span className="pl-dyn-ev">{row.text}</span>}{friendlyTimeCell(row.at)}</div>)
             : <div className="pl-dyn-row"><StatusIcon status={focusNode ? nodeDisplayStatus(focusNode) : 'todo'} size={13} /><span className="pl-dyn-ev">{summaryText}</span><span className="pl-derived">{tr('tasks.detail.eventDerived')}</span></div>}</div>

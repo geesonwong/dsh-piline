@@ -122,6 +122,21 @@ function withBatchLabels(rows: SqlRow[], order: SqlRow[]): SqlRow[] {
 }
 export const getTaskById = (db: SqlDb, taskId: string) => mustGet(table(db, 'tasks').byId(String(taskId)), 'task/not-found', 'Task not found.');
 
+/** v0.6 运行诊断：每个环节的引擎自动动作读数——催办、崩溃后恢复、派生会话失败、投递死信，附最近一条错误。只读聚合，不改状态。 */
+export function nodeDiagnostics(db: SqlDb, taskId: string): SqlRow[] {
+  const by = new Map<string, SqlRow>();
+  const rowOf = (nodeId: string) => { let r = by.get(nodeId); if (!r) { r = { nodeId, nudges: 0, reactivates: 0, spawnFailures: 0, lastSpawnError: null, deadLetters: 0, lastDeadError: null, lastAt: null }; by.set(nodeId, r); } return r; };
+  const touch = (x: SqlRow, at: unknown) => { x.lastAt = Math.max(Number(x.lastAt || 0), Number(at || 0)); };
+  const counted = (type: string) => db.prepare("SELECT node_id nodeId, COUNT(*) n, MAX(created_at) at FROM task_events WHERE task_id=? AND type=? AND node_id IS NOT NULL GROUP BY node_id").all(taskId, type);
+  for (const r of counted('node.resume')) { const x = rowOf(r.nodeId); x.nudges = Number(r.n); touch(x, r.at); }
+  for (const r of counted('node.reactivate')) { const x = rowOf(r.nodeId); x.reactivates = Number(r.n); touch(x, r.at); }
+  const spawnRows = db.prepare("SELECT node_id nodeId, COUNT(*) n, MAX(created_at) at, (SELECT note FROM task_events f WHERE f.task_id=? AND f.type='node.spawn-failed' AND f.node_id=e.node_id ORDER BY created_at DESC LIMIT 1) err FROM task_events e WHERE task_id=? AND type='node.spawn-failed' AND node_id IS NOT NULL GROUP BY node_id").all(taskId, taskId);
+  for (const r of spawnRows) { const x = rowOf(r.nodeId); x.spawnFailures = Number(r.n); x.lastSpawnError = r.err ? String(r.err).replace(/^引擎派生 L2 失败：/, '') : null; touch(x, r.at); }
+  const deadRows = db.prepare("SELECT node_id nodeId, COUNT(*) n, MAX(updated_at) at, (SELECT last_error FROM dispatches d WHERE d.task_id=? AND d.node_id=s.node_id AND d.state='dead' ORDER BY updated_at DESC LIMIT 1) err FROM dispatches s WHERE task_id=? AND state='dead' AND node_id IS NOT NULL GROUP BY node_id").all(taskId, taskId);
+  for (const r of deadRows) { const x = rowOf(r.nodeId); x.deadLetters = Number(r.n); x.lastDeadError = r.err ? String(r.err) : null; touch(x, r.at); }
+  return [...by.values()];
+}
+
 export function loadScopedTaskState(db: SqlDb, taskId: string, serverTime: string) {
   const id = String(taskId), t = getTaskById(db, id);
   const instances = db.prepare("SELECT ai.id,ai.role kind,ai.runtime_name runtimeName,ai.display_name displayName,ai.status,ai.session_id sessionId,ai.agent_id agentId,COALESCE(ai.model,'') model,COALESCE(NULLIF(a.display_name,''),a.name) agentName FROM agent_sessions ai LEFT JOIN agents a ON a.id=ai.agent_id WHERE ai.task_id=? ORDER BY ai.spawned_at DESC").all(id);
@@ -139,7 +154,7 @@ export function loadScopedTaskState(db: SqlDb, taskId: string, serverTime: strin
       id: t.id, displayId: padDisplayId(t.display_id), title: t.title, description: t.description, status: st, statusReason: t.status_reason,
       pausePhase: pausePhaseOf(st, nodes), outcome: t.outcome, attention: attentionList(nodes, id, marks),
       priority: t.priority, cycle: t.cycle, module: t.module, revision: t.revision, note: parseTaskNote(t.note), tempDir: t.temp_dir,
-      nodes, edges, events, notices, consults, l1SessionId: t.l1_session_id || null, runningAgents: instances.filter((i: SqlRow) => (i.status === 'running' || i.status === 'idle') && i.sessionId).length,
+      nodes, edges, events, notices, consults, diagnostics: nodeDiagnostics(db, id), l1SessionId: t.l1_session_id || null, runningAgents: instances.filter((i: SqlRow) => (i.status === 'running' || i.status === 'idle') && i.sessionId).length,
     }],
   };
 }

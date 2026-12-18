@@ -778,10 +778,15 @@ export function blockNodeDomain(wctx: WorkspaceContext, actor: Row, p: Row) {
   assertCond(n.kind !== 'human', 'node/human-gate', 'Human gates cannot be blocked by agents.', 403);
   const waiting = table(wctx.db, 'human_asks').count("task_id=? AND node_id=? AND status IN ('pending','expired')", t.id, n.id);
   assertCond(!waiting, 'node/block-while-asking', '该环节有未回答的提问，请等待回答；提问不是受阻，不要调用 piline_node_block 把等待回答标成受阻。', 409);
+  /* v0.6：受阻卡是给人的待办，必须写清「缺什么、需要人做什么」，且等待人回答/裁决不是受阻（那是 piline_ask_user 的事）。 */
+  const note = String(p.note || '').trim();
+  assertCond(note, 'node/block-note', '受阻必须用 note 写清楚：缺什么、卡在哪、需要人做什么，否则人无法处理这张卡。');
+  const onlyWaiting = /(等|等待|盼|待).{0,12}(回答|答复|回复|裁决|拍板|决策|回话)|(等|等待).{0,6}(Geeson|用户|人类|人来|老板).{0,8}(决定|选择|确认|答复)|提问.{0,6}(未答|还没|没有回)/.test(note);
+  assertCond(!onlyWaiting, 'node/block-is-waiting', '这是在等人回答或裁决，不是受阻：请改用 piline_ask_user 发起提问并结束回合等待回答，不要调用 piline_node_block。');
   withImmediateTx(wctx.db, tx => {
     setNodeState(tx, n.id, 'blocked', 0, reason, Date.now(), true);
-    recordRevision(tx, { taskId: t.id, nodeId: n.id, eventType: 'node.block', from: n.status, to: 'blocked', note: reason, payload: { nodeId: n.id, displayId: n.display_id, reason, note: String(p.note || '').slice(0, 300) }, actorSession: actor.sessionId, actorKind: 'agent' });
-    escalateNotice(tx, t.id, n.id, `环节「${n.name}」受阻（${reason}）：${String(p.note || '').slice(0, 160) || '执行者报告无法继续'}`);
+    recordRevision(tx, { taskId: t.id, nodeId: n.id, eventType: 'node.block', from: n.status, to: 'blocked', note: reason, payload: { nodeId: n.id, displayId: n.display_id, reason, note: note.slice(0, 300) }, actorSession: actor.sessionId, actorKind: 'agent' });
+    escalateNotice(tx, t.id, n.id, `环节「${n.name}」受阻（${reason}）：${note.slice(0, 160)}`);
   });
   return loadScopedTaskState(wctx.db, t.id, new Date().toISOString());
 }
