@@ -64,7 +64,7 @@ export function NodeTrack({ task, agents, ctx, openTask, setToast, instances }: 
   /* 调整 34/37/38：小人出场——首次出现（挂载，或从不存在变为存在）时播放对应状态的入场。
      奔跑：从跑道最左端（translateX(0)）用 1 秒、低速加速→中后段减速到停的缓动跑到锚点（.is-entering）。
      终态（插旗 / 打坐）：从目标位置左侧 200px 处突然出现，用 0.2 秒快速移到锚点后停住（.is-entering-terminal）。
-     phase 0 = 在起点（不出场动画）；1 = 正在出场；2 = 已到位（摘类，走常规位置过渡）。
+     phase 0 = 在起点（挂 is-enter-start 禁掉常规过渡，避免布局重算把起点滑走）；1 = 正在出场；2 = 已到位（摘类，走常规位置过渡）。
      必须等出场过渡结束（transitionend）才摘类：同一帧里改目标值又摘类，实际跑的会是带过冲的常规过渡，看起来像反弹回撤。
      phase 只在锚点为 null 时复位，所以快速滚动与重渲染不会重复播；减少动态效果下直接到位。 */
   const [enterPhase, setEnterPhase] = useState<0 | 1 | 2>(0);
@@ -319,7 +319,7 @@ export function NodeTrack({ task, agents, ctx, openTask, setToast, instances }: 
               );
             })}
             {anchor && runnerPos != null ? (
-              <div ref={runnerRef} className={'pl-track-runner' + (enterPhase === 1 ? (terminalState ? ' is-entering-terminal' : ' is-entering') : '')} style={{ transform: `translateX(${enterPhase === 0 && !prefersReducedMotion() ? (terminalState ? runnerPos - RUNNER_TERMINAL_ENTER_OFFSET : 0) : runnerPos}px)` }} role="img" aria-label={tr('tasks.track.runnerAria')}>
+              <div ref={runnerRef} className={'pl-track-runner' + (enterPhase === 0 ? ' is-enter-start' : enterPhase === 1 ? (terminalState ? ' is-entering-terminal' : ' is-entering') : '')} style={{ transform: `translateX(${enterPhase === 0 && !prefersReducedMotion() ? (terminalState ? runnerPos - RUNNER_TERMINAL_ENTER_OFFSET : 0) : runnerPos}px)` }} role="img" aria-label={tr('tasks.track.runnerAria')}>
                 <RunnerClip move={move.move} status={clipStatus} loop={runnerLoopMoveFor(clipStatus)} paused={!runnerInView} />
               </div>
             ) : null}
