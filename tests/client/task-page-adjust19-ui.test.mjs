@@ -23,15 +23,15 @@ const TINT = 'background:color-mix(in srgb,var(--pl-track-tone) var(--pl-track-t
 const TINT_LIVE = 'background:color-mix(in srgb,var(--pl-track-tone) var(--pl-track-tint-live),var(--dsw-alias-bg-layer-1))';
 
 test('调整 19 ①/22：默认正面、展示状态倾斜，绕左侧中点；同一时长令牌过渡；减少动态下不过渡也不播摆动动效', () => {
-  assert.equal(tokensCss.includes('--pl-track-lift'), false, '调整 22：整体下沉量已删除');
+  assert.equal(/--pl-track-lift\s*:/.test(tokensCss), false, '调整 22：整体下沉量已删除（调整 31 的 --pl-track-lift-y 是上浮量，不是下沉）');
   assert.match(rule('pl-track-cell'), /transform-origin:0 50%/, '绕左侧中点旋转（左侧不动）');
   assert.match(rule('pl-track-cell'), /transform:rotate\(0deg\)/, '默认摆正');
   assert.equal(rule('pl-track-cell').includes('transform-origin:0 50%'), true, '绕左侧中点倾斜（调整 22）');
-  assert.match(hoverRule, /transform:rotate\(0deg\)/, '调整 26：展示状态摆正');
+  assert.match(hoverRule, /transform:rotate\(0deg\) translateY\(var\(--pl-track-lift-y\)\)/, '调整 31：展示状态摆正并上浮');
   assert.match(tasksCss, /\.pl-track-cell\.is-active\{animation:pl-track-flip var\(--pl-track-flip-dur\) var\(--pl-track-flip-ease\) both\}/, '调整 26：进入展示状态播掀卡动效');
   const base = rule('pl-track-cell');
-  assert.match(base, /transition:[^}]*height var\(--pl-dur-2\)[^}]*transform var\(--pl-dur-2\) ease/, '高度与 transform 同一时长令牌');
-  assert.match(tasksCss, /@media \(prefers-reduced-motion: reduce\)\{\.pl-track-cell,\.pl-track-extra,\.pl-track-desc,\.pl-track-ava,\.pl-track-seq-ava\{transition:none\}\.pl-track-cell,\.pl-track-cell\.is-active,\.pl-track-cell\.is-leaving:not\(\.is-active\)\{animation:none\}\}/, '减少动态：卡片与序号/头像切换都不过渡');
+  assert.match(base, /transition:[^}]*height var\(--pl-track-expand-dur\) var\(--pl-track-flip-ease\)[^}]*transform var\(--pl-track-expand-dur\) var\(--pl-track-flip-ease\)/, '调整 29：高度与 transform 同一时长令牌');
+  assert.match(tasksCss, /@media \(prefers-reduced-motion: reduce\)\{\.pl-track-cell,\.pl-track-ava,\.pl-track-seq-ava\{transition:none\}\.pl-track-cell,\.pl-track-cell\.is-active,\.pl-track-cell\.is-leaving:not\(\.is-active\)\{animation:none\}\}/, '减少动态不过渡、不播动效');
 });
 
 test('调整 19 ②：所有卡片带极浅的自身状态色底（比例按主题），运行状态更明显，进行中用亮橙', () => {
@@ -57,8 +57,8 @@ test('调整 19 ③/26：默认状态左栏是序号块（20px，块内垂直居
   assert.match(nodeTrackTsx, /<div className="pl-track-left">\s*<span className="pl-track-seq-ava" aria-hidden="true">\{c\.seq\}<\/span>\s*\{person\}\s*<\/div>/, '序号块与头像叠在左栏同一位置');
   assert.ok(!/pl-track-head">\s*\{full \? <span className="pl-track-seq"/.test(nodeTrackTsx), '展示状态不出现数字序号');
   const seq = rule('pl-track-seq-ava');
-  assert.match(seq, /width:var\(--pl-track-seq-size\);height:var\(--pl-track-seq-size\)/, '序号块尺寸走令牌');
-  assert.match(seq, /left:0;top:50%;translate:0 -50%/, '序号块贴左栏左缘、垂直居中');
+  assert.match(seq, /width:var\(--pl-badge-h\);height:100%/, '调整 36：序号块宽 = --pl-badge-h，高撑满左栏（= 卡片内容盒）');
+  assert.match(seq, /left:0;top:0;/, '调整 36：序号块贴左栏左上角，上/左/下三距都等于内边距');
   assert.match(seq, /opacity:1;transform:scale\(1\)/, '默认状态序号可见');
   assert.match(tasksCss, /\.pl-track-cell:hover \.pl-track-seq-ava,\.pl-track-cell:focus-within \.pl-track-seq-ava,\.pl-track-cell\.is-active \.pl-track-seq-ava\{opacity:0;transform:scale\(\.8\)\}/, '展示状态序号淡出');
   const ava = rule('pl-track-ava');

@@ -157,9 +157,9 @@ test('runner clips ⑦: load reducer — start/loaded/failed, late results for a
 
 test('runner clips ⑧: task status → clip status; only a running task plays, everything else is a still frame', () => {
   assert.equal(runnerClipStatusFor('running'), 'running');
-  assert.equal(runnerClipStatusFor('completed'), 'completed', 'completed shows the cheer apex frame');
+  assert.equal(runnerClipStatusFor('completed'), 'completed', 'completed shows the summit still frame');
   assert.equal(runnerClipStatusFor('terminated'), 'terminated');
-  assert.deepEqual([runnerLoopMoveFor('completed'), runnerLoopMoveFor('terminated'), runnerLoopMoveFor('running'), runnerLoopMoveFor('paused')], ['cheer', 'pant', null, null], '调整 7：完成循环欢呼、终止循环喘气、其余无稳态循环');
+  assert.deepEqual([runnerLoopMoveFor('completed'), runnerLoopMoveFor('terminated'), runnerLoopMoveFor('running'), runnerLoopMoveFor('paused')], ['summit', 'meditate', null, null], '调整 31：完成在终点插旗、终止在起点打坐、其余无稳态循环');
   for (const st of ['not_started', 'todo', 'ready', 'awaiting', 'blocked', 'paused', 'stuck', '', null, undefined]) assert.equal(runnerClipStatusFor(st), 'paused', `${st} → paused (stand frame)`);
 });
 

@@ -10,8 +10,8 @@
     "excluded": "品牌名 PiLine、DSH、Start/End/flow/rework 等协议词保留原文不设键；动态数据（Agent 名、任务标题、工作流名、模型名、Skill 名、工作区名、Cycle 名）不翻译",
     "combos": "组合行由键以 “ · ” 拼接，不单设键：工作流元信息「{n} 节点 · {n} 返工边 · {n} 个任务 · 更新 {age}」= workflows.nodeCount + workflows.reworkCount + workflows.taskCount + common.updatedAge；出边行「{target} · {kind}」= workflows.inspector.outEdgeItem；共享后缀 = common.sharedSuffix",
     "totals": {
-      "zh": 1003,
-      "en": 1003
+      "zh": 1007,
+      "en": 1007
     }
   },
   "zh": {
@@ -553,6 +553,10 @@
     "tasks.colDragHint": "拖动手柄排序",
     "tasks.colGripAria": "拖动 {name} 列（方向键排序）",
     "tasks.colRequired": "必显列，不可隐藏",
+    "tasks.colQuickAll": "全部",
+    "tasks.colQuickFast": "效率",
+    "tasks.colQuickMin": "极简",
+    "tasks.colQuickHint": "一键切换到这组显示列",
     "tasks.colSaveFailed": "保存列设置失败，已恢复原顺序",
     "tasks.colId": "编号",
     "tasks.colName": "任务名",
@@ -1558,6 +1562,10 @@
     "tasks.colDragHint": "Drag the handle to reorder",
     "tasks.colGripAria": "Reorder the {name} column (arrow keys)",
     "tasks.colRequired": "Required column, cannot be hidden",
+    "tasks.colQuickAll": "All",
+    "tasks.colQuickFast": "Efficient",
+    "tasks.colQuickMin": "Minimal",
+    "tasks.colQuickHint": "Switch to this column set",
     "tasks.colSaveFailed": "Could not save column settings; order restored",
     "tasks.colId": "ID",
     "tasks.colName": "Task name",

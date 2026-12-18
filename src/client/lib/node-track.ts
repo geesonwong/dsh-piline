@@ -100,6 +100,8 @@ export function trackToneClass(status: string | null | undefined): string {
 }
 
 export const TRACK_CELL_MIN_WIDTH = 170;
+/** 调整 29：展示状态卡片最小宽度（须与令牌 --pl-track-cell-min-expanded 同值）。 */
+export const TRACK_CELL_MIN_EXPANDED = 250;
 /** 每张卡片在基础宽度上额外加宽的重叠量（与 CSS 令牌 --pl-track-cell-overlap 同步）。 */
 export const TRACK_CELL_OVERLAP = 20;
 /** 展示状态倾斜时左右两端固定高低差（px），角度随宽度变化。 */
@@ -108,7 +110,7 @@ export const TRACK_TILT_RISE = 5;
 /** 展示状态动效里「右侧先下沉」的峰值高低差（px，调整 22）：峰值角 > 目标倾斜角，再回落到目标角。 */
 export const TRACK_TILT_DIP_RISE = 12;
 /** 调整 26：掀卡「盖回去」动画时长（毫秒），须与令牌 --pl-track-flip-back-dur 同值；层级在这段时间内保持最前。 */
-export const TRACK_FLIP_BACK_MS = 220;
+export const TRACK_FLIP_BACK_MS = 300;
 
 /** 峰值角：atan(12 / 卡片宽度)，单位度；非法宽度返回 0。 */
 export function trackTiltDipDeg(width: number): number {
@@ -126,6 +128,13 @@ export function trackTiltDeg(width: number): number {
 
 /** 叠放几何：左边缘按原规则（够宽均分 / 不够宽按 min 与步进），除末张外每张在基础宽度上再加 overlap，保证相邻卡片至少叠压 overlap；
  *  末张不再加 overlap，右缘恰好等于容器宽（调整 20：此前末张也加 overlap，整排固定超出容器 20px）。 */
+/** 调整 29：展示状态卡片的盒子——宽度不足最小宽度时撑到最小宽度；left + 宽度超出容器右缘时左移贴边，不得溢出容器。 */
+export function trackExpandedBox(box: { width: number; left: number }, containerWidth: number, minWidth: number = TRACK_CELL_MIN_EXPANDED): { width: number; left: number } {
+  const cw = Math.max(0, Number(containerWidth) || 0);
+  const width = Math.max(box.width, Math.min(minWidth, cw));
+  return { width, left: Math.max(0, Math.min(box.left, cw - width)) };
+}
+
 export function trackCardLayout(containerWidth: number, count: number, minWidth: number = TRACK_CELL_MIN_WIDTH, overlap: number = TRACK_CELL_OVERLAP): TrackCardLayout {
   const n = Math.max(0, Math.floor(Number(count) || 0));
   const min = Number.isFinite(minWidth) && minWidth > 0 ? minWidth : TRACK_CELL_MIN_WIDTH;
@@ -171,7 +180,7 @@ export function runnerAnchor(taskStatus: string | null | undefined, cells: reado
   if (!cells.length) return null;
   const st = String(taskStatus || '');
   if (st === 'not_started') return { mode: 'start', cellIndex: -1, cellId: null, running: true };
-  /* chou 7: completed stays at end line and cheers; terminated returns to start line and pants. */
+  /* 调整 31：completed stays at end line and plants the flag; terminated returns to the first card and meditates. */
   if (st === 'completed') return { mode: 'end', cellIndex: cells.length, cellId: null, running: false };
   if (st === 'terminated') return { mode: 'start', cellIndex: -1, cellId: null, running: false };
   const current = cells.findIndex(c => isCurrentTrackStatus(c.status));

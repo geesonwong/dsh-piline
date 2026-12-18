@@ -30,11 +30,11 @@ test('调整 22 ②：跑道底边与卡片上沿重合（距离 0）', () => {
   assert.equal(top, -5);
 });
 
-test('调整 22 ③/26：序号块 = 浅灰底、无边框、次级灰字（不用专用令牌）', () => {
+test('调整 22 ③/26（调整 34/36）：序号块 = 透明底、1px 边框与字色同取 label-primary（不用专用令牌）', () => {
   const seq = rule('pl-track-seq-ava');
-  assert.doesNotMatch(seq, /border:(?!0)/, '没有边框');
-  assert.match(seq, /background:var\(--dsw-alias-border-l2\)/, '浅灰底');
-  assert.match(seq, /color:var\(--dsw-alias-label-secondary\)/, '次级文字灰');
+  assert.match(seq, /border:var\(--pl-badge-border\) solid currentColor/, '1px 边框，颜色 = 字色');
+  assert.match(seq, /background:transparent/, '透明底');
+  assert.match(seq, /color:var\(--dsw-alias-label-primary\)/, '随主题取 label-primary');
   assert.ok(!tokensCss.includes('--pl-track-seq-bg') && !tokensCss.includes('--pl-track-seq-fg'), '专用令牌不恢复');
 });
 test('调整 22 ④：没有开始时间 → 第三行整行不渲染，「未开始」键已删', () => {
@@ -46,17 +46,18 @@ test('调整 22 ④：没有开始时间 → 第三行整行不渲染，「未�
 });
 
 test('调整 22 ⑤：说明行距 12 → 14px，展开高度随之 105 → 109px', () => {
-  assert.match(rule('pl-track-desc'), /line-height:14px/);
-  assert.match(tasksCss, /\.pl-track-cell:hover \.pl-track-desc,\.pl-track-cell:focus-within \.pl-track-desc,\.pl-track-cell\.is-active \.pl-track-desc\{max-height:28px;margin-top:1px\}/, '两行 = 28px');
-  assert.match(tokensCss, /--pl-track-card-h-expanded:109px/);
+  assert.match(rule('pl-track-desc'), /line-height:var\(--pl-track-desc-lh\)/, '调整 29：行高走令牌');
+  assert.match(tokensCss, /--pl-track-desc-lh:1\.5/, '调整 29：说明行高 1.5');
+  assert.match(rule('pl-track-desc'), /font-size:var\(--pl-font-sm\)/, '调整 29：字号 sm（11.5px）');
+  assert.match(tokensCss, /--pl-track-card-h-expanded:115px/, '调整 29：展开高度 115px');
 });
 
 test('调整 22 ⑥/27：切换动效 = 掀卡——两态摆正、原点在左；展示状态摆正并播 pl-track-flip（下沉放大 + rotateX），离开播 pl-track-flip-back；参数走令牌', () => {
   assert.match(rule('pl-track-cell'), /transform:rotate\(0deg\)[^}]*transform-origin:0 50%/, '默认摆正、原点在左侧中点，无下沉量');
-  assert.ok(!rule('pl-track-cell').includes('--pl-track-lift'), '无整体下沉量');
+  assert.ok(!/--pl-track-lift\s*:/.test(rule('pl-track-cell')), '无整体下沉量');
   const hover = /\.pl-track-cell:hover,\.pl-track-cell:focus-within,\.pl-track-cell\.is-active\{([^}]*)\}/.exec(tasksCss)?.[1] || '';
-  assert.match(hover, /transform:rotate\(0deg\)/, '展示状态摆正');
-  assert.match(tasksCss, /@keyframes pl-track-flip\{0%\{transform:rotate\(0deg\)[^}]*\}var\(--pl-track-flip-dip-at,45%\)\{transform:rotate\(var\(--pl-track-tilt\)\) rotateY\(var\(--pl-track-flip-ry\)\) rotateX\(var\(--pl-track-flip-rx\)\) translateY\(var\(--pl-track-flip-dip\)\) scale\(var\(--pl-track-flip-scale\)\)/, '中途下沉、放大、带透视角');
+  assert.match(hover, /transform:rotate\(0deg\) translateY\(var\(--pl-track-lift-y\)\)/, '调整 31：展示状态摆正并上浮');
+  assert.match(tasksCss, /@keyframes pl-track-flip\{0%\{transform:rotate\(0deg\) translateY\(0\) scale\(1\)[^}]*\}var\(--pl-track-flip-dip-at,45%\)\{[^}]*translateY\(calc\(var\(--pl-track-lift-y\) \* 0\.5\)\) scale\(var\(--pl-track-flip-scale\)\)[^}]*\}100%\{transform:rotate\(0deg\) translateY\(var\(--pl-track-lift-y\)\) scale\(1\)[^}]*\}\}/, '调整 31：进入 keyframes——原位 → 中段倾斜并上浮一半 → 摆正上浮到位');
   assert.match(tasksCss, /@keyframes pl-track-flip-back\{/, '离开有盖回去的动画');
   for (const t of ['--pl-track-flip-dur', '--pl-track-flip-back-dur', '--pl-track-flip-dip', '--pl-track-flip-scale', '--pl-track-flip-rx', '--pl-track-flip-ease', '--pl-track-perspective']) assert.ok(tokensCss.includes(t), `令牌 ${t}`);
   assert.ok(!/pl-track-swing/.test(tasksCss) && !tokensCss.includes('--pl-track-swing-dur'), '旧的摆动动画已并入掀卡');

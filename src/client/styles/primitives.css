@@ -35,14 +35,16 @@
 .pl-lang-btn .seg.on{opacity:1;color:var(--dsw-alias-brand-primary);font-weight:700;background:color-mix(in srgb,var(--dsw-alias-brand-primary) 12%,transparent)}
 .pl-menu .pl-theme-btn,.pl-menu .pl-lang-btn{align-self:stretch;margin:2px 0 6px;justify-content:flex-start} .pl-menu .pl-lang-btn,.pl-root.compact .pl-agent-toolbar{gap:6px}
 .pl-menu .pl-theme-btn .t,.pl-menu .pl-lang-btn .seg,.pl-menu .pl-lang-btn .sep{display:inline}
-.pl-root .pl-id,.pl-overlay-host .pl-id{display:inline-flex;align-items:center;height:20px;padding:0 6px;border-radius:5px;background:var(--dsw-alias-label-primary);color:var(--dsw-alias-bg-base);font-family:ui-monospace,Menlo,monospace;font-size:var(--pl-font-xs);font-weight:700;line-height:1.4;flex:none}
-.pl-id-copy{border:0;cursor:pointer;font-family:ui-monospace,Menlo,monospace} .pl-id-copy:hover{filter:brightness(1.12)} .pl-id-copy:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:2px}
-.pl-pri{display:inline-flex;align-items:center;height:16px;padding:0 6px;border-radius:4px;font-family:ui-monospace,Menlo,monospace;font-size:var(--pl-font-micro);font-weight:700;border:1px solid transparent;flex:none}
+/* 调整 35：任务编号与优先级标签、环节序号块同一套 --pl-badge-* 令牌：透明底、边框色 = 字色（随主题）。 */
+.pl-root .pl-id,.pl-overlay-host .pl-id{display:inline-flex;align-items:center;box-sizing:border-box;height:var(--pl-badge-h);padding:0 var(--pl-badge-pad-x);border:var(--pl-badge-border) solid currentColor;border-radius:var(--pl-badge-radius);background:transparent;color:var(--dsw-alias-label-primary);font-family:ui-monospace,Menlo,monospace;font-size:var(--pl-badge-fs);font-weight:700;line-height:1;flex:none;white-space:nowrap}
+.pl-id-copy{cursor:pointer;font-family:ui-monospace,Menlo,monospace} .pl-id-copy:hover{filter:brightness(1.12)} .pl-id-copy:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:2px}
+/* 调整 34：优先级标签与序号块共用 --pl-badge-* 令牌（高度 / 字号 / 圆角 / 边框粗细），宽度随文字。 */
+.pl-pri{display:inline-flex;align-items:center;height:var(--pl-badge-h);padding:0 var(--pl-badge-pad-x);border-radius:var(--pl-badge-radius);font-family:ui-monospace,Menlo,monospace;font-size:var(--pl-badge-fs);font-weight:700;border:var(--pl-badge-border) solid transparent;flex:none;line-height:1}
 .pl-pri.p0{background:var(--pl-pri-p0-bg);color:var(--pl-pri-p0-fg)} .pl-pri.p1{background:var(--pl-pri-p1-bg);color:var(--pl-pri-p1-fg)}
 .pl-pri.p2{background:var(--pl-pri-p2-bg);color:var(--pl-pri-p2-fg)} .pl-pri.p3{background:var(--pl-pri-p3-bg);color:var(--pl-pri-p3-fg)}
-.pl-pri.p4{background:var(--pl-pri-p4-bg);color:var(--pl-pri-p4-fg);border-color:var(--dsw-alias-border-l2)}/* v0.3.0 M4：新建任务优先级平铺单选——复用 .pl-pri 令牌配色，选中态用外描边 + 加粗（不只靠色深）。 */
+.pl-pri.p4{background:var(--pl-pri-p4-bg);color:var(--pl-pri-p4-fg);border-color:var(--pl-pri-p4-border,var(--dsw-alias-border-l2))}/* v0.3.0 M4：新建任务优先级平铺单选——复用 .pl-pri 令牌配色，选中态用外描边 + 加粗（不只靠色深）。 */
 .pl-pri-pick,.pl-fk-radio{display:flex;gap:6px;flex-wrap:wrap}
-.pl-pri-pick-opt{height:24px;padding:0 10px;border-radius:7px;cursor:pointer;font-size:var(--pl-font-sm)}
+.pl-pri-pick-opt{height:calc(var(--pl-badge-h) + 8px);padding:0 10px;border-radius:var(--pl-badge-radius);cursor:pointer;font-size:var(--pl-badge-fs)}
 .pl-pri-pick-opt[aria-checked="true"]{outline:2px solid var(--pl-scope-own);outline-offset:1px;font-weight:800}
 .pl-pri-pick-opt[aria-checked="false"]{font-weight:600;opacity:.82}
 .pl-badge{display:inline-flex;align-items:center;height:16px;padding:0 5px;border-radius:4px;font-size:var(--pl-font-micro);font-weight:600;letter-spacing:.04em;border:1px solid var(--dsw-alias-border-l1);color:var(--dsw-alias-label-secondary);background:var(--dsw-alias-bg-layer-2)}

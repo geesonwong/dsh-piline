@@ -4,7 +4,7 @@ import { Avatar } from '../../components/Avatar';
 import { TimeCell, nodeDisplayStatus, nodeOwnerOf, nodeStatusText, taskSegments, timeLabel } from '../../lib/format';
 import { openAgentSession } from '../../bridge/resource';
 import { useInViewport, useResize } from '../../store/piline-store';
-import { TRACK_CELL_MIN_WIDTH, TRACK_CELL_OVERLAP, runnerAnchor, runnerX, trackCardLayout, trackCells, trackDuration, trackGrassPercent, trackNodeTiming, trackTiltDeg, trackTiltDipDeg, trackToneClass, trackSessionIdOf, TRACK_FLIP_BACK_MS } from '../../lib/node-track';
+import { TRACK_CELL_MIN_WIDTH, TRACK_CELL_OVERLAP, runnerAnchor, runnerX, trackCardLayout, trackCells, trackDuration, trackGrassPercent, trackNodeTiming, trackTiltDeg, trackTiltDipDeg, trackToneClass, trackSessionIdOf, TRACK_FLIP_BACK_MS, trackExpandedBox } from '../../lib/node-track';
 import type { TrackDuration, TrackDurationUnit } from '../../lib/node-track';
 import type { CellBox, TrackCell } from '../../lib/node-track';
 import { nextRunnerMove, runnerClipStatusFor, runnerLoopMoveFor, runnerMoveState } from '../../lib/runner-moves';
@@ -42,6 +42,10 @@ const TRACK_STATUS_LABEL_KEY: Record<string, string> = {
   terminated: 'canvas.nodeStatus.terminated',
 };
 
+/** 调整 37：出场时长（须与令牌 --pl-runner-enter-dur 同值）；transitionend 的兜底定时用。 */
+const RUNNER_ENTER_MS = 1000;
+const prefersReducedMotion = () => typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
 export function NodeTrack({ task, agents, ctx, openTask, setToast, instances }: {
   task: UiRow;
   agents: Map<string, AgentLike>;
@@ -55,9 +59,33 @@ export function NodeTrack({ task, agents, ctx, openTask, setToast, instances }: 
   const taskStatus = taskStatusOf(task);
   const anchor = runnerAnchor(taskStatus, cells);
   const [runnerPos, setRunnerPos] = useState<number | null>(null);
+  /* 调整 34/37：小人出场——首次出现（挂载，或从不存在变为存在）时从跑道最左端跑到锚点。
+     phase 0 = 在起点（不出场动画）；1 = 正在出场（挂 .is-entering，用无过冲缓动走 1 秒）；2 = 已到位（摘类，走常规位置过渡）。
+     必须等出场过渡结束（transitionend）才摘类：同一帧里改目标值又摘类，实际跑的会是带过冲的常规过渡，看起来像反弹回撤。
+     phase 只在锚点为 null 时复位，所以快速滚动与重渲染不会重复播；终态（插旗 / 打坐）与减少动态效果下直接到位。 */
+  const [enterPhase, setEnterPhase] = useState<0 | 1 | 2>(0);
+  const terminalState = taskStatus === 'completed' || taskStatus === 'terminated';
+
   const [move, setMove] = useState<RunnerMoveState>(() => runnerMoveState('run', Math.random));
   /* 墨笔小人容器的视口观察（hook 必须在任何提前 return 之前调用，见 hooks-order 守卫）。 */
   const [runnerRef, runnerInView] = useInViewport<HTMLDivElement>();
+
+  useEffect(() => {
+    if (anchor == null) { setEnterPhase(0); return; }
+    if (enterPhase !== 0) return;
+    if (terminalState || prefersReducedMotion()) { setEnterPhase(2); return; }
+    let raf2 = 0; const raf1 = requestAnimationFrame(() => { raf2 = requestAnimationFrame(() => setEnterPhase(1)); });
+    return () => { cancelAnimationFrame(raf1); cancelAnimationFrame(raf2); };
+  }, [anchor == null, enterPhase, terminalState]);
+  useEffect(() => {
+    if (enterPhase !== 1) return;
+    const el = runnerRef.current; let done = false;
+    const settle = () => { if (!done) { done = true; setEnterPhase(2); } };
+    const onEnd = (ev: TransitionEvent) => { if (ev.propertyName === 'transform') settle(); };
+    el?.addEventListener('transitionend', onEnd);
+    const timer = setTimeout(settle, RUNNER_ENTER_MS + 80);
+    return () => { el?.removeEventListener('transitionend', onEnd); clearTimeout(timer); };
+  }, [enterPhase]);
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [focusedId, setFocusedId] = useState<string | null>(null);
   const [viewport, setViewport] = useState({ width: 0, min: TRACK_CELL_MIN_WIDTH, overlap: TRACK_CELL_OVERLAP });
@@ -85,7 +113,16 @@ export function NodeTrack({ task, agents, ctx, openTask, setToast, instances }: 
     const el = idx >= 0 ? cellRefs.current[idx] : null;
     if (!el) return;
     const reduce = typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const raf = requestAnimationFrame(() => { el.closest('.pl-track')?.scrollIntoView({ block: 'nearest', behavior: reduce ? 'auto' : 'smooth' }); });
+    const raf = requestAnimationFrame(() => {
+      /* 只在展开后的卡片会超出最近滚动容器时才滚：滚动会让内容从静止的指针下穿过，触发 mouseleave / mouseenter 抖动，把正在播的动画打断。 */
+      const row = el.closest('.pl-track'); if (!row) return;
+      let scroller: HTMLElement | null = row.parentElement;
+      while (scroller && !/(auto|scroll)/.test(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;
+      const need = Number(getComputedStyle(el).getPropertyValue('--pl-track-card-h-expanded').replace('px', '')) || 0;
+      const rr = row.getBoundingClientRect();
+      if (scroller && rr.bottom + need - rr.height <= scroller.getBoundingClientRect().bottom + 1) return;
+      row.scrollIntoView({ block: 'nearest', behavior: reduce ? 'auto' : 'smooth' });
+    });
     return () => cancelAnimationFrame(raf);
   }, [activeId]);
 
@@ -232,7 +269,7 @@ export function NodeTrack({ task, agents, ctx, openTask, setToast, instances }: 
                   key={c.id}
                   ref={(el: HTMLDivElement | null) => { cellRefs.current[i] = el; }}
                   className={'pl-track-cell ' + trackToneClass(c.status) + (full ? ' is-active' : '') + (front && !full ? ' is-leaving' : '')}
-                  style={{ width: box.width, left: box.left, zIndex: front ? layout.topZ : box.z, '--pl-track-tilt': `${box.tiltDeg}deg`, '--pl-track-dip': `${box.dipDeg}deg` } as React.CSSProperties}
+                  style={{ ...(front ? trackExpandedBox(box, viewport.width) : { width: box.width, left: box.left }), zIndex: front ? layout.topZ : box.z, '--pl-track-tilt': `${box.tiltDeg}deg`, '--pl-track-dip': `${box.dipDeg}deg` } as React.CSSProperties}
                   role="button"
                   tabIndex={0}
                   aria-label={aria}
@@ -265,7 +302,7 @@ export function NodeTrack({ task, agents, ctx, openTask, setToast, instances }: 
                       </div>
                     ) : null}
                   </div>
-                  {/* 调整 20：追加区是卡片的直接子元素，绝对定位到卡片左内边距；最左是耗时，其后是开始时间。调整 25：只在展示状态进 DOM。 */}
+                  {/* 调整 20/29：追加区是卡片的直接子元素，文档流里占满一行（左缘 = 卡片内边距）；最左是耗时，其后是开始时间。调整 25：只在展示状态进 DOM。 */}
                   {full && startedAt != null ? (
                     <div className="pl-track-extra">
                       {durText ? <span className="pl-track-tag">{durText}</span> : null}
@@ -278,7 +315,7 @@ export function NodeTrack({ task, agents, ctx, openTask, setToast, instances }: 
               );
             })}
             {anchor && runnerPos != null ? (
-              <div ref={runnerRef} className="pl-track-runner" style={{ transform: `translateX(${runnerPos}px)` }} role="img" aria-label={tr('tasks.track.runnerAria')}>
+              <div ref={runnerRef} className={'pl-track-runner' + (enterPhase === 1 ? ' is-entering' : '')} style={{ transform: `translateX(${enterPhase === 0 && !terminalState && !prefersReducedMotion() ? 0 : runnerPos}px)` }} role="img" aria-label={tr('tasks.track.runnerAria')}>
                 <RunnerClip move={move.move} status={clipStatus} loop={runnerLoopMoveFor(clipStatus)} paused={!runnerInView} />
               </div>
             ) : null}

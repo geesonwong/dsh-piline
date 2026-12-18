@@ -31,12 +31,14 @@ test('调整 20 ①：友好时间落到「绝对时间」档时正文只显示�
   assert.ok(!nodeTrackTsx.includes('absoluteTime('), '卡片不再用绝对时间');
 });
 
-test('调整 20 ②/26：序号块回来了——浅灰底、次级灰字、小号、无边框；旧的 seq-bg/seq-fg 专用令牌不恢复', () => {
+test('调整 20 ②/26（调整 34/36）：序号块——透明底、1px 边框与字色同取 label-primary、字号与优先级共用 --pl-badge-*；旧的 seq-bg/seq-fg 专用令牌不恢复', () => {
   const seq = rule('pl-track-seq-ava');
-  assert.match(seq, /background:var\(--dsw-alias-border-l2\)/, '浅灰底（别名）');
-  assert.match(seq, /color:var\(--dsw-alias-label-secondary\)/, '次级灰字');
-  assert.match(seq, /font-size:var\(--pl-font-xs\)/, '小号字');
-  assert.doesNotMatch(seq, /border:(?!0)/, '无边框');
+  assert.match(seq, /background:transparent/, '透明底（调整 34）');
+  assert.match(seq, /color:var\(--dsw-alias-label-primary\)/, '字色随主题取 label-primary');
+  assert.match(seq, /border:var\(--pl-badge-border\) solid currentColor/, '调整 34/35：1px 边框，颜色 = 字色');
+  assert.match(seq, /font-size:var\(--pl-badge-fs\)/, '字号与优先级共用令牌');
+  assert.match(seq, /border-radius:var\(--pl-badge-radius\)/, '圆角共用令牌');
+  assert.match(seq, /height:100%/, '调整 36：撑满左栏');
   assert.ok(!tokensCss.includes('--pl-track-seq-bg') && !tokensCss.includes('--pl-track-seq-fg'), '旧的专用令牌不恢复');
   assert.match(tokensCss, /--pl-track-gap:2px/, '调整 25：缝令牌 2px');
 });
@@ -52,7 +54,7 @@ test('调整 20 ③：末张卡片右缘 = 容器宽（宽容器、窄容器、�
 });
 
 test('调整 20 ④：追加区对齐卡片左内边距；先耗时（复合单位）后开始时间；i18n 成对', () => {
-  assert.match(rule('pl-track-extra'), /position:absolute;left:var\(--pl-track-pad\);right:8px/, '绝对定位到卡片左内边距');
+  assert.match(rule('pl-track-extra'), /flex:0 0 100%;display:flex;align-items:center;[^}]*line-height:17px/, '调整 29：追加行是文档流第三行，占满一行（左缘 = 卡片内边距）');
   /* 调整 25：完整内边距在展示状态规则里（追加区只在展示状态进 DOM） */
   const hover = /\.pl-track-cell:hover,\.pl-track-cell:focus-within,\.pl-track-cell\.is-active\{([^}]*)\}/.exec(tasksCss)?.[1] || '';
   assert.match(hover, /padding:var\(--pl-track-pad\) 8px 8px calc\(var\(--pl-track-pad\) \+ var\(--pl-track-band-width\)\)/, '展示状态左内边距 = 令牌 + 色带');
