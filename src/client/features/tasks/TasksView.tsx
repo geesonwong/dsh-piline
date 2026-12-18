@@ -143,14 +143,14 @@ export function TasksView(props: UiRow) {
     <div className="pl-task-searchrow"><input className="pl-input pl-task-search" type="search" value={query} placeholder={tr('tasks.searchPlaceholder')} aria-label={tr('tasks.searchPlaceholder')} onChange={e => setQuery(e.target.value)} /></div>
     {!tasks.length ? <EmptyBox title={tr('empty.tasksAll')} hint={tr('empty.tasksAllHint')}>{emptyAction('tasks.newTask', true, createTask)}</EmptyBox>
     : view === 'pipeline' ? <PipelineView tasks={visible} graphs={state.graphs || []} agents={agents} preferredId={pipeGraph} onSelect={setPipeGraph} openTask={openTask} copyId={copyTaskId} />
-    : !visible.length ? <EmptyBox title={tr('tasks.emptyFilter')} hint={tr('tasks.emptyFilterHint')}>{emptyAction('tasks.clearFilter', false, () => { setStatusSet(resetTaskFilter().statusSet); setQuery(''); })}</EmptyBox>    : tableWide ? (<div className="pl-card"><table className="pl-ttable"><colgroup><col className="pl-ttc-exp" />{columns.map(id => <col key={id} className={'pl-ttc-' + id} />)}</colgroup>
+    : !visible.length ? <EmptyBox title={tr('tasks.emptyFilter')} hint={tr('tasks.emptyFilterHint')}>{emptyAction('tasks.clearFilter', false, () => { setStatusSet(resetTaskFilter().statusSet); setQuery(''); })}</EmptyBox>    : tableWide ? (<><div className="pl-card pl-ttable-card"><table className="pl-ttable"><colgroup><col className="pl-ttc-exp" />{columns.map(id => <col key={id} className={'pl-ttc-' + id} />)}</colgroup>
       <thead><tr><th className="pl-ttc-exp" aria-hidden="true" />{columns.map(id => <th key={id} className={'pl-ttc-' + id} scope="col">{tr((TASK_COLUMN_LABELS as Record<string, string>)[id])}</th>)}</tr></thead><tbody>
       {groups.map(grp => (<React.Fragment key={'g-' + grp.gid}><tr className="pl-wf"><td colSpan={columns.length + 1}><div {...groupHeadProps(grp, 'pl-flex')}>{groupHeadInner(grp)}</div></td></tr>
         {wfOpen(grp) ? grp.tasks.map(t => {
           const cur = taskCurrentNode(t), lead = leadOf(t), open = openTaskId === String(t.id), hasNodes = taskNormalNodes(t).length > 0;
           return <React.Fragment key={t.id}><tr className="pl-task-row" ref={setRowRef(t.id)} onClick={onRowActivate(t, hasNodes)}><td className="pl-ttc-exp">{expBtn(t, open, hasNodes)}</td>{columns.map(id => cell(id, taskCell(id, t, cur, lead)))}</tr>
             {open && hasNodes ? <tr className="pl-track-row"><td className="pl-track-td" colSpan={columns.length + 1}><NodeTrack task={t} agents={agents} ctx={ctx} openTask={openTask} setToast={setToast} instances={state.instances} /></td></tr> : null}</React.Fragment>;
-        }) : null}</React.Fragment>))}</tbody></table></div>
+        }) : null}</React.Fragment>))}</tbody></table></div><div className="pl-ttable-reserve" aria-hidden="true" /></>
     ) : groups.map(grp => (<div className="pl-task-group" key={grp.gid}><div {...groupHeadProps(grp, 'pl-group-head')}>{groupHeadInner(grp)}</div>
       {wfOpen(grp) ? grp.tasks.map(t => {
         const cur = taskCurrentNode(t), lead = leadOf(t), open = openTaskId === String(t.id), hasNodes = taskNormalNodes(t).length > 0, st = taskSegments(t);

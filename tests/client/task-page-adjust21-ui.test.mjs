@@ -51,9 +51,10 @@ test('调整 21 B3：第一行加大一档，第一二行 ≈ 头像+名字；�
   assert.match(rule('pl-track-cell'), /flex-wrap:wrap;gap:1px var\(--pl-track-col-gap\)/, '调整 29/37：可折行，折行行距 1px');
   assert.match(rule('pl-track-extra'), /flex:0 0 100%/, '第三行占满一行');
   assert.match(rule('pl-track-desc'), /flex:0 0 100%/, '说明占满一行');
-  const extraH = 1 + 17, descH = 1 + 34.5, bottom = pad + 24 + 2 + 17 + extraH + descH + 8;
+  /* 调整 26：第一行高度取左右两栏较高者（左栏头像+名字 45px > 右栏两行 43px），并计入 2px 上下边框。 */
+  const firstH = Math.max(rows12, leftCol), extraH = 1 + 17, descH = 1 + 34.5, border = 2, bottom = pad + firstH + extraH + descH + 8 + border;
   assert.ok(hx >= bottom, `展开高度 ${hx}px ≥ 五行底 ${bottom}px`);
-  assert.ok(hx - bottom <= 2, `五行底下只留 ${hx - bottom}px（向上取整到整数像素）`);
+  assert.ok(hx - bottom <= 1, `五行底下只留 ${hx - bottom}px（向上取整到整数像素）`);
   assert.equal(h, 32, '调整 25：默认状态高度 65 → 32（减半取整），只容头像 22px + 上下边框');
   assert.ok(h >= 22 + 2, `默认高度 ${h}px 容得下 22px 头像`);
 });

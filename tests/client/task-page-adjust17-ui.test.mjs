@@ -18,8 +18,8 @@ test('调整 17 ①：卡片不再为遮挡预留空白，trackCardCover 连同�
   assert.equal(nodeTrackTsx.includes('trackCardCover'), false, '组件不再调用 trackCardCover');
   assert.equal(nodeTrackLib.includes('trackCardCover'), false, '纯函数已删除');
   /* 调整 25/37：默认状态上/下走令牌，左 = 令牌 + 色带宽；完整内边距在展示状态规则里，右内边距仍是固定 8px */
-  assert.match(rule('pl-track-cell'), /padding:var\(--pl-track-pad-compact\) 8px var\(--pl-track-pad-compact\) calc\(var\(--pl-track-pad-compact\) \+ var\(--pl-track-band-width\)\);/, '默认状态内边距走令牌（左含色带宽）');
-  assert.match(/\.pl-track-cell:hover,\.pl-track-cell:focus-within,\.pl-track-cell\.is-active\{([^}]*)\}/.exec(tasksCss)?.[1] || '', /padding:var\(--pl-track-pad\) 8px 8px calc\(var\(--pl-track-pad\) \+ var\(--pl-track-band-width\)\)/, '展示状态右内边距是固定 8px');
+  assert.match(rule('pl-track-cell'), /padding:var\(--pl-track-pad-compact\) 8px var\(--pl-track-pad-compact\) var\(--pl-track-pad-compact\);/, '调整 26：默认状态上/下/左同一个令牌');
+  assert.match(/\.pl-track-cell:hover,\.pl-track-cell:focus-within,\.pl-track-cell\.is-active\{([^}]*)\}/.exec(tasksCss)?.[1] || '', /padding:var\(--pl-track-pad\) 8px 8px var\(--pl-track-pad\)/, '展示状态右内边距是固定 8px');
   assert.doesNotMatch(rule('pl-track-cell'), /padding-right:(var|calc)/, '没有为遮挡预留的右内边距');
 });
 
@@ -60,6 +60,6 @@ test('调整 7：小人稳态循环（完成循环欢呼、终止起点循环喘
   assert.match(runnerClipTsx, /load\.move === loop && load\.status === 'ready'[^\n]*variant: `loop:\$\{loop\}`[^\n]*steady: true/, '片段就绪后成为稳态循环层');
   assert.match(runnerClipTsx, /variant: `loop:\$\{loop\}:still`[^\n]*body: runnerLoopStillFrame\(loop\)[^\n]*steady: true/, '未就绪或减少动态效果时显示代表单帧');
   assert.match(runnerClipTsx, /if \(loop === 'summit'\) return RUNNER_SUMMIT_STILL_FRAME;\s*if \(loop === 'meditate'\) return RUNNER_MEDITATE_STILL_FRAME;/, '调整 31：终态代表单帧取插旗 / 打坐的首帧');
-  assert.match(runnerClipTsx, /const cross = !target\.steady \|\| !steadyRef\.current;[\s\S]*if \(!cross\) \{ setVisible\(\{ current: next, previous: null \}\); return; \}/, '稳态层之间直接替换，只有随机切入才交叉淡入');
+  assert.match(runnerClipTsx, /const transient = \(l: Layer \| null\) => !!l && l\.kind === 'clip' && !l\.steady;[\s\S]*const cross = mountedRef\.current && \(transient\(target\) \|\| transient\(prevLayerRef\.current\)\);[\s\S]*if \(!cross\) \{ setVisible\(\{ current: next, previous: null \}\); return; \}/, '调整 26：稳态层与首帧直接替换，只有随机动作片段层才交叉淡入');
   assert.equal(/status === 'completed' \? RUNNER_CHEER_APEX_FRAME/.test(runnerClipTsx), false, '完成不再停在腾空单帧');
 });

@@ -37,9 +37,9 @@ test('调整 10/16：卡片高度走令牌、无 opacity，活跃/非活跃只�
 test('调整 10/16：头像左上角、左右上边距同令牌；人工节点渲染真人头像与名字；右栏只两行', () => {
   const base = /\.pl-track-cell\{([^}]*)\}/.exec(tasksCss)?.[1] || '';
   /* 调整 25：默认状态是 32px 紧凑条（贴边、垂直居中）；完整内边距只在展示状态规则里，上/左同一个 10px 令牌（调整 17） */
-  assert.match(base, /padding:var\(--pl-track-pad-compact\) 8px var\(--pl-track-pad-compact\) calc\(var\(--pl-track-pad-compact\) \+ var\(--pl-track-band-width\)\);/, '调整 37：默认状态上/下 = --pl-track-pad-compact，左 = 同一令牌 + 色带宽（序号块到色带右缘 = 上/下距），右 8px');
+  assert.match(base, /padding:var\(--pl-track-pad-compact\) 8px var\(--pl-track-pad-compact\) var\(--pl-track-pad-compact\);/, '调整 26：默认状态上/下/左都 = --pl-track-pad-compact（序号块到上、下、左边框距离一致），右 8px');
   assert.match(base, /align-items:center/, '调整 25：头像与环节名同一行垂直居中');
-  assert.match(tasksCss, /\.pl-track-cell:hover,\.pl-track-cell:focus-within,\.pl-track-cell\.is-active\{[^}]*padding:var\(--pl-track-pad\) 8px 8px calc\(var\(--pl-track-pad\) \+ var\(--pl-track-band-width\)\)/, '调整 17/25：展示状态上/左同一个 10px 令牌，右不再为遮挡预留空白');
+  assert.match(tasksCss, /\.pl-track-cell:hover,\.pl-track-cell:focus-within,\.pl-track-cell\.is-active\{[^}]*padding:var\(--pl-track-pad\) 8px 8px var\(--pl-track-pad\)/, '调整 26：展示状态上/左同一个 10px 令牌（头像距左/上边框一致），底 8px');
   const left = /\.pl-track-left\{([^}]*)\}/.exec(tasksCss)?.[1] || '';
   assert.match(left, /align-items:center/, '头像与名字在左栏内居中');
   assert.ok(!/padding-left\s*:/.test(left), '左栏不追加左边距');
@@ -83,7 +83,7 @@ test('调整 16/20：两行定版——名称、状态标签+直接时间；悬�
   assert.match(tasksCss, /\.pl-track-cell:hover,\.pl-track-cell:focus-within,\.pl-track-cell\.is-active\{[^}]*transform:rotate\(0deg\) translateY\(var\(--pl-track-lift-y\)\)/, '调整 26/31：悬停/聚焦/激活摆正并上浮');
   assert.match(tasksCss, /\.pl-track-cell\.is-active\{animation:pl-track-flip var\(--pl-track-flip-dur\) var\(--pl-track-flip-ease\) both\}/, '调整 26：掀卡动效');
   assert.match(tasksCss, /transition:[^}]*height var\(--pl-track-expand-dur\) var\(--pl-track-flip-ease\)[^}]*transform var\(--pl-track-expand-dur\) var\(--pl-track-flip-ease\)/, '调整 29：高度与 transform 同一时长令牌过渡');
-  assert.match(tokensCss, /--pl-track-card-h-expanded:115px/, '调整 29：展开高度 115px（说明字号 sm、行高 1.5）');
+  assert.match(tokensCss, /--pl-track-card-h-expanded:119px/, '调整 26：展开高度 119px（容纳左栏 45px 行 + 第三行 + 两行说明 + 内边距与边框）');
   assert.match(tokensCss, /--pl-track-card-shadow-rest:0 1px 2px/, '两套主题都有默认轻阴影令牌');
   assert.match(tokensCss, /--pl-track-card-shadow-hover:0 12px 28px/, '两套主题都有悬停阴影令牌');
 });

@@ -32,7 +32,7 @@ test('调整 25 ①：默认状态 DOM 里没有状态行 / 结束时间 / 耗�
 
 test('调整 25 ②：默认高度约 32px（65 减半取整）；展开高度保持 109px 不裁切；头像默认 22px', () => {
   assert.equal(/--pl-track-card-h:(\d+)px/.exec(tokens)?.[1], '32');
-  assert.equal(/--pl-track-card-h-expanded:(\d+)px/.exec(tokens)?.[1], '115', '调整 29：展开高度 115px');
+  assert.equal(/--pl-track-card-h-expanded:(\d+)px/.exec(tokens)?.[1], '119', '调整 26：展开高度 119px');
   assert.match(tokens, /--pl-track-seq-size:var\(--pl-badge-h\)/, '调整 34：序号块尺寸引用共用徽标令牌（20px）');
   assert.match(rule('pl-track-cells'), /height:var\(--pl-track-card-h\)/, '容器高度随卡片高度');
   assert.match(rule('pl-track-cell'), /height:var\(--pl-track-card-h\)/);
@@ -58,7 +58,7 @@ test('调整 25 ④：展开动画从 32 长到完整高度，高度/内边距/�
   has(t, /height var\(--pl-track-expand-dur\) var\(--pl-track-flip-ease\)/, '调整 29：高度过渡走卡片专用时长 750ms');
   has(t, /padding var\(--pl-track-expand-dur\) var\(--pl-track-flip-ease\)/, '内边距同步过渡');
   has(t, /border-radius var\(--pl-track-expand-dur\) var\(--pl-track-flip-ease\)/, '圆角同步过渡');
-  assert.match(hover, /padding:var\(--pl-track-pad\) 8px 8px calc\(var\(--pl-track-pad\) \+ var\(--pl-track-band-width\)\)/, '展示状态完整内边距');
+  assert.match(hover, /padding:var\(--pl-track-pad\) 8px 8px var\(--pl-track-pad\)/, '调整 26：展示状态完整内边距');
   assert.match(rule('pl-track-cell'), /;overflow:hidden;box-shadow/, '内容随高度裁切（不闪现）');
   has(css, /@media \(prefers-reduced-motion: reduce\)\{\.pl-track-cell,[^}]*\{transition:none\}\.pl-track-cell,\.pl-track-cell\.is-active,\.pl-track-cell\.is-leaving:not\(\.is-active\)\{animation:none\}\}/, '减少动态：高度切换不过渡、不播掀卡');
 });
@@ -66,6 +66,6 @@ test('调整 25 ④：展开动画从 32 长到完整高度，高度/内边距/�
 test('调整 25 ⑤/26：展示状态不出现数字序号，序号块只在左栏并与头像交叉淡入', () => {
   const tasksCss25Seq = () => rule('pl-track-seq-ava');
   has(cell, /className="pl-track-head">\s*<span className="pl-track-name"/, '展示状态名称前没有序号前缀（调整 26）');
-  assert.match(tasksCss25Seq(), /left:0;top:0;box-sizing:border-box;flex:none;width:var\(--pl-badge-h\);height:100%/, '调整 36：序号块贴左栏左上角、高度撑满左栏（三距都等于内边距）');
+  assert.match(tasksCss25Seq(), /position:absolute;left:var\(--pl-track-pad-compact\);top:var\(--pl-track-pad-compact\);box-sizing:border-box;flex:none;width:var\(--pl-badge-h\);height:var\(--pl-badge-h\)/, '调整 26：序号块绝对定位钉在卡片 padding box 左上（三距都等外边距）');
   assert.match(css, /\.pl-track-cell:hover \.pl-track-seq-ava,[^{]*\{opacity:0;transform:scale\(\.8\)\}/, '展示状态序号淡出');
 });

@@ -36,12 +36,13 @@ test('调整 37 (b)：任务编号 .pl-id 透明底 + 边框，尺寸/字号/圆
   assert.match(tasksCss, /\.pl-pipe-id\{[^}]*height:var\(--pl-badge-h\)/, '流水线编号高度同令牌');
 });
 
-test('调整 37 (c)：序号块 height:100% / top:0，左栏 height:100%（三距 = 内边距，零余量）', () => {
+test('调整 37 (c)：序号块绝对定位钉在卡片 padding box 左上，宽高 = 徽标令牌；左栏不再作定位基准', () => {
   const seq = /(?:^|\n)\.pl-track-seq-ava\{([^}]*)\}/.exec(tasksCss)?.[1] || '';
   const left = /(?:^|\n)\.pl-track-left\{([^}]*)\}/.exec(tasksCss)?.[1] || '';
-  assert.match(seq, /height:100%/, '序号块高度撑满左栏');
-  assert.match(seq, /width:var\(--pl-badge-h\)/, '宽度仍为 20px 令牌');
-  assert.match(seq, /left:0;top:0;/, '贴左上角，不再 top:50% 居中');
-  assert.ok(!/top:50%|translate:0 -50%/.test(seq), '不再用 50% + translate 居中');
-  assert.match(left, /height:100%/, '左栏高度 = 卡片内容盒');
+  assert.match(seq, /position:absolute;left:var\(--pl-track-pad-compact\);top:var\(--pl-track-pad-compact\)/, '调整 26：序号块相对卡片 padding box 左上定位');
+  assert.match(seq, /width:var\(--pl-badge-h\);height:var\(--pl-badge-h\)/, '调整 26：宽高 = 20px 徽标令牌');
+  assert.ok(!/top:50%|translate:0 -50%|height:100%/.test(seq), '不再用 50% 居中或撑满左栏高度');
+  assert.ok(!/position:relative/.test(left), '调整 26：左栏不再作为绝对定位基准');
+  assert.match(left, /flex:0 0 var\(--pl-track-left-w\)/, '调整 26：保留左栏占位');
+  assert.match(tasksCss, /\.pl-track-cell:not\(:hover\):not\(:focus-within\):not\(\.is-active\) \.pl-track-left\{flex-basis:var\(--pl-track-seq-size\)\}/, '调整 26：默认态左栏占位 = 序号块宽度');
 });
