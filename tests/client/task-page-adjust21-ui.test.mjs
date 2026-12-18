@@ -40,7 +40,9 @@ test('调整 21 A：五行内容——第二行结束时间、第三行耗时+�
 test('调整 21 B3：第一行加大一档，第一二行 ≈ 头像+名字；第三行在头像+名字之下；展开高度容纳五行', () => {
   const head = rule('pl-track-head'), name = rule('pl-track-name');
   assert.match(head, /height:24px/);
-  assert.match(name, /font-size:var\(--pl-font-lg\)[^}]*line-height:24px/, '第一行字号 lg（13px sec → 14px lg）');
+  assert.match(name, /font-size:var\(--pl-track-name-fs\)[^}]*line-height:24px/, '调整 26：第一行字号分状态切换');
+  assert.match(rule('pl-track-cell'), /--pl-track-name-fs:var\(--pl-font-md\)/, '默认 md（小一号）');
+  assert.match(/\.pl-track-cell:hover,\.pl-track-cell:focus-within,\.pl-track-cell\.is-active\{([^}]*)\}/.exec(tasksCss)?.[1] || '', /--pl-track-name-fs:var\(--pl-font-lg\)/, '展示 lg');
   const pad = num(/--pl-track-pad:(\d+)px/), ava = num(/--pl-track-avatar:(\d+)px/), h = num(/--pl-track-card-h:(\d+)px/), hx = num(/--pl-track-card-h-expanded:(\d+)px/);
   const rows12 = 24 + 2 + 17, leftCol = ava + 1 + 12;
   assert.ok(Math.abs(rows12 - leftCol) <= 2, `第一二行 ${rows12}px ≈ 头像+名字 ${leftCol}px`);
@@ -64,12 +66,13 @@ test('调整 21 B2/22：卡片距上方跑道 3px，与下一条任务零距离�
   const h = num(/--pl-track-card-h:(\d+)px/);
   assert.match(rule('pl-track-cells'), new RegExp(`height:var\\(--pl-track-card-h\\)`), `行高 = ${h}px`);
   assert.equal(tokensCss.includes('--pl-track-card-grow'), false, '展开增量不再计入行高');
-  assert.match(rule('pl-track-cell'), /transform:rotate\(0deg\)[^}]*transform-origin:0 50%/, '调整 22：默认正面，绕左侧中点，无下沉量');
+  assert.match(rule('pl-track-cell'), /transform:rotate\(var\(--pl-track-tilt\)\)[^}]*transform-origin:0 50%/, '调整 26：默认带倾斜，绕左侧中点，无下沉量');
 });
 
-test('调整 21 B4/22/25：序号大字块已删除，序号是展示状态名称前的小号前缀', () => {
-  assert.ok(!tokensCss.includes('--pl-track-seq-bg') && !tokensCss.includes('--pl-track-seq-fg'), '序号块的底色/字色令牌已删除');
-  assert.ok(!/pl-track-seq-ava/.test(tasksCss) && !/pl-track-seq-ava/.test(nodeTrackTsx), '序号大字块不再渲染');
-  assert.match(rule('pl-track-seq'), /font-size:var\(--pl-font-xs\);font-weight:600;color:var\(--dsw-alias-label-secondary\)/, '前缀：小号、次级灰');
-  assert.match(tasksCss, /@media \(prefers-reduced-motion: reduce\)\{\.pl-track-cell,\.pl-track-extra,\.pl-track-desc,\.pl-track-ava,\.pl-track-seq\{transition:none\}\.pl-track-cell\{animation:none\}\}/, '减少动态下说明展开也不过渡');
+test('调整 21 B4/26：序号块 = 浅灰底、无边框、次级灰字、小号；减少动态下说明与切换都不过渡', () => {
+  const seq = rule('pl-track-seq-ava');
+  assert.match(seq, /background:var\(--dsw-alias-border-l2\)/, '浅灰底');
+  assert.ok(!/border:/.test(seq), '无边框');
+  assert.match(seq, /font-size:var\(--pl-font-xs\);font-weight:700/, '小号加粗');
+  assert.match(tasksCss, /@media \(prefers-reduced-motion: reduce\)\{\.pl-track-cell,\.pl-track-extra,\.pl-track-desc,\.pl-track-ava,\.pl-track-seq-ava\{transition:none\}\.pl-track-cell,\.pl-track-cell\.is-active,\.pl-track-cell\.is-leaving:not\(\.is-active\)\{animation:none\}\}/, '减少动态下不过渡、不播掀卡动效');
 });

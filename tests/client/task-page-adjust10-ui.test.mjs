@@ -37,7 +37,7 @@ test('调整 10/16：卡片高度走令牌、无 opacity，活跃/非活跃只�
 test('调整 10/16：头像左上角、左右上边距同令牌；人工节点渲染真人头像与名字；右栏只两行', () => {
   const base = /\.pl-track-cell\{([^}]*)\}/.exec(tasksCss)?.[1] || '';
   /* 调整 25：默认状态是 32px 紧凑条（贴边、垂直居中）；完整内边距只在展示状态规则里，上/左同一个 10px 令牌（调整 17） */
-  assert.match(base, /padding:0 var\(--pl-track-pad\) 0 5px/, '调整 25：默认状态贴边');
+  assert.match(base, /padding:var\(--pl-track-pad-compact\) 8px var\(--pl-track-pad-compact\) var\(--pl-track-pad-compact\)/, '调整 26：默认状态上/左/下三边同一个内边距令牌');
   assert.match(base, /align-items:center/, '调整 25：头像与环节名同一行垂直居中');
   assert.match(tasksCss, /\.pl-track-cell:hover,\.pl-track-cell:focus-within,\.pl-track-cell\.is-active\{[^}]*padding:var\(--pl-track-pad\) 8px 8px var\(--pl-track-pad\)/, '调整 17/25：展示状态上/左同一个 10px 令牌，右不再为遮挡预留空白');
   const left = /\.pl-track-left\{([^}]*)\}/.exec(tasksCss)?.[1] || '';
@@ -46,8 +46,8 @@ test('调整 10/16：头像左上角、左右上边距同令牌；人工节点�
   assert.match(tasksCss, /\.pl-track-person\{[^}]*align-items:center/);
   assert.match(tasksCss, /\.pl-track-ava\{[^}]*width:var\(--pl-track-avatar\)/, '头像尺寸走令牌');
   assert.match(tokensCss, /--pl-track-avatar:32px/);
-  assert.match(nodeTrackTsx, /<Avatar agent=\{humanOwner\} size=\{full \? 32 : 22\} \/>/, '人工节点用 Avatar 渲染真人头像（默认 22px，展示 32px）');
-  assert.match(nodeTrackTsx, /<Avatar agent=\{who\} size=\{full \? 32 : 22\} \/>/, '普通节点用 Avatar 渲染 Agent 头像（默认 22px，展示 32px）');
+  assert.match(nodeTrackTsx, /<Avatar agent=\{humanOwner\} size=\{32\} \/>/, '人工节点用 Avatar 渲染真人头像');
+  assert.match(nodeTrackTsx, /<Avatar agent=\{who\} size=\{32\} \/>/, '普通节点用 Avatar 渲染 Agent 头像（默认隐藏，展示状态 32px）');
   assert.match(nodeTrackTsx, /const nodeAssignee = String\(c\.node\.assigneeName \|\| ''\)\.trim\(\)/, '人工节点读节点行 assigneeName');
   assert.match(nodeTrackTsx, /avatarSeed: c\.node\.assigneeAvatarSeed as string \| undefined/, '人工节点读节点行头像种子');
   assert.match(nodeTrackTsx, /avatarColor: c\.node\.assigneeAvatarColor as string \| undefined/, '人工节点读节点行头像颜色');
@@ -70,7 +70,7 @@ test('调整 16/20：两行定版——名称、状态标签+直接时间；悬�
   assert.match(tasksCss, /\.pl-track-cell:hover \.pl-track-extra,\.pl-track-cell:focus-within \.pl-track-extra,\.pl-track-cell\.is-active \.pl-track-extra\{[^}]*max-height:17px;margin-top:1px/, '悬停/聚焦/激活向下展开追加信息');
   assert.ok(!/\.pl-track-cell:hover,\.pl-track-cell:focus-within,\.pl-track-cell\.is-active\{[^}]*padding-right/.test(tasksCss), '悬停不改变右内边距（前两行不被挤压）');
   assert.ok(!/\.pl-track-cell:hover \.pl-track-(head|sub)/.test(tasksCss), '首两行不因悬停改排版');
-  assert.match(nodeTrackTsx, /className="pl-track-head">\s*\{full \? <span className="pl-track-seq" aria-hidden="true">\{c\.seq\} · <\/span> : null\}\s*<span className="pl-track-name"/, '调整 25：展示状态名称前有小号序号前缀');
+  assert.match(nodeTrackTsx, /className="pl-track-head">\s*<span className="pl-track-name"/, '调整 26：名称前没有序号（展示状态不出现数字序号）');
   assert.match(nodeTrackTsx, /className="pl-track-head"[\s\S]*?pl-track-name[\s\S]*?<\/div>\s*\{full \? \(\s*<div className="pl-track-sub">/, '调整 25：第二行只在展示状态进 DOM');
   assert.match(nodeTrackTsx, /className="pl-track-sub"[\s\S]*?pl-track-status[\s\S]*?pl-track-dot[\s\S]*?pl-track-status-txt[\s\S]*?\{statusWord\}[\s\S]*?pl-track-last[\s\S]*?<TimeCell/, '第二行是状态标签 + 结束时间');
   assert.match(nodeTrackTsx, /className="pl-track-extra">\s*\{durText[^\n]*\n\s*<span className="pl-track-tag">\{startedText\}<\/span>/, '调整 20：追加行先耗时、后开始时间');
@@ -79,8 +79,9 @@ test('调整 16/20：两行定版——名称、状态标签+直接时间；悬�
   assert.ok(!/className="pl-track-head"[\s\S]*?<div className="pl-track-extra">[\s\S]*?pl-track-desc/.test(nodeTrackTsx.slice(nodeTrackTsx.indexOf('pl-track-head'), nodeTrackTsx.indexOf('pl-track-extra'))), '前两行里没有说明（调整 21：说明只在展示状态的第四、五行）');
   assert.ok(!tokensCss.includes('--pl-track-tilt:5deg'), '不再固定 5deg 倾斜角');
   assert.match(nodeTrackTsx, /'--pl-track-tilt': `\$\{box\.tiltDeg\}deg`/, '每张卡的角度来自 trackCardLayout 输出');
-  assert.match(tasksCss, /\.pl-track-cell\{[^}]*transform:rotate\(0deg\)[^}]*transform-origin:0 50%/, '调整 22：默认正面、绕左侧中点旋转');
-  assert.match(tasksCss, /\.pl-track-cell:hover,\.pl-track-cell:focus-within,\.pl-track-cell\.is-active\{[^}]*transform:rotate\(var\(--pl-track-tilt\)\);animation:pl-track-swing/, '悬停/聚焦/激活：目标倾斜角 + 一次性摆动动效');
+  assert.match(tasksCss, /\.pl-track-cell\{[^}]*transform:rotate\(var\(--pl-track-tilt\)\)[^}]*transform-origin:0 50%/, '调整 26：默认带倾斜、绕左侧中点旋转');
+  assert.match(tasksCss, /\.pl-track-cell:hover,\.pl-track-cell:focus-within,\.pl-track-cell\.is-active\{[^}]*transform:rotate\(0deg\)/, '调整 26：悬停/聚焦/激活摆正');
+  assert.match(tasksCss, /\.pl-track-cell\.is-active\{animation:pl-track-flip var\(--pl-track-flip-dur\) var\(--pl-track-flip-ease\) both\}/, '调整 26：掀卡动效');
   assert.match(tasksCss, /transition:[^}]*transform var\(--pl-dur-2\) ease/, '倾斜↔摆正有 transform 过渡');
   assert.match(tokensCss, /--pl-track-card-h-expanded:109px/, '调整 22：展开高度 109px（说明行距 14px）');
   assert.match(tokensCss, /--pl-track-card-shadow-rest:0 1px 2px/, '两套主题都有默认轻阴影令牌');

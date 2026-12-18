@@ -107,6 +107,8 @@ export const TRACK_TILT_RISE = 5;
 
 /** 展示状态动效里「右侧先下沉」的峰值高低差（px，调整 22）：峰值角 > 目标倾斜角，再回落到目标角。 */
 export const TRACK_TILT_DIP_RISE = 12;
+/** 调整 26：掀卡「盖回去」动画时长（毫秒），须与令牌 --pl-track-flip-back-dur 同值；层级在这段时间内保持最前。 */
+export const TRACK_FLIP_BACK_MS = 220;
 
 /** 峰值角：atan(12 / 卡片宽度)，单位度；非法宽度返回 0。 */
 export function trackTiltDipDeg(width: number): number {

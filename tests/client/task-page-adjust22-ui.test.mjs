@@ -30,12 +30,13 @@ test('调整 22 ②：跑道底边与卡片上沿重合（距离 0）', () => {
   assert.equal(top, -5);
 });
 
-test('调整 22 ③/25：序号大字块整体删除（边框、底色、字色令牌都不在了），序号是展示状态名称前的小号前缀', () => {
-  assert.ok(!/pl-track-seq-ava/.test(tasksCss) && !/pl-track-seq-ava/.test(nodeTrackTsx), '序号大字块不再渲染、不再有样式');
-  assert.ok(!tokensCss.includes('--pl-track-seq-bg') && !tokensCss.includes('--pl-track-seq-fg'), '底色/字色令牌已删除');
-  assert.match(rule('pl-track-seq'), /font-size:var\(--pl-font-xs\);font-weight:600;color:var\(--dsw-alias-label-secondary\)/, '前缀：小号、次级灰');
+test('调整 22 ③/26：序号块 = 浅灰底、无边框、次级灰字（不用专用令牌）', () => {
+  const seq = rule('pl-track-seq-ava');
+  assert.ok(!/border:/.test(seq), '没有边框');
+  assert.match(seq, /background:var\(--dsw-alias-border-l2\)/, '浅灰底');
+  assert.match(seq, /color:var\(--dsw-alias-label-secondary\)/, '次级文字灰');
+  assert.ok(!tokensCss.includes('--pl-track-seq-bg') && !tokensCss.includes('--pl-track-seq-fg'), '专用令牌不恢复');
 });
-
 test('调整 22 ④：没有开始时间 → 第三行整行不渲染，「未开始」键已删', () => {
   assert.match(nodeTrackTsx, /\{full && startedAt != null \? \(\s*<div className="pl-track-extra">/, '展示状态且有开始时间才渲染第三行（调整 25）');
   assert.match(nodeTrackTsx, /const startedText = startedAt != null \? tr\('tasks\.track\.started', \{ t: timeLabel\(startedAt\) \}\) : ''/, '没有「未开始」文案');
@@ -50,15 +51,13 @@ test('调整 22 ⑤：说明行距 12 → 14px，展开高度随之 105 → 109p
   assert.match(tokensCss, /--pl-track-card-h-expanded:109px/);
 });
 
-test('调整 22 ⑥：切换动效 = 绕左侧中点，右侧先沉到峰值角再回落；无整体下沉；参数走令牌', () => {
-  const base = rule('pl-track-cell');
-  assert.match(base, /transform:rotate\(0deg\);transform-origin:0 50%/, '默认正面、绕左侧中点');
-  assert.ok(!/translateY/.test(base) && !/translateY/.test(hover), '不再整体位移');
-  assert.equal(tokensCss.includes('--pl-track-lift'), false, '下沉量令牌已删除');
-  assert.match(rule('pl-track-cells'), /height:var\(--pl-track-card-h\)/, '行高 = 默认状态卡片底边');
-  assert.match(hover, /transform:rotate\(var\(--pl-track-tilt\)\);animation:pl-track-swing var\(--pl-track-swing-dur\) var\(--pl-track-swing-ease\) both/, '展示状态：目标角 + 一次性摆动');
-  assert.match(tasksCss, /@keyframes pl-track-swing\{0%\{transform:rotate\(0deg\)\}var\(--pl-track-swing-dip-at,40%\)\{transform:rotate\(var\(--pl-track-dip\)\)\}100%\{transform:rotate\(var\(--pl-track-tilt\)\)\}\}/, '0 → 峰值角 → 目标角');
-  assert.match(nodeTrackTsx, /'--pl-track-tilt': `\$\{box\.tiltDeg\}deg`, '--pl-track-dip': `\$\{box\.dipDeg\}deg`/, '目标角与峰值角都由布局函数给');
-  assert.match(tokensCss, /--pl-track-swing-dur:360ms; --pl-track-swing-dip-at:40%; --pl-track-swing-ease:cubic-bezier\(\.2,\.7,\.3,1\)/, '时长、峰值时刻、节奏写成令牌');
-  assert.match(tasksCss, /@media \(prefers-reduced-motion: reduce\)\{[^\n]*\.pl-track-cell\{animation:none\}\}/, '减少动态下直接切换');
+test('调整 22 ⑥/26：切换动效 = 掀卡——默认带倾斜、绕左侧中点；展示状态摆正并播 pl-track-flip（下沉放大 + rotateX），离开播 pl-track-flip-back；参数走令牌', () => {
+  assert.match(rule('pl-track-cell'), /transform:rotate\(var\(--pl-track-tilt\)\)[^}]*transform-origin:0 50%/, '默认带倾斜、绕左侧中点，无下沉量');
+  assert.ok(!rule('pl-track-cell').includes('--pl-track-lift'), '无整体下沉量');
+  const hover = /\.pl-track-cell:hover,\.pl-track-cell:focus-within,\.pl-track-cell\.is-active\{([^}]*)\}/.exec(tasksCss)?.[1] || '';
+  assert.match(hover, /transform:rotate\(0deg\)/, '展示状态摆正');
+  assert.match(tasksCss, /@keyframes pl-track-flip\{0%\{transform:rotate\(var\(--pl-track-tilt\)\)[^}]*\}var\(--pl-track-flip-dip-at,45%\)\{transform:rotate\(0deg\) translateY\(var\(--pl-track-flip-dip\)\) scale\(var\(--pl-track-flip-scale\)\) rotateX\(var\(--pl-track-flip-rx\)\)/, '中途下沉、放大、带透视角');
+  assert.match(tasksCss, /@keyframes pl-track-flip-back\{/, '离开有盖回去的动画');
+  for (const t of ['--pl-track-flip-dur', '--pl-track-flip-back-dur', '--pl-track-flip-dip', '--pl-track-flip-scale', '--pl-track-flip-rx', '--pl-track-flip-ease', '--pl-track-perspective']) assert.ok(tokensCss.includes(t), `令牌 ${t}`);
+  assert.ok(!/pl-track-swing/.test(tasksCss) && !tokensCss.includes('--pl-track-swing-dur'), '旧的摆动动画已并入掀卡');
 });

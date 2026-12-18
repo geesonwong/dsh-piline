@@ -4,7 +4,7 @@ import { Avatar } from '../../components/Avatar';
 import { TimeCell, nodeDisplayStatus, nodeOwnerOf, nodeStatusText, taskSegments, timeLabel } from '../../lib/format';
 import { openAgentSession } from '../../bridge/resource';
 import { useInViewport, useResize } from '../../store/piline-store';
-import { TRACK_CELL_MIN_WIDTH, TRACK_CELL_OVERLAP, runnerAnchor, runnerX, trackCardLayout, trackCells, trackDuration, trackGrassPercent, trackNodeTiming, trackTiltDeg, trackTiltDipDeg, trackToneClass, trackSessionIdOf } from '../../lib/node-track';
+import { TRACK_CELL_MIN_WIDTH, TRACK_CELL_OVERLAP, runnerAnchor, runnerX, trackCardLayout, trackCells, trackDuration, trackGrassPercent, trackNodeTiming, trackTiltDeg, trackTiltDipDeg, trackToneClass, trackSessionIdOf, TRACK_FLIP_BACK_MS } from '../../lib/node-track';
 import type { TrackDuration, TrackDurationUnit } from '../../lib/node-track';
 import type { CellBox, TrackCell } from '../../lib/node-track';
 import { nextRunnerMove, runnerClipStatusFor, runnerLoopMoveFor, runnerMoveState } from '../../lib/runner-moves';
@@ -64,6 +64,30 @@ export function NodeTrack({ task, agents, ctx, openTask, setToast, instances }: 
   const [now, setNow] = useState(() => Date.now());
   const cellsRef = useRef<HTMLDivElement>(null);
   const cellRefs = useRef<Array<HTMLDivElement | null>>([]);
+  /* 调整 26：以下 state / effect 全部放在任何提前 return 之前（hooks-order 守卫）。 */
+  const activeId = hoveredId ?? focusedId;
+  /* 调整 26 掀卡：离开展示状态时卡片要「盖回去」——离开动画播完之前层级仍保持最前，播完（定时器，与令牌同长）才回落。
+     快速来回悬停：重新进入会取消上一次定时器并清掉离开标记，用「上一个激活 id」做状态机，不留错乱层级。 */
+  const [leavingId, setLeavingId] = useState<string | null>(null);
+  const leaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null), prevActiveRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (leaveTimer.current) { clearTimeout(leaveTimer.current); leaveTimer.current = null; }
+    const prev = prevActiveRef.current;
+    if (activeId == null && prev) { setLeavingId(prev); leaveTimer.current = setTimeout(() => { setLeavingId(null); leaveTimer.current = null; }, TRACK_FLIP_BACK_MS); }
+    else if (activeId != null && leavingId != null) setLeavingId(null);
+    prevActiveRef.current = activeId;
+  }, [activeId]);
+  useEffect(() => () => { if (leaveTimer.current) clearTimeout(leaveTimer.current); }, []);
+  /* 调整 26：展开的任务在滚动容器末尾时，展示状态的卡片会被容器裁掉——进入展示状态时把这一行滚到完整可见（行上留出展开增量作为滚动边距）。 */
+  useEffect(() => {
+    if (activeId == null) return;
+    const idx = cells.findIndex((c) => c.id === activeId);
+    const el = idx >= 0 ? cellRefs.current[idx] : null;
+    if (!el) return;
+    const reduce = typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const raf = requestAnimationFrame(() => { el.closest('.pl-track')?.scrollIntoView({ block: 'nearest', behavior: reduce ? 'auto' : 'smooth' }); });
+    return () => cancelAnimationFrame(raf);
+  }, [activeId]);
 
   const cellsKey = cells.map(c => c.id + ':' + c.status).join('|');
   const anchorKey = anchor ? `${anchor.mode}:${anchor.cellIndex}:${anchor.running ? 'run' : 'stand'}` : '';
@@ -141,7 +165,6 @@ export function NodeTrack({ task, agents, ctx, openTask, setToast, instances }: 
   } as React.CSSProperties;
   /* 墨笔小人：只有任务 running 且环节在进行时才播片段；离开视口时只暂停动画不卸载（IntersectionObserver，见 useInViewport）。 */
   const clipStatus = runnerClipStatusFor(taskStatus);
-  const activeId = hoveredId ?? focusedId;
 
   return (
     <div className="pl-track" onClick={e => e.stopPropagation()}>
@@ -151,9 +174,10 @@ export function NodeTrack({ task, agents, ctx, openTask, setToast, instances }: 
             <div className="pl-track-runway" aria-hidden="true" style={runwayStyle} />
             {cells.map((c, i) => {
               const { who, label: ownerLabel } = whoOf(c);
-              /* 调整 25：默认状态 = 一条 32px 的紧凑条，只渲染头像 + 环节名；悬停 / 键盘聚焦 / 置顶 = 展示状态（full），
-                 状态行、时间、耗时、说明、序号只在展示状态进 DOM（不是 display:none，读屏与页面查找都读不到重复内容）。 */
+              /* 调整 25/26：默认状态 = 一条 32px 的紧凑条，左边序号块 + 环节名（小一号字）；悬停 / 键盘聚焦 / 置顶 = 展示状态（full），
+                 序号块与头像交叉淡入换位（调整 19），状态行、时间、耗时、说明只在展示状态进 DOM（不是 display:none）。 */
               const full = activeId === c.id;
+              const front = full || leavingId === c.id;
               const statusKey = TRACK_STATUS_LABEL_KEY[c.status];
               const statusWord = statusKey ? tr(statusKey) : nodeStatusText(c.status);
               const isHuman = String(c.node.kind || '') === 'human' || String(c.node.assigneeKind || '') === 'human';
@@ -181,7 +205,7 @@ export function NodeTrack({ task, agents, ctx, openTask, setToast, instances }: 
               const aria = tr('tasks.track.cellAria', { seq: c.seq, name: String(c.node.name || ''), status: statusWord || c.status, owner: label });
               const person = isHuman ? (
                 <span className="pl-track-person is-human">
-                  <span className="pl-track-ava"><Avatar agent={humanOwner} size={full ? 32 : 22} /></span>
+                  <span className="pl-track-ava"><Avatar agent={humanOwner} size={32} /></span>
                   {full ? <span className="nm2">{label}</span> : null}
                 </span>
               ) : who ? (
@@ -194,7 +218,7 @@ export function NodeTrack({ task, agents, ctx, openTask, setToast, instances }: 
                     /* 调整 24：宿主桥缺失或打开失败都要说出来，不能静默没反应。 */
                     if (!ctx || !openAgentSession(ctx, sid)) setToast?.({ text: tr('tasks.file.openFailed'), kind: 'warn' });
                   }}>
-                  <span className="pl-track-ava"><Avatar agent={who} size={full ? 32 : 22} /></span>
+                  <span className="pl-track-ava"><Avatar agent={who} size={32} /></span>
                   {full ? <span className="nm2">{label}</span> : null}
                 </button>
               ) : (
@@ -207,8 +231,8 @@ export function NodeTrack({ task, agents, ctx, openTask, setToast, instances }: 
                 <div
                   key={c.id}
                   ref={(el: HTMLDivElement | null) => { cellRefs.current[i] = el; }}
-                  className={'pl-track-cell ' + trackToneClass(c.status) + (activeId === c.id ? ' is-active' : '')}
-                  style={{ width: box.width, left: box.left, zIndex: activeId === c.id ? layout.topZ : box.z, '--pl-track-tilt': `${box.tiltDeg}deg`, '--pl-track-dip': `${box.dipDeg}deg` } as React.CSSProperties}
+                  className={'pl-track-cell ' + trackToneClass(c.status) + (full ? ' is-active' : '') + (front && !full ? ' is-leaving' : '')}
+                  style={{ width: box.width, left: box.left, zIndex: front ? layout.topZ : box.z, '--pl-track-tilt': `${box.tiltDeg}deg`, '--pl-track-dip': `${box.dipDeg}deg` } as React.CSSProperties}
                   role="button"
                   tabIndex={0}
                   aria-label={aria}
@@ -223,11 +247,12 @@ export function NodeTrack({ task, agents, ctx, openTask, setToast, instances }: 
                     }
                   }}
                 >
-                  <div className="pl-track-left">{person}</div>
-                  {/* 调整 25：默认状态名字原样；展示状态前面加小号序号前缀（「3 · S3 里程碑施工」），title 放全名。 */}
+                  <div className="pl-track-left">
+                    <span className="pl-track-seq-ava" aria-hidden="true">{c.seq}</span>
+                    {person}
+                  </div>
                   <div className="pl-track-right">
                     <div className="pl-track-head">
-                      {full ? <span className="pl-track-seq" aria-hidden="true">{c.seq} · </span> : null}
                       <span className="pl-track-name" title={String(c.node.name || '')}>{String(c.node.name || '')}</span>
                     </div>
                     {full ? (

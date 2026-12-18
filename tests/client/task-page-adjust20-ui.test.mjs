@@ -31,10 +31,13 @@ test('调整 20 ①：友好时间落到「绝对时间」档时正文只显示�
   assert.ok(!nodeTrackTsx.includes('absoluteTime('), '卡片不再用绝对时间');
 });
 
-test('调整 20 ②/25：序号大字块与它的底色/字色令牌已删除——序号改为展示状态名称前的小号前缀', () => {
-  assert.ok(!/pl-track-seq-ava/.test(tasksCss) && !/pl-track-seq-ava/.test(nodeTrackTsx), '调整 25：序号大字块不再渲染、不再有样式');
-  assert.ok(!tokensCss.includes('--pl-track-seq-bg') && !tokensCss.includes('--pl-track-seq-fg'), '调整 25：序号块的两个令牌已删除');
-  assert.match(rule('pl-track-seq'), /flex:none;font-size:var\(--pl-font-xs\);font-weight:600;color:var\(--dsw-alias-label-secondary\)/, '前缀：小号、次级灰、不伸缩');
+test('调整 20 ②/26：序号块回来了——浅灰底、次级灰字、小号、无边框；旧的 seq-bg/seq-fg 专用令牌不恢复', () => {
+  const seq = rule('pl-track-seq-ava');
+  assert.match(seq, /background:var\(--dsw-alias-border-l2\)/, '浅灰底（别名）');
+  assert.match(seq, /color:var\(--dsw-alias-label-secondary\)/, '次级灰字');
+  assert.match(seq, /font-size:var\(--pl-font-xs\)/, '小号字');
+  assert.ok(!/border:/.test(seq), '无边框');
+  assert.ok(!tokensCss.includes('--pl-track-seq-bg') && !tokensCss.includes('--pl-track-seq-fg'), '旧的专用令牌不恢复');
   assert.match(tokensCss, /--pl-track-gap:2px/, '调整 25：缝令牌 2px');
 });
 test('调整 20 ③：末张卡片右缘 = 容器宽（宽容器、窄容器、单卡都成立）', () => {

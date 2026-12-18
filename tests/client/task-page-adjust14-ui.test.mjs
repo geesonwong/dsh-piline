@@ -20,7 +20,7 @@ const rule = (name) => {
 
 test('调整 16(a)：卡片样式无 opacity、无 grayscale；两套主题各有默认/悬停阴影令牌', () => {
   assert.ok(cardCss.length > 0, 'card CSS block found');
-  const cardCssNoSwitch = cardCss.replace(/\.pl-track-ava\{[^}]*\}/g, '').replace(/\.pl-track-seq\{[^}]*\}/g, '').replace(/\.pl-track-cell:hover \.pl-track-(?:person\.no-session )?\w+[\s\S]*?\{[^}]*\}/g, '');
+  const cardCssNoSwitch = cardCss.replace(/\.pl-track-ava\{[^}]*\}/g, '').replace(/\.pl-track-seq-ava\{[^}]*\}/g, '').replace(/\.pl-track-cell:hover \.pl-track-(?:person\.no-session )?\w+[\s\S]*?\{[^}]*\}/g, '');
   assert.ok(!/\bopacity\s*:/.test(cardCssNoSwitch), '卡片本体样式不得出现 opacity（调整 19 的序号/头像切换除外）');
   assert.ok(!/grayscale/.test(cardCss), '卡片样式不得出现 grayscale');
   assert.ok(!nodeTrackTsx.includes('pl-track-ava.dim') && !nodeTrackTsx.includes("' dim'"), '头像不再置灰');
@@ -40,9 +40,8 @@ test('调整 16(b)/25：第一行在默认与展示状态下 DOM 相同（展示
   assert.ok(headStart > 0 && extraStart > headStart);
   const firstTwo = nodeTrackTsx.slice(headStart, extraStart);
   assert.ok(!/activeId|hoveredId|focusedId|is-active|is-live/.test(firstTwo), '前两行不依赖悬停变量，只依赖 full（调整 25）');
-  assert.match(nodeTrackTsx, /\{full \? <span className="pl-track-seq" aria-hidden="true">\{c\.seq\} · <\/span> : null\}/, '调整 25：序号是展示状态名称前的小号前缀');
-  assert.ok(!nodeTrackTsx.includes('pl-track-seq-ava'), '调整 25：序号大字块已删除');
-  assert.match(nodeTrackTsx, /<div className="pl-track-left">\{person\}<\/div>/, '调整 25：左栏只有头像（默认状态）');
+  assert.match(nodeTrackTsx, /<div className="pl-track-left">\s*<span className="pl-track-seq-ava" aria-hidden="true">\{c\.seq\}<\/span>\s*\{person\}\s*<\/div>/, '调整 26：序号块在左栏，与头像叠在同一位置交叉淡入');
+  assert.ok(!/pl-track-head">\s*\{full \? <span className="pl-track-seq"/.test(nodeTrackTsx), '调整 26：展示状态名称前没有序号前缀');
   assert.match(firstTwo, /pl-track-sub[\s\S]*?pl-track-status[\s\S]*?pl-track-dot[\s\S]*?pl-track-status-txt[\s\S]*?\{statusWord\}[\s\S]*?pl-track-last[\s\S]*?<TimeCell/, '第二行：状态标签+结束时间');
   assert.ok(!/pl-track-role|pl-track-sess|pl-track-desc|pl-track-pill/.test(firstTwo), '角色/会话标记/说明/药丸不得出现在前两行');
   assert.ok(!/\.pl-track-cell(:hover|:focus-within|\.is-active)[^{]*\{[^}]*padding-right/.test(tasksCss), '悬停不得改变 padding-right 挤压前两行');
@@ -55,6 +54,7 @@ test('调整 16(b)/25：第一行在默认与展示状态下 DOM 相同（展示
 
 test('调整 16(c)/19：倾斜角由卡片宽度纯函数算出，左右两端高低差恒为 5px', () => {
   const d200 = trackTiltDeg(200), d400 = trackTiltDeg(400);
+  const hover = /\.pl-track-cell:hover,\.pl-track-cell:focus-within,\.pl-track-cell\.is-active\{([^}]*)\}/.exec(tasksCss)?.[1] || '';
   assert.ok(Math.abs(d200 - 1.4321) < 0.001, `200px 约 1.43°，实际 ${d200}`);
   assert.ok(Math.abs(d400 - 0.7162) < 0.001, `400px 约 0.72°，实际 ${d400}`);
   const layout = trackCardLayout(900, 4, 200);
@@ -63,15 +63,16 @@ test('调整 16(c)/19：倾斜角由卡片宽度纯函数算出，左右两端�
     assert.ok(Math.abs(box.width * Math.tan(box.tiltDeg * Math.PI / 180) - TRACK_TILT_RISE) < 1e-9, `${box.width}px 卡高低差恒为 5`);
   }
   assert.match(nodeTrackTsx, /'--pl-track-tilt': `\$\{box\.tiltDeg\}deg`/);
-  assert.match(rule('pl-track-cell'), /transform:rotate\(0deg\)[^}]*transform-origin:0 50%/, '调整 22：默认正面、绕左侧中点');
-  assert.match(tasksCss, /\.pl-track-cell:hover,\.pl-track-cell:focus-within,\.pl-track-cell\.is-active\{[^}]*transform:rotate\(var\(--pl-track-tilt\)\)/, '悬停/聚焦/激活才倾斜');
+  assert.match(rule('pl-track-cell'), /transform:rotate\(var\(--pl-track-tilt\)\)[^}]*transform-origin:0 50%/, '调整 26：默认带倾斜、绕左侧中点');
+  assert.match(hover, /transform:rotate\(0deg\)/, '调整 26：展示状态摆正');
+  assert.match(tasksCss, /\.pl-track-cell:hover,\.pl-track-cell:focus-within,\.pl-track-cell\.is-active\{[^}]*transform:rotate\(0deg\)/, '调整 26：悬停/聚焦/激活摆正');
   assert.match(rule('pl-track-cell'), /transition:[^}]*height var\(--pl-dur-2\)[^}]*transform var\(--pl-dur-2\) ease/);
-  assert.match(tasksCss, /@media \(prefers-reduced-motion: reduce\)\{\.pl-track-cell,\.pl-track-extra,\.pl-track-desc,\.pl-track-ava,\.pl-track-seq\{transition:none\}\.pl-track-cell\{animation:none\}\}/, '调整 19：减少动态下卡片与序号/头像切换都不过渡');
+  assert.match(tasksCss, /@media \(prefers-reduced-motion: reduce\)\{\.pl-track-cell,\.pl-track-extra,\.pl-track-desc,\.pl-track-ava,\.pl-track-seq-ava\{transition:none\}\.pl-track-cell,\.pl-track-cell\.is-active,\.pl-track-cell\.is-leaving:not\(\.is-active\)\{animation:none\}\}/, '调整 19：减少动态下卡片与序号/头像切换都不过渡');
   assert.ok(!tokensCss.includes('--pl-track-tilt:5deg'), '旧固定 5deg 令牌已删除');
 });
 
 test('调整 16(d)：人工节点渲染真人头像与名字，非活跃只变浅不去色', () => {
-  assert.match(nodeTrackTsx, /className="pl-track-person is-human"[^>]*>[\s\S]*?<Avatar agent=\{humanOwner\} size=\{full \? 32 : 22\} \/>[\s\S]*?\{full \? <span className="nm2">\{label\}<\/span> : null\}/, '人工节点不是按钮且用真人头像/名字（名字下的 nm2 只在展示状态）');
+  assert.match(nodeTrackTsx, /className="pl-track-person is-human"[^>]*>[\s\S]*?<Avatar agent=\{humanOwner\} size=\{32\} \/>[\s\S]*?\{full \? <span className="nm2">\{label\}<\/span> : null\}/, '人工节点不是按钮且用真人头像/名字（名字下的 nm2 只在展示状态）');
   assert.match(nodeTrackTsx, /const nodeAssignee = String\(c\.node\.assigneeName \|\| ''\)\.trim\(\)/, '名字取 assigneeName');
   assert.match(nodeTrackTsx, /avatarSeed: c\.node\.assigneeAvatarSeed/, '头像种子取 assigneeAvatarSeed');
   assert.match(nodeTrackTsx, /avatarColor: c\.node\.assigneeAvatarColor/, '头像颜色取 assigneeAvatarColor');
