@@ -87,6 +87,12 @@ export function TaskDetailDrawer(props: UiRow) {
     if (!NOTE_KEY_RE.test(k)) { setNoteEdit({ ...noteEdit, error: tr('tasks.note.keyInvalid') }); return; }
     applyNoteResult(await act('task.note.set', { taskId: task.id, patch: { [k]: String(noteEdit.value ?? '') } }));
   };
+  /* v0.6（Geeson D1-A/D2-A/D3-A）：工作流出新版本后，任务可手动升级——先看差异清单，确认才执行；只替换未开始的环节。 */
+  const [upgrade, setUpgrade] = useState<UiRow | null>(null), [upgrading, setUpgrading] = useState(false);
+  const upgradable = !['completed', 'terminated'].includes(String(task.status || '')) && !!task.latestVersionId && task.latestVersionId !== task.graphVersionId;
+  const openUpgrade = async () => { const r = await act('task.upgrade', { taskId: task.id }); if (r.confirmationNeeded) setUpgrade(r); else if (!r.ok) setToast({ text: String(r.error || r.message || tr('toast.updated')), kind: 'error' }); };
+  const confirmUpgrade = async () => { if (!upgrade) return; setUpgrading(true); try { const r = await act('task.upgrade', { taskId: task.id, confirm: true }); setUpgrade(null); if (r.ok) setToast({ text: tr('toast.taskUpgraded', { n: upgrade.toVersion }) }); else setToast({ text: String(r.error || r.message || tr('toast.updated')), kind: 'error' }); } finally { setUpgrading(false); } };
+  const upgradeList = (label: string, names: string[]) => names.length ? <div className="pl-dp-sec">{tr(label)}<span className="pl-chip">{names.length}</span></div> : null;
   const deleteNoteKey = async (k: string) => applyNoteResult(await act('task.note.set', { taskId: task.id, patch: { [k]: null } }));
   const selectTab = (key: string) => { setTab(key); saveDrawerTab(key); };
   const onTabsKey = (e: React.KeyboardEvent) => {
@@ -140,7 +146,7 @@ export function TaskDetailDrawer(props: UiRow) {
       {fresh ? <div className="pl-drawer-fresh" role="status">{tr('tasks.detail.fresh')}</div> : null}
       <div className="pl-drawer-a"><button className="pl-drawer-close pl-iconbtn" onClick={closeStable} aria-label={tr('common.close')} title={tr('common.close')}>✕</button>
         <div className="pl-a-kicker"><span className="pl-id">{task.displayId}</span>{task.graphName ? <span className="gk" style={{ fontSize: 'var(--pl-font-sm)' }}>{'· ' + task.graphName + (task.graphVersion ? ` v${task.graphVersion}` : '')}</span> : null}
-          <span className="pl-spacer" />{statusCell(task.status)}{taskStatusExtra(task) ? <span className="pl-status-extra">{taskStatusExtra(task)}</span> : null}<button className="pl-button" title={tr('common.edit')} onClick={() => onEdit(task)}>{tr('common.edit')}</button>
+          <span className="pl-spacer" />{statusCell(task.status)}{taskStatusExtra(task) ? <span className="pl-status-extra">{taskStatusExtra(task)}</span> : null}{upgradable ? <button className="pl-button" disabled={busy} title={tr('tasks.upgrade.hint')} onClick={openUpgrade}>{tr('tasks.upgrade.available', { n: task.latestVersion })}</button> : null}<button className="pl-button" title={tr('common.edit')} onClick={() => onEdit(task)}>{tr('common.edit')}</button>
           {leaderSessionId ? <button className="pl-button" title={leaderSessionId} onClick={() => openAgentSession(ctx, leaderSessionId)}>{tr('tasks.detail.openSession')}</button> : null}
           <div className="pl-drawer-more"><button className="pl-iconbtn" aria-label={tr('common.more')} aria-haspopup="menu" aria-expanded={menuOpen} title={tr('common.more')} onClick={() => setMenuOpen(v => !v)}>⋯</button>
             {menuOpen ? <div className="pl-menu pl-drawer-menu" role="menu">
@@ -150,6 +156,10 @@ export function TaskDetailDrawer(props: UiRow) {
         <div className="pl-a-meta"><span className="pl-a-owner">{(leadAgent || task.ownerName) ? owner(leadAgent || { name: task.ownerName, displayName: task.ownerName }, null) : <span className="pl-muted">{tr('common.unassigned')}</span>}</span>
           <span className="pl-a-sep" aria-hidden="true">·</span><span className="pl-a-node" title={currentLabel}>{`${tr('tasks.colCurrent')} · ${currentLabel || tr('tasks.emptyValue')}`}</span>
           {primary ? <button className="pl-button primary" disabled={busy} title={primary.title} onClick={primary.run}>{primary.label}</button> : null}</div></div>
+      {upgrade ? <div className="pl-drawer-upgrade" data-testid="pl-upgrade-preview"><div className="pl-dp-q">{tr('tasks.upgrade.title', { n: upgrade.toVersion })}</div><div className="pl-dp-note">{tr('tasks.upgrade.hint')}</div>
+        {upgradeList('tasks.upgrade.added', upgrade.added || [])}{upgradeList('tasks.upgrade.replaced', upgrade.replaced || [])}{upgradeList('tasks.upgrade.deleted', upgrade.deleted || [])}{upgradeList('tasks.upgrade.kept', upgrade.kept || [])}
+        {(upgrade.added || []).concat(upgrade.replaced || [], upgrade.deleted || []).length ? null : <div className="pl-dp-note">{tr('tasks.upgrade.nothing')}</div>}
+        <div className="pl-drawer-upgrade-actions"><button className="pl-button primary" disabled={upgrading} onClick={confirmUpgrade}>{tr('tasks.upgrade.confirm')}</button><button className="pl-button" disabled={upgrading} onClick={() => setUpgrade(null)}>{tr('common.cancel')}</button></div></div> : null}
       <div className="pl-drawer-tabs" role="tablist" aria-label={tr('tasks.detail.tabsLabel')} onKeyDown={onTabsKey}>
         {TABS.map(([key, lbl]) => <button key={key} role="tab" type="button" className={'pl-tab' + (tab === key ? ' on' : '')} aria-selected={tab === key} tabIndex={tab === key ? 0 : -1} aria-controls={'pl-pane-' + key} id={'pl-tab-' + key} onClick={() => selectTab(key)}>{tr(lbl)}</button>)}</div>
       <div className="pl-drawer-panes">

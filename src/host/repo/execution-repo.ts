@@ -89,6 +89,9 @@ export function loadWorkspaceSnapshot(db: SqlDb) {
   const edgesByTask = groupCapped(edgeRows, 0), consultsByTask = groupCapped(consultRows, 5), noticesByTask = groupCapped(noticeRows, 8), eventsByTask = groupCapped(eventRows, 5);
   const decisions = new Set(['node.complete', 'task.rework', 'task.terminate']);
   const decisionsByTask = groupCapped(eventRows.filter((e: SqlRow) => e.actorKind === 'human' && decisions.has(e.type)), 8, e => ({ type: e.type, note: e.note, createdAt: e.createdAt }));
+  /* v0.6：每个工作流最新已发布版本——任务详情据此提示“有新版本，可手动升级”。 */
+  const latestPub = new Map<string, SqlRow>();
+  for (const v of db.prepare("SELECT graph_id, id, version FROM graph_versions WHERE status='published' ORDER BY version").all()) latestPub.set(String(v.graph_id), v);
 
   return {
     tasks: tasks.map((t: SqlRow) => {
@@ -98,6 +101,7 @@ export function loadWorkspaceSnapshot(db: SqlDb) {
         ...t, graphId: gid.startsWith('clone:graph:') ? `shared:graph:${gid.slice('clone:graph:'.length)}` : t.graphId,
         note: parseTaskNote(t.note), status: st, statusLabel: st, displayId: padDisplayId(t.displayId), pausePhase: pausePhaseOf(st, nodes),
         attention: attentionList(nodes, t.id, marks),
+        latestVersionId: latestPub.get(gid)?.id ?? null, latestVersion: latestPub.get(gid)?.version ?? null,
         nodes, edges: edgesByTask.get(t.id) || [], runningAgents: runningCount.get(t.id) || 0,
         consults: consultsByTask.get(t.id) || [], notices: noticesByTask.get(t.id) || [],
         events: (eventsByTask.get(t.id) || []).slice().reverse(), decisions: (decisionsByTask.get(t.id) || []).slice().reverse(),
@@ -145,6 +149,7 @@ export function loadScopedTaskState(db: SqlDb, taskId: string, serverTime: strin
   const events = db.prepare("SELECT id,type,note,actor_kind actorKind,actor_session actorSession,created_at createdAt FROM task_events WHERE task_id=? AND type<>'task.l1-start-prompt' ORDER BY created_at DESC, rowid DESC LIMIT 10").all(id).reverse();
   const notices = db.prepare("SELECT id,node_id nodeId,title summary,body,level,created_at createdAt FROM task_notices WHERE task_id=? AND kind IN ('notify','escalate') ORDER BY created_at DESC LIMIT 8").all(id);
   const consults = db.prepare(`${CONSULT_SELECT} WHERE c.task_id=? ORDER BY c.created_at DESC LIMIT 10`).all(id).map(({ taskId: _tid, ...r }: SqlRow) => r);
+  const graphOf = db.prepare('SELECT version FROM graph_versions WHERE id=?').get(t.graph_version_id), latest = db.prepare("SELECT id, version FROM graph_versions WHERE graph_id=? AND status='published' ORDER BY version DESC LIMIT 1").get(t.graph_id);
   const agentIds = [...new Set([t.l1_agent_id, ...nodes.map((n: SqlRow) => n.assigneeAgentId), ...instances.map((i: SqlRow) => i.agentId)].filter(Boolean))];
   const agents = agentIds.length ? db.prepare(`SELECT id,name,display_name displayName,kind FROM agents WHERE id IN (${agentIds.map(() => '?').join(',')})`).all(...agentIds) : [];
   const st = statusOf(t.status), marks = attentionSets(db, id);
@@ -154,6 +159,7 @@ export function loadScopedTaskState(db: SqlDb, taskId: string, serverTime: strin
       id: t.id, displayId: padDisplayId(t.display_id), title: t.title, description: t.description, status: st, statusReason: t.status_reason,
       pausePhase: pausePhaseOf(st, nodes), outcome: t.outcome, attention: attentionList(nodes, id, marks),
       priority: t.priority, cycle: t.cycle, module: t.module, revision: t.revision, note: parseTaskNote(t.note), tempDir: t.temp_dir,
+      graphVersionId: t.graph_version_id, graphName: graphOf?.name || null, graphVersion: graphOf?.version ?? null, latestVersionId: latest?.id ?? null, latestVersion: latest?.version ?? null,
       nodes, edges, events, notices, consults, diagnostics: nodeDiagnostics(db, id), l1SessionId: t.l1_session_id || null, runningAgents: instances.filter((i: SqlRow) => (i.status === 'running' || i.status === 'idle') && i.sessionId).length,
     }],
   };

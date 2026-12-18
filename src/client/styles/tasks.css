@@ -198,6 +198,9 @@ button.pl-track-owner:hover{text-decoration:underline;text-underline-offset:2px}
 .pl-a-meta{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:var(--pl-font-sm);color:var(--dsw-alias-label-secondary)}
 .pl-a-owner{display:inline-flex;align-items:center;gap:6px;color:var(--dsw-alias-label-primary);font-size:var(--pl-font-sm)} .pl-a-node{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:300px}
 .pl-a-link{cursor:pointer;display:inline-flex;align-items:center;min-width:0} .pl-a-link:hover{filter:brightness(.97)} .pl-drawer-more{position:relative;margin-left:2px;display:inline-flex} .pl-drawer-menu{position:absolute;right:0;top:30px;z-index:30;min-width:150px}
+/* v0.6：任务升级差异清单（标题行下方、页签上方的内嵌面板，不做浮层）。 */
+.pl-drawer-upgrade{flex:none;display:flex;flex-direction:column;gap:var(--pl-space-2);padding:var(--pl-space-3) 14px;background:var(--dsw-alias-bg-layer-1);border-bottom:1px solid var(--dsw-alias-border-l1);font-size:var(--pl-font-md);color:var(--dsw-alias-label-primary)}
+.pl-drawer-upgrade-actions{display:flex;gap:var(--pl-space-2)}
 .pl-drawer-tabs{position:sticky;top:0;z-index:6;flex:none;display:flex;gap:4px;padding:6px 14px;background:var(--dsw-alias-bg-layer-2);border-bottom:1px solid var(--dsw-alias-border-l1)}
 .pl-tab{appearance:none;border:0;background:transparent;color:var(--dsw-alias-label-secondary);font-size:var(--pl-font-sm);font-weight:600;padding:6px 12px;border-radius:7px;cursor:pointer}
 .pl-tab:hover{background:color-mix(in srgb,var(--dsw-alias-label-primary) 6%,transparent);color:var(--dsw-alias-label-primary)} .pl-tab.on{background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);box-shadow:0 1px 2px rgba(0,0,0,.08)}

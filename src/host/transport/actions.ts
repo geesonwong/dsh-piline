@@ -80,6 +80,7 @@ const WORKSPACE: Record<string, Handler> = {
   'ask.batchAnswer': (s, w, p, b) => ({ ...s.stateForContext(w), result: Inter.answerBatchDomain(w.db, p.batchId, p.answers as ActionPayload[], { session: b?.sessionId || null, via: 'panel' }, () => s.noteChange()) }),
   'task.complete': (s, w, p) => s.completeTask(p, w),
   'task.terminate': (s, w, p, b) => s.terminateTask({ ...p, actorSession: b?.sessionId || w.sessionId || null, actorKind: 'human' }, w),
+  'task.upgrade': (s, w, p) => Task.upgradeTaskDomain(w, { ...p, actorSession: w.sessionId || null }),
   'task.rework': (s, w, p) => { Task.applyReworkDomain(w, { taskId: p.taskId, targetNodeId: p.nodeId, reason: String(p.reason || p.note || '显式返工').slice(0, 500), by: 'engine', actorSession: w.sessionId, actorKind: 'human' }); return s.stateForContext(w); },
   /* 受阻卡「解除」（写操作，操作者是人）：action = resume | reassign | skip | terminate。 */
   'node.resolveBlocked': (s, w, p, b) => s.resolveBlocked({ ...p, actorSession: b?.sessionId || w.sessionId || null }, w),

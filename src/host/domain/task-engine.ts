@@ -442,6 +442,89 @@ export function createTaskRowDomain(wctx: WorkspaceContext, p: Row) {
   return { ...created, temp_dir: dir };
 }
 
+/** v0.6（Geeson 2026-12-18 定 D1-A/D2-A/D3-A）：已有任务手动升级到工作流最新已发布版本。
+ *  只替换**未开始**的环节；进行中 / 受阻 / 待确认 / 已完成的一律不动；旧版本有、新版本没有且未开始的环节删除；
+ *  连线整体按新版本重建；任务记一条 task.upgrade 事件（含变更清单）。confirm=false 只返回差异预览。 */
+const UPGRADE_FROZEN = new Set(['running', 'blocked', 'completed']);
+
+export function upgradeTaskDomain(wctx: WorkspaceContext, p: Row) {
+  const t = getTaskById(wctx.db, String(p.taskId || ''));
+  assertCond(t, 'upgrade/task', 'Task not found.', 404);
+  assertCond(!['completed', 'terminated'].includes(String(t.status)), 'upgrade/closed', '任务已结束，不能再升级工作流。', 409);
+  const target = String(p.versionId || '').trim();
+  const latest = target
+    ? table(wctx.db, 'graph_versions').findOne('id=? AND graph_id=? AND status=?', target, t.graph_id, 'published')
+    : table(wctx.db, 'graph_versions').findOne("graph_id=? AND status='published' ORDER BY version DESC LIMIT 1", t.graph_id);
+  assertCond(latest, 'upgrade/version', '这个工作流没有可用的已发布版本。', 409);
+  assertCond(latest.id !== t.graph_version_id, 'upgrade/uptodate', '任务已经在这个工作流版本上。', 409);
+  const graph = table(wctx.db, 'graphs').byId(t.graph_id), now = Date.now();
+  const taskNodes = table(wctx.db, 'nodes').findAll('task_id=?', t.id);
+  const byKey = new Map<string, Row>(taskNodes.filter((n: Row) => n.template_node_key).map((n: Row) => [n.template_node_key, n]));
+  const newNodes = table(wctx.db, 'graph_nodes').findAll('graph_version_id=? ORDER BY sort_order, id', latest.id);
+  const added: string[] = [], replaced: string[] = [], deleted: string[] = [], kept: string[] = [];
+  for (const n of newNodes) {
+    const cur = byKey.get(n.key);
+    if (!cur) added.push(`${n.name}（${n.key}）`);
+    else if (UPGRADE_FROZEN.has(String(cur.status))) kept.push(cur.name);
+    else replaced.push(cur.name);
+  }
+  for (const n of taskNodes) if (n.node_role === 'normal' && !newNodes.some((x: Row) => x.key === n.template_node_key)) {
+    if (UPGRADE_FROZEN.has(String(n.status))) kept.push(n.name); else deleted.push(n.name);
+  }
+  const summary = { taskId: t.id, fromVersionId: t.graph_version_id, toVersionId: latest.id, toVersion: latest.version, graphName: graph?.name || '', added, replaced, deleted, kept };
+  if (!p.confirm) return { confirmationNeeded: true, ...summary, message: `将把任务升级到 ${graph?.name || '工作流'} v${latest.version}；请确认后带 confirm:true 重试。` };
+  withImmediateTx(wctx.db, tx => {
+    const instBySession = new Map<string, string | null>();
+    for (const r of table(tx, 'agent_sessions').findAll('task_id=? AND session_key IS NOT NULL', t.id)) if (!instBySession.has(r.session_key)) instBySession.set(r.session_key, r.id);
+    const usedHandles = new Set(table(tx, 'agent_sessions').findAll('task_id=?', t.id).map((r: Row) => r.runtime_name).filter(Boolean));
+    const l1InstId = t.l1_session_id || null;
+    const instanceFor = (a: Row | null, kind: string): string | null => {
+      if (kind === 'human' || !a) return null;
+      if (a.assignee_kind === 'l1_owner') return l1InstId;
+      const sk = a.session_key || (a.assignee_kind === 'agent' && a.agent_id ? sessionKeyOf(a.agent_id) : null);
+      if (!sk) return null;
+      if (instBySession.has(sk)) return instBySession.get(sk)!;
+      const ag = a.agent_id ? table(tx, 'agents').byId(a.agent_id) : null;
+      if (!ag || ag.kind !== 'agent' || ag.deleted_at) { instBySession.set(sk, null); return null; }
+      const base = instanceHandleOf(t.display_id, instanceRoleToken(ag));
+      let handle = base; for (let i = 2; usedHandles.has(handle); i++) handle = `${base}_${i}`;
+      usedHandles.add(handle);
+      const id = randomUUID(), l2Seq = table(tx, 'agent_sessions').count("task_id=? AND role='L2'", t.id) + 1;
+      insertRow(tx, 'agent_sessions', { id, workspace_id: wctx.workspaceId, task_id: t.id, session_key: sk, role: 'L2', parent_session_id: l1InstId, agent_id: ag.id, session_id: null, status: 'planned', last_active_at: null, model: String(a.model_json ?? '').replace(/^"|"$/g, ''), display_name: ag.display_name || ag.name, runtime_name: handle, seq: l2Seq, is_task_owner: 0, spawned_at: now, closed_at: null });
+      instBySession.set(sk, id);
+      return id;
+    };
+    const assign = new Map<string, Row>(table(tx, 'node_assignments').findAll('graph_version_id=?', latest.id).map((a: Row) => [a.node_key, a]));
+    const ids = new Map<string, string>();
+    let maxSeq = Math.max(0, ...taskNodes.filter((n: Row) => n.node_role === 'normal').map((n: Row) => Number(n.display_id) || 0));
+    for (const n of taskNodes) if (!UPGRADE_FROZEN.has(String(n.status)) && n.node_role === 'normal' && !newNodes.some((x: Row) => x.key === n.template_node_key)) table(tx, 'nodes').delById(n.id);
+    for (const n of newNodes) {
+      const cur = byKey.get(n.key), a = n.node_role === 'normal' ? assign.get(n.key) || null : null;
+      if (!cur) {
+        const id = randomUUID(); ids.set(n.key, id);
+        const aid = n.node_role === 'normal' ? (a?.assignee_kind === 'l1_owner' ? t.l1_agent_id : a?.agent_id || null) : null;
+        insertRow(tx, 'nodes', { id, task_id: t.id, display_id: n.node_role === 'start' ? 'S' : n.node_role === 'end' ? 'E' : String(++maxSeq), template_node_key: n.key, name: n.name, kind: n.kind, node_role: n.node_role, status: 'not_started', is_ready: 0, assignee_agent_id: aid, assignee_session_id: instanceFor(a, n.kind), prompt: n.prompt, skills_json: n.skills_json || '[]', layout_x: n.layout_x, layout_y: n.layout_y });
+        continue;
+      }
+      ids.set(n.key, cur.id);
+      if (UPGRADE_FROZEN.has(String(cur.status))) continue;
+      const aid = n.node_role === 'normal' ? (a?.assignee_kind === 'l1_owner' ? t.l1_agent_id : a?.agent_id || null) : null;
+      table(tx, 'nodes').patch(cur.id, { name: n.name, kind: n.kind, prompt: n.prompt, skills_json: n.skills_json || '[]', layout_x: n.layout_x, layout_y: n.layout_y, assignee_agent_id: aid, assignee_session_id: instanceFor(a, n.kind), updated_at: now });
+    }
+    /* 连线整体按新版本重建；任务未开始/暂停时不置就绪，保持原冻结语义。 */
+    table(tx, 'node_edges').delWhere('task_id=?', t.id);
+    for (const e of table(tx, 'graph_edges').findAll('graph_version_id=?', latest.id)) {
+      const from = ids.get(e.from_key), to = ids.get(e.to_key);
+      if (from && to) insertRow(tx, 'node_edges', { id: randomUUID(), task_id: t.id, from_node_id: from, to_node_id: to, kind: e.kind, guard_json: e.guard_json, max_iterations: e.max_iterations, label: e.label });
+    }
+    for (const n of table(tx, 'nodes').findAll("task_id=? AND status='not_started' AND is_ready=1", t.id)) if (!flowDepsAllDone(tx, t.id, n.id)) table(tx, 'nodes').patch(n.id, { is_ready: 0, updated_at: now });
+    table(tx, 'tasks').patch(t.id, { graph_version_id: latest.id, updated_at: now });
+    recordRevision(tx, { taskId: t.id, eventType: 'task.upgrade', note: `任务升级到 ${graph?.name || '工作流'} v${latest.version}：新增 ${added.length}、替换 ${replaced.length}、删除 ${deleted.length}、保留 ${kept.length}`, payload: { ...summary }, actorKind: 'human' });
+  });
+  reconcileTasks(wctx.db);
+  return { ...summary, upgraded: true, state: loadScopedTaskState(wctx.db, t.id, new Date().toISOString()) };
+}
+
 export const isContinuableProvider = (p: Row): boolean => !!(p && (p.continuable === true || p.prepareContinuable));
 
 export const isContinuableSpawnProvider = (p: Row): boolean => isContinuableProvider(p) && p.inheritsParentContext !== true;

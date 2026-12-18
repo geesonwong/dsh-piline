@@ -503,3 +503,67 @@ test('⑧ v0.6 运行诊断：任务详情按环节给出催办次数与最近�
     assert.equal(svc.db.prepare("SELECT status FROM nodes WHERE id=?").get(work.id).status, 'running', '诊断只读，不改任何状态');
   } finally { close(svc, root); }
 });
+
+test('⑨ v0.6 任务手动升级（D1-A/D2-A/D3-A）：先预览差异；确认后只替换未开始环节、删除旧版未开始环节、保留进行中与已完成、连线重建', async () => {
+  const { root, ctx } = make(); const svc = newTestService(ctx, {});
+  const fake = fakeRuntime(); svc.attachRuntime(withTopLevelSessions(fake));
+  try {
+    const g = await publishDevFlow(svc, '升级流');
+    const run = await svc.runTask({ graphId: g.id, title: '升级', description: '验证升级' }, { id: 'main-1' });
+    passStartNode(svc, run.l1SessionId, run.taskId);
+    await sweepSpawnL2(svc);
+    const l2 = svc.db.prepare("SELECT session_id FROM agent_sessions WHERE task_id=? AND role='L2'").get(run.taskId).session_id;
+    const work = svc.db.prepare("SELECT id, template_node_key key FROM nodes WHERE task_id=? AND template_node_key='work'").get(run.taskId);
+    svc.claimNode(l2, { nodeId: work.id });
+    /* 发布 v2：work 改提示词（任务里进行中 → 保留不动）；新增 extra（Agent 节点）；end 保留。 */
+    const v1 = svc.state().graphs.find((x) => x.id === g.id);
+    svc.action({ type: 'graph.newDraft', payload: { graphId: g.id } });
+    const g2 = svc.state().graphs.find((x) => x.id === g.id);
+    svc.action({ type: 'graph.save', payload: { versionId: g2.versionId, defaultL1AgentId: TEST_LEAD, nodes: [
+      { key: 'start', name: '开始', nodeRole: 'start', kind: 'marker' },
+      { key: 'work', name: '实现', nodeRole: 'normal', kind: 'agent', assigneeKind: 'agent', agentId: TEST_DEV, prompt: 'v2 的新提示词' },
+      { key: 'extra', name: '补充实现', nodeRole: 'normal', kind: 'agent', assigneeKind: 'agent', agentId: TEST_DEV, prompt: 'v2 新增环节' },
+      { key: 'end', name: '完成', nodeRole: 'end', kind: 'marker' },
+    ], edges: [{ fromKey: 'start', toKey: 'work' }, { fromKey: 'work', toKey: 'extra' }, { fromKey: 'extra', toKey: 'end' }] } });
+    await svc.action({ type: 'graph.publish', payload: { versionId: g2.versionId } });
+    assert.ok(v1.versionId !== g2.versionId, 'precondition: v2 published');
+
+    const preview = svc.action({ type: 'task.upgrade', payload: { taskId: run.taskId } });
+    assert.equal(preview.confirmationNeeded, true, '先预览不落库');
+    assert.deepEqual(preview.added, ['补充实现（extra）']);
+    assert.deepEqual(preview.replaced, ['完成']);
+    assert.deepEqual(preview.deleted, []);
+    assert.deepEqual(preview.kept, ['开始', '实现']);
+    assert.equal(svc.db.prepare('SELECT graph_version_id FROM tasks WHERE id=?').get(run.taskId).graph_version_id, v1.versionId, '预览不改任务');
+
+    const done = svc.action({ type: 'task.upgrade', payload: { taskId: run.taskId, confirm: true } });
+    assert.equal(done.upgraded, true);
+    assert.equal(svc.db.prepare('SELECT graph_version_id FROM tasks WHERE id=?').get(run.taskId).graph_version_id, g2.versionId);
+    const rows = svc.db.prepare("SELECT id, template_node_key key, status, prompt, display_id FROM nodes WHERE task_id=? ORDER BY display_id").all(run.taskId);
+    const by = Object.fromEntries(rows.map((r) => [r.key, r]));
+    assert.equal(by.work.status, 'running', '进行中的环节不动');
+    assert.equal(by.work.prompt, '实现并自测', '进行中的环节保留旧提示词');
+    assert.equal(by.extra.prompt, 'v2 新增环节', '新增环节用新定义');
+    assert.equal(by.extra.status, 'not_started');
+    assert.ok(svc.db.prepare("SELECT 1 FROM nodes n JOIN agent_sessions s ON s.id=n.assignee_session_id WHERE n.id=?").get(by.extra.id), '新增环节指派到执行实例');
+    const flow = svc.db.prepare("SELECT f.template_node_key f, t.template_node_key t FROM node_edges e JOIN nodes f ON f.id=e.from_node_id JOIN nodes t ON t.id=e.to_node_id WHERE e.task_id=? ORDER BY f.display_id").all(run.taskId).map((r) => `${r.f}>${r.t}`);
+    assert.equal(flow.length, 3, '连线按新版本重建为 3 条');
+    assert.ok(flow.includes('work>extra') && flow.includes('extra>end') && !flow.includes('work>end'), '旧的 work→end 连线被替换');
+    assert.equal(svc.db.prepare("SELECT count(*) n FROM task_events WHERE task_id=? AND type='task.upgrade'").get(run.taskId).n, 1, '留痕一条升级事件');
+    assert.throws(() => svc.action({ type: 'task.upgrade', payload: { taskId: run.taskId, confirm: true } }), /已经在这个工作流版本/, '重复升级被拒');
+    /* 旧版有、新版没有且未开始 → 删除。再发 v3 去掉 extra。 */
+    svc.action({ type: 'graph.newDraft', payload: { graphId: g.id } });
+    const g3 = svc.state().graphs.find((x) => x.id === g.id);
+    svc.action({ type: 'graph.save', payload: { versionId: g3.versionId, defaultL1AgentId: TEST_LEAD, nodes: [
+      { key: 'start', name: '开始', nodeRole: 'start', kind: 'marker' },
+      { key: 'work', name: '实现', nodeRole: 'normal', kind: 'agent', assigneeKind: 'agent', agentId: TEST_DEV, prompt: 'v3' },
+      { key: 'end', name: '完成', nodeRole: 'end', kind: 'marker' },
+    ], edges: [{ fromKey: 'start', toKey: 'work' }, { fromKey: 'work', toKey: 'end' }] } });
+    await svc.action({ type: 'graph.publish', payload: { versionId: g3.versionId } });
+    const p3 = svc.action({ type: 'task.upgrade', payload: { taskId: run.taskId } });
+    assert.deepEqual(p3.deleted, ['补充实现'], '未开始的旧环节列入删除');
+    svc.action({ type: 'task.upgrade', payload: { taskId: run.taskId, confirm: true } });
+    assert.equal(svc.db.prepare("SELECT count(*) n FROM nodes WHERE task_id=? AND template_node_key='extra'").get(run.taskId).n, 0, '确认后删除');
+    assert.equal(fake.calls.activations.length, 2, '升级本身不新建任何运行会话');
+  } finally { close(svc, root); }
+});

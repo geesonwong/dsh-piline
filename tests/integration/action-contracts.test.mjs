@@ -1,4 +1,4 @@
-// T014 S4 守卫（C2：ST-13/ST-16）：action 路由注册表 ↔ 共享契约表一致性（62/62 可枚举）。
+// T014 S4 守卫（C2：ST-13/ST-16）：action 路由注册表 ↔ 共享契约表一致性（63/63 可枚举）。
 // 读 lib/ 产物不行（actions 未导出表）——以源码静态枚举为准（同一真身、可复跑）。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -14,11 +14,11 @@ const tableKeys = (src, name) => {
   return [...m[1].matchAll(/'([a-zA-Z0-9_.]+)':/g)].map(x => x[1]);
 };
 
-test('ST-13a: 路由 62 条（GLOBAL 11 + WORKSPACE 51），每条在共享契约表都有 payload 规格', () => {
+test('ST-13a: 路由 63 条（GLOBAL 11 + WORKSPACE 52），每条在共享契约表都有 payload 规格', () => {
   const src = readFileSync(ACTIONS_SRC, 'utf8');
   const g = tableKeys(src, 'GLOBAL'), w = tableKeys(src, 'WORKSPACE');
   assert.equal(g.length, 11, `GLOBAL 路由数 ${g.length}`);
-  assert.equal(w.length, 51, `WORKSPACE 路由数 ${w.length}`);
+  assert.equal(w.length, 52, `WORKSPACE 路由数 ${w.length}`);
   const contracts = readFileSync(CONTRACTS_SRC, 'utf8');
   const missing = [...new Set([...g, ...w])].filter(name => !new RegExp(`'${name}':\\s*\\{`).test(contracts));
   assert.deepEqual(missing, [], `缺共享 request 规格的路由: ${missing.join(', ')}`);
