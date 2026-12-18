@@ -14,10 +14,25 @@ test('调整 37/38 (a)：奔跑 1 秒与终态 0.2 秒出场缓动无过冲，�
   assert.ok(ease, '存在 --pl-runner-enter-ease 令牌');
   const ys = ease.split(',').map(Number).filter((_, i) => i % 2 === 1);
   assert.ok(ys.every((y) => y >= 0 && y <= 1), `控制点 y 不超出 0..1（无过冲）：${ys.join(', ')}`);
-  const termEase = /--pl-runner-terminal-enter-ease:cubic-bezier\(([^)]*)\)/.exec(tokensCss)?.[1];
-  assert.ok(termEase, '存在 --pl-runner-terminal-enter-ease 令牌');
-  const termYs = termEase.split(',').map(Number).filter((_, i) => i % 2 === 1);
-  assert.ok(termYs.every((y) => y >= 0 && y <= 1), `终态控制点 y 不超出 0..1（无过冲）：${termYs.join(', ')}`);
+  const termEase = /--pl-runner-terminal-enter-ease:(linear\([^)]*\))/.exec(tokensCss)?.[1];
+  assert.ok(termEase, '存在 --pl-runner-terminal-enter-ease 令牌（linear() 分段缓动）');
+  const stops = termEase.slice('linear('.length, -1).split(',').map((s) => {
+    const [p, t] = s.trim().split(/\s+/);
+    return { p: Number(p), t: t ? Number(t.replace('%', '')) / 100 : null };
+  });
+  assert.equal(stops[0].p, 0, 'linear() 起点 0');
+  assert.equal(stops[stops.length - 1].p, 1, 'linear() 终点 1');
+  assert.equal(stops[1].t, 0.6, '前 60% 时间为匀速段');
+  assert.ok(Math.abs(stops[1].p / stops[1].t - 1.25) < 0.01, '匀速段归一化速度 1.25（覆盖 75% 距离）');
+  const slopes = [];
+  let prevT = 0;
+  for (let i = 1; i < stops.length; i++) {
+    const dt = (stops[i].t ?? 1) - prevT;
+    slopes.push((stops[i].p - stops[i - 1].p) / dt);
+    prevT = stops[i].t ?? 1;
+  }
+  assert.ok(slopes[0] > 0 && slopes.every((s, i) => i === 0 || s <= slopes[i - 1] + 1e-9), `终态速度单调不增（匀速后减速到 0）：${slopes.map((s) => s.toFixed(4)).join(', ')}`);
+  assert.ok(slopes[slopes.length - 1] < 0.05, `末段速度趋近 0：${slopes[slopes.length - 1]}`);
   assert.match(tasksCss, /\.pl-track-runner\.is-entering\{transition:transform var\(--pl-runner-enter-dur\) var\(--pl-runner-enter-ease\)\}/, '出场过渡走无过冲缓动');
   assert.match(tasksCss, /\.pl-track-runner\.is-entering-terminal\{transition:transform var\(--pl-runner-terminal-enter-dur\) var\(--pl-runner-terminal-enter-ease\)\}/, '终态出场走 0.2 秒快速过渡');
   assert.match(tasksCss, /\.pl-track-runner\.is-enter-start\{transition:none\}/, '起点阶段关闭常规过渡，避免布局重算把起点滑走');
