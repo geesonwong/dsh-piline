@@ -102,12 +102,12 @@ test('轮 26 ④：只有运行中的随机动作片段层参与交叉淡入；�
   assert.ok(!/const cross = !target\.steady \|\| !steadyRef\.current/.test(runnerClip), '旧的「旧层非稳态就淡入」逻辑已移除');
 });
 
-test('轮 26/38 ⑤：只有任务列表标题加大加粗（pl-tt-title xl 700）；任务卡片视图 md 650、流水线 xs 650；环节标题随状态切换', () => {
+test('轮 26/39 ⑤：只有任务列表标题加大加粗（pl-tt-title lg 700）；任务卡片视图 md 650、流水线 xs 650；环节标题随状态切换', () => {
   const tt = /(?:^|\n)\.pl-root \.pl-tt-title\{([^}]*)\}/.exec(tasksCss)?.[1] || '';
   const tc = /(?:^|\n)\.pl-root \.pl-tc-title\{([^}]*)\}/.exec(tasksCss)?.[1] || '';
   const pipe = /(?:^|\n)\.pl-pipe-title\{([^}]*)\}/.exec(tasksCss)?.[1] || '';
   const trackName = /(?:^|\n)\.pl-track-name\{([^}]*)\}/.exec(tasksCss)?.[1] || '';
-  assert.match(tt, /font-size:var\(--pl-font-xl\)/, '调整 38：任务列表标题 xl');
+  assert.match(tt, /font-size:var\(--pl-font-lg\)/, '调整 39：任务列表标题 lg（14px）');
   assert.match(tt, /font-weight:700/, '任务列表标题 700');
   assert.match(tc, /font-size:var\(--pl-font-md\)/, '任务卡片视图任务名保持 md');
   assert.match(tc, /font-weight:650/, '任务卡片视图任务名保持 650');

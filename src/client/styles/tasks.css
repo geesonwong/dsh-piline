@@ -29,7 +29,7 @@
 .pl-root .pl-tt-title,.pl-root .pl-tc-title{min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border:0;background:none;padding:0;font-family:inherit;color:var(--dsw-alias-label-primary);text-align:left;cursor:pointer}
 /* 调整 38：任务列表标题再加大一档并加粗（xl/700）；提权到 .pl-root 下，压过 .pl-root button 的基础字体覆盖。
    任务卡片视图的任务名仍按轮 26 回退口径 md/650（同样提权让它真正生效）；流水线卡片保持 xs/650。 */
-.pl-root .pl-tt-title{font-size:var(--pl-font-xl);font-weight:700}
+.pl-root .pl-tt-title{font-size:var(--pl-font-lg);font-weight:700}
 .pl-root .pl-tc-title{font-size:var(--pl-font-md);font-weight:650}
 .pl-owner-btn{display:inline-flex;align-items:center;min-width:0;max-width:100%;padding:0;border:0;background:none;font:inherit;color:inherit;text-align:left;cursor:pointer;border-radius:var(--pl-radius-1)}
 .pl-owner-btn:hover .pl-owner-name,.pl-owner-btn:focus-visible .pl-owner-name{text-decoration:underline}
@@ -91,6 +91,9 @@ background:color-mix(in srgb,var(--pl-track-tone) var(--pl-track-tint),var(--dsw
 .pl-track-seq-ava{position:absolute;left:calc(var(--pl-track-band-width) + var(--pl-track-pad-compact) + 1px);top:var(--pl-track-pad-compact);box-sizing:border-box;flex:none;width:var(--pl-badge-h);height:var(--pl-badge-h);min-width:0;min-height:0;margin:0;padding:0;display:flex;align-items:center;justify-content:center;border:var(--pl-badge-border) solid currentColor;border-radius:var(--pl-badge-radius);background:transparent;color:var(--dsw-alias-label-primary);font-family:ui-monospace,Menlo,monospace;font-size:var(--pl-badge-fs);font-weight:700;line-height:1;font-variant-numeric:tabular-nums;vertical-align:top;opacity:1;transform:scale(1);pointer-events:none;transition:opacity var(--pl-dur-2) ease,transform var(--pl-dur-2) ease}
 /* 调整 26：展示态左栏按内容高度排（不再撑满卡片内容盒），头像+名字靠左上、与右栏第一行对齐；否则左栏占满整个内容区会把第三行与说明挤出卡片。 */
 .pl-track-cell:hover .pl-track-left,.pl-track-cell:focus-within .pl-track-left,.pl-track-cell.is-active .pl-track-left{justify-content:flex-start;height:auto;align-self:flex-start}
+/* 调整 39：展示态头像与名字不再在 48px 左栏里水平居中，改为左对齐；头像左边距 = 上边距 = 卡片内边距，不再随名字栏加宽而变大。 */
+.pl-track-cell:hover .pl-track-person,.pl-track-cell:focus-within .pl-track-person,.pl-track-cell.is-active .pl-track-person{align-items:flex-start}
+.pl-track-cell:hover .pl-track-person .nm2,.pl-track-cell:focus-within .pl-track-person .nm2,.pl-track-cell.is-active .pl-track-person .nm2{text-align:left}
 .pl-track-cell:hover .pl-track-seq-ava,.pl-track-cell:focus-within .pl-track-seq-ava,.pl-track-cell.is-active .pl-track-seq-ava{opacity:0;transform:scale(.8)}
 .pl-track-cell:hover .pl-track-ava,.pl-track-cell:focus-within .pl-track-ava,.pl-track-cell.is-active .pl-track-ava{opacity:1;transform:scale(1)}
 /* 调整 26/38：标题字号与字重分状态切换（默认 sm/400 不比任务标题大，展示 lg/700），不做 font-size 过渡（过渡会让文字发虚并反复回流）。 */

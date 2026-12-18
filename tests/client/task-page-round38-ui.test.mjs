@@ -22,7 +22,7 @@ test('轮 38 源码口径：标题提权与字号、头像/名字宽度、序号
   const hover = /\.pl-track-cell:hover,\.pl-track-cell:focus-within,\.pl-track-cell\.is-active\{([^}]*)\}/.exec(tasksCss)?.[1] || '';
   const name = /(?:^|\n)\.pl-track-name\{([^}]*)\}/.exec(tasksCss)?.[1] || '';
   const seq = /(?:^|\n)\.pl-track-seq-ava\{([^}]*)\}/.exec(tasksCss)?.[1] || '';
-  assert.match(tt, /font-size:var\(--pl-font-xl\);font-weight:700/, '任务列表标题 xl/700，且 .pl-root 提权压过 button 基础样式');
+  assert.match(tt, /font-size:var\(--pl-font-lg\);font-weight:700/, '调整 39：任务列表标题 lg/700，且 .pl-root 提权压过 button 基础样式');
   assert.match(tc, /font-size:var\(--pl-font-md\);font-weight:650/, '任务卡片视图任务名 md/650，且 .pl-root 提权真正生效');
   assert.match(pipe, /font-size:var\(--pl-font-xs\);font-weight:650/, '流水线卡片任务名 xs/650');
   assert.match(cell, /--pl-track-name-fs:var\(--pl-font-sm\);--pl-track-name-fw:400/, '默认环节标题 sm/400（改小、不加粗）');
@@ -32,6 +32,8 @@ test('轮 38 源码口径：标题提权与字号、头像/名字宽度、序号
   assert.match(tokensCss, /--pl-track-card-h-expanded:117px/, '展开高度 117px');
   assert.match(seq, /left:calc\(var\(--pl-track-band-width\) \+ var\(--pl-track-pad-compact\) \+ 1px\);top:var\(--pl-track-pad-compact\)/, '序号块左距让开色带与边框');
   assert.match(tasksCss, /\.pl-track-runner\.is-enter-start\{transition:none\}/, '起点阶段关闭常规过渡');
+  assert.match(tasksCss, /\.pl-track-cell\.is-active \.pl-track-person\{align-items:flex-start\}/, '调整 39：展示态头像与名字在左栏内左对齐');
+  assert.match(tokensCss, /--pl-runner-terminal-enter-ease:linear\(0, 0\.75 60%,/, '调整 39：终态入场匀速再减速到 0');
   assert.equal((nodeTrackTsx.match(/<Avatar agent=\{(?:humanOwner|who)\} size=\{28\} \/>/g) || []).length, 2, '两处头像都改为 28px');
   assert.ok(!nodeTrackTsx.includes('size={32}'), '不再残留 32px 头像');
 });
@@ -80,8 +82,11 @@ test('轮 38 渲染实测：计算字号字重、展示态左栏 48px / 头像 2
 <script>
 const g = (id) => getComputedStyle(document.getElementById(id));
 const nm2 = document.getElementById('nm2');
+const cardActive = document.getElementById('card-active');
+const cardRect = cardActive.getBoundingClientRect();
 const leftActive = document.getElementById('card-active').querySelector('.pl-track-left').getBoundingClientRect();
 const ava = document.getElementById('ava-active').getBoundingClientRect();
+const nm2Rect = nm2.getBoundingClientRect();
 document.getElementById('out').textContent = JSON.stringify({
   tt: { size: g('tt').fontSize, weight: g('tt').fontWeight },
   tc: { size: g('tc').fontSize, weight: g('tc').fontWeight },
@@ -89,11 +94,13 @@ document.getElementById('out').textContent = JSON.stringify({
   nameDefault: { size: g('name-default').fontSize, weight: g('name-default').fontWeight },
   nameActive: { size: g('name-active').fontSize, weight: g('name-active').fontWeight },
   leftWidth: leftActive.width,
-  avatar: { width: ava.width, height: ava.height },
+  avatar: { width: ava.width, height: ava.height, leftGap: ava.left - cardRect.left, topGap: ava.top - cardRect.top },
+  nm2LeftGap: nm2Rect.left - cardRect.left,
   nm2: { width: nm2.getBoundingClientRect().width, scrollWidth: nm2.scrollWidth, clientWidth: nm2.clientWidth, text: nm2.textContent },
   expandedHeight: document.getElementById('card-active').getBoundingClientRect().height,
   runnerRun: g('runner-run').transitionDuration,
   runnerTerm: g('runner-term').transitionDuration,
+  runnerTermEase: g('runner-term').transitionTimingFunction,
   runnerStart: g('runner-start').transitionDuration,
 });
 </script></body></html>`;
@@ -103,18 +110,22 @@ document.getElementById('out').textContent = JSON.stringify({
     const raw = /<pre id="out">([\s\S]*?)<\/pre>/.exec(dump)?.[1];
     assert.ok(raw && raw.trim(), `未能从 Chromium dump-dom 取到读数（输出长度 ${dump.length}）`);
     const r = JSON.parse(raw);
-    assert.deepEqual(r.tt, { size: '17px', weight: '700' }, '任务列表标题计算值 17px/700');
+    assert.deepEqual(r.tt, { size: '14px', weight: '700' }, '调整 39：任务列表标题计算值 14px/700');
     assert.deepEqual(r.tc, { size: '12.5px', weight: '650' }, '任务卡片视图任务名计算值 12.5px/650');
     assert.deepEqual(r.pipe, { size: '10.5px', weight: '650' }, '流水线任务名计算值 10.5px/650');
     assert.deepEqual(r.nameDefault, { size: '11.5px', weight: '400' }, '默认环节标题计算值 11.5px/400');
     assert.deepEqual(r.nameActive, { size: '14px', weight: '700' }, '展示态环节标题计算值 14px/700');
     assert.ok(Math.abs(r.leftWidth - 48) < 0.01, `展示态左栏宽 48px，实测 ${r.leftWidth}`);
     assert.ok(Math.abs(r.avatar.width - 28) < 0.01 && Math.abs(r.avatar.height - 28) < 0.01, `头像 28×28，实测 ${r.avatar.width}×${r.avatar.height}`);
+    assert.ok(Math.abs(r.avatar.leftGap - r.avatar.topGap) < 0.5, `展示态头像左边距 = 上边距（left=${r.avatar.leftGap}, top=${r.avatar.topGap}）`);
+    assert.ok(Math.abs(r.avatar.leftGap - 11) < 0.5, `展示态头像到卡片左外缘 11px（内边距 10 + 边框 1），实测 ${r.avatar.leftGap}`);
+    assert.ok(Math.abs(r.nm2LeftGap - r.avatar.leftGap) < 0.5, `名字左缘与头像左缘对齐（avatar=${r.avatar.leftGap}, name=${r.nm2LeftGap}）`);
     assert.equal(r.nm2.text, 'Geeson');
     assert.ok(r.nm2.scrollWidth <= r.nm2.clientWidth + 0.5, `名字 Geeson 不被截断（scrollWidth=${r.nm2.scrollWidth} clientWidth=${r.nm2.clientWidth} width=${r.nm2.width}）`);
     assert.ok(Math.abs(r.expandedHeight - 117) < 0.01, `展示态高度 117px，实测 ${r.expandedHeight}`);
     assert.equal(r.runnerRun, '1s', '奔跑入场过渡 1 秒');
     assert.equal(r.runnerTerm, '0.2s', '终态入场过渡 0.2 秒');
+    assert.ok(r.runnerTermEase.startsWith('linear('), `终态入场使用 linear() 分段缓动，实测 ${r.runnerTermEase}`);
     assert.equal(r.runnerStart, '0s', '起点阶段关闭过渡');
   } finally {
     rmSync(dir, { recursive: true, force: true });
