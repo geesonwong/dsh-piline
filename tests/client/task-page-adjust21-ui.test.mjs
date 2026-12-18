@@ -20,8 +20,8 @@ test('调整 21 A：五行内容——第二行结束时间、第三行耗时+�
   assert.match(nodeTrackTsx, /<span className="pl-track-status">[\s\S]*?<\/span>\s*\{completedAt != null \? <span className="pl-track-last"><TimeCell at=\{completedAt\} \/><\/span> : null\}/, '第二行：状态标签后是结束时间，未结束不显示');
   assert.ok(!nodeTrackTsx.includes('assigneeLastActiveAt'), '不再使用最后活跃时间');
   assert.match(nodeTrackTsx, /const startedText = startedAt != null \? tr\('tasks\.track\.started', \{ t: timeLabel\(startedAt\) \}\) : ''/, '调整 22：没有开始时间不显示这一项');
-  assert.match(nodeTrackTsx, /\{startedAt != null \? \(\s*<div className="pl-track-extra">/, '调整 22：没有开始时间第三行整行不渲染');
-  assert.match(nodeTrackTsx, /\{promptText \? <div className="pl-track-desc" title=\{promptText\}>\{promptText\}<\/div> : null\}/, '说明为空整块不渲染，title 放全文');
+  assert.match(nodeTrackTsx, /\{full && startedAt != null \? \(\s*<div className="pl-track-extra">/, '调整 22/25：展示状态且没有开始时间时第三行整行不渲染');
+  assert.match(nodeTrackTsx, /\{full && promptText \? <div className="pl-track-desc" title=\{promptText\}>\{promptText\}<\/div> : null\}/, '说明为空或非展示状态整块不渲染，title 放全文');
   assert.match(nodeTrackTsx, /const promptText = String\(c\.node\.prompt \|\| ''\)\.trim\(\)/, '说明取 node.prompt');
   const desc = rule('pl-track-desc');
   assert.match(desc, /display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2/, '两行截断');
@@ -53,11 +53,12 @@ test('调整 21 B3：第一行加大一档，第一二行 ≈ 头像+名字；�
   assert.equal(hx, bottom + (hx - bottom), '展开高度是整数像素');
   assert.ok(hx >= bottom, `展开高度 ${hx}px ≥ 五行底 ${bottom}px`);
   assert.ok(hx - bottom <= 8, `五行底下只留 ${hx - bottom}px 内边距`);
-  assert.ok(h >= pad + rows12 + 8, `默认高度 ${h}px 容得下前两行`);
+  assert.equal(h, 32, '调整 25：默认状态高度 65 → 32（减半取整），只容头像 22px + 上下边框');
+  assert.ok(h >= 22 + 2, `默认高度 ${h}px 容得下 22px 头像`);
 });
 
 test('调整 21 B2/22：卡片距上方跑道 3px，与下一条任务零距离，行高 = 卡片高度', () => {
-  assert.match(rule('pl-track-inner'), /padding:3px 0 0/, '上 3px');
+  assert.match(rule('pl-track-inner'), /padding:var\(--pl-track-gap\) 0 0/, '调整 25：上 = 缝令牌 2px');
   assert.match(rule('pl-tc-track'), /margin:0 -12px 0;padding:0;border-top:1px dashed/, '上下外边距/内边距 0，保留分隔线与负左右边距');
   assert.match(tasksCss, /\.pl-tv\.narrow \.pl-tc-track\{margin:0 -8px 0;padding:0\}/, '窄视图同样归零');
   const h = num(/--pl-track-card-h:(\d+)px/);
@@ -66,12 +67,9 @@ test('调整 21 B2/22：卡片距上方跑道 3px，与下一条任务零距离�
   assert.match(rule('pl-track-cell'), /transform:rotate\(0deg\)[^}]*transform-origin:0 50%/, '调整 22：默认正面，绕左侧中点，无下沉量');
 });
 
-test('调整 21 B4/22：序号块 = 浅灰底、无边框、灰色字、字号再大一档', () => {
-  assert.match(theme('light'), /--pl-track-seq-bg:var\(--dsw-alias-border-l2\); --pl-track-seq-fg:var\(--dsw-alias-label-secondary\)/, '浅色主题浅灰底/灰色字');
-  assert.match(theme('dark'), /--pl-track-seq-bg:var\(--dsw-alias-border-l2\); --pl-track-seq-fg:var\(--dsw-alias-label-primary\)/, '深色主题浅灰底/主文字色');
-  const seq = rule('pl-track-seq-ava');
-  assert.ok(!/border:/.test(seq) && /border-radius:9px;background:var\(--pl-track-seq-bg\)/.test(seq), '调整 22：无边框，浅灰底');
-  assert.match(seq, /font-size:var\(--pl-font-xl\);font-weight:700;line-height:1;color:var\(--pl-track-seq-fg\)/, 'xl 字号、字色走令牌');
-  assert.equal(num(/--pl-font-xl:(\d+(?:\.\d+)?)px/), 17, 'xl = 17px');
-  assert.match(tasksCss, /@media \(prefers-reduced-motion: reduce\)\{\.pl-track-cell,\.pl-track-extra,\.pl-track-desc,\.pl-track-ava,\.pl-track-seq-ava\{transition:none\}\.pl-track-cell\{animation:none\}\}/, '减少动态下说明展开也不过渡');
+test('调整 21 B4/22/25：序号大字块已删除，序号是展示状态名称前的小号前缀', () => {
+  assert.ok(!tokensCss.includes('--pl-track-seq-bg') && !tokensCss.includes('--pl-track-seq-fg'), '序号块的底色/字色令牌已删除');
+  assert.ok(!/pl-track-seq-ava/.test(tasksCss) && !/pl-track-seq-ava/.test(nodeTrackTsx), '序号大字块不再渲染');
+  assert.match(rule('pl-track-seq'), /font-size:var\(--pl-font-xs\);font-weight:600;color:var\(--dsw-alias-label-secondary\)/, '前缀：小号、次级灰');
+  assert.match(tasksCss, /@media \(prefers-reduced-motion: reduce\)\{\.pl-track-cell,\.pl-track-extra,\.pl-track-desc,\.pl-track-ava,\.pl-track-seq\{transition:none\}\.pl-track-cell\{animation:none\}\}/, '减少动态下说明展开也不过渡');
 });

@@ -30,7 +30,7 @@ test('调整 19 ①/22：默认正面、展示状态倾斜，绕左侧中点；�
   assert.match(hoverRule, /transform:rotate\(var\(--pl-track-tilt\)\)[^}]*animation:pl-track-swing var\(--pl-track-swing-dur\) var\(--pl-track-swing-ease\) both/, '展示状态：倾斜 + 一次性摆动动效');
   const base = rule('pl-track-cell');
   assert.match(base, /transition:[^}]*height var\(--pl-dur-2\)[^}]*transform var\(--pl-dur-2\) ease/, '高度与 transform 同一时长令牌');
-  assert.match(tasksCss, /@media \(prefers-reduced-motion: reduce\)\{\.pl-track-cell,\.pl-track-extra,\.pl-track-desc,\.pl-track-ava,\.pl-track-seq-ava\{transition:none\}\.pl-track-cell\{animation:none\}\}/, '减少动态：卡片与序号/头像切换都不过渡');
+  assert.match(tasksCss, /@media \(prefers-reduced-motion: reduce\)\{\.pl-track-cell,\.pl-track-extra,\.pl-track-desc,\.pl-track-ava,\.pl-track-seq\{transition:none\}\.pl-track-cell\{animation:none\}\}/, '减少动态：卡片与序号/头像切换都不过渡');
 });
 
 test('调整 19 ②：所有卡片带极浅的自身状态色底（比例按主题），运行状态更明显，进行中用亮橙', () => {
@@ -52,24 +52,24 @@ test('调整 19 ②：所有卡片带极浅的自身状态色底（比例按主�
   assert.match(nodeTrackLib, /live \? ' is-live' : ''\}\$\{running \? ' is-running' : ''\}/, 'is-running 由 trackToneClass 统一给出');
 });
 
-test('调整 19 ③：默认状态头像位显示序号，展示状态切换为 Agent 头像；右栏不再有序号', () => {
-  assert.match(nodeTrackTsx, /<div className="pl-track-left">\s*<span className="pl-track-seq-ava" aria-hidden="true">\{c\.seq\}<\/span>\s*\{person\}\s*<\/div>/, '序号在左栏、与头像同位');
-  assert.ok(!nodeTrackTsx.includes('pl-track-seq"'), '右栏不再渲染序号');
+test('调整 19 ③/25：默认状态左栏只有 Agent 头像（22px，与环节名同行）；序号改为展示状态名称前的小号前缀；序号大字块已删除', () => {
+  assert.match(nodeTrackTsx, /<div className="pl-track-left">\{person\}<\/div>/, '调整 25：左栏只有头像，不再有序号大字块');
+  assert.match(nodeTrackTsx, /\{full \? <span className="pl-track-seq" aria-hidden="true">\{c\.seq\} · <\/span> : null\}/, '调整 25：序号是展示状态名称前的小号前缀');
+  assert.ok(!nodeTrackTsx.includes('pl-track-seq-ava'), '调整 25：序号大字块不再渲染');
   assert.match(rule('pl-track-head'), /height:24px/, '标题行（调整 21：24px）');
-  assert.ok(!/pl-track-seq\{/.test(tasksCss), '旧的右栏序号样式已删除');
-  const seq = rule('pl-track-seq-ava');
-  assert.match(seq, /position:absolute;left:50%;top:0;box-sizing:border-box;width:var\(--pl-track-avatar\);height:var\(--pl-track-avatar\);margin-left:calc\(var\(--pl-track-avatar\) \/ -2\)/, '序号占据头像区域同尺寸同位');
-  assert.match(seq, /font-size:var\(--pl-font-xl\)/, '字号用令牌（调整 21：xl）');
-  assert.match(seq, /opacity:1;transform:scale\(1\)/, '默认状态序号可见');
+  assert.match(rule('pl-track-seq'), /flex:none;font-size:var\(--pl-font-xs\)/, '序号前缀：不伸缩、小号字');
+  assert.ok(!/pl-track-seq-ava/.test(tasksCss), '调整 25：序号大字块样式已删除');
   const ava = rule('pl-track-ava');
   assert.match(ava, /width:var\(--pl-track-avatar\);height:var\(--pl-track-avatar\)/);
-  assert.match(ava, /opacity:0;transform:scale\(\.8\)/, '默认状态头像隐藏');
+  assert.match(ava, /opacity:1;transform:scale\(1\)/, '调整 25：头像默认可见（默认状态只留头像与名字）');
   assert.match(ava, /transition:opacity var\(--pl-dur-2\) ease,transform var\(--pl-dur-2\) ease/, '头像有透明度/缩放过渡');
-  const on = /\.pl-track-cell:hover \.pl-track-ava,\.pl-track-cell:focus-within \.pl-track-ava,\.pl-track-cell\.is-active \.pl-track-ava\{([^}]*)\}/.exec(tasksCss)?.[1] || '';
-  assert.match(on, /opacity:1;transform:scale\(1\)/, '展示状态（含键盘聚焦）头像可见');
-  const off = /\.pl-track-cell:hover \.pl-track-seq-ava,\.pl-track-cell:focus-within \.pl-track-seq-ava,\.pl-track-cell\.is-active \.pl-track-seq-ava\{([^}]*)\}/.exec(tasksCss)?.[1] || '';
-  assert.match(off, /opacity:0;transform:scale\(\.8\)/, '展示状态序号隐藏');
-  assert.ok(/\.pl-track-cell:hover \.pl-track-person\.no-session \.pl-track-ava,\.pl-track-cell:focus-within \.pl-track-person\.no-session \.pl-track-ava,\.pl-track-cell\.is-active \.pl-track-person\.no-session \.pl-track-ava\{opacity:\.55\}/.test(tasksCss), '未派生会话：头像半透明（提示仍走 title）');
+  assert.ok(!/\.pl-track-cell:hover \.pl-track-ava/.test(tasksCss), '调整 25：不再按悬停切换头像可见性');
+  assert.match(rule('pl-track-cell'), /--pl-track-ava-now:var\(--pl-track-ava-compact\)/, '默认状态头像尺寸 = 紧凑令牌');
+  assert.match(/\.pl-track-cell:hover,\.pl-track-cell:focus-within,\.pl-track-cell\.is-active\{([^}]*)\}/.exec(tasksCss)?.[1] || '', /--pl-track-ava-now:32px/, '展示状态头像 32px');
+  assert.match(tokensCss, /--pl-track-ava-compact:22px/, '紧凑头像令牌 22px');
+  assert.match(nodeTrackTsx, /<Avatar agent=\{who\} size=\{full \? 32 : 22\} \/>/, '头像尺寸：默认 22、展示 32');
+  assert.match(tasksCss, /\.pl-track-cell:not\(:hover\):not\(:focus-within\):not\(\.is-active\) \.pl-track-left\{flex-basis:var\(--pl-track-ava-now\)\}/, '默认状态左栏收窄到头像本身');
+  assert.ok(/\.pl-track-person\.no-session \.pl-track-ava\{opacity:\.55\}/.test(tasksCss), '未派生会话：头像半透明（提示仍走 title）');
   assert.match(nodeTrackTsx, /'pl-track-person' \+ \(sid \? '' : ' no-session'\)/, '未派生会话仍带 no-session');
 });
 

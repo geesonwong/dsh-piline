@@ -151,6 +151,9 @@ export function NodeTrack({ task, agents, ctx, openTask, setToast, instances }: 
             <div className="pl-track-runway" aria-hidden="true" style={runwayStyle} />
             {cells.map((c, i) => {
               const { who, label: ownerLabel } = whoOf(c);
+              /* 调整 25：默认状态 = 一条 32px 的紧凑条，只渲染头像 + 环节名；悬停 / 键盘聚焦 / 置顶 = 展示状态（full），
+                 状态行、时间、耗时、说明、序号只在展示状态进 DOM（不是 display:none，读屏与页面查找都读不到重复内容）。 */
+              const full = activeId === c.id;
               const statusKey = TRACK_STATUS_LABEL_KEY[c.status];
               const statusWord = statusKey ? tr(statusKey) : nodeStatusText(c.status);
               const isHuman = String(c.node.kind || '') === 'human' || String(c.node.assigneeKind || '') === 'human';
@@ -178,8 +181,8 @@ export function NodeTrack({ task, agents, ctx, openTask, setToast, instances }: 
               const aria = tr('tasks.track.cellAria', { seq: c.seq, name: String(c.node.name || ''), status: statusWord || c.status, owner: label });
               const person = isHuman ? (
                 <span className="pl-track-person is-human">
-                  <span className="pl-track-ava"><Avatar agent={humanOwner} size={32} /></span>
-                  <span className="nm2">{label}</span>
+                  <span className="pl-track-ava"><Avatar agent={humanOwner} size={full ? 32 : 22} /></span>
+                  {full ? <span className="nm2">{label}</span> : null}
                 </span>
               ) : who ? (
                 <button type="button" className={'pl-track-person' + (sid ? '' : ' no-session')}
@@ -191,13 +194,13 @@ export function NodeTrack({ task, agents, ctx, openTask, setToast, instances }: 
                     /* 调整 24：宿主桥缺失或打开失败都要说出来，不能静默没反应。 */
                     if (!ctx || !openAgentSession(ctx, sid)) setToast?.({ text: tr('tasks.file.openFailed'), kind: 'warn' });
                   }}>
-                  <span className="pl-track-ava"><Avatar agent={who} size={32} /></span>
-                  <span className="nm2">{label}</span>
+                  <span className="pl-track-ava"><Avatar agent={who} size={full ? 32 : 22} /></span>
+                  {full ? <span className="nm2">{label}</span> : null}
                 </button>
               ) : (
                 <span className="pl-track-person is-empty">
                   <span className="pl-track-ava pl-track-ava-empty" aria-hidden="true">—</span>
-                  <span className="nm2">—</span>
+                  {full ? <span className="nm2">—</span> : null}
                 </span>
               );
               return (
@@ -220,31 +223,32 @@ export function NodeTrack({ task, agents, ctx, openTask, setToast, instances }: 
                     }
                   }}
                 >
-                  <div className="pl-track-left">
-                    <span className="pl-track-seq-ava" aria-hidden="true">{c.seq}</span>
-                    {person}
-                  </div>
+                  <div className="pl-track-left">{person}</div>
+                  {/* 调整 25：默认状态名字原样；展示状态前面加小号序号前缀（「3 · S3 里程碑施工」），title 放全名。 */}
                   <div className="pl-track-right">
                     <div className="pl-track-head">
+                      {full ? <span className="pl-track-seq" aria-hidden="true">{c.seq} · </span> : null}
                       <span className="pl-track-name" title={String(c.node.name || '')}>{String(c.node.name || '')}</span>
                     </div>
-                    <div className="pl-track-sub">
-                      <span className="pl-track-status">
-                        <span className="pl-track-dot" aria-hidden="true" />
-                        <span className="pl-track-status-txt">{statusWord}</span>
-                      </span>
-                      {completedAt != null ? <span className="pl-track-last"><TimeCell at={completedAt} /></span> : null}
-                    </div>
+                    {full ? (
+                      <div className="pl-track-sub">
+                        <span className="pl-track-status">
+                          <span className="pl-track-dot" aria-hidden="true" />
+                          <span className="pl-track-status-txt">{statusWord}</span>
+                        </span>
+                        {completedAt != null ? <span className="pl-track-last"><TimeCell at={completedAt} /></span> : null}
+                      </div>
+                    ) : null}
                   </div>
-                  {/* 调整 20：追加区是卡片的直接子元素，绝对定位到卡片左内边距（不再对齐头像右侧）；最左是耗时，其后是开始时间。 */}
-                  {startedAt != null ? (
+                  {/* 调整 20：追加区是卡片的直接子元素，绝对定位到卡片左内边距；最左是耗时，其后是开始时间。调整 25：只在展示状态进 DOM。 */}
+                  {full && startedAt != null ? (
                     <div className="pl-track-extra">
                       {durText ? <span className="pl-track-tag">{durText}</span> : null}
                       <span className="pl-track-tag">{startedText}</span>
                     </div>
                   ) : null}
-                  {/* 调整 21：第四、五行 = 环节说明，最多两行；为空整块不渲染。 */}
-                  {promptText ? <div className="pl-track-desc" title={promptText}>{promptText}</div> : null}
+                  {/* 调整 21：第四、五行 = 环节说明，最多两行；为空整块不渲染。调整 25：只在展示状态进 DOM。 */}
+                  {full && promptText ? <div className="pl-track-desc" title={promptText}>{promptText}</div> : null}
                 </div>
               );
             })}

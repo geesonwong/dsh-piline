@@ -30,17 +30,14 @@ test('调整 22 ②：跑道底边与卡片上沿重合（距离 0）', () => {
   assert.equal(top, -5);
 });
 
-test('调整 22 ③：序号块去边框、灰字、浅灰底', () => {
-  const seq = rule('pl-track-seq-ava');
-  assert.ok(!/border:/.test(seq), '没有边框');
-  assert.match(seq, /border-radius:9px;background:var\(--pl-track-seq-bg\)/, '浅灰底、同圆角');
-  assert.match(theme('light'), /--pl-track-seq-fg:var\(--dsw-alias-label-secondary\)/, '浅色：次级文字灰');
-  assert.match(theme('dark'), /--pl-track-seq-fg:var\(--dsw-alias-label-primary\)/, '深色：主文字色（可读）');
-  assert.match(theme('light'), /--pl-track-seq-bg:var\(--dsw-alias-border-l2\)/, '底色保持浅灰别名');
+test('调整 22 ③/25：序号大字块整体删除（边框、底色、字色令牌都不在了），序号是展示状态名称前的小号前缀', () => {
+  assert.ok(!/pl-track-seq-ava/.test(tasksCss) && !/pl-track-seq-ava/.test(nodeTrackTsx), '序号大字块不再渲染、不再有样式');
+  assert.ok(!tokensCss.includes('--pl-track-seq-bg') && !tokensCss.includes('--pl-track-seq-fg'), '底色/字色令牌已删除');
+  assert.match(rule('pl-track-seq'), /font-size:var\(--pl-font-xs\);font-weight:600;color:var\(--dsw-alias-label-secondary\)/, '前缀：小号、次级灰');
 });
 
 test('调整 22 ④：没有开始时间 → 第三行整行不渲染，「未开始」键已删', () => {
-  assert.match(nodeTrackTsx, /\{startedAt != null \? \(\s*<div className="pl-track-extra">/, '有开始时间才渲染第三行');
+  assert.match(nodeTrackTsx, /\{full && startedAt != null \? \(\s*<div className="pl-track-extra">/, '展示状态且有开始时间才渲染第三行（调整 25）');
   assert.match(nodeTrackTsx, /const startedText = startedAt != null \? tr\('tasks\.track\.started', \{ t: timeLabel\(startedAt\) \}\) : ''/, '没有「未开始」文案');
   assert.equal(dict.zh['tasks.track.notStarted'], undefined);
   assert.equal(dict.en['tasks.track.notStarted'], undefined);

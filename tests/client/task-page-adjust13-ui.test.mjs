@@ -17,7 +17,7 @@ const rule = (name) => {
 
 test('调整 13：环节卡片行左右 padding 归零，卡片行填满 100%', () => {
   const inner = rule('pl-track-inner');
-  assert.match(inner, /padding:3px 0 0/, '.pl-track-inner 左右 padding 0；调整 21：卡片顶部距上方跑道 3px');
+  assert.match(inner, /padding:var\(--pl-track-gap\) 0 0/, '.pl-track-inner 左右 padding 0；调整 25：卡片顶部距上方跑道 = 缝令牌 2px');
   assert.match(inner, /width:100%/, '.pl-track-inner 填满行宽');
   const cells = rule('pl-track-cells');
   assert.match(cells, /width:100%/, '.pl-track-cells 填满行宽');
@@ -47,9 +47,9 @@ test('调整 13：卡片宽度基础值之外每张再加 --pl-track-cell-overla
 
 test('调整 13：卡片行与任务行间距按 2/3 收，小人向上溢出且层级高于任务行', () => {
   const inner = rule('pl-track-inner');
-  assert.match(inner, /padding:3px 0 0/, '36px → 24px（2/3）→ 12px（调整 20）→ 3px（调整 21）');
+  assert.match(inner, /padding:var\(--pl-track-gap\) 0 0/, '36px → 24px（2/3）→ 12px（调整 20）→ 3px（调整 21）→ 2px 缝令牌（调整 25）');
   const tc = rule('pl-tc-track');
-  assert.match(tc, /padding:0/, '上间距改由 .pl-track-inner 的 3px 承担；下内边距 0');
+  assert.match(tc, /padding:0/, '上间距改由 .pl-track-inner 的 2px 缝承担；下内边距 0');
   assert.match(tasksCss, /\.pl-tv\.narrow \.pl-tc-track\{[^}]*padding:0\}/, '窄卡片上下内边距归零');
   const scroll = rule('pl-track-scroll');
   assert.match(scroll, /overflow:visible/, '卡片行容器允许向上溢出，不再 overflow-y:hidden 裁切');
