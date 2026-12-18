@@ -120,6 +120,7 @@ button.pl-track-person:hover .nm2{text-decoration:underline;text-underline-offse
 /* 调整 10：跑道贴卡片上沿；小人脚踩卡片顶边、身体在上沿之上；已跑过路段为草地，未跑为沙土，奔跑时脚下扬灰/喷气。 */
 .pl-track-runway{position:absolute;left:0;right:0;top:-5px;height:5px;border-radius:3px;background:linear-gradient(90deg,var(--pl-runway-grass) 0%,var(--pl-runway-grass) var(--pl-runway-grass-end,0%),var(--pl-runway-sand) var(--pl-runway-sand-start,100%),var(--pl-runway-sand) 100%);box-shadow:inset 0 -1px 0 color-mix(in srgb,var(--dsw-alias-label-secondary) 30%,transparent);z-index:18;pointer-events:none}
 /* 调整 34/38：出场动画——奔跑从最左端（translateX(0)）过渡到锚点，1 秒；插旗 / 打坐从目标位置左侧 200px 处进入，0.2 秒到位；进入常规定位后走下面的 .5s。 */
+.pl-track-runner.is-enter-start{transition:none}
 .pl-track-runner.is-entering{transition:transform var(--pl-runner-enter-dur) var(--pl-runner-enter-ease)}
 .pl-track-runner.is-entering-terminal{transition:transform var(--pl-runner-terminal-enter-dur) var(--pl-runner-terminal-enter-ease)}
 .pl-track-runner{position:absolute;left:0;bottom:100%;width:calc(var(--pl-runner-w));height:var(--pl-runner-h);margin-left:calc(var(--pl-runner-w) / -2);z-index:32;color:var(--dsw-alias-brand-primary);pointer-events:none;will-change:transform;transition:transform .5s cubic-bezier(.34,1.56,.64,1)}

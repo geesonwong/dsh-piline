@@ -31,6 +31,7 @@ test('轮 38 源码口径：标题提权与字号、头像/名字宽度、序号
   assert.match(tokensCss, /--pl-track-left-w:48px; --pl-track-avatar:28px/, '展示态左栏/名字宽 48px、头像 28px');
   assert.match(tokensCss, /--pl-track-card-h-expanded:117px/, '展开高度 117px');
   assert.match(seq, /left:calc\(var\(--pl-track-band-width\) \+ var\(--pl-track-pad-compact\) \+ 1px\);top:var\(--pl-track-pad-compact\)/, '序号块左距让开色带与边框');
+  assert.match(tasksCss, /\.pl-track-runner\.is-enter-start\{transition:none\}/, '起点阶段关闭常规过渡');
   assert.equal((nodeTrackTsx.match(/<Avatar agent=\{(?:humanOwner|who)\} size=\{28\} \/>/g) || []).length, 2, '两处头像都改为 28px');
   assert.ok(!nodeTrackTsx.includes('size={32}'), '不再残留 32px 头像');
 });
@@ -74,6 +75,7 @@ test('轮 38 渲染实测：计算字号字重、展示态左栏 48px / 头像 2
   </div></div></div></div>
   <div class="pl-track-runner is-entering" id="runner-run"></div>
   <div class="pl-track-runner is-entering-terminal" id="runner-term"></div>
+  <div class="pl-track-runner is-enter-start" id="runner-start"></div>
 </div><pre id="out"></pre>
 <script>
 const g = (id) => getComputedStyle(document.getElementById(id));
@@ -92,6 +94,7 @@ document.getElementById('out').textContent = JSON.stringify({
   expandedHeight: document.getElementById('card-active').getBoundingClientRect().height,
   runnerRun: g('runner-run').transitionDuration,
   runnerTerm: g('runner-term').transitionDuration,
+  runnerStart: g('runner-start').transitionDuration,
 });
 </script></body></html>`;
     const file = join(dir, 'round38.html');
@@ -112,6 +115,7 @@ document.getElementById('out').textContent = JSON.stringify({
     assert.ok(Math.abs(r.expandedHeight - 117) < 0.01, `展示态高度 117px，实测 ${r.expandedHeight}`);
     assert.equal(r.runnerRun, '1s', '奔跑入场过渡 1 秒');
     assert.equal(r.runnerTerm, '0.2s', '终态入场过渡 0.2 秒');
+    assert.equal(r.runnerStart, '0s', '起点阶段关闭过渡');
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

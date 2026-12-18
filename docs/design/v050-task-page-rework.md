@@ -365,7 +365,7 @@ Lead 在轮 15 写反了倾斜规则。Geeson 的最终口径：
 ## 调整轮 38（2026-12-18 下午，Geeson 目视轮 37 后提出）
 
 1. **默认态序号块左距**：上下边距一致但左边距偏小，原因是状态色带占 3px 且卡片还有 1px 边框，原 `left:var(--pl-track-pad-compact)` 未计入。定案：序号块相对卡片 padding box 的 `left = 色带宽(3px) + pad-compact(5px) + 1px 边框 = 9px`，视觉上到色带右缘、到上、到下都等于 6px；`.pl-track-left` 仍不作定位基准（保留 20px flex-basis 占位）。用 headless Chromium 渲染真实卡片 DOM 量 `seq.top - card.top`、`seq.left - 色带右缘`、`card.bottom - seq.bottom`，三者必须相等且为 6px ± 0.5。
-2. **小人三种状态入场**：奔跑从跑道左缘用 1 秒完成低速加速、中后段减速到静止（`--pl-runner-enter-dur:1000ms` + 无过冲缓动）；插旗（completed）与打坐（terminated）都从目标位置左侧 200px 处突然出现，0.2 秒快速移动到目标位置后停住（`--pl-runner-terminal-enter-offset:200px`、`--pl-runner-terminal-enter-dur:200ms`），RunnerClip 稳态层仍直接显示、不交叉淡入。减少动态效果时直接到位。
+2. **小人三种状态入场**：奔跑从跑道左缘用 1 秒完成低速加速、中后段减速到静止（`--pl-runner-enter-dur:1000ms` + 无过冲缓动）；插旗（completed）与打坐（terminated）都从目标位置左侧 200px 处突然出现，0.2 秒快速移动到目标位置后停住（`--pl-runner-terminal-enter-offset:200px`、`--pl-runner-terminal-enter-dur:200ms`），RunnerClip 稳态层仍直接显示、不交叉淡入。起点阶段挂 `.is-enter-start` 关闭常规 0.5 秒过渡，防止首次布局重算把起点滑走；减少动态效果时直接到位。
 3. **展示态 Agent 头像与名字宽度**：左栏/名字宽度 32 → 48px，头像 32 → 28px，保证 Agent 名（如 Geeson）完整显示；名字仍超长省略；展开高度随首行 43px 由 119 调整为 117px。
 4. **任务标题更醒目**：`.pl-root .pl-tt-title` 提权压过 `.pl-root button` 的继承字体覆盖，字号 `lg → xl`（14 → 17px）、字重 700；`.pl-root .pl-tc-title` 同样提权使轮 26 的 `md/650` 真正生效；`.pl-pipe-title` 保持 `xs/650`。
 5. **默认态环节标题**：字号 `md → sm`（12.5 → 11.5px），字重 700 → 400（不加粗），比任务标题明显小一号；展示态仍为 `lg/700`。

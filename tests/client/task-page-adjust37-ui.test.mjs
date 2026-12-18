@@ -20,6 +20,7 @@ test('调整 37/38 (a)：奔跑 1 秒与终态 0.2 秒出场缓动无过冲，�
   assert.ok(termYs.every((y) => y >= 0 && y <= 1), `终态控制点 y 不超出 0..1（无过冲）：${termYs.join(', ')}`);
   assert.match(tasksCss, /\.pl-track-runner\.is-entering\{transition:transform var\(--pl-runner-enter-dur\) var\(--pl-runner-enter-ease\)\}/, '出场过渡走无过冲缓动');
   assert.match(tasksCss, /\.pl-track-runner\.is-entering-terminal\{transition:transform var\(--pl-runner-terminal-enter-dur\) var\(--pl-runner-terminal-enter-ease\)\}/, '终态出场走 0.2 秒快速过渡');
+  assert.match(tasksCss, /\.pl-track-runner\.is-enter-start\{transition:none\}/, '起点阶段关闭常规过渡，避免布局重算把起点滑走');
   assert.match(tokensCss, /--pl-runner-enter-dur:1000ms/, '出场时长 1 秒');
   assert.match(tokensCss, /--pl-runner-terminal-enter-dur:200ms/, '终态出场时长 0.2 秒');
   assert.match(tokensCss, /--pl-runner-terminal-enter-offset:200px/, '终态起点在目标左侧 200px');
@@ -27,7 +28,7 @@ test('调整 37/38 (a)：奔跑 1 秒与终态 0.2 秒出场缓动无过冲，�
   assert.match(nodeTrackTsx, /const RUNNER_TERMINAL_ENTER_OFFSET = 200;/, '终态起点偏移 200px 与令牌同步');
   assert.match(nodeTrackTsx, /el\?\.addEventListener\('transitionend', onEnd\)/, '等出场过渡结束再摘类');
   assert.match(nodeTrackTsx, /if \(ev\.propertyName === 'transform'\) settle\(\)/, '只认 transform 的过渡结束');
-  assert.match(nodeTrackTsx, /className=\{'pl-track-runner' \+ \(enterPhase === 1 \? \(terminalState \? ' is-entering-terminal' : ' is-entering'\) : ''\)\}/, '角色类只在出场阶段挂：奔跑 is-entering，终态 is-entering-terminal');
+  assert.match(nodeTrackTsx, /className=\{'pl-track-runner' \+ \(enterPhase === 0 \? ' is-enter-start' : enterPhase === 1 \? \(terminalState \? ' is-entering-terminal' : ' is-entering'\) : ''\)\}/, '起点挂 is-enter-start，出场阶段挂角色类：奔跑 is-entering，终态 is-entering-terminal');
   assert.match(nodeTrackTsx, /setEnterPhase\(2\);/, '到位后摘类（enterPhase 2）');
   assert.match(nodeTrackTsx, /enterPhase === 0 && !prefersReducedMotion\(\) \? \(terminalState \? runnerPos - RUNNER_TERMINAL_ENTER_OFFSET : 0\) : runnerPos/, '奔跑首帧在最左端 0，终态首帧在目标左侧 200px，减少动态直接到位');
   assert.match(nodeTrackTsx, /if \(prefersReducedMotion\(\)\) \{ setEnterPhase\(2\); return; \}/, '减少动态直接到位');
