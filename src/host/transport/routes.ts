@@ -2,13 +2,14 @@
 import { readFileSync } from 'node:fs';
 import { PilineError } from '../core/errors.js';
 import { isReadonlyAction } from '../../shared/contracts.js';
+import { RUNNER_ASSET_ROUTE_PREFIX, RUNNER_EXTERNAL_CLIP_FILES, RUNNER_EXTERNAL_CLIP_NAMES, runnerAssetPath } from '../../shared/runner-assets.js';
 import type { Row } from '../../shared/action-contracts.js';
 
-/* v0.5 调整 15：墨笔小人四个动作片段的静态资源（assets/runner/*.svg，已进 package.json files 白名单）。
-   只认白名单内的四个文件名，路径不做拼接，未知名字 404；内容不可变所以长缓存。读到的字节缓存在模块级 Map。 */
+/* v0.5 调整 15：墨笔小人 6 个外部片段的静态资源（4 个调度动作 + summit/meditate 两个终态循环；已进 package.json files 白名单）。
+   片段清单唯一真身在 shared/runner-assets.ts；只认白名单内的文件名，路径不做拼接，未知名字 404；内容不可变所以长缓存。读到的字节缓存在模块级 Map。 */
 const RUNNER_ASSET_DIR = new URL('../../../assets/runner/', import.meta.url);
-const RUNNER_ASSET_ROUTE = '/api/piline/assets/runner/';
-const RUNNER_ASSET_FILES: ReadonlySet<string> = new Set(['ink-runner-pant.svg', 'ink-runner-cheer.svg', 'ink-runner-wipe.svg', 'ink-runner-drink.svg', 'ink-runner-summit.svg', 'ink-runner-meditate.svg']);
+const RUNNER_ASSET_ROUTE = RUNNER_ASSET_ROUTE_PREFIX;
+const RUNNER_ASSET_FILES: ReadonlySet<string> = new Set(RUNNER_EXTERNAL_CLIP_FILES);
 const RUNNER_ASSET_HEADERS = { 'content-type': 'image/svg+xml; charset=utf-8', 'cache-control': 'public, max-age=31536000, immutable' };
 const runnerAssetCache = new Map<string, Uint8Array>();
 async function serveRunnerAsset(req: Row): Promise<Response> {
@@ -45,8 +46,8 @@ export function registerRoutes(ctx: Row, service: Row) {
   });
   try {
     /* 宿主的 fetch.register 默认是精确匹配（带尾斜杠的前缀路径会被判为非法、导致整条插件启用失败，2026-12-18 实测），
-       所以四个白名单文件各注册一条精确路由；handler 内仍按白名单校验文件名。 */
-    for (const name of RUNNER_ASSET_FILES) disposers.push(ctx.connection.fetch.register({ path: RUNNER_ASSET_ROUTE + name, methods: ['GET', 'HEAD'], requestBody: 'buffered', fetch: async (req: Row) => serveRunnerAsset(req) }));
+       所以 6 个外部片段各注册一条精确路由（清单见 shared/runner-assets.ts）；handler 内仍按白名单校验文件名。 */
+    for (const name of RUNNER_EXTERNAL_CLIP_NAMES) disposers.push(ctx.connection.fetch.register({ path: runnerAssetPath(name), methods: ['GET', 'HEAD'], requestBody: 'buffered', fetch: async (req: Row) => serveRunnerAsset(req) }));
     route('/api/piline/state', 'GET', async req => stateOk(service, () => service.state(q(req, 'sessionId'))));
     route('/api/piline/catalog', 'GET', async req => ok(await service.catalog(q(req, 'sessionId'))));
     route('/api/piline/global/state', 'GET', async () => stateOk(service, () => service.globalDesignState()));

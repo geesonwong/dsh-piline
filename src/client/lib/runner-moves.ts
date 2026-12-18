@@ -1,11 +1,20 @@
 /* v0.5 调整 15：跑道小人的动作调度纯逻辑（零依赖，随机源由调用方注入以便测试）。
    动作集合对齐墨笔小人素材（scripts/gen-runner-clips.mjs 的产物）：
    奔跑（run）是常态；pant（半蹲喘气）/ wipe（站立擦汗）/ drink（停下喝水）是停下类原地动作，cheer（欢呼跳起）照常前进；
-   四个动作片段各自是「急刹 → 动作 → 恢复奔跑」的闭环，播完一次即回奔跑。随机出现、不是固定循环。 */
+   四个调度动作片段各自是「急刹 → 动作 → 恢复奔跑」的闭环，播完一次即回奔跑。随机出现、不是固定循环。
+   外部片段清单（六个：四个调度动作 + summit/meditate 两个终态循环）唯一真身在 src/shared/runner-assets.ts。 */
+import {
+  RUNNER_ACTION_CLIP_NAMES,
+  RUNNER_EXTERNAL_CLIP_FILES,
+  RUNNER_LOOP_CLIP_NAMES,
+  runnerAssetPath,
+  type RunnerActionClipName,
+  type RunnerLoopClipName,
+} from '../../shared/runner-assets.js';
 
-export type RunnerMoveName = 'run' | 'pant' | 'cheer' | 'wipe' | 'drink';
+export type RunnerMoveName = 'run' | RunnerActionClipName;
 /** 调整 31：任务终态的稳态循环片段（外取静态资源，不参与调度）。 */
-export type RunnerLoopName = 'summit' | 'meditate';
+export type RunnerLoopName = RunnerLoopClipName;
 export type RunnerClipName = RunnerMoveName | RunnerLoopName;
 
 export type RandomSource = () => number;
@@ -34,7 +43,7 @@ export interface RunnerMoveState {
   duration: number;
 }
 
-const SPECIAL_MOVES: readonly RunnerMoveName[] = ['pant', 'cheer', 'wipe', 'drink'];
+const SPECIAL_MOVES: readonly RunnerActionClipName[] = RUNNER_ACTION_CLIP_NAMES;
 
 const clamp01 = (v: number): number => (!Number.isFinite(v) ? 0 : v < 0 ? 0 : v > 1 ? 1 : v);
 
@@ -92,7 +101,7 @@ export function runnerAdvanceX(move: RunnerMoveName, dtMs: number, speedPxPerSec
   return speedPxPerSec * dt / 1000;
 }
 
-/* ---------- 片段资源：奔跑循环内联在 bundle，四个动作片段经 Host 静态路由按需取 ---------- */
+/* ---------- 片段资源：奔跑循环内联在 bundle，其余 6 个外部片段经 Host 静态路由按需取 ---------- */
 
 export interface RunnerClipSource {
   name: RunnerClipName;
@@ -102,11 +111,9 @@ export interface RunnerClipSource {
   path: string | null;
 }
 
-const ASSET_DIR = '/api/piline/assets/runner';
-
 export function runnerClipSource(move: RunnerClipName): RunnerClipSource {
   if (move === 'run') return { name: move, inline: true, path: null };
-  return { name: move, inline: false, path: `${ASSET_DIR}/ink-runner-${move}.svg` };
+  return { name: move, inline: false, path: runnerAssetPath(move) };
 }
 
 /** 片段的静态路由路径；内联片段为 null。 */
@@ -114,8 +121,8 @@ export function runnerClipAssetPath(move: RunnerClipName): string | null {
   return runnerClipSource(move).path;
 }
 
-/** 静态路由只认这四个文件名（Host 端白名单同源，见 transport/routes.ts）。 */
-export const RUNNER_CLIP_FILES: readonly string[] = SPECIAL_MOVES.map((m) => `ink-runner-${m}.svg`);
+/** 全部 6 个外部片段文件名（来源 shared/runner-assets.ts；Host 白名单与路由注册同源，内联的 run 不在其中）。 */
+export const RUNNER_CLIP_FILES: readonly string[] = RUNNER_EXTERNAL_CLIP_FILES;
 
 export interface RunnerClipParts {
   /** <style> 文本：类名前缀、--plrc-dur 默认值、keyframes 与逐帧 animation-delay。 */

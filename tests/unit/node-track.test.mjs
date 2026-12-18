@@ -205,3 +205,44 @@ test('trackSessionIdOf: 已完成环节退回实例上的会话 id；正在执�
   assert.equal(trackSessionIdOf({ ...doneNode, assigneeKind: 'human' }, instances), null);
   assert.equal(trackSessionIdOf(null, instances), null);
 });
+
+/* 轮 41 重构：CSS 令牌解析（运行时从 computed style 读取 px/ms），缺失/非法回退到 fallback。 */
+test('parseTrackPx / parseTrackMs：接受 px / ms / s，非法与缺失回退 fallback', async () => {
+  const { parseTrackPx, parseTrackMs } = await import('../../lib/client/lib/node-track.js');
+  assert.equal(parseTrackPx('170px', 1), 170);
+  assert.equal(parseTrackPx(' 20px ', 1), 20);
+  assert.equal(parseTrackPx('2.5px', 1), 2.5);
+  assert.equal(parseTrackPx('170', 1), 1, '缺单位回退');
+  assert.equal(parseTrackPx('', 1), 1);
+  assert.equal(parseTrackPx(null, 1), 1);
+  assert.equal(parseTrackPx('auto', 1), 1);
+  assert.equal(parseTrackPx('NaNpx', 1), 1);
+  assert.equal(parseTrackMs('300ms', 1), 300);
+  assert.equal(parseTrackMs(' 1000ms ', 1), 1000);
+  assert.equal(parseTrackMs('0.2s', 1), 200, 's 换算成毫秒');
+  assert.equal(parseTrackMs('1s', 1), 1000);
+  assert.equal(parseTrackMs('300', 1), 1, '缺单位回退');
+  assert.equal(parseTrackMs('', 1), 1);
+  assert.equal(parseTrackMs(null, 1), 1);
+});
+
+/* 轮 41 状态词表：NodeTrack 改走共享 nodeStatusText 后，12 个输入状态词必须仍显示为原来的词。 */
+test('共享状态词表：stuck 旧状态别名补齐，12 个输入状态词落回既有 canvas.nodeStatus.* 键', async () => {
+  const status = await import('../../lib/shared/status.js');
+  const expected = {
+    not_started: 'canvas.nodeStatus.todo',
+    todo: 'canvas.nodeStatus.todo',
+    ready: 'canvas.nodeStatus.ready',
+    running: 'canvas.nodeStatus.running',
+    awaiting: 'canvas.nodeStatus.awaiting',
+    blocked: 'canvas.nodeStatus.stuck',
+    stuck: 'canvas.nodeStatus.stuck',
+    paused: 'canvas.nodeStatus.paused',
+    completed: 'canvas.nodeStatus.done',
+    done: 'canvas.nodeStatus.done',
+    unexecuted: 'canvas.nodeStatus.unexecuted',
+    terminated: 'canvas.nodeStatus.terminated',
+  };
+  const keyOf = (s) => status.NODE_STATUS_LABEL[s] || status.LEGACY_STATUS_LABEL[s];
+  for (const [input, key] of Object.entries(expected)) assert.equal(keyOf(input), key, `${input} → 既有词表键`);
+});

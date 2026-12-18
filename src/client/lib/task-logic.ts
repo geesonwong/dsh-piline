@@ -71,6 +71,42 @@ export const randomSeed = (): string => Array.from({ length: 8 }, () => ALPHA[Ma
 
 export const taskNormalNodes = (t: TaskLike | null | undefined): any[] => (t?.nodes || []).filter((n: any) => n.nodeRole === 'normal');
 
+/* ===== 任务列表分组与排序（原 TasksView.buildGroups） ===== */
+
+/** 人工闸门受阻的环节（blocked + blockedReason=human）。 */
+export const taskHumanBlocked = (t: TaskLike | null | undefined): any[] =>
+  (t?.nodes || []).filter((n: any) => n.status === 'blocked' && n.blockedReason === 'human');
+
+/** 任意受阻环节。 */
+export const taskAnyBlocked = (t: TaskLike | null | undefined): boolean =>
+  (t?.nodes || []).some((n: any) => n.status === 'blocked');
+
+/** 任务列表排序权重：人工受阻(0) < 任意受阻(1) < 进行中(2) < 未开始(3) < 其他(4)。 */
+export const taskRank = (t: TaskLike | null | undefined): number => {
+  const st = taskStatusOf(t ?? {});
+  return taskHumanBlocked(t).length ? 0 : taskAnyBlocked(t) ? 1 : st === 'running' ? 2 : st === 'not_started' ? 3 : 4;
+};
+
+export type TaskGroup = Record<string, any> & { gid: string; name: string; tasks: TaskLike[]; latest: any };
+
+/** 任务列表分组：按 graphId 分组（缺省 ungrouped），组内按 rank + updatedAt 倒序，组间受阻优先 + 最新更新倒序。
+ *  纯函数；缺省分组名由视图层传入（tr('tasks.detail.noWorkflow')），不反向依赖 i18n / format。 */
+export function buildTaskGroups(visible: readonly TaskLike[], labels: { noWorkflow?: string } = {}): TaskGroup[] {
+  const ts = (v: unknown) => Number(new Date((v as any) || 0));
+  const map = new Map<string, TaskGroup>();
+  for (const t of visible) {
+    const gid = String(t.graphId || 'ungrouped');
+    if (!map.has(gid)) map.set(gid, { gid, name: String(t.graphName || labels.noWorkflow || ''), tasks: [], latest: t.updatedAt });
+    const g = map.get(gid)!;
+    g.tasks.push(t);
+    if (ts(t.updatedAt) > ts(g.latest)) g.latest = t.updatedAt;
+  }
+  const groups = Array.from(map.values());
+  groups.forEach(g => g.tasks.sort((a, b) => (taskRank(a) - taskRank(b)) || ts(b.updatedAt) - ts(a.updatedAt)));
+  const blocked = (g: TaskGroup) => (g.tasks.some(t => taskHumanBlocked(t).length || taskAnyBlocked(t)) ? 1 : 0);
+  return groups.sort((a, b) => blocked(b) - blocked(a) || ts(b.latest) - ts(a.latest));
+}
+
 /* ===== 任务列表手风琴偏好、归档标记、负责人运行时入口 ===== */
 
 /** 任务列表手风琴偏好：旧字段 tasks 是数组，取第一个作为当前展开的任务 id；其余情况视为全部折叠。 */

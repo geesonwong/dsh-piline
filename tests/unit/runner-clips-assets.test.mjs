@@ -4,11 +4,22 @@
    读 lib/ 产物（runner-clips.ts 单独编译）与 assets/runner/*.svg。 */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { RUNNER_CHEER_APEX_FRAME, RUNNER_PANT_CROUCH_FRAME, RUNNER_RUN_CLIP, RUNNER_STAND_FRAME, RUNNER_VIEW_BOX } from '../../lib/client/runner-clips.js';
-import { RUNNER_CLIP_FILES, RUNNER_MOVE_PARAMS, RUNNER_RUN_CYCLE_MS } from '../../lib/client/lib/runner-moves.js';
+import { RUNNER_CLIP_FILES, RUNNER_MOVE_PARAMS, RUNNER_RUN_CYCLE_MS, runnerClipAssetPath, runnerClipSource } from '../../lib/client/lib/runner-moves.js';
+import {
+  RUNNER_ACTION_CLIP_NAMES,
+  RUNNER_ASSET_ROUTE_PREFIX,
+  RUNNER_EXTERNAL_CLIP_FILES,
+  RUNNER_EXTERNAL_CLIP_NAMES,
+  RUNNER_LOOP_CLIP_NAMES,
+  runnerAssetFileName,
+  runnerAssetPath,
+} from '../../lib/shared/runner-assets.js';
 
-const CLIPS = ['pant', 'cheer', 'wipe', 'drink'];
+const ACTION_CLIPS = ['pant', 'cheer', 'wipe', 'drink'];
+const LOOP_CLIPS = ['summit', 'meditate'];
+const ALL_CLIPS = ['pant', 'cheer', 'wipe', 'drink', 'summit', 'meditate'];
 const HEX = /#[0-9a-fA-F]{3,8}(?![\w-])/;
 const asset = (name) => readFileSync(new URL(`../../assets/runner/ink-runner-${name}.svg`, import.meta.url), 'utf8');
 
@@ -47,14 +58,37 @@ test('runner clips ②: still frames are token-coloured and prefixed', () => {
   }
 });
 
-test('runner clips ③: the four fetched clips match the scheduler durations and the static-route whitelist', () => {
-  assert.deepEqual([...RUNNER_CLIP_FILES], CLIPS.map((c) => `ink-runner-${c}.svg`));
-  for (const name of CLIPS) {
+test('runner clips ③: the six external clips match the shared manifest, disk assets, scheduler durations and the static-route whitelist', () => {
+  assert.deepEqual([...RUNNER_ACTION_CLIP_NAMES], ACTION_CLIPS);
+  assert.deepEqual([...RUNNER_LOOP_CLIP_NAMES], LOOP_CLIPS);
+  assert.deepEqual([...RUNNER_EXTERNAL_CLIP_NAMES], ALL_CLIPS, 'external clips = four scheduled actions + two terminal loops');
+  assert.deepEqual([...RUNNER_EXTERNAL_CLIP_FILES], ALL_CLIPS.map((c) => `ink-runner-${c}.svg`));
+  assert.deepEqual([...RUNNER_CLIP_FILES], [...RUNNER_EXTERNAL_CLIP_FILES], 'client clip files = shared external clip files');
+  assert.equal(RUNNER_ASSET_ROUTE_PREFIX, '/api/piline/assets/runner/');
+  const diskFiles = readdirSync(new URL('../../assets/runner/', import.meta.url)).sort();
+  assert.deepEqual(diskFiles, [...RUNNER_EXTERNAL_CLIP_FILES].sort(), 'assets/runner has exactly the six external clip files');
+
+  assert.deepEqual(runnerClipSource('run'), { name: 'run', inline: true, path: null }, 'run stays inlined');
+  assert.equal(runnerClipAssetPath('run'), null);
+  for (const name of ALL_CLIPS) {
+    assert.equal(runnerAssetFileName(name), `ink-runner-${name}.svg`);
+    assert.equal(runnerAssetPath(name), `/api/piline/assets/runner/ink-runner-${name}.svg`);
+    assert.deepEqual(runnerClipSource(name), { name, inline: false, path: runnerAssetPath(name) }, `${name}: client path derives from shared manifest`);
+    assert.equal(runnerClipAssetPath(name), runnerAssetPath(name));
+  }
+
+  for (const name of ALL_CLIPS) {
     const svg = asset(name);
     const dur = Number(svg.match(new RegExp(`\\.plrc-${name}-root\\{--plrc-dur:([\\d.]+)s\\}`))?.[1]);
-    assert.equal(Math.round(dur * 1000), RUNNER_MOVE_PARAMS.clipMs[name], `${name}: asset duration must equal RUNNER_MOVE_PARAMS.clipMs`);
-    const frames = [...svg.matchAll(new RegExp(`<g class="plrc-${name}-f plrc-${name}-f(\\d+)">`, 'g'))].length;
-    assert.equal(frames, Math.round(dur * 10), `${name}: 10 fps after resampling`);
+    assert.ok(Number.isFinite(dur) && dur > 0, `${name}: asset declares a --plrc-dur`);
+    if (ACTION_CLIPS.includes(name)) {
+      assert.equal(Math.round(dur * 1000), RUNNER_MOVE_PARAMS.clipMs[name], `${name}: asset duration must equal RUNNER_MOVE_PARAMS.clipMs`);
+      const frames = [...svg.matchAll(new RegExp(`<g class="plrc-${name}-f plrc-${name}-f(\\d+)">`, 'g'))].length;
+      assert.equal(frames, Math.round(dur * 10), `${name}: 10 fps after resampling`);
+    } else {
+      const frames = [...svg.matchAll(new RegExp(`<g class="plrc-${name}-f plrc-${name}-f(\\d+)">`, 'g'))].length;
+      assert.equal(frames, 24, `${name}: terminal loop keeps its 24 source frames`);
+    }
     assert.ok(svg.includes(`@keyframes plrc-${name}-kf{`), `${name}: prefixed keyframes`);
     assert.equal((svg.match(/<style>/g) || []).length, 1);
     assert.ok(svg.includes(`viewBox="${RUNNER_VIEW_BOX}"`), `${name}: shares the run viewBox`);
@@ -69,7 +103,7 @@ test('runner clips ③: the four fetched clips match the scheduler durations and
 test('runner clips ④: every static clip class/keyframe/id is namespaced — no two clips share an identifier', () => {
   const ids = (svg) => [...svg.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]).concat([...svg.matchAll(/@keyframes ([\w-]+)/g)].map((m) => m[1]));
   const seen = new Map();
-  for (const name of CLIPS) {
+  for (const name of ALL_CLIPS) {
     for (const id of ids(asset(name))) {
       assert.ok(id.startsWith(`plrc-${name}-`), `${name}: identifier ${id} is not prefixed`);
       assert.ok(!seen.has(id), `identifier ${id} collides between ${seen.get(id)} and ${name}`);
@@ -124,4 +158,23 @@ test('runner clips ⑦ (stage 2 + 调整 7): container height token is 43px and 
   const HEX = /#[0-9a-fA-F]{3,8}(?![\w-])/;
   const runclipBlock = css.slice(css.indexOf('/* v0.5 调整 15：墨笔小人片段层'));
   assert.ok(!HEX.test(runclipBlock), 'no raw hex in the runclip block');
+});
+
+test('runner clips ⑧: shared manifest, generator source metadata, client and host sources stay in lockstep', () => {
+  const gen = readFileSync(new URL('../../scripts/gen-runner-clips.mjs', import.meta.url), 'utf8');
+  const block = gen.match(/const CLIPS = \{([\s\S]*?)\n\};/)?.[1];
+  assert.ok(block, 'generator CLIPS table exists');
+  const entries = [...block.matchAll(/^\s*(\w+):\s*\{ file: '(ink-runner-([\w-]+)\.svg)'/gm)].map((m) => ({ key: m[1], file: m[2], fileKey: m[3] }));
+  assert.deepEqual(entries.map((e) => e.key), ['run', ...RUNNER_EXTERNAL_CLIP_NAMES], 'generator clips = inline run + shared external clips');
+  assert.deepEqual(entries.filter((e) => e.key !== 'run').map((e) => e.file), [...RUNNER_EXTERNAL_CLIP_FILES], 'generator external filenames = shared manifest');
+  for (const e of entries) assert.equal(e.file, `ink-runner-${e.fileKey}.svg`);
+  assert.deepEqual(readdirSync(new URL('../../assets/runner/', import.meta.url)).sort(), [...RUNNER_EXTERNAL_CLIP_FILES].sort(), 'generated assets and manifest do not drift');
+
+  const moves = readFileSync(new URL('../../src/client/lib/runner-moves.ts', import.meta.url), 'utf8');
+  const routes = readFileSync(new URL('../../src/host/transport/routes.ts', import.meta.url), 'utf8');
+  assert.ok(moves.includes("from '../../shared/runner-assets.js'"), 'client clip source imports the shared manifest');
+  assert.ok(routes.includes("from '../../shared/runner-assets.js'"), 'host routes import the shared manifest');
+  assert.ok(!moves.includes('ink-runner-'), 'client does not hardcode runner filenames (only shared helper composes them)');
+  assert.ok(!routes.includes('ink-runner-'), 'host does not hardcode runner filenames');
+  assert.ok(!/四个白名单|白名单内的四个|白名单 4 个/.test(routes), 'stale "four files" host wording is gone');
 });

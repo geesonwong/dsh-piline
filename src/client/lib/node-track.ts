@@ -99,18 +99,40 @@ export function trackToneClass(status: string | null | undefined): string {
   return `tone-${t.tone}${t.lit ? ' lit' : ''}${t.dim ? ' is-dim' : ''}${live ? ' is-live' : ''}${running ? ' is-running' : ''}`;
 }
 
+/** 运行时 CSS 令牌是唯一真相；以下 7 个常量只是首帧 / 令牌缺失时的 fallback（也供旧调用与单测使用），
+ *  必须与 src/client/styles/tokens.css 同名令牌一致（tests/client/task-page-adjust37-ui.test.mjs 守卫）。 */
 export const TRACK_CELL_MIN_WIDTH = 170;
-/** 调整 29：展示状态卡片最小宽度（须与令牌 --pl-track-cell-min-expanded 同值）。 */
+/** 调整 29：展示状态卡片最小宽度（fallback 对应 --pl-track-cell-min-expanded）。 */
 export const TRACK_CELL_MIN_EXPANDED = 250;
-/** 每张卡片在基础宽度上额外加宽的重叠量（与 CSS 令牌 --pl-track-cell-overlap 同步）。 */
+/** 每张卡片在基础宽度上额外加宽的重叠量（fallback 对应 --pl-track-cell-overlap）。 */
 export const TRACK_CELL_OVERLAP = 20;
-/** 展示状态倾斜时左右两端固定高低差（px），角度随宽度变化。 */
+/** 展示状态倾斜时左右两端固定高低差（px），角度随宽度变化（纯几何，无 CSS 令牌）。 */
 export const TRACK_TILT_RISE = 5;
 
 /** 展示状态动效里「右侧先下沉」的峰值高低差（px，调整 22）：峰值角 > 目标倾斜角，再回落到目标角。 */
 export const TRACK_TILT_DIP_RISE = 12;
-/** 调整 26：掀卡「盖回去」动画时长（毫秒），须与令牌 --pl-track-flip-back-dur 同值；层级在这段时间内保持最前。 */
+/** 调整 26：掀卡「盖回去」动画时长（毫秒，fallback 对应 --pl-track-flip-back-dur）；层级在这段时间内保持最前。 */
 export const TRACK_FLIP_BACK_MS = 300;
+/** 调整 37/38：出场时长与终态起点偏移（fallback 对应同名 CSS 令牌）；transitionend 的兜底定时候选。 */
+export const RUNNER_ENTER_MS = 1000;
+export const RUNNER_TERMINAL_ENTER_MS = 200;
+export const RUNNER_TERMINAL_ENTER_OFFSET = 200;
+
+/** 解析 computed style 里的 CSS 长度令牌（px）；缺失或非法时回退到 fallback。 */
+export function parseTrackPx(raw: string | null | undefined, fallback: number): number {
+  const m = /^\s*(-?(?:\d+\.?\d*|\.\d+))px\s*$/.exec(String(raw ?? ''));
+  if (!m) return fallback;
+  const n = Number(m[1]);
+  return Number.isFinite(n) ? n : fallback;
+}
+
+/** 解析 computed style 里的 CSS 时长令牌（ms / s → 毫秒）；缺失或非法时回退到 fallback。 */
+export function parseTrackMs(raw: string | null | undefined, fallback: number): number {
+  const m = /^\s*(-?(?:\d+\.?\d*|\.\d+))(ms|s)\s*$/.exec(String(raw ?? ''));
+  if (!m) return fallback;
+  const n = Number(m[1]) * (m[2] === 's' ? 1000 : 1);
+  return Number.isFinite(n) ? n : fallback;
+}
 
 /** 峰值角：atan(12 / 卡片宽度)，单位度；非法宽度返回 0。 */
 export function trackTiltDipDeg(width: number): number {

@@ -1,7 +1,9 @@
 #!/usr/bin/env node
-// Architecture & code-weight metrics guard for refactor/v05-vertical-arch.
+// Architecture & code-weight metrics for dsh-piline.
 // Measures: file count, raw lines, SLOC (non-empty non-comment), avg line length, : any / as any counts.
 // Generated files (scripts/gen-*.mjs output) are excluded from line/SLOC/length stats and reported as generatedFiles.
+// legacy* fields compare against the v0.4 vertical-arch refactor baseline (raw 13827 / SLOC 12214) and its old −20% target;
+// they are historical reference only, NOT a current target. Current readings are files / rawTotal / slocTotal / avgLineLen / avgLineOk.
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -53,27 +55,31 @@ for (const f of files) {
   byArea[area].any += a;
 }
 
-const BASE_RAW = 13827;
-const BASE_SLOC = 12214;
+/* 历史参考：v0.4 架构重构基线（非当前目标）。 */
+const LEGACY_BASE_RAW = 13827;
+const LEGACY_BASE_SLOC = 12214;
 const avgLen = +(charsTotal / Math.max(1, rawTotal)).toFixed(1);
-const rawDeltaPct = +(((rawTotal - BASE_RAW) / BASE_RAW) * 100).toFixed(2);
-const slocDeltaPct = +(((slocTotal - BASE_SLOC) / BASE_SLOC) * 100).toFixed(2);
+const rawDeltaPct = +(((rawTotal - LEGACY_BASE_RAW) / LEGACY_BASE_RAW) * 100).toFixed(2);
+const slocDeltaPct = +(((slocTotal - LEGACY_BASE_SLOC) / LEGACY_BASE_SLOC) * 100).toFixed(2);
 
 console.log(JSON.stringify({
   files: allFiles.length,
   generatedFiles,
   rawTotal,
-  rawDelta: rawTotal - BASE_RAW,
-  rawDeltaPct: `${rawDeltaPct}%`,
   slocTotal,
-  slocDelta: slocTotal - BASE_SLOC,
-  slocDeltaPct: `${slocDeltaPct}%`,
-  targetSloc20: Math.round(BASE_SLOC * 0.8),
   avgLineLen: avgLen,
   avgLineOk: avgLen <= 85,
   over140,
   anyCount,
   asAnyCount,
+  legacyNote: 'v0.4 vertical-arch refactor baseline — historical reference only, not a current target',
+  legacyBaseRaw: LEGACY_BASE_RAW,
+  legacyBaseSloc: LEGACY_BASE_SLOC,
+  legacyRawDelta: rawTotal - LEGACY_BASE_RAW,
+  legacyRawDeltaPct: `${rawDeltaPct}%`,
+  legacySlocDelta: slocTotal - LEGACY_BASE_SLOC,
+  legacySlocDeltaPct: `${slocDeltaPct}%`,
+  legacyTargetSloc20: Math.round(LEGACY_BASE_SLOC * 0.8),
 }, null, 2));
 if (process.argv.includes('--detail')) {
   console.table(Object.entries(byArea).sort((a, b) => b[1].sloc - a[1].sloc).map(([area, v]) => ({ area, ...v })));
