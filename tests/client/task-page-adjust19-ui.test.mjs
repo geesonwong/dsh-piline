@@ -57,8 +57,9 @@ test('调整 19 ③/26：默认状态左栏是序号块（20px，块内垂直居
   assert.match(nodeTrackTsx, /<div className="pl-track-left">\s*<span className="pl-track-seq-ava" aria-hidden="true">\{c\.seq\}<\/span>\s*\{person\}\s*<\/div>/, '序号块与头像叠在左栏同一位置');
   assert.ok(!/pl-track-head">\s*\{full \? <span className="pl-track-seq"/.test(nodeTrackTsx), '展示状态不出现数字序号');
   const seq = rule('pl-track-seq-ava');
-  assert.match(seq, /width:var\(--pl-badge-h\);height:100%/, '调整 36：序号块宽 = --pl-badge-h，高撑满左栏（= 卡片内容盒）');
-  assert.match(seq, /left:0;top:0;/, '调整 36：序号块贴左栏左上角，上/左/下三距都等于内边距');
+  assert.match(seq, /width:var\(--pl-badge-h\);height:var\(--pl-badge-h\)/, '调整 26：序号块宽高 = --pl-badge-h');
+  assert.match(seq, /position:absolute;left:var\(--pl-track-pad-compact\);top:var\(--pl-track-pad-compact\)/, '调整 26：序号块脱离左栏 flex，绝对定位在卡片 padding box 左上');
+  assert.ok(!/position:relative/.test(rule('pl-track-left')), '调整 26：左栏不作绝对定位基准，仅保留 flex 占位');
   assert.match(seq, /opacity:1;transform:scale\(1\)/, '默认状态序号可见');
   assert.match(tasksCss, /\.pl-track-cell:hover \.pl-track-seq-ava,\.pl-track-cell:focus-within \.pl-track-seq-ava,\.pl-track-cell\.is-active \.pl-track-seq-ava\{opacity:0;transform:scale\(\.8\)\}/, '展示状态序号淡出');
   const ava = rule('pl-track-ava');

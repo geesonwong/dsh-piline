@@ -121,6 +121,6 @@ test('调整 16/20：悬停追加耗时与开始时间（复合单位、友好�
     assert.equal(dict.zh[gone], undefined);
     assert.equal(dict.en[gone], undefined);
   }
-  assert.equal(tokensCss.includes('--pl-track-card-h-expanded:115px'), true, '调整 29：展开高度 115px');
+  assert.equal(tokensCss.includes('--pl-track-card-h-expanded:119px'), true, '调整 26：展开高度 119px');
   assert.equal(tokensCss.includes('--pl-track-card-shadow:0 4px 14px'), false, '旧悬停阴影令牌删除');
 });

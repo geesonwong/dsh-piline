@@ -354,6 +354,14 @@ Lead 在轮 15 写反了倾斜规则。Geeson 的最终口径：
 2. **终态不出场动画（缺陷）**：打坐与插旗两个终态仍有从左到右的入场，需修；终态小人直接出现在合理位置。
 3. **任务列表底部预留空间**：表格过长时，滚到顶后最后一行展开的环节卡片显示不全。在任务列表（表格与卡片视图）底部预留一段固定空白（≥ 展开高度增量＋上浮量＋小人高度，写成令牌），不采用「展开时自动撑开」。
 
+## 调整轮 26（2026-12-18 下午，Geeson 目视轮 25 后提出）
+
+1. **列表底部预留仍被裁切**：根因是表格外层 `.pl-card` 的 `overflow:hidden` 把超出表格的卡片底部截掉；且 `.pl-tv` 的 padding-bottom 在受约束的 flex 子项里不产生滚动空间。改法：任务表格外层加 `pl-ttable-card`（`overflow:visible`），表格后加 `pl-ttable-reserve` 同高留白元素撑出滚动空间；卡片视图继续由 `.pl-task-group` 的 padding-bottom 留白。
+2. **展示状态错乱、头像没对齐**：根因是左栏 `height:100%` 撑满 95px 内容盒，第一行把第三行与说明挤出卡片（溢出被裁），且 `justify-content:center` 让头像组垂直居中。改法：展示态左栏 `height:auto`、`align-self:flex-start`、`justify-content:flex-start`；展开高度 115 → 119px（按真实行高 45 + 1 + 17 + 1 + 34.5 + 2 边框 + 10 + 8 算得 118.5，取整 119）。展示态左内边距 = 上内边距（`--pl-track-pad`），头像距卡片左、上边框一致。
+3. **默认态序号块边距**：序号块到卡片上、下、左边框的距离统一为 `--pl-track-pad-compact`（5px，外距 6px）；覆盖轮 24 第 2 条以「色带右缘」为基准的测量口径。状态色带仍贴卡片左缘。实现：序号块脱离左栏 flex 对齐，绝对定位钉在卡片 padding box 左上（`left`/`top` = `--pl-track-pad-compact`，宽高 = `--pl-badge-h`）；`.pl-track-left` 去掉 `position:relative`，保留 20px flex-basis 占位；用 headless Chromium 渲染真实卡片 DOM 实测三距相等（外距 6px）。
+4. **终态小人不入场**：根部定位已直接到位；剩余可见动画是 `RunnerClip` 首帧从奔跑层交叉淡入稳态循环层（80ms）。改为只有「运行中的随机动作片段层（非稳态 clip）」参与的切换才交叉淡入；`summit` / `meditate` 首帧与切换都直接显示。
+5. **任务标题**（范围修正：只有任务列表标题加大加粗）：保留 `.pl-tt-title` 的 `font-size:var(--pl-font-lg)`（14px）与 `font-weight:700`；`.pl-tc-title`（任务卡片视图里的任务名）恢复 `var(--pl-font-md)`（12.5px）/ 650；`.pl-pipe-title`（流水线卡片里的任务名）恢复 `var(--pl-font-xs)`（10.5px）/ 650；环节卡片里的环节标题 `.pl-track-name` 不动。
+
 ## 1. Agent 树标签页
 
 Geeson 原话：「Agent 树分为 Solo 和 task 会话两种，变成两个标签页。」

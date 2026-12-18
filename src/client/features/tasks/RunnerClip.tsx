@@ -125,15 +125,18 @@ export function RunnerClip({ move, status, speed = 1, paused = false, loop = nul
   })();
   const identity = layerIdentity(target);
   const identityRef = useRef(identity);
-  const steadyRef = useRef(false);
+  const mountedRef = useRef(false);
+  const prevLayerRef = useRef<Layer | null>(null);
 
-  /* 切换处：只要旧层或新层有一方是「进行中随机切入」的片段层就交叉淡入（新层立即出现，旧层带 .pl-runclip-out 在 80ms 内淡出后卸载）；
-     其余（奔跑、站姿、稳态循环及其代表单帧之间）直接替换。 */
+  /* 切换处：只有「进行中随机切入」的片段层（非稳态 clip）参与时才交叉淡入（新层立即出现，旧层带 .pl-runclip-out 在 80ms 内淡出后卸载）；
+     其余（奔跑、站姿、稳态循环 summit / meditate 及其代表单帧之间）直接替换，终态不入场、不交叉淡入。 */
   useLayoutEffect(() => {
-    if (identityRef.current === identity) return;
+    if (identityRef.current === identity) { prevLayerRef.current = target; return; }
     identityRef.current = identity;
-    const cross = !target.steady || !steadyRef.current;
-    steadyRef.current = target.steady;
+    const transient = (l: Layer | null) => !!l && l.kind === 'clip' && !l.steady;
+    const cross = mountedRef.current && (transient(target) || transient(prevLayerRef.current));
+    mountedRef.current = true;
+    prevLayerRef.current = target;
     seq.current += 1;
     const next = { ...target, key: `${identity}-${seq.current}` };
     if (!cross) { setVisible({ current: next, previous: null }); return; }

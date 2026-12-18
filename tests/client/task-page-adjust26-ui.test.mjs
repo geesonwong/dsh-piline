@@ -30,16 +30,16 @@ test('调整 26 ① 默认状态内容：左边序号块 + 环节名；头像默
   assert.equal(/transition:[^}]*font-size/.test(rule('pl-track-cell')), false, '字号分状态切换，不做 font-size 过渡');
 });
 
-test('调整 26 ② 序号块等距：上/左/下同一个令牌；序号在块内垂直居中；默认高度 = 上下边距 ×2 + 序号块 + 边框 ×2', () => {
+test('调整 26 ② 序号块等距：绝对定位钉在卡片 padding box 左上；默认高度 = 上下内边距 ×2 + 序号块 + 边框 ×2', () => {
   const pad = Number(/--pl-track-pad-compact:(\d+)px/.exec(tokens)?.[1]);
   const seq = Number(/--pl-badge-h:(\d+)px/.exec(tokens)?.[1]);
   const h = Number(/--pl-track-card-h:(\d+)px/.exec(tokens)?.[1]);
   assert.ok(pad >= 5 && pad <= 6, `三边内边距 ${pad}px`);
-  has(rule('pl-track-cell'), /padding:var\(--pl-track-pad-compact\) 8px var\(--pl-track-pad-compact\) calc\(var\(--pl-track-pad-compact\) \+ var\(--pl-track-band-width\)\)/, '调整 37：上/下 = --pl-track-pad-compact，左 = 同一令牌 + 色带宽');
+  has(rule('pl-track-cell'), /padding:var\(--pl-track-pad-compact\) 8px var\(--pl-track-pad-compact\) var\(--pl-track-pad-compact\);/, '调整 26：上/下/左 = --pl-track-pad-compact（序号块三距一致）');
   assert.equal(pad * 2 + seq + 2, h, `默认高度 ${h} = ${pad}×2 + 序号块 ${seq} + 边框 2`);
-  /* 调整 36：序号块撑满左栏（= 卡片内容盒），top:0 不居中——上 / 左 / 下三距都正好是内边距，零余量 */
-  has(rule('pl-track-seq-ava'), /left:0;top:0;box-sizing:border-box;flex:none;width:var\(--pl-badge-h\);height:100%/, '序号块贴左栏左上角、撑满高度');
-  has(rule('pl-track-left'), /height:100%/, '左栏撑满卡片内容盒');
+  /* 调整 26：序号块脱离左栏 flex 对齐，绝对定位钉在卡片 padding box 左上；上/左/下三距都 = 1px 边框 + pad-compact */
+  has(rule('pl-track-seq-ava'), /position:absolute;left:var\(--pl-track-pad-compact\);top:var\(--pl-track-pad-compact\);box-sizing:border-box;flex:none;width:var\(--pl-badge-h\);height:var\(--pl-badge-h\)/, '序号块绝对定位在卡片 padding box 左上、宽高 = 徽标令牌');
+  assert.equal(/position:relative/.test(rule('pl-track-left')), false, '左栏不再作绝对定位基准');
   has(rule('pl-track-cell'), /align-items:center/, '默认垂直居中');
 });
 
