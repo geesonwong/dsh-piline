@@ -172,6 +172,38 @@ export function archiveGraphDomain(db: unknown, scope: Scope, p: Row = {}) {
   return { archived: g.id, key: g.key, referencedTasks, onlyArchive: referencedTasks > 0 };
 }
 
+/** v0.6（Geeson 2026-12-18）：删除工作区工作流时，连带删除它“专属”的归属 Skill——
+ *  只删这个工作流自己带进来、且没有被其它工作流（任何版本）再引用的名字；被别处引用的通用 Skill 一律保留。
+ *  只在 workspace 范围有意义（全局库的 Skill 走 skill_packages，不随单个模板删除）。 */
+export function exclusiveOwnedSkillNames(db: unknown, graphId: string): string[] {
+  const d = db as SqlDb, t = SCOPE_TABLES.workspace;
+  const versionIds = new Set(table(d, t.versions).findAll('graph_id=?', graphId).map((v: Row) => v.id));
+  if (!versionIds.size) return [];
+  const mine = new Set<string>(), others = new Set<string>();
+  for (const n of table(d, t.nodes).findAll('1=1')) {
+    const owned = ownedSkillNames(n.owned_skills_json), target = versionIds.has(n.graph_version_id) ? mine : others;
+    for (const s of owned) target.add(s);
+    if (!versionIds.has(n.graph_version_id)) for (const s of sanitizeNodeList(n.skills_json)) others.add(s);
+  }
+  for (const a of table(d, t.agents).findAll('deleted_at IS NULL')) for (const s of ownedSkillNames(a.owned_skills_json)) others.add(s);
+  return [...mine].filter((s) => !others.has(s)).sort();
+}
+
+/** 把一个归属 Skill 名字从指定工作流的所有节点上摘掉（删除工作流前的清理，不改其它工作流）。 */
+export function detachOwnedSkillFromGraph(db: unknown, graphId: string, name: string): number {
+  const d = db as SqlDb, t = SCOPE_TABLES.workspace;
+  const versionIds = new Set(table(d, t.versions).findAll('graph_id=?', graphId).map((v: Row) => v.id));
+  const drop = (json: unknown) => { try { const arr = JSON.parse(String(json || '[]')); return JSON.stringify(Array.isArray(arr) ? arr.filter((i: Row) => String(typeof i === 'string' ? i : i?.name || '') !== name) : []); } catch { return String(json ?? '[]'); } };
+  let touched = 0;
+  for (const n of table(d, t.nodes).findAll('1=1')) if (versionIds.has(n.graph_version_id)) {
+    const owned = ownedSkillNames(n.owned_skills_json), skills = sanitizeNodeList(n.skills_json);
+    if (!owned.includes(name) && !skills.includes(name)) continue;
+    table(d, t.nodes).patch(n.id, { owned_skills_json: drop(n.owned_skills_json), skills_json: nodeListJson(skills.filter((s) => s !== name)) });
+    touched++;
+  }
+  return touched;
+}
+
 export function exportWorkflowDomain(db: SqlDb, scope: Scope, graphId: string) {
   const g = getGraphRow(db, scope, graphId);
   const versions = table(db, SCOPE_TABLES[scope].versions);

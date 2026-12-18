@@ -312,3 +312,27 @@ test('task numbers: three-digit display and dual-format ref resolution', async (
     assert.equal(svc.state().tasks.find(x => x.id === t.id).displayId, 'T006', 'display pads to three digits');
   } finally { close(svc, root); }
 });
+
+test('R8-3 v0.6：删除工作区工作流时，只连带删除它专属且未被别处引用的归属 Skill', async () => {
+  const { root, ctx } = make(); const svc = newTestService(ctx, {});
+  const { exclusiveOwnedSkillNames, detachOwnedSkillFromGraph } = await import('../../lib/host/domain/workflow.js');
+  try {
+    const mk = (name) => { const c = svc.action({ type: 'graph.create', payload: { name } }); const g = c.graphs.find(x => x.name === name);
+      svc.action({ type: 'graph.save', payload: { versionId: g.versionId, defaultL1AgentId: 'test_lead', nodes: [
+        { key: 'start', name: '开始', nodeRole: 'start', kind: 'marker' },
+        { key: 'work', name: 'W', nodeRole: 'normal', kind: 'agent', assigneeKind: 'agent', agentId: 'test_dev' },
+        { key: 'end', name: '完成', nodeRole: 'end', kind: 'marker' }], edges: [{ fromKey: 'start', toKey: 'work' }, { fromKey: 'work', toKey: 'end' }] } });
+      return svc.state().graphs.find(x => x.name === name); };
+    const a = mk('甲流程'), b = mk('乙流程');
+    const setOwned = (g, json, skills) => svc.db.prepare('UPDATE graph_nodes SET owned_skills_json=?, skills_json=? WHERE graph_version_id=? AND key=?').run(json, skills, g.versionId, 'work');
+    setOwned(a, JSON.stringify([{ name: 'only-a' }, { name: 'shared-kit' }]), JSON.stringify(['only-a', 'shared-kit']));
+    setOwned(b, JSON.stringify([{ name: 'shared-kit' }]), JSON.stringify(['shared-kit']));
+    assert.deepEqual(exclusiveOwnedSkillNames(svc.db, a.id), ['only-a'], '只认领“只有甲流程在用”的 Skill');
+    assert.deepEqual(exclusiveOwnedSkillNames(svc.db, b.id), [], '乙流程的 Skill 与甲共用，不删');
+    assert.equal(detachOwnedSkillFromGraph(svc.db, a.id, 'only-a'), 1);
+    const left = svc.db.prepare('SELECT owned_skills_json, skills_json FROM graph_nodes WHERE graph_version_id=? AND key=?').get(a.versionId, 'work');
+    assert.deepEqual(JSON.parse(left.owned_skills_json), [{ name: 'shared-kit' }], '从甲的节点上摘掉专属 Skill，共用的保留');
+    assert.deepEqual(JSON.parse(left.skills_json), ['shared-kit']);
+    assert.equal(svc.db.prepare('SELECT owned_skills_json FROM graph_nodes WHERE graph_version_id=? AND key=?').get(b.versionId, 'work').owned_skills_json, JSON.stringify([{ name: 'shared-kit' }]), '不动乙流程');
+  } finally { close(svc, root); }
+});
