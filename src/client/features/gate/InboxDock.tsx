@@ -51,7 +51,7 @@ export function InboxDock({ state, panelHeight }: { state: UiRow; panelHeight: n
 
   const cls = 'pl-inbox-dock' + (expanded ? ' open' : '') + (wide ? '' : ' narrow') + (resizing ? ' resizing' : '');
   if (!expanded) return (<section className={cls} ref={rootRef} style={{ height: `${INBOX_DOCK.barHeight}px` }} aria-label={tr('inbox.title')}>
-    /* 调整 24：整条细栏都是一个按钮，点任意位置展开；没有卡片时禁用（折叠态没有把手）。 */
+    {/* 调整 24：整条细栏都是一个按钮，点任意位置展开；没有卡片时禁用（折叠态没有把手）。 */}
     <button type="button" className="pl-inbox-bar" onClick={() => setOpen(true)} aria-expanded={false} disabled={!total} title={total ? tr('inbox.expand') : undefined}>
       <span className="pl-inbox-bar-title">{tr('inbox.title')}</span>
       {total ? <span className="pl-inbox-bar-parts">{parts.map((p) => <span className="pl-inbox-bar-part" key={p}>{p}</span>)}</span> : <span className="pl-inbox-bar-empty">{tr('inbox.dock.empty')}</span>}
@@ -62,7 +62,7 @@ export function InboxDock({ state, panelHeight }: { state: UiRow; panelHeight: n
   return (<section className={cls} ref={rootRef} style={{ height: `${height}px` }} aria-label={tr('inbox.title')}>
     <div className={'pl-inbox-grip' + (resizing ? ' on' : '')} role="separator" aria-orientation="horizontal" tabIndex={0} onPointerDown={startResize} onKeyDown={onGripKey}
       aria-label={tr('inbox.dock.resize')} aria-valuenow={height} aria-valuemin={INBOX_DOCK.minHeight} aria-valuemax={maxH} title={tr('inbox.dock.resize')} />
-    /* 调整 24：头部栏整条可点（空白处点一下收起）；里面的「收起」按钮自己处理并阻止冒泡，不会既折叠又触发按钮。键盘：头部是 role=button，Enter / 空格收起。 */
+    {/* 调整 24：头部栏整条可点（空白处点一下收起）；里面的「收起」按钮自己处理并阻止冒泡，不会既折叠又触发按钮。键盘：头部是 role=button，Enter / 空格收起。 */}
     <div className="pl-inbox-bar" role="button" tabIndex={0} aria-expanded title={tr('inbox.collapse')}
       onClick={e => { if (e.target !== e.currentTarget && (e.target as HTMLElement).closest?.('button')) return; setOpen(false); }}
       onKeyDown={e => { if (e.target !== e.currentTarget) return; if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setOpen(false); } }}>
