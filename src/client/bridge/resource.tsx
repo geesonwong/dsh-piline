@@ -1,6 +1,6 @@
 import { TAB_KIND } from './autoOpen';
 import { tr } from '../i18n';
-import type { UiRow } from '../lib/types';
+import type { SetToast, UiRow } from '../lib/types';
 
 const svc = (ctx: UiRow, name: string) => (ctx && typeof ctx.get === 'function' ? ctx.get(name) : null) || ctx?.[name] || null;
 const dshFileUri = (absPath: string): string =>
@@ -23,6 +23,22 @@ export const openAgentSession = (ctx: UiRow, sessionId?: string | null): boolean
     return true;
   } catch { return false; }
 };
+
+/** 打开 Agent 会话并统一失败提示（任务列表负责人列 / 环节卡片共用）：
+ *  无会话 id → 提示「无可用会话」（默认 tasks.ownerNoSession）；
+ *  宿主桥缺失或 openAgentSession 返回 false → 提示打开失败（默认 tasks.file.openFailed，warn）；
+ *  成功打开返回 true。文案可由调用方注入（NodeTrack 传 tasks.track.noSession）。 */
+export function openAgentSessionWithToast(
+  ctx: UiRow | null | undefined,
+  sessionId?: string | null,
+  setToast?: SetToast | null,
+  messages: { noSession?: string; failed?: string } = {},
+): boolean {
+  const sid = typeof sessionId === 'string' ? sessionId.trim() : '';
+  if (!sid) { setToast?.({ text: messages.noSession ?? tr('tasks.ownerNoSession') }); return false; }
+  if (!ctx || !openAgentSession(ctx, sid)) { setToast?.({ text: messages.failed ?? tr('tasks.file.openFailed'), kind: 'warn' }); return false; }
+  return true;
+}
 
 export async function copyToClipboard(text: string): Promise<boolean> {
   const value = String(text ?? ''); if (!value) return false;

@@ -1,4 +1,4 @@
-/* v0.5 调整 15：墨笔小人片段层。按调度层给的 move 与任务/环节状态显示：
+/* v0.5 调整 15：墨笔小人片段层。按调度层给的 move 与任务/环节状态显示（减少动态统一走 piline-store 的 useReducedMotion，内部监听 prefers-reduced-motion: reduce）：
    - running：奔跑循环（内联常量）；move 切到四个动作片段之一时，首次经 Host 静态路由取回、之后用模块级缓存，
      片段播完由调度层（runner-moves.ts 的 duration 定时）切回 run，本组件只负责渲染与切换处的交叉淡入。
    - 没有稳态循环时：paused → 站姿单帧；prefers-reduced-motion → 奔跑第 0 帧停帧。
@@ -7,6 +7,7 @@
    SVG 帧体不进 React 树（一次性 dangerouslySetInnerHTML 注入），样式按片段名上提到 <head> 只注入一份。
    已接进 NodeTrack.tsx（替换旧的关节坐标小人）；离开视口时由 paused 暂停动画。 */
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useReducedMotion } from '../../store/piline-store';
 import { RUNNER_CHEER_APEX_FRAME, RUNNER_MEDITATE_STILL_FRAME, RUNNER_PANT_CROUCH_FRAME, RUNNER_RUN_CLIP, RUNNER_SUMMIT_STILL_FRAME, RUNNER_STAND_FRAME, RUNNER_VIEW_BOX } from '../../runner-clips';
 import type { RunnerClipName } from '../../runner-clips';
 import { runnerClipContainerClass, runnerClipDurationMs, runnerClipLoadReduce, runnerClipParts, runnerClipSource } from '../../lib/runner-moves';
@@ -74,19 +75,6 @@ function ensureStyle(id: string, css: string): void {
   el.id = id;
   el.textContent = css;
   document.head.appendChild(el);
-}
-
-function useReducedMotion(): boolean {
-  const [reduce, setReduce] = useState(() => typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
-  useEffect(() => {
-    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
-    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
-    const sync = () => setReduce(mq.matches);
-    sync();
-    mq.addEventListener?.('change', sync);
-    return () => mq.removeEventListener?.('change', sync);
-  }, []);
-  return reduce;
 }
 
 /** 层的身份：身份不变就不重建 DOM；身份变了就新建一层并把旧层淡出。 */

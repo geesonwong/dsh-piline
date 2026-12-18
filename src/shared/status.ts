@@ -64,10 +64,11 @@ export const ATTENTION_LABEL: Record<AttentionFlag,
   string> = { awaiting_confirm: 'attention.awaitingConfirm', needs_handling: 'attention.needsHandling',
   ask_pending: 'attention.askPending', rework_limit: 'attention.reworkLimit',
   owner_unavailable: 'attention.ownerUnavailable' };
-/** LEGACY：Host 视图里环节的旧 UI 状态名（todo/done/blocked）→ 词表键，只用于显示兜底。 */
+/** LEGACY：Host 视图里环节的旧 UI 状态名（todo/done/blocked/stuck）→ 词表键，只用于显示兜底。 */
 
 export const LEGACY_STATUS_LABEL: Record<string, string> = { todo: 'canvas.nodeStatus.todo',
   running: 'canvas.nodeStatus.running', blocked: 'canvas.nodeStatus.stuck',
+  stuck: 'canvas.nodeStatus.stuck',
   paused: 'canvas.nodeStatus.paused', done: 'canvas.nodeStatus.done',
   terminated: 'canvas.nodeStatus.terminated' };
 /** Task state machine (§3.2). Archive is a marker, not a status transition. */

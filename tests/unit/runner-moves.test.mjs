@@ -20,6 +20,7 @@ import {
   runnerMoveState,
   runnerSpeedOf,
 } from '../../lib/client/lib/runner-moves.js';
+import { RUNNER_EXTERNAL_CLIP_NAMES } from '../../lib/shared/runner-assets.js';
 
 const rng = (seed) => {
   let a = seed >>> 0;
@@ -32,6 +33,7 @@ const rng = (seed) => {
   };
 };
 const CLIPS = ['pant', 'cheer', 'wipe', 'drink'];
+const ALL_CLIPS = [...CLIPS, 'summit', 'meditate'];
 const fakeParts = (name) => ({ css: `.plrc-${name}-root{--plrc-dur:1s}.plrc-${name}-f{opacity:0}`, body: `<defs></defs><g class="plrc-${name}-f plrc-${name}-f0"></g>` });
 
 test('runner moves ①: run is the default and fallback; the four clip moves all end back in run', () => {
@@ -107,12 +109,13 @@ test('runner moves ④: random run interval stays within configured bounds and s
   assert.equal(runnerMoveState('wipe', rng(1), RUNNER_MOVE_PARAMS, 2).duration, 1700, 'state duration is speed-scaled');
 });
 
-test('runner clips ⑤: sources — run is inline, the four clips come from the static route', () => {
+test('runner clips ⑤: sources — run is inline, the six external clips come from the static route', () => {
   assert.deepEqual(runnerClipSource('run'), { name: 'run', inline: true, path: null });
-  for (const move of CLIPS) {
+  assert.deepEqual([...RUNNER_EXTERNAL_CLIP_NAMES], ALL_CLIPS, 'shared manifest = four actions + two terminal loops');
+  for (const move of ALL_CLIPS) {
     assert.deepEqual(runnerClipSource(move), { name: move, inline: false, path: `/api/piline/assets/runner/ink-runner-${move}.svg` });
   }
-  assert.deepEqual([...RUNNER_CLIP_FILES], CLIPS.map(m => `ink-runner-${m}.svg`));
+  assert.deepEqual([...RUNNER_CLIP_FILES], ALL_CLIPS.map(m => `ink-runner-${m}.svg`));
   assert.equal(runnerClipAssetPath('run'), null);
   assert.equal(runnerClipAssetPath('drink'), '/api/piline/assets/runner/ink-runner-drink.svg');
 });

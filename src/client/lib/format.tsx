@@ -6,7 +6,7 @@ import { Avatar } from '../components/Avatar';
 import { StatusIcon } from '../components/Icons';
 import { LEGACY_STATUS_LABEL, TASK_STATUS_LABEL, NODE_STATUS_LABEL, TASK_OUTCOME_LABEL, PAUSE_PHASE_LABEL, taskStatusOf, statusTone } from '../../shared/status';
 import type { UiTask, UiRow } from './types';
-import { MACARON_COLORS as TF_MACARON, avatarBg as tfAvatarBg, macaronFor as tfMacaronFor, randomSeed as tfRandomSeed, taskNormalNodes as tfTaskNormalNodes, taskSegments as tfTaskSegments, priorityColorKey } from './task-logic';
+import { MACARON_COLORS as TF_MACARON, avatarBg as tfAvatarBg, macaronFor as tfMacaronFor, randomSeed as tfRandomSeed, taskNormalNodes as tfTaskNormalNodes, taskSegments as tfTaskSegments, taskHumanBlocked as tfTaskHumanBlocked, taskAnyBlocked as tfTaskAnyBlocked, taskRank as tfTaskRank, priorityColorKey } from './task-logic';
 
 const h = React.createElement;
 /** LEGACY：Host 视图里旧 UI 状态名（todo/running/blocked/done/terminated/paused）的标签，只作显示兜底；判断状态一律用枚举值。 */
@@ -104,9 +104,9 @@ export const formatBytes = (size: number | string | null | undefined): string =>
 
 export const taskNormalNodes = tfTaskNormalNodes;
 
-export const taskHumanBlocked = (t: UiRow | null | undefined) => (t?.nodes || []).filter((n: UiRow) => n.status === 'blocked' && n.blockedReason === 'human');
+export const taskHumanBlocked = tfTaskHumanBlocked;
 
-export const taskAnyBlocked = (t: UiRow | null | undefined) => (t?.nodes || []).some((n: UiRow) => n.status === 'blocked');
+export const taskAnyBlocked = tfTaskAnyBlocked;
 
 export const taskCurrentNode = (t: UiRow | null | undefined) => {
   const ns = taskNormalNodes(t);
@@ -115,7 +115,7 @@ export const taskCurrentNode = (t: UiRow | null | undefined) => {
 
 export const taskSegments = tfTaskSegments;
 
-export const taskRank = (t: UiRow): number => { const st = taskStatusOf(t); return taskHumanBlocked(t).length ? 0 : taskAnyBlocked(t) ? 1 : st === 'running' ? 2 : st === 'not_started' ? 3 : 4; };
+export const taskRank = tfTaskRank;
 
 export const taskCountText = (n: number): string => pluralText(n, tr('tasks.groupCountOne'), tr('tasks.groupCount'));
 

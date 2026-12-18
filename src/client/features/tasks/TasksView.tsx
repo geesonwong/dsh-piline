@@ -1,42 +1,28 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { tr } from '../../i18n';
-import { statusBadge, owner, pressable, TimeCell, StatusCell, PriorityCell, taskNormalNodes, taskHumanBlocked, taskAnyBlocked, taskCurrentNode, taskSegments, taskRank, taskCountText, groupAggregate, taskMatches, nodeDisplayStatus, taskStatusExtra } from '../../lib/format';
+import { statusBadge, owner, pressable, TimeCell, StatusCell, PriorityCell, taskNormalNodes, taskCurrentNode, taskSegments, taskCountText, groupAggregate, taskMatches, nodeDisplayStatus, taskStatusExtra } from '../../lib/format';
 import { loadWtPrefs, saveWtPrefs } from '../../store/prefs';
-import { appendToComposer } from '../../bridge/resource';
-import { openAgentSession } from '../../bridge/resource';
-import { StatusIcon, FoldIcon, ChevronsIcon, WsChevron, FocusIcon } from '../../components/Icons';
+import { appendToComposer, openAgentSessionWithToast } from '../../bridge/resource';
+import { FoldIcon, ChevronsIcon } from '../../components/Icons';
 import { EscapeCatch } from '../../components/Modal';
 import { TASK_COLUMN_LABELS, ColumnPicker } from '../../components/ColumnOrderEditor';
-import { useResize, useOutsideClose } from '../../store/piline-store';
+import { useResize } from '../../store/piline-store';
 import { usePanel } from '../../store/panel-context';
 import { TaskCanvas } from '../../components/FlowCanvasCore';
 import { copyToast } from '../shells/PanelShell';
 import { InboxDock } from '../gate/InboxDock';
 import { PipelineView } from './PipelineView';
+import { StatusFilterMenu } from './StatusFilterMenu';
 import { TASK_COLUMN_IDS } from '../../../shared/contracts';
-import { isClosedTaskStatus, taskStatusOf, statusTone, TASK_STATUSES, TASK_STATUS_LABEL } from '../../../shared/status';
+import { isClosedTaskStatus, taskStatusOf, statusTone } from '../../../shared/status';
 import type { TaskStatus } from '../../../shared/status';
-import { focusOnlyStatus, isAllStatuses, isIncompleteStatusSet, INCOMPLETE_STATUSES, matchesTaskFilter, ownerSessionIdOf, readOpenTaskId, readTaskFilterPrefs, resetTaskFilter, toggleAllStatuses, toggleOpenTaskId, toggleStatus } from '../../lib/task-logic';
+import { buildTaskGroups, matchesTaskFilter, ownerSessionIdOf, readOpenTaskId, readTaskFilterPrefs, resetTaskFilter, toggleOpenTaskId } from '../../lib/task-logic';
 import { taskBreakpoint, metaJoin } from '../../lib/text-utils';
 import type { UiRow } from '../../lib/types';
 import { NodeTrack, TrackProgress } from './NodeTrack';
 
-const ts = (v: any) => Number(new Date(v || 0));
 const nameOf = (a: UiRow) => a.displayName || a.name, DASH = <span className="pl-muted">—</span>;
 const EmptyBox = ({ title, hint, children }: UiRow) => <div className="pl-empty"><strong>{title}</strong>{hint}{children}</div>;
-
-function buildGroups(visible: UiRow[]) {
-  const map = new Map<string, { gid: string; name: string; tasks: UiRow[]; latest: UiRow }>();
-  for (const t of visible) {
-    const gid = t.graphId || 'ungrouped';
-    if (!map.has(gid)) map.set(gid, { gid, name: t.graphName || tr('tasks.detail.noWorkflow'), tasks: [], latest: t.updatedAt });
-    const g = map.get(gid)!; g.tasks.push(t); if (ts(t.updatedAt) > ts(g.latest)) g.latest = t.updatedAt;
-  }
-  const groups = Array.from(map.values());
-  groups.forEach(g => g.tasks.sort((a, b) => (taskRank(a) - taskRank(b)) || ts(b.updatedAt) - ts(a.updatedAt)));
-  const blocked = (g: UiRow) => (g.tasks.some((t: UiRow) => taskHumanBlocked(t).length || taskAnyBlocked(t)) ? 1 : 0);
-  return groups.sort((a, b) => blocked(b) - blocked(a) || ts(b.latest) - ts(a.latest));
-}
 
 export function TasksView(props: UiRow) {
   const panel = usePanel();
@@ -67,7 +53,7 @@ export function TasksView(props: UiRow) {
   const tasks = state.tasks || [], q = query.trim().toLowerCase(), tableWide = mainW >= 720;
   /* 状态多选过滤在 task-logic（matchesTaskFilter），再与搜索词取交集。 */
   const visible = tasks.filter((t: UiRow) => matchesTaskFilter(t, statusSet) && taskMatches(t, q));
-  const groups = buildGroups(visible);
+  const groups = buildTaskGroups(visible, { noWorkflow: tr('tasks.detail.noWorkflow') });
 
   const bp = taskBreakpoint(mainW);
   if (canvasTask) return <div ref={mainRef} className={'pl-tv ' + bp}><TaskCanvas task={canvasTask} agents={agents} onClose={() => setCanvasTaskId(null)} backLabel={tr('nav.backTasks')} /></div>;
@@ -101,8 +87,7 @@ export function TasksView(props: UiRow) {
       aria-disabled={!sid || undefined}
       onClick={e => {
         e.stopPropagation();
-        if (!sid) { setToast?.({ text: missing }); return; }
-        openAgentSession(ctx, sid);
+        openAgentSessionWithToast(ctx, sid, setToast, { noSession: missing });
       }}>{owner(lead, null, size)}</button>;
   };
   const idBtn = (t: UiRow) => <button type="button" className="pl-id pl-id-copy" title={tr('tasks.copyIdTitle')} aria-label={tr('tasks.copyIdAria', { id: t.displayId })} onClick={e => scheduleCopyId(t, e)} onDoubleClick={e => insertTaskRef(t, e)}>{t.displayId}</button>;
@@ -158,67 +143,6 @@ export function TasksView(props: UiRow) {
           <button className="pl-tc-title" onClick={() => openTask(t)} title={t.title}>{t.title}</button><div className="pl-tc-top">{statusBadge(t.status)}{taskStatusExtra(t) ? <span className="pl-status-extra">{taskStatusExtra(t)}</span> : null}<TimeCell at={t.updatedAt} /></div>
           <div className="pl-tc-meta" title={metaJoin([cur ? cur.name : '', lead ? nameOf(lead) : ''])}>{idBtn(t)}{cur ? <><span className="sep">·</span><span className="cur" title={cur.name}>{cur.name}</span></> : null}{lead ? <><span className="sep">·</span>{ownerCell(t, lead, 18)}</> : null}</div><span className="pl-tc-prog">{`${st.done}/${st.total}`}</span>
           {open && hasNodes ? <div className="pl-tc-track"><NodeTrack task={t} agents={agents} ctx={ctx} openTask={openTask} setToast={setToast} instances={state.instances} /></div> : null}</div>; }) : null}</div>))}</div>); }
-
-/* ===== 任务状态多选（原 StatusFilterMenu.tsx） ===== */
-const OPEN_DELAY = 120, CLOSE_DELAY = 260;
-/* 宿主 React 类型里没有 useId，用模块级计数生成面板 id（aria-controls 用）。 */
-let panelSeq = 0;
-
-export function StatusFilterMenu({ statusSet, onChange }: { statusSet: TaskStatus[]; onChange: (next: TaskStatus[]) => void }) {
-  const [open, setOpen] = useState(false);
-  const wrapRef = useRef<HTMLDivElement>(null), timer = useRef<any>(null), hoverOpened = useRef(false);
-  const [panelId] = useState(() => 'pl-status-pop-' + ++panelSeq);
-  const all = isAllStatuses(statusSet), incomplete = isIncompleteStatusSet(statusSet);
-  const cancel = () => { clearTimeout(timer.current); timer.current = null; };
-  const schedule = (next: boolean, ms: number) => { cancel(); timer.current = setTimeout(() => { timer.current = null; setOpen(was => { hoverOpened.current = next && !was; return next; }); }, ms); };
-  /* 点击：面板是悬停打开的 → 这次只钉住（不关、清掉待执行的关闭）；否则切换。 */
-  const onButtonClick = () => { cancel(); const pin = open && hoverOpened.current; hoverOpened.current = false; if (!pin) setOpen(v => !v); };
-  useEffect(() => () => clearTimeout(timer.current), []);
-  useOutsideClose(wrapRef, () => setOpen(false), { active: open, event: 'pointerdown', capture: true });
-  return (
-    <div className="pl-status-filter" ref={wrapRef} onPointerEnter={() => schedule(true, OPEN_DELAY)} onPointerLeave={() => schedule(false, CLOSE_DELAY)}>
-      <button type="button" className={'pl-button pl-status-btn' + (all ? '' : ' on')} aria-haspopup="true" aria-expanded={open} aria-controls={panelId}
-        title={tr('tasks.filter.statusTitle')} onClick={onButtonClick}>
-        <span className="lbl">{all ? tr('tasks.filter.status') : tr('tasks.filter.statusN', { n: statusSet.length })}</span><WsChevron open={open} />
-      </button>
-      {open ? (
-        <div className="pl-status-pop" id={panelId} role="group" aria-label={tr('tasks.filter.status')}>
-          {/* 「全选」：未全勾时点一下回到 5 个全勾；已全勾时置灰不可点（不允许把状态全部取消）。 */}
-          <label className={'pl-status-opt pl-status-all' + (all ? ' on' : '')}>
-            <input type="checkbox" checked={all} disabled={all} onChange={() => onChange(toggleAllStatuses(statusSet))} />
-            <span className="txt">{tr('tasks.filter.selectAll')}</span>
-          </label>
-          {/* 「未完成」：未开始 + 进行中 + 暂停中；已正好是这组时置灰不可点。 */}
-          <label className={'pl-status-opt pl-status-quick' + (incomplete ? ' on' : '')}>
-            <input type="checkbox" checked={incomplete} disabled={incomplete} onChange={() => onChange([...INCOMPLETE_STATUSES])} />
-            <span className="txt">{tr('tasks.filter.incomplete')}</span>
-          </label>
-          <div className="pl-status-sep" role="separator" />
-          {TASK_STATUSES.map(s => {
-            const on = statusSet.includes(s), last = on && statusSet.length === 1;
-            const focusable = s === 'not_started' || s === 'running';
-            const focused = last;
-            const focusLabel = focused ? tr('tasks.filter.restoreAll') : tr('tasks.filter.focusOnly', { status: tr(TASK_STATUS_LABEL[s]) });
-            return (
-              <div key={s} className={'pl-status-opt pl-status-row' + (on ? ' on' : '')}>
-                <label className="pl-status-check" title={last ? tr('tasks.filter.keepOne') : undefined}>
-                  <input type="checkbox" checked={on} disabled={last} onChange={() => onChange(toggleStatus(statusSet, s))} />
-                  <StatusIcon status={s} size={13} />
-                  <span className="txt">{tr(TASK_STATUS_LABEL[s])}</span>
-                </label>
-                {focusable ? (
-                  <button type="button" className={'pl-status-focus' + (focused ? ' on' : '')} title={focusLabel} aria-label={focusLabel} aria-pressed={focused}
-                    onClick={() => onChange(focusOnlyStatus(statusSet, s))}><FocusIcon size={12} /></button>
-                ) : null}
-              </div>
-            );
-          })}
-        </div>
-      ) : null}
-      {open ? <EscapeCatch onEscape={() => setOpen(false)} /> : null}
-    </div>
-  );
-}
 
 /* ===== 任务工作区：上下两块——任务看板占剩余高度并可滚动；待决策停靠栏固定在页面底部（调整 23；Agent 树与 Solo 入口已取消） ===== */
 export function TaskWorkspace(props: UiRow) {
