@@ -195,6 +195,12 @@ const stuckText = (x: UiRow) => /受阻/.test(String(x?.summary || x?.title || '
 export function decisionCards(state: UiRow): DecisionCard[] {
   const cards: DecisionCard[] = [];
   const label = (t: UiRow) => `${t.displayId || ''} ${t.title || ''}`.trim();
+  /* v0.6：同一环节同时存在未答提问时，提问卡就是当前等待态，不再同时派生受阻卡（防御旧数据/异常路径造成成对出现）。 */
+  const openAskNode = new Set<string>();
+  for (const m of (Array.isArray(state?.asks) ? state.asks : [])) {
+    if (!m || m.status === 'answered') continue;
+    if (m.taskId && m.nodeId) openAskNode.add(`${m.taskId}:${m.nodeId}`);
+  }
   /* 任务已关（终止 / 完成 / 归档）就不再出卡：它的问题已无人可答、环节已无需解除，留着只会像 T010 那样悬在那。
      注意这与 D7「超时问题仍留收件箱可补答」不冲突——D7 说的是仍然开着的任务。 */
   /* 调整 22：任务视图的 status 是旧 UI 名（完成 = 'done'），只经 taskStatusOf 归一后比较；直接比 'completed' 会让已完成任务继续出卡。 */
@@ -212,6 +218,7 @@ export function decisionCards(state: UiRow): DecisionCard[] {
     /* v0.4.0 消息机制：执行者受阻后不再叫醒 L1，改为在这里给人一张卡，写清哪个环节、为什么。
        M3 起：受阻卡 ← attention 含「待你处理」或「打回超限」。 */
     if (!att || att.includes('needs_handling') || att.includes('rework_limit')) for (const n of taskNodesStuck(t)) {
+      if (openAskNode.has(`${t.id}:${n.id}`)) continue;
       /* 优先按 nodeId 精确匹配该环节的受阻通知；通知没带节点时才退回按文案找（任务里只有一个受阻环节时才可靠）。 */
       const nodeless = (t.notices || []).filter((x: UiRow) => !x.nodeId && stuckText(x));
       const notice = (t.notices || []).find((x: UiRow) => x.nodeId === n.id && stuckText(x)) || (nodeless.length === 1 ? nodeless[0] : undefined);

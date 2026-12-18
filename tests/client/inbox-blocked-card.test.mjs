@@ -23,3 +23,10 @@ test('v0.5 里程碑 5：verdictEmpty / askAnsweredElsewhere 文案 zh/en 成对
     assert.ok(dict.en[k] && String(dict.en[k]).trim(), `${k} en missing`);
   }
 });
+
+test('v0.6 配对防护：同一环节有未答/过期提问时，决策面板不派生受阻卡', () => {
+  assert.match(panelSrc, /const openAskNode = new Set<string>\(\);/, '先收集当前等待回答的 task:node');
+  assert.match(panelSrc, /if \(!m \|\| m\.status === 'answered'\) continue;/, '已答提问不计入等待');
+  assert.match(panelSrc, /openAskNode\.add\(`\$\{m\.taskId\}:\$\{m\.nodeId\}`\);/, '按 taskId:nodeId 关联');
+  assert.match(panelSrc, /for \(const n of taskNodesStuck\(t\)\) \{\s*if \(openAskNode\.has\(`\$\{t\.id\}:\$\{n\.id\}`\)\) continue;/, '同一环节已有提问卡时跳过受阻卡');
+});
