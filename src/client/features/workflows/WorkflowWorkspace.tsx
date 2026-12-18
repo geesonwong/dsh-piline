@@ -136,7 +136,7 @@ export function WorkflowWorkspace(props: UiRow) {
   const renderPreview = () => {
     if (!active) return <EmptyState className="pl-wf-empty pl-wf-preview-empty" title={tr('empty.preview')} hint={<span>{tr('empty.previewHint')}</span>} />;
     const sharedRow = isShared(active.id), readOnly = !isGlobal && sharedRow, blocked = (Number(active.taskCount) || 0) > 0, hasWs = Boolean(latestWorkspaceSessionId());
-    const checks = wfValidate({ nodes: active.nodes || [], edges: active.edges || [], defaultL1AgentId: active.defaultL1AgentId, defaultL1Name: active.defaultL1Name, sessions: active.sessions || [] }, agents || []);
+    const checks = wfValidate({ nodes: active.nodes || [], edges: active.edges || [], defaultL1AgentId: active.defaultL1AgentId, defaultL1Name: active.defaultL1Name, sessions: active.sessions || [] }, agents || [], isGlobal ? 'global' : 'workspace');
     const l1Name = l1OwnerOf(active, agents || []).name, nodes = active.nodes || [], agentMap = agentById(agents || []);
     return (<div className="pl-wf-preview-card"><div className="pl-wf-preview-head"><div className="pl-wf-actions">
       {readOnly ? <button className="pl-button primary" disabled={busy} onClick={() => copyGraph(active)}>{tr('workflows.copyToWorkspace')}</button>

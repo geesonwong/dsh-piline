@@ -33,10 +33,12 @@ const SIMPLE_RULES: ValidationRule[] = [
   [/^Session keys must be unique within a version\.$/, 'sessions', 'validation.session.dupKey.fail'],
 ];
 
-export function wfValidate(draft: UiRow, agents: UiRow[]) {
+export function wfValidate(draft: UiRow, agents: UiRow[], scope?: string) {
   const nodes = draft?.nodes || [], edges = draft?.edges || [], byKey = new Map<string, any>(nodes.map((n: UiRow) => [n.key, n])), agentMap = agentById(agents || []), labelOf = (k: string) => byKey.get(k)?.name || k;
   const l1 = (agents || []).find((a: UiRow) => a.id === draft?.defaultL1AgentId), l1Ok = l1 ? l1.kind !== 'human' : !!(draft?.defaultL1AgentId && draft?.defaultL1Name);
   const rawErrors = validateGraphDefinition({
+    /* v0.6：全局模板不允许存在真人 Agent，人工节点按 assignee_kind=human 即合法；scope 必须随草稿传入，否则全局模板会被误报“需要选真人”。 */
+    scope: scope || draft?.scope || 'workspace',
     nodes: nodes.map((n: UiRow) => { const a = n.agentId ? agentMap.get(n.agentId) : null, ak = n.assigneeKind || (n.kind === 'human' ? 'human' : (n.agentId ? 'agent' : null)); return { ...n, assigneeKind: n.kind === 'collab' && ak === 'l1_owner' ? '' : ak, agentKind: a?.kind, agentName: a ? (a.displayName || a.name) : n.agentName }; }),
     edges: edges.map((e: UiRow) => ({ ...e, guardJson: (e.kind || 'flow') === 'rework' ? wfGuardText(e.guardJson) : e.guardJson })), defaultL1Kind: l1Ok ? 'agent' : undefined, ownedSkillsRefs: true,
     /* v0.4 M5：会话定义随校验传入——空数组按「未携带会话信息」跳过（兼容旧数据）。 */
@@ -133,7 +135,7 @@ export function useWorkflowDraft({ scope, graph, agents, act, setToast, onPublis
   };
   const saveDraft = async () => { setBusy(true); const r = await persist(); setBusy(false); if (r.ok) { resetBaseline(); setToast({ text: tr('toast.draftSaved') }); } return r; };
   const publish = async () => {
-    const { errors } = wfValidate(draftRef.current, agents || []); if (errors.length) { setToast({ text: tr('workflows.editor.publishBlockedToast', { first: errors[0] }), kind: 'error' }); return; }
+    const { errors } = wfValidate(draftRef.current, agents || [], scope); if (errors.length) { setToast({ text: tr('workflows.editor.publishBlockedToast', { first: errors[0] }), kind: 'error' }); return; }
     setBusy(true); const s = await persist(); if (!s.ok) { setBusy(false); return; }
     const pr = await act('graph.publish', { versionId: versionRef.current }, false); setBusy(false); if (pr.ok) { resetBaseline(); onPublished?.(graph.id); }
   };
@@ -157,6 +159,6 @@ export function useWorkflowDraft({ scope, graph, agents, act, setToast, onPublis
   const renameSession = (key: string, name: string) => mutate(d => ({ ...d, sessions: d.sessions.map((s: UiRow) => s.key === key ? { ...s, name } : s) }));
   const removeSession = (key: string) => mutate(d => ({ ...d, sessions: d.sessions.filter((s: UiRow) => s.key !== key) }));
   const setSessionModel = (key: string, model: string) => mutate(d => ({ ...d, sessions: d.sessions.map((s: UiRow) => s.key === key ? { ...s, model: String(model || '').trim() } : s) }));
-  const { checks } = useMemo(() => wfValidate(draft, agents || []), [draft, agents]);
+  const { checks } = useMemo(() => wfValidate(draft, agents || [], scope), [draft, agents, scope]);
   return { draft, sel, setSel, dirty, busy, version, status, baseVersion, checks, canUndo: undoRef.current.length > 0, canRedo: redoRef.current.length > 0, mutate, undo, redo, beginDrag, moveNode, patchNode, patchEdge, addNode, addEdge, removeSelection, autoLayout, saveDraft, publish, addSession, renameSession, removeSession, setSessionModel, resetBaseline };
 }
