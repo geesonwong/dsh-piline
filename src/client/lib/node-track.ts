@@ -197,7 +197,8 @@ export function trackCells(task: { nodes?: readonly TrackNode[] } | null | undef
   return mapped.map(x => x.cell);
 }
 
-/** 小人锚点：未开始起点线原地跑；已结束终点线站立；进行中/待确认/受阻对准首个当前格子；暂停停当前格子不跑。 */
+/** 小人锚点：未开始起点线原地跑；已结束终点线站立；进行中/待确认/受阻/就绪对准首个当前格子；暂停停当前格子不跑。
+ *  调整 41：当前状态缺失（如返工等待领取、结束节点收尾中）时，按“就绪格 → 首个未完成格 → 最后环节”向前落位，绝不无条件回退到第一卡。 */
 export function runnerAnchor(taskStatus: string | null | undefined, cells: readonly TrackCell[]): RunnerAnchor | null {
   if (!cells.length) return null;
   const st = String(taskStatus || '');
@@ -211,10 +212,13 @@ export function runnerAnchor(taskStatus: string | null | undefined, cells: reado
   }
   if (st === 'paused') {
     const paused = cells.findIndex(c => c.status === 'paused');
-    const idx = paused >= 0 ? paused : 0;
-    return { mode: 'cell', cellIndex: idx, cellId: cells[idx].id, running: false };
+    if (paused >= 0) return { mode: 'cell', cellIndex: paused, cellId: cells[paused].id, running: false };
   }
-  return { mode: 'cell', cellIndex: 0, cellId: cells[0].id, running: st !== 'paused' };
+  const ready = cells.findIndex(c => c.status === 'ready');
+  if (ready >= 0) return { mode: 'cell', cellIndex: ready, cellId: cells[ready].id, running: st !== 'paused' };
+  const next = cells.findIndex(c => c.status !== 'completed' && c.status !== 'terminated' && c.status !== 'unexecuted');
+  const idx = next >= 0 ? next : cells.length - 1;
+  return { mode: 'cell', cellIndex: idx, cellId: cells[idx].id, running: st !== 'paused' };
 }
 
 /** 把锚点换算成跑道内横坐标（格子的 offsetLeft/offsetWidth 由组件用 ref 读取）。调整 19：起点线 = 第一张卡片的水平中心，终点线 = 最后一张卡片的水平中心。 */
