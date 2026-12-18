@@ -1,7 +1,29 @@
 // Thin HTTP JSON + SSE routes over PilineService.
+import { readFileSync } from 'node:fs';
 import { PilineError } from '../core/errors.js';
 import { isReadonlyAction } from '../../shared/contracts.js';
+import { RUNNER_ASSET_ROUTE_PREFIX, RUNNER_EXTERNAL_CLIP_FILES, RUNNER_EXTERNAL_CLIP_NAMES, runnerAssetPath } from '../../shared/runner-assets.js';
 import type { Row } from '../../shared/action-contracts.js';
+
+/* v0.5 调整 15：墨笔小人 6 个外部片段的静态资源（4 个调度动作 + summit/meditate 两个终态循环；已进 package.json files 白名单）。
+   片段清单唯一真身在 shared/runner-assets.ts；只认白名单内的文件名，路径不做拼接，未知名字 404；内容不可变所以长缓存。读到的字节缓存在模块级 Map。 */
+const RUNNER_ASSET_DIR = new URL('../../../assets/runner/', import.meta.url);
+const RUNNER_ASSET_ROUTE = RUNNER_ASSET_ROUTE_PREFIX;
+const RUNNER_ASSET_FILES: ReadonlySet<string> = new Set(RUNNER_EXTERNAL_CLIP_FILES);
+const RUNNER_ASSET_HEADERS = { 'content-type': 'image/svg+xml; charset=utf-8', 'cache-control': 'public, max-age=31536000, immutable' };
+const runnerAssetCache = new Map<string, Uint8Array>();
+async function serveRunnerAsset(req: Row): Promise<Response> {
+  const name = new URL(req.url).pathname.slice(RUNNER_ASSET_ROUTE.length);
+  if (!RUNNER_ASSET_FILES.has(name)) return new Response(JSON.stringify({ ok: false, error: { code: 'request/not-found', message: 'Unknown runner asset.' } }), { status: 404, headers: { ...JSON_HEADERS, allow: 'GET, HEAD' } });
+  let body = runnerAssetCache.get(name);
+  if (!body) {
+    /* 文件很小（≤300KB）且只在首次读取，同步读与 core/ 读 db/ 的做法一致，之后命中缓存。 */
+    body = new Uint8Array(readFileSync(new URL(name, RUNNER_ASSET_DIR)) as Uint8Array); runnerAssetCache.set(name, body);
+  }
+  /* lib.dom 的 BodyInit 在 TS 5.9 下要求 ArrayBuffer 后缀的视图；运行时就是一段普通字节体。 */
+  const payload = body as unknown as BodyInit;
+  return new Response(req.method === 'HEAD' ? null : payload, { headers: { ...RUNNER_ASSET_HEADERS, 'content-length': String(body.byteLength) } });
+}
 
 const JSON_HEADERS = { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' };
 const ok = (data: unknown) => Response.json({ ok: true, data }, { headers: JSON_HEADERS });
@@ -23,6 +45,9 @@ export function registerRoutes(ctx: Row, service: Row) {
     return isReadonlyAction(scope, body?.type, body?.payload) ? ok(data) : writeOk(service, data, scope === 'global' ? ['global', 'globalDesign'] : ['workspace']);
   });
   try {
+    /* 宿主的 fetch.register 默认是精确匹配（带尾斜杠的前缀路径会被判为非法、导致整条插件启用失败，2026-12-18 实测），
+       所以 6 个外部片段各注册一条精确路由（清单见 shared/runner-assets.ts）；handler 内仍按白名单校验文件名。 */
+    for (const name of RUNNER_EXTERNAL_CLIP_NAMES) disposers.push(ctx.connection.fetch.register({ path: runnerAssetPath(name), methods: ['GET', 'HEAD'], requestBody: 'buffered', fetch: async (req: Row) => serveRunnerAsset(req) }));
     route('/api/piline/state', 'GET', async req => stateOk(service, () => service.state(q(req, 'sessionId'))));
     route('/api/piline/catalog', 'GET', async req => ok(await service.catalog(q(req, 'sessionId'))));
     route('/api/piline/global/state', 'GET', async () => stateOk(service, () => service.globalDesignState()));

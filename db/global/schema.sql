@@ -1,4 +1,4 @@
--- PiLine SQLite global schema v24 (v23 + 024_session_model: 默认模型归属改到会话)
+-- PiLine SQLite global schema v25 (v24 + 025_drop_agent_role: 删除 global_agents.role)
 -- One file per DSH profile at $DSH_PROFILE_DIR/.piline/db/global.db.
 -- Combines plugin-level metadata/settings, shared template design tables
 -- (global_agents / global_graphs / ...), normalized skill_packages, and
@@ -33,7 +33,6 @@ CREATE TABLE global_agents (
   kind              TEXT NOT NULL CHECK (kind IN ('agent','human')),
   name              TEXT NOT NULL CHECK (length(trim(name)) > 0),
   display_name      TEXT NOT NULL DEFAULT '',
-  role              TEXT NOT NULL DEFAULT '',
   avatar_color      TEXT NOT NULL DEFAULT '#475569',
   avatar_seed       TEXT NOT NULL DEFAULT 'default' CHECK (length(avatar_seed) BETWEEN 1 AND 64),
   base_prompt       TEXT NOT NULL DEFAULT '',

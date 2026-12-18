@@ -12,7 +12,14 @@ export function renderMarkdown(text: unknown): string {
 /* ===== Time formatting ===== */
 export type FriendlyKind = 'just_now' | 'minutes' | 'hours' | 'yesterday' | 'days' | 'absolute';
 
-export interface FriendlyTime { kind: FriendlyKind; amount?: number; absolute: string; clock?: string; }
+export interface FriendlyTime {
+  kind: FriendlyKind; amount?: number;
+  /** 带时分的绝对时间（悬浮提示等需要精确到分的场合用）。 */
+  absolute: string;
+  /** 只带日期的绝对时间（MM-DD，跨年 YYYY-MM-DD）：界面正文落到「绝对时间」档时显示它（调整 20）。 */
+  date: string;
+  clock?: string;
+}
 
 const MINUTE = 60_000, HOUR = 3_600_000, DAY = 86_400_000; const pad = (n: number) => (n < 10 ? `0${n}` : String(n));
 const parts = (ms: number) => {
@@ -32,13 +39,13 @@ export function absoluteTimeSeconds(ms: number, now = Date.now()): string { retu
 export function shortDate(ms: number, now = Date.now()): string { return formatDate(ms, now, 'date'); }
 
 export function friendlyTime(ms: number, now = Date.now()): FriendlyTime {
-  if (!Number.isFinite(ms)) return { kind: 'absolute', absolute: '—' }; const absolute = absoluteTime(ms, now), diff = now - ms;
-  if (diff < 0) return { kind: 'absolute', absolute }; if (diff < MINUTE) return { kind: 'just_now', absolute };
-  if (diff < HOUR) return { kind: 'minutes', amount: Math.floor(diff / MINUTE), absolute };
-  if (diff < DAY) return { kind: 'hours', amount: Math.floor(diff / HOUR), absolute }; const then = parts(ms), today = parts(now);
+  if (!Number.isFinite(ms)) return { kind: 'absolute', absolute: '—', date: '—' }; const absolute = absoluteTime(ms, now), date = formatDate(ms, now, 'date'), diff = now - ms;
+  if (diff < 0) return { kind: 'absolute', absolute, date }; if (diff < MINUTE) return { kind: 'just_now', absolute, date };
+  if (diff < HOUR) return { kind: 'minutes', amount: Math.floor(diff / MINUTE), absolute, date };
+  if (diff < DAY) return { kind: 'hours', amount: Math.floor(diff / HOUR), absolute, date }; const then = parts(ms), today = parts(now);
   const dayGap = Math.round((new Date(today.y, today.mo - 1, today.d).getTime() - new Date(then.y, then.mo - 1, then.d).getTime()) / DAY);
-  if (dayGap === 1) return { kind: 'yesterday', clock: `${pad(then.h)}:${pad(then.mi)}`, absolute };
-  if (dayGap < 7) return { kind: 'days', amount: dayGap, absolute }; return { kind: 'absolute', absolute };
+  if (dayGap === 1) return { kind: 'yesterday', clock: `${pad(then.h)}:${pad(then.mi)}`, absolute, date };
+  if (dayGap < 7) return { kind: 'days', amount: dayGap, absolute, date }; return { kind: 'absolute', absolute, date };
 }
 
 /* ===== Breakpoints & plurals ===== */

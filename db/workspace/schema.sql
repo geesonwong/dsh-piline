@@ -1,4 +1,4 @@
--- PiLine SQLite workspace schema v30 (v29 + 030_session_archive: agent_sessions.archived_at 会话归档显示标记)
+-- PiLine SQLite workspace schema v32 (v31 + 032_drop_agent_role: 删除 agents.role)
 -- One file per canonical workspace at <workspace>/.piline/db/piline.db.
 -- Global meta/settings/templates live in $DSH_PROFILE_DIR/.piline/db/global.db.
 -- Apply inside one explicit write transaction after PRAGMA foreign_keys=ON and WAL.
@@ -40,7 +40,6 @@ CREATE TABLE agents (
   kind               TEXT NOT NULL CHECK (kind IN ('agent','human')),
   name               TEXT NOT NULL CHECK (length(trim(name)) > 0),
   display_name       TEXT NOT NULL DEFAULT '',
-  role               TEXT NOT NULL DEFAULT '',
   avatar_color       TEXT NOT NULL DEFAULT '#475569',
   avatar_seed        TEXT NOT NULL DEFAULT 'default' CHECK (length(avatar_seed) BETWEEN 1 AND 64),
   base_prompt        TEXT NOT NULL DEFAULT '',

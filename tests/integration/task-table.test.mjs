@@ -61,7 +61,7 @@ test('migration 011/012 upgrades to the current schema with the module default',
     const upgraded = ensureDatabase(dbPath, { kind: 'workspace', schemaPath: workspaceSchema, workspaceId: 'ws-1', workspacePath: ws });
     const db = upgraded.db;
     assert.equal(db.prepare('SELECT schema_version FROM workspace_meta WHERE id=1').get().schema_version, SCHEMA_VERSION);
-    assert.equal(SCHEMA_VERSION, 31, 'schema version bumped to v31 (drop unused columns)');
+    assert.equal(SCHEMA_VERSION, 32, 'schema version bumped to v32 (drop agents.role)');
     const col = db.prepare("SELECT * FROM pragma_table_info('tasks') WHERE name='module'").get();
     assert.ok(col, 'tasks.module exists after migration');
     assert.equal(col.type, 'TEXT');
@@ -137,11 +137,12 @@ test('piline_run stores the optional module', async () => {
 test('task column config: defaults, normalization rules and the required-column guard', () => {
   assert.deepEqual(TASK_COLUMN_IDS, ['id', 'title', 'priority', 'module', 'stage', 'owner', 'progress', 'updated', 'status']);
   assert.deepEqual(DEFAULT_TASK_COLUMNS, TASK_COLUMN_IDS, 'default order is the full column list');
-  for (const id of ['id', 'title', 'stage', 'status']) assert.ok(TASK_REQUIRED_COLUMNS.includes(id), `${id} is required`);
+  assert.deepEqual([...TASK_REQUIRED_COLUMNS], ['title'], '调整 30：只有任务名必显，其余列都可移除');
   const reordered = ['title', 'status', 'id', 'updated', 'stage'];
   assert.deepEqual(normalizeTaskColumns(reordered), reordered, 'a valid subset keeps the caller order');
   assert.deepEqual(normalizeTaskColumns([' status ', 'id', 'title', 'stage']), ['status', 'id', 'title', 'stage'], 'ids are trimmed');
-  assert.throws(() => normalizeTaskColumns(['id', 'title', 'status']), /required task columns cannot be removed: stage/);
+  assert.deepEqual(normalizeTaskColumns(['id', 'title', 'status']), ['id', 'title', 'status'], '去掉 stage 是合法子集');
+  assert.throws(() => normalizeTaskColumns(['id', 'status']), /required task columns cannot be removed: title/);
   assert.throws(() => normalizeTaskColumns(['id', 'title', 'title', 'stage', 'status']), /duplicate task column: title/);
   assert.throws(() => normalizeTaskColumns(['id', 'title', 'stage', 'status', 'nope']), /unknown task column: nope/);
   assert.throws(() => normalizeTaskColumns('id,title'), /must be an array/);
@@ -154,6 +155,7 @@ test('task column config action: round-trip, catalog flags, persistence and 400 
     const initial = svc.state();
     assert.deepEqual(initial.taskColumns, DEFAULT_TASK_COLUMNS, 'first read returns the default order');
     assert.equal(initial.taskColumnCatalog.find(c => c.id === 'title').required, true);
+  for (const id of ['id', 'stage', 'status']) assert.equal(initial.taskColumnCatalog.find(c => c.id === id).required, false, `${id} 不再必显`);
     assert.equal(initial.taskColumnCatalog.find(c => c.id === 'owner').required, false);
 
     const columns = ['status', 'id', 'title', 'module', 'stage', 'updated', 'owner', 'priority', 'progress'];
@@ -166,8 +168,10 @@ test('task column config action: round-trip, catalog flags, persistence and 400 
     try {
       assert.deepEqual(again.state().taskColumns, columns, 'order survives a full service restart (global_settings)');
       assert.throws(
-        () => again.action({ type: 'task.columns.set', payload: { columns: ['id', 'title', 'status'] } }),
-        e => e.code === 'task.columns/invalid' && /stage/.test(e.message), 'removing a required column is rejected');
+        () => again.action({ type: 'task.columns.set', payload: { columns: ['id', 'status', 'stage'] } }),
+        e => e.code === 'task.columns/invalid' && /title/.test(e.message), 'removing a required column (title) is rejected');
+      assert.deepEqual(again.action({ type: 'task.columns.set', payload: { columns: ['id', 'title', 'status'] } }).taskColumns, ['id', 'title', 'status'], 'stage / status / id 可以移除');
+      assert.deepEqual(again.action({ type: 'task.columns.set', payload: { columns } }).taskColumns, columns, '恢复顺序');
       assert.throws(
         () => again.action({ type: 'task.columns.set', payload: { columns: ['id', 'title', 'title', 'stage', 'status'] } }),
         e => e.code === 'task.columns/invalid' && /duplicate/.test(e.message), 'duplicates are rejected');

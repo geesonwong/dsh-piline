@@ -8,7 +8,7 @@ export type NodeDbStatus = 'not_started' | 'running' | 'blocked' | 'completed';
 
 export const TASK_COLUMN_IDS = ['id', 'title', 'priority', 'module', 'stage', 'owner', 'progress', 'updated', 'status'] as const;
 export type TaskColumnId = (typeof TASK_COLUMN_IDS)[number];
-export const TASK_REQUIRED_COLUMNS: readonly TaskColumnId[] = ['id', 'title', 'stage', 'status'];
+export const TASK_REQUIRED_COLUMNS: readonly TaskColumnId[] = ['title'];
 export const DEFAULT_TASK_COLUMNS: TaskColumnId[] = [...TASK_COLUMN_IDS];
 
 export { READONLY_WORKSPACE_ACTIONS, READONLY_GLOBAL_ACTIONS, isReadonlyAction } from './action-contracts.js';

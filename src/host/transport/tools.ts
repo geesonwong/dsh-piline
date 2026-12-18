@@ -148,7 +148,7 @@ export function registerAutomation(ctx: ServiceLike, service: ServiceLike) {
       ['piline_workflow_import', '导入 piline.workflow JSON。', { workflow: { type: 'object', description: 'JSON 内容' } }, ['workflow'], 'import'],
       ['piline_workflow_export', '导出 piline.workflow JSON。', { graphId: str('graphId') }, ['graphId'], 'export', false],
     ]);
-    const agentProps = { name: str('名称'), displayName: str('显示名'), role: str('角色'), kind: str('agent|human'), basePrompt: str('基础提示词'), avatarColor: str('头像色'), avatarSeed: str('头像 seed'), skills: strArr('skill keys'), ownedSkills: ownedSkillsArg('归属技能') };
+    const agentProps = { name: str('名称'), displayName: str('显示名'), kind: str('agent|human'), basePrompt: str('基础提示词'), avatarColor: str('头像色'), avatarSeed: str('头像 seed'), skills: strArr('skill keys'), ownedSkills: ownedSkillsArg('归属技能') };
     scopedTools('agentStore', 'Agent', 'shared:agent:', [
       ['piline_agent_list', '列出 Agent。', {}, [], 'list', false, false],
       ['piline_agent_get', '读取单个 Agent。', { agentId: str('agentId 或 name') }, ['agentId'], 'get', false],

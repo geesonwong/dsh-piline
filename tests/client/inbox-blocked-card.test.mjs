@@ -17,8 +17,8 @@ test('v0.4.0 重决策弹框「验收结论」回退链：note.verdict → 执�
   assert.match(panelSrc, /<div className="pl-dp-note">\{tr\('dp\.verdictEmpty'\)\}<\/div>/, 'an explicit hint when nothing was recorded');
 });
 
-test('v0.4.0 新增文案 zh/en 成对非空（verdictEmpty / batchAnsweredElsewhere）', () => {
-  for (const k of ['dp.verdictEmpty', 'dp.batchAnsweredElsewhere']) {
+test('v0.5 里程碑 5：verdictEmpty / askAnsweredElsewhere 文案 zh/en 成对非空', () => {
+  for (const k of ['dp.verdictEmpty', 'toast.askAnsweredElsewhere']) {
     assert.ok(dict.zh[k] && String(dict.zh[k]).trim(), `${k} zh missing`);
     assert.ok(dict.en[k] && String(dict.en[k]).trim(), `${k} en missing`);
   }

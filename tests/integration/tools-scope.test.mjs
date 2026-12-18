@@ -57,7 +57,7 @@ async function withHarness(fn) {
 }
 
 /* 改动后的列表投影（工作区 Agent，v24 移除 model/models）。 */
-const legacyAgentSummary = a => ({ id: a.id, name: a.name, displayName: a.displayName, role: a.role, kind: a.kind, skills: a.skills });
+const legacyAgentSummary = a => ({ id: a.id, name: a.name, displayName: a.displayName, kind: a.kind, skills: a.skills });
 const legacyGraphSummary = g => ({ id: g.id, key: g.key, name: g.name, versionId: g.versionId, version: g.version, status: g.versionStatus, nodes: g.nodes?.length || 0 });
 
 test('scope 省略＝workspace：Agent 列表/详情与改动前逐字段一致', async () => {
@@ -70,8 +70,8 @@ test('scope 省略＝workspace：Agent 列表/详情与改动前逐字段一致'
     const omit = await call('piline_agent_get', { agentId: target.id });
     assert.deepEqual(omit, { agent: target }, '详情返回完整对象，与改动前一致');
     assert.deepEqual(await call('piline_agent_get', { agentId: target.id, scope: 'workspace' }), omit);
-    /* v24 起模型归属会话，Agent 列表投影为六个字段。 */
-    const expectedKeys = ['displayName', 'id', 'kind', 'name', 'role', 'skills'];
+    /* v24 起模型归属会话，调整18 起移除 role：Agent 列表投影为五个字段。 */
+    const expectedKeys = ['displayName', 'id', 'kind', 'name', 'skills'];
     for (const a of before.agents) assert.deepEqual(Object.keys(a).sort(), expectedKeys);
   });
 });
@@ -104,7 +104,7 @@ test('Agent 全链路（scope=global）：list/get/create/update/delete 且都�
       assert.equal(a.shared, true, '全局列表项必须带 shared:true');
     }
 
-    const created = await call('piline_agent_create', { scope: 'global', name: 'scope_global_agent', displayName: '作用域测试 Agent', role: '测试' });
+    const created = await call('piline_agent_create', { scope: 'global', name: 'scope_global_agent', displayName: '作用域测试 Agent' });
     const after = created.agents.find(a => a.name === 'scope_global_agent');
     assert.ok(after, 'create 之后全局列表里必须出现新 Agent');
     assert.equal(after.scope, 'global');
@@ -138,8 +138,8 @@ test('shared:agent:<id> 前缀与裸 id 都可用于全局读', async () => {
     assert.equal(bare.agent.id, id, '返回的 id 是裸 id，不改既有字段');
 
     /* 写路径同样接受前缀（归一成裸 id 后再落库）。 */
-    const updated = await call('piline_agent_update', { scope: 'global', agentId: `shared:agent:${id}`, role: '前缀写' });
-    assert.equal(updated.agents.find(a => a.id === id).role, '前缀写');
+    const updated = await call('piline_agent_update', { scope: 'global', agentId: `shared:agent:${id}`, displayName: '前缀写' });
+    assert.equal(updated.agents.find(a => a.id === id).displayName, '前缀写');
   });
 });
 
@@ -184,7 +184,7 @@ test('全局写操作触发 noteChange（界面刷新硬要求）', async () => 
 
       seen.length = 0;
       const mid = svc.currentRevision();
-      await call('piline_agent_update', { scope: 'global', agentId: id, role: '通知测试' });
+      await call('piline_agent_update', { scope: 'global', agentId: id, displayName: '通知测试' });
       assert.ok(svc.currentRevision() > mid && seen.length >= 1, 'update 必须推进 revision 并通知');
 
       seen.length = 0;

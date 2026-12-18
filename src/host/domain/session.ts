@@ -283,7 +283,7 @@ export function buildAgentTreeFromContext(wctx: WorkspaceContext, _state: Sessio
       role: r.role, tier: r.role, depth: 0, parentSessionId: r.parent_session_id || null, taskId: r.task_id, taskDisplayId: task?.displayId || null, taskTitle: task?.title || null,
       nodeId: null, nodeName: null, nodeDisplayId: null, agentId: r.agent_id || null, avatarSeed: ag?.avatarSeed || r.display_name || r.runtime_name || r.id,
       avatarColor: ag?.avatarColor || null, sessionRowId: r.id, sessionIdRef: r.id, runtimeName: r.runtime_name || null, bound: !!r.session_id, runtime: !!r.session_id,
-      status: r.status, planned, childrenCount: 0, state: treeState, agentRole: ag?.role || null, lastActive: r.last_active_at || null,
+      status: r.status, planned, childrenCount: 0, state: treeState, lastActive: r.last_active_at || null,
       taskClosed: taskClosed.has(String(r.task_id)), archivedAt: r.archived_at ?? null, children: [] as Row[], _parentKey: null as string | null,
     });
   }

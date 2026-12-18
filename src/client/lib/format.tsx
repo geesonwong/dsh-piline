@@ -6,7 +6,7 @@ import { Avatar } from '../components/Avatar';
 import { StatusIcon } from '../components/Icons';
 import { LEGACY_STATUS_LABEL, TASK_STATUS_LABEL, NODE_STATUS_LABEL, TASK_OUTCOME_LABEL, PAUSE_PHASE_LABEL, taskStatusOf, statusTone } from '../../shared/status';
 import type { UiTask, UiRow } from './types';
-import { MACARON_COLORS as TF_MACARON, avatarBg as tfAvatarBg, macaronFor as tfMacaronFor, randomSeed as tfRandomSeed, taskNormalNodes as tfTaskNormalNodes, taskSegments as tfTaskSegments, priorityColorKey } from './task-logic';
+import { MACARON_COLORS as TF_MACARON, avatarBg as tfAvatarBg, macaronFor as tfMacaronFor, randomSeed as tfRandomSeed, taskNormalNodes as tfTaskNormalNodes, taskSegments as tfTaskSegments, taskHumanBlocked as tfTaskHumanBlocked, taskAnyBlocked as tfTaskAnyBlocked, taskRank as tfTaskRank, priorityColorKey } from './task-logic';
 
 const h = React.createElement;
 /** LEGACY：Host 视图里旧 UI 状态名（todo/running/blocked/done/terminated/paused）的标签，只作显示兜底；判断状态一律用枚举值。 */
@@ -47,7 +47,7 @@ const TIME_KEYS: Record<string, string> = { just_now: 'time.just_now', minutes: 
 const PLURAL_KEYS: Record<string, [string, string]> = { minutes: ['time.minutes_ago_one', 'time.minutes_ago'], hours: ['time.hours_ago_one', 'time.hours_ago'], days: ['time.days_ago_one', 'time.days_ago'] };
 const friendlyLabel = (f: ReturnType<typeof friendlyTime>): string => PLURAL_KEYS[f.kind]
   ? pluralText(f.amount ?? 0, tr(PLURAL_KEYS[f.kind][0]), tr(PLURAL_KEYS[f.kind][1]))
-  : f.kind === 'yesterday' ? tr(TIME_KEYS.yesterday, { clock: f.clock }) : tr(TIME_KEYS[f.kind] || TIME_KEYS.absolute, { t: f.absolute });
+  : f.kind === 'yesterday' ? tr(TIME_KEYS.yesterday, { clock: f.clock }) : tr(TIME_KEYS[f.kind] || TIME_KEYS.absolute, { t: f.date }); /* 调整 20：正文只显示日期，带时分的 f.absolute 留给悬浮提示 */
 
 export const timeLabel = (iso: string | number | Date | null | undefined): string => { if (!iso) return ''; const ms = toMs(iso); return Number.isFinite(ms) ? friendlyLabel(friendlyTime(ms)) : ''; };
 
@@ -55,7 +55,7 @@ export const relativeTime = (iso: string | number | Date | null | undefined) => 
 
 export const timeTitle = (value: string | number | Date | null | undefined) => { const ms = value ? new Date(value).getTime() : NaN; return Number.isFinite(ms) ? absoluteTime(ms) : ''; };
 
-export const friendlyTimeText = (value: string | number | Date | null | undefined): string => { const f = friendlyTime(toMs(value)); return tr(TIME_KEYS[f.kind], { n: f.amount ?? '', clock: f.clock || '', absolute: f.absolute }); };
+export const friendlyTimeText = (value: string | number | Date | null | undefined): string => { const f = friendlyTime(toMs(value)); return tr(TIME_KEYS[f.kind], { n: f.amount ?? '', clock: f.clock || '', absolute: f.absolute, t: f.date }); };
 
 export const friendlyTimeCell = (value: string | number | Date | null | undefined) => h('span', { className: 'pl-time', title: friendlyTime(toMs(value)).absolute }, friendlyTimeText(value));
 
@@ -84,6 +84,10 @@ export function agentById(agents: UiRow[] | UiRow | null | undefined) {
   return m;
 }
 
+/** 环节负责人：优先按 assigneeAgentId 查 Agent 表，否则退回环节上记录的 assigneeName（人工环节常用）。 */
+export const nodeOwnerOf = <T,>(agents: Map<string, T>, n: { assigneeAgentId?: unknown; assigneeName?: unknown }): T | { name: string; displayName: string } | null =>
+  (n.assigneeAgentId ? agents.get(String(n.assigneeAgentId)) : null) || (n.assigneeName ? { name: String(n.assigneeName), displayName: String(n.assigneeName) } : null);
+
 export const isShared = (id: unknown): boolean => String(id || '').startsWith('shared:');
 
 export const instantiateSummary = (result: UiRow | null | undefined, trFn: (k: string, v?: Record<string, string>) => string = tr): string =>
@@ -100,9 +104,9 @@ export const formatBytes = (size: number | string | null | undefined): string =>
 
 export const taskNormalNodes = tfTaskNormalNodes;
 
-export const taskHumanBlocked = (t: UiRow | null | undefined) => (t?.nodes || []).filter((n: UiRow) => n.status === 'blocked' && n.blockedReason === 'human');
+export const taskHumanBlocked = tfTaskHumanBlocked;
 
-export const taskAnyBlocked = (t: UiRow | null | undefined) => (t?.nodes || []).some((n: UiRow) => n.status === 'blocked');
+export const taskAnyBlocked = tfTaskAnyBlocked;
 
 export const taskCurrentNode = (t: UiRow | null | undefined) => {
   const ns = taskNormalNodes(t);
@@ -111,7 +115,7 @@ export const taskCurrentNode = (t: UiRow | null | undefined) => {
 
 export const taskSegments = tfTaskSegments;
 
-export const taskRank = (t: UiRow): number => { const st = taskStatusOf(t); return taskHumanBlocked(t).length ? 0 : taskAnyBlocked(t) ? 1 : st === 'running' ? 2 : st === 'not_started' ? 3 : 4; };
+export const taskRank = tfTaskRank;
 
 export const taskCountText = (n: number): string => pluralText(n, tr('tasks.groupCountOne'), tr('tasks.groupCount'));
 

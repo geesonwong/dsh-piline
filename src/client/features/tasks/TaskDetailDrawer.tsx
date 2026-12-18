@@ -58,6 +58,7 @@ export function TaskDetailDrawer(props: UiRow) {
   useEffect(() => { if (rect && panelRef.current) try { ((panelRef.current.querySelector(FOCUSABLE) as HTMLElement | null) || panelRef.current).focus(); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ } }, [rect]);
   useEffect(() => { if (liveTick === seenTick.current) return; seenTick.current = liveTick; setFresh(true); const t = setTimeout(() => setFresh(false), 2000); return () => clearTimeout(t); }, [liveTick]);
   useOutsideClose(null, () => setMenuOpen(false), { active: menuOpen, ignore: t => Boolean((t as Element | null)?.closest?.('.pl-drawer-more,.pl-drawer-menu')) });
+  useOutsideClose(panelRef, closeStable, { active: !editOpen });
   const terminate = async () => { setMenuOpen(false); const r = await act('task.terminate', { taskId: task.id }); if (r.ok) { closeStable(); return; } if (/Unknown action/i.test(r.error || '')) setTermUnsupported(true); };
   const nodes = task.nodes || [];
   const flowLayout = useMemo(() => {
@@ -121,7 +122,7 @@ export function TaskDetailDrawer(props: UiRow) {
     [tr('tasks.colProgress'), <span className="pl-a-link" title={tr('tasks.detail.tabFlow')} onClick={() => selectTab('d')}><TaskProgress task={task} /></span>],
   ];
 
-  return (<div ref={boxRef} className="pl-drawer" style={scopedStyle(rect)} onClick={closeStable}>
+  return (<div ref={boxRef} className="pl-drawer" style={scopedStyle(rect)}>
     <div className="pl-drawer-panel" ref={panelRef} style={{ width: `${panelW}px` }} onClick={e => e.stopPropagation()} role="dialog" aria-modal="true" aria-label={tr('tasks.detail.title', { id: task.displayId })}>
       {rect && rect.width >= PL_DRAWER_W.def ? <div className="pl-drawer-grip" onPointerDown={startDrag} title={tr('tasks.detail.resizeHint')} role="separator" aria-orientation="vertical" /> : null}
       {fresh ? <div className="pl-drawer-fresh" role="status">{tr('tasks.detail.fresh')}</div> : null}

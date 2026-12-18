@@ -7,6 +7,7 @@ import { PilineService } from '../../lib/host/service.js';
 import { newTestService } from '../fixtures/seed-fixture.mjs';
 import { openDemo, seedDemo } from '../fixtures/demo-fixture.mjs';
 import { registerRoutes } from '../../lib/host/routes.js';
+import { RUNNER_ASSET_ROUTE_PREFIX, RUNNER_EXTERNAL_CLIP_FILES, RUNNER_EXTERNAL_CLIP_NAMES, runnerAssetFileName, runnerAssetPath } from '../../lib/shared/runner-assets.js';
 
 /* 版本号唯一真身在 package.json（构建期注入 Host），测试读同一份，改版本不再红。 */
 const PKG_VERSION = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')).version;
@@ -202,5 +203,44 @@ test('GET state, POST action, export and import through the JSON routes', async 
     const imported = await importRes.json();
     assert.equal(imported.ok, true);
     assert.ok(imported.data.graphs.some(g => g.key === 'dev-2'));
+  } finally { done(x); }
+});
+
+test('runner clip assets: the shared manifest whitelist (six external clips incl. summit/meditate) is served with immutable caching, anything else is 404', async () => {
+  const x = make();
+  try {
+    assert.equal(x.routes.has(RUNNER_ASSET_ROUTE_PREFIX), false, 'no prefix route: the host only accepts exact fetch routes');
+    assert.deepEqual([...RUNNER_EXTERNAL_CLIP_NAMES], ['pant', 'cheer', 'wipe', 'drink', 'summit', 'meditate'], 'manifest covers four actions + two terminal loops');
+    assert.deepEqual([...RUNNER_EXTERNAL_CLIP_FILES], RUNNER_EXTERNAL_CLIP_NAMES.map(runnerAssetFileName));
+    const registered = [...x.routes.keys()].filter((path) => path.startsWith(RUNNER_ASSET_ROUTE_PREFIX)).sort();
+    assert.deepEqual(registered, RUNNER_EXTERNAL_CLIP_NAMES.map(runnerAssetPath).sort(), 'exactly one exact route per external clip (run is inline)');
+    assert.equal(registered.length, 6, 'six external clip routes registered');
+    for (const name of RUNNER_EXTERNAL_CLIP_NAMES) {
+      const file = runnerAssetFileName(name);
+      const path = runnerAssetPath(name);
+      const route = x.routes.get(path);
+      assert.ok(route, `exact route for ${file}`);
+      assert.deepEqual([...route.methods], ['GET', 'HEAD']);
+      const hit = await route.fetch(new Request(`http://local${path}`));
+      assert.equal(hit.status, 200, `${name}: served`);
+      assert.match(hit.headers.get('content-type') || '', /^image\/svg\+xml/);
+      assert.equal(hit.headers.get('cache-control'), 'public, max-age=31536000, immutable');
+      const disk = readFileSync(new URL(`../../assets/runner/${file}`, import.meta.url));
+      const served = new Uint8Array(await hit.arrayBuffer());
+      assert.deepEqual([...served], [...disk], `${name}: served bytes equal the packaged asset`);
+      const head = await route.fetch(new Request(`http://local${path}`, { method: 'HEAD' }));
+      assert.equal(head.status, 200);
+      assert.equal(await head.text(), '', 'HEAD carries headers only');
+    }
+    const route = x.routes.get(runnerAssetPath('pant'));
+    assert.equal((await route.fetch(new Request(`http://local${runnerAssetPath('pant')}?v=1`))).status, 200, 'query string is ignored');
+    /* 路径不做文件系统拼接：URL 规范化后剩下的那段必须恰好是白名单文件名，否则一律 404。 */
+    /* 非白名单名字没有对应的精确路由（宿主直接 404）；即使有人拿已注册的 handler 处理别的 URL，也按白名单拒绝。 */
+    for (const bad of ['ink-runner-run.svg', '../../package.json', '..%2F..%2Fpackage.json', 'index.js', 'ink-runner-PANT.svg', 'ink-runner-pant.svg/', '']) {
+      assert.equal(x.routes.has(`${RUNNER_ASSET_ROUTE_PREFIX}${bad}`), false, `${bad} has no route`);
+      const res = await route.fetch(new Request(`http://local${RUNNER_ASSET_ROUTE_PREFIX}${bad}`));
+      assert.equal(res.status, 404, `${bad} must be 404`);
+      assert.equal((await res.json()).ok, false);
+    }
   } finally { done(x); }
 });

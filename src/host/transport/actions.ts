@@ -118,7 +118,7 @@ export function createAgentStore(svc: ActionPayload, rawScope = 'workspace', ses
   const run = (type: string, payload: ActionPayload) => (global ? (svc.globalAction({ type, payload }), svc.noteChange(), { agents: all() }) : { agents: svc.action({ sessionId: sid, type, payload }).agents });
   return {
     scope: global ? 'global' : 'workspace',
-    list: () => ({ agents: all().map((a: ActionPayload) => ({ id: a.id, name: a.name, displayName: a.displayName, role: a.role, kind: a.kind, skills: a.skills, ...(global ? { scope: 'global', shared: true } : {}) })) }),
+    list: () => ({ agents: all().map((a: ActionPayload) => ({ id: a.id, name: a.name, displayName: a.displayName, kind: a.kind, skills: a.skills, ...(global ? { scope: 'global', shared: true } : {}) })) }),
     get: (p: ActionPayload) => { const id = bare(p?.agentId); return { agent: all().find((a: ActionPayload) => a.id === id || a.name === id || (!global && a.sourceId === id)) || null }; },
     create: async (p: ActionPayload) => run('agent.create', await norm(p, `Agent ${p?.name || ''}`)),
     update: async (p: ActionPayload) => run('agent.save', { ...(await norm(p, `Agent ${p?.name || p?.agentId || ''}`)), ...(global ? { agentId: bare(p?.agentId) } : {}) }),

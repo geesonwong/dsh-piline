@@ -97,5 +97,3 @@
 .pl-wf-agentsel-row .tag{flex:none;font-size:var(--pl-font-micro);border:1px solid var(--dsw-alias-border-l1);border-radius:4px;padding:0 4px;color:var(--dsw-alias-label-secondary);white-space:nowrap}
 .pl-wf-agentsel .pl-avatar-fallback{width:32px;height:32px;min-width:32px;border-radius:9px;font-size:var(--pl-font-sm);display:inline-flex;align-items:center;justify-content:center}
 .pl-wf-editor.compact .pl-wf-canvas-main{order:1;flex:1 1 auto;min-height:max(300px,46vh);padding:8px 10px} .pl-wf-editor.compact .pl-wf-inspector{order:2;width:100%;max-height:42vh;border-left:0;border-top:1px solid var(--dsw-alias-border-l1)}
-/* v0.4 M5：Agent 树行内会话名（次要色，超长省略）。 */
-.pl-tree-sessn{font-size:var(--pl-font-micro);color:var(--dsw-alias-label-secondary);max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

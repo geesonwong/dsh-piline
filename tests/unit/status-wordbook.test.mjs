@@ -7,7 +7,6 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import * as status from '../../lib/shared/status.js';
-import { ZEN_MODE_LABEL } from '../../lib/client/lib/task-logic.js';
 
 const dict = JSON.parse(readFileSync(new URL('../../docs/i18n-dictionary-v1.json', import.meta.url), 'utf8'));
 const schema = readFileSync(new URL('../../db/workspace/schema.sql', import.meta.url), 'utf8');
@@ -28,9 +27,6 @@ test('wordbook: label maps cover exactly the declared status sets', () => {
   assert.deepEqual(Object.keys(status.TASK_STATUS_LABEL).sort(), [...status.TASK_STATUSES].sort());
   assert.deepEqual(Object.keys(status.NODE_STATUS_LABEL).sort(), [...status.NODE_STATUSES].sort());
   assert.deepEqual(Object.keys(status.SESSION_STATUS_LABEL).sort(), [...status.SESSION_STATUSES].sort());
-  /* 筛选条 = 「全部 / 运行中 / 已完成」：筛选键是会话枚举的真子集（planned / idle 不进筛选），行文字词表仍覆盖全部 5 个会话状态。 */
-  assert.deepEqual([...status.TREE_FILTER_STATES], ['running', 'closed']);
-  assert.ok([...status.TREE_FILTER_STATES].every(s => status.SESSION_STATUSES.includes(s)));
   assert.deepEqual(Object.keys(status.LEGACY_TASK_VIEW_STATUS).sort(), [...status.TASK_STATUSES].sort());
   assert.deepEqual(Object.keys(status.ATTENTION_LABEL).sort(), [...status.ATTENTION_FLAGS].sort());
   assert.equal(status.ATTENTION_FLAGS.length, 5, 'five orthogonal attention flags');
@@ -41,14 +37,17 @@ test('wordbook: every i18n key exists in zh and en with a non-empty value', () =
   for (const map of [status.TASK_STATUS_LABEL, status.NODE_STATUS_LABEL, status.SESSION_STATUS_LABEL, status.ATTENTION_LABEL, status.LEGACY_STATUS_LABEL, status.TASK_OUTCOME_LABEL, status.PAUSE_PHASE_LABEL]) {
     for (const k of Object.values(map)) keys.add(k);
   }
-  for (const k of ['tasks.filter.status', 'tasks.filter.statusN', 'tasks.filter.statusTitle', 'tasks.filter.keepOne', 'tasks.filter.selectAll', 'tasks.filter.lockedHint', 'tasks.emptyFocus', 'tasks.zen', 'tasks.zenHintTitle']) keys.add(k);
-  for (const label of Object.values(ZEN_MODE_LABEL)) keys.add(label);
+  for (const k of ['tasks.filter.status', 'tasks.filter.statusN', 'tasks.filter.statusTitle', 'tasks.filter.keepOne', 'tasks.filter.selectAll', 'tasks.filter.incomplete', 'tasks.filter.focusOnly', 'tasks.filter.restoreAll', 'tasks.emptyFilter']) keys.add(k);
   assert.ok(keys.size >= 20, 'wordbook should carry its own label keys');
   for (const key of keys) {
     assert.equal(typeof dict.zh[key], 'string', `missing zh i18n key: ${key}`);
     assert.equal(typeof dict.en[key], 'string', `missing en i18n key: ${key}`);
     assert.ok(dict.zh[key].trim().length > 0, `empty zh value: ${key}`);
     assert.ok(dict.en[key].trim().length > 0, `empty en value: ${key}`);
+  }
+  /* 聚焦按钮删除后，旧文案键必须一并消失（空态统一走 tasks.emptyFilter）。 */
+  for (const key of ['tasks.zen', 'tasks.zenMode.todo', 'tasks.zenMode.focus', 'tasks.zenHintTitle', 'tasks.filter.lockedHint', 'tasks.emptyFocus']) {
+    assert.ok(!Object.hasOwn(dict.zh, key) && !Object.hasOwn(dict.en, key), `removed key must stay deleted: ${key}`);
   }
 });
 
@@ -106,7 +105,7 @@ const WORDS = {
   },
   session: {
     planned: ['计划中', 'Planned'], running: ['运行中', 'Running'], idle: ['空闲', 'Idle'],
-    closed: ['已完成', 'Completed'], failed: ['失败', 'Failed'],
+    closed: ['已关闭', 'Closed'], failed: ['失败', 'Failed'],
   },
 };
 const LABEL_MAPS = { task: status.TASK_STATUS_LABEL, node: status.NODE_STATUS_LABEL, session: status.SESSION_STATUS_LABEL };
@@ -137,14 +136,12 @@ test('wordbook: the six known status-word deviations no longer exist', () => {
   // ② 计划中
   assert.equal(dict.zh[status.SESSION_STATUS_LABEL.planned], '计划中');
   assert.equal(dict.en[status.SESSION_STATUS_LABEL.planned], 'Planned');
-  // ③ Agent 树不再用 done 作筛选键；closed 显示已完成、failed 单列失败
-  const tree = readFileSync(new URL('../../src/client/features/agents/AgentTree.tsx', import.meta.url), 'utf8');
-  assert.ok(!/done: 0|TREE_STATES|'idle', 'done'/.test(tree), "AgentTree must not use 'done' as a state or filter key");
-  assert.deepEqual(Object.values(status.SESSION_STATUS_LABEL).map(k => dict.zh[k]), ['计划中', '运行中', '空闲', '已完成', '失败'], 'row status words keep the aligned vocabulary');
-  assert.deepEqual(Object.values(status.SESSION_STATUS_LABEL).map(k => dict.en[k]), ['Planned', 'Running', 'Idle', 'Completed', 'Failed']);
-  assert.deepEqual([...status.TREE_FILTER_STATES], ['running', 'closed'], 'the tree status filter is All + Running + Completed (closed)');
-  assert.equal(dict.zh[status.SESSION_STATUS_LABEL.closed], '已完成');
-  assert.equal(dict.en[status.SESSION_STATUS_LABEL.closed], 'Completed');
+  // ③ 会话 closed 显示已关闭（调整 16：不再复用 agents.tree.st.completed）
+  assert.deepEqual(Object.values(status.SESSION_STATUS_LABEL).map(k => dict.zh[k]), ['计划中', '运行中', '空闲', '已关闭', '失败'], 'session status words keep the aligned vocabulary');
+  assert.deepEqual(Object.values(status.SESSION_STATUS_LABEL).map(k => dict.en[k]), ['Planned', 'Running', 'Idle', 'Closed', 'Failed']);
+  assert.equal(status.SESSION_STATUS_LABEL.closed, 'session.status.closed');
+  assert.equal(dict.zh[status.SESSION_STATUS_LABEL.closed], '已关闭');
+  assert.equal(dict.en[status.SESSION_STATUS_LABEL.closed], 'Closed');
   assert.equal(dict.zh[status.SESSION_STATUS_LABEL.failed], '失败');
   // ④ todo / done 只允许出现在 shared/status.ts 的 LEGACY 边界
   const client = readdirSync(new URL('../../src/client', import.meta.url), { recursive: true })
@@ -162,7 +159,7 @@ test('wordbook: the six known status-word deviations no longer exist', () => {
   for (const key of ['agents.tree.st.blocked', 'agents.tree.st.terminated', 'agents.tree.st.unbound', 'tasks.filterPending', 'tasks.attention.label']) {
     assert.ok(!Object.hasOwn(dict.zh, key) && !Object.hasOwn(dict.en, key), `enum-external key must be deleted: ${key}`);
   }
-  assert.deepEqual(Object.keys(dict.zh).filter(k => k.startsWith('agents.tree.st.')).sort(), [...status.SESSION_STATUSES].map(s => status.SESSION_STATUS_LABEL[s]).sort(), 'agents.tree.st.* holds exactly the five session enum words');
+  assert.deepEqual(Object.keys(dict.zh).filter(k => k.startsWith('agents.tree.st.')).sort(), ['agents.tree.st.completed', 'agents.tree.st.failed', 'agents.tree.st.idle', 'agents.tree.st.planned', 'agents.tree.st.running'], 'legacy agents.tree.st.* keys remain, but closed now maps to session.status.closed');
   assert.ok(!Object.values(dict.zh).includes('等待中'), 'no enum-external status words');
 });
 

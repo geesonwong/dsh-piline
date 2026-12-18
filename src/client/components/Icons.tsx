@@ -83,6 +83,8 @@ export const WsChevron = ({ open }: { open?: boolean }) => <PathIcon name="chevr
 
 export const FunnelIcon = ({ size = 13 }: { size?: number }) => <PathIcon name="funnel" size={size} />;
 
+export const FocusIcon = ({ size = 13 }: { size?: number }) => <PathIcon name="focus" size={size} />;
+
 export const SortIcon = ({ size = 13 }: { size?: number }) => <PathIcon name="sort" size={size} />;
 
 export const ArchiveIcon = ({ size = 13 }: { size?: number }) => <PathIcon name="archive" size={size} />;
@@ -90,6 +92,12 @@ export const ArchiveIcon = ({ size = 13 }: { size?: number }) => <PathIcon name=
 export const UnarchiveIcon = ({ size = 13 }: { size?: number }) => <PathIcon name="unarchive" size={size} />;
 
 export const BackIcon = ({ size = 14 }: { size?: number }) => <PathIcon name="back" size={size} />;
+
+export const ColumnsAllIcon = ({ size = 13 }: { size?: number }) => <PathIcon name="colsAll" size={size} />;
+
+export const BoltIcon = ({ size = 13 }: { size?: number }) => <PathIcon name="bolt" size={size} />;
+
+export const ColumnsMinIcon = ({ size = 13 }: { size?: number }) => <PathIcon name="colsMin" size={size} />;
 
 /* ===== 图标基座（原 icon-base.tsx） ===== */
 // 破环（T014 S1）：从 Icons.tsx 下沉的图标基座（Svg/PathIcon/PATH_ICOS/LangIcon），供 i18n 与 Icons 单向依赖。
@@ -116,7 +124,11 @@ export const PATH_ICONS: Record<string, { viewBox: string; paths: string[]; stro
   kindAgent: { viewBox: '0 0 16 16', paths: ['M4.5 4.5h7v7h-7zM2.5 6.5h2M11.5 6.5h2M2.5 9.5h2M11.5 9.5h2M6.5 2.5v2M9.5 2.5v2M6.5 11.5v2M9.5 11.5v2'], strokeWidth: 1.4 },
   kindHuman: { viewBox: '0 0 16 16', paths: ['M8 3a2.4 2.4 0 1 1 0 4.8A2.4 2.4 0 0 1 8 3zM3.5 13c.6-2.6 2.4-4 4.5-4 .6 0 1.2.1 1.7.3'], strokeWidth: 1.4 },
   funnel: { viewBox: '0 0 14 14', paths: ['M1.6 2.4h10.8L8.5 7.3v4.5L5.5 9.6V7.3z'], strokeWidth: 1.3 },
+  focus: { viewBox: '0 0 14 14', paths: ['M7 2.1a4.9 4.9 0 1 0 0 9.8 4.9 4.9 0 0 0 0-9.8Z', 'M7 5.4a1.6 1.6 0 1 0 0 3.2 1.6 1.6 0 0 0 0-3.2Z'], strokeWidth: 1.3 },
   sort: { viewBox: '0 0 14 14', paths: ['M2.2 3.6h9.6M2.2 7h6.4M2.2 10.4h3.2'], strokeWidth: 1.3 },
+  colsAll: { viewBox: '0 0 14 14', paths: ['M1.8 2.2h2.6v9.6H1.8zM5.7 2.2h2.6v9.6H5.7zM9.6 2.2h2.6v9.6H9.6z'], strokeWidth: 1.2 },
+  bolt: { viewBox: '0 0 14 14', paths: ['M7.8 1.4 3 8h3.2l-.6 4.6L11.4 6H8.2z'], strokeWidth: 1.2 },
+  colsMin: { viewBox: '0 0 14 14', paths: ['M1.8 4.2h10.4M1.8 9.8h5.2'], strokeWidth: 1.4 },
   kindCollab: { viewBox: '0 0 16 16', paths: ['M5 3.2a2 2 0 1 1 0 4 2 2 0 0 1 0-4zM1.8 13c.5-2.3 1.8-3.5 3.2-3.5.8 0 1.6.3 2.2.8M9.5 4h4.5v4.5H9.5zM11.75 5.5v1.5M11 6.25h1.5'], strokeWidth: 1.4 },
   archive: { viewBox: '0 0 14 14', paths: ['M1.8 3h10.4v2.6H1.8zM3 5.6h8v5.6H3zM5.6 7.8h2.8'], strokeWidth: 1.25 },
   unarchive: { viewBox: '0 0 14 14', paths: ['M1.8 3h10.4v2.6H1.8zM3 5.6h8v5.6H3zM7 10.9V7.9M5.4 9.5 7 7.9l1.6 1.6'], strokeWidth: 1.25 },

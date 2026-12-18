@@ -93,6 +93,37 @@ export function useResize<T extends Element>(
     return () => { ro.disconnect(); window.removeEventListener('resize', apply); }; }, deps);
 }
 
+/** v0.5 调整 15：元素是否在视口内（IntersectionObserver 的唯一实现，不在别处再写一份）。
+    没有 IntersectionObserver 时恒为 true（按可见处理）；返回 [ref, inView]，ref 挂到要观察的元素上。 */
+export function useInViewport<T extends Element>(): [{ current: T | null }, boolean] {
+  const ref = useRef<T | null>(null);
+  const [inView, setInView] = useState(true);
+  useLayoutEffect(() => {
+    const el = ref.current; if (!el) return;
+    if (typeof IntersectionObserver === 'undefined') { setInView(true); return; }
+    const io = new IntersectionObserver((entries) => { for (const entry of entries) setInView(entry.isIntersecting); }, { threshold: 0 });
+    io.observe(el);
+    return () => io.disconnect();
+  }, []);
+  return [ref, inView];
+}
+
+/** 减少动态效果：查询与订阅的唯一共享实现（NodeTrack / RunnerClip 共用，不在别处再写 matchMedia）。 */
+export const prefersReducedMotion = (): boolean => typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+export function useReducedMotion(): boolean {
+  const [reduce, setReduce] = useState(prefersReducedMotion);
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const sync = () => setReduce(mq.matches);
+    sync();
+    mq.addEventListener?.('change', sync);
+    return () => mq.removeEventListener?.('change', sync);
+  }, []);
+  return reduce;
+}
+
 /** ST-07：点外关闭的唯一实现（pointerdown/mousedown/focusin 由调用方按原语义指定）。 */
 export function useOutsideClose(
   ref: { current: Node | null } | null,

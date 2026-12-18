@@ -26,9 +26,6 @@ export type NodeStatus = NodeDisplayStatus | NodeOverlayStatus;
 export const SESSION_STATUSES = ['planned', 'running', 'idle', 'closed', 'failed'] as const;
 
 export type SessionStatus = (typeof SESSION_STATUSES)[number];
-/** Agent 树筛选条 = 「全部」+ 这两项（已完成含 failed）。 */
-
-export const TREE_FILTER_STATES: readonly SessionStatus[] = ['running', 'closed'];
 /** 任务页「需要你关注」的 5 个正交标记（D3）。 */
 
 export const ATTENTION_FLAGS = ['awaiting_confirm', 'needs_handling', 'ask_pending', 'rework_limit',
@@ -60,17 +57,18 @@ export const NODE_STATUS_LABEL: Record<NodeStatus, string> = { not_started: 'can
   paused: 'canvas.nodeStatus.paused' };
 
 export const SESSION_STATUS_LABEL: Record<SessionStatus, string> = { planned: 'agents.tree.st.planned',
-  running: 'agents.tree.st.running', idle: 'agents.tree.st.idle', closed: 'agents.tree.st.completed',
+  running: 'agents.tree.st.running', idle: 'agents.tree.st.idle', closed: 'session.status.closed',
   failed: 'agents.tree.st.failed' };
 
 export const ATTENTION_LABEL: Record<AttentionFlag,
   string> = { awaiting_confirm: 'attention.awaitingConfirm', needs_handling: 'attention.needsHandling',
   ask_pending: 'attention.askPending', rework_limit: 'attention.reworkLimit',
   owner_unavailable: 'attention.ownerUnavailable' };
-/** LEGACY：Host 视图里环节的旧 UI 状态名（todo/done/blocked）→ 词表键，只用于显示兜底。 */
+/** LEGACY：Host 视图里环节的旧 UI 状态名（todo/done/blocked/stuck）→ 词表键，只用于显示兜底。 */
 
 export const LEGACY_STATUS_LABEL: Record<string, string> = { todo: 'canvas.nodeStatus.todo',
   running: 'canvas.nodeStatus.running', blocked: 'canvas.nodeStatus.stuck',
+  stuck: 'canvas.nodeStatus.stuck',
   paused: 'canvas.nodeStatus.paused', done: 'canvas.nodeStatus.done',
   terminated: 'canvas.nodeStatus.terminated' };
 /** Task state machine (§3.2). Archive is a marker, not a status transition. */

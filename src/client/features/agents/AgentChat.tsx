@@ -15,7 +15,7 @@ import {
   chatEffortOptions, chatModelGroups, chatRefPayload, chatStartPayload, chatsOfAgent, chatStatusOf, effectiveChatEffort,
   rememberedChatEffort, rememberedChatModel,
 } from './agentChatLogic';
-import { isArchived } from './treeFilter';
+import { isArchived } from '../../lib/task-logic';
 import type { UiRow } from '../../lib/types';
 
 /** 卡片 / 详情页上的唯一入口：「对话」按钮。真人不渲染；没有可用的项目工作区会话（全局面板未绑定工作区）时禁用并提示。 */
