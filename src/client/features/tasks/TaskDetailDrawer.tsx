@@ -165,11 +165,12 @@ export function TaskDetailDrawer(props: UiRow) {
         {TABS.map(([key, lbl]) => <button key={key} role="tab" type="button" className={'pl-tab' + (tab === key ? ' on' : '')} aria-selected={tab === key} tabIndex={tab === key ? 0 : -1} aria-controls={'pl-pane-' + key} id={'pl-tab-' + key} onClick={() => selectTab(key)}>{tr(lbl)}</button>)}</div>
       <div className="pl-drawer-panes">
         <div className="pl-pane" role="tabpanel" id="pl-pane-b" aria-labelledby="pl-tab-b" hidden={tab !== 'b'}>
-          {desc ? <div className={'pl-md pl-desc' + (descLong && !descOpen ? ' clamp' : '')} data-testid="drawer-desc" dangerouslySetInnerHTML={{ __html: renderMarkdown(desc) }} /> : <span className="pl-muted">{tr('tasks.detail.descEmpty')}</span>}
+          <div className="pl-gsec" data-testid="drawer-sec-description">{tr('tasks.detail.groupDescription')}</div>
+          {desc ? <div className={'pl-md pl-desc' + (descLong && !descOpen ? ' clamp' : '')} data-testid="drawer-desc" dangerouslySetInnerHTML={{ __html: renderMarkdown(desc) }} /> : <div className="pl-md pl-desc" data-testid="drawer-desc"><span className="pl-muted">{tr('tasks.detail.descEmpty')}</span></div>}
           {descLong ? <button className="pl-desc-toggle" onClick={() => setDescOpen(v => !v)}>{tr(descOpen ? 'tasks.detail.descLess' : 'tasks.detail.descMore')}</button> : null}
-          <div className="pl-gsec">{tr('tasks.detail.groupBasic')}</div>
+          <div className="pl-gsec" data-testid="drawer-sec-attrs">{tr('tasks.detail.groupBasic')}</div>
           <div className="pl-attrs">{attrs.map(([k, v]) => <div className="pl-attr" key={k}><span className="k">{k}</span><span className="v">{v}</span></div>)}</div>
-          <div className="pl-gsec">{tr('tasks.detail.groupNote')}</div>
+          <div className="pl-gsec" data-testid="drawer-sec-notes">{tr('tasks.detail.groupNote')}</div>
           {Object.keys(note).length ? <div className="pl-note">{Object.entries(note).sort(([a], [b]) => a.localeCompare(b)).map(([k, v]) => (
             <div className="pl-note-item" key={k}><div className="pl-note-head"><span className="pl-note-key" title={k}>{k}</span><span className="pl-note-acts">
               <button className="pl-note-act" onClick={() => setNoteEdit({ key: k, value: String(v), isNew: false, error: null })}>{tr('common.edit')}</button>
@@ -185,7 +186,7 @@ export function TaskDetailDrawer(props: UiRow) {
           {diagRows.length ? <div className="pl-diag" data-testid="pl-diag"><div className="pl-gsec">{tr('tasks.diag.title')}</div>
             {diagRows.map((r) => <div className="pl-dyn-row" key={r.nodeId} title={r.lines.join(' · ')}><StatusIcon status="running" size={13} /><span className="pl-dyn-ev"><strong>{r.nodeName}</strong>{r.lines.map((l, i) => <span key={i} className="pl-chip">{l}</span>)}</span></div>)}
           </div> : null}
-          <div className="pl-gsec dyn">{tr('tasks.detail.dynamicLabel')}</div>
+          <div className="pl-gsec" data-testid="drawer-sec-activity">{tr('tasks.detail.dynamicLabel')}</div>
           <div className="pl-dyn">{dynItems.length ? dynItems.map((row, i) => <div className="pl-dyn-row" key={row.id || i} title={row.text}><span className="pl-tl-dot" aria-hidden="true" />{row.code ? <code className="pl-dyn-code">{row.code}</code> : <span className="pl-dyn-ev">{row.text}</span>}{friendlyTimeCell(row.at)}</div>)
             : <div className="pl-dyn-row"><StatusIcon status={focusNode ? nodeDisplayStatus(focusNode) : 'todo'} size={13} /><span className="pl-dyn-ev">{summaryText}</span><span className="pl-derived">{tr('tasks.detail.eventDerived')}</span></div>}</div>
           {dynamics.length > dynLimit ? <button className="pl-desc-toggle" onClick={() => setDynLimit(v => v + DYN_PAGE)}>{tr('tasks.detail.dynMore')}</button> : null}</div>
