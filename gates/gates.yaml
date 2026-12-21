@@ -1,0 +1,45 @@
+# 门禁唯一登记源（T017）。每条 7 字段：id / title / tier / trigger / check / test / doc。
+# 运行器 gates/run.mjs 只解析固定子集：顶层两个列表；条目为单层 `key: value`；trigger 为字符串列表。
+# 改门禁先改本文件，再 `node gates/run.mjs --generate-readme`，最后同步 docs/engineering/gates.md。
+gates:
+- id: typecheck
+  title: strict 类型检查（AGENTS.md §4 门禁 1）
+  tier: commit
+  trigger:
+  - '**'
+  check: npx tsc --noEmit
+  test: npx tsc --noEmit
+  doc: docs/engineering/gates.md
+- id: build
+  title: 重建 lib/ 产物（AGENTS.md §4 门禁 2）
+  tier: commit
+  trigger:
+  - '**'
+  check: node scripts/build.mjs
+  test: node scripts/build.mjs
+  doc: docs/engineering/gates.md
+- id: tests
+  title: 全量测试，读 lib/ 产物（AGENTS.md §4 门禁 3）
+  tier: commit
+  trigger:
+  - '**'
+  check: node --test tests/*/*.test.mjs
+  test: node --test tests/*/*.test.mjs
+  doc: docs/engineering/gates.md
+- id: db-verify
+  title: 双库五维不变量（AGENTS.md §4 门禁 4）
+  tier: commit
+  trigger:
+  - '**'
+  check: node db/verify.mjs
+  test: node db/verify.mjs
+  doc: docs/engineering/gates.md
+- id: gates-selftest
+  title: 门禁运行器与检查器自测（kit-gate §3 第 5 条）
+  tier: commit
+  trigger:
+  - gates/**
+  check: node --test gates/node/tests/*.test.mjs
+  test: node --test gates/node/tests/*.test.mjs
+  doc: docs/engineering/gates.md
+waivers: []
