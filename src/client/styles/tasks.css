@@ -220,6 +220,9 @@ button.pl-track-owner:hover{text-decoration:underline;text-underline-offset:2px}
 .pl-pane-fill{padding:10px 14px 12px;display:flex;flex-direction:column;overflow:hidden}.pl-pane[hidden],.pl-pipe-col.folded .pl-pipe-body{display:none}
 .pl-drawer-flow{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;gap:8px;margin:0;padding:10px 12px 8px}
 .pl-drawer-flow .pl-canvas-wrap{flex:1 1 auto;min-height:0;overflow:hidden;display:flex;align-items:flex-start;justify-content:center}
+/* v0.7.0 T018：节点流程页用工作流页的自动排法（TaskDetailDrawer 的 DrawerFlow），节点格子也取工作流页尺寸（普通 240×108、起止 46×46）；卡片内容纵向居中、不可点。 */
+.pl-drawer-flow .pl-gnode{width:240px;min-height:108px;display:flex;flex-direction:column;justify-content:center;gap:6px;cursor:default}
+.pl-drawer-flow .pl-gnode.marker{width:46px;min-height:46px;border-radius:23px;gap:1px}
 .pl-fit{flex:1 1 auto;min-height:0;width:100%;overflow:hidden;position:relative} .pl-fit-inner{position:absolute;left:50%;top:50%;transform-origin:center center}
 .pl-fit.pl-fit-scroll{overflow-y:auto;overflow-x:hidden} .pl-fit-natural{position:static;width:max-content;margin:0 auto;transform-origin:top center}
 /* v0.7.0 T018：描述与 Task Note 值由 marked 渲染成块级 HTML（单次换行已是 <br>），容器不再叠 pre-wrap——叠了会把标签间的换行符再显示一次，段落间空出两行。块间距显式走令牌；列表项之间不另加外边距。 */

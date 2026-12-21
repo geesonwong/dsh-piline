@@ -11,9 +11,12 @@ import { scopeRectOf } from '../../bridge/overlay';
 import { StatusIcon, FolderGlyph, WsChevron, Svg, S } from '../../components/Icons';
 import { TaskProgress } from '../../components/Avatar';
 import { ConfirmButton, FOCUSABLE, useDialogFocus, useScopeRect, scopedStyle } from '../../components/Modal';
-import { FitToBox, TaskFlowCanvas, CanvasLegend } from '../../components/FlowCanvasCore';
+import { FitToBox, CanvasLegend, CanvasArrows, CanvasEdgeLayer, CanvasNodeFrame } from '../../components/FlowCanvasCore';
+import type { CanvasWire } from '../../components/FlowCanvasCore';
+import { NodeKindIcon } from '../../components/Icons';
+import { Avatar } from '../../components/Avatar';
 import { renderMarkdown } from '../../lib/text-utils';
-import { taskFlowLayout } from '../../lib/canvas-math';
+import { wfLayout, wfRows, wfReworkBulge, wfEdgePath, wfSizeOf } from '../../lib/canvas-math';
 import { isClosedTaskStatus, taskStatusOf } from '../../../shared/status';
 import { isNoteKeyValid } from '../../../shared/note-key';
 import { copyToast } from '../shells/PanelShell';
@@ -67,11 +70,6 @@ export function TaskDetailDrawer(props: UiRow) {
   useOutsideClose(panelRef, closeStable, { active: !editOpen });
   const terminate = async () => { const r = await act('task.terminate', { taskId: task.id }); if (r.ok) { closeStable(); return; } if (/Unknown action/i.test(r.error || '')) setTermUnsupported(true); };
   const nodes = task.nodes || [];
-  const flowLayout = useMemo(() => {
-    const mapped = nodes.map((n: UiRow) => ({ ...n, key: n.id || n.templateKey || n.displayId }));
-    const laid = taskFlowLayout(mapped, (task.edges || []).map((e: UiRow) => ({ ...e, fromKey: e.fromId || e.fromKey, toKey: e.toId || e.toKey })), { vertical: true });
-    return mapped.map((n: UiRow) => { const p = laid.pos.get(n.key) || { x: 0, y: 0 }; return { key: n.key, x: p.x, y: p.y, role: n.nodeRole }; });
-  }, [nodes, task.edges]);
 
   const agentsById = agents instanceof Map ? agents : agentById(agents || []);
   const normal = nodes.filter((n: UiRow) => n.nodeRole === 'normal'), st = taskSegments(task), pri = priorityBadge(task.priority), leadAgent = agentsById.get(task.l1AgentId);
@@ -198,8 +196,51 @@ export function TaskDetailDrawer(props: UiRow) {
             : <div className="pl-dyn-row"><StatusIcon status={focusNode ? nodeDisplayStatus(focusNode) : 'todo'} size={13} /><span className="pl-dyn-ev">{summaryText}</span><span className="pl-derived">{tr('tasks.detail.eventDerived')}</span></div>}</div>
           {dynamics.length > dynLimit ? <button className="pl-desc-toggle" onClick={() => setDynLimit(v => v + DYN_PAGE)}>{tr('tasks.detail.dynMore')}</button> : null}</div>
         <div className="pl-pane pl-pane-fill" role="tabpanel" id="pl-pane-c" aria-labelledby="pl-tab-c" hidden={tab !== 'c'}><WorkspaceFiles task={task} setToast={setToast} sessionId={sessionId} ctx={ctx} workspacePath={workspacePath} /></div>
-        <div className="pl-pane pl-pane-fill" role="tabpanel" id="pl-pane-d" aria-labelledby="pl-tab-d" hidden={tab !== 'd'}>{nodes.length ? <div className="pl-drawer-flow"><FitToBox mode="width"><TaskFlowCanvas nodes={nodes} edges={task.edges || []} agents={agentsById} instance layoutOverride={flowLayout} /></FitToBox><div className="pl-canvas-foot"><CanvasLegend /><span>{tr('canvas.instanceHint')}</span></div></div> : smallMuted(tr('tasks.detail.noNodes'))}</div>
+        <div className="pl-pane pl-pane-fill" role="tabpanel" id="pl-pane-d" aria-labelledby="pl-tab-d" hidden={tab !== 'd'}>{nodes.length ? <div className="pl-drawer-flow"><FitToBox mode="width"><DrawerFlow nodes={nodes} edges={task.edges || []} agents={agentsById} /></FitToBox><div className="pl-canvas-foot"><CanvasLegend /><span>{tr('canvas.instanceHint')}</span></div></div> : smallMuted(tr('tasks.detail.noNodes'))}</div>
       </div></div></div>);
+}
+
+/* v0.7.0 T018：「节点流程」页改用工作流页的同一套自动排法——canvas-math 的 wfLayout（单列、按环节顺序）、wfEdgePath ＋ wfReworkBulge
+   （返工线从右侧绕出），节点格子与画布尺寸算法都取工作流页的值（wfSizeOf、右边距 34、下边距 30、最小 340×240）。
+   不再用「同级节点横排」的 taskFlowLayout，也不保留手工拖动位置（需求文档执行口径）。卡片内容沿用原任务画布：环节名、Agent、状态图标。 */
+function DrawerFlow({ nodes, edges, agents }: { nodes: UiRow[]; edges: UiRow[]; agents: UiRow }) {
+  const keyed = useMemo(() => (nodes || []).map((n: UiRow) => ({ ...n, key: n.id || n.key })), [nodes]);
+  const wired = useMemo(() => (edges || []).map((e: UiRow) => ({ ...e, fromKey: e.fromId || e.fromKey, toKey: e.toId || e.toKey, kind: e.kind || 'flow' })), [edges]);
+  const { placed, size } = useMemo(() => {
+    const { pos } = wfLayout(keyed, wired);
+    const placed: UiRow[] = keyed.map((n: UiRow) => { const p: { x: number; y: number } = pos.get(n.key) || { x: 40, y: 40 }; return { ...n, x: p.x, y: p.y }; });
+    let w = 340, h = 240; for (const n of placed) { const s = wfSizeOf(n.nodeRole); w = Math.max(w, n.x + s.w + 34); h = Math.max(h, n.y + s.h + 30); }
+    return { placed, size: { w, h } };
+  }, [keyed, wired]);
+  const rowOf = useMemo(() => wfRows(placed, wired), [placed, wired]), byKey = useMemo(() => new Map(placed.map((n: UiRow) => [n.key, n])), [placed]);
+  const wires: CanvasWire[] = [];
+  wired.forEach((e: UiRow, i: number) => {
+    const a = byKey.get(e.fromKey), b = byKey.get(e.toKey); if (!a || !b) return;
+    const kind = e.kind || 'flow', g = wfEdgePath(a, b, kind, kind === 'rework' ? wfReworkBulge(rowOf, wired, e.fromKey, e.toKey) : 0);
+    const label = e.label || (kind === 'rework' && e.maxIterations ? tr('canvas.reworkTag', { n: e.maxIterations }) : '');
+    wires.push({ key: 'e' + i, d: g.d, className: 'pl-gedge' + (kind === 'rework' ? ' loop' : ''), markerEnd: kind === 'rework' ? 'url(#pl-arrow-loop)' : 'url(#pl-arrow)',
+      ...(label ? { label, labelClass: 'pl-glabel', labelX: g.lx, labelY: g.ly } : {}) });
+  });
+  return (<div className="pl-canvas-wrap" role="application" aria-label={tr('canvas.instanceTitle')}>
+    <div className="pl-canvas" style={{ width: size.w, height: size.h }}>
+      <svg className="pl-edges" viewBox={`0 0 ${size.w} ${size.h}`} preserveAspectRatio="none" aria-hidden="true">
+        <CanvasArrows arrow="pl-arrow" loop="pl-arrow-loop" width={6} /><CanvasEdgeLayer wires={wires} />
+      </svg>
+      {placed.map((n: UiRow) => {
+        const st = nodeDisplayStatus(n), done = st === 'done' || st === 'completed', attrs = { 'data-testid': 'drawer-flow-node' };
+        if (n.nodeRole === 'start' || n.nodeRole === 'end' || n.kind === 'marker') return (
+          <CanvasNodeFrame key={n.key} className={'pl-gnode marker ' + (n.nodeRole === 'start' ? 'start' : 'end') + (done ? ' is-done' : '')} style={{ left: n.x, top: n.y }} attrs={attrs}>
+            <div className="marker-icon">{n.nodeRole === 'start' ? '▶' : '■'}</div>
+            <div className="marker-label">{n.name || tr(n.nodeRole === 'start' ? 'canvas.startLabel' : 'canvas.endLabel')}</div>
+            <span className="gstatus"><StatusIcon status={st} size={13} /></span></CanvasNodeFrame>);
+        const statusCls = done ? 'is-done' : st === 'running' ? 'is-run' : (st === 'blocked' || st === 'awaiting') ? 'is-block' : '', agent = agents.get(n.assigneeAgentId || n.agentId);
+        return (<CanvasNodeFrame key={n.key} className={'pl-gnode ' + statusCls} style={{ left: n.x, top: n.y }} attrs={attrs}>
+          <span className="gstatus"><StatusIcon status={st} size={16} /></span>
+          <div className="gname">{n.displayId ? `${n.displayId} ` : ''}{n.name}{n.nodeRole === 'normal' ? <NodeKindIcon kind={n.kind} size={10} /> : null}</div>
+          <div className="gagent">{agent ? [<Avatar agent={agent} key="a" />, <span key="n">{agent.displayName || agent.name}</span>] : <span>{tr('canvas.unassigned')}</span>}</div>
+        </CanvasNodeFrame>);
+      })}
+    </div></div>);
 }
 
 /* ===== 工作空间文件浏览器（原 WorkspaceFiles.tsx） ===== */
