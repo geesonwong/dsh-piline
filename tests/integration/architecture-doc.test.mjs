@@ -43,14 +43,14 @@ test('S7 文档守卫：源码文件数与 schema 表/索引/触发器计数与�
 
   const w = schemaCounts(readFileSync(join(ROOT, 'db/workspace/schema.sql'), 'utf8'));
   const g = schemaCounts(readFileSync(join(ROOT, 'db/global/schema.sql'), 'utf8'));
-  assert.deepEqual(w, { tables: 24, indexes: 39, triggers: 28 });
+  assert.deepEqual(w, { tables: 22, indexes: 37, triggers: 28 });
   assert.deepEqual(g, { tables: 13, indexes: 9, triggers: 22 });
   assert.ok(doc.includes(`${w.tables} 表 · ${w.indexes} 索引 · ${w.triggers} 触发器`), '工作区表/索引/触发器行必须与 schema 实测一致');
   assert.ok(doc.includes(`${g.tables} 表 · ${g.indexes} 索引 · ${g.triggers} 触发器`), '全局表/索引/触发器行必须与 schema 实测一致');
 });
 
-test('S7 文档守卫：schema 版本常量与文档一致（工作区 v32 / 全局 v25）', () => {
-  assert.equal(WORKSPACE_SCHEMA_VERSION, 32);
+test('S7 文档守卫：schema 版本常量与文档一致（工作区 v33 / 全局 v25）', () => {
+  assert.equal(WORKSPACE_SCHEMA_VERSION, 33);
   assert.equal(GLOBAL_SCHEMA_VERSION, 25);
   assert.ok(doc.includes(`工作区 v${WORKSPACE_SCHEMA_VERSION} / 全局 v${GLOBAL_SCHEMA_VERSION}`), '文档中的 schema 版本与 migrator 常量一致');
   assert.equal(doc.includes('工作区 v28'), false, '文档不得再把旧 schema v28 当现行版本');

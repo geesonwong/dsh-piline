@@ -77,7 +77,7 @@ test('v1 database migrates to the current schema once, keeps rows, and reopens c
     const agentCols = db.prepare("SELECT name FROM pragma_table_info('agents')").all().map(c => c.name);
     assert.ok(!agentCols.includes('model') && !agentCols.includes('models_json'), 'v24 dropped agents.model/models_json');
     assert.ok(db.prepare("SELECT name FROM pragma_table_info('graph_sessions')").all().map(c => c.name).includes('model'), 'v24 added graph_sessions.model');
-    for (const table of ['agent_sessions', 'node_leases', 'dispatches', 'task_events', 'human_asks', 'agent_consults', 'task_notices', 'agent_tool_audit', 'schema_migrations']) {
+    for (const table of ['agent_sessions', 'node_leases', 'dispatches', 'task_events', 'task_requests', 'agent_tool_audit', 'schema_migrations']) {
       assert.ok(db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name=?").get(table), `${table} created`);
     }
     for (const legacyTable of ['agent_messages', 'events', 'task_revisions', 'reminders']) {
@@ -304,7 +304,7 @@ test('agent tree exposes L0/L1/L2 with contract fields and reflects exits', asyn
     const task = svc.db.prepare('SELECT status,status_reason FROM tasks WHERE id=?').get(run.taskId);
     assert.equal(task.status, 'running');
     assert.equal(task.status_reason, null);
-    assert.equal(svc.db.prepare("SELECT count(*) n FROM task_notices WHERE task_id=? AND kind='escalate'").get(run.taskId).n, 0, 'no false "blocked" notice for a top-level L1');
+    assert.equal(svc.db.prepare("SELECT count(*) n FROM task_requests WHERE kind='notice' AND task_id=? AND variant='escalate'").get(run.taskId).n, 0, 'no false "blocked" notice for a top-level L1');
     assert.equal(tree.flat.find(n => n.sessionId === run.l1SessionId).parentSessionId, null, 'top-level L1 is a root in the agent tree, not a child of the L0');
   } finally { close(svc, root); }
 });

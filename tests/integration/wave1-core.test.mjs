@@ -185,7 +185,7 @@ test('multi-workspace sweepExpiredAsks expires overdue asks in non-active worksp
     const runA = await svc.runTask({ graphId: gA.id, title: 'A任务', description: '正文' }, { id: 'main-a' });
     const askA = await svc.askUser(runA.l1SessionId, { question: 'A区问题？' });
     const dbA = svc.db;
-    dbA.prepare('UPDATE human_asks SET timeout_at=? WHERE id=?').run(Date.now() - 1000, askA.messageId);
+    dbA.prepare('UPDATE task_requests SET timeout_at=? WHERE kind=\'ask\' AND id=?').run(Date.now() - 1000, askA.messageId);
 
     // Now switch active service.db to workspace B
     svc.state('main-b');
@@ -194,8 +194,8 @@ test('multi-workspace sweepExpiredAsks expires overdue asks in non-active worksp
     // Sweep must still expire workspace A's ask without touching workspace B
     const expired = await sweepExpiredAsks(svc);
     assert.equal(expired, 1, 'expired workspace A ask even while active db is workspace B');
-    assert.equal(dbA.prepare('SELECT status FROM human_asks WHERE id=?').get(askA.messageId).status, 'expired');
-    assert.equal(dbA.prepare("SELECT count(*) n FROM task_notices WHERE task_id=? AND kind='escalate'").get(runA.taskId).n, 1);
+    assert.equal(dbA.prepare('SELECT status FROM task_requests WHERE kind=\'ask\' AND id=?').get(askA.messageId).status, 'expired');
+    assert.equal(dbA.prepare("SELECT count(*) n FROM task_requests WHERE kind='notice' AND task_id=? AND variant='escalate'").get(runA.taskId).n, 1);
   } finally {
     svc.close();
     rmSync(root, { recursive: true, force: true });
@@ -312,7 +312,7 @@ test('v17 -> v18 migration heals pre-existing orphan FK rows cleanly with zero r
       migrationsDir: join(here, 'db/workspace'),
     });
     try {
-      assert.equal(opened.schemaVersion, 32);
+      assert.equal(opened.schemaVersion, 33);
       assert.deepEqual(opened.db.prepare('PRAGMA foreign_key_check').all(), [], 'zero FK violations after upgrade');
       assert.equal(opened.db.prepare("SELECT count(*) n FROM tasks WHERE id='t-live'").get().n, 1, 'live task preserved');
       assert.equal(opened.db.prepare("SELECT assignee_session_id FROM nodes WHERE id='n-live'").get().assignee_session_id, null, 'dangling instance ref nulled');

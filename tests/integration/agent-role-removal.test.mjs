@@ -25,6 +25,21 @@ const tableBody = (sql, table) => {
 };
 const schemaColumnNames = (sql, table) => [...tableBody(sql, table).matchAll(/^\s{2}([a-z_]+)\s+/gm)].map(m => m[1]);
 
+/* 夹具造数：v31 库里通信还是三张老表（033 之前）。终态 schema 已是请求表，这里换回 v32 形态的三张老表。 */
+const LEGACY_COLLAB_V32 = `
+DROP TABLE task_requests;
+CREATE TABLE human_asks (id TEXT PRIMARY KEY NOT NULL, root_session_id TEXT NOT NULL, task_id TEXT REFERENCES tasks(id) ON DELETE CASCADE, node_id TEXT REFERENCES nodes(id) ON DELETE SET NULL, actor_agent_id TEXT REFERENCES agents(id) ON DELETE SET NULL, actor_session_id TEXT REFERENCES agent_sessions(id) ON DELETE SET NULL, actor_runtime_session_id TEXT, question TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '', options_json TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(options_json)), multi INTEGER NOT NULL DEFAULT 0 CHECK (multi IN (0,1)), batch_id TEXT NOT NULL DEFAULT '', seq INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','answered','expired')), answer TEXT, answered_at INTEGER, answered_by_session TEXT, timeout_at INTEGER, created_at INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER) * 1000)) STRICT;
+CREATE TABLE agent_consults (id TEXT PRIMARY KEY NOT NULL, root_session_id TEXT NOT NULL, task_id TEXT REFERENCES tasks(id) ON DELETE CASCADE, from_node_id TEXT REFERENCES nodes(id) ON DELETE SET NULL, from_agent_id TEXT REFERENCES agents(id) ON DELETE SET NULL, from_session_id TEXT REFERENCES agent_sessions(id) ON DELETE SET NULL, from_runtime_session_id TEXT, target_node_id TEXT REFERENCES nodes(id) ON DELETE SET NULL, target_agent_id TEXT REFERENCES agents(id) ON DELETE SET NULL, target_session_id TEXT REFERENCES agent_sessions(id) ON DELETE SET NULL, target_runtime_session_id TEXT, question TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','replied','unroutable')), reply_text TEXT, replied_at INTEGER, created_at INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER) * 1000)) STRICT;
+CREATE TABLE task_notices (id TEXT PRIMARY KEY NOT NULL, root_session_id TEXT NOT NULL, task_id TEXT REFERENCES tasks(id) ON DELETE CASCADE, node_id TEXT REFERENCES nodes(id) ON DELETE SET NULL, actor_agent_id TEXT REFERENCES agents(id) ON DELETE SET NULL, actor_session_id TEXT REFERENCES agent_sessions(id) ON DELETE SET NULL, actor_runtime_session_id TEXT, kind TEXT NOT NULL CHECK (kind IN ('notify','escalate','report')), level TEXT NOT NULL DEFAULT 'info' CHECK (level IN ('info','warn','error')), title TEXT NOT NULL, body TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER) * 1000)) STRICT;
+CREATE INDEX ix_human_asks_task ON human_asks(task_id, created_at DESC);
+CREATE INDEX ix_human_asks_open ON human_asks(status, created_at DESC);
+CREATE INDEX ix_human_asks_timeout ON human_asks(status, timeout_at) WHERE status = 'pending' AND timeout_at IS NOT NULL;
+CREATE INDEX ix_agent_consults_task ON agent_consults(task_id, created_at DESC);
+CREATE INDEX ix_agent_consults_target_session ON agent_consults(target_runtime_session_id);
+CREATE INDEX ix_agent_consults_route ON agent_consults(task_id, from_session_id, target_node_id, status);
+CREATE INDEX ix_task_notices_task ON task_notices(task_id, created_at DESC);
+`;
+
 test('(a) 两库终态 schema 不含 agents.role / global_agents.role', () => {
   const wsBody = schemaColumnNames(readFileSync(wsSchema, 'utf8'), 'agents');
   const gBody = schemaColumnNames(readFileSync(globalSchema, 'utf8'), 'global_agents');
@@ -40,7 +55,7 @@ test('(a) 两库终态 schema 不含 agents.role / global_agents.role', () => {
     const ws = ensureDatabase(join(root, 'ws.db'), { kind: 'workspace', schemaPath: wsSchema, workspaceId: 'role-ws', workspacePath: root });
     try {
       assert.equal(ws.schemaVersion, WORKSPACE_SCHEMA_VERSION);
-      assert.equal(WORKSPACE_SCHEMA_VERSION, 32);
+      assert.equal(WORKSPACE_SCHEMA_VERSION, 33);
       assert.equal(cols(ws.db, 'agents').includes('role'), false);
       assert.equal(cols(ws.db, 'agents').length, 14);
       assert.ok(cols(ws.db, 'agent_sessions').includes('role'), 'agent_sessions.role stays');
@@ -129,6 +144,7 @@ test('(c) v31/v24 旧库升级后 role 列消失、其余数据完整、失败�
     const wsPath = join(root, 'ws.db');
     const ws = new DatabaseSync(wsPath);
     ws.exec(readFileSync(wsSchema, 'utf8'));
+    ws.exec(LEGACY_COLLAB_V32);
     ws.exec("ALTER TABLE agents ADD COLUMN role TEXT NOT NULL DEFAULT ''");
     ws.prepare('INSERT INTO workspace_meta (id,schema_version,workspace_id,workspace_path,next_task_seq) VALUES (1,31,?,?,1)').run('role-ws', root);
     ws.prepare("INSERT INTO agents (id,workspace_id,kind,name,display_name,role,avatar_color,avatar_seed,base_prompt) VALUES ('a1','role-ws','agent','architect','Mike','架构·Arch','#123456','seed01','keep prompt')").run();
@@ -153,7 +169,7 @@ test('(c) v31/v24 旧库升级后 role 列消失、其余数据完整、失败�
 
     const up = ensureDatabase(wsPath, { kind: 'workspace', schemaPath: wsSchema, migrationsDir: migDir, workspaceId: 'role-ws', workspacePath: root });
     try {
-      assert.equal(up.schemaVersion, 32);
+      assert.equal(up.schemaVersion, 33);
       assert.equal(cols(up.db, 'agents').includes('role'), false, 'v31->v32 drops agents.role');
       assert.equal(cols(up.db, 'agents').length, 14);
       const rows = up.db.prepare('SELECT id,kind,name,display_name,avatar_color,avatar_seed,base_prompt FROM agents ORDER BY id').all();
@@ -164,7 +180,7 @@ test('(c) v31/v24 旧库升级后 role 列消失、其余数据完整、失败�
       assert.ok(cols(up.db, 'agent_sessions').includes('role'), 'v31->v32 keeps agent_sessions.role');
     } finally { up.db.close(); }
     const reopen = ensureDatabase(wsPath, { kind: 'workspace', schemaPath: wsSchema, migrationsDir: migDir, workspaceId: 'role-ws', workspacePath: root });
-    try { assert.equal(reopen.schemaVersion, 32); assert.deepEqual(reopen.upgradedVersions || [], []); }
+    try { assert.equal(reopen.schemaVersion, 33); assert.deepEqual(reopen.upgradedVersions || [], []); }
     finally { reopen.db.close(); }
 
     // --- global v24 -> v25 ---

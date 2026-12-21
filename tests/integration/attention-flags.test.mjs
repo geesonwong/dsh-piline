@@ -75,9 +75,9 @@ test('等你回答：有 status=pending 的 human_asks → ask_pending；answere
     svc.ensure(SESSION);
     const g = publishGraph(svc, '等你回答标记');
     const taskId = createTask(svc, g.id);
-    svc.db.prepare("INSERT INTO human_asks (id,root_session_id,task_id,question,status) VALUES ('ask-1','r1',?,'Q?','pending')").run(taskId);
+    svc.db.prepare("INSERT INTO task_requests (id,kind,root_session_id,task_id,recipient_kind,title,status) VALUES ('ask-1','ask','r1',?,'human','Q?','pending')").run(taskId);
     assert.ok(attOf(svc, taskId).includes('ask_pending'));
-    svc.db.prepare("UPDATE human_asks SET status='answered', answer='A' WHERE id='ask-1'").run();
+    svc.db.prepare("UPDATE task_requests SET status='answered', reply_text='A' WHERE kind=\'ask\' AND id='ask-1'").run();
     assert.ok(!attOf(svc, taskId).includes('ask_pending'));
   } finally { svc.close(); rmSync(root, { recursive: true, force: true }); }
 });
@@ -135,7 +135,7 @@ test('SQL 计数守卫：15 任务 × 4 节点，state() 仍固定查询数（�
     const ids = svc.db.prepare('SELECT id FROM tasks').all().map(r => r.id);
     ids.forEach((id, i) => {
       if (i % 3 === 0) svc.db.prepare("UPDATE nodes SET status='blocked', is_ready=0, blocked_reason='human' WHERE id=(SELECT id FROM nodes WHERE task_id=? AND template_node_key='gate')").run(id);
-      if (i % 3 === 1) svc.db.prepare("INSERT INTO human_asks (id,root_session_id,task_id,question,status) VALUES (?, 'r1', ?, 'Q', 'pending')").run(`ask-${i}`, id);
+      if (i % 3 === 1) svc.db.prepare("INSERT INTO task_requests (id,kind,root_session_id,task_id,recipient_kind,title,status) VALUES (?, 'ask', 'r1', ?, 'human', 'Q', 'pending')").run(`ask-${i}`, id);
       if (i % 3 === 2) svc.db.prepare("INSERT INTO task_events (id,task_id,subject_kind,type,payload_json) VALUES (?, ?, 'task', 'owner.unavailable', '{}')").run(`ev-${i}`, id);
     });
     const db = svc.resolveContext(SESSION).db;

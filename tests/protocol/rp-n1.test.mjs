@@ -94,7 +94,7 @@ test('bound L2 full chain: bind by agent NAME lands the session on the instance;
     // L1 consults the completed L2 node → pending, consult.incoming reaches dev-live
     const c = svc.consult(run.l1SessionId, { targetNodeKey: 'n2', question: '怎么实现的？' });
     assert.equal(c.status, 'pending');
-    const m = svc.db.prepare('SELECT * FROM agent_consults WHERE id=?').get(c.messageId);
+    const m = svc.db.prepare('SELECT *, node_id from_node_id, actor_session_id from_session_id FROM task_requests WHERE kind=\'consult\' AND id=?').get(c.messageId);
     assert.ok(m.from_session_id, 'consult row carries the asking instance');
     assert.equal(m.target_session_id, inst.id, 'consult target points at the session row');
     assert.equal(m.target_runtime_session_id, 'dev-live', 'consult keeps the DSH runtime session id');
@@ -127,7 +127,7 @@ svc.bindL2(run.l1SessionId, { childSessionId: 'dev-live', nodeId: n2.id, agentId
     // No userQuestions channel → pending; actor_session_id must be set
     const result = await svc.askUser('dev-live', { question: '用哪个库？' });
     assert.equal(result.pending, true);
-    const m = svc.db.prepare('SELECT * FROM human_asks WHERE id=?').get(result.messageId);
+    const m = svc.db.prepare('SELECT * FROM task_requests WHERE kind=\'ask\' AND id=?').get(result.messageId);
     assert.ok(m.actor_session_id, 'N1: ask rows carry the asking instance');
 
     // Inbox answer (no hanging tool call) → ask.answered pushed to dev-live
@@ -161,7 +161,7 @@ test('unbound session calling consult/ask_user/notify_user gets actor/no-instanc
       catch (e) { assert.equal(e.code, 'actor/no-instance'); }
     }
     assert.equal(
-      svc.db.prepare('SELECT (SELECT count(*) FROM agent_consults WHERE task_id=?) + (SELECT count(*) FROM human_asks WHERE task_id=?) + (SELECT count(*) FROM task_notices WHERE task_id=?) n').get(run.taskId, run.taskId, run.taskId).n,
+      svc.db.prepare('SELECT (SELECT count(*) FROM task_requests WHERE kind=\'consult\' AND task_id=?) + (SELECT count(*) FROM task_requests WHERE kind=\'ask\' AND task_id=?) + (SELECT count(*) FROM task_requests WHERE kind=\'notice\' AND task_id=?) n').get(run.taskId, run.taskId, run.taskId).n,
       0, 'nothing written',
     );
   } finally { close(svc, root); }

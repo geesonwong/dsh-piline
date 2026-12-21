@@ -93,18 +93,18 @@ test('③ 旧数据兜底：escalate 通知没有 body 时用整句标题；没�
     const { run, l2, work } = await setup(svc, '旧数据兜底');
     svc.blockNode(l2, { nodeId: work.id, reason: 'external', note: 'x' });
     /* 模拟旧版本写入：没有 body、没有 node_id */
-    svc.db.prepare("UPDATE task_notices SET body='', node_id=NULL WHERE task_id=? AND kind='escalate'").run(run.taskId);
+    svc.db.prepare("UPDATE task_requests SET body='', node_id=NULL WHERE kind=\'notice\' AND task_id=? AND variant='escalate'").run(run.taskId);
     let notices = taskView(svc, run.taskId).notices;
     assert.equal(blockedReason(notices, work.id, 1), '环节「实现环节」受阻（external）：x', '唯一受阻环节 + 唯一无环节 escalate → 用整句标题（不裁剪）');
     assert.equal(blockedReason(notices, work.id, 2), '', '受阻环节不止一个时不做无环节兜底');
     /* 再加一条无环节 escalate → 不再唯一 → 走受阻码兜底文案 */
-    const rootSid = svc.db.prepare("SELECT root_session_id FROM task_notices WHERE task_id=? LIMIT 1").get(run.taskId).root_session_id;
-    svc.db.prepare("INSERT INTO task_notices (id,root_session_id,task_id,node_id,actor_session_id,kind,level,title,body,created_at) VALUES ('n-x',?,?,NULL,NULL,'escalate','warn','另一条','',?)").run(rootSid, run.taskId, Date.now());
+    const rootSid = svc.db.prepare("SELECT root_session_id FROM task_requests WHERE kind='notice' AND task_id=? LIMIT 1").get(run.taskId).root_session_id;
+    svc.db.prepare("INSERT INTO task_requests (id,kind,root_session_id,task_id,node_id,actor_session_id,recipient_kind,status,variant,level,title,body,created_at) VALUES ('n-x','notice',?,?,NULL,NULL,'human','none','escalate','warn','另一条','',?)").run(rootSid, run.taskId, Date.now());
     notices = taskView(svc, run.taskId).notices;
     assert.equal(blockedReason(notices, work.id, 1), '', '两条无环节 escalate 不再唯一 → 空串，界面用受阻码兜底');
     /* 普通通知即使带 node_id 也不参与 */
-    svc.db.prepare("UPDATE task_notices SET node_id=? WHERE id='n-x'").run(work.id);
-    svc.db.prepare("UPDATE task_notices SET kind='notify', title='环节「实现环节」受阻：伪装' WHERE id='n-x'").run();
+    svc.db.prepare("UPDATE task_requests SET node_id=? WHERE id='n-x'").run(work.id);
+    svc.db.prepare("UPDATE task_requests SET variant='notify', title='环节「实现环节」受阻：伪装' WHERE id='n-x'").run();
     notices = taskView(svc, run.taskId).notices;
     assert.equal(blockedReason(notices, work.id, 1), '环节「实现环节」受阻（external）：x', 'notify 不命中，兜底恢复为唯一那条 escalate');
   } finally { svc.close(); rmSync(root, { recursive: true, force: true }); }
