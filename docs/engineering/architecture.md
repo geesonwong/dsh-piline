@@ -58,7 +58,7 @@
 | `design-repo.ts` | 双作用域设计表与跨表 Skill 拥有者查询（agents/agent_skills/graphs/graph_versions/graph_nodes/graph_edges/node_assignments/graph_sessions）：读写、草稿差量保存、版本快照、导出、引用计数、`SCOPE_TABLES`、`scopeOwnerRows`/`nodeSkillRowsOf`/`publishedNodePromptOf`、`agentSlugExpr`/`inClause` |
 | `execution-repo.ts` | 任务执行聚合根（tasks/nodes/node_edges/node_runs/node_leases/task_artifacts）：统一 `loadWorkspaceSnapshot`（O(1) 批量水合）与 `loadScopedTaskState`、关注标记/暂停态派生、`resolveTaskRef`、`insertArtifact` |
 | `session-repo.ts` | 会话与派发聚合根（`agent_sessions` 与 `dispatches` 唯一归属地）：L1/L2/Solo 会话读写、L2 派生/崩溃恢复查询、outbox 写入与事件修订号（`enqueueDispatch`/`recordRevision`/`normalizeActorKind`） |
-| `collab-repo.ts` | 人机协作与设置聚合根（`human_asks`/`agent_consults`/`task_notices`/`task_events`/`workspace_settings`/`agent_tool_audit`）：提问成组、咨询、通知、事件、KV 设置（含 chat model/effort 前缀存取）、工具审计 |
+| `collab-repo.ts` | 人机协作与设置聚合根（`task_requests` 请求表（`requestsOf(kind)` 按类型限定）/`task_events`/`workspace_settings`/`agent_tool_audit`）：提问成组、咨询、通知、事件、KV 设置（含 chat model/effort 前缀存取）、工具审计；`execution-repo.ts` 另含任务「动态」时间线的只读取数（`listTaskTimeline` / `timelineCounts`，action `task.timeline`） |
 | `sql-types.ts` | `SqlDb`、`SqlStatement`、`SqlRow`（=any 的动态行边界别名） |
 
 ### 2.3 `src/host/domain/`（12 文件）— 规则（禁 SQL）
@@ -134,7 +134,7 @@
 
 ## 3. 数据设计（工作区 v33 / 全局 v25）
 
-- **工作区 22 表**：元数据 3（`workspace_meta`、`schema_migrations`、`workspace_settings`）；工作区设计 8（`agents`、`agent_skills`、`graphs`、`graph_versions`、`graph_sessions`、`graph_nodes`、`graph_edges`、`node_assignments`）；任务运行时 5（`tasks`、`nodes`、`node_edges`、`node_runs`、`node_leases`）；协作与事件 4（`human_asks`、`agent_consults`、`task_notices`、`task_events`）；产物与审计 2（`task_artifacts`、`agent_tool_audit`）；会话与调度 2（`agent_sessions`、`dispatches`）。
+- **工作区 22 表**：元数据 3（`workspace_meta`、`schema_migrations`、`workspace_settings`）；工作区设计 8（`agents`、`agent_skills`、`graphs`、`graph_versions`、`graph_sessions`、`graph_nodes`、`graph_edges`、`node_assignments`）；任务运行时 5（`tasks`、`nodes`、`node_edges`、`node_runs`、`node_leases`）；协作与事件 2（`task_requests` 请求表（v33，取代通知 / 提问 / 互问三表，`kind` = notice / ask / consult）、`task_events`）；产物与审计 2（`task_artifacts`、`agent_tool_audit`）；会话与调度 2（`agent_sessions`、`dispatches`）。
 - **全局 13 表**：元数据（`global_meta`、`schema_migrations`、`global_settings`）+ 8 张 `global_*` 同构设计表 + 规范化 Skill 包（`skill_packages`、`skill_package_files`）。
 - **工作区约束**：`db/workspace/schema.sql` 终态 **22 表 · 37 索引 · 28 触发器**；全局 `db/global/schema.sql` **13 表 · 9 索引 · 22 触发器**。全部 `STRICT`；收紧 CHECK / UNIQUE / FK；发布版本行/节点/边/指派不可变触发器。
 - **迁移**：`db/workspace/032_drop_agent_role.sql` 与 `db/global/025_drop_agent_role.sql`（调整 18）删除 `agents.role` / `global_agents.role` 两列，其余列与数据不变；`WORKSPACE_SCHEMA_VERSION = 32`、`GLOBAL_SCHEMA_VERSION = 25`。此前 `db/workspace/031_drop_unused_columns.sql`（T014 S5）删了 4 个零引用列：`agent_skills.source_root`、`agent_skills.validated_at`、`tasks.source_session_id`、`task_artifacts.created_by_agent_id`（表数 24 不变）。**此后 schema 变动仍按「schema.sql 终态 + 新迁移 + migrator 常量 + db/verify.mjs 计数/探针」四处同步**。

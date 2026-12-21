@@ -3,7 +3,7 @@
 - 页面标识：`tasks`
 - 路由：工作区面板 `tab=tasks`
 - 入口文件：`src/client/features/tasks/TasksView.tsx`
-- 最后更新：2026-12-22
+- 最后更新：2026-12-22（T019 新增「动态」页签不变量）
 
 ## 定位
 
@@ -22,6 +22,8 @@
 - 耗时用复合单位显示。（`docs/specs/DESIGN.md` §7）
 - 同一时间只展开一个任务；任务列表底部预留固定空白，保证最后一行展开后显示完整。（v0.5 调整 4.2a、调整轮 25 第 3 条）
 - 查询类刷新不触发整页重载。（`AGENTS.md` §5-R2）
+- 动态是任务协作消息的唯一时间线：通知、提问与回答、互问与回复、交付与裁决、引擎预警、系统事件只在任务详情抽屉的「动态」页签里按旧→新成流；其他位置不再出现第二条时间线（基本信息里的旧动态清单已删）。动态只读——不发消息、不作答，回答与裁决仍走待决策卡（「去回答」「去裁决」直达对应卡片）。（v0.7 T019，Geeson 2026-12-22）
+- 动态的取数是只读查询（action `task.timeline`），不推版本号、不触发全量重载，取数次数不随消息条数增长。（`AGENTS.md` §5-R2、R12）
 
 ## 跨页关系
 
@@ -31,4 +33,5 @@
 ## 相关代码与测试
 
 - `tests/client/task-list-page.test.mjs`、`tests/unit/task-filter.test.mjs`、`tests/unit/task-groups.test.mjs`、`tests/unit/pipeline-layout.test.mjs`、`tests/unit/node-track.test.mjs`、`tests/unit/runner-clips-assets.test.mjs`
+- 任务详情「动态」：`src/client/features/tasks/TaskTimeline.tsx`；`tests/client/task-timeline.test.mjs`
 - 门禁：`npm run gate`
