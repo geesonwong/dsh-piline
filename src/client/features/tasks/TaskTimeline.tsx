@@ -28,8 +28,8 @@ const stripTitle = (t: string) => String(t || '').replace(/^\[(info|warn)\]\s*/,
 const AGENT_FALLBACK = { name: '', displayName: '', avatarSeed: 'default' };
 const agentOf = (seed: unknown, name: string): UiRow => ({ ...AGENT_FALLBACK, name, displayName: name, avatarSeed: String(seed || 'default') });
 
-const blockAt = (b: Block): number => atOf(b.kind === 'verdict' ? (b.delivery || b.verdict) : b.item);
-type Block = { kind: 'msg'; item: UiRow } | { kind: 'ask'; rows: UiRow[]; item: UiRow } | { kind: 'verdict'; delivery: UiRow | null; verdict: UiRow } | { kind: 'sys'; rows: UiRow[]; item: UiRow };
+const blockAt = (b: Block): number => atOf(b.kind === 'verdict' ? (b.delivery || (b.verdict as UiRow)) : b.item);
+type Block = { kind: 'msg'; item: UiRow } | { kind: 'ask'; rows: UiRow[]; item: UiRow } | { kind: 'verdict'; delivery: UiRow | null; verdict: UiRow | null } | { kind: 'sys'; rows: UiRow[]; item: UiRow };
 /* 把升序的条目组织成显示块：成组提问卡、交付＋裁决卡、连续系统事件折叠。回复与裁决按 node 挂到更早的那条交付上。 */
 export function groupTimeline(items: UiRow[]): Block[] {
   const blocks: Block[] = [], lastDelivery = new Map<string, number>(), sys: UiRow[] = [];
@@ -45,9 +45,9 @@ export function groupTimeline(items: UiRow[]): Block[] {
     }
     if (it.kind === 'verdict') {
       const nodeId = String(it.nodeId || '');
-      if (it.part === 'delivery') { blocks.push({ kind: 'msg', item: it }); if (nodeId) lastDelivery.set(nodeId, blocks.length - 1); continue; }
+      if (it.part === 'delivery') { blocks.push({ kind: 'verdict', delivery: it, verdict: null }); if (nodeId) lastDelivery.set(nodeId, blocks.length - 1); continue; }
       const di = nodeId ? lastDelivery.get(nodeId) : undefined;
-      if (di !== undefined) { const b = blocks[di]; blocks.push({ kind: 'verdict', delivery: b.kind === 'msg' ? b.item : null, verdict: it }); continue; }
+      if (di !== undefined) { const b = blocks[di]; blocks.push({ kind: 'verdict', delivery: b.kind === 'verdict' ? b.delivery : null, verdict: it }); continue; }
       blocks.push({ kind: 'verdict', delivery: null, verdict: it }); continue;
     }
     blocks.push({ kind: 'msg', item: it });
@@ -106,18 +106,18 @@ function ConsultBubble({ item }: { item: UiRow }) {
   </Bubble>);
 }
 const VERDICT_KEY: Record<string, string> = { approve: 'tasks.tl.verdictApprove', rework: 'tasks.tl.verdictRework', abort: 'tasks.tl.verdictAbort', feedback: 'tasks.tl.verdictFeedback' };
-function VerdictCard({ delivery, verdict, taskId }: { delivery: UiRow | null; verdict: UiRow; taskId: string }) {
-  return (<div className={'pl-tl-card k-verdict' + (delivery ? '' : ' solo')} data-testid="pl-dyn-msg" data-kind="verdict" data-id={itemKey(delivery || verdict)} role="article">
+function VerdictCard({ delivery, verdict, taskId }: { delivery: UiRow | null; verdict: UiRow | null; taskId: string }) {
+  return (<div className={'pl-tl-card k-verdict' + (delivery ? '' : ' solo')} data-testid="pl-dyn-msg" data-kind="verdict" data-id={itemKey(delivery || (verdict as UiRow))} role="article">
     {delivery ? (<React.Fragment>
       <Bubble item={delivery} tag={tr('tasks.tl.tagDelivered')} name={String(delivery.actorName || '')} node={delivery.nodeName} body={String(delivery.evidence || '')} className="k-delivery" />
       {Number(delivery.waitingHuman) ? <div className="pl-tl-status" data-testid="pl-dyn-msg-status">{tr('tasks.tl.awaiting')}<button type="button" className="pl-a-link pl-tl-goto" data-testid="pl-dyn-goto-decide" onClick={() => decisionBus.open({ kind: 'gate', taskId, nodeId: delivery.nodeId })}>{tr('inbox.openGate')}</button></div> : null}
     </React.Fragment>) : null}
-    <div className="pl-tl-verdict" data-testid="pl-dyn-reply">
+    {verdict ? <div className="pl-tl-verdict" data-testid="pl-dyn-reply">
       <div className="pl-tl-head"><span className="pl-tl-ava"><span className="pl-tl-human">{tr('tasks.tl.human')}</span></span><span className="pl-tl-name">{tr('tasks.tl.human')}</span>
         {verdict.nodeName ? <span className="pl-tl-node">{verdict.nodeName}</span> : null}<span className="pl-tl-time">{timeText(atOf(verdict))}</span><span className="pl-chip pl-tl-tag k-verdict">{tr(VERDICT_KEY[String(verdict.verdict)] || 'tasks.tl.tagVerdict')}</span></div>
       {verdict.verdict === 'rework' && verdict.targetVerdictNodeName ? <div className="pl-tl-title">{tr('tasks.tl.verdictReworkTo', { name: verdict.targetVerdictNodeName })}</div> : null}
       {verdict.verdictText ? <FoldBody text={String(verdict.verdictText)} /> : (String(verdict.note || '') ? <FoldBody text={String(verdict.note)} /> : null)}
-    </div></div>);
+    </div> : null}</div>);
 }
 function SystemRow({ rows }: { rows: UiRow[] }) {
   return (<>{rows.map((r) => <div className="pl-tl-sys-row" data-testid="pl-dyn-msg" data-kind="system" data-id={itemKey(r)} key={itemKey(r)}><span className="pl-tl-time">{timeText(atOf(r))}</span>{r.nodeName ? <span className="pl-tl-node">{r.nodeName}</span> : null}
@@ -194,7 +194,7 @@ export function TaskTimeline({ taskId, visible, liveTick }: { taskId: string; vi
       {loading ? <div className="pl-tl-state" role="status">{tr('common.loading')}</div> : null}
       {error ? <div className="pl-tl-state err" role="alert" data-testid="pl-dyn-error">{error}<button type="button" className="pl-button" data-testid="pl-dyn-retry" onClick={() => setAttempt(n => n + 1)}>{tr('common.retry')}</button></div> : null}
       {!loading && !error && !items.length ? <div className="pl-tl-state" data-testid="pl-dyn-empty">{tr('tasks.tl.empty')}</div> : null}
-      {blocks.map((b, i) => (<React.Fragment key={b.kind + ':' + itemKey(b.kind === 'verdict' ? b.verdict : b.item) + ':' + i}>{days[i] ? <div className="pl-tl-day" data-testid="pl-dyn-day">{days[i]}</div> : null}
+      {blocks.map((b, i) => (<React.Fragment key={b.kind + ':' + itemKey(b.kind === 'verdict' ? (b.delivery || (b.verdict as UiRow)) : b.item) + ':' + i}>{days[i] ? <div className="pl-tl-day" data-testid="pl-dyn-day">{days[i]}</div> : null}
         {b.kind === 'msg' && b.item.kind === 'notice' ? <Bubble item={b.item} tag={tr('tasks.tl.tagNotice')} name={String(b.item.actorName || '')} node={b.item.nodeName} title={stripTitle(String(b.item.title || ''))} body={String(b.item.body || '')} className={'k-notice lv-' + String(b.item.level || 'info')} /> : null}
         {b.kind === 'msg' && b.item.kind === 'warn' ? <Bubble item={b.item} tag={tr('tasks.tl.tagWarn')} name={tr('tasks.tl.engine')} engine body="" title={stripTitle(String(b.item.title || ''))} className="k-warn" /> : null}
         {b.kind === 'msg' && b.item.kind === 'consult' ? <ConsultBubble item={b.item} /> : null}
