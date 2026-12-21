@@ -7,7 +7,7 @@
 
 | 目录 | 装什么 | 谁写 |
 |---|---|---|
-| `docs/product/` | `backlog-pool.md` 需求池、`detail.md` 功能与归属 Skill 细节、`releases/vX.Y.Z.md` 版本文档与发布纪实（一版一份） | 需求池谁发现谁追加；版本文档由发布工作流开版建、后续环节接力续写 |
+| `docs/product/` | `backlog-pool.md` 需求池、`detail.md` 功能与归属 Skill 细节、`requirements/<任务号>.md` 需求文档（一任务一份）、`releases/vX.Y.Z.md` 版本文档与发布纪实（一版一份） | 需求池谁发现谁追加；需求文档由迭代 S1 写；版本文档由发布工作流开版建、后续环节接力续写 |
 | `docs/specs/` | 已启用（T017）：`DESIGN.md` 设计宪法、`ia/_SITE-IA.md` 入口索引、`pages/*.card.md` 页面卡（每页一份） | 做出设计决定的环节：先改 `DESIGN.md` 与令牌真源，再改实现；页面长期不变量变时改页面卡；只在新增、删除、改名时改入口索引 |
 | `docs/engineering/` | `architecture.md` 架构通读、`repo-layout.md` 目录正典、`gates.md` 门禁全表、`tech-debt.md` 技术债台账、`automation-protocol.md` 自动化控制面、`runtime-protocol-v1.md` 运行时协议、`design/<主题>.md` 专题设计方案 | 架构正典由架构负责人维护；台账谁发现谁追加（只追加）；改门禁先改 `gates/gates.yaml` 再同步 `gates.md` |
 | `docs/quality/` | 任务整体报告，落 `reports/<任务号>.md` | 任务负责人在全部工作与验收完成后写（`piline-final-report`） |
