@@ -2,7 +2,7 @@
 
 > **用途**：本仓库所有迭代任务发现、但不在当前任务范围内处理的技术债，统一追加到这里。
 > **性质**：跨任务共享、长期保留的台账，**不是** Task Note，也**不是**任务临时目录的 `findings.md`。
-> **写入方式**：在工作树里直接改本文件（仓库路径 `docs/engineering/tech-debt.md`，不要另建台账），随本任务分支做**仅文档提交**（不改业务代码）；S6 收口时随分支合入集成分支。台账不删除、不清空。
+> **写入方式**：在工作树里直接改本文件（仓库路径 `docs/engineering/tech-debt.md`，不要另建台账），随本任务分支做**仅文档提交**（不改业务代码）；收口环节（迭代 S5／重构 R5／发布 R5）合入集成分支时一并带入。台账不删除、不清空。
 
 ## 一、什么时候记
 
@@ -55,3 +55,13 @@
 ## 三、当前条目
 
 暂无（新条目按上面的格式追加在本节下方）。
+
+## TD-T017-01 · 8 个测试文件以版本号命名，违反 tests/README 约定
+
+- **发现于**：T017 · R1 诊断 · 2026-12-22
+- **位置**：`tests/client/`、`tests/integration/` · 文件名
+- **现象**：`tests/README.md` 约定测试文件不用任务号、轮次号、版本号命名；实测 8 个文件以 `v20-`…`v25-`、`v030-m10-` 命名。
+- **影响**：成文规范被破坏；按版本号命名无法从文件名看出守什么。
+- **证据**：`ls tests/*/*.test.mjs | grep -E 'v0|v[0-9]'` → `tests/client/v030-m10-session-model-ui.test.mjs`、`tests/integration/v20-global-cleanup.test.mjs`、`tests/integration/v21-graph-sessions.test.mjs`、`tests/integration/v22-session-names.test.mjs`、`tests/integration/v23-stale-pointer.test.mjs`、`tests/integration/v24-human-clone-save.test.mjs`、`tests/integration/v24-session-model.test.mjs`、`tests/integration/v25-task-session-models.test.mjs`。
+- **建议**：另立任务统一改名（改名动测试文件，不在 T017 写域）。
+- **状态**：待评估

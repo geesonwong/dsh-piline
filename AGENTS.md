@@ -48,9 +48,9 @@
 | `src/client/` | `index.tsx`（65 行入口）＋ `features/`（tasks/workflows/agents/skills/settings/gate/shells）＋ `components/`（公共组件）＋ `store/`（api、状态缓存、SSE）＋ `bridge/`（宿主桥）＋ `styles/` | 一域一目录；跨域复用上提 `components/` |
 | `db/global/`、`db/workspace/` | `schema.sql`（终态）＋ 编号增量迁移（`019_*`…`032_*`；工作区最新 `032_drop_agent_role.sql`（v32），全局最新 `025_drop_agent_role.sql`（v25）；会话表见 `021_graph_sessions.sql`，会话默认模型见 `024_session_model.sql`，实例模型见 `025_instance_model.sql`，提问成组见 `026_ask_batches.sql`） | 新增迁移必须同步三处，见 §5-R6 |
 | `db/verify.mjs` | 五维数据库不变量门禁 | 改 schema 必须同步其表/索引/触发器计数与 EQP 探针 |
-| `scripts/` | `build.mjs`、`gen-file-icons.mjs`、`gen-runner-clips.mjs`（墨笔小人素材 → `src/client/runner-clips.ts` + `assets/runner/*.svg`，勿手改产物）、`export-presets.mjs` | — |
+| `scripts/` | `build.mjs`、`gen-file-icons.mjs`、`gen-runner-clips.mjs`（墨笔小人素材 → `src/client/runner-clips.ts` + `assets/runner/*.svg`，勿手改产物）、`export-presets.mjs`、`arch-metrics.mjs` | — |
 | `tests/` | 全量测试文件（`tests/*/*.test.mjs`）按 `unit/`（纯函数）、`protocol/`（RP 验收）、`integration/`（真实 SQLite）、`client/`（前端与产物守卫）分类 ＋ `fixtures/` 夹具 | 跑的是 `lib/` 产物，**必须在 build 之后**；约定见 `tests/README.md` |
-| `docs/` | 长期文档根（布局遵循 `kit-docs`）：`README.md` 文档地图、`decisions.md` 全局重要决策（只追加）、`product/`（`backlog-pool.md` 需求池、`detail.md` 功能与归属 Skill 说明、`releases/vX.Y.Z.md` 版本文档与发布纪实）、`specs/`（设计宪法与页面规格，当前未启用）、`engineering/`（`architecture.md` 架构通读、`tech-debt.md` 技术债台账、`automation-protocol.md` 自动化控制面、`runtime-protocol-v1.md` 运行时协议、`design/<主题>.md` 专题设计方案）、`quality/reports/<任务号>.md`（任务整体报告）；`i18n-dictionary-v1.json` 为运行期文案正本保留在 docs 根 | 根目录禁新增过程性/历史性文档；设计稿只进 `docs/engineering/design/`；关于这些文件的书写规范，要参考 `kit-docs` 这个 skill |
+| `docs/` | 长期文档根（布局遵循 `kit-docs`）：`README.md` 文档地图、`decisions.md` 全局重要决策（只追加）、`product/`（`backlog-pool.md` 需求池、`detail.md` 功能与归属 Skill 说明、`releases/vX.Y.Z.md` 版本文档与发布纪实）、`specs/`（设计宪法与页面规格，当前未启用）、`engineering/`（`architecture.md` 架构通读、`tech-debt.md` 技术债台账、`automation-protocol.md` 自动化控制面、`runtime-protocol-v1.md` 运行时协议、`repo-layout.md` 目录正典、`gates.md` 门禁全表、`design/<主题>.md` 专题设计方案目录）、`quality/reports/<任务号>.md`（任务整体报告）；`i18n-dictionary-v1.json` 为运行期文案正本保留在 docs 根 | 根目录禁新增过程性/历史性文档；设计稿只进 `docs/engineering/design/`；关于这些文件的书写规范，要参考 `kit-docs` 这个 skill |
 
 ---
 
