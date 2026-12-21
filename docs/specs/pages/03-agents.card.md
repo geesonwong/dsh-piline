@@ -1,0 +1,34 @@
+# Agent（页面卡）
+
+- 页面标识：`agents`
+- 路由：工作区面板 `tab=agents`；全局面板 `tab=agents`
+- 入口文件：`src/client/features/agents/AgentPage.tsx`
+- 最后更新：2026-12-22
+
+## 定位
+
+为流程搭建者解决「有哪些 Agent、谁能干什么、怎么和它直接对话」。
+
+## 准入与出入
+
+- 谁能进：DSH 宿主内可见；全局面板管理共享 Agent，工作区面板管理本工作区 Agent。
+- 从哪来：面板页签；工作流编辑器里指派环节负责人。
+- 离开去：Agent 直接对话（`src/client/features/agents/AgentChat.tsx`）。
+- 不包含：给 Agent 或节点配模型（模型属于会话）。
+
+## 长期不变量
+
+- Agent 的 `name` 就是 Slug ID，创建后不可变；真人恒为 `human`。（`AGENTS.md` §5-R13）
+- 真人不可删除；「新建真人」与真人删除按钮的界面入口已关闭。（`tests/integration/agent-human-fixed.test.mjs`；`AGENTS.md` §3）
+- 模型属于会话，Agent 上没有模型字段。（`AGENTS.md` §5-R15）
+- 仍在被活动工作流或活动任务引用的 Agent 不允许删除。（`tests/integration/agent-delete-history.test.mjs`）
+- 工作区自有与全局共享用作用域色条区分。（`tests/client/typography.test.mjs`）
+
+## 跨页关系
+
+- 被工作流页引用；直接对话与任务共用宿主会话机制。
+
+## 相关代码与测试
+
+- `tests/client/agent-tree-row-ui.test.mjs`、`tests/client/agent-chat-ui.test.mjs`、`tests/client/v030-m10-session-model-ui.test.mjs`
+- 门禁：`npm run gate`

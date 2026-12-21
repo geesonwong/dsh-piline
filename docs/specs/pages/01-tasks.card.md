@@ -1,0 +1,34 @@
+# 任务（页面卡）
+
+- 页面标识：`tasks`
+- 路由：工作区面板 `tab=tasks`
+- 入口文件：`src/client/features/tasks/TasksView.tsx`
+- 最后更新：2026-12-22
+
+## 定位
+
+为任务负责人与协作者解决「哪些任务在跑、卡在哪个环节、轮到我做什么」。
+
+## 准入与出入
+
+- 谁能进：DSH 宿主内可见；依赖当前会话所属工作区。
+- 从哪来：宿主侧栏的 PiLine 面板；`/piline-tasks` 命令的提示。
+- 离开去：任务详情抽屉（看环节、文件、Task Note）；工作流页（点任务所属工作流）；环节卡片上的 Agent 头像或名字直达对应会话。
+- 不包含：人工裁决的提交入口（在 06 待决策）。
+
+## 长期不变量
+
+- 耗时口径：一个环节的耗时＝从开始到结束总共消耗的时间；未完成算到现在，没开工不显示。（v0.5 调整轮 4 拍板 D7、调整轮 9）
+- 耗时用复合单位显示。（`docs/specs/DESIGN.md` §7）
+- 同一时间只展开一个任务；任务列表底部预留固定空白，保证最后一行展开后显示完整。（v0.5 调整 4.2a、调整轮 25 第 3 条）
+- 查询类刷新不触发整页重载。（`AGENTS.md` §5-R2）
+
+## 跨页关系
+
+- 待决策（06）挂在本页顶部与底部。
+- 环节卡片承载打开会话的能力，Agent 树已取消。（v0.5 调整轮 2）
+
+## 相关代码与测试
+
+- `tests/client/task-list-page.test.mjs`、`tests/unit/task-filter.test.mjs`、`tests/unit/task-groups.test.mjs`、`tests/unit/pipeline-layout.test.mjs`、`tests/unit/node-track.test.mjs`、`tests/unit/runner-clips-assets.test.mjs`
+- 门禁：`npm run gate`
