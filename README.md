@@ -90,16 +90,15 @@ Agent 在 **PiLine** 面板的 Agent 页维护：显示名、角色、提示词�
 
 ## 架构与开发
 
-完整分层架构、双库 v31 / v24 数据模型、Client 组件体系与「改什么去哪里」二次开发速查表见 **[docs/engineering/architecture.md](docs/engineering/architecture.md)**。
+完整分层架构、双库 v32 / v25 数据模型、Client 组件体系与「改什么去哪里」二次开发速查表见 **[docs/engineering/architecture.md](docs/engineering/architecture.md)**。
 
-每次代码改动后必须依次通过以下**四道开发门禁**（依赖 Node.js 22.5+ 内置 `node:sqlite`；也可通过 `package.json` 中的 `npm run test` / `npm run verify` 调用 DSH 运行时）：
+每次代码改动后必须通过**开发门禁**（依赖 Node.js 22.5+ 内置 `node:sqlite`）：
 
 ```sh
-npx tsc --noEmit               # 门禁 1：TypeScript 类型检查
-node scripts/build.mjs         # 门禁 2：全量构建 lib/（Host ESM + Client 单文件 Bundle）
-node --test tests/*/*.test.mjs # 门禁 3：全量自动化测试（unit/protocol/integration/client）
-node db/verify.mjs             # 门禁 4：SQLite 双库五维数据库不变量门禁
+npm run gate   # 类型检查 → 构建 → 全量测试 → 双库不变量，按序执行，失败即停
 ```
+
+门禁登记在 `gates/gates.yaml`；定向跑法、提交钩子与读数口径见 [docs/engineering/gates.md](docs/engineering/gates.md)。
 
 更多规格与协议文档：
 

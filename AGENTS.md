@@ -50,7 +50,7 @@
 | `db/verify.mjs` | 五维数据库不变量门禁 | 改 schema 必须同步其表/索引/触发器计数与 EQP 探针 |
 | `scripts/` | `build.mjs`、`gen-file-icons.mjs`、`gen-runner-clips.mjs`（墨笔小人素材 → `src/client/runner-clips.ts` + `assets/runner/*.svg`，勿手改产物）、`export-presets.mjs`、`arch-metrics.mjs` | — |
 | `tests/` | 全量测试文件（`tests/*/*.test.mjs`）按 `unit/`（纯函数）、`protocol/`（RP 验收）、`integration/`（真实 SQLite）、`client/`（前端与产物守卫）分类 ＋ `fixtures/` 夹具 | 跑的是 `lib/` 产物，**必须在 build 之后**；约定见 `tests/README.md` |
-| `docs/` | 长期文档根（布局遵循 `kit-docs`）：`README.md` 文档地图、`decisions.md` 全局重要决策（只追加）、`product/`（`backlog-pool.md` 需求池、`detail.md` 功能与归属 Skill 说明、`releases/vX.Y.Z.md` 版本文档与发布纪实）、`specs/`（设计宪法与页面规格，当前未启用）、`engineering/`（`architecture.md` 架构通读、`tech-debt.md` 技术债台账、`automation-protocol.md` 自动化控制面、`runtime-protocol-v1.md` 运行时协议、`repo-layout.md` 目录正典、`gates.md` 门禁全表、`design/<主题>.md` 专题设计方案目录）、`quality/reports/<任务号>.md`（任务整体报告）；`i18n-dictionary-v1.json` 为运行期文案正本保留在 docs 根 | 根目录禁新增过程性/历史性文档；设计稿只进 `docs/engineering/design/`；关于这些文件的书写规范，要参考 `kit-docs` 这个 skill |
+| `docs/` | 长期文档根（布局遵循 `kit-docs`）：`README.md` 文档地图、`decisions.md` 全局重要决策（只追加）、`product/`（`backlog-pool.md` 需求池、`detail.md` 功能与归属 Skill 说明、`releases/vX.Y.Z.md` 版本文档与发布纪实）、`specs/`（已启用（T017）：`DESIGN.md` 设计宪法、`ia/_SITE-IA.md` 入口索引、`pages/*.card.md` 页面卡）、`engineering/`（`architecture.md` 架构通读、`tech-debt.md` 技术债台账、`automation-protocol.md` 自动化控制面、`runtime-protocol-v1.md` 运行时协议、`repo-layout.md` 目录正典、`gates.md` 门禁全表、`design/<主题>.md` 专题设计方案目录）、`quality/reports/<任务号>.md`（任务整体报告）；`i18n-dictionary-v1.json` 为运行期文案正本保留在 docs 根 | 根目录禁新增过程性/历史性文档；设计稿只进 `docs/engineering/design/`；关于这些文件的书写规范，要参考 `kit-docs` 这个 skill |
 
 ---
 
@@ -78,17 +78,13 @@
 ## §4 四道门禁（每次改动按序全跑）
 
 ```sh
-export PATH="/opt/homebrew/bin:$PATH"
-npx tsc --noEmit               # 门禁 1：strict 类型检查
-node scripts/build.mjs         # 门禁 2：重建 lib/（Host ESM + Client Bundle）
-node --test tests/*/*.test.mjs # 门禁 3：全量测试（跑的是 lib/ 产物）
-node db/verify.mjs             # 门禁 4：双库（工作区 v32 / 全局 v25）五维不变量
+npm run gate   # = node gates/run.mjs --tier commit：按登记顺序跑全部门禁，失败即停
 ```
 
-- **顺序不可颠倒**：门禁 3、4 读 `lib/` 产物，未 build 的测试结果无效。
+- **唯一登记源与运行器**：四道门禁（类型检查 → 构建 → 全量测试 → 双库不变量）与门禁自检登记在 `gates/gates.yaml`，只由 `node gates/run.mjs` 执行；定向跑法、提交钩子、读数口径与存量守卫清单见 [docs/engineering/gates.md](docs/engineering/gates.md)。
+- **顺序不可颠倒**：测试与数据库门禁读 `lib/` 产物，未 build 的结果无效；运行器按登记顺序执行。
 - **失败即停**：禁止用放宽判据、跳过用例、注释守卫换取绿灯；只允许「声明依赖 / 提高判据精度 / 修正判据对象」。
 - **改守卫必须做反向探针**：注入一处故意违规，确认守卫抓红，还原后复绿，再提交。
-- 环境异常（Node 版本过低等）走 `package.json` 的 `npm run test` / `npm run verify`（借 DSH 内置运行时），禁现场改装依赖。
 
 ---
 
@@ -122,11 +118,14 @@ node db/verify.mjs             # 门禁 4：双库（工作区 v32 / 全局 v25�
 | 长期文档地图、全局重要决策、需求池 | [docs/README.md](docs/README.md)、[docs/decisions.md](docs/decisions.md)、[docs/product/backlog-pool.md](docs/product/backlog-pool.md) |
 | 分层架构全景、双库（工作区 v32 / 全局 v25）数据模型、Host 四层与 Client 组件体系、**完整修改速查表** | [docs/engineering/architecture.md](docs/engineering/architecture.md) |
 | 归属 Skill、模板复制与四来源统计 | [docs/product/detail.md](docs/product/detail.md) |
-| 版本文档与发布纪实（一版一份） | [docs/product/releases/v0.4.0.md](docs/product/releases/v0.4.0.md) |
+| 版本文档与发布纪实（一版一份） | `docs/product/releases/` |
 | 自动化控制面与派发协议 | [docs/engineering/automation-protocol.md](docs/engineering/automation-protocol.md) |
 | 运行时协作协议 RP v1 | [docs/engineering/runtime-protocol-v1.md](docs/engineering/runtime-protocol-v1.md) |
 | 技术债台账、任务整体报告 | [docs/engineering/tech-debt.md](docs/engineering/tech-debt.md)、`docs/quality/reports/<任务号>.md` |
-| 设计方案（按题） | `docs/engineering/design/*.md`（现有：pi-agent-messaging.md、state-machine-rework.md、agent-direct-chat.md） |
+| 设计方案（按题） | `docs/engineering/design/*.md` |
+| 目录正典、门禁全表 | `docs/engineering/repo-layout.md`、`docs/engineering/gates.md` |
+| 设计宪法（值真源 `src/client/styles/tokens.css`） | [docs/specs/DESIGN.md](docs/specs/DESIGN.md) |
+| 入口索引（面板、斜杠命令、HTTP 路由 → 文件） | [docs/specs/ia/_SITE-IA.md](docs/specs/ia/_SITE-IA.md) |
 | 双语文案正本 | [docs/i18n-dictionary-v1.json](docs/i18n-dictionary-v1.json) |
 | 面向用户的功能说明与安装用法 | [README.md](README.md) |
 
