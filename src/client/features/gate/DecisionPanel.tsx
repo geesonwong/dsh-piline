@@ -135,11 +135,11 @@ export function DecisionPanel(props: UiRow) {
       <button className={'pl-button primary' + ((isGate && choice === 'rework') || (isBlocked && (choice === 'skip' || choice === 'terminate')) ? ' warn' : '')} onClick={submit} disabled={busy || (isBatch && !last) || (isBlocked && choice === 'reassign' && !reassignable.length)}>{submitLabel}</button></div></>);
 
   return (<>{anchor}<div className="pl-modal pl-modal-dp" style={scopedStyle(scope)} onClick={close} role="presentation">
-    <div className={'pl-dp-panel' + (isGate ? ' wide' : '')} ref={panelRef} onClick={e => e.stopPropagation()} role="dialog" aria-modal="true" aria-label={title}>
+    <div className={'pl-dp-panel' + (isGate ? ' wide' : '')} ref={panelRef} data-testid="decision-dialog" onClick={e => e.stopPropagation()} role="dialog" aria-modal="true" aria-label={title}>
       <div className="pl-dp-head"><span className="pl-dp-title">{title}</span>{task ? <><span className="pl-id">{task.displayId}</span><span className="pl-dp-sub">{task.title}</span></> : null}<span className="pl-spacer" /><button className="pl-button ghost" onClick={close} aria-label={tr('dp.close')}>✕</button></div>
       {confirmIgnore && isBatch ? (<div className="pl-dp-body">
           <div className="pl-dp-sec">{tr('dp.ignoreConfirmTitle')}</div>
-          <div className="pl-dp-bg"><div className="pl-dp-qdetail pl-md" dangerouslySetInnerHTML={{ __html: renderMarkdown(tr('dp.ignoreConfirmBody', { name: asker, n: batch.length })) }} /></div>
+          <div className="pl-dp-bg"><div className="pl-dp-qdetail pl-md" data-testid="decision-dialog-body" dangerouslySetInnerHTML={{ __html: renderMarkdown(tr('dp.ignoreConfirmBody', { name: asker, n: batch.length })) }} /></div>
           <div className="pl-dp-opt static" role="presentation"><span className="tx"><span className="l">{tr('dp.ignoreNoteLabel', { name: asker })}</span></span></div>
           {area(2, tr('dp.resolveNote'), busy, comment, setComment)}
           {error ? <div className="pl-dp-error" role="alert">{error}</div> : null}
@@ -149,7 +149,7 @@ export function DecisionPanel(props: UiRow) {
         : ((isGate || isBlocked) && (!task || !node)) || (isBatch && !batch.length) ? gone
         : isBlocked ? (<div className="pl-dp-body">
           {node.status !== 'blocked' ? <div className="pl-dp-bg"><span className="pl-dp-q pre">{tr('dp.resolveGone')}</span></div> : (<>
-          <div className="pl-dp-bg"><span className="pl-dp-q">{node.name}</span><div className="pl-dp-qdetail pl-md" dangerouslySetInnerHTML={{ __html: renderMarkdown(target.reason || tr('inbox.blockedGeneric')) }} /></div>
+          <div className="pl-dp-bg"><span className="pl-dp-q">{node.name}</span><div className="pl-dp-qdetail pl-md" data-testid="decision-dialog-body" dangerouslySetInnerHTML={{ __html: renderMarkdown(target.reason || tr('inbox.blockedGeneric')) }} /></div>
           <div className="pl-dp-meta">{node.assigneeName ? tr('inbox.blockedBy', { name: node.assigneeName }) : null}</div>
           <div className="pl-dp-sec">{tr('dp.yourDecision')}</div>
           {RESOLVE_ACTIONS.map(([id, label, desc]) => (<React.Fragment key={id}>
@@ -161,7 +161,7 @@ export function DecisionPanel(props: UiRow) {
         : isGate ? (<div className="pl-dp-body">
           <div className="pl-dp-flow">{steps.map((s: UiRow, i: number) => <React.Fragment key={s.id}>{i ? <span className={'ln' + (isStepDone(s.status) ? ' done' : '')} /> : null}<span className={'st' + (isStepDone(s.status) ? ' done' : '') + (s.id === node?.id ? ' cur' : '')}><i />{s.name}</span></React.Fragment>)}</div>
           <div className="pl-dp-grid"><div>
-            <div className="pl-dp-sec">{tr('dp.verdict')}</div>{verdict ? <div className="pl-dp-verdict pl-md" dangerouslySetInnerHTML={{ __html: renderMarkdown(verdict) }} /> : <div className="pl-dp-note">{tr('dp.verdictEmpty')}</div>}
+            <div className="pl-dp-sec">{tr('dp.verdict')}</div>{verdict ? <div className="pl-dp-verdict pl-md" data-testid="decision-dialog-body" dangerouslySetInnerHTML={{ __html: renderMarkdown(verdict) }} /> : <div className="pl-dp-note">{tr('dp.verdictEmpty')}</div>}
             {node?.prompt && verdict ? <div className="pl-dp-check">{tr('dp.check')} · {String(node.prompt)}</div> : null}
             {notes.length ? <div className="pl-dp-notes" data-testid="dp-notes"><div className="pl-dp-sec">{tr('dp.noteTitle')}</div>
               {notes.map((r) => <div key={r.key} className="pl-dp-note-row"><span className="pl-chip">{r.key}</span><span className="pl-dp-note-val">{r.value}</span></div>)}</div> : null}
@@ -192,7 +192,7 @@ export function DecisionPanel(props: UiRow) {
         ) : cur ? (<div className="pl-dp-body">
           <div className="pl-dp-meta">{tr('dp.askedBy', { name: cur.batchFromName || cur.fromName || 'Agent' })}{cur.batchNodeName || cur.nodeName ? <span className="pl-chip">{cur.batchNodeName || cur.nodeName}</span> : null}<span className="pl-chip">{cur.batchLabel}</span>{cur.status === 'expired' ? <span className="pl-chip">{tr('inbox.expired')}</span> : null}</div>
           <div className="pl-dp-step">{tr('dp.batchStep', { n: cur.seq || step + 1, total: batch.length })}</div>
-          <div className="pl-dp-bg">{cur.question ? <div className="pl-dp-q pl-md" dangerouslySetInnerHTML={{ __html: renderMarkdown(cur.question) }} /> : null}{cur.detail ? <div className="pl-dp-qdetail pl-md" dangerouslySetInnerHTML={{ __html: renderMarkdown(cur.detail) }} /> : null}</div>
+          <div className="pl-dp-bg">{cur.question ? <div className="pl-dp-q pl-md" data-testid="decision-dialog-body" dangerouslySetInnerHTML={{ __html: renderMarkdown(cur.question) }} /> : null}{cur.detail ? <div className="pl-dp-qdetail pl-md" data-testid={cur.question ? undefined : 'decision-dialog-body'} dangerouslySetInnerHTML={{ __html: renderMarkdown(cur.detail) }} /> : null}</div>
           {(cur.options || []).length ? <div className="pl-dp-sec">{tr(cur.multi ? 'dp.pickMulti' : 'dp.pick')}</div> : null}
           {(cur.options || []).map((o: UiRow, i: number) => <OptionRow key={'o' + i} label={o.label} desc={o.description} recommended={o.recommended} multi={!!cur.multi} letter={ASK_LETTERS[i]} on={curDraft.selected.includes(o.label)} onClick={() => togglePick(cur.id, o.label, !!cur.multi)} />)}
           {area(3, tr('dp.freeTextAsk'), busy, curDraft.text, v => setText(cur.id, v))}{footer}</div>)
