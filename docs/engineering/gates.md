@@ -1,13 +1,14 @@
 # dsh-piline 门禁全表
 
 > 唯一登记源：`gates/gates.yaml`；唯一运行器：`node gates/run.mjs`。改门禁先改登记源并重新生成 `gates/README.md`，再同步本文件。
+> 机器可读门禁表见 `gates/README.md`（由 `--generate-readme` 生成，`--validate` 核对同源）。
 > 本文件只做说明，登记以 `gates.yaml` 为准；存量守卫盘点见文末附录（T017 P3 盘点，只读，未改任何测试文件）。
 
 ## 1. 分档
 
 | 档 | 何时跑 | 包含 | 耗时 |
 |---|---|---|---|
-| commit | 每次提交前。钩子自动跑 `--staged`；`core.hooksPath` 设置前手动跑 `npm run gate` | `typecheck` → `build` → `tests` → `db-verify` → `gates-selftest`（按暂存路径选路） | 四道合计约 5.5 秒；连自测约 7.5 秒；时间盒 30 秒 |
+| commit | 每次提交前。钩子自动跑 `--staged`；`core.hooksPath` 设置前手动跑 `npm run gate` | `typecheck` → `build` → `tests` → `db-verify` → `gates-selftest` → `repo-shape` → `docs-links`（登记顺序，按暂存路径选路） | 四道合计约 5.5 秒；全档含三个守卫与自测见附录 B 读数；时间盒 30 秒 |
 | push | 合入集成分支前 | `--tier commit` 同一批全量 | 同上 |
 | release | 发布预检 | `--tier commit` 同一批全量 | 同上 |
 
@@ -15,7 +16,7 @@
 
 ## 2. 门禁登记表
 
-与 `gates.yaml` 一致（5 条）。机器可读版本见 `gates/README.md`（由 `--generate-readme` 生成）。
+与 `gates.yaml` 一致（7 条），顺序即执行顺序。机器可读版本见 `gates/README.md`（由 `--generate-readme` 生成）。
 
 | ID | 标题 | 触发面 | 命令 | 自测 | 判据 |
 |---|---|---|---|---|---|
@@ -24,9 +25,13 @@
 | `tests` | 全量测试（读 `lib/`，含全部存量守卫） | `**` | `node --test tests/*/*.test.mjs` | 同命令 | 退出 0；0 fail |
 | `db-verify` | 双库五维不变量 | `**` | `node db/verify.mjs` | 同命令 | 退出 0；`ALL PASS` |
 | `gates-selftest` | 运行器与检查器自测 | `gates/**` | `node --test gates/node/tests/*.test.mjs` | 同命令 | 退出 0；0 fail |
+| `repo-shape` | 仓根一级条目在目录正典白名单内 | `**` | `node gates/node/repo-shape.mjs` | `node --test gates/node/tests/repo-shape.test.mjs` | 退出 0；白名单外 0 个 |
+| `docs-links` | 入口索引类文档的仓内路径存在 | `docs/README.md`、`docs/specs/ia/**` | `node gates/node/docs-links.mjs` | `node --test gates/node/tests/docs-links.test.mjs` | 退出 0；不存在 0 个 |
 
 - 前四条的 `test` 字段与 `check` 相同：它们本身就是可复跑的检查，没有更底层的自测层；「会红」由反向探针证明（见 §5 与任务目录证据）。
 - 脚本入口 `npm run gate` ＝ `node gates/run.mjs --tier commit`（`package.json` 只保留这一个门禁脚本）。
+- 两个新守卫的检查器入口只做读参数、打印、退出码；规则是纯函数（`rule()`），自测只测纯函数与解析函数。扫描到 0 条、白名单解析为空一律判空转（退出 2），不静默通过。
+- `repo-shape` 解析 `docs/engineering/repo-layout.md`「三、红线」里的固定锚点行「仓根只允许（一级条目白名单）」，该行格式勿改；gitignored 的条目不计。`docs-links` 只扫以 `docs/`、`src/`、`gates/`、`tests/`、`scripts/`、`db/` 开头的仓内路径与 `./`、`../` 相对链接，含 `*`、`<`、`{` 的示意路径不扫。
 - 存量守卫不单独登记：它们是 `tests` 门禁的一部分，清单见附录 A。
 
 ## 3. 运行方式
@@ -119,7 +124,7 @@ node gates/run.mjs --generate-readme # 由登记源生成 gates/README.md
 
 | 命令 | 退出码 | 实数 | 结论 |
 |---|---|---|---|
-| `npm run gate` | 0 | 5/5 PASS；tsc 0 error、build OK、tests 893 pass 0 fail、verify ALL PASS、selftest 16 pass；7.5s | 过 |
+| `npm run gate` | 0 | 7/7 PASS；tsc 0 error、build OK、tests 893 pass 0 fail、verify ALL PASS、selftest 31 pass 0 fail、repo-shape 白名单外 0 个、docs-links 扫到 45 条不存在 0 个；约 8 秒 | 过 |
 | `node gates/run.mjs --validate` | 0 | gates=5 waivers=0 | 过 |
 
 ## 附录 C · 盘点表（62 行）
