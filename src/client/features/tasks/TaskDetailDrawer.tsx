@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
-import { tr, eventCodeLabel } from '../../i18n';
+import { tr } from '../../i18n';
 import { statusCell, priorityBadge, friendlyTimeCell, friendlyTimeText, timeTitle, formatBytes, owner, agentById, taskHumanBlocked, taskSegments, nodeDisplayStatus, nodeStatusText, taskStatusExtra } from '../../lib/format';
 import { queryAction } from '../../store/api';
 import { useStoreTick, useOutsideClose, WS_TREE_CACHE } from '../../store/piline-store';
@@ -19,25 +19,13 @@ import { isNoteKeyValid } from '../../../shared/note-key';
 import { copyToast } from '../shells/PanelShell';
 import { fileIconSvg } from '../../file-icons';
 import type { UiRow } from '../../lib/types';
+import { TaskTimeline } from './TaskTimeline';
 
-const DYN_PAGE = 20, TAB_KEYS = ['b', 'c', 'd'] as const;
-const TABS = [['b', 'tasks.detail.tabBasic'], ['c', 'tasks.detail.tabWorkspace'], ['d', 'tasks.detail.tabFlow']] as const;
+/* 页签顺序（T019 契约 §0）：基本信息｜动态｜工作空间｜节点流程。 */
+const TAB_KEYS = ['b', 'e', 'c', 'd'] as const;
+const TABS = [['b', 'tasks.detail.tabBasic'], ['e', 'tasks.detail.tabActivity'], ['c', 'tasks.detail.tabWorkspace'], ['d', 'tasks.detail.tabFlow']] as const;
 const normalizeNote = (raw: UiRow): Record<string, string> => (raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {});
 const smallMuted = (text: string, Tag: 'div' | 'span' = 'span') => <Tag className="pl-muted" style={{ fontSize: 'var(--pl-font-sm)' }}>{text}</Tag>;
-
-function buildDynamics(task: UiRow) {
-  const rows: Array<{ id: string; at: string | number | null; text: string; code?: string | null }> = [];
-  const push = (pre: string, rawId: string | number | null | undefined, at: string | number | null, text: string, code: string | null = null) => rows.push({ id: pre + (rawId || rows.length), at, text, code });
-  (Array.isArray(task.notices) ? task.notices : []).forEach((no: UiRow) => push('n', no.id, no.createdAt, (no.level === 'warn' ? '⚠ ' : '') + (no.summary || '') + (no.body ? ` · ${no.body}` : '')));
-  (Array.isArray(task.consults) ? task.consults : []).forEach((c: UiRow) => push('c', c.id, c.createdAt,
-    tr('consult.askLine', { from: c.fromNodeName ? `${c.fromName || ''} (${c.fromNodeName})` : (c.fromName || ''), to: c.targetNodeName || '', q: c.question || '' })
-      + (c.status === 'replied' ? tr('consult.replied') + (c.reply ? tr('consult.replyPrefix') + c.reply : '') : tr(c.status === 'unroutable' ? 'consult.unroutable' : 'consult.pending'))));
-  (Array.isArray(task.events) ? task.events : []).forEach((ev: UiRow) => {
-    const lab = eventCodeLabel(ev.type), evText = ev.note || (lab.known ? lab.label : '');
-    push('e', ev.id, ev.createdAt || ev.at, evText + (ev.actorKind === 'human' ? ' · ' + tr('tasks.detail.actorHuman') : ''), !ev.note && !evText && ev.type ? String(ev.type) : null);
-  });
-  return rows.sort((a, b) => String(b.at || '').localeCompare(String(a.at || '')));
-}
 
 export function TaskDetailDrawer(props: UiRow) {
   const panel = usePanel(), { task, close, onClose, onEdit, runTask, leaderSessionId, tick, editOpen, workspacePath } = props;
@@ -46,14 +34,14 @@ export function TaskDetailDrawer(props: UiRow) {
   const storeTick = useStoreTick(), liveTick = tick ?? storeTick;
   const [fresh, setFresh] = useState(false), [termUnsupported, setTermUnsupported] = useState(false), [drawerW, setDrawerW] = useState<number>(loadDrawerWidth);
   const [dragW, setDragW] = useState<number | null>(null), [tab, setTab] = useState<string>(loadDrawerTab), [menuOpen, setMenuOpen] = useState(false);
-  const [descOpen, setDescOpen] = useState(false), [dynLimit, setDynLimit] = useState(DYN_PAGE);
+  const [descOpen, setDescOpen] = useState(false);
   const serverNote = normalizeNote(task.note), serverNoteSig = JSON.stringify(serverNote);
   const [note, setNote] = useState<Record<string, string>>(serverNote), [noteEdit, setNoteEdit] = useState<{ key: string; value: string; isNew: boolean; error: string | null } | null>(null);
   const panelRef = useRef<HTMLDivElement>(null), boxRef = useRef<HTMLDivElement>(null), dragCleanupRef = useRef<(() => void) | null>(null), seenTick = useRef(liveTick), closeRef = useRef(onClose || close);
   closeRef.current = onClose || close;
   const closeStable = useCallback(() => closeRef.current?.(), []), rect = useScopeRect(boxRef, scopeRectOf, '.pl-root');
   useDialogFocus(panelRef, closeStable, !editOpen);
-  useEffect(() => { setDynLimit(DYN_PAGE); setNoteEdit(null); }, [task.id]);
+  useEffect(() => { setNoteEdit(null); }, [task.id]);
   useEffect(() => { setNote(serverNote); }, [task.id, serverNoteSig]);
   useEffect(() => () => { dragCleanupRef.current?.(); }, []);
   useEffect(() => { if (rect && panelRef.current) try { ((panelRef.current.querySelector(FOCUSABLE) as HTMLElement | null) || panelRef.current).focus(); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ } }, [rect]);
@@ -113,7 +101,6 @@ export function TaskDetailDrawer(props: UiRow) {
     dragCleanupRef.current = up; window.addEventListener('pointermove', move); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
   };
 
-  const dynamics = useMemo(() => buildDynamics(task), [task.notices, task.consults, task.events]);
   const focusNode = runningNode || humanBlocked[0] || normal.find((n: UiRow) => n.status === 'blocked') || readyNode || normal[normal.length - 1] || null;
   const summaryText = finished
     ? tr(taskStatusOf(task) === 'completed' ? 'tasks.detail.summaryDone' : 'tasks.detail.summaryTerminated', { done: st.done, total: st.total })
@@ -130,7 +117,7 @@ export function TaskDetailDrawer(props: UiRow) {
       return { nodeId: String(d.nodeId), nodeName: nodeName.get(String(d.nodeId)) || String(d.displayId || d.nodeId), lines };
     });
   }, [task.diagnostics, task.nodes]);
-  const dynItems = dynamics.slice(0, dynLimit), desc = String(task.description || '');
+  const desc = String(task.description || '');
   const descLong = desc.length > 320 || desc.split('\n').length > 8, currentLabel = focusNode ? String(focusNode.name || '') : '', emptyVal = <span className="pl-muted">{tr('tasks.emptyValue')}</span>;
   const attrs: Array<[string, React.ReactNode]> = [
     [tr('tasks.detail.moduleLabel'), task.module ? <span className="pl-module">{task.module}</span> : emptyVal],
@@ -185,10 +172,8 @@ export function TaskDetailDrawer(props: UiRow) {
           {diagRows.length ? <div className="pl-diag" data-testid="pl-diag"><div className="pl-gsec">{tr('tasks.diag.title')}</div>
             {diagRows.map((r) => <div className="pl-dyn-row" key={r.nodeId} title={r.lines.join(' · ')}><StatusIcon status="running" size={13} /><span className="pl-dyn-ev"><strong>{r.nodeName}</strong>{r.lines.map((l, i) => <span key={i} className="pl-chip">{l}</span>)}</span></div>)}
           </div> : null}
-          <div className="pl-gsec dyn">{tr('tasks.detail.dynamicLabel')}</div>
-          <div className="pl-dyn">{dynItems.length ? dynItems.map((row, i) => <div className="pl-dyn-row" key={row.id || i} title={row.text}><span className="pl-tl-dot" aria-hidden="true" />{row.code ? <code className="pl-dyn-code">{row.code}</code> : <span className="pl-dyn-ev">{row.text}</span>}{friendlyTimeCell(row.at)}</div>)
-            : <div className="pl-dyn-row"><StatusIcon status={focusNode ? nodeDisplayStatus(focusNode) : 'todo'} size={13} /><span className="pl-dyn-ev">{summaryText}</span><span className="pl-derived">{tr('tasks.detail.eventDerived')}</span></div>}</div>
-          {dynamics.length > dynLimit ? <button className="pl-desc-toggle" onClick={() => setDynLimit(v => v + DYN_PAGE)}>{tr('tasks.detail.dynMore')}</button> : null}</div>
+        </div>
+        <div className="pl-pane pl-pane-fill" role="tabpanel" id="pl-pane-e" aria-labelledby="pl-tab-e" hidden={tab !== 'e'} data-testid="pl-dyn-tabpane"><TaskTimeline key={task.id} taskId={String(task.id)} visible={tab === 'e'} liveTick={liveTick} /></div>
         <div className="pl-pane pl-pane-fill" role="tabpanel" id="pl-pane-c" aria-labelledby="pl-tab-c" hidden={tab !== 'c'}><WorkspaceFiles task={task} setToast={setToast} sessionId={sessionId} ctx={ctx} workspacePath={workspacePath} /></div>
         <div className="pl-pane pl-pane-fill" role="tabpanel" id="pl-pane-d" aria-labelledby="pl-tab-d" hidden={tab !== 'd'}>{nodes.length ? <div className="pl-drawer-flow"><FitToBox mode="width"><TaskFlowCanvas nodes={nodes} edges={task.edges || []} agents={agentsById} instance layoutOverride={flowLayout} /></FitToBox><div className="pl-canvas-foot"><CanvasLegend /><span>{tr('canvas.instanceHint')}</span></div></div> : smallMuted(tr('tasks.detail.noNodes'))}</div>
       </div></div></div>);

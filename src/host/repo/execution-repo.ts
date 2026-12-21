@@ -213,3 +213,58 @@ export const taskArtifactRows = (db: SqlDb, taskId: string) =>
   table(db, 'task_artifacts').findAll('task_id=? ORDER BY created_at DESC LIMIT 10', taskId).map((r: SqlRow) => ({ id: r.id, kind: r.kind, title: r.title, createdAt: r.created_at }));
 export const artifactListRows = (db: SqlDb, taskId: string, limit: number) =>
   table(db, 'task_artifacts').findAll('task_id=? ORDER BY created_at DESC LIMIT ?', taskId, limit).map((r: SqlRow) => ({ id: r.id, nodeId: r.node_id, kind: r.kind, title: r.title, value: r.value, createdAt: r.created_at }));
+
+/* ===== 任务「动态」时间线（T019，只读） =====
+   来源 = 请求表 task_requests ＋ 事件表 task_events，合成一条按时间升序的流。
+   分类（kind）：notice 通知 / ask 提问 / consult 互问 / warn 引擎预警 / verdict 交付与裁决 / system 系统事件。
+   取数次数固定（分页 1 次 + 计数 1 次），不随消息条数增长（R12）。 */
+export type TimelineKind = 'notice' | 'ask' | 'consult' | 'warn' | 'verdict' | 'system';
+const TIMELINE_UNION = `(
+  SELECT 'r' src, r.id, r.created_at at,
+    CASE WHEN r.kind='notice' AND (r.actor_runtime_session_id='engine' OR r.variant='escalate') THEN 'warn' ELSE r.kind END kind,
+    NULL part, r.node_id nodeId, n.name nodeName, r.title, r.body, r.level, r.variant, r.status, r.reply_text replyText, r.replied_at repliedAt, r.answered_by_session answeredBy,
+    r.options_json optionsJson, r.multi, r.batch_id batchId, r.seq, r.timeout_at timeoutAt, NULL type, NULL note, NULL actorKind, NULL evidence, NULL verdict, NULL verdictText, NULL targetVerdictNodeName,
+    r.actor_agent_id actorAgentId, COALESCE(NULLIF(a.display_name,''),a.name) actorName, a.avatar_seed actorSeed, a.avatar_color actorColor, r.actor_runtime_session_id actorSession,
+    ta.name targetNodeName, COALESCE(NULLIF(ta2.display_name,''),ta2.name) targetAgentName, r.target_runtime_session_id targetSessionId,
+    CASE WHEN n.status='blocked' AND n.blocked_reason='human' THEN 1 ELSE 0 END waitingHuman
+  FROM task_requests r LEFT JOIN nodes n ON n.id=r.node_id
+  LEFT JOIN agent_sessions ai ON ai.id=r.actor_session_id LEFT JOIN agents a ON a.id=COALESCE(r.actor_agent_id, ai.agent_id)
+  LEFT JOIN nodes ta ON ta.id=r.target_node_id LEFT JOIN agents ta2 ON ta2.id=r.target_agent_id
+  WHERE r.task_id=?
+  UNION ALL
+  SELECT 'e' src, e.id, e.created_at at,
+    CASE WHEN (e.type IN ('node.complete','node.collab-wait') AND e.actor_kind='agent' AND COALESCE(json_extract(e.payload_json,'$.evidence'),'')<>'')
+           OR e.type IN ('node.complete','task.rework','task.terminate','node.collab-feedback') AND e.actor_kind='human' THEN 'verdict' ELSE 'system' END kind,
+    CASE WHEN (e.type IN ('node.complete','node.collab-wait') AND e.actor_kind='agent' AND COALESCE(json_extract(e.payload_json,'$.evidence'),'')<>'') THEN 'delivery' ELSE 'verdict' END part,
+    e.node_id nodeId, n.name nodeName, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL optionsJson, NULL, NULL, NULL, NULL, e.type, e.note, e.actor_kind actorKind, json_extract(e.payload_json,'$.evidence') evidence,
+    CASE WHEN e.type='node.collab-feedback' THEN 'feedback' WHEN e.type='task.rework' THEN 'rework' WHEN e.type='task.terminate' THEN 'abort' ELSE 'approve' END verdict,
+    COALESCE(json_extract(e.payload_json,'$.feedback'), json_extract(e.payload_json,'$.reason'), '') verdictText, tvn.name targetVerdictNodeName,
+    e.actor_agent_id actorAgentId, COALESCE(NULLIF(a.display_name,''),a.name) actorName, a.avatar_seed actorSeed, a.avatar_color actorColor, e.actor_session actorSession,
+    NULL, NULL, NULL,
+    CASE WHEN n.status='blocked' AND n.blocked_reason='human' THEN 1 ELSE 0 END waitingHuman
+  FROM task_events e LEFT JOIN nodes n ON n.id=e.node_id LEFT JOIN agents a ON a.id=e.actor_agent_id
+  LEFT JOIN nodes tvn ON tvn.id=json_extract(e.payload_json,'$.nodeId') AND e.type='task.rework'
+  WHERE e.task_id=? AND e.type<>'task.l1-start-prompt'
+)`;
+const TIMELINE_KINDS: TimelineKind[] = ['notice', 'ask', 'consult', 'warn', 'verdict', 'system'];
+const camel = (r: SqlRow): SqlRow => { const o: SqlRow = {}; for (const [k, v] of Object.entries(r)) if (v !== null || k !== 'src') o[k] = v; return o; };
+/** 一页时间线：旧→新（升序），cursor 取上一页最旧一条的 (at,id)，向更早翻。 */
+export function listTaskTimeline(db: SqlDb, taskId: string, p: SqlRow = {}): SqlRow {
+  const limit = Math.min(200, Math.max(1, Number(p.limit) || 50)), kind = TIMELINE_KINDS.includes(p.kind as TimelineKind) ? String(p.kind) : null;
+  const where: string[] = [], params: unknown[] = [taskId, taskId];
+  if (kind) { where.push(kind === 'notice' ? "kind IN ('notice','warn')" : 'kind=?'); if (kind !== 'notice') params.push(kind); } /* 「通知」档含引擎预警（同出请求表） */
+  let cursor: { at: number; id: string } | null = null;
+  const m = /^(\d{1,15})\.(.+)$/.exec(String(p.cursor || ''));
+  if (m) { cursor = { at: Number(m[1]), id: m[2] }; where.push('(at<? OR (at=? AND id<?))'); params.push(cursor.at, cursor.at, cursor.id); }
+  else if (p.cursor != null || Object.prototype.hasOwnProperty.call(p, 'cursor')) where.push('0=1'); /* 游标给了但不合法，或已到头（null）：返回空数组，不报错 */
+  params.push(limit + 1);
+  const rows = db.prepare(`SELECT * FROM ${TIMELINE_UNION} ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY at DESC, id DESC LIMIT ?`).all(...params) as SqlRow[];
+  const hasMore = rows.length > limit, page = (hasMore ? rows.slice(0, limit) : rows).reverse().map(camel);
+  return { items: page, hasMore, nextCursor: hasMore && page.length ? `${page[0].at}.${page[0].id}` : null, kind };
+}
+/** 各类型条数（全任务范围，不受分页影响），供筛选条计数。 */
+export function timelineCounts(db: SqlDb, taskId: string): SqlRow {
+  const out: SqlRow = { all: 0, notice: 0, ask: 0, consult: 0, warn: 0, verdict: 0, system: 0 };
+  for (const r of db.prepare(`SELECT kind, count(*) n FROM ${TIMELINE_UNION} GROUP BY kind`).all(taskId, taskId) as SqlRow[]) { const k = String(r.kind); if (k === 'warn') out.notice += Number(r.n); else out[k] = Number(r.n); out.all += Number(r.n); }
+  return out;
+}

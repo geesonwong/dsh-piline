@@ -21,24 +21,24 @@ test('status icon ①: statusTone maps the five session states to distinct tone 
    2026-12-18：v0.5 里程碑 2（Agent 树标签页与联动）——删除 tasks.collapseToTasks（-1），新增 agents.tree.tab.tasks / agents.tree.tab.solo / agents.tree.scopeEmpty / agents.tree.groupTasks（+4），totals 同步为 1030。
    2026-12-18：v0.5 里程碑 2 验收补删 common.expandAll（「全部展开」按钮已随行手风琴移除，-1），totals 同步为 1029。
    2026-12-18：v0.5 里程碑 3（跑道格子 + 进度条）——新增 tasks.track.cellAria / tasks.track.runnerAria（+2），totals 同步为 1031。
-   2026-12-18：v0.5 里程碑 4（Agent 树标签页完善 + 双行条目）——新增 agents.tree.chatCount / moreNodes / nodePair / badgeCount / badgeExpanded（+5），totals 同步为 1036。
+   2026-12-18：v0.5 里程碑 4（Agent 树标签页完善 + 双行条目）——新增 agents.tree.chatCount / moreNodes / nodePair / badgeCount / badgeExpanded（+5），totals 同步为 1076。
    2026-12-18：v0.5 里程碑 5（决策弹框）——新增 dp.goToChat / toast.askSubmitted / toast.askIgnored / toast.gateDecided / toast.blockResolved / toast.askAnsweredElsewhere（+6），删除旧「已完成」页专用 dp.batchDone / dp.decided / dp.ignoredDone / dp.resolved / dp.batchAnsweredElsewhere（-5），totals 同步为 1037。
    2026-12-18：v0.5 调整 7（亮灯进度条与平铺叠放环节卡片）——新增 tasks.track.humanSelf / tasks.track.noSession（+2），totals 同步为 1039。
    2026-12-18：v0.5 调整 9（取消 Agent 树与 Solo 入口）——删除树专用 46 键（agents.tree.* 除 5 个会话状态词外全部、empty.tree、empty.treeHint），新增 tasks.ownerNoSession（+1），totals 同步为 994。
    2026-12-18：v0.5 调整 12（卡片展示内容）——新增 tasks.track.started / durationSec / durationMin / durationHour / durationDay / sessionStatus（+6），totals 同步为 1000。
    2026-12-18：v0.5 调整 10 高度压缩——新增 tasks.track.elapsedSec / elapsedMin / elapsedHour / elapsedDay（+4），totals 同步为 1004。
    2026-12-18：v0.5 调整 14（环节卡片定为样张 C + A 的说明收起）——新增 tasks.track.lastActive（+1）；卡片状态词改走共享词表，不自造键；totals 同步为 1005。
-   2026-12-18：v0.5 调整 16（环节卡片定版）——删除 tasks.track.humanSelf / sessionStatus / lastActive（-3），新增 session.status.closed（+1），totals 同步为 1036。
+   2026-12-18：v0.5 调整 16（环节卡片定版）——删除 tasks.track.humanSelf / sessionStatus / lastActive（-3），新增 session.status.closed（+1），totals 同步为 1076。
    2026-12-18：v0.5 调整 18（删除 Agent 角色字段）——删除 agents.noRole / roleField / rolePlaceholder / workflows.inspector.noRole（-4），totals 同步为 999。
    2026-12-18：v0.5 调整 20（耗时复合单位）——删除 tasks.track.duration 与 elapsed 两族共 8 键，新增 tasks.track.durDay/durHour/durMin/durSec（净 -4），totals 同步为 995。
    2026-12-18：v0.5 调整 21（卡片内容定版）——新增 tasks.track.notStarted（+1），totals 同步为 996。
-   2026-12-18：v0.5 调整 23（待决策停靠栏）——新增 inbox.dock.* 7 键，totals 同步为 1036。
+   2026-12-18：v0.5 调整 23（待决策停靠栏）——新增 inbox.dock.* 7 键，totals 同步为 1076。
    保留其行为侧契约：字典键数与 meta.totals 同步。 */
-test('i18n totals: zh/en 键数与 meta.totals 一致，当前定稿值 1036', () => {
+test('i18n totals: zh/en 键数与 meta.totals 一致，当前定稿值 1076', () => {
   assert.equal(Object.keys(dict.zh).length, dict.meta.totals.zh, 'zh totals synced');
   assert.equal(Object.keys(dict.en).length, dict.meta.totals.en, 'en totals synced');
-  assert.equal(dict.meta.totals.zh, 1036);
-  assert.equal(dict.meta.totals.en, 1036);
+  assert.equal(dict.meta.totals.zh, 1076);
+  assert.equal(dict.meta.totals.en, 1076);
 });
 
 test('tree-only dictionary keys are gone; session status labels stay for shared status maps', () => {
