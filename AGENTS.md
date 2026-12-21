@@ -1,7 +1,7 @@
 # AGENTS.md · dsh-piline 开发指南
 
 > **读者**：接手本仓的 Agent。**目标**：3 分钟内知道这是什么、改哪里、怎么验、踩什么会炸。
-> **本文件只写入口与硬约束**；分层架构全景、双库（工作区 v32 / 全局 v25）数据模型、48 个工具清单与完整「改什么去哪里」速查表见 **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)**，不在此复述。
+> **本文件只写入口与硬约束**；分层架构全景、双库（工作区 v32 / 全局 v25）数据模型、48 个工具清单与完整「改什么去哪里」速查表见 **[docs/engineering/architecture.md](docs/engineering/architecture.md)**，不在此复述。
 > **书写规范**：祈使句 ＋ 判据 ＋ 表格。不写解释、举例、沿革、辩解。
 
 ---
@@ -50,13 +50,13 @@
 | `db/verify.mjs` | 五维数据库不变量门禁 | 改 schema 必须同步其表/索引/触发器计数与 EQP 探针 |
 | `scripts/` | `build.mjs`、`gen-file-icons.mjs`、`gen-runner-clips.mjs`（墨笔小人素材 → `src/client/runner-clips.ts` + `assets/runner/*.svg`，勿手改产物）、`export-presets.mjs` | — |
 | `tests/` | 全量测试文件（`tests/*/*.test.mjs`）按 `unit/`（纯函数）、`protocol/`（RP 验收）、`integration/`（真实 SQLite）、`client/`（前端与产物守卫）分类 ＋ `fixtures/` 夹具 | 跑的是 `lib/` 产物，**必须在 build 之后**；约定见 `tests/README.md` |
-| `docs/` | 5 份正本：`ARCHITECTURE.md`、`DETAIL.md`、`automation-protocol.md`、`runtime-protocol-v1.md`、`i18n-dictionary-v1.json`；`docs/design/` 存**待实施或实施中的设计方案**（一题一文，顶部写状态与日期，落地后把结论并入正本并把该文标为已落地） | 根目录禁新增过程性/历史性文档；设计稿只进 `docs/design/` |
+| `docs/` | 长期文档根（布局遵循 `kit-docs`）：`README.md` 文档地图、`decisions.md` 全局重要决策（只追加）、`product/`（`backlog-pool.md` 需求池、`detail.md` 功能与归属 Skill 说明、`releases/vX.Y.Z.md` 版本文档与发布纪实）、`specs/`（设计宪法与页面规格，当前未启用）、`engineering/`（`architecture.md` 架构通读、`tech-debt.md` 技术债台账、`automation-protocol.md` 自动化控制面、`runtime-protocol-v1.md` 运行时协议、`design/<主题>.md` 专题设计方案）、`quality/reports/<任务号>.md`（任务整体报告）；`i18n-dictionary-v1.json` 为运行期文案正本保留在 docs 根 | 根目录禁新增过程性/历史性文档；设计稿只进 `docs/engineering/design/`；关于这些文件的书写规范，要参考 `kit-docs` 这个 skill |
 
 ---
 
 ## §3 修改路径速查（高频 8 条）
 
-完整速查表（含每条必跑验证命令）见 [docs/ARCHITECTURE.md §5](docs/ARCHITECTURE.md)。
+完整速查表（含每条必跑验证命令）见 [docs/engineering/architecture.md §5](docs/engineering/architecture.md)。
 
 | 需求 | 改哪里（按顺序） |
 |---|---|
@@ -119,11 +119,14 @@ node db/verify.mjs             # 门禁 4：双库（工作区 v32 / 全局 v25�
 
 | 内容 | 位置 |
 |---|---|
-| 分层架构全景、双库（工作区 v32 / 全局 v25）数据模型、Host 四层与 Client 组件体系、**完整修改速查表** | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) |
-| 归属 Skill、模板复制与四来源统计 | [docs/DETAIL.md](docs/DETAIL.md) |
-| 自动化控制面与派发协议 | [docs/automation-protocol.md](docs/automation-protocol.md) |
-| 运行时协作协议 RP v1 | [docs/runtime-protocol-v1.md](docs/runtime-protocol-v1.md) |
-| 设计方案（按题） | `docs/design/*.md`（现有：pi-agent-messaging.md、state-machine-rework.md、agent-direct-chat.md） |
+| 长期文档地图、全局重要决策、需求池 | [docs/README.md](docs/README.md)、[docs/decisions.md](docs/decisions.md)、[docs/product/backlog-pool.md](docs/product/backlog-pool.md) |
+| 分层架构全景、双库（工作区 v32 / 全局 v25）数据模型、Host 四层与 Client 组件体系、**完整修改速查表** | [docs/engineering/architecture.md](docs/engineering/architecture.md) |
+| 归属 Skill、模板复制与四来源统计 | [docs/product/detail.md](docs/product/detail.md) |
+| 版本文档与发布纪实（一版一份） | [docs/product/releases/v0.4.0.md](docs/product/releases/v0.4.0.md) |
+| 自动化控制面与派发协议 | [docs/engineering/automation-protocol.md](docs/engineering/automation-protocol.md) |
+| 运行时协作协议 RP v1 | [docs/engineering/runtime-protocol-v1.md](docs/engineering/runtime-protocol-v1.md) |
+| 技术债台账、任务整体报告 | [docs/engineering/tech-debt.md](docs/engineering/tech-debt.md)、`docs/quality/reports/<任务号>.md` |
+| 设计方案（按题） | `docs/engineering/design/*.md`（现有：pi-agent-messaging.md、state-machine-rework.md、agent-direct-chat.md） |
 | 双语文案正本 | [docs/i18n-dictionary-v1.json](docs/i18n-dictionary-v1.json) |
 | 面向用户的功能说明与安装用法 | [README.md](README.md) |
 

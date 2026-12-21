@@ -77,6 +77,11 @@ Agent 在 **PiLine** 面板的 Agent 页维护：显示名、角色、提示词�
 
 数据库都是本机 SQLite 文件，随 DSH profile 和工作区目录走。卸载插件不会删除它们。
 
+## 配置
+
+- **Agent 预设（DSH preset）**：PiLine 为任务新建的负责人会话与执行者会话默认沿用宿主的 Agent 预设，插件不内置任何具体预设。需要统一指定时，二选一：全局库 `global_settings` 表写键 `agent_preset`（值＝预设 id，优先），或在 DSH 子进程环境里设置 `PILINE_AGENT_PRESET`。两者都为空即不指定。
+- **Task Note 键名**：键名由各工作流的环节提示词自己约定，插件不作规定（中英文等任意文字均可，1–64 个字符，不含空白与控制字符）。界面只按「键 → 值」原样展示，不会按某个键名改变行为。
+
 ## 边界
 
 - 插件只提供编排与面板，不自带模型。Agent 的模型留空时跟随会话默认。
@@ -85,7 +90,7 @@ Agent 在 **PiLine** 面板的 Agent 页维护：显示名、角色、提示词�
 
 ## 架构与开发
 
-完整分层架构、双库 v31 / v24 数据模型、Client 组件体系与「改什么去哪里」二次开发速查表见 **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)**。
+完整分层架构、双库 v31 / v24 数据模型、Client 组件体系与「改什么去哪里」二次开发速查表见 **[docs/engineering/architecture.md](docs/engineering/architecture.md)**。
 
 每次代码改动后必须依次通过以下**四道开发门禁**（依赖 Node.js 22.5+ 内置 `node:sqlite`；也可通过 `package.json` 中的 `npm run test` / `npm run verify` 调用 DSH 运行时）：
 
@@ -98,10 +103,10 @@ node db/verify.mjs             # 门禁 4：SQLite 双库五维数据库不变�
 
 更多规格与协议文档：
 
-- 架构正典与二次开发指南：[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
-- 归属 Skill、模板复制与四来源统计：[docs/DETAIL.md](docs/DETAIL.md)
-- 自动化控制面与派发协议：[docs/automation-protocol.md](docs/automation-protocol.md)
-- 运行时协作协议（RP v1）：[docs/runtime-protocol-v1.md](docs/runtime-protocol-v1.md)
+- 架构正典与二次开发指南：[docs/engineering/architecture.md](docs/engineering/architecture.md)
+- 归属 Skill、模板复制与四来源统计：[docs/product/detail.md](docs/product/detail.md)
+- 自动化控制面与派发协议：[docs/engineering/automation-protocol.md](docs/engineering/automation-protocol.md)
+- 运行时协作协议（RP v1）：[docs/engineering/runtime-protocol-v1.md](docs/engineering/runtime-protocol-v1.md)
 
 ## 许可
 
