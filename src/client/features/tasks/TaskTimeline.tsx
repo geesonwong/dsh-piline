@@ -47,7 +47,7 @@ export function groupTimeline(items: UiRow[]): Block[] {
       const nodeId = String(it.nodeId || '');
       if (it.part === 'delivery') { blocks.push({ kind: 'verdict', delivery: it, verdict: null }); if (nodeId) lastDelivery.set(nodeId, blocks.length - 1); continue; }
       const di = nodeId ? lastDelivery.get(nodeId) : undefined;
-      if (di !== undefined) { const b = blocks[di]; blocks.push({ kind: 'verdict', delivery: b.kind === 'verdict' ? b.delivery : null, verdict: it }); continue; }
+      if (di !== undefined) { const b = blocks[di]; if (b.kind === 'verdict') blocks[di] = { ...b, verdict: it }; continue; } /* 裁决并进那条交付所在的卡，不另起一张、不重复渲染交付 */
       blocks.push({ kind: 'verdict', delivery: null, verdict: it }); continue;
     }
     blocks.push({ kind: 'msg', item: it });
@@ -66,9 +66,9 @@ function FoldBody({ text, className = '' }: { text: string; className?: string }
   </div>);
 }
 /* 左侧对话框：头像、名、环节、时间、类型小标；左边线按类型取色（预警为告警色）。 */
-function Bubble({ item, tag, name, node, engine, body, title, className = '', children }: { item: UiRow; tag: string; name: string; node?: string | null; engine?: boolean; body: string; title?: string; className?: string; children?: React.ReactNode }) {
+function Bubble({ item, tag, name, node, engine, body, title, className = '', inner = false, children }: { item: UiRow; tag: string; name: string; node?: string | null; engine?: boolean; body: string; title?: string; className?: string; inner?: boolean; children?: React.ReactNode }) {
   const agent = engine ? null : agentOf(item.actorSeed, String(item.actorName || ''));
-  return (<div className={'pl-tl-msg ' + className} data-testid="pl-dyn-msg" data-kind={item.kind} data-id={itemKey(item)} role="article">
+  return (<div className={'pl-tl-msg ' + className} {...(inner ? {} : { 'data-testid': 'pl-dyn-msg', 'data-kind': item.kind, 'data-id': itemKey(item), 'data-at': String(atOf(item)) })} role={inner ? undefined : 'article'}>
     <div className="pl-tl-head"><span className="pl-tl-ava">{engine ? <span className="pl-tl-engine" aria-hidden="true">⚙</span> : owner(agent, null)}<span className="pl-tl-name">{name}</span></span>
       {node && !engine ? <span className="pl-tl-node">{node}</span> : null}<span className="pl-tl-time" title={new Date(atOf(item)).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' })}>{timeText(atOf(item))}</span>
       <span className={'pl-chip pl-tl-tag k-' + item.kind}>{tag}</span></div>
@@ -81,7 +81,7 @@ function AskCard({ rows, taskId }: { rows: UiRow[]; taskId: string }) {
   const first = rows[0], open = rows.some((r) => r.status === 'pending'), expired = !open && rows.some((r) => r.status === 'expired');
   const statusKey = open ? 'tasks.tl.askPending' : expired ? 'tasks.tl.askExpired' : 'tasks.tl.askAnswered';
   const fromName = String(first.actorName || ''), agent = agentOf(first.actorSeed, fromName);
-  return (<div className="pl-tl-card k-ask" data-testid="pl-dyn-msg" data-kind="ask" data-id={itemKey(first)} role="article">
+  return (<div className="pl-tl-card k-ask" data-testid="pl-dyn-msg" data-kind="ask" data-id={itemKey(first)} data-rows={rows.length} data-at={String(atOf(first))} role="article">
     <div className="pl-tl-head"><span className="pl-tl-ava">{owner(agent, null)}<span className="pl-tl-name">{fromName}</span></span>
       {first.nodeName ? <span className="pl-tl-node">{first.nodeName}</span> : null}<span className="pl-tl-time">{timeText(atOf(first))}</span><span className="pl-chip pl-tl-tag k-ask">{tr('tasks.tl.tagAsk')}</span></div>
     {rows.map((q, i) => { const options = parseStoredOptions(String(q.optionsJson || '[]')), answered = q.status === 'answered'; return (<div className="pl-tl-q" key={itemKey(q)} data-seq={q.seq}>
@@ -96,20 +96,21 @@ function AskCard({ rows, taskId }: { rows: UiRow[]; taskId: string }) {
 }
 function ConsultBubble({ item }: { item: UiRow }) {
   const replied = item.status === 'replied';
-  const who = String(item.targetAgentName || item.targetNodeName || ''), node = String(item.targetNodeName || '');
-  const askTag = tr('tasks.tl.consultTag', { who, node });
+  /* 小标：有环节写「问 谁 · 哪个环节」；按 Agent 路由且对方无负责环节时只写「问 谁」；没有目标 Agent 时只写环节。 */
+  const who = String(item.targetAgentName || ''), node = String(item.targetNodeName || '');
+  const askTag = who && node ? tr('tasks.tl.consultTag', { who, node }) : who ? tr('tasks.tl.consultTagAgent', { who }) : tr('tasks.tl.consultTagNode', { node });
   const statusKey = replied ? '' : item.status === 'unroutable' ? 'tasks.tl.consultUnroutable' : 'tasks.tl.consultPending';
   return (<Bubble item={item} tag={askTag} name={String(item.actorName || '')} node={item.nodeName} body={String(item.title || '')} className="k-consult">
     <FoldBody text={String(item.body || '')} />
     {statusKey ? <div className="pl-tl-status" data-testid="pl-dyn-msg-status">{tr(statusKey)}{item.status === 'unroutable' ? <span className="pl-muted"> · {tr('tasks.tl.consultNoSession')}</span> : null}</div> : null}
-    {replied ? <div className="pl-tl-reply" data-testid="pl-dyn-reply"><div className="pl-tl-head"><span className="pl-tl-name">{who || tr('tasks.tl.targetAgent')}</span><span className="pl-tl-time">{tr('tasks.tl.repliedAt', { t: item.repliedAt ? timeText(atOf({ at: item.repliedAt } as UiRow)) : '' })}</span></div><FoldBody text={String(item.replyText || '')} /></div> : null}
+    {replied ? <div className="pl-tl-reply" data-testid="pl-dyn-reply"><div className="pl-tl-head"><span className="pl-tl-name">{who || node || tr('tasks.tl.targetAgent')}</span><span className="pl-tl-time">{tr('tasks.tl.repliedAt', { t: item.repliedAt ? timeText(atOf({ at: item.repliedAt } as UiRow)) : '' })}</span></div><FoldBody text={String(item.replyText || '')} /></div> : null}
   </Bubble>);
 }
 const VERDICT_KEY: Record<string, string> = { approve: 'tasks.tl.verdictApprove', rework: 'tasks.tl.verdictRework', abort: 'tasks.tl.verdictAbort', feedback: 'tasks.tl.verdictFeedback' };
 function VerdictCard({ delivery, verdict, taskId }: { delivery: UiRow | null; verdict: UiRow | null; taskId: string }) {
-  return (<div className={'pl-tl-card k-verdict' + (delivery ? '' : ' solo')} data-testid="pl-dyn-msg" data-kind="verdict" data-id={itemKey(delivery || (verdict as UiRow))} role="article">
+  return (<div className={'pl-tl-card k-verdict' + (delivery ? '' : ' solo')} data-testid="pl-dyn-msg" data-kind="verdict" data-id={itemKey(delivery || (verdict as UiRow))} data-at={String(atOf(delivery || (verdict as UiRow)))} data-rows={1 + (verdict ? 1 : 0)} role="article">
     {delivery ? (<React.Fragment>
-      <Bubble item={delivery} tag={tr('tasks.tl.tagDelivered')} name={String(delivery.actorName || '')} node={delivery.nodeName} body={String(delivery.evidence || '')} className="k-delivery" />
+      <Bubble item={delivery} tag={tr('tasks.tl.tagDelivered')} name={String(delivery.actorName || '')} node={delivery.nodeName} body={String(delivery.evidence || '')} className="k-delivery" inner />
       {Number(delivery.waitingHuman) ? <div className="pl-tl-status" data-testid="pl-dyn-msg-status">{tr('tasks.tl.awaiting')}<button type="button" className="pl-a-link pl-tl-goto" data-testid="pl-dyn-goto-decide" onClick={() => decisionBus.open({ kind: 'gate', taskId, nodeId: delivery.nodeId })}>{tr('inbox.openGate')}</button></div> : null}
     </React.Fragment>) : null}
     {verdict ? <div className="pl-tl-verdict" data-testid="pl-dyn-reply">
@@ -120,7 +121,7 @@ function VerdictCard({ delivery, verdict, taskId }: { delivery: UiRow | null; ve
     </div> : null}</div>);
 }
 function SystemRow({ rows }: { rows: UiRow[] }) {
-  return (<>{rows.map((r) => <div className="pl-tl-sys-row" data-testid="pl-dyn-msg" data-kind="system" data-id={itemKey(r)} key={itemKey(r)}><span className="pl-tl-time">{timeText(atOf(r))}</span>{r.nodeName ? <span className="pl-tl-node">{r.nodeName}</span> : null}
+  return (<>{rows.map((r) => <div className="pl-tl-sys-row" data-testid="pl-dyn-msg" data-kind="system" data-id={itemKey(r)} data-at={String(atOf(r))} key={itemKey(r)}><span className="pl-tl-time">{timeText(atOf(r))}</span>{r.nodeName ? <span className="pl-tl-node">{r.nodeName}</span> : null}
     <span className="pl-tl-ev">{labOf(r)}</span>{r.actorKind === 'human' ? <span className="pl-tl-humanmark">{tr('tasks.tl.byHuman')}</span> : null}</div>)}</>);
 }
 const labOf = (r: UiRow) => String(r.note || r.type || '');
@@ -152,18 +153,25 @@ export function TaskTimeline({ taskId, visible, liveTick }: { taskId: string; vi
       .catch((e: unknown) => { if (seq !== seqRef.current) return; setError(e instanceof Error ? e.message : String(e)); setLoading(false); });
     return () => { seqRef.current += 1; };
   }, [taskId, filter, attempt]);
-  useEffect(() => { if (!loading) requestAnimationFrame(() => toBottom()); }, [loading]);
-  /* 加载更早：记下视口顶部第一条的位置，补完后再对齐（位置不跳）。 */
+  /* 停在最新处：首屏取数后，以及页签从隐藏变为可见时（隐藏时滚动容器没有高度，滚不动）。 */
+  useEffect(() => { if (!loading && visible) { const t = setTimeout(() => toBottom(), 160); requestAnimationFrame(() => toBottom()); return () => clearTimeout(t); } return undefined; }, [loading, visible]);
+  /* 加载更早：位置不跳的量法——记下加载前的 scrollHeight，补进更早的条目后把 scrollTop 加上高度差（契约 §0：原可见首条 top 变化 ≤ 2px）。 */
   const loadEarlier = async () => {
     if (loadingMore || loading || !nextCursor) return;
     const el = scroll(); if (!el) return;
-    const first = el.querySelector('[data-id]') as HTMLElement | null, anchor = first ? { key: String(first.dataset.id), top: first.getBoundingClientRect().top } : null;
+    const h0 = el.scrollHeight, firstVisible = Array.from(el.querySelectorAll('[data-id]')).find((n) => n.getBoundingClientRect().bottom > el.getBoundingClientRect().top + 2) as HTMLElement | null;
+    const anchorTop = firstVisible?.getBoundingClientRect().top ?? null;
     setLoadingMore(true); const seq = seqRef.current;
     try {
       const d = await fetchPage(nextCursor, filter); if (seq !== seqRef.current) return;
-      setItems((prev) => { const have = new Set(prev.map(itemKey)); return [...(d.items || []).filter((x: UiRow) => !have.has(itemKey(x))), prev]; });
+      setItems((prev) => { const have = new Set(prev.map(itemKey)); return [...(d.items || []).filter((x: UiRow) => !have.has(itemKey(x))), ...prev]; });
       setCounts(d.counts || {}); setHasMore(!!d.hasMore); setNextCursor(d.nextCursor || null);
-      requestAnimationFrame(() => { const el2 = scroll(), now = el2?.querySelector(`[data-id="${anchor?.key}"]`) as HTMLElement | null; if (el2 && anchor && now) el2.scrollTop += now.getBoundingClientRect().top - anchor.top; });
+      requestAnimationFrame(() => {
+        const el2 = scroll(); if (!el2) return;
+        el2.scrollTop += el2.scrollHeight - h0;
+        /* 二次校正：若浏览器滚动锚定已自行补偿，按原可见首条的实际位置对齐。 */
+        if (firstVisible && anchorTop !== null) { const now = el2.querySelector(`[data-id="${firstVisible.dataset.id}"]`) as HTMLElement | null; if (now) el2.scrollTop += now.getBoundingClientRect().top - anchorTop; }
+      });
     } catch (e: unknown) { setError(e instanceof Error ? e.message : String(e)); } finally { setLoadingMore(false); }
   };
   /* 新消息自动补上（不整页重载）：有新写入时取最新一页，合并进已加载的条目（同 id 更新状态）；已向上滚离底部时不拉到底，给「回到最新」。 */

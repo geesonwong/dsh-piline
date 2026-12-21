@@ -65,15 +65,15 @@ test('② 条目组织：提问成组、裁决挂交付、连续系统事件成�
     it('e', 't11', 'verdict', { part: 'verdict', nodeId: 'nX', verdict: 'abort' }),
   ];
   const b = groupTimeline(items);
-  assert.deepEqual(b.map((x) => x.kind), ['sys', 'msg', 'ask', 'sys', 'verdict', 'msg', 'verdict', 'sys', 'verdict'], '块顺序与类型');
+  assert.deepEqual(b.map((x) => x.kind), ['sys', 'msg', 'ask', 'sys', 'verdict', 'msg', 'sys', 'verdict'], '块顺序与类型');
   assert.deepEqual(b[2].rows.map((r) => r.id), ['t03', 't04'], '同组两道题合成一张卡');
   assert.deepEqual(b[3].rows.map((r) => r.id), ['t05', 't06'], '连续两条系统事件成组');
   assert.equal(b[0].rows.length, 1, '通知前的单条系统事件自成一组（不跨消息合并）');
-  assert.equal(b[4].delivery.id, 't07', '交付自成一块'); assert.equal(b[4].verdict, null);
-  assert.equal(b[6].delivery.id, 't07', '裁决挂到同环节更早的那条交付上');
-  assert.equal(b[6].verdict.verdict, "approve");
-  assert.equal(b[8].delivery, null, '找不到对应交付的裁决单独成块');
-  assert.deepEqual(b[7].rows.map((r) => r.id), ['t10'], '孤立单条系统事件单独成组');
+  assert.equal(b[4].delivery.id, 't07', '交付自成一块');
+  assert.equal(b[4].verdict.verdict, 'approve', '裁决并进同环节更早的那条交付卡，交付只渲染一次');
+  assert.deepEqual(b[6].rows.map((r) => r.id), ['t10'], '孤立单条系统事件单独成组');
+  assert.equal(b[7].delivery, null, '找不到对应交付的裁决单独成块');
+  assert.equal(b.filter((x) => x.kind === 'verdict' && x.delivery?.id === 't07').length, 1, '同一条交付只出现一次');
 });
 
 test('③ 页签顺序与旧清单移除', () => {

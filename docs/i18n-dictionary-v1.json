@@ -10,8 +10,8 @@
     "excluded": "品牌名 PiLine、DSH、Start/End/flow/rework 等协议词保留原文不设键；动态数据（Agent 名、任务标题、工作流名、模型名、Skill 名、工作区名、Cycle 名）不翻译",
     "combos": "组合行由键以 “ · ” 拼接，不单设键：工作流元信息「{n} 节点 · {n} 返工边 · {n} 个任务 · 更新 {age}」= workflows.nodeCount + workflows.reworkCount + workflows.taskCount + common.updatedAge；出边行「{target} · {kind}」= workflows.inspector.outEdgeItem；共享后缀 = common.sharedSuffix",
     "totals": {
-      "zh": 1076,
-      "en": 1076
+      "zh": 1078,
+      "en": 1078
     }
   },
   "zh": {
@@ -635,6 +635,8 @@
     "tasks.tl.human": "人",
     "tasks.tl.targetAgent": "目标 Agent",
     "tasks.tl.consultTag": "问 {who} · {node}",
+    "tasks.tl.consultTagAgent": "问 {who}",
+    "tasks.tl.consultTagNode": "问 · {node}",
     "tasks.tl.consultPending": "等待回复",
     "tasks.tl.consultUnroutable": "无法路由",
     "tasks.tl.consultNoSession": "目标环节没有在线会话",
@@ -1713,6 +1715,8 @@
     "tasks.tl.human": "Human",
     "tasks.tl.targetAgent": "Target agent",
     "tasks.tl.consultTag": "To {who} · {node}",
+    "tasks.tl.consultTagAgent": "To {who}",
+    "tasks.tl.consultTagNode": "To · {node}",
     "tasks.tl.consultPending": "Awaiting reply",
     "tasks.tl.consultUnroutable": "Unroutable",
     "tasks.tl.consultNoSession": "No live session for the target",

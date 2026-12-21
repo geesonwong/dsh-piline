@@ -242,7 +242,7 @@ const TIMELINE_UNION = `(
     e.actor_agent_id actorAgentId, COALESCE(NULLIF(a.display_name,''),a.name) actorName, a.avatar_seed actorSeed, a.avatar_color actorColor, e.actor_session actorSession,
     NULL, NULL, NULL,
     CASE WHEN n.status='blocked' AND n.blocked_reason='human' THEN 1 ELSE 0 END waitingHuman
-  FROM task_events e LEFT JOIN nodes n ON n.id=e.node_id LEFT JOIN agents a ON a.id=e.actor_agent_id
+  FROM task_events e LEFT JOIN nodes n ON n.id=e.node_id LEFT JOIN agents a ON a.id=COALESCE(e.actor_agent_id, (SELECT aes.agent_id FROM agent_sessions aes WHERE aes.session_id=e.actor_session AND e.actor_session IS NOT NULL LIMIT 1))
   LEFT JOIN nodes tvn ON tvn.id=json_extract(e.payload_json,'$.nodeId') AND e.type='task.rework'
   WHERE e.task_id=? AND e.type<>'task.l1-start-prompt'
 )`;
