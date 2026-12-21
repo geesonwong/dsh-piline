@@ -65,3 +65,33 @@
 - **证据**：`ls tests/*/*.test.mjs | grep -E 'v0|v[0-9]'` → `tests/client/v030-m10-session-model-ui.test.mjs`、`tests/integration/v20-global-cleanup.test.mjs`、`tests/integration/v21-graph-sessions.test.mjs`、`tests/integration/v22-session-names.test.mjs`、`tests/integration/v23-stale-pointer.test.mjs`、`tests/integration/v24-human-clone-save.test.mjs`、`tests/integration/v24-session-model.test.mjs`、`tests/integration/v25-task-session-models.test.mjs`。
 - **建议**：另立任务统一改名（改名动测试文件，不在 T017 写域）。
 - **状态**：待评估
+
+## TD-T017-02 · 多条存量守卫的规则没有成文依据，只在测试注释里自述
+
+- **发现于**：T017 · R3 存量守卫盘点 · 2026-12-22
+- **位置**：`tests/client/`、`tests/integration/`、`tests/unit/` · 下列测试文件的头注释
+- **现象**：盘点 34 个含守卫的文件里，下列文件的**核心规则**在 `AGENTS.md`、`docs/engineering/architecture.md`、`runtime-protocol-v1.md` 中查不到条款：`hooks-order`（React #300）、`autoOpen-bundle`（标签 id/kind 同源）、`decision-markdown`（决策卡必走 renderMarkdown）、`inbox-blocked-card`（界面不绑定工作流数据）、`task-start-bridge`（`runTask` 直达 `task.run`）、`output-layout`（提示词与工具自述必带排版要求）、`tool-schema-items` 的数组参数必带 `items`、`seed-guard`（种子清理口径）、`tools-scope`（scope 枚举与中文说明）、`failure-visibility` 的 ST-12。
+- **影响**：规则只住在测试里；测试被删或改时无人能判断是否违背成文规范，`kit-gate`「先有规则依据再加门禁」无从核对。
+- **证据**：`docs/engineering/gates.md` 附录 C 依据列中写「无成文依据（仅注释自述）」的行；逐条复核方法：在 `AGENTS.md` 与 `docs/engineering/` 下检索该规则关键词。
+- **建议**：另立任务把这些规则补进 `AGENTS.md` §5 或 `architecture.md` §1.1（文档改动，不动测试）。
+- **状态**：待评估
+
+## TD-T017-03 · architecture.md 的自动守卫清单不全
+
+- **发现于**：T017 · R3 存量守卫盘点 · 2026-12-22
+- **位置**：`docs/engineering/architecture.md:22-28` · 「自动守卫」清单
+- **现象**：清单只列 6 个测试文件；盘点出含守卫的文件有 34 个（是 17＋部分 17）。不在清单里的有 `architecture-doc`、`agent-role-removal`、`typography`、`status-wordbook`、`runner-clips-assets`、`strict-ctx-sim`、`tool-schema-items`、`attention-flags` 等。
+- **影响**：读者按清单找「哪条红线由谁守」会漏；清单与实际不符。
+- **证据**：`grep -n '自动守卫' docs/engineering/architecture.md` 后逐行数文件名（6 个）；对照 `docs/engineering/gates.md` 附录 C。
+- **建议**：另立文档任务把清单改为指向 `gates.md` 附录 C 的目录级指针，避免两处维护（`architecture.md` §1.1 不在 T017 写域）。
+- **状态**：待评估
+
+## TD-T017-04 · 测试文件名与头注释自称「守卫」但实为行为测试
+
+- **发现于**：T017 · R3 存量守卫盘点 · 2026-12-22
+- **位置**：`tests/integration/template-guard.test.mjs`（文件头自称「源级守卫②」「产物文案⑤」，全文 5 条都是运行时功能行为）；另 28 个文件头注释里的「守卫」只是措辞
+- **现象**：按名字或注释找守卫会找到行为测试；真正的守卫反而不在名字里（如 `architecture-doc`、`import-graph`）。
+- **影响**：守卫清单无法按命名检索，只能靠盘点。
+- **证据**：`docs/engineering/gates.md` 附录 C 结论为「否」的 28 行。
+- **建议**：改名动测试文件，不在 T017 写域；可与 TD-T017-01 的改名任务合并处理。
+- **状态**：待评估
