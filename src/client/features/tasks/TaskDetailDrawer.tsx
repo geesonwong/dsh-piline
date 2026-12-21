@@ -8,7 +8,7 @@ import { PL_DRAWER_W, loadDrawerWidth, saveDrawerWidth, loadDrawerTab, saveDrawe
 import { decisionBus } from '../../store/decision-bus';
 import { openAgentSession, openWorkspaceResource, insertPathReference } from '../../bridge/resource';
 import { scopeRectOf } from '../../bridge/overlay';
-import { StatusIcon, FolderGlyph, WsChevron } from '../../components/Icons';
+import { StatusIcon, FolderGlyph, WsChevron, Svg, S } from '../../components/Icons';
 import { TaskProgress } from '../../components/Avatar';
 import { ConfirmButton, FOCUSABLE, useDialogFocus, useScopeRect, scopedStyle } from '../../components/Modal';
 import { FitToBox, TaskFlowCanvas, CanvasLegend } from '../../components/FlowCanvasCore';
@@ -24,6 +24,12 @@ const DYN_PAGE = 20, TAB_KEYS = ['b', 'c', 'd'] as const;
 const TABS = [['b', 'tasks.detail.tabBasic'], ['c', 'tasks.detail.tabWorkspace'], ['d', 'tasks.detail.tabFlow']] as const;
 const normalizeNote = (raw: UiRow): Record<string, string> => (raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {});
 const smallMuted = (text: string, Tag: 'div' | 'span' = 'span') => <Tag className="pl-muted" style={{ fontSize: 'var(--pl-font-sm)' }}>{text}</Tag>;
+/* v0.7.0 T018：头部四枚图标按钮共用一套线框图标——同 viewBox（Svg 基座默认 14）、同描边宽度；悬停提示走 .pl-drawer-acts 的 CSS 伪元素（文字取 aria-label）。 */
+const ACT_STROKE = 1.4;
+const IcoUpgrade = () => <Svg strokeWidth={ACT_STROKE}>{S('M7 11V3.6')}{S('M3.8 6.8 7 3.6l3.2 3.2')}{S('M2.8 12h8.4')}</Svg>;
+const IcoEdit = () => <Svg strokeWidth={ACT_STROKE}>{S('M2.5 11.5l.6-2.7 6.5-6.5a1.1 1.1 0 0 1 1.6 0l.5.5a1.1 1.1 0 0 1 0 1.6l-6.5 6.5z')}{S('M8.9 3l2.1 2.1')}</Svg>;
+const IcoSession = () => <Svg strokeWidth={ACT_STROKE}>{S('M2.3 3.5h9.4v5.8H7.5L4.7 11.5V9.3H2.3z')}</Svg>;
+const IcoTerminate = () => <Svg strokeWidth={ACT_STROKE}><rect x={3.7} y={3.7} width={6.6} height={6.6} rx={1.2} /></Svg>;
 
 function buildDynamics(task: UiRow) {
   const rows: Array<{ id: string; at: string | number | null; text: string; code?: string | null }> = [];
@@ -45,7 +51,7 @@ export function TaskDetailDrawer(props: UiRow) {
   const ctx = props.ctx ?? panel?.ctx, setToast = props.setToast ?? panel?.setToast, sessionId = props.sessionId ?? panel?.sessionId;
   const storeTick = useStoreTick(), liveTick = tick ?? storeTick;
   const [fresh, setFresh] = useState(false), [termUnsupported, setTermUnsupported] = useState(false), [drawerW, setDrawerW] = useState<number>(loadDrawerWidth);
-  const [dragW, setDragW] = useState<number | null>(null), [tab, setTab] = useState<string>(loadDrawerTab), [menuOpen, setMenuOpen] = useState(false);
+  const [dragW, setDragW] = useState<number | null>(null), [tab, setTab] = useState<string>(loadDrawerTab);
   const [descOpen, setDescOpen] = useState(false), [dynLimit, setDynLimit] = useState(DYN_PAGE);
   const serverNote = normalizeNote(task.note), serverNoteSig = JSON.stringify(serverNote);
   const [note, setNote] = useState<Record<string, string>>(serverNote), [noteEdit, setNoteEdit] = useState<{ key: string; value: string; isNew: boolean; error: string | null } | null>(null);
@@ -58,9 +64,8 @@ export function TaskDetailDrawer(props: UiRow) {
   useEffect(() => () => { dragCleanupRef.current?.(); }, []);
   useEffect(() => { if (rect && panelRef.current) try { ((panelRef.current.querySelector(FOCUSABLE) as HTMLElement | null) || panelRef.current).focus(); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ } }, [rect]);
   useEffect(() => { if (liveTick === seenTick.current) return; seenTick.current = liveTick; setFresh(true); const t = setTimeout(() => setFresh(false), 2000); return () => clearTimeout(t); }, [liveTick]);
-  useOutsideClose(null, () => setMenuOpen(false), { active: menuOpen, ignore: t => Boolean((t as Element | null)?.closest?.('.pl-drawer-more,.pl-drawer-menu')) });
   useOutsideClose(panelRef, closeStable, { active: !editOpen });
-  const terminate = async () => { setMenuOpen(false); const r = await act('task.terminate', { taskId: task.id }); if (r.ok) { closeStable(); return; } if (/Unknown action/i.test(r.error || '')) setTermUnsupported(true); };
+  const terminate = async () => { const r = await act('task.terminate', { taskId: task.id }); if (r.ok) { closeStable(); return; } if (/Unknown action/i.test(r.error || '')) setTermUnsupported(true); };
   const nodes = task.nodes || [];
   const flowLayout = useMemo(() => {
     const mapped = nodes.map((n: UiRow) => ({ ...n, key: n.id || n.templateKey || n.displayId }));
@@ -147,12 +152,14 @@ export function TaskDetailDrawer(props: UiRow) {
       {fresh ? <div className="pl-drawer-fresh" role="status">{tr('tasks.detail.fresh')}</div> : null}
       <div className="pl-drawer-a"><button className="pl-drawer-close pl-iconbtn" onClick={closeStable} aria-label={tr('common.close')} title={tr('common.close')}>✕</button>
         <div className="pl-a-kicker"><span className="pl-id">{task.displayId}</span>{task.graphName ? <span className="gk" style={{ fontSize: 'var(--pl-font-sm)' }}>{'· ' + task.graphName + (task.graphVersion ? ` v${task.graphVersion}` : '')}</span> : null}
-          <span className="pl-spacer" />{statusCell(task.status)}{taskStatusExtra(task) ? <span className="pl-status-extra">{taskStatusExtra(task)}</span> : null}{upgradable ? <button className="pl-button" disabled={busy} title={tr('tasks.upgrade.hint')} onClick={openUpgrade}>{tr('tasks.upgrade.available', { n: task.latestVersion })}</button> : null}<button className="pl-button" title={tr('common.edit')} onClick={() => onEdit(task)}>{tr('common.edit')}</button>
-          {leaderSessionId ? <button className="pl-button" title={leaderSessionId} onClick={() => openAgentSession(ctx, leaderSessionId)}>{tr('tasks.detail.openSession')}</button> : null}
-          <div className="pl-drawer-more"><button className="pl-iconbtn" aria-label={tr('common.more')} aria-haspopup="menu" aria-expanded={menuOpen} title={tr('common.more')} onClick={() => setMenuOpen(v => !v)}>⋯</button>
-            {menuOpen ? <div className="pl-menu pl-drawer-menu" role="menu">
-              <ConfirmButton role="menuitem" className="pl-mi danger" armedClassName="" label={tr('tasks.detail.abort')} confirmLabel={tr('tasks.detail.abortTitle')} disabled={finished || busy || termUnsupported} resetMs={2500} title={tr(termUnsupported ? 'tasks.detail.terminateUnsupported' : 'tasks.detail.abortDanger')} onConfirm={terminate} />
-              <button role="menuitem" className="pl-mi" onClick={() => setMenuOpen(false)}>{tr('common.cancel')}</button></div> : null}</div></div>
+          <span className="pl-spacer" />{statusCell(task.status)}{taskStatusExtra(task) ? <span className="pl-status-extra">{taskStatusExtra(task)}</span> : null}
+          <div className="pl-drawer-acts">
+            {upgradable ? <button type="button" className="pl-iconbtn has-upgrade" data-testid="drawer-btn-upgrade" disabled={busy} aria-label={tr('tasks.upgrade.available', { n: task.latestVersion })} onClick={openUpgrade}><IcoUpgrade /><span className="pl-dot" aria-hidden="true" /></button> : null}
+            <button type="button" className="pl-iconbtn" data-testid="drawer-btn-edit" aria-label={tr('common.edit')} onClick={() => onEdit(task)}><IcoEdit /></button>
+            {leaderSessionId ? <button type="button" className="pl-iconbtn" data-testid="drawer-btn-open-session" aria-label={tr('tasks.detail.openSession')} onClick={() => openAgentSession(ctx, leaderSessionId)}><IcoSession /></button> : null}
+            <ConfirmButton type="button" className="pl-iconbtn danger" armedClassName=" armed" data-testid="drawer-btn-terminate" nativeTitle={false} icon={<IcoTerminate />} label={tr('tasks.detail.abort')} confirmLabel={tr('tasks.detail.abortTitle')} disabled={finished || busy || termUnsupported} resetMs={2500}
+              title={tr(termUnsupported ? 'tasks.detail.terminateUnsupported' : 'tasks.detail.abortDanger')} armedTitle={tr('tasks.detail.abortTitle')} onConfirm={terminate} />
+          </div></div>
         <h2 className="pl-a-title">{task.title}</h2>
         <div className="pl-a-meta"><span className="pl-a-owner">{(leadAgent || task.ownerName) ? owner(leadAgent || { name: task.ownerName, displayName: task.ownerName }, null) : <span className="pl-muted">{tr('common.unassigned')}</span>}</span>
           <span className="pl-a-sep" aria-hidden="true">·</span><span className="pl-a-node" title={currentLabel}>{`${tr('tasks.colCurrent')} · ${currentLabel || tr('tasks.emptyValue')}`}</span>
