@@ -1,6 +1,16 @@
 #!/bin/sh
 # 提交钩子：只调门禁运行器并透传退出码。规则只在 gates/gates.yaml，本文件不写规则、不提供跳过开关。
 # 装法（仓库级，T017 R5 设置）：git config core.hooksPath gates/githooks
+# node 只从 PATH 找；找不到时按序把常见安装目录加进 PATH 再找；仍找不到就明确报错，不静默放行。
 root=$(git rev-parse --show-toplevel) || exit 2
 cd "$root" || exit 2
+command -v node >/dev/null 2>&1 || {
+  for dir in /opt/homebrew/bin /usr/local/bin; do
+    if [ -x "$dir/node" ]; then PATH="$dir:$PATH"; export PATH; break; fi
+  done
+}
+if ! command -v node >/dev/null 2>&1; then
+  echo "pre-commit: 钩子找不到 node，请设 PATH 或经授权用 --no-verify 并在提交说明留痕" >&2
+  exit 2
+fi
 exec node gates/run.mjs --staged

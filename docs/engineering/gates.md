@@ -52,6 +52,8 @@ node gates/run.mjs --generate-readme # 由登记源生成 gates/README.md
 ### 提交钩子
 
 - 钩子文件 `gates/githooks/pre-commit` 已入库且可执行；只调 `node gates/run.mjs --staged` 并透传退出码，不含规则。
+- 钩子里的 `node` 只从 `PATH` 找；找不到时按序把 `/opt/homebrew/bin`、`/usr/local/bin` 加进 `PATH` 再找；仍找不到则打印「钩子找不到 node，请设 PATH 或经授权用 --no-verify 并在提交说明留痕」并退出 2，**不静默放行**。不写机器专属的绝对 `node` 路径，不提供跳过开关。
+- 设置 `core.hooksPath` 后，必须在一个**真实终端**里做一次提交验证钩子确实在跑（看退出码与输出）；DSH 沙箱的 `PATH` 可能不含 `node`，沙箱内验证不作数。
 - 装法（仓库级配置，T017 R5 合并后在仓根设置一次）：`git config core.hooksPath gates/githooks`。核对：`git config --get core.hooksPath` 应输出 `gates/githooks`。
 - 跳过只在人有明确授权时用 `git commit --no-verify`，并在提交说明写明被跳过的检查与原因；钩子本身不提供跳过开关。
 
