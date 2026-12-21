@@ -125,3 +125,13 @@
 - **证据**：`grep -rc "taskFlowLayout" src tests` 只命中 `canvas-math.ts`（定义）、`TaskDetailDrawer.tsx`（1 处，注释里说明已不用）与上述两个测试文件；`grep -c "taskFlowLayout" lib/client.js` → 0（已被构建摇掉）。
 - **建议**：确认无外部调用方后，连同两处单测一起删除。`canvas-math.ts` 在 T018 写域内，但删导出超出「收口与小调整」的范围，未擅动。
 - **状态**：待评估
+
+## TD-T018-03 · 决策弹框盖在任务抽屉上时，点弹框会触发抽屉的「点外关闭」
+
+- **发现于**：T018 · S4 共同验收取证 · 2026-12-22
+- **位置**：`src/client/features/tasks/TaskDetailDrawer.tsx` 的点外关闭（`useOutsideClose`）与 `src/client/features/gate/DecisionPanel.tsx` 的弹框层叠关系
+- **现象**：任务详情抽屉打开时，从底部「待决策」停靠栏点开任一决策弹框，随后在弹框内按下鼠标（选项、按钮、空白处），底层抽屉随即关闭；弹框本身不受影响。
+- **影响**：人想「看着任务详情做裁决」时被弹走，得重新打开抽屉；改前（`2365c7f` 基线构建）即可复现，不是 T018 引入。
+- **证据**：`.piline/tasks/261222-T018/截图/before-drawer-T011-text-buttons.png`（基线构建，T011 抽屉打开）→ 打开 T016 裁决弹框后抽屉消失（`before-dlg-wide-770.png`）；S3 装载页自测亦复现（`harness/log-m4act-after.txt`）。
+- **建议**：抽屉的点外关闭把弹框容器（及其 overlay 挂载点）视为「内部」，或在弹框打开期间暂停抽屉的点外关闭。
+- **状态**：待评估
