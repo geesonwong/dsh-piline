@@ -105,3 +105,13 @@
 - **证据**：`sed -n 1p tests/client/typography.test.mjs` 含 `docs/typography-spec-v1.md`；`ls docs/typography-spec-v1.md` → `No such file or directory`；`grep -rn 'typography-spec-v1' docs AGENTS.md README.md` → 0 命中。
 - **建议**：改测试文件头注释的指针（动测试文件，不在 T017 写域），可与 TD-T017-01、TD-T017-04 合并处理。
 - **状态**：待评估
+
+## TD-T019-01 · WorkspaceFiles 残留 any 兜底与自写点外关闭
+
+- **发现于**：T019 · S1 需求摸底 · 2026-12-22
+- **位置**：`src/client/features/tasks/TaskDetailDrawer.tsx` · `WorkspaceFiles` 组件（`useState<any>` 三处；右键菜单关闭自挂 `window` 的 `click` / `resize` / `keydown` 监听）
+- **现象**：数据、菜单、排序状态用 `any`；菜单点外关闭没有走 `useOutsideClose`，自己 `addEventListener`。
+- **影响**：违反「禁 `any` 兜底」与 R16（前端公共交互单点）；类型漂移不报错，重复实现与漂移风险回来。
+- **证据**：`grep -n "useState<any>" src/client/features/tasks/TaskDetailDrawer.tsx` → 3 处；`grep -n "window.addEventListener('click'" src/client/features/tasks/TaskDetailDrawer.tsx` → 1 处。
+- **建议**：另立杂务清理；T018、T019 都在改同文件，待两任务合入后再动，避免叠加冲突。
+- **状态**：待评估
