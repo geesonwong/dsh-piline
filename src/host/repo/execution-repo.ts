@@ -221,7 +221,7 @@ export const artifactListRows = (db: SqlDb, taskId: string, limit: number) =>
 export type TimelineKind = 'notice' | 'ask' | 'consult' | 'warn' | 'verdict' | 'system';
 const TIMELINE_UNION = `(
   SELECT 'r' src, r.id, r.created_at at,
-    CASE WHEN r.kind='notice' AND (r.actor_runtime_session_id='engine' OR r.variant='escalate') THEN 'warn' ELSE r.kind END kind,
+    CASE WHEN r.kind='notice' AND (r.actor_runtime_session_id='engine' OR r.variant='escalate' OR r.level IN ('warn','error')) THEN 'warn' ELSE r.kind END kind,
     NULL part, r.node_id nodeId, n.name nodeName, r.title, r.body, r.level, r.variant, r.status, r.reply_text replyText, r.replied_at repliedAt, r.answered_by_session answeredBy,
     r.options_json optionsJson, r.multi, r.batch_id batchId, r.seq, r.timeout_at timeoutAt, NULL type, NULL note, NULL actorKind, NULL evidence, NULL verdict, NULL verdictText, NULL targetVerdictNodeName,
     r.actor_agent_id actorAgentId, COALESCE(NULLIF(a.display_name,''),a.name) actorName, a.avatar_seed actorSeed, a.avatar_color actorColor, r.actor_runtime_session_id actorSession,
@@ -265,6 +265,6 @@ export function listTaskTimeline(db: SqlDb, taskId: string, p: SqlRow = {}): Sql
 /** 各类型条数（全任务范围，不受分页影响），供筛选条计数。 */
 export function timelineCounts(db: SqlDb, taskId: string): SqlRow {
   const out: SqlRow = { all: 0, notice: 0, ask: 0, consult: 0, warn: 0, verdict: 0, system: 0 };
-  for (const r of db.prepare(`SELECT kind, count(*) n FROM ${TIMELINE_UNION} GROUP BY kind`).all(taskId, taskId) as SqlRow[]) { const k = String(r.kind); if (k === 'warn') out.notice += Number(r.n); else out[k] = Number(r.n); out.all += Number(r.n); }
+  for (const r of db.prepare(`SELECT kind, count(*) n FROM ${TIMELINE_UNION} GROUP BY kind`).all(taskId, taskId) as SqlRow[]) { const k = String(r.kind); out[k] = Number(r.n); if (k === 'warn') out.notice += Number(r.n); out.all += Number(r.n); } /* 预警单列，「通知」档含预警 */
   return out;
 }

@@ -149,7 +149,7 @@ export function TaskDetailDrawer(props: UiRow) {
         {(upgrade.added || []).concat(upgrade.replaced || [], upgrade.deleted || []).length ? null : <div className="pl-dp-note">{tr('tasks.upgrade.nothing')}</div>}
         <div className="pl-drawer-upgrade-actions"><button className="pl-button primary" disabled={upgrading} onClick={confirmUpgrade}>{tr('tasks.upgrade.confirm')}</button><button className="pl-button" disabled={upgrading} onClick={() => setUpgrade(null)}>{tr('common.cancel')}</button></div></div> : null}
       <div className="pl-drawer-tabs" role="tablist" aria-label={tr('tasks.detail.tabsLabel')} onKeyDown={onTabsKey}>
-        {TABS.map(([key, lbl]) => <button key={key} role="tab" type="button" className={'pl-tab' + (tab === key ? ' on' : '')} aria-selected={tab === key} tabIndex={tab === key ? 0 : -1} aria-controls={'pl-pane-' + key} id={'pl-tab-' + key} onClick={() => selectTab(key)}>{tr(lbl)}</button>)}</div>
+        {TABS.map(([key, lbl]) => <button key={key} role="tab" type="button" className={'pl-tab' + (tab === key ? ' on' : '')} aria-selected={tab === key} tabIndex={tab === key ? 0 : -1} aria-controls={'pl-pane-' + key} id={'pl-tab-' + key} data-testid={key === 'e' ? 'pl-dyn-tab' : undefined} onClick={() => selectTab(key)}>{tr(lbl)}</button>)}</div>
       <div className="pl-drawer-panes">
         <div className="pl-pane" role="tabpanel" id="pl-pane-b" aria-labelledby="pl-tab-b" hidden={tab !== 'b'}>
           {desc ? <div className={'pl-md pl-desc' + (descLong && !descOpen ? ' clamp' : '')} dangerouslySetInnerHTML={{ __html: renderMarkdown(desc) }} /> : <span className="pl-muted">{tr('tasks.detail.descEmpty')}</span>}

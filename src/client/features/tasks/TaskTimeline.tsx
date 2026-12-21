@@ -62,7 +62,7 @@ function FoldBody({ text, className = '' }: { text: string; className?: string }
   const html = renderMarkdown(open || !fold ? text : text.slice(0, fold ? Math.max(text.lastIndexOf('\n', 280), 280) : text.length) + (fold ? '\n\n…' : ''));
   return (<div className={'pl-tl-body ' + className}>
     <div className={'pl-md pl-tl-text' + (fold && !open ? ' clamp' : '')} data-testid="pl-dyn-msg-text" dangerouslySetInnerHTML={{ __html: html }} />
-    {fold ? <button type="button" className="pl-tl-fold" data-testid="pl-dyn-msg-expand" aria-expanded={open} onClick={() => setOpen(v => !v)}>{tr(open ? 'common.collapse' : 'common.expand')}</button> : null}
+    {fold ? <button type="button" className="pl-tl-fold" data-testid="pl-dyn-msg-expand" aria-expanded={open} onClick={() => setOpen(v => !v)}>{tr(open ? 'tasks.tl.collapse' : 'common.expand')}</button> : null}
   </div>);
 }
 /* 左侧对话框：头像、名、环节、时间、类型小标；左边线按类型取色（预警为告警色）。 */
@@ -203,8 +203,9 @@ export function TaskTimeline({ taskId, visible, liveTick }: { taskId: string; vi
       {error ? <div className="pl-tl-state err" role="alert" data-testid="pl-dyn-error">{error}<button type="button" className="pl-button" data-testid="pl-dyn-retry" onClick={() => setAttempt(n => n + 1)}>{tr('common.retry')}</button></div> : null}
       {!loading && !error && !items.length ? <div className="pl-tl-state" data-testid="pl-dyn-empty">{tr('tasks.tl.empty')}</div> : null}
       {blocks.map((b, i) => (<React.Fragment key={b.kind + ':' + itemKey(b.kind === 'verdict' ? (b.delivery || (b.verdict as UiRow)) : b.item) + ':' + i}>{days[i] ? <div className="pl-tl-day" data-testid="pl-dyn-day">{days[i]}</div> : null}
-        {b.kind === 'msg' && b.item.kind === 'notice' ? <Bubble item={b.item} tag={tr('tasks.tl.tagNotice')} name={String(b.item.actorName || '')} node={b.item.nodeName} title={stripTitle(String(b.item.title || ''))} body={String(b.item.body || '')} className={'k-notice lv-' + String(b.item.level || 'info')} /> : null}
-        {b.kind === 'msg' && b.item.kind === 'warn' ? <Bubble item={b.item} tag={tr('tasks.tl.tagWarn')} name={tr('tasks.tl.engine')} engine body="" title={stripTitle(String(b.item.title || ''))} className="k-warn" /> : null}
+        {b.kind === 'msg' && b.item.kind === 'notice' ? <Bubble item={b.item} tag={tr('tasks.tl.tagNotice')} name={String(b.item.actorName || tr('tasks.tl.engine'))} engine={!b.item.actorName} node={b.item.nodeName} title={stripTitle(String(b.item.title || ''))} body={String(b.item.body || '')} className={'k-notice lv-' + String(b.item.level || 'info')} /> : null}
+        {/* 预警级通知：Agent 发出的（piline_notify_user level=warn）显示 Agent 名与环节；引擎产生的显示「引擎」且不带环节（D9 / D16）。 */}
+        {b.kind === 'msg' && b.item.kind === 'warn' ? <Bubble item={b.item} tag={tr('tasks.tl.tagWarn')} name={String(b.item.actorName || tr('tasks.tl.engine'))} engine={!b.item.actorName} body={String(b.item.body || '')} title={stripTitle(String(b.item.title || ''))} className="k-warn" /> : null}
         {b.kind === 'msg' && b.item.kind === 'consult' ? <ConsultBubble item={b.item} /> : null}
         {b.kind === 'ask' ? <AskCard rows={b.rows} taskId={taskId} /> : null}
         {b.kind === 'verdict' ? <VerdictCard delivery={b.delivery} verdict={b.verdict} taskId={taskId} /> : null}
