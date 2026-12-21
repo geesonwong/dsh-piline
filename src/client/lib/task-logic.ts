@@ -146,12 +146,12 @@ export function readTaskGroupPrefs(prefs: Record<string, any> | null | undefined
   return { mode: (TASK_GROUP_MODES as readonly string[]).includes(p.groupMode) ? (p.groupMode as TaskGroupMode) : 'workflow', dir: p.groupDir === 'desc' ? 'desc' : 'asc' };
 }
 
-/** 版本 / 模块 / 优先级三列的组键正序（「未填写」恒排最后）：模块按名称，版本新的在前，优先级 P0 → P4。 */
+/** 版本 / 模块 / 优先级三列的组键正序（「未填写」恒排最后）：模块按名称码点升序（不随浏览器语言排序变），版本新的在前，优先级 P0 → P4。 */
 export function sortGroupKeys(keys: readonly string[], mode: 'cycle' | 'module' | 'priority'): string[] {
   const none = keys.filter(k => k === FILTER_NONE), rest = keys.filter(k => k !== FILTER_NONE);
   const cmp = mode === 'cycle' ? compareCycleKeys
     : mode === 'priority' ? (x: string, y: string) => Number(x) - Number(y)
-    : (x: string, y: string) => x.localeCompare(y);
+    : (x: string, y: string) => (x < y ? -1 : x > y ? 1 : 0);
   return [...rest.sort(cmp), ...none];
 }
 

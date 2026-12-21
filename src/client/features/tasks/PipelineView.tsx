@@ -64,7 +64,7 @@ export function PipelineView(props: UiRow) {
         const pri = PriorityCell({ priority: t.priority }); if (pri) meta.push(pri);
         if (t.module) meta.push(<span key="module" className="pl-pipe-chip" title={t.module}>{t.module}</span>);
         const attTitle = tr('pipeline.attentionTitle', { n: flags.length }) + ' · ' + flags.map((k: string) => tr(ATTENTION_LABEL[k as keyof typeof ATTENTION_LABEL] || k)).join(' · ');
-        return (<div key={t.id} className={'pl-pipe-card st-' + statusTone(st) + (flags.length ? ' att' : '')} {...pressable(() => openTask(t), { 'aria-label': t.title })} title={t.title}>
+        return (<div key={t.id} className={'pl-pipe-card st-' + statusTone(st) + (flags.length ? ' att' : '')} data-testid="tasks-task-row" data-task-id={String(t.id)} {...pressable(() => openTask(t), { 'aria-label': t.title })} title={t.title}>
           <div className="pl-pipe-row head">
             <button type="button" className="pl-id pl-id-copy pl-pipe-id" title={tr('tasks.copyIdTitle')} aria-label={tr('tasks.copyIdAria', { id: t.displayId })} onClick={e => { e.stopPropagation(); if (copyId) copyId(t); }}>{t.displayId}</button>
             <span className="pl-pipe-title">{t.title}</span>

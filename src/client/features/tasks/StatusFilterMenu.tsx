@@ -8,6 +8,8 @@ import type { TaskStatus } from '../../../shared/status';
 import { focusOnlyStatus, isAllStatuses, isIncompleteStatusSet, INCOMPLETE_STATUSES, toggleAllStatuses, toggleStatus } from '../../lib/task-logic';
 import { toggleListValue } from '../../lib/task-logic';
 import type { TaskListField } from '../../lib/task-logic';
+import { TASK_GROUP_MODES, TASK_GROUP_DIRS } from '../../lib/task-logic';
+import type { TaskGroupMode, TaskGroupDir } from '../../lib/task-logic';
 
 /* ===== 任务状态多选（原 StatusFilterMenu.tsx） ===== */
 const OPEN_DELAY = 120, CLOSE_DELAY = 260;
@@ -96,6 +98,39 @@ export function TaskFilterMenu({ field, values, options, onChange }: {
               </label>
             );
           })}
+        </div>
+      ) : null}
+      {open ? <EscapeCatch onEscape={() => setOpen(false)} /> : null}
+    </div>
+  );
+}
+
+/* ===== 分组下拉（T020）：与「显示」列按钮同形态——点击开关、点外关闭。弹层第一行是正序 / 倒序两个开关，下面是单选列表。 ===== */
+export function TaskGroupMenu({ mode, dir, onMode, onDir }: { mode: TaskGroupMode; dir: TaskGroupDir; onMode: (m: TaskGroupMode) => void; onDir: (d: TaskGroupDir) => void }) {
+  const [open, setOpen] = useState(false);
+  const wrapRef = useRef<HTMLDivElement>(null);
+  useOutsideClose(wrapRef, () => setOpen(false), { active: open, event: 'pointerdown', capture: true });
+  return (
+    <div className="pl-status-filter" ref={wrapRef}>
+      <button type="button" data-testid="tasks-group-button" className={'pl-button pl-status-btn' + (mode === 'workflow' ? '' : ' on')} aria-haspopup="true" aria-expanded={open}
+        title={tr('tasks.group.title')} onClick={() => setOpen(v => !v)}>
+        <span className="lbl">{tr('tasks.group.buttonN', { mode: tr('tasks.group.mode.' + mode) })}</span><WsChevron open={open} />
+      </button>
+      {open ? (
+        <div className="pl-status-pop" data-testid="tasks-group-menu" role="group" aria-label={tr('tasks.group.button')}>
+          <div className="pl-group-dirs" role="group" aria-label={tr('tasks.group.dirLabel')}>
+            {TASK_GROUP_DIRS.map(d => (
+              <button key={d} type="button" role="switch" data-testid="tasks-group-sort" data-dir={d} data-on={dir === d ? 'true' : undefined} className={'pl-group-dir' + (dir === d ? ' on' : '')}
+                aria-checked={dir === d} onClick={() => onDir(d)}>{tr(d === 'asc' ? 'tasks.group.dirAsc' : 'tasks.group.dirDesc')}</button>
+            ))}
+          </div>
+          <div className="pl-status-sep" role="separator" />
+          {TASK_GROUP_MODES.map(m => (
+            <button key={m} type="button" role="menuitemradio" data-testid="tasks-group-option" data-mode={m} aria-checked={mode === m}
+              className={'pl-status-opt pl-group-opt' + (mode === m ? ' on' : '')} onClick={() => { onMode(m); setOpen(false); }}>
+              <span className="txt">{tr('tasks.group.mode.' + m)}</span>
+            </button>
+          ))}
         </div>
       ) : null}
       {open ? <EscapeCatch onEscape={() => setOpen(false)} /> : null}
