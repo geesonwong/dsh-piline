@@ -92,7 +92,7 @@ test('bound L2 full chain: bind by agent NAME lands the session on the instance;
     svc.completeNode('dev-live', { nodeId: n2.id, evidence: 'done' });
 
     // L1 consults the completed L2 node → pending, consult.incoming reaches dev-live
-    const c = svc.consult(run.l1SessionId, { targetNodeKey: 'n2', question: '怎么实现的？' });
+    const c = svc.consult(run.l1SessionId, { title: '问一句', targetNodeKey: 'n2', question: '怎么实现的？' });
     assert.equal(c.status, 'pending');
     const m = svc.db.prepare('SELECT *, node_id from_node_id, actor_session_id from_session_id FROM task_requests WHERE kind=\'consult\' AND id=?').get(c.messageId);
     assert.ok(m.from_session_id, 'consult row carries the asking instance');
@@ -153,7 +153,7 @@ test('unbound session calling consult/ask_user/notify_user gets actor/no-instanc
     // a session bound to the task but with NO session_id
     svc.bindTaskSession({ taskId: run.taskId, role: 'L2', sessionId: 'naked', parentSessionId: run.l1SessionId });
     for (const call of [
-      () => svc.consult('naked', { targetNodeKey: 'n1', question: 'x' }),
+      () => svc.consult('naked', { title: '问一句', targetNodeKey: 'n1', question: 'x' }),
       () => svc.askUser('naked', { question: 'x' }),
       () => svc.notifyUser('naked', { title: 'x' }),
     ]) {

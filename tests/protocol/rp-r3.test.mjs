@@ -104,7 +104,7 @@ test('legal consult: pending row, routed session, consult.incoming queued, zero 
       runs: svc.db.prepare('SELECT id,status,iteration,result_json FROM node_runs ORDER BY id').all(),
       tasks: svc.db.prepare('SELECT id,status,revision,outcome FROM tasks WHERE id=?').all(a.run.taskId),
     };
-    const result = svc.consult(a.l1, { targetNodeKey: 'n2', question: '实现里登录失败有没有锁定？', note: '验收要点' });
+    const result = svc.consult(a.l1, { title: '问一句', targetNodeKey: 'n2', question: '实现里登录失败有没有锁定？', note: '验收要点' });
     assert.equal(result.status, 'pending');
     const m = consultRow(svc, result.messageId);
     assert.equal(m.status, 'pending');
@@ -127,7 +127,7 @@ test('legal consult: pending row, routed session, consult.incoming queued, zero 
     assert.deepEqual(after.runs, before.runs, 'node_runs untouched');
     assert.deepEqual(after.tasks, before.tasks, 'tasks untouched (no revision bump)');
     // Second open consult to the same target from the same asker is refused.
-    assert.throws(() => svc.consult(a.l1, { targetNodeKey: 'n2', question: '再问一次' }), /unanswered|open/);
+    assert.throws(() => svc.consult(a.l1, { title: '问一句', targetNodeKey: 'n2', question: '再问一次' }), /unanswered|open/);
   } finally { close(svc, root); }
 });
 
@@ -150,7 +150,7 @@ test('cross-task target is refused: keys resolve only inside the caller task', a
     } });
     svc.action({ type: 'graph.publish', payload: { versionId: g2.versionId } });
     await svc.runTask({ graphId: g2.id, title: '任务乙', description: '任务乙正文' }, { id: 'main-1' });
-    assert.throws(() => svc.consult(a.l1, { targetNodeKey: 'solo', question: '跨任务问一句' }), /not found in this task|consult\/target/);
+    assert.throws(() => svc.consult(a.l1, { title: '问一句', targetNodeKey: 'solo', question: '跨任务问一句' }), /not found in this task|consult\/target/);
     assert.equal(svc.db.prepare('SELECT count(*) n FROM task_requests WHERE kind=\'consult\'').get().n, 0);
   } finally { close(svc, root); }
 });
@@ -160,7 +160,7 @@ test('target without a completed attempt is refused', async () => {
   svc.attachRuntime(withTopLevelSessions(fakeRuntime()));
   try {
     const a = await start(svc, '无产出拒绝');
-    assert.throws(() => svc.consult(a.l1, { targetNodeKey: 'n2', question: '还没产出就问' }), /completed/i);
+    assert.throws(() => svc.consult(a.l1, { title: '问一句', targetNodeKey: 'n2', question: '还没产出就问' }), /completed/i);
     assert.equal(svc.db.prepare('SELECT count(*) n FROM task_requests WHERE kind=\'consult\'').get().n, 0);
   } finally { close(svc, root); }
 });
@@ -175,7 +175,7 @@ test('closed routed instance: unroutable is returned to the asker, L1 is not wok
     // the L1, so the completed run belongs to the L1 instance).
     const runnerId = svc.db.prepare("SELECT session_id FROM node_runs WHERE node_id=? AND status='completed' ORDER BY iteration DESC LIMIT 1").get(a.n2.id).session_id;
     svc.db.prepare("UPDATE agent_sessions SET status='closed' WHERE id=?").run(runnerId);
-    const result = svc.consult(a.l1, { targetNodeKey: 'n2', question: '实例没了怎么问' });
+    const result = svc.consult(a.l1, { title: '问一句', targetNodeKey: 'n2', question: '实例没了怎么问' });
     assert.equal(result.status, 'unroutable');
     const m = consultRow(svc, result.messageId);
     assert.equal(m.status, 'unroutable');
@@ -193,7 +193,7 @@ test('reply flow: routed session answers, consult.answered queued; double reply 
   try {
     const a = await start(svc, '回复流');
     a.completeN2();
-    const result = svc.consult(a.l1, { targetNodeKey: 'n2', question: '锁定了没有？' });
+    const result = svc.consult(a.l1, { title: '问一句', targetNodeKey: 'n2', question: '锁定了没有？' });
     // An outsider (a session bound elsewhere) may not answer.
     svc.bindTaskSession({ taskId: a.run.taskId, role: 'L2', sessionId: 'outsider', parentSessionId: a.l1, agentId: null, nodeId: a.n1.id });
     assert.throws(() => svc.consultReply('outsider', { messageId: result.messageId, reply: '我不是被路由的人' }), /routed|403|Only/i);

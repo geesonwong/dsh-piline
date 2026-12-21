@@ -178,11 +178,14 @@ export function notifyUserDomain(wctx: WorkspaceContext, actor: Row, p: Row, onC
 
 export function consultDomain(wctx: WorkspaceContext, actor: Row, p: Row, onChange: () => void) {
   requireActorInstance(actor, 'consult');
+  const title = String(p.title || '').trim();
   const targetKey = String(p.targetNodeKey || '').trim(), targetAgent = String(p.targetAgent || '').trim(), question = String(p.question || '').trim(), note = String(p.note || '').trim().slice(0, 1000);
   /* v0.6（Geeson 2026-12-18）：B 模式的问询对象是“某个 Agent”，不是“某个环节”——
    *  给 targetAgent（id 或名字）就按 Agent 路由到它在本任务里最近活跃的会话，不要求对方环节已完成过。 */
   assertCond(targetKey || targetAgent, 'consult/target', 'targetNodeKey or targetAgent is required.');
   assertCond(question, 'consult/question', 'question is required.');
+  /* v0.7（D12）：标题必填，正文即 question——标题进请求表 title（一行），正文进 body。放在目标与正文校验之后，缺目标的旧报错不变。 */
+  assertCond(title, 'consult/title', 'title is required（标题：一行说清问什么）。');
   const t = getTaskById(wctx.db, actor.taskId);
   const live = (inst: Row | null): inst is Row => Boolean(inst?.session_id && !['closed', 'failed', 'planned'].includes(String(inst.status)));
   /* 按 Agent 路由：取该 Agent 在本任务里最近活跃、仍可投递的会话；环节取它当前 / 最近负责的那个（可为空）。 */
@@ -207,7 +210,7 @@ export function consultDomain(wctx: WorkspaceContext, actor: Row, p: Row, onChan
     const id = insertConsult(tx, {
       rootSessionId: t.root_session_id, taskId: t.id, fromNodeId: actor.nodeId || null, fromAgentId: actor.agentId || agentIdOfInstance(tx, actor.agentInstanceId),
       fromInstanceId: actor.agentInstanceId || null, fromSessionId: actor.sessionId || null, targetNodeId: target?.id ?? null,
-      ...(routable && inst ? { targetAgentId: inst.agent_id || null, targetInstanceId: inst.id, targetSessionId: inst.session_id } : {}),
+      ...(routable && inst ? { targetAgentId: inst.agent_id || null, targetInstanceId: inst.id, targetSessionId: inst.session_id } : {}), title,
       question: (note ? `${question}（${note}）` : question).slice(0, 2000), status: routable ? 'pending' : 'unroutable',
     });
     if (routable && inst) enqueueDispatch(tx, {
