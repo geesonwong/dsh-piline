@@ -691,11 +691,12 @@ try {
   rejectOn(freshWs, 'task_events bogus subject_kind', "INSERT INTO task_events (id,subject_kind,type) VALUES ('ev_bad','bogus','x')");
   rejectOn(freshWs, 'task_events bogus actor_kind', "INSERT INTO task_events (id,subject_kind,type,actor_kind) VALUES ('ev_bad2','task','x','ui')");
   rejectOn(freshWs, 'task_events bogus payload_json', "INSERT INTO task_events (id,subject_kind,type,payload_json) VALUES ('ev_bad3','task','x','{bad')");
-  rejectOn(freshWs, 'human_asks invalid options_json', "INSERT INTO human_asks (id,root_session_id,question,options_json) VALUES ('ha_bad','r1','Q','{bad')");
-  rejectOn(freshWs, 'human_asks bogus status', "INSERT INTO human_asks (id,root_session_id,question,status) VALUES ('ha_bad2','r1','Q','bogus')");
-  rejectOn(freshWs, 'agent_consults bogus status', "INSERT INTO agent_consults (id,root_session_id,question,status) VALUES ('ac_bad','r1','Q','bogus')");
-  rejectOn(freshWs, 'task_notices bogus kind', "INSERT INTO task_notices (id,root_session_id,kind,title) VALUES ('tn_bad','r1','ask','T')");
-  rejectOn(freshWs, 'task_notices bogus level', "INSERT INTO task_notices (id,root_session_id,kind,level,title) VALUES ('tn_bad2','r1','notify','fatal','T')");
+  /* v33：三张老表已并入请求表，约束探针改打 task_requests（老表不存在时的 rejectOn 是空转）。 */
+  rejectOn(freshWs, 'task_requests ask invalid options_json', "INSERT INTO task_requests (id,kind,root_session_id,recipient_kind,title,options_json,status) VALUES ('ha_bad','ask','r1','human','Q','{bad json','pending')");
+  rejectOn(freshWs, 'task_requests ask bogus status', "INSERT INTO task_requests (id,kind,root_session_id,recipient_kind,title,status) VALUES ('ha_bad2','ask','r1','human','Q','bogus')");
+  rejectOn(freshWs, 'task_requests consult bogus status', "INSERT INTO task_requests (id,kind,root_session_id,recipient_kind,body,status) VALUES ('ac_bad','consult','r1','agent','Q','bogus')");
+  rejectOn(freshWs, 'task_requests notice bogus variant', "INSERT INTO task_requests (id,kind,root_session_id,recipient_kind,variant,title,status) VALUES ('tn_bad','notice','r1','human','ask','T','none')");
+  rejectOn(freshWs, 'task_requests notice bogus level', "INSERT INTO task_requests (id,kind,root_session_id,recipient_kind,level,title,status) VALUES ('tn_bad2','notice','r1','human','fatal','T','none')");
 
   freshWs.prepare("INSERT INTO graphs (id,workspace_id,key,name) VALUES ('g1','piline','dev','开发')").run();
   rejectOn(freshWs, 'workspace default_l1 human', "INSERT INTO graph_versions (id,graph_id,version,status,default_l1_agent_id) VALUES ('gv_bad','g1',1,'draft','Boss')");
