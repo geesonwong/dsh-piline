@@ -135,3 +135,13 @@
 - **证据**：`.piline/tasks/261222-T019/S3/m5-evidence/c28-probe.log`（注入色值，rc=0）、`c28-fontsize-probe.log`（同位置注入 `font-size:13px`，红并点名 `8339: .pl-tl-probe{font-size:13px}`）
 - **建议**：另立门禁变更条目，做全局色值守卫（扫描 `src/client/styles/*.css` 中令牌块以外的 `#rgb/a`、`rgb()`、`hsl()` 字面量，放行既有存量或按文件逐步清零）；T019 门禁变更清单 G1–G3 不含此项，未自行新增
 - **状态**：待评估
+
+## TD-T019-04 · 不带会话号的工作区 action 会落到某个默认工作区
+
+- **发现于**：T019 · S4 共同验收 · 2026-12-22
+- **位置**：`src/host/service.ts` 的 `action()`（经 `storeManager.resolveWorkspace(ctx, sessionId)`）；本任务新增的只读 action `task.timeline` 沿用同一入口
+- **现象**：请求体不带 `sessionId` 调 `task.timeline`，仍返回 200 与某个工作区的数据；在只登记了一个工作区的隔离宿主里返回的就是该工作区的 50 条消息
+- **影响**：多工作区并存的宿主上，漏带会话号的调用方会读到另一个工作区的数据（R3 的串库风险在入口处没有被拒）；现有客户端都带会话号，日常不触发
+- **证据**：`.piline/tasks/261222-T019/S4/m345-review/c10-c12-full.out` 末行「不带 sessionId: ok items=50」
+- **建议**：另立条目评估：会话号为空时是拒绝（`workspace/unresolved`）还是要求显式传工作区；需先盘清哪些调用方会不带会话号（斜杠命令、外部 HTTP），再定是否加守卫
+- **状态**：待评估
