@@ -22,6 +22,10 @@
 - 耗时用复合单位显示。（`docs/specs/DESIGN.md` §7）
 - 同一时间只展开一个任务；任务列表底部预留固定空白，保证最后一行展开后显示完整。（v0.5 调整 4.2a、调整轮 25 第 3 条）
 - 查询类刷新不触发整页重载。（`AGENTS.md` §5-R2）
+- 任务列表默认按工作流分组；分组模式、组间方向与状态／版本／模块／优先级四项筛选按工作区记住（偏好键 `piline.wt.<工作区 id>`），不影响其他工作区。从没切换过的用户打开任务页，看到的样子与引入筛选分组前一致。（T020，2026-12-22 Geeson 定稿）
+- 筛选先于分组：四项筛选与搜索词在所有分组模式下生效；筛选或搜索生效时组一律展开，命中筛选的任务不因组折叠而隐藏。（T020）
+- 分组为「无」时不显示组标题、任务平铺；倒序只反转组的先后，「未填写」组恒排最后；看板视图不显示「分组」按钮，也不受分组模式影响。（T020）
+- 测试锚点（验收契约 `.piline/tasks/261222-T020/验收/T020.md` §0.3）：`tasks-filter-{cycle,module,priority}` 及 `-menu`、`tasks-filter-option`、`tasks-group-button`、`tasks-group-menu`、`tasks-group-sort`、`tasks-group-option`、`tasks-group-head`、`tasks-task-row`、`tasks-empty-clear`、`tasks-view-board`、`tasks-view-list`。（T020）
 
 ## 跨页关系
 
