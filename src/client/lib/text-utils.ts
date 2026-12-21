@@ -4,6 +4,79 @@ import DOMPurify from 'dompurify';
 
 marked.setOptions({ gfm: true, breaks: true });
 
+/* ===== Markdown 链接（T020）：所有 <a> 带 data-testid="pl-md-link" 与 data-link-kind（url / file），点击由 bridge/resource 的统一处理接管。
+   裸网址由 marked 的 gfm autolink 负责；裸绝对路径（/… 或 ~/…，代码块、行内代码、链接文字内不识别）在这里补。
+   裸路径取到第一个空白为止，并去掉末尾紧贴的中英文标点（右括号仅在多于左括号时去掉）；相对路径与不带协议的域名不识别。 ===== */
+const TRAILING_PUNCT = new Set(['.', ',', ';', ':', '!', '?', '、', '。', '，', '；', '：', '！', '？', '）', '】', '》', '」', '』', ']', '}', '"', "'", '’']);
+const BARE_PATH_START = /~\/|\/(?![/])/;
+/* 裸路径必须出现在行首，或空白 / 左开括号引号之后：紧跟在别的字符后面的斜杠（如网址里的 \/\/, a\/b）不算。 */
+const BARE_PATH_PRECEDED = /(^|[\s（(\[【「『“"'《<])$/;
+export const barePathStartIn = (src: string): number => {
+  for (const m of src.matchAll(new RegExp(BARE_PATH_START.source, 'g'))) { if (BARE_PATH_PRECEDED.test(src.slice(0, m.index))) return m.index; }
+  return -1;
+};
+const BARE_PATH_RE = /^(~\/[^\s<]+|\/[^\s<]+)/;
+const HTML_ESC: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+const escapeHtml = (s: string): string => s.replace(/[&<>"']/g, (c) => HTML_ESC[c]);
+export const stripTrailingPunct = (raw: string): string => {
+  let text = raw;
+  for (;;) {
+    const last = text.at(-1) || '';
+    if (!last) return text;
+    if (last === ')' && (text.match(/\)/g) || []).length <= (text.match(/\(/g) || []).length) return text;
+    if (!TRAILING_PUNCT.has(last) && last !== ')') return text;
+    text = text.slice(0, -1);
+  }
+};
+/** 取第一个裸绝对路径；没有返回 null。链接文字内、原始 HTML 块内不识别。 */
+export const barePathIn = (src: string): { raw: string; href: string } | null => {
+  if (!BARE_PATH_START.test(src)) return null;
+  const m = BARE_PATH_RE.exec(src);
+  if (!m) return null;
+  if (m[1].startsWith("//")) return null;
+  const href = stripTrailingPunct(m[1]);
+  return /^[~/]/.test(href) && href.length > 1 ? { raw: m[1], href } : null;
+};
+/** 「本机地址映射」（T020）：网址主机是 127.0.0.1 或 localhost 时换成 mapping 里的主机（端口与路径不变）；mapping 为空或不合法 → 原样返回。 */
+export function mapLocalUrl(url: string, mapping: string): string {
+  const host = String(mapping || '').trim();
+  if (!host) return url;
+  try {
+    const u = new URL(url);
+    if (u.hostname !== '127.0.0.1' && u.hostname !== 'localhost') return url;
+    const m = /^(\[[^\]]+\]|[^:/\s]+)(?::(\d+))?$/.exec(host);
+    if (!m) return url;
+    u.hostname = m[1].replace(/^\[|\]$/g, '');
+    return u.toString();
+  } catch { return url; }
+}
+/** 链接类别：http(s) 网址 → url；以 / 或 ~/ 开头 → file；其余（锚点、相对路径、其他协议）不接管。 */
+export const linkKindOf = (href: string): 'url' | 'file' | null => (/^https?:\/\//i.test(href) ? 'url' : /^(\/|~\/)/.test(href) ? 'file' : null);
+const linkHtml = (href: string, inner: string, title?: string): string => {
+  const kind = linkKindOf(href);
+  const attrs = kind ? ' data-testid="pl-md-link" data-link-kind="' + kind + '"' : '';
+  return `<a href="${escapeHtml(href)}"${title ? ' title="' + escapeHtml(title) + '"' : ''}${attrs}>${inner}</a>`;
+};
+marked.use({
+  extensions: [{
+    name: 'barePath', level: 'inline',
+    start(src: string) { const at = barePathStartIn(src); return at < 0 ? undefined : at; },
+    tokenizer(this: any, src: string) {
+      if (this.lexer.state.inLink || this.lexer.state.inRawBlock) return undefined;
+      const hit = barePathIn(src);
+      return hit ? { type: 'barePath', raw: hit.raw, href: hit.href, text: hit.href } : undefined;
+    },
+    renderer(token: any) { return linkHtml(token.href, escapeHtml(token.text)); },
+  }],
+  renderer: {
+    link(this: any, token: { href: string; title?: string | null; text: string; tokens?: any[]; autolink?: boolean }) {
+      let href = token.href;
+      try { href = encodeURI(token.href).replace(/%25/g, '%'); } catch { return token.autolink ? token.text : this.parser.parseInline(token.tokens || []); }
+      return linkHtml(href, token.autolink ? token.text : this.parser.parseInline(token.tokens || []), token.title || undefined);
+    },
+  },
+});
+
 export function renderMarkdown(text: unknown): string {
   const src = typeof text === 'string' ? text : String(text == null ? '' : text); if (src.trim() === '') return '';
   return DOMPurify.sanitize(marked.parse(src, { async: false }) as unknown as string, { USE_PROFILES: { html: true } }) as unknown as string;

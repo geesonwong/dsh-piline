@@ -194,3 +194,24 @@ const rejects = async (fn, match) => {
   assert.ok(xa < xc, 'rework edge does not reorder the flow columns');
   assert.ok(width > xc && height > pos.get('end').y, 'canvas size covers the layout');
 });
+
+/* T020：Markdown 链接打开（global action link.open，只读、不读写库）。不真正调起系统程序，只测判定与错误分支。 */
+test('T020 link.open: readonly; url validation, file existence and workspace channel', async () => {
+  const { openLinkDomain } = await import('../../lib/host/domain/skills-config.js');
+  const { isReadonlyAction } = await import('../../lib/shared/contracts.js');
+  assert.equal(isReadonlyAction('global', 'link.open'), true, 'link.open is a readonly action: no revision bump, no reload storm');
+  assert.throws(() => openLinkDomain({ kind: 'bogus' }), /kind 只支持/);
+  assert.throws(() => openLinkDomain({ kind: 'url', url: 'javascript:alert(1)' }), /只支持 http/);
+  assert.throws(() => openLinkDomain({ kind: 'url', url: 'ftp://a/b' }), /只支持 http/);
+  assert.throws(() => openLinkDomain({ kind: 'file', path: 'relative/a.txt' }), /以 \/ 或 ~\/ 开头/);
+  assert.throws(() => openLinkDomain({ kind: 'file', path: '/tmp/t020-definitely-missing-' + Date.now() + '.txt' }), /文件不存在/);
+  const ws = mkdtempSync(join(tmpdir(), 't020-ws-'));
+  try {
+    const inWs = join(ws, 'a.md');
+    writeFileSync(inWs, 'x');
+    assert.deepEqual(openLinkDomain({ kind: 'file', path: inWs, workspacePath: ws + '/' }), { kind: 'file', channel: 'dsh', path: inWs, opened: true }, 'file inside the workspace → the page opens it in the host editor');
+    assert.throws(() => openLinkDomain({ kind: 'file', path: ws, workspacePath: ws }), /文件不存在/, 'a directory is not a file');
+    const real = process.getuid && process.getuid() === 0 ? null : null; // 系统打开分支不在单测里调起
+    assert.equal(real, null);
+  } finally { rmSync(ws, { recursive: true, force: true }); }
+});

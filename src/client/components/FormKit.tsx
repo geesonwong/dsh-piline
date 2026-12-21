@@ -127,7 +127,7 @@ export function AddAction({ label, onClick, disabled, ariaLabel }: UiRow) {
 
 /* ===== 共享基础件 ===== */
 export const Toast = ({ text, kind }: { text: React.ReactNode; kind?: string }) =>
-  <div className={'pl-toast' + (kind === 'error' ? ' error' : '')} role={kind === 'error' ? 'alert' : 'status'}>{text}</div>;
+  <div data-testid="pl-toast" className={'pl-toast' + (kind === 'error' ? ' error' : '')} role={kind === 'error' ? 'alert' : 'status'}>{text}</div>;
 
 export function LiveBadge({ updatedAt, onRefresh }: { updatedAt?: string | null; onRefresh?: () => void }) {
   useTick(1000);

@@ -14,7 +14,7 @@
 | 核心底座 | `src/host/core/**` | SQLite 连接/事务、迁移、锁、路径、错误、ChangeBus、WorkspaceContext | 不得 import repo/domain/transport；**允许 `.prepare(`**（db.ts / migrator.ts / store-manager.ts） |
 | 数据访问 | `src/host/repo/**` | **全仓除 core 外唯一允许 `.prepare(` 的地方**：全部 SQL、行映射、批量水合 | 不得 import domain/transport/根模块（repo 不得向上） |
 | 领域规则 | `src/host/domain/**` | 业务规则、状态机、提示词拼装、事务编排；收 `WorkspaceContext`/`tx` | **禁 `.prepare(`**；不直接 `process.env` 之外的 I/O 约定照旧（任务目录除外） |
-| 接入层 | `src/host/transport/**` | 48 原生工具、63 条 action 路由、6 条命令、HTTP/SSE 路由；只解析参数与委托 | **禁 `.prepare(`**；不得直接写 SQL |
+| 接入层 | `src/host/transport/**` | 48 原生工具、64 条 action 路由、6 条命令、HTTP/SSE 路由；只解析参数与委托 | **禁 `.prepare(`**；不得直接写 SQL |
 | 组合根 | `src/host/service.ts` + `plugin.ts` | 装配 StoreManager/ChangeBus/注册路由工具；`PilineService` 薄门面 | 不得写业务规则或 SQL（原 1 处 `.prepare(` 已收口） |
 | 调度与提示 | `src/host/dispatch.ts`、`prompt-section.ts` | outbox 巡检 sweep、三层提示词注入（只调 repo/domain） | 禁 `.prepare(` |
 | 前端 | `src/client/**` | Classic React TSX 一文件一模块、6 份 CSS、store/bridge/features | 不 import `src/host/**`；只 import `src/shared/**` |
@@ -23,7 +23,7 @@
 
 - `tests/integration/import-graph.test.mjs` — `src` 相对 import 图 **SCC>1 = 0**；`repo` 不向上 import；`core` 不 import repo/domain/transport；`: any` ≤180、`as any` ≤26 棘轮。
 - `tests/integration/sql-boundary.test.mjs` — `.prepare(` 只出现在 `src/host/repo/**` 与 `src/host/core/**`（其它 0）。
-- `tests/integration/action-contracts.test.mjs` + `action-validation.test.mjs` — 63 条 action 路由全部在共享契约表有 payload 规格；47 条写路由入口校验（缺必填/错类型 → `action/invalid` 400）。
+- `tests/integration/action-contracts.test.mjs` + `action-validation.test.mjs` — 64 条 action 路由全部在共享契约表有 payload 规格；47 条写路由入口校验（缺必填/错类型 → `action/invalid` 400）。
 - `tests/client/failure-visibility.test.mjs`、`tests/client/refresh-granularity.test.mjs` — 空 catch 0、客户端错误进诊断、SSE 按 scope 刷新。
 - `tests/integration/wave2-architecture.test.mjs` — state() 批量水合 ≤25 次 prepare 等既有守卫继续有效。
 
@@ -82,7 +82,7 @@
 
 | 文件 | 职责 |
 |---|---|
-| `actions.ts` | `GLOBAL`（11 条）/ `WORKSPACE`（52 条）action 路由表、`dispatchGlobalAction`/`dispatchWorkspaceAction`（写路由先 `validateActionPayload`）、`createAgentStore`/`createGraphStore` |
+| `actions.ts` | `GLOBAL`（12 条）/ `WORKSPACE`（52 条）action 路由表、`dispatchGlobalAction`/`dispatchWorkspaceAction`（写路由先 `validateActionPayload`）、`createAgentStore`/`createGraphStore` |
 | `tools.ts` | 48 个原生工具（表驱动 + 角色门禁 `when`）、4 个协议 Skill、6 条命令、5 个 Hook、`buildDiagnostics`（含 `clientErrors`）、`registerAutomation` |
 | `commands.ts` | 6 条 `/piline-*` 斜杠命令（/piline-run、tasks、workflows、pause、resume、stop） |
 | `routes.ts` | 10 条 JSON 路由 + `/api/piline/assets/runner/` 静态片段路由（GET/HEAD，6 个外部片段各一条精确路由，白名单来自 `src/shared/runner-assets.ts`，其余 404）+ `/api/piline/events/v2` SSE（帧 `{rev, scopes?}`，无 scopes 时客户端回退全量）；写 `writeOk` 按 scope 推 `['workspace']` 或 `['global','globalDesign']`；请求体可选 `clientErrors` |
@@ -98,7 +98,7 @@
 | 文件 | 职责 |
 |---|---|
 | `contracts.ts` | 核心枚举/任务列常量 + 会话 key 唯一真源 `sessionKeyOf`/`sessionKeyBase` + 再导出只读白名单 |
-| `action-contracts.ts` | 63 条 action 的 payload 规格表、`READONLY_WORKSPACE_ACTIONS`(13)/`READONLY_GLOBAL_ACTIONS`(2)、`isReadonlyAction`、`validateActionPayload`、`ActionPayload`/`ActionBody` |
+| `action-contracts.ts` | 64 条 action 的 payload 规格表、`READONLY_WORKSPACE_ACTIONS`(13)/`READONLY_GLOBAL_ACTIONS`(3)、`isReadonlyAction`、`validateActionPayload`、`ActionPayload`/`ActionBody` |
 | `status.ts` | 任务/节点/会话状态词表、显示状态派生 `deriveNodeDisplayStatus`、`LEGACY_TASK_VIEW_STATUS`（旧 UI 名唯一映射）、标签 |
 | `wf-validate.ts` | 工作流 DAG 校验 `validateGraphDefinition`、配置告警、节点技能/模型解析 |
 | `owned-skills.ts` | 归属 Skill 校验/上传解析/四来源筛选/统计 |
@@ -156,7 +156,7 @@
 
 ### 4.3 action / tool / 命令 / hooks
 
-- **63 条 action** = GLOBAL 11 + WORKSPACE 52（去重 52 个名字）；只读白名单 13(workspace) + 2(global)。action 表在 `transport/actions.ts`，入参规格在 `shared/action-contracts.ts`（一一对应，有守卫）。
+- **64 条 action** = GLOBAL 11 + 1（T020 `link.open`，只读）+ WORKSPACE 52（去重 52 个名字）；只读白名单 13(workspace) + 3(global)。action 表在 `transport/actions.ts`，入参规格在 `shared/action-contracts.ts`（一一对应，有守卫）。
 - **48 原生工具**：`transport/tools.ts` 的 `runtimeSpecs`/`scopedTools` 表驱动；角色门禁 `when: visibleFor(...)`（L0/L1/L2），handler 内再验角色；写工具调用后 `noteChange`。
 - **6 条命令**：`transport/commands.ts`；**5 个 Hook**：`registerAutomation` 里 `on()`（provider-added / subagent.start/end / agent.status / tools.result）。
 - 新增 tool/action：同步改 `shared/contracts.ts` 的只读白名单（如果是只读）、`shared/action-contracts.ts` 规格、`tests/integration/action-contracts.test.mjs` 守卫与 `automation.test.mjs`。

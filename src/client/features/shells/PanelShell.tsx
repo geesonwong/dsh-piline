@@ -6,7 +6,7 @@ import type { PanelContextValue } from '../../store/panel-context';
 import { useStoreTick, useResize } from '../../store/piline-store';
 import { PlRoot } from '../../store/theme';
 import { nextOverlayKey, OverlaySlot } from '../../bridge/overlay';
-import { copyToClipboard } from '../../bridge/resource';
+import { copyToClipboard, registerLinkHost } from '../../bridge/resource';
 import { Icon, LangIcon } from '../../components/Icons';
 import { EscapeCatch } from '../../components/Modal';
 import { LiveBadge, ThemeButton, Toast } from '../../components/FormKit';
@@ -46,6 +46,9 @@ export function PanelShell({
   useEffect(() => {
     if (!toast || toast.sticky) return; const t = setTimeout(() => setToast(null), toast.kind === 'error' ? 6000 : 3000);
     return () => clearTimeout(t); }, [toast, setToast]);
+  /* Markdown 链接统一点击处理（T020）：面板壳登记自己的宿主 ctx / 工作区路径 / setToast，供文档级委托取用。 */
+  const linkCtx = panel?.ctx, linkWs = panel?.state?.workspace?.path, setToastFn = setToast;
+  useEffect(() => { registerLinkHost(rootRef.current, { ctx: linkCtx, workspacePath: linkWs, setToast: setToastFn }); }, [linkCtx, linkWs, setToastFn]);
   const tick = useStoreTick(), tickAtEdit = useRef<number | null>(null);
   useEffect(() => { tickAtEdit.current = draftOpen ? (tickAtEdit.current ?? tick) : null; }, [draftOpen, tick]);
   const dataMoved = draftOpen && tickAtEdit.current !== null && tick > tickAtEdit.current;

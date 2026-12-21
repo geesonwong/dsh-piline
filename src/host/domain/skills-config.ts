@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path';
@@ -475,6 +475,37 @@ export function fileOpenDomain(wctx: WorkspaceContext, p: Row = {}) {
     return { taskId, path: raw, opened: true };
   }
   throw new PilineError('file.open/mode', `mode 只支持 probe / system（收到 ${mode}）。`, 400);
+}
+
+/** 用系统默认程序打开一个网址或文件（T020 Markdown 链接）：macOS 走 open，Linux 走 xdg-open；同步等待结果，失败即抛错给页面提示。 */
+function openWithSystemDefault(target: string): void {
+  const [cmd, args] = process.platform === 'darwin' ? ['open', [target]] : process.platform === 'linux' ? ['xdg-open', [target]] : [null, []];
+  assertCond(cmd, 'link.open/unsupported', `当前平台（${process.platform}）不支持系统打开。`);
+  const r = spawnSync(cmd!, args, { stdio: 'ignore', timeout: 8000 });
+  assertCond(!r.error && r.status === 0, 'link.open/failed', `系统打开失败（${cmd} ${r.error ? r.error.message : 'exit ' + r.status}）：${target}`);
+}
+
+/** Markdown 链接打开（global action link.open）：kind=url 用系统浏览器打开 http(s) 网址；kind=file 先确认文件存在，
+ *  在传入的 workspacePath 内 → 返回 channel:'dsh'（由页面经宿主桥在编辑器里打开；forceSystem 时仍用系统程序），否则直接用系统默认程序打开。 */
+export function openLinkDomain(p: Row = {}) {
+  const kind = String(p.kind || '').trim();
+  if (kind === 'url') {
+    const url = String(p.url ?? '').trim();
+    assertCond(/^https?:\/\/\S+$/i.test(url), 'link.open/url', '只支持 http / https 网址。');
+    openWithSystemDefault(url);
+    return { kind, channel: 'system', opened: true };
+  }
+  assertCond(kind === 'file', 'link.open/kind', `kind 只支持 url / file（收到 ${kind || '空'}）。`, 400);
+  const raw = String(p.path ?? '').trim();
+  assertCond(raw.startsWith('/') || raw.startsWith('~/'), 'link.open/path', '只支持以 / 或 ~/ 开头的绝对路径。');
+  const abs = raw.startsWith('~/') ? join(homedir(), raw.slice(2)) : raw;
+  let isFile = false;
+  try { isFile = statSync(abs).isFile(); } catch { isFile = false; }
+  assertCond(isFile, 'link.open/not-found', `文件不存在：${abs}`);
+  const ws = String(p.workspacePath || '').replace(/\/+$/, ''), forceSystem = p.forceSystem === true;
+  if (!forceSystem && ws && (abs === ws || abs.startsWith(ws + sep))) return { kind, channel: 'dsh', path: abs, opened: true };
+  openWithSystemDefault(abs);
+  return { kind, channel: 'system', path: abs, opened: true };
 }
 
 export async function loadCatalog(hostCtx: Row, sessionId: string | undefined, workspacePath: string) {

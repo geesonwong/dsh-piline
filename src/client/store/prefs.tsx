@@ -10,6 +10,8 @@ const PL_WT_PREFS_PREFIX = 'piline.wt.';
 const PL_DRAWER_W_KEY = 'piline.drawerWidth';
 const PL_DRAWER_TAB_KEY = 'piline.drawerTab';
 const PL_WS_SORT_KEY = 'piline.wsSort';
+/* 「本机地址映射」（T020）：描述「我坐在哪台电脑前」，与工作区无关，存浏览器本机（全局面板设置页读写）。 */
+const PL_LOCAL_MAPPING_KEY = 'piline.localHostMapping';
 
 export const PL_DRAWER_W = { min: 560, max: 960, def: 720 };
 
@@ -49,3 +51,7 @@ const wtKey = (k: string) => { const s = String(k || 'default'); return s.starts
 export const loadWtPrefs = (k: string): Record<string, any> => loadJson<Record<string, any>>(wtKey(k), {});
 
 export const saveWtPrefs = (k: string, value: Record<string, any>): void => saveJson(wtKey(k), value);
+
+export const loadLocalMapping = (): string => readRaw(PL_LOCAL_MAPPING_KEY).trim();
+
+export const saveLocalMapping = (host: string): void => writeRaw(PL_LOCAL_MAPPING_KEY, String(host || '').trim());
