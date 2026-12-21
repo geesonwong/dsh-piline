@@ -1,0 +1,6 @@
+#!/bin/sh
+# 提交钩子：只调门禁运行器并透传退出码。规则只在 gates/gates.yaml，本文件不写规则、不提供跳过开关。
+# 装法（仓库级，T017 R5 设置）：git config core.hooksPath gates/githooks
+root=$(git rev-parse --show-toplevel) || exit 2
+cd "$root" || exit 2
+exec node gates/run.mjs --staged
