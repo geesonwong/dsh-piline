@@ -105,3 +105,23 @@
 - **证据**：`sed -n 1p tests/client/typography.test.mjs` 含 `docs/typography-spec-v1.md`；`ls docs/typography-spec-v1.md` → `No such file or directory`；`grep -rn 'typography-spec-v1' docs AGENTS.md README.md` → 0 命中。
 - **建议**：改测试文件头注释的指针（动测试文件，不在 T017 写域），可与 TD-T017-01、TD-T017-04 合并处理。
 - **状态**：待评估
+
+## TD-T018-01 · primitives.css 里抽屉「更多」菜单的选择器片段成为死代码
+
+- **发现于**：T018 · S3 M2 施工 · 2026-12-22
+- **位置**：`src/client/styles/primitives.css` · 4 条规则里的 `.pl-drawer-menu .pl-mi` 选择器片段（基础样式、`:hover`、`:disabled`、`.danger`）
+- **现象**：T018 删除了任务详情抽屉的「更多」菜单（`.pl-drawer-menu`），这 4 处选择器片段不再命中任何元素。
+- **影响**：死样式；读样式的人会误以为菜单仍在。
+- **证据**：`grep -rn "pl-drawer-menu" src/client --include=*.tsx --include=*.ts` → 0 命中；`grep -rc "pl-drawer-menu" src/client/styles/primitives.css` → 4。
+- **建议**：删这 4 处片段（`primitives.css` 不在 T018 写域，未动）。
+- **状态**：待评估
+
+## TD-T018-02 · `taskFlowLayout` 在客户端已无调用，只剩单测在用
+
+- **发现于**：T018 · S3 M3 施工 · 2026-12-22
+- **位置**：`src/client/lib/canvas-math.ts` · `taskFlowLayout`
+- **现象**：抽屉「节点流程」页改用工作流页的排法（`wfLayout`）后，客户端没有调用方；只有 `tests/unit/canvas-orientation.test.mjs`（8 处）与 `tests/integration/task-drawer-core.test.mjs`（4 处）在测它。
+- **影响**：多维护一套布局算法与 12 处只测它自己的用例；后来者可能误以为它仍是在用的抽屉排法。
+- **证据**：`grep -rc "taskFlowLayout" src tests` 只命中 `canvas-math.ts`（定义）、`TaskDetailDrawer.tsx`（1 处，注释里说明已不用）与上述两个测试文件；`grep -c "taskFlowLayout" lib/client.js` → 0（已被构建摇掉）。
+- **建议**：确认无外部调用方后，连同两处单测一起删除。`canvas-math.ts` 在 T018 写域内，但删导出超出「收口与小调整」的范围，未擅动。
+- **状态**：待评估
