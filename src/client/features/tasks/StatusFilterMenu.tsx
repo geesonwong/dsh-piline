@@ -6,6 +6,8 @@ import { useOutsideClose } from '../../store/piline-store';
 import { TASK_STATUSES, TASK_STATUS_LABEL } from '../../../shared/status';
 import type { TaskStatus } from '../../../shared/status';
 import { focusOnlyStatus, isAllStatuses, isIncompleteStatusSet, INCOMPLETE_STATUSES, toggleAllStatuses, toggleStatus } from '../../lib/task-logic';
+import { toggleListValue } from '../../lib/task-logic';
+import type { TaskListField } from '../../lib/task-logic';
 
 /* ===== 任务状态多选（原 StatusFilterMenu.tsx） ===== */
 const OPEN_DELAY = 120, CLOSE_DELAY = 260;
@@ -59,6 +61,39 @@ export function StatusFilterMenu({ statusSet, onChange }: { statusSet: TaskStatu
                     onClick={() => onChange(focusOnlyStatus(statusSet, s))}><FocusIcon size={12} /></button>
                 ) : null}
               </div>
+            );
+          })}
+        </div>
+      ) : null}
+      {open ? <EscapeCatch onEscape={() => setOpen(false)} /> : null}
+    </div>
+  );
+}
+
+/* ===== 任务列表多选筛选（版本 / 模块 / 优先级，T020）：点击开关弹层、点外关闭；与状态筛选同一套按钮样式。
+   选项顺序与出现次数由 taskFilterOptions 给；「未填写」的取值固定为 FILTER_NONE，不选任何值＝不限制。 ===== */
+export function TaskFilterMenu({ field, values, options, onChange }: {
+  field: TaskListField; values: string[]; options: Array<{ value: string; count: number }>; onChange: (next: string[]) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const testId = 'tasks-filter-' + field, label = tr('tasks.filter.' + field), idle = values.length === 0;
+  useOutsideClose(wrapRef, () => setOpen(false), { active: open, event: 'pointerdown', capture: true });
+  return (
+    <div className="pl-status-filter" ref={wrapRef}>
+      <button type="button" data-testid={testId} data-active={idle ? undefined : 'true'} className={'pl-button pl-status-btn' + (idle ? '' : ' on')} aria-haspopup="true" aria-expanded={open}
+        title={tr('tasks.filter.listTitle', { field: label })} onClick={() => setOpen(v => !v)}>
+        <span className="lbl">{idle ? label : tr('tasks.filter.listN', { field: label, n: values.length })}</span><WsChevron open={open} />
+      </button>
+      {open ? (
+        <div className="pl-status-pop" data-testid={testId + '-menu'} role="group" aria-label={label}>
+          {options.map(o => {
+            const on = values.includes(o.value), text = o.value === '__none__' ? tr('tasks.filter.unfilled') : field === 'priority' ? tr('tasks.filter.priorityOption', { value: o.value }) : o.value;
+            return (
+              <label key={o.value} className={'pl-status-opt pl-status-check' + (on ? ' on' : '')} data-testid="tasks-filter-option" data-filter={field} data-value={o.value}>
+                <input type="checkbox" checked={on} onChange={() => onChange(toggleListValue(values, o.value))} />
+                <span className="txt">{text}</span><span className="pl-count">{o.count}</span>
+              </label>
             );
           })}
         </div>

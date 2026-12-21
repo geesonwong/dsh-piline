@@ -13,10 +13,11 @@ import { copyToast } from '../shells/PanelShell';
 import { InboxDock } from '../gate/InboxDock';
 import { PipelineView } from './PipelineView';
 import { StatusFilterMenu } from './StatusFilterMenu';
+import { TaskFilterMenu } from './StatusFilterMenu';
 import { TASK_COLUMN_IDS } from '../../../shared/contracts';
 import { isClosedTaskStatus, taskStatusOf, statusTone } from '../../../shared/status';
 import type { TaskStatus } from '../../../shared/status';
-import { buildTaskGroups, matchesTaskFilter, ownerSessionIdOf, readOpenTaskId, readTaskFilterPrefs, resetTaskFilter, toggleOpenTaskId } from '../../lib/task-logic';
+import { buildTaskGroups, matchesTaskFilter, ownerSessionIdOf, readOpenTaskId, readTaskFilterPrefs, resetTaskFilter, toggleOpenTaskId, readTaskListFilterPrefs, resetTaskListFilter, isTaskListFilterActive, matchesTaskListFilter, taskFilterOptions } from '../../lib/task-logic';
 import { taskBreakpoint, metaJoin } from '../../lib/text-utils';
 import type { UiRow } from '../../lib/types';
 import { NodeTrack, TrackProgress } from './NodeTrack';
@@ -36,6 +37,8 @@ export function TasksView(props: UiRow) {
   /* 筛选状态：状态多选 statusSet（规则在 client/lib/task-logic）；旧的 filter / attention / zen 只在读入时迁移。 */
   const [statusSet, setStatusSet] = useState<TaskStatus[]>(() => readTaskFilterPrefs(boot).statusSet);
   const [query, setQuery] = useState<string>(() => (typeof boot.query === 'string' ? boot.query : ''));
+  /* 版本 / 模块 / 优先级多选（T020）：与状态筛选、搜索词叠加取交集；空数组＝不限制。 */
+  const [cycleSel, setCycleSel] = useState<string[]>(() => readTaskListFilterPrefs(boot).cycle), [moduleSel, setModuleSel] = useState<string[]>(() => readTaskListFilterPrefs(boot).module), [prioritySel, setPrioritySel] = useState<string[]>(() => readTaskListFilterPrefs(boot).priority);
   const [colOpen, setColOpen] = useState(false), [pendingCols, setPendingCols] = useState<string[] | null>(null);
   /* 看板视图（代码内沿用 pipeline 命名）：视图模式与所选工作流按工作区持久化（view 缺省 list）。 */
   const [view, setView] = useState<string>(() => (boot.view === 'pipeline' ? 'pipeline' : 'list')), [pipeGraph, setPipeGraph] = useState<string>(() => (typeof boot.pipelineGraph === 'string' ? boot.pipelineGraph : ''));
@@ -47,12 +50,14 @@ export function TasksView(props: UiRow) {
   const serverColumns: string[] = rawCols.length ? rawCols : [...TASK_COLUMN_IDS], columns = pendingCols || serverColumns;
   useEffect(() => { setPendingCols(null); }, [serverColumns.join(',')]);
   const applyColumns = async (next: string[]) => { setPendingCols(next); const r = await act('task.columns.set', { columns: next }, false); if (!r.ok) setPendingCols(null); return r.ok; };
-  useEffect(() => { saveWtPrefs(wsId, { statusSet, query, view, pipelineGraph: pipeGraph, opened: [...openedWfs], closed: [...closedWfs], tasks: openTaskId ? [openTaskId] : [] }); }, [wsId, statusSet, query, openTaskId, view, pipeGraph, openedWfs, closedWfs]);  useEffect(() => () => { if (copyTimerRef.current) clearTimeout(copyTimerRef.current); }, []);
+  useEffect(() => { saveWtPrefs(wsId, { statusSet, query, cycle: cycleSel, module: moduleSel, priority: prioritySel, view, pipelineGraph: pipeGraph, opened: [...openedWfs], closed: [...closedWfs], tasks: openTaskId ? [openTaskId] : [] }); }, [wsId, statusSet, query, cycleSel, moduleSel, prioritySel, openTaskId, view, pipeGraph, openedWfs, closedWfs]);  useEffect(() => () => { if (copyTimerRef.current) clearTimeout(copyTimerRef.current); }, []);
   useResize(mainRef, () => setMainW(mainRef.current?.clientWidth || 0), [canvasTask]);
 
   const tasks = state.tasks || [], q = query.trim().toLowerCase(), tableWide = mainW >= 720;
-  /* 状态多选过滤在 task-logic（matchesTaskFilter），再与搜索词取交集。 */
-  const visible = tasks.filter((t: UiRow) => matchesTaskFilter(t, statusSet) && taskMatches(t, q));
+  /* 筛选先于分组：状态、版本、模块、优先级四项多选取交集（task-logic），再与搜索词取交集。 */
+  const listFilter = { statusSet, cycle: cycleSel, module: moduleSel, priority: prioritySel };
+  const visible = tasks.filter((t: UiRow) => matchesTaskListFilter(t, listFilter) && taskMatches(t, q));
+  const clearAllFilters = () => { const f = resetTaskListFilter(); setStatusSet(f.statusSet); setCycleSel(f.cycle); setModuleSel(f.module); setPrioritySel(f.priority); setQuery(''); };
   const groups = buildTaskGroups(visible, { noWorkflow: tr('tasks.detail.noWorkflow') });
 
   const bp = taskBreakpoint(mainW);
@@ -111,7 +116,7 @@ export function TasksView(props: UiRow) {
   const groupHeadProps = (grp: UiRow, cls: string) => ({ className: cls, ...(pressable(() => toggleWf(grp.gid), { 'aria-expanded': wfOpen(grp), 'aria-label': tr(wfOpen(grp) ? 'tasks.collapseGroup' : 'tasks.expandGroup', { name: grp.name }) }) as any) });
   const groupHeadInner = (grp: UiRow) => { const agg = groupAggregate(grp.tasks); return <><span className="pl-chev-btn" aria-hidden="true"><FoldIcon open={wfOpen(grp)} size={13} /></span><span className="pl-wf-name">{grp.name}</span><span className="pl-count">{taskCountText(grp.tasks.length)}</span>{agg ? <span className="pl-agg">{agg}</span> : null}</>; };
 
-  const emptyAction = (label: string, primary: boolean, onClick: () => void) => <div style={{ marginTop: 10 }}><button className={'pl-button' + (primary ? ' primary' : '')} onClick={onClick}>{tr(label)}</button></div>;
+  const emptyAction = (label: string, primary: boolean, onClick: () => void, testId?: string) => <div style={{ marginTop: 10 }}><button className={'pl-button' + (primary ? ' primary' : '')} data-testid={testId} onClick={onClick}>{tr(label)}</button></div>;
   const cell = (id: string, node: React.ReactNode) => <td key={id} className={'pl-ttc-' + id}>{node}</td>;
 
   /* 列表 / 看板切换：放在 spacer 之后、全部展开按钮左侧（筛选区不再有分段控件）。 */
@@ -119,6 +124,9 @@ export function TasksView(props: UiRow) {
   return (<div ref={mainRef} className={'pl-tv ' + bp + (view === 'pipeline' ? ' pl-tv-pipe' : '')}>
     <div className="pl-task-toolbar">
       <StatusFilterMenu statusSet={statusSet} onChange={setStatusSet} />
+      <TaskFilterMenu field="cycle" values={cycleSel} options={taskFilterOptions(tasks, 'cycle')} onChange={setCycleSel} />
+      <TaskFilterMenu field="module" values={moduleSel} options={taskFilterOptions(tasks, 'module')} onChange={setModuleSel} />
+      <TaskFilterMenu field="priority" values={prioritySel} options={taskFilterOptions(tasks, 'priority')} onChange={setPrioritySel} />
       <span className="pl-spacer" />
       {viewSeg}
       <button className="pl-button pl-icon-btn" title={tr('common.collapseAll')} aria-label={tr('common.collapseAll')} onClick={collapseAll}><ChevronsIcon up={true} /></button>
@@ -128,7 +136,7 @@ export function TasksView(props: UiRow) {
     <div className="pl-task-searchrow"><input className="pl-input pl-task-search" type="search" value={query} placeholder={tr('tasks.searchPlaceholder')} aria-label={tr('tasks.searchPlaceholder')} onChange={e => setQuery(e.target.value)} /></div>
     {!tasks.length ? <EmptyBox title={tr('empty.tasksAll')} hint={tr('empty.tasksAllHint')}>{emptyAction('tasks.newTask', true, createTask)}</EmptyBox>
     : view === 'pipeline' ? <PipelineView tasks={visible} graphs={state.graphs || []} agents={agents} preferredId={pipeGraph} onSelect={setPipeGraph} openTask={openTask} copyId={copyTaskId} />
-    : !visible.length ? <EmptyBox title={tr('tasks.emptyFilter')} hint={tr('tasks.emptyFilterHint')}>{emptyAction('tasks.clearFilter', false, () => { setStatusSet(resetTaskFilter().statusSet); setQuery(''); })}</EmptyBox>    : tableWide ? (<><div className="pl-card pl-ttable-card"><table className="pl-ttable"><colgroup><col className="pl-ttc-exp" />{columns.map(id => <col key={id} className={'pl-ttc-' + id} />)}</colgroup>
+    : !visible.length ? <EmptyBox title={tr('tasks.emptyFilter')} hint={tr('tasks.emptyFilterHint')}>{emptyAction('tasks.clearFilter', false, clearAllFilters, 'tasks-empty-clear')}</EmptyBox>    : tableWide ? (<><div className="pl-card pl-ttable-card"><table className="pl-ttable"><colgroup><col className="pl-ttc-exp" />{columns.map(id => <col key={id} className={'pl-ttc-' + id} />)}</colgroup>
       <thead><tr><th className="pl-ttc-exp" aria-hidden="true" />{columns.map(id => <th key={id} className={'pl-ttc-' + id} scope="col">{tr((TASK_COLUMN_LABELS as Record<string, string>)[id])}</th>)}</tr></thead><tbody>
       {groups.map(grp => (<React.Fragment key={'g-' + grp.gid}><tr className="pl-wf"><td colSpan={columns.length + 1}><div {...groupHeadProps(grp, 'pl-flex')}>{groupHeadInner(grp)}</div></td></tr>
         {wfOpen(grp) ? grp.tasks.map(t => {
