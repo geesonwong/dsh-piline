@@ -70,8 +70,8 @@ Agent 在 **PiLine** 面板的 Agent 页维护：显示名、角色、提示词�
 
 | 位置 | 内容 |
 |---|---|
-| `<DSH profile>/.piline/db/global.db` | 全局 SQLite v24 库（13 表）：全局工作流模板、全局 Agent、规范化 Skill 包 |
-| `<工作区>/.piline/db/piline.db` | 工作区 SQLite v31 库（24 表）：工作区设计、任务运行图、正交交互与控制面 |
+| `<DSH profile>/.piline/db/global.db` | 全局 SQLite v25 库（13 表）：全局工作流模板、全局 Agent、规范化 Skill 包 |
+| `<工作区>/.piline/db/piline.db` | 工作区 SQLite v32 库（24 表）：工作区设计、任务运行图、正交交互与控制面 |
 | `<工作区>/.piline/config/` | Git 可追踪的工作区 Agent / 工作流 JSON 配置镜像 |
 | `<工作区>/.piline/tasks/` | 任务协作临时目录（按 `<YYMMDD>-T<三位编号>` 组织，自动加入 `.gitignore`） |
 
