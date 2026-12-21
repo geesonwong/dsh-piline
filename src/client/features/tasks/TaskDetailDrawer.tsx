@@ -15,11 +15,12 @@ import { FitToBox, TaskFlowCanvas, CanvasLegend } from '../../components/FlowCan
 import { renderMarkdown } from '../../lib/text-utils';
 import { taskFlowLayout } from '../../lib/canvas-math';
 import { isClosedTaskStatus, taskStatusOf } from '../../../shared/status';
+import { isNoteKeyValid } from '../../../shared/note-key';
 import { copyToast } from '../shells/PanelShell';
 import { fileIconSvg } from '../../file-icons';
 import type { UiRow } from '../../lib/types';
 
-const DYN_PAGE = 20, NOTE_KEY_RE = /^[A-Za-z0-9_.-]{1,64}$/, TAB_KEYS = ['b', 'c', 'd'] as const;
+const DYN_PAGE = 20, TAB_KEYS = ['b', 'c', 'd'] as const;
 const TABS = [['b', 'tasks.detail.tabBasic'], ['c', 'tasks.detail.tabWorkspace'], ['d', 'tasks.detail.tabFlow']] as const;
 const normalizeNote = (raw: UiRow): Record<string, string> => (raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {});
 const smallMuted = (text: string, Tag: 'div' | 'span' = 'span') => <Tag className="pl-muted" style={{ fontSize: 'var(--pl-font-sm)' }}>{text}</Tag>;
@@ -84,9 +85,15 @@ export function TaskDetailDrawer(props: UiRow) {
   };
   const saveNote = async () => {
     if (!noteEdit) return; const k = String(noteEdit.key || '').trim();
-    if (!NOTE_KEY_RE.test(k)) { setNoteEdit({ ...noteEdit, error: tr('tasks.note.keyInvalid') }); return; }
+    if (!isNoteKeyValid(k)) { setNoteEdit({ ...noteEdit, error: tr('tasks.note.keyInvalid') }); return; }
     applyNoteResult(await act('task.note.set', { taskId: task.id, patch: { [k]: String(noteEdit.value ?? '') } }));
   };
+  /* v0.6（Geeson D1-A/D2-A/D3-A）：工作流出新版本后，任务可手动升级——先看差异清单，确认才执行；只替换未开始的环节。 */
+  const [upgrade, setUpgrade] = useState<UiRow | null>(null), [upgrading, setUpgrading] = useState(false);
+  const upgradable = !['completed', 'terminated'].includes(String(task.status || '')) && !!task.latestVersionId && task.latestVersionId !== task.graphVersionId;
+  const openUpgrade = async () => { const r = await act('task.upgrade', { taskId: task.id }); if (r.confirmationNeeded) setUpgrade(r); else if (!r.ok) setToast({ text: String(r.error || r.message || tr('toast.updated')), kind: 'error' }); };
+  const confirmUpgrade = async () => { if (!upgrade) return; setUpgrading(true); try { const r = await act('task.upgrade', { taskId: task.id, confirm: true }); setUpgrade(null); if (r.ok) setToast({ text: tr('toast.taskUpgraded', { n: upgrade.toVersion }) }); else setToast({ text: String(r.error || r.message || tr('toast.updated')), kind: 'error' }); } finally { setUpgrading(false); } };
+  const upgradeList = (label: string, names: string[]) => names.length ? <div className="pl-dp-sec">{tr(label)}<span className="pl-chip">{names.length}</span></div> : null;
   const deleteNoteKey = async (k: string) => applyNoteResult(await act('task.note.set', { taskId: task.id, patch: { [k]: null } }));
   const selectTab = (key: string) => { setTab(key); saveDrawerTab(key); };
   const onTabsKey = (e: React.KeyboardEvent) => {
@@ -111,6 +118,18 @@ export function TaskDetailDrawer(props: UiRow) {
   const summaryText = finished
     ? tr(taskStatusOf(task) === 'completed' ? 'tasks.detail.summaryDone' : 'tasks.detail.summaryTerminated', { done: st.done, total: st.total })
     : focusNode ? tr('tasks.detail.summaryNode', { status: nodeStatusText(nodeDisplayStatus(focusNode)), name: `${focusNode.displayId || ''} ${focusNode.name || ''}`.trim() }) : tr('tasks.detail.noEvents');
+  /* v0.6 运行诊断：只列有引擎自动动作或失败的环节（催办 / 崩溃后恢复 / 派生会话失败 / 投递死信），读数来自 Host 的只读聚合。 */
+  const diagRows = useMemo<Array<{ nodeId: string; nodeName: string; lines: string[] }>>(() => {
+    const nodeName = new Map<string, string>((Array.isArray(task.nodes) ? task.nodes : []).map((n: UiRow) => [String(n.id), String(n.name || n.displayId || '')]));
+    return (Array.isArray(task.diagnostics) ? task.diagnostics : []).filter((d: UiRow) => d && (d.nudges || d.reactivates || d.spawnFailures || d.deadLetters)).map((d: UiRow) => {
+      const lines: string[] = [];
+      if (d.nudges) lines.push(tr('tasks.diag.nudges', { n: d.nudges }));
+      if (d.reactivates) lines.push(tr('tasks.diag.reactivates', { n: d.reactivates }));
+      if (d.spawnFailures) lines.push(tr('tasks.diag.spawnFailures', { n: d.spawnFailures, msg: d.lastSpawnError || '' }));
+      if (d.deadLetters) lines.push(tr('tasks.diag.deadLetters', { n: d.deadLetters, msg: d.lastDeadError || '' }));
+      return { nodeId: String(d.nodeId), nodeName: nodeName.get(String(d.nodeId)) || String(d.displayId || d.nodeId), lines };
+    });
+  }, [task.diagnostics, task.nodes]);
   const dynItems = dynamics.slice(0, dynLimit), desc = String(task.description || '');
   const descLong = desc.length > 320 || desc.split('\n').length > 8, currentLabel = focusNode ? String(focusNode.name || '') : '', emptyVal = <span className="pl-muted">{tr('tasks.emptyValue')}</span>;
   const attrs: Array<[string, React.ReactNode]> = [
@@ -128,7 +147,7 @@ export function TaskDetailDrawer(props: UiRow) {
       {fresh ? <div className="pl-drawer-fresh" role="status">{tr('tasks.detail.fresh')}</div> : null}
       <div className="pl-drawer-a"><button className="pl-drawer-close pl-iconbtn" onClick={closeStable} aria-label={tr('common.close')} title={tr('common.close')}>✕</button>
         <div className="pl-a-kicker"><span className="pl-id">{task.displayId}</span>{task.graphName ? <span className="gk" style={{ fontSize: 'var(--pl-font-sm)' }}>{'· ' + task.graphName + (task.graphVersion ? ` v${task.graphVersion}` : '')}</span> : null}
-          <span className="pl-spacer" />{statusCell(task.status)}{taskStatusExtra(task) ? <span className="pl-status-extra">{taskStatusExtra(task)}</span> : null}<button className="pl-button" title={tr('common.edit')} onClick={() => onEdit(task)}>{tr('common.edit')}</button>
+          <span className="pl-spacer" />{statusCell(task.status)}{taskStatusExtra(task) ? <span className="pl-status-extra">{taskStatusExtra(task)}</span> : null}{upgradable ? <button className="pl-button" disabled={busy} title={tr('tasks.upgrade.hint')} onClick={openUpgrade}>{tr('tasks.upgrade.available', { n: task.latestVersion })}</button> : null}<button className="pl-button" title={tr('common.edit')} onClick={() => onEdit(task)}>{tr('common.edit')}</button>
           {leaderSessionId ? <button className="pl-button" title={leaderSessionId} onClick={() => openAgentSession(ctx, leaderSessionId)}>{tr('tasks.detail.openSession')}</button> : null}
           <div className="pl-drawer-more"><button className="pl-iconbtn" aria-label={tr('common.more')} aria-haspopup="menu" aria-expanded={menuOpen} title={tr('common.more')} onClick={() => setMenuOpen(v => !v)}>⋯</button>
             {menuOpen ? <div className="pl-menu pl-drawer-menu" role="menu">
@@ -138,6 +157,10 @@ export function TaskDetailDrawer(props: UiRow) {
         <div className="pl-a-meta"><span className="pl-a-owner">{(leadAgent || task.ownerName) ? owner(leadAgent || { name: task.ownerName, displayName: task.ownerName }, null) : <span className="pl-muted">{tr('common.unassigned')}</span>}</span>
           <span className="pl-a-sep" aria-hidden="true">·</span><span className="pl-a-node" title={currentLabel}>{`${tr('tasks.colCurrent')} · ${currentLabel || tr('tasks.emptyValue')}`}</span>
           {primary ? <button className="pl-button primary" disabled={busy} title={primary.title} onClick={primary.run}>{primary.label}</button> : null}</div></div>
+      {upgrade ? <div className="pl-drawer-upgrade" data-testid="pl-upgrade-preview"><div className="pl-dp-q">{tr('tasks.upgrade.title', { n: upgrade.toVersion })}</div><div className="pl-dp-note">{tr('tasks.upgrade.hint')}</div>
+        {upgradeList('tasks.upgrade.added', upgrade.added || [])}{upgradeList('tasks.upgrade.replaced', upgrade.replaced || [])}{upgradeList('tasks.upgrade.deleted', upgrade.deleted || [])}{upgradeList('tasks.upgrade.kept', upgrade.kept || [])}
+        {(upgrade.added || []).concat(upgrade.replaced || [], upgrade.deleted || []).length ? null : <div className="pl-dp-note">{tr('tasks.upgrade.nothing')}</div>}
+        <div className="pl-drawer-upgrade-actions"><button className="pl-button primary" disabled={upgrading} onClick={confirmUpgrade}>{tr('tasks.upgrade.confirm')}</button><button className="pl-button" disabled={upgrading} onClick={() => setUpgrade(null)}>{tr('common.cancel')}</button></div></div> : null}
       <div className="pl-drawer-tabs" role="tablist" aria-label={tr('tasks.detail.tabsLabel')} onKeyDown={onTabsKey}>
         {TABS.map(([key, lbl]) => <button key={key} role="tab" type="button" className={'pl-tab' + (tab === key ? ' on' : '')} aria-selected={tab === key} tabIndex={tab === key ? 0 : -1} aria-controls={'pl-pane-' + key} id={'pl-tab-' + key} onClick={() => selectTab(key)}>{tr(lbl)}</button>)}</div>
       <div className="pl-drawer-panes">
@@ -159,6 +182,9 @@ export function TaskDetailDrawer(props: UiRow) {
             <textarea rows={3} value={noteEdit.value} placeholder={tr('tasks.note.valuePlaceholder')} onChange={e => setNoteEdit({ ...noteEdit, value: e.target.value })} />
             {noteEdit.error ? <div className="pl-ws-banner" role="alert">{noteEdit.error}</div> : null}
             <div style={{ display: 'flex', gap: 8 }}><button className="pl-button primary" onClick={saveNote}>{tr('common.save')}</button><button className="pl-button" onClick={() => setNoteEdit(null)}>{tr('common.cancel')}</button></div></div> : null}
+          {diagRows.length ? <div className="pl-diag" data-testid="pl-diag"><div className="pl-gsec">{tr('tasks.diag.title')}</div>
+            {diagRows.map((r) => <div className="pl-dyn-row" key={r.nodeId} title={r.lines.join(' · ')}><StatusIcon status="running" size={13} /><span className="pl-dyn-ev"><strong>{r.nodeName}</strong>{r.lines.map((l, i) => <span key={i} className="pl-chip">{l}</span>)}</span></div>)}
+          </div> : null}
           <div className="pl-gsec dyn">{tr('tasks.detail.dynamicLabel')}</div>
           <div className="pl-dyn">{dynItems.length ? dynItems.map((row, i) => <div className="pl-dyn-row" key={row.id || i} title={row.text}><span className="pl-tl-dot" aria-hidden="true" />{row.code ? <code className="pl-dyn-code">{row.code}</code> : <span className="pl-dyn-ev">{row.text}</span>}{friendlyTimeCell(row.at)}</div>)
             : <div className="pl-dyn-row"><StatusIcon status={focusNode ? nodeDisplayStatus(focusNode) : 'todo'} size={13} /><span className="pl-dyn-ev">{summaryText}</span><span className="pl-derived">{tr('tasks.detail.eventDerived')}</span></div>}</div>

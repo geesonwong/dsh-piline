@@ -21,6 +21,7 @@ test('v0.5 成功提示：人工裁决按实际结论写、受阻处理按实际
   assert.equal(decisionSuccessToast({ kind: 'gate', verdict: 'approve' }, t), 'toast.gateDecided{"verdict":"gate.approve"}');
   assert.equal(decisionSuccessToast({ kind: 'gate', verdict: 'rework' }, t), 'toast.gateDecided{"verdict":"gate.rework"}');
   assert.equal(decisionSuccessToast({ kind: 'gate', verdict: 'abort' }, t), 'toast.gateDecided{"verdict":"gate.abort"}');
+  assert.equal(decisionSuccessToast({ kind: 'gate', verdict: 'rework', label: '再试一次' }, t), 'toast.gateDecided{"verdict":"再试一次"}', 'direct branch shows the chosen branch label');
   assert.equal(decisionSuccessToast({ kind: 'gate', verdict: 'custom' }, t), 'toast.gateDecided{"verdict":"custom"}');
   assert.deepEqual(Object.keys(BLOCKED_ACTION_KEYS).sort(), ['reassign', 'respawn', 'resume', 'skip', 'terminate']);
   for (const [action, key] of Object.entries(BLOCKED_ACTION_KEYS)) {
@@ -39,4 +40,10 @@ test('v0.5 成功提示：已在别处回答单独提示；新 toast 键齐备�
     assert.equal(dict.zh[k], undefined, `old done-page key must be deleted: ${k}`);
     assert.equal(dict.en[k], undefined, `old done-page key must be deleted: ${k}`);
   }
+});
+
+test('collab 补充意见的成功提示：verdict=feedback 走专用文案，不是「已裁决」', () => {
+  const t = (k, v) => `${k}${v ? ':' + Object.values(v).join(',') : ''}`;
+  assert.equal(decisionSuccessToast({ kind: 'gate', verdict: 'feedback' }, t), 'toast.collabFeedback');
+  assert.equal(decisionSuccessToast({ kind: 'gate', verdict: 'approve' }, t), 'toast.gateDecided:gate.approve');
 });

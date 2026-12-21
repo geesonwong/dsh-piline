@@ -8,7 +8,7 @@ const ZH_TO_KEY: Record<string, string> = {}; for (const [k, v] of Object.entrie
 
 export const LANG_BUTTON_PARTS = String(DICT.zh['lang.button'] || '').split(' / ');
 const EVENT_LABEL_KEYS: Record<string, string> = {
-  'node.ready': 'events.nodeReady', 'node.complete': 'events.nodeComplete', 'node.block': 'events.nodeBlock', 'node.blocked': 'events.nodeBlocked',
+  'node.ready': 'events.nodeReady', 'node.complete': 'events.nodeComplete', 'node.collab-feedback': 'events.nodeCollabFeedback', 'node.block': 'events.nodeBlock', 'node.blocked': 'events.nodeBlocked',
   'node.claim': 'events.nodeClaim', 'node.progress': 'events.nodeProgress', 'node.reject': 'events.nodeReject', 'node.rework': 'events.nodeRework',
   'task.create': 'events.taskCreate', 'task.start': 'events.taskStart', 'task.complete': 'events.taskComplete', 'task.terminate': 'events.taskTerminate',
   'task.terminated': 'events.taskTerminated', 'task.update': 'events.taskUpdate', 'task.pause': 'events.taskPause', 'task.resume': 'events.taskResume',

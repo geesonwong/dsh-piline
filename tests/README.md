@@ -5,7 +5,7 @@
 | 目录 | 装什么 | 判据 |
 |---|---|---|
 | `unit/` | 纯函数与规则：diff、时间格式、画布布局、工作流坐标、Skill 纯逻辑 | 不碰 SQLite、不读磁盘、不启服务 |
-| `protocol/` | 运行时协议验收（`rp-r1`…`rp-r8`、`rp-n1`） | 真实 `PilineService` ＋ 假 DSH 传输层，逐条对应 `docs/runtime-protocol-v1.md` |
+| `protocol/` | 运行时协议验收（`rp-r1`…`rp-r8`、`rp-n1`） | 真实 `PilineService` ＋ 假 DSH 传输层，逐条对应 `docs/engineering/runtime-protocol-v1.md` |
 | `integration/` | Host 服务、双库迁移、路由、工具、任务引擎、模板复制、重构护栏 | 真实 SQLite 临时库，只走公开入口 |
 | `client/` | 前端源码结构、构建产物、i18n 字典、排版令牌、页面交互守卫 | 读 `src/client` / `lib/client.js` / 字典，或跑产物沙箱 |
 | `fixtures/` | 共享夹具（不是测试，不被 `--test` 匹配） | 只被上面四类 import |

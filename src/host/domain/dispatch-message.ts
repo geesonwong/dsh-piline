@@ -45,8 +45,15 @@ const block = (key: string, v: unknown): string | null => { const t = asText(v);
   return !t ? null : t.includes('\n') ? `${key}:\n${t}` : `${key}=${t}`; };
 /** 每类派工单的一句人话（中文，说明这条消息要收件人做什么）。 */
 
+/** 人机节点收到的补充意见（payload.feedback 是对象且带文本时）：说明是「继续修改」，不是「被打回」。 */
+const feedbackLines = (feedback: unknown): string[] => {
+  if (!feedback || typeof feedback !== 'object' || Array.isArray(feedback)) return [];
+  const text = asText((feedback as Record<string, unknown>).feedback);
+  return text ? [`人给了补充意见，请在本环节继续修改后再交付：${text}`] : [];
+};
+
 const PLAIN: Record<string, string | ((p: Record<string, unknown>) => string)> = {
-  'node.ready': p => p.reactivate ? '你的会话此前异常中断，引擎已恢复本会话：请从中断处接着完成本环节并交付。' : '环节就绪，请领取并完成。',
+  'node.ready': p => feedbackLines(p.feedback).length ? '环节回到你手里继续修改：请按下面的补充意见在本环节改完再交付。' : p.reactivate ? '你的会话此前异常中断，引擎已恢复本会话：请从中断处接着完成本环节并交付。' : '环节就绪，请领取并完成。',
   'task.nearing-end': '任务即将收口：收尾环节已就绪，请完成并收口。',
   'ask.answered': p => p.ignored ? '用户忽略了这组提问，不要再追问。' : '用户已回答你的提问。',
   'consult.incoming': '另一个 Agent 向你询问。',
@@ -107,7 +114,7 @@ const fieldLinesOf = (type: string, p: Record<string, unknown>): Array<string | 
   const rules = FIELD_RULES[type];
   /* task.reconciled 与未来类型：payload 全量摊平（跳过已由标题/环节行承载的重复项）。 */
   if (!rules) return Object.entries(p).filter(([k]) => !['nodeName', 'taskTitle',
-    'rework'].includes(k)).flatMap(([k, v]) => [block(k,
+    'rework', 'feedback'].includes(k)).flatMap(([k, v]) => [block(k,
     anyText(v))]);
   return rules.flatMap(([key, kind]) => RULE_FN[kind](key, p[key]) as Array<string | null>);
 };
@@ -124,7 +131,7 @@ export function formatDispatchText(env: DispatchEnvelope, task?: DispatchTaskInf
     asText(raw.taskTitle);
   const taskBits = [displayId, title].filter(Boolean), nodeRef = nodeName || asText(env?.nodeId);
   const lines: string[] = [`[PiLine ${type}]${nodeName ? `（${nodeName}）` : ''}`, plainLineOf(type, raw),
-    ...reworkLines(raw.rework)];
+    ...(raw.feedback ? [] : reworkLines(raw.rework)), ...feedbackLines(raw.feedback)];
   if (taskBits.length) lines.push(`任务 ${taskBits.join(' ')}`);
   if (nodeRef) lines.push(`环节 ${nodeRef}`);
   for (const l of fieldLinesOf(type, raw)) if (l) lines.push(l as string);

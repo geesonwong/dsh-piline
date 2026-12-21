@@ -51,6 +51,11 @@ export function setSessionArchivedDomain(wctx: WorkspaceContext, p: Row, archive
 
 export const classifyRunEnd = (stopReason: unknown): 'turn-end' | 'exit' => (['completed', 'max-tokens'].includes(String(stopReason || '')) ? 'turn-end' : 'exit');
 
+/** v0.6（Geeson 2026-12-18 定口径）：执行者正常停下但不交付，属于执行者的判断失误，不是系统异常。
+ *  引擎只在**同一个会话**里继续催办，绝不自动新建会话（换会话必须由人确认）；
+ *  催办达到上限仍不交付才交给人，由人在卡片上决定继续、改派、换会话或终止。 */
+const NUDGE_LIMIT = () => (process.env.PILINE_L2_NUDGE_MAX !== undefined && Number(process.env.PILINE_L2_NUDGE_MAX) >= 1 ? Number(process.env.PILINE_L2_NUDGE_MAX) : 4);
+
 export function onAgentStatusDomain(_state: SessionRuntimeState, timer: { current: ReturnType<typeof setTimeout> | null }, payload: Row, onChange: () => void, isClosed: () => boolean, storeManager?: StoreManager) {
   const id = payload?.agent?.id;
   if (!id) return;
@@ -208,10 +213,20 @@ export function onSubagentEndDomain(storeManager: StoreManager, _state: SessionR
              否则 Agent 会在等答案期间被反复叫醒，只能调用 piline_node_block 把等待标成受阻，形成询问卡与受阻卡并存的假受阻。 */
           const waiting = table(tx, 'human_asks').count("task_id=? AND node_id=? AND status IN ('pending','expired')", row.task_id, n.id);
           if (waiting > 0) continue;
-          const tries = table(tx, 'task_events').count('task_id=? AND node_id=? AND type=?', row.task_id, n.id, 'node.resume');
-          if (tries >= 2) { blockNodeForHuman(tx, row.task_id, n, `执行者两次停下后环节仍未完成，需要人介入`); continue; }
-          recordRevision(tx, { taskId: row.task_id, nodeId: n.id, eventType: 'node.resume', note: `L2 正常回合结束但环节未完成，让同一个 L2 继续（第 ${tries + 1} 次）`, actorKind: 'engine' });
-          enqueueDispatch(tx, { taskId: row.task_id, nodeId: n.id, targetSessionId: childId, targetRole: 'L2', type: 'node.ready', causeId: `resume:${childId}:${tries + 1}`, payload: { nodeName: n.name, requires: 'self', resume: true, note: '你上一轮结束了，但这个环节还没有用 piline_node_complete 交付。请接着完成并交付；如确有做不下去的原因，用 piline_node_block 说明。' } });
+          /* 一次人工解除/改派/换会话后重新计数，避免一次受阻后每停一次就立刻再受阻。 */
+          const lastReset = table(tx, 'task_events').findOne("task_id=? AND node_id=? AND type IN ('node.respawn','node.resolve','node.reassign') ORDER BY seq DESC LIMIT 1", row.task_id, n.id);
+          const tries = Number(table(tx, 'task_events').count('task_id=? AND node_id=? AND type=? AND seq > ?', row.task_id, n.id, 'node.resume', Number(lastReset?.seq || 0)) || 0);
+          if (tries >= NUDGE_LIMIT()) {
+            blockNodeForHuman(tx, row.task_id, n, `执行者已提醒 ${NUDGE_LIMIT()} 次仍未交付「${n.name}」：请决定让原执行者继续、改派、换新会话或终止`);
+            continue;
+          }
+          /* 后段催办逐级加重，明确指出这是判断失误：没调用交付工具就结束回合不算完成。 */
+          const last = tries + 1 >= NUDGE_LIMIT();
+          const note = last
+            ? `这是最后一次提醒：你已经 ${tries} 次结束回合但没有交付。请立即用 piline_node_complete 交付；确实做不下去就用 piline_node_block 写明原因，否则本环节将交给人处理。`
+            : '你上一轮结束了，但这个环节还没有用 piline_node_complete 交付。请接着完成并交付；如确有做不下去的原因，用 piline_node_block 说明。';
+          recordRevision(tx, { taskId: row.task_id, nodeId: n.id, eventType: 'node.resume', note: `L2 正常回合结束但环节未完成，让同一个 L2 继续（第 ${tries + 1} 次，上限 ${NUDGE_LIMIT()} 次）`, actorKind: 'engine' });
+          enqueueDispatch(tx, { taskId: row.task_id, nodeId: n.id, targetSessionId: childId, targetRole: 'L2', type: 'node.ready', causeId: `resume:${childId}:${tries + 1}`, payload: { nodeName: n.name, requires: 'self', resume: true, attempt: tries + 1, limit: NUDGE_LIMIT(), note } });
         }
       }
     });

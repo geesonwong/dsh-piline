@@ -2,7 +2,7 @@
 
 > 状态：**已落地**（2026-12-15；第 0 步可行性验证结论为 (a) 能，迁移 029 / Host / Client 已提交；§6 会话归档 / 迁移 030 同日落地）。
 > 范围：dsh-piline v0.4.0。口径来源：Geeson 拍板「Agent 直接对话」需求。
-> 落地后结论并入 `docs/ARCHITECTURE.md`，本文标为已落地。
+> 落地后结论并入 `docs/engineering/architecture.md`，本文标为已落地。
 
 ## 1. 要解决的问题
 
@@ -159,7 +159,7 @@ Geeson 真机试用后提的两个问题：① 任务页左栏 Agent 树里看�
 | Agent 页卡片 | 每张 AI 卡片 `select` 数 **0**、按钮只有「对话」；真人 Geeson 无按钮；卡片保留「最近对话」行 | `chat2-02-cards.png` |
 | 点「对话」 | 抽屉出现：`role=dialog`、`aria-label=与 Luna 直接对话`、标题 `Luna`、分区「系统提示词 / Skills」 | `chat2-03-drawer.png` |
 | 提示词只读块 | 4 行（`## Agent 提示词` 开头 + Luna 角色段），有「展开」；点开后 66 行，按钮转「收起」、`aria-expanded=true` | `chat2-03-drawer.png`、`chat2-09-esc-close.png` |
-| Skills 胶囊 | 5 个真实 Skill：`kit-cross-handoff`、`kit-gate-check`、`kit-git-ops`、`kit-ov-canon`、`kit-proto-craft` | `chat2-03-drawer.png` |
+| Skills 胶囊 | 5 个真实 Skill：`kit-cross-handoff`、`kit-gate`、`kit-git-ops`、`kit-ov-canon`、`kit-proto-craft` | `chat2-03-drawer.png` |
 | 两个下拉 | 模型＝记住的 `bailian-gs/deepseek-v4.1-flash-1017`；思考强度出现（`默认/Low/High/Max`，来自该模型 reasoning）；选 `High` | `chat2-03-drawer.png` |
 | 开启对话 | 抽屉关闭 → 会话切成 `Luna — DeepSeek Harness`；右下模型胶囊 `🐼 GS 百炼 / 🔵 DeepSeek V4.1 Flash` + **High**（＝强度落到本会话选择） | `chat2-04-started.png` |
 | 出回复 | 发「请只回复四个字：收到，你好」→ 4 秒内回复「收到，你好」（用量 74.4K tok，16:19） | `chat2-06-reply.png` |
@@ -272,7 +272,7 @@ Geeson 真机复查提出 4 个问题：① 任务页「模板创建」出现 10
 | 模板创建 | 行数 **10 → 5**（Mike / Tom / Neo / Larry / Luna 各一次）；页内 Agent 卡 6 张（5 个本地 AI + 真人），无重复 |
 | 弹框遮罩 | `.pl-modal.pl-modal-scope` 矩形 = `(940.5, 38, 769.5, 930)` = `.pl-root` 矩形（不再 1710×968）；弹框面板宽 **720**、高 760，居中于 `.pl-root` |
 | 提示词 | `DIV.pl-md.pl-agent-chat-prompt`，首个元素 `H2`（`## Agent 提示词` 正常渲染）；弹框内 `textarea` 数 = **0** |
-| Skills | 5 个胶囊（`kit-cross-handoff` / `kit-db-evolve` / `kit-gate-check` / `kit-git-ops` / `kit-ov-canon`） |
+| Skills | 5 个胶囊（`kit-cross-handoff` / `kit-db-evolve` / `kit-gate` / `kit-git-ops` / `kit-ov-canon`） |
 | 卡片按钮 | 实测 `position:absolute`；右距 11、下距 9、距上一内容 6、与任何内容无重叠；卡片高度 145 → 143 |
 | 关闭 | Esc 关闭后弹框与 `.pl-overlay-host` 同时消失；点遮罩、关闭按钮同样关闭 |
 

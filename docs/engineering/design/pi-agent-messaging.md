@@ -1,10 +1,10 @@
 # Pi Agent 消息机制
 
 > 状态：**已落地并经一次真实任务验证；另有两条路径待真实任务复核**（2026-12-13，D1-A / D2 复用同一 L2）。
-> 结论已并入 `docs/runtime-protocol-v1.md` §3、§8 与 `docs/ARCHITECTURE.md`；守卫见 `tests/integration/agent-messaging.test.mjs`（6 项，8 处反向探针均抓红）。
+> 结论已并入 `docs/engineering/runtime-protocol-v1.md` §3、§8 与 `docs/engineering/architecture.md`；守卫见 `tests/integration/agent-messaging.test.mjs`（6 项，8 处反向探针均抓红）。
 > **下次测试前先读 §9「验证现状与待复核清单」**。
 > 范围：dsh-piline v0.4.0。前置两项均已落地并真机验证：待决策界面改造（`b199bcd`…`52f37c5`）、L1 改为同工作区顶层会话（`afaac6c`…`332d1b7`）。
-> 口径：本文是需求与方案正本；落地后结论并入 `docs/runtime-protocol-v1.md` 与 `docs/ARCHITECTURE.md`，本文标为已落地。
+> 口径：本文是需求与方案正本；落地后结论并入 `docs/engineering/runtime-protocol-v1.md` 与 `docs/engineering/architecture.md`，本文标为已落地。
 
 ## 1. 要解决的问题
 

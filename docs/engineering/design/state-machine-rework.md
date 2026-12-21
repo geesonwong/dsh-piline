@@ -1,8 +1,8 @@
 # 状态机制改造：Task / Node / 会话三模型
 
-> 状态：**已落地**（2026-12-15，M0–M5 全部完成；代码 b99e5ae…9f80c5e，迁移 027/028 已在现网执行）。结论已并入 docs/ARCHITECTURE.md。
+> 状态：**已落地**（2026-12-15，M0–M5 全部完成；代码 b99e5ae…9f80c5e，迁移 027/028 已在现网执行）。结论已并入 docs/engineering/architecture.md。
 > 范围：dsh-piline v0.4.0，T006「Task 状态机管理」的方案正本。
-> 口径：本文是需求与方案正本。落地后结论并入 `docs/ARCHITECTURE.md`，本文标为已落地。配套图在文末 §7。
+> 口径：本文是需求与方案正本。落地后结论并入 `docs/engineering/architecture.md`，本文标为已落地。配套图在文末 §7。
 > 决策记录见 §8；实施拆分另见里程碑清单（本文定稿后编写）。
 
 ## 1. 要解决的问题
@@ -190,8 +190,8 @@
 
 ## 7. 配套图
 
-- 环节状态机：`docs/design/assets/node-state-machine.{d2,svg}`（三列，〔锁〕标在开新活的线上）
-- 任务状态机：`docs/design/assets/task-state-machine.{d2,svg}`（5 状态定稿）
+- 环节状态机：`docs/engineering/design/assets/node-state-machine.{d2,svg}`（三列，〔锁〕标在开新活的线上）
+- 任务状态机：`docs/engineering/design/assets/task-state-machine.{d2,svg}`（5 状态定稿）
 
 ## 8. 决策记录
 

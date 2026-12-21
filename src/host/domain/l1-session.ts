@@ -5,7 +5,7 @@ import { type WorkspaceContext } from '../core/store-manager.js';
 import { table, type Row } from '../core/db.js';
 import { splitProviderModel } from '../../shared/wf-validate.js';
 import { createDispatchMessage } from './dispatch-message.js';
-import { PILINE_AGENT_PRESET } from './task-layout.js';
+import { resolveAgentPreset } from './agent-preset.js';
 type Runtime = Row | null | undefined;
 
 const sessionApi = (runtime: Runtime) => runtime?.sessionController || null;
@@ -56,9 +56,9 @@ export async function openTopLevelSession(wctx: WorkspaceContext, runtime: Runti
   return { sessionId: finalSessionId, modelApplied };
 }
 export interface OpenL1Options { title: string; prompt: string; model?: { provider: string; model: string } | null; signal?: unknown; agentPreset?: string }
-/* L1 统一使用 DSH preset（显示名可改，id 固定）；直接对话不经过这里，保持宿主默认。 */
+/* L1 使用的 DSH preset 取自配置（见 agent-preset.ts），未配置则沿用宿主默认；直接对话不经过这里。 */
 export const openL1TopLevelSession = (wctx: WorkspaceContext, runtime: Runtime, p: OpenL1Options) =>
-  openTopLevelSession(wctx, runtime, { title: p.title, prompt: p.prompt, signal: p.signal, agentPreset: p.agentPreset ?? PILINE_AGENT_PRESET, model: p.model?.provider && p.model?.model ? `${p.model.provider}/${p.model.model}` : null });
+  openTopLevelSession(wctx, runtime, { title: p.title, prompt: p.prompt, signal: p.signal, agentPreset: resolveAgentPreset(wctx, p.agentPreset), model: p.model?.provider && p.model?.model ? `${p.model.provider}/${p.model.model}` : null });
 /** 给顶层 L1 会话投递一条消息（引擎派发用）：会话不在线时由宿主先唤醒。 */
 export async function promptTopLevelSession(runtime: Runtime, sessionId: string, text: string, signal?: unknown): Promise<boolean> {
   const sc = sessionApi(runtime);

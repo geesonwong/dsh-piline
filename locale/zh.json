@@ -2,6 +2,6 @@
   "meta": {
     "title": "PiLine",
     "description": "把工作流拆成带负责人的环节，由 Agent 分环节推进，人只在需要拍板的节点出现。自带一条入门示例，照着改就能搭出自己的工作流。入口在左侧边栏 PiLine（全局共享定义）和右侧边栏 PiLine（当前工作区）；对话里可用 /piline-run 发起任务。数据只存本机。关闭后已有任务停止推进，数据保留。",
-    "detail": "docs/DETAIL.md"
+    "detail": "docs/product/detail.md"
   }
 }

@@ -266,7 +266,7 @@ test('Workflow 全链路（scope=global）：create/update/validate/publish/expo
     const archived = await call('piline_workflow_delete', { scope: 'global', graphId: graph.id, confirm: true });
     assert.equal(archived.archived, graph.id);
     assert.equal(archived.referencedTasks, 0);
-    assert.match(archived.note, /已归档/, '沿用既有 note 文案');
+    assert.match(archived.note, /已删除/, 'v0.6：删除口径替代归档（任务保留快照）');
     assert.ok(!(await call('piline_workflow_list', { scope: 'global' })).graphs.some(g => g.id === graph.id), '归档后不再出现在列表');
   });
 });

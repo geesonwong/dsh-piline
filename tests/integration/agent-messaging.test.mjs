@@ -129,7 +129,7 @@ test('② 引擎代为派生 L2：挂在 L1 名下、直接派活、幂等，且
   } finally { close(svc, root); }
 });
 
-test('③ D2：L2 正常停下但环节没做完 → 同一个 L2 继续；两次仍停 → 标受阻交给人，始终不另派', async () => {
+test('③ D2/0.6：L2 正常停下但环节没做完 → 同一个会话催办到上限；绝不自动换会话，用尽才交给人', async () => {
   const { root, ctx } = make(); const svc = newTestService(ctx, {});
   const fake = fakeRuntime(); svc.attachRuntime(withTopLevelSessions(fake));
   try {
@@ -154,15 +154,30 @@ test('③ D2：L2 正常停下但环节没做完 → 同一个 L2 继续；两�
     svc.onSubagentEnd({ id: l2, parentSessionId: l1, stopReason: 'completed' });
     assert.equal(svc.db.prepare("SELECT count(*) n FROM task_events WHERE task_id=? AND node_id=? AND type='node.resume'").get(run.taskId, work.id).n, 2);
 
-    /* 第 3 次：超出上限 → 环节标受阻、通知人，仍然没有新派 L2。 */
+    /* v0.6（Geeson 2026-12-18）：第 3、4 次仍停 → 继续在同一个会话催办，最后一次提醒加重；全程不新建会话。 */
+    svc.onSubagentEnd({ id: l2, parentSessionId: l1, stopReason: 'completed' });
+    const mid = svc.db.prepare("SELECT status FROM nodes WHERE id=?").get(work.id);
+    assert.equal(mid.status, 'running', '第 3 次停下仍不标受阻、不换会话');
+    svc.onSubagentEnd({ id: l2, parentSessionId: l1, stopReason: 'completed' });
+    const nudges = svc.db.prepare("SELECT payload_json FROM dispatches WHERE task_id=? AND node_id=? AND type='node.ready' AND target_session_id=? ORDER BY rowid").all(run.taskId, work.id, l2);
+    assert.equal(nudges.length, 5, '首次派工 + 4 次同一会话催办');
+    const lastPayload = JSON.parse(nudges[4].payload_json);
+    assert.equal(lastPayload.attempt, 4); assert.equal(lastPayload.limit, 4);
+    assert.match(lastPayload.note, /最后一次提醒/, '最后一次催办明确指出是未交付就结束回合');
+    /* 第 5 次仍停 → 才交给人；换不换会话由人决定。 */
     svc.onSubagentEnd({ id: l2, parentSessionId: l1, stopReason: 'completed' });
     const after = svc.db.prepare("SELECT status, blocked_reason FROM nodes WHERE id=?").get(work.id);
-    assert.equal(after.status, 'blocked', 'the node is parked for the human');
-    assert.equal(svc.db.prepare("SELECT count(*) n FROM task_events WHERE task_id=? AND node_id=? AND type='node.resume'").get(run.taskId, work.id).n, 2, 'never more than 2 nudges');
-    assert.equal(fake.calls.activations.length, 2, 'a different L2 was never spawned');
-    assert.ok(svc.db.prepare("SELECT title FROM task_notices WHERE task_id=? AND kind='escalate'").get(run.taskId).title.includes('受阻'), 'the human is told');
+    assert.equal(after.status, 'blocked', '催办用尽后标受阻交给人');
+    assert.equal(after.blocked_reason, 'external');
+    assert.equal(svc.db.prepare("SELECT count(*) n FROM task_events WHERE task_id=? AND node_id=? AND type='node.respawn'").get(run.taskId, work.id).n, 0, '引擎绝不自动换会话');
+    assert.equal(fake.calls.activations.length, 2, '全程没有新建任何 L2 会话');
+    assert.equal(await sweepSpawnL2(svc), 0, '受阻的环节不会被巡检派生新会话');
+    assert.equal(fake.calls.activations.length, 2);
+    assert.equal(svc.db.prepare("SELECT session_id FROM agent_sessions WHERE task_id=? AND role='L2'").get(run.taskId).session_id, l2, '实例仍绑定原会话');
+    const notice = svc.db.prepare("SELECT title FROM task_notices WHERE task_id=? AND kind='escalate'").get(run.taskId);
+    assert.match(notice.title, /已提醒 4 次仍未交付/, '卡片写明已催办次数');
+    assert.match(notice.title, /继续、改派、换新会话或终止/, '卡片写明可选的人工动作');
     assert.deepEqual([...new Set(toL1(svc, run.taskId, l1).map(r => r.type))], ['node.ready'], 'and the L1 was never woken');
-    /* 环节已交付后再收到 end 事件：不误伤。 */
   } finally { close(svc, root); }
 });
 
@@ -432,5 +447,150 @@ test('⑥b 重新激活消息投递耗尽（宿主无法续接该会话）→ �
     const block = svc.db.prepare("SELECT note FROM task_events WHERE task_id=? AND node_id=? AND type='node.block' ORDER BY created_at DESC LIMIT 1").get(run.taskId, work.id);
     assert.match(block.note, /无法重新激活执行会话/, 'the reason says the session could not be reactivated');
     assert.equal(fake.calls.activations.length, activationsBefore, 'a dead reactivation never spawns a replacement on its own');
+  } finally { close(svc, root); }
+});
+
+test('⑦ v0.6 阻塞语义校验：note 必填且写清要人做什么；只写「等人回答/裁决」被拒绝并指引改用 piline_ask_user', async () => {
+  const { root, ctx } = make(); const svc = newTestService(ctx, {});
+  const fake = fakeRuntime(); svc.attachRuntime(withTopLevelSessions(fake));
+  try {
+    const g = await publishDevFlow(svc, '阻塞语义流');
+    const run = await svc.runTask({ graphId: g.id, title: '阻塞语义', description: '验证受阻 note 口径' }, { id: 'main-1' });
+    passStartNode(svc, run.l1SessionId, run.taskId);
+    await sweepSpawnL2(svc);
+    const l2 = svc.db.prepare("SELECT session_id FROM agent_sessions WHERE task_id=? AND role='L2'").get(run.taskId).session_id;
+    const work = svc.db.prepare("SELECT id FROM nodes WHERE task_id=? AND template_node_key='work'").get(run.taskId);
+    svc.claimNode(l2, { nodeId: work.id });
+    const stuck = () => svc.db.prepare("SELECT status FROM nodes WHERE id=?").get(work.id).status;
+    assert.throws(() => svc.blockNode(l2, { nodeId: work.id, reason: 'external' }), /note/, '没写 note 被拒绝');
+    assert.throws(() => svc.blockNode(l2, { nodeId: work.id, reason: 'external', note: '   ' }), /note/, '空白 note 被拒绝');
+    for (const bad of ['等待 Geeson 拍板', '等用户回答后再继续', '提问还没回，先停在这里', '等用户决定要不要放宽写域']) {
+      assert.throws(() => svc.blockNode(l2, { nodeId: work.id, reason: 'external', note: bad }), /piline_ask_user/, `「${bad}」是指望人回答，不是受阻`);
+    }
+    assert.equal(stuck(), 'running', '被拒绝的调用不改变节点状态');
+    assert.equal(svc.db.prepare("SELECT count(*) n FROM task_events WHERE task_id=? AND type='node.block'").get(run.taskId).n, 0);
+    const ok = '第三方 openapi 配额已用完，需要你补充新的配额或授权换用备用 key';
+    svc.blockNode(l2, { nodeId: work.id, reason: 'external', note: ok });
+    assert.equal(stuck(), 'blocked', '写清缺什么、要人做什么的真实外部阻塞照常受理');
+    const notice = svc.db.prepare("SELECT title FROM task_notices WHERE task_id=? AND kind='escalate' ORDER BY created_at DESC LIMIT 1").get(run.taskId);
+    assert.ok(notice.title.includes(ok.slice(0, 20)), '卡片通知直接带执行者写的原因');
+  } finally { close(svc, root); }
+});
+
+test('⑧ v0.6 运行诊断：任务详情按环节给出催办次数与最近失败原因（只读聚合）', async () => {
+  const { root, ctx } = make(); const svc = newTestService(ctx, {});
+  const fake = fakeRuntime(); svc.attachRuntime(withTopLevelSessions(fake));
+  try {
+    const g = await publishDevFlow(svc, '诊断读数流');
+    const run = await svc.runTask({ graphId: g.id, title: '诊断读数', description: '验证诊断' }, { id: 'main-1' });
+    passStartNode(svc, run.l1SessionId, run.taskId);
+    await sweepSpawnL2(svc);
+    const l2 = svc.db.prepare("SELECT session_id FROM agent_sessions WHERE task_id=? AND role='L2'").get(run.taskId).session_id;
+    const work = svc.db.prepare("SELECT id FROM nodes WHERE task_id=? AND template_node_key='work'").get(run.taskId);
+    svc.claimNode(l2, { nodeId: work.id });
+    svc.onSubagentEnd({ id: l2, parentSessionId: run.l1SessionId, stopReason: 'completed' });
+    svc.onSubagentEnd({ id: l2, parentSessionId: run.l1SessionId, stopReason: 'completed' });
+    svc.db.prepare("INSERT INTO task_events (id,task_id,seq,node_id,subject_kind,type,note,payload_json,created_at) VALUES ('e-sf',?,99,?,'node','node.spawn-failed','引擎派生 L2 失败：gateway 503','{}',?)").run(run.taskId, work.id, Date.now());
+    svc.db.prepare("INSERT INTO dispatches (id,task_id,node_id,target_session_id,target_role,type,payload_json,state,last_error,next_at,dedupe_key,created_at,updated_at) VALUES ('d-dead',?,?,? ,'L2','node.ready','{}','dead','session gone',0,'k-dead',?,?)").run(run.taskId, work.id, l2, Date.now(), Date.now());
+    const task = svc.scopedState(run.taskId).tasks[0];
+    const row = (task.diagnostics || []).find((d) => d.nodeId === work.id);
+    assert.ok(row, '任务详情带 diagnostics');
+    assert.equal(row.nudges, 2);
+    assert.equal(row.spawnFailures, 1);
+    assert.equal(row.lastSpawnError, 'gateway 503', '去掉事件前缀，只留错误本身');
+    assert.equal(row.deadLetters, 1);
+    assert.equal(row.lastDeadError, 'session gone');
+    assert.equal(svc.db.prepare("SELECT status FROM nodes WHERE id=?").get(work.id).status, 'running', '诊断只读，不改任何状态');
+  } finally { close(svc, root); }
+});
+
+test('⑨ v0.6 任务手动升级（D1-A/D2-A/D3-A）：先预览差异；确认后只替换未开始环节、删除旧版未开始环节、保留进行中与已完成、连线重建', async () => {
+  const { root, ctx } = make(); const svc = newTestService(ctx, {});
+  const fake = fakeRuntime(); svc.attachRuntime(withTopLevelSessions(fake));
+  try {
+    const g = await publishDevFlow(svc, '升级流');
+    const run = await svc.runTask({ graphId: g.id, title: '升级', description: '验证升级' }, { id: 'main-1' });
+    passStartNode(svc, run.l1SessionId, run.taskId);
+    await sweepSpawnL2(svc);
+    const l2 = svc.db.prepare("SELECT session_id FROM agent_sessions WHERE task_id=? AND role='L2'").get(run.taskId).session_id;
+    const work = svc.db.prepare("SELECT id, template_node_key key FROM nodes WHERE task_id=? AND template_node_key='work'").get(run.taskId);
+    svc.claimNode(l2, { nodeId: work.id });
+    /* 发布 v2：work 改提示词（任务里进行中 → 保留不动）；新增 extra（Agent 节点）；end 保留。 */
+    const v1 = svc.state().graphs.find((x) => x.id === g.id);
+    svc.action({ type: 'graph.newDraft', payload: { graphId: g.id } });
+    const g2 = svc.state().graphs.find((x) => x.id === g.id);
+    svc.action({ type: 'graph.save', payload: { versionId: g2.versionId, defaultL1AgentId: TEST_LEAD, nodes: [
+      { key: 'start', name: '开始', nodeRole: 'start', kind: 'marker' },
+      { key: 'work', name: '实现', nodeRole: 'normal', kind: 'agent', assigneeKind: 'agent', agentId: TEST_DEV, prompt: 'v2 的新提示词' },
+      { key: 'extra', name: '补充实现', nodeRole: 'normal', kind: 'agent', assigneeKind: 'agent', agentId: TEST_DEV, prompt: 'v2 新增环节' },
+      { key: 'end', name: '完成', nodeRole: 'end', kind: 'marker' },
+    ], edges: [{ fromKey: 'start', toKey: 'work' }, { fromKey: 'work', toKey: 'extra' }, { fromKey: 'extra', toKey: 'end' }] } });
+    await svc.action({ type: 'graph.publish', payload: { versionId: g2.versionId } });
+    assert.ok(v1.versionId !== g2.versionId, 'precondition: v2 published');
+
+    const preview = svc.action({ type: 'task.upgrade', payload: { taskId: run.taskId } });
+    assert.equal(preview.confirmationNeeded, true, '先预览不落库');
+    assert.deepEqual(preview.added, ['补充实现（extra）']);
+    assert.deepEqual(preview.replaced, ['完成']);
+    assert.deepEqual(preview.deleted, []);
+    assert.deepEqual(preview.kept, ['开始', '实现']);
+    assert.equal(svc.db.prepare('SELECT graph_version_id FROM tasks WHERE id=?').get(run.taskId).graph_version_id, v1.versionId, '预览不改任务');
+
+    const done = svc.action({ type: 'task.upgrade', payload: { taskId: run.taskId, confirm: true } });
+    assert.equal(done.upgraded, true);
+    assert.equal(svc.db.prepare('SELECT graph_version_id FROM tasks WHERE id=?').get(run.taskId).graph_version_id, g2.versionId);
+    const rows = svc.db.prepare("SELECT id, template_node_key key, status, prompt, display_id FROM nodes WHERE task_id=? ORDER BY display_id").all(run.taskId);
+    const by = Object.fromEntries(rows.map((r) => [r.key, r]));
+    assert.equal(by.work.status, 'running', '进行中的环节不动');
+    assert.equal(by.work.prompt, '实现并自测', '进行中的环节保留旧提示词');
+    assert.equal(by.extra.prompt, 'v2 新增环节', '新增环节用新定义');
+    assert.equal(by.extra.status, 'not_started');
+    assert.ok(svc.db.prepare("SELECT 1 FROM nodes n JOIN agent_sessions s ON s.id=n.assignee_session_id WHERE n.id=?").get(by.extra.id), '新增环节指派到执行实例');
+    const flow = svc.db.prepare("SELECT f.template_node_key f, t.template_node_key t FROM node_edges e JOIN nodes f ON f.id=e.from_node_id JOIN nodes t ON t.id=e.to_node_id WHERE e.task_id=? ORDER BY f.display_id").all(run.taskId).map((r) => `${r.f}>${r.t}`);
+    assert.equal(flow.length, 3, '连线按新版本重建为 3 条');
+    assert.ok(flow.includes('work>extra') && flow.includes('extra>end') && !flow.includes('work>end'), '旧的 work→end 连线被替换');
+    assert.equal(svc.db.prepare("SELECT count(*) n FROM task_events WHERE task_id=? AND type='task.upgrade'").get(run.taskId).n, 1, '留痕一条升级事件');
+    assert.throws(() => svc.action({ type: 'task.upgrade', payload: { taskId: run.taskId, confirm: true } }), /已经在这个工作流版本/, '重复升级被拒');
+    /* 旧版有、新版没有且未开始 → 删除。再发 v3 去掉 extra。 */
+    svc.action({ type: 'graph.newDraft', payload: { graphId: g.id } });
+    const g3 = svc.state().graphs.find((x) => x.id === g.id);
+    svc.action({ type: 'graph.save', payload: { versionId: g3.versionId, defaultL1AgentId: TEST_LEAD, nodes: [
+      { key: 'start', name: '开始', nodeRole: 'start', kind: 'marker' },
+      { key: 'work', name: '实现', nodeRole: 'normal', kind: 'agent', assigneeKind: 'agent', agentId: TEST_DEV, prompt: 'v3' },
+      { key: 'end', name: '完成', nodeRole: 'end', kind: 'marker' },
+    ], edges: [{ fromKey: 'start', toKey: 'work' }, { fromKey: 'work', toKey: 'end' }] } });
+    await svc.action({ type: 'graph.publish', payload: { versionId: g3.versionId } });
+    const p3 = svc.action({ type: 'task.upgrade', payload: { taskId: run.taskId } });
+    assert.deepEqual(p3.deleted, ['补充实现'], '未开始的旧环节列入删除');
+    svc.action({ type: 'task.upgrade', payload: { taskId: run.taskId, confirm: true } });
+    assert.equal(svc.db.prepare("SELECT count(*) n FROM nodes WHERE task_id=? AND template_node_key='extra'").get(run.taskId).n, 0, '确认后删除');
+    assert.equal(fake.calls.activations.length, 2, '升级本身不新建任何运行会话');
+  } finally { close(svc, root); }
+});
+
+test('⑩ v0.6 B 模式按 Agent 问询：piline_consult 给 targetAgent 即路由到该 Agent 在本任务的会话，不要求对方环节已完成；按环节的旧用法照旧', async () => {
+  const { root, ctx } = make(); const svc = newTestService(ctx, {});
+  const fake = fakeRuntime(); svc.attachRuntime(withTopLevelSessions(fake));
+  try {
+    const g = await publishDevFlow(svc, '按Agent问询流');
+    const run = await svc.runTask({ graphId: g.id, title: '按Agent问询', description: '验证 consult 路由' }, { id: 'main-1' });
+    passStartNode(svc, run.l1SessionId, run.taskId);
+    await sweepSpawnL2(svc);
+    const l2 = svc.db.prepare("SELECT session_id FROM agent_sessions WHERE task_id=? AND role='L2'").get(run.taskId).session_id;
+    const work = svc.db.prepare("SELECT id FROM nodes WHERE task_id=? AND template_node_key='work'").get(run.taskId);
+    svc.claimNode(l2, { nodeId: work.id });
+    const lead = svc.db.prepare("SELECT id, display_name FROM agents WHERE id=?").get(TEST_LEAD);
+    const c = svc.consult(l2, { targetAgent: lead.display_name || TEST_LEAD, question: '这条 case 的断言口径是按状态码还是按响应体？' });
+    assert.equal(c.status, 'pending', '按 Agent 路由成功（对方环节没有“已完成尝试”也可以问）');
+    assert.equal(c.targetAgent, lead.display_name);
+    const row = svc.db.prepare("SELECT target_session_id, target_runtime_session_id, target_agent_id, status FROM agent_consults WHERE id=?").get(c.messageId);
+    const l1Inst = svc.db.prepare('SELECT id FROM agent_sessions WHERE session_id=?').get(run.l1SessionId);
+    assert.equal(row.target_session_id, l1Inst.id, '记录指向 L1 的实例行');
+    assert.equal(row.target_runtime_session_id, run.l1SessionId, '运行时会话是 L1 的 DSH 会话');
+    assert.equal(row.target_agent_id, TEST_LEAD);
+    assert.ok(svc.db.prepare("SELECT 1 FROM dispatches WHERE task_id=? AND type='consult.incoming' AND target_session_id=?").get(run.taskId, run.l1SessionId), '对方收到一条 consult.incoming');
+    assert.throws(() => svc.consult(l2, { question: '没有目标' }), /targetNodeKey or targetAgent/, '必须给目标');
+    assert.throws(() => svc.consult(l2, { targetAgent: '不存在的Agent', question: '?' }), /not found/, '不存在的 Agent 被拒');
+    assert.equal(svc.db.prepare("SELECT status FROM nodes WHERE id=?").get(work.id).status, 'running', 'B 模式不改变任何环节状态');
   } finally { close(svc, root); }
 });

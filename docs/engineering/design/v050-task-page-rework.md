@@ -2,7 +2,7 @@
 
 > 状态：**已落地**（2026-12-18，分支 `feat/v050-task-page`；调整轮 1 至 16 全部完成）。
 > 范围：dsh-piline v0.5.0。口径来源：Geeson 逐项拍板。
-> 落地后结论并入 `docs/ARCHITECTURE.md` 与对应正本，本文标为已落地。
+> 落地后结论并入 `docs/engineering/architecture.md` 与对应正本，本文标为已落地。
 
 ## 对谈进度
 

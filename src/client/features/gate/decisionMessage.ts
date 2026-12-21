@@ -6,7 +6,7 @@ export type DecisionTextFn = (key: string, vars?: Record<string, string | number
 export type DecisionSuccess =
   | { kind: 'ask'; label: string; receipt: string }
   | { kind: 'ignored'; label: string; name: string }
-  | { kind: 'gate'; verdict: string }
+  | { kind: 'gate'; verdict: string; label?: string }
   | { kind: 'blocked'; action: string }
   | { kind: 'answeredElsewhere' };
 
@@ -22,8 +22,9 @@ export function decisionSuccessToast(message: DecisionSuccess, t: DecisionTextFn
   if (message.kind === 'ask') return t('toast.askSubmitted', { label: message.label, receipt: message.receipt });
   if (message.kind === 'ignored') return t('toast.askIgnored', { label: message.label, name: message.name });
   if (message.kind === 'gate') {
+    if (message.verdict === 'feedback') return t('toast.collabFeedback');
     const key = GATE_VERDICT_KEYS[message.verdict];
-    return t('toast.gateDecided', { verdict: key ? t(key) : message.verdict });
+    return t('toast.gateDecided', { verdict: message.label || (key ? t(key) : message.verdict) });
   }
   if (message.kind === 'blocked') {
     const key = BLOCKED_ACTION_KEYS[message.action];

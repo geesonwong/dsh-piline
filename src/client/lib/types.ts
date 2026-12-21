@@ -37,7 +37,7 @@ export interface UiSession extends UiRow {
 export interface UiTask extends UiRow {
   id: string; displayId?: string; title?: string; description?: string; status?: string; priority?: number | string | null; module?: string; cycle?: string;
   graphId?: string; graphName?: string; graphVersion?: string; graphVersionId?: string; nodes?: UiNode[]; edges?: UiEdge[];
-  l1AgentId?: string; ownerName?: string; createdAt?: string | number | null; updatedAt?: string | number | null; note?: UiRow; events?: UiRow[]; notices?: UiRow[];
+  l1AgentId?: string; ownerName?: string; createdAt?: string | number | null; updatedAt?: string | number | null; note?: UiRow; events?: UiRow[]; notices?: UiRow[]; diagnostics?: UiRow[];
   instances?: UiRow[]; attention?: string[]; archivedAt?: string | number | null; tempDir?: string;
 }
 

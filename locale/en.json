@@ -2,6 +2,6 @@
   "meta": {
     "title": "PiLine",
     "description": "Runs a workflow as owned stages: Agents advance each one and a person steps in only where a decision is needed. Ships one small example you can copy to build your own workflow. Open it from the PiLine entry in the left sidebar (shared definitions) or the PiLine panel in the right sidebar (current workspace); start a task in a conversation with /piline-run. All data stays on this machine. Turning it off pauses running tasks and keeps the data.",
-    "detail": "docs/DETAIL.md"
+    "detail": "docs/product/detail.md"
   }
 }

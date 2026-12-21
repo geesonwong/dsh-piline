@@ -142,8 +142,17 @@ export class PilineService {
     const w = this.ctxOf(wctx), r: ActionPayload = Wf.archiveGraphDomain(w.db, 'workspace', p);
     if (r.confirmationNeeded) return r;
     Sc.syncConfigSafe(w.store, 'graph.archive', () => Sc.removeJsonFile(join(Sc.resolveConfigDirs(w.workspace.path).workflows, `${Sc.safeFileStem(r.key)}.json`)));
+    /* v0.6：连带删除本工作流专属的归属 Skill（只删没被其它工作流 / Agent 引用的；被引用的保留并如实返回）。 */
+    const detached = Wf.exclusiveOwnedSkillNames(w.db, r.archived), deletedSkills: string[] = [], keptSkills: string[] = [];
+    for (const name of detached) {
+      try {
+        withImmediateTx(w.db, tx => { Wf.detachOwnedSkillFromGraph(tx, r.archived, name); });
+        Sc.deleteWorkspaceSkillDomain(w, { name }, { syncAgent: id => Sc.syncConfigSafe(w.store, 'agent.skillDetach', () => this.syncAgentFile(id, null, w)), syncGraph: id => Sc.syncConfigSafe(w.store, 'graph.skillDetach', () => Sc.syncGraphFile(w, id)) });
+        deletedSkills.push(name);
+      } catch (e) { keptSkills.push(name); }
+    }
     this.noteChange();
-    return { archived: r.archived, referencedTasks: r.referencedTasks, onlyArchive: r.onlyArchive, state: this.stateForContext(w) };
+    return { archived: r.archived, referencedTasks: r.referencedTasks, onlyArchive: r.onlyArchive, deletedSkills, keptSkills, state: this.stateForContext(w) };
   }
   exportGlobalWorkflow(p: ActionPayload) { return Wf.exportWorkflowDomain(this.ensureGlobalDb(), 'global', p.graphId); }
   importGlobalWorkflow(p: ActionPayload) { Wf.importWorkflowDomain(this.ensureGlobalDb(), 'global', null, p); return this.globalDesignState(); }

@@ -5,6 +5,7 @@ import { type WorkspaceContext } from '../core/store-manager.js';
 import { enqueueDispatch } from '../repo/session-repo.js';
 import { getTaskById } from '../repo/execution-repo.js';
 import { askAnswerText, formatAskList, formatAskReceipt, normalizeAskQuestions, parseOptionTokens, parseStoredOptions } from '../../shared/ask-batch.js';
+import { activeNodeOfInstance } from '../repo/session-repo.js';
 import { agentIdOfInstance, askBatchLabels, askTaskBatchIds, insertConsult, insertHumanAsk, insertTaskNotice, listConsultsForActor } from '../repo/collab-repo.js';
 import { type SqlDb } from '../repo/sql-types.js';
 
@@ -177,26 +178,44 @@ export function notifyUserDomain(wctx: WorkspaceContext, actor: Row, p: Row, onC
 
 export function consultDomain(wctx: WorkspaceContext, actor: Row, p: Row, onChange: () => void) {
   requireActorInstance(actor, 'consult');
-  const targetKey = String(p.targetNodeKey || '').trim(), question = String(p.question || '').trim(), note = String(p.note || '').trim().slice(0, 1000);
-  assertCond(targetKey, 'consult/target', 'targetNodeKey is required.');
+  const targetKey = String(p.targetNodeKey || '').trim(), targetAgent = String(p.targetAgent || '').trim(), question = String(p.question || '').trim(), note = String(p.note || '').trim().slice(0, 1000);
+  /* v0.6（Geeson 2026-12-18）：B 模式的问询对象是“某个 Agent”，不是“某个环节”——
+   *  给 targetAgent（id 或名字）就按 Agent 路由到它在本任务里最近活跃的会话，不要求对方环节已完成过。 */
+  assertCond(targetKey || targetAgent, 'consult/target', 'targetNodeKey or targetAgent is required.');
   assertCond(question, 'consult/question', 'question is required.');
-  const t = getTaskById(wctx.db, actor.taskId), target = mustGet(table(wctx.db, 'nodes').findOne('task_id=? AND template_node_key=?', t.id, targetKey), 'consult/target', `Target node ${targetKey} not found in this task.`);
-  assertCond(!table(wctx.db, 'agent_consults').exists("task_id=? AND from_session_id=? AND target_node_id=? AND status='pending'", t.id, actor.agentInstanceId || '', target.id), 'consult/open', 'You already have an unanswered consult to this node.', 409);
-  const latestRun = mustGet(table(wctx.db, 'node_runs').findOne("node_id=? AND status='completed' ORDER BY iteration DESC LIMIT 1", target.id) ?? null, 'consult/no-output', `Target node ${targetKey} has no completed attempt to consult.`, 409);
+  const t = getTaskById(wctx.db, actor.taskId);
+  const live = (inst: Row | null): inst is Row => Boolean(inst?.session_id && !['closed', 'failed', 'planned'].includes(String(inst.status)));
+  /* 按 Agent 路由：取该 Agent 在本任务里最近活跃、仍可投递的会话；环节取它当前 / 最近负责的那个（可为空）。 */
+  let target: Row | null = null, byAgentInst: Row | null = null, byAgentName = '';
+  if (targetAgent) {
+    const agent = table(wctx.db, 'agents').findOne('deleted_at IS NULL AND (id=? OR name=? OR display_name=?)', targetAgent, targetAgent, targetAgent);
+    assertCond(agent, 'consult/agent', `Target agent ${targetAgent} not found in this workspace.`);
+    byAgentName = String(agent.display_name || agent.name);
+    const rows = table(wctx.db, 'agent_sessions').findAll("task_id=? AND agent_id=? AND session_id IS NOT NULL", t.id, agent.id);
+    byAgentInst = rows.filter(live).sort((x: Row, y: Row) => Number(y.last_active_at || y.spawned_at || 0) - Number(x.last_active_at || x.spawned_at || 0))[0] || null;
+    assertCond(byAgentInst, 'consult/agent-unavailable', `${byAgentName} 在本任务里还没有可投递的会话。`, 409);
+    const picked = byAgentInst as Row;
+    target = activeNodeOfInstance(wctx.db as SqlDb, t.id, picked.id) || null;
+  } else {
+    target = mustGet(table(wctx.db, 'nodes').findOne('task_id=? AND template_node_key=?', t.id, targetKey), 'consult/target', `Target node ${targetKey} not found in this task.`) as Row;
+    assertCond(!table(wctx.db, 'agent_consults').exists("task_id=? AND from_session_id=? AND target_node_id=? AND status='pending'", t.id, actor.agentInstanceId || '', target.id), 'consult/open', 'You already have an unanswered consult to this node.', 409);
+    const latestRun = mustGet(table(wctx.db, 'node_runs').findOne("node_id=? AND status='completed' ORDER BY iteration DESC LIMIT 1", target.id) ?? null, 'consult/no-output', `Target node ${targetKey} has no completed attempt to consult.`, 409);
+    byAgentInst = latestRun?.session_id ? table(wctx.db, 'agent_sessions').byId(latestRun.session_id) : null;
+  }
   const res = withImmediateTx(wctx.db, tx => {
-    const inst = latestRun?.session_id ? table(tx, 'agent_sessions').byId(latestRun.session_id) : null, routable = Boolean(inst?.session_id && !['closed', 'failed', 'planned'].includes(inst.status));
+    const inst = byAgentInst, routable = live(inst);
     const id = insertConsult(tx, {
       rootSessionId: t.root_session_id, taskId: t.id, fromNodeId: actor.nodeId || null, fromAgentId: actor.agentId || agentIdOfInstance(tx, actor.agentInstanceId),
-      fromInstanceId: actor.agentInstanceId || null, fromSessionId: actor.sessionId || null, targetNodeId: target.id,
-      ...(routable ? { targetAgentId: inst.agent_id || null, targetInstanceId: inst.id, targetSessionId: inst.session_id } : {}),
+      fromInstanceId: actor.agentInstanceId || null, fromSessionId: actor.sessionId || null, targetNodeId: target?.id ?? null,
+      ...(routable && inst ? { targetAgentId: inst.agent_id || null, targetInstanceId: inst.id, targetSessionId: inst.session_id } : {}),
       question: (note ? `${question}（${note}）` : question).slice(0, 2000), status: routable ? 'pending' : 'unroutable',
     });
-    if (routable) enqueueDispatch(tx, {
-      taskId: t.id, nodeId: target.id, targetSessionId: inst.session_id, targetRole: inst.id === t.l1_session_id ? 'L1' : 'L2', type: 'consult.incoming', causeId: `consult:${id}`,
-      payload: { messageId: id, question: question.slice(0, 500), fromNodeName: nodeNameOf(tx, actor.nodeId), targetNodeName: target.name },
+    if (routable && inst) enqueueDispatch(tx, {
+      taskId: t.id, nodeId: target?.id ?? null, targetSessionId: inst.session_id, targetRole: inst.id === t.l1_session_id ? 'L1' : 'L2', type: 'consult.incoming', causeId: `consult:${id}`,
+      payload: { messageId: id, question: question.slice(0, 500), fromNodeName: nodeNameOf(tx, actor.nodeId), targetNodeName: target?.name ?? byAgentName },
     });
     /* v0.4.0 消息机制：询问路由失败不再叫醒 L1；提问方会拿到 status:'unroutable'，由它自己决定下一步。 */
-    return { messageId: id, status: routable ? 'pending' : 'unroutable' };
+    return { messageId: id, status: routable ? 'pending' : 'unroutable', targetAgent: byAgentName || null, targetNodeName: target?.name ?? null };
   });
   onChange(); return res;
 }
@@ -228,7 +247,9 @@ export const consultGetDomain = (wctx: WorkspaceContext, actor: Row, p: Row = {}
 export function runHumanGateDomain(wctx: WorkspaceContext, actor: Row, args: Row, applyGate: (p: Row) => any) {
   const n = getActorNode(wctx.db, actor, args.nodeId), spoken = String(args.verdict || '').trim();
   assertCond(n.kind === 'human' || n.kind === 'collab', 'gate/not-human', '人工闸门只适用于 human 或 collab Node。');
-  if (!spoken) return { pending: true, taskId: actor.taskId, nodeId: n.id, instruction: '人工裁决在 PiLine 插件页的「待决策」卡片里完成。把验收结论写进 note 的 verdict 后结束回合即可，不要等待，也不要转述。' };
-  assertCond(['approve', 'rework', 'abort'].includes(spoken), 'gate/verdict', 'verdict must be approve | rework | abort.');
-  return { verdict: spoken, source: 'spoken', applied: applyGate({ taskId: actor.taskId, nodeId: n.id, verdict: spoken, sessionId: actor.sessionId }) };
+  if (!spoken) return { pending: true, taskId: actor.taskId, nodeId: n.id, instruction: '人工裁决在 PiLine 插件页的「待决策」卡片里完成。结束回合即可，不要等待，也不要转述。' };
+  /* 人机节点可多一个 verdict=feedback（须带 feedback 文本）：人给了补充意见，请 Agent 在本环节继续修改。 */
+  assertCond(['approve', 'rework', 'abort', 'feedback'].includes(spoken), 'gate/verdict', 'verdict must be approve | rework | abort | feedback.');
+  if (spoken === 'feedback') assertCond(String(args.feedback || '').trim(), 'gate/feedback-required', 'feedback requires the feedback text.');
+  return { verdict: spoken, source: 'spoken', applied: applyGate({ taskId: actor.taskId, nodeId: n.id, verdict: spoken, sessionId: actor.sessionId, ...(spoken === 'feedback' ? { feedback: String(args.feedback).slice(0, 2000) } : {}) }) };
 }

@@ -139,7 +139,7 @@
 > **v0.4.0 Pi Agent 消息机制**：引擎把 L1 当**工人**，不再当**中介**。发给 L1 的只剩它自己环节的 `node.ready` / `task.nearing-end`；
 > `node.progress`、`requires:'L2'`、`agent.exited`、`node.human-gate`、`node.blocked`、`node.rework`、`node.needsInstance` 七类「调度员」消息全部删除。
 > L2 正常回合停下但环节未完成时，引擎让**同一个 L2 会话**继续（最多 2 次，仍停则标受阻交给人），不另派。
-> 设计与依据见 [docs/design/pi-agent-messaging.md](design/pi-agent-messaging.md)。
+> 设计与依据见 [docs/engineering/design/pi-agent-messaging.md](design/pi-agent-messaging.md)。
 
 | 事件 | 接收者 | dispatch 类型 |
 |---|---|---|

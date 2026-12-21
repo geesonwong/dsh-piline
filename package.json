@@ -22,14 +22,14 @@
     "db",
     "presets",
     "locale/*.json",
-    "docs/DETAIL.md",
-    "docs/ARCHITECTURE.md",
+    "docs/product/detail.md",
+    "docs/engineering/architecture.md",
     "icon.svg",
     "index.js",
     "README.md",
     "LICENSE",
-    "docs/automation-protocol.md",
-    "docs/runtime-protocol-v1.md"
+    "docs/engineering/automation-protocol.md",
+    "docs/engineering/runtime-protocol-v1.md"
   ],
   "engines": {
     "dsh": ">=0.2.2-rc.5"
