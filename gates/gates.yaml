@@ -42,4 +42,21 @@ gates:
   check: node --test gates/node/tests/*.test.mjs
   test: node --test gates/node/tests/*.test.mjs
   doc: docs/engineering/gates.md
+- id: repo-shape
+  title: 仓根一级条目须在目录正典白名单内（docs/engineering/repo-layout.md 红线）
+  tier: commit
+  trigger:
+  - '**'
+  check: node gates/node/repo-shape.mjs
+  test: node --test gates/node/tests/repo-shape.test.mjs
+  doc: docs/engineering/gates.md
+- id: docs-links
+  title: 入口索引类文档里的仓内路径必须存在（kit-docs 入口索引硬规则）
+  tier: commit
+  trigger:
+  - docs/README.md
+  - docs/specs/ia/**
+  check: node gates/node/docs-links.mjs
+  test: node --test gates/node/tests/docs-links.test.mjs
+  doc: docs/engineering/gates.md
 waivers: []
