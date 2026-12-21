@@ -210,14 +210,18 @@ button.pl-track-owner:hover{text-decoration:underline;text-underline-offset:2px}
 .pl-drawer-flow .pl-canvas-wrap{flex:1 1 auto;min-height:0;overflow:hidden;display:flex;align-items:flex-start;justify-content:center}
 .pl-fit{flex:1 1 auto;min-height:0;width:100%;overflow:hidden;position:relative} .pl-fit-inner{position:absolute;left:50%;top:50%;transform-origin:center center}
 .pl-fit.pl-fit-scroll{overflow-y:auto;overflow-x:hidden} .pl-fit-natural{position:static;width:max-content;margin:0 auto;transform-origin:top center}
-.pl-desc{white-space:pre-wrap;word-break:break-word;margin:0 0 12px;font-size:var(--pl-font-sm);line-height:1.65;color:var(--dsw-alias-label-primary)}
+/* v0.7.0 T018：描述与 Task Note 值由 marked 渲染成块级 HTML（单次换行已是 <br>），容器不再叠 pre-wrap——叠了会把标签间的换行符再显示一次，段落间空出两行。块间距显式走令牌；列表项之间不另加外边距。 */
+.pl-desc{word-break:break-word;margin:0 0 12px;font-size:var(--pl-font-sm);line-height:1.65;color:var(--dsw-alias-label-primary)}
+.pl-desc p,.pl-desc ul,.pl-desc ol,.pl-note-val p,.pl-note-val ul,.pl-note-val ol{margin:0 0 var(--pl-space-3)}
+.pl-desc h1,.pl-desc h2,.pl-desc h3,.pl-desc h4,.pl-note-val h1,.pl-note-val h2,.pl-note-val h3,.pl-note-val h4{margin:var(--pl-space-4) 0 var(--pl-space-3)}
+.pl-desc li,.pl-note-val li{margin:0} .pl-desc > :last-child,.pl-note-val > :last-child{margin-bottom:0}
 .pl-desc.clamp{display:-webkit-box;-webkit-line-clamp:8;-webkit-box-orient:vertical;overflow:hidden} .pl-desc-toggle{margin:-6px 0 10px;background:none;border:0;padding:0;color:var(--dsw-alias-brand-primary);cursor:pointer;font-size:var(--pl-font-xs)}
 .pl-attrs{display:flex;flex-wrap:wrap;gap:14px 18px;margin:0 0 4px} .pl-attr{display:flex;flex-direction:column;gap:3px;flex:1 1 80px;min-width:80px;max-width:100%}
 .pl-attr .k{font-size:var(--pl-font-xs);color:var(--dsw-alias-label-secondary);letter-spacing:.02em} .pl-attr .v{font-size:var(--pl-font-sm);color:var(--dsw-alias-label-primary);display:flex;align-items:center;gap:5px;min-width:0}
 .pl-note,.pl-dp-body{display:flex;flex-direction:column;gap:10px;min-width:0} .pl-note-head,.pl-wf-card .row,.pl-skill-addfile{display:flex;align-items:center;gap:6px;min-width:0}
 .pl-note-key{flex:1 1 auto;font-size:var(--pl-font-xs);color:var(--dsw-alias-label-secondary);font-family:ui-monospace,Menlo,monospace;min-width:0;overflow:hidden;text-overflow:ellipsis}
 .pl-note-acts{display:inline-flex;gap:4px;margin-left:auto;flex:none;opacity:0;pointer-events:none;transition:opacity .12s} .pl-note-item:hover .pl-note-acts,.pl-note-item:focus-within .pl-note-acts{opacity:1;pointer-events:auto}
-.pl-note-val{font-size:var(--pl-font-sm);color:var(--dsw-alias-label-primary);white-space:pre-wrap;word-break:break-word;line-height:1.5}
+.pl-note-val{font-size:var(--pl-font-sm);color:var(--dsw-alias-label-primary);word-break:break-word;line-height:1.5}
 .pl-note-act{appearance:none;border:0;background:none;color:var(--dsw-alias-label-secondary);cursor:pointer;font-size:var(--pl-font-xs);padding:2px 6px;border-radius:6px;flex:none}
 .pl-note-act:hover{background:color-mix(in srgb,var(--dsw-alias-label-primary) 8%,transparent);color:var(--dsw-alias-label-primary)}
 .pl-note-edit{display:flex;flex-direction:column;gap:8px;padding:10px;border:1px solid var(--dsw-alias-border-l1);border-radius:10px;background:var(--dsw-alias-bg-layer-2)}

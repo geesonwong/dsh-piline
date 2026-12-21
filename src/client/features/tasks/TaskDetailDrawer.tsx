@@ -165,7 +165,7 @@ export function TaskDetailDrawer(props: UiRow) {
         {TABS.map(([key, lbl]) => <button key={key} role="tab" type="button" className={'pl-tab' + (tab === key ? ' on' : '')} aria-selected={tab === key} tabIndex={tab === key ? 0 : -1} aria-controls={'pl-pane-' + key} id={'pl-tab-' + key} onClick={() => selectTab(key)}>{tr(lbl)}</button>)}</div>
       <div className="pl-drawer-panes">
         <div className="pl-pane" role="tabpanel" id="pl-pane-b" aria-labelledby="pl-tab-b" hidden={tab !== 'b'}>
-          {desc ? <div className={'pl-md pl-desc' + (descLong && !descOpen ? ' clamp' : '')} dangerouslySetInnerHTML={{ __html: renderMarkdown(desc) }} /> : <span className="pl-muted">{tr('tasks.detail.descEmpty')}</span>}
+          {desc ? <div className={'pl-md pl-desc' + (descLong && !descOpen ? ' clamp' : '')} data-testid="drawer-desc" dangerouslySetInnerHTML={{ __html: renderMarkdown(desc) }} /> : <span className="pl-muted">{tr('tasks.detail.descEmpty')}</span>}
           {descLong ? <button className="pl-desc-toggle" onClick={() => setDescOpen(v => !v)}>{tr(descOpen ? 'tasks.detail.descLess' : 'tasks.detail.descMore')}</button> : null}
           <div className="pl-gsec">{tr('tasks.detail.groupBasic')}</div>
           <div className="pl-attrs">{attrs.map(([k, v]) => <div className="pl-attr" key={k}><span className="k">{k}</span><span className="v">{v}</span></div>)}</div>
@@ -174,7 +174,7 @@ export function TaskDetailDrawer(props: UiRow) {
             <div className="pl-note-item" key={k}><div className="pl-note-head"><span className="pl-note-key" title={k}>{k}</span><span className="pl-note-acts">
               <button className="pl-note-act" onClick={() => setNoteEdit({ key: k, value: String(v), isNew: false, error: null })}>{tr('common.edit')}</button>
               <button className="pl-note-act" title={tr('common.delete')} onClick={() => deleteNoteKey(k)}>{tr('common.delete')}</button></span></div>
-              <div className="pl-md pl-note-val" dangerouslySetInnerHTML={{ __html: renderMarkdown(v) }} /></div>))}</div> : smallMuted(tr('tasks.note.empty'), 'div')}
+              <div className="pl-md pl-note-val" data-testid="drawer-note-value" dangerouslySetInnerHTML={{ __html: renderMarkdown(v) }} /></div>))}</div> : smallMuted(tr('tasks.note.empty'), 'div')}
           <div style={{ display: 'flex', gap: 8, marginTop: 8 }}><button className="pl-mini" onClick={() => setNoteEdit({ key: '', value: '', isNew: true, error: null })}>{tr('tasks.note.add')}</button>
             {noteEdit ? <span className="pl-muted" style={{ fontSize: 'var(--pl-font-xs)', alignSelf: 'center' }}>{tr('tasks.note.hint')}</span> : null}</div>
           {noteEdit ? <div className="pl-note-edit" style={{ marginTop: 8 }}>
