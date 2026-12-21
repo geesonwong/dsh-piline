@@ -71,7 +71,7 @@ export function loadWorkspaceSnapshot(db: SqlDb) {
   const edgeRows = db.prepare('SELECT id,task_id taskId,from_node_id fromId,to_node_id toId,kind,label,current_iterations currentIterations,max_iterations maxIterations FROM node_edges ORDER BY created_at').all();
   const instanceRows = db.prepare("SELECT ai.*, COALESCE(NULLIF(a.display_name,''),a.name) agentName, t.display_id taskDisplay, t.status taskStatus, gs.name sessionName FROM agent_sessions ai LEFT JOIN agents a ON a.id=ai.agent_id LEFT JOIN tasks t ON t.id=ai.task_id LEFT JOIN graph_sessions gs ON ai.session_key IS NOT NULL AND gs.graph_version_id=t.graph_version_id AND gs.key=ai.session_key WHERE ai.task_id IS NOT NULL ORDER BY ai.spawned_at DESC").all();
   const consultRows = db.prepare(`${CONSULT_SELECT} ORDER BY c.created_at DESC`).all();
-  const noticeRows = db.prepare("SELECT id,task_id taskId,node_id nodeId,title summary,body,level,created_at createdAt FROM task_notices WHERE kind IN ('notify','escalate') ORDER BY created_at DESC").all();
+  const noticeRows = db.prepare("SELECT id,task_id taskId,node_id nodeId,kind,title summary,body,level,created_at createdAt FROM task_notices WHERE kind IN ('notify','escalate') ORDER BY created_at DESC").all();
   /* node_id / payload 一并带出：重决策弹框据此展示执行者交付环节时的证据（node.collab-wait 的 evidence）。 */
   const eventRows = db.prepare("SELECT id,task_id taskId,node_id nodeId,type,note,payload_json payload,actor_kind actorKind,actor_session actorSession,created_at createdAt FROM task_events WHERE task_id IS NOT NULL AND type<>'task.l1-start-prompt' ORDER BY created_at DESC, rowid DESC").all()
     .map((r: SqlRow) => ({ ...r, nodeId: r.nodeId ?? null, payload: parseTaskNote(r.payload), actorKind: r.actorKind ?? null, actorSession: r.actorSession ?? null }));
@@ -147,7 +147,7 @@ export function loadScopedTaskState(db: SqlDb, taskId: string, serverTime: strin
   const nodes = db.prepare(`${NODE_SELECT} WHERE n.task_id=? ${NODE_ORDER}`).all(id).map((n: SqlRow) => hydrateNode(n, t));
   const edges = db.prepare('SELECT id,from_node_id fromId,to_node_id toId,kind,label,current_iterations currentIterations,max_iterations maxIterations FROM node_edges WHERE task_id=? ORDER BY created_at').all(id);
   const events = db.prepare("SELECT id,type,note,actor_kind actorKind,actor_session actorSession,created_at createdAt FROM task_events WHERE task_id=? AND type<>'task.l1-start-prompt' ORDER BY created_at DESC, rowid DESC LIMIT 10").all(id).reverse();
-  const notices = db.prepare("SELECT id,node_id nodeId,title summary,body,level,created_at createdAt FROM task_notices WHERE task_id=? AND kind IN ('notify','escalate') ORDER BY created_at DESC LIMIT 8").all(id);
+  const notices = db.prepare("SELECT id,node_id nodeId,kind,title summary,body,level,created_at createdAt FROM task_notices WHERE task_id=? AND kind IN ('notify','escalate') ORDER BY created_at DESC LIMIT 8").all(id);
   const consults = db.prepare(`${CONSULT_SELECT} WHERE c.task_id=? ORDER BY c.created_at DESC LIMIT 10`).all(id).map(({ taskId: _tid, ...r }: SqlRow) => r);
   const graphOf = db.prepare('SELECT version FROM graph_versions WHERE id=?').get(t.graph_version_id), latest = db.prepare("SELECT id, version FROM graph_versions WHERE graph_id=? AND status='published' ORDER BY version DESC LIMIT 1").get(t.graph_id);
   const agentIds = [...new Set([t.l1_agent_id, ...nodes.map((n: SqlRow) => n.assigneeAgentId), ...instances.map((i: SqlRow) => i.agentId)].filter(Boolean))];

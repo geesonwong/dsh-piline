@@ -50,7 +50,7 @@ export const ACTION_PAYLOAD_SCHEMAS: Record<string, PayloadSchema> = {
   'task.archive': { taskId: s(true) },
   'task.pause': { taskId: s(true) },
   'task.resume': { taskId: s(true) },
-  'task.gate': { taskId: s(true), verdict: s(true) },
+  'task.gate': { taskId: s(true), verdict: s(true), feedback: s(false) },
   'ask.answer': { messageId: s(true), answer: s(true) },
   'ask.batchAnswer': { batchId: s(true), answers: a(true) },
   'task.complete': { taskId: s(true), nodeId: s(true), evidence: s() },

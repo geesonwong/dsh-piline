@@ -712,11 +712,11 @@ test('工作区 Agent / 节点保存接受只记名字的 ownedSkills，并把�
   const h = makeHarness();
   try {
     await h.call('piline_skill_save', { files: { 'SKILL.md': skillFile('name-only') } });
-    await h.call('piline_agent_update', { agentId: TEST_LEAD, ownedSkills: [{ name: 'name-only' }], skills: ['kit-git-ops'] });
+    await h.call('piline_agent_update', { agentId: TEST_LEAD, ownedSkills: [{ name: 'name-only' }], skills: ['kit-git'] });
     const agent = h.svc.db.prepare('SELECT owned_skills_json FROM agents WHERE id=?').get(TEST_LEAD);
     assert.deepEqual(JSON.parse(agent.owned_skills_json), [{ name: 'name-only' }], '只记名字，不存内容');
     const agentSkills = h.svc.db.prepare('SELECT skill_key FROM agent_skills WHERE agent_id=? ORDER BY skill_key').all(TEST_LEAD).map(r => r.skill_key);
-    assert.deepEqual(agentSkills, ['kit-git-ops', 'name-only'], '归属技能名并进 skills');
+    assert.deepEqual(agentSkills, ['kit-git', 'name-only'], '归属技能名并进 skills');
 
     await h.call('piline_workflow_create', { name: '只记名字图' });
     const graph = (await h.call('piline_workflow_list', {})).graphs.find(g => g.name === '只记名字图');

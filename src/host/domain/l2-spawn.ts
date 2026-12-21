@@ -7,7 +7,7 @@ import { enqueueDispatch, recordRevision } from '../repo/session-repo.js';
 import { agentBasePrompt, projectPromptOfDb } from './skills-config.js';
 import { dshSpawnNameOf } from './agent.js';
 import { blockNodeForHuman, effectiveNodeRuntime, l2HandoffLines, layeredPrompt, nodeDispatchCause, nodeReadyPayload, resolveContinuableProvider } from './task-engine.js';
-import { PILINE_AGENT_PRESET } from './task-layout.js';
+import { resolveAgentPreset } from './agent-preset.js';
 import { absorbDiscoveryRow, idleDiscoveryRows, l2SpawnCandidateRows, reactivateStats, respawnAfterPauseExists, respawnTryCount, sessionKnownToTask, stuckL2Rows } from '../repo/session-repo.js';
 import { liveAgentOfSession } from './l1-session.js';
 import { isTaskPaused } from '../../shared/status.js';
@@ -153,12 +153,13 @@ export async function sweepSpawnL2(service: Row): Promise<number> {
         const retriedBefore = Boolean(spawnFailures.get(c.node_id)) || table(db, 'task_events').exists("task_id=? AND node_id=? AND type='node.spawn-failed'", c.task_id, c.node_id) || respawnTryCount(db, c.task_id, c.node_id) > 0;
         const baseName = dshSpawnNameOf(c.runtime_name || `${c.session_key}-l2`) || `piline-${String(c.node_id).replace(/[^a-z0-9]/g, '').slice(0, 8)}`;
         const spawnName = retriedBefore ? `${baseName.slice(0, 22)}-${Date.now().toString(36).slice(-6)}` : baseName;
-        /* L1/L2 统一使用同一个 DSH preset（id 固定，显示名可改）；provider 明确声明不支持时不传。 */
+        /* L1/L2 使用同一个可配置的 DSH preset（见 agent-preset.ts）；未配置或 provider 明确声明不支持时不传。 */
+        const agentPreset = resolveAgentPreset(wctx);
         const supportsPreset = sub.getProvider?.(provider)?.capabilities?.agentPreset !== false;
         const activation = await sub.startActivation({
           provider, label: c.display_name || node.name, name: spawnName,
           prompt: [{ type: 'text', text: promptText }], parent, signal: AbortSignal.timeout(30000), delivery: 'parent', cwd: wctx.workspace?.path,
-          ...(supportsPreset ? { agentPreset: PILINE_AGENT_PRESET } : {}),
+          ...(supportsPreset && agentPreset ? { agentPreset } : {}),
           ...(spec && sub.getProvider?.(provider)?.capabilities?.agentOptions === true ? { agentOptions: spec } : {}),
         });
         const childId = String(activation.childId);

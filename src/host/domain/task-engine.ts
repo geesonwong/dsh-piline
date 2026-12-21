@@ -11,6 +11,7 @@ import { enqueueDispatch, recordRevision } from '../repo/session-repo.js';
 import { assertInsideTaskDir, normalizeTaskColumns, promptLayers, OUTPUT_LAYOUT_LINES, PROMPT_LAYER_AGENT_TITLE, PROMPT_LAYER_MISSION_TITLE, PROMPT_LAYER_NODE_TITLE, PROMPT_LAYER_PROJECT_TITLE, taskDirRoot, TASK_COLUMN_IDS, TASK_REQUIRED_COLUMNS, DEFAULT_TASK_COLUMNS, withSep } from './task-layout.js';
 import { isProviderModel, mergeSkills, nodeSkills, splitProviderModel } from '../../shared/wf-validate.js';
 import { deriveNodeDisplayStatus, isTaskPaused } from '../../shared/status.js';
+import { NOTE_KEY_MAX, noteKeyError } from '../../shared/note-key.js';
 import { getTaskById, insertArtifact, loadScopedTaskState, padDisplayId, parseTaskNote, statusOf, artifactListRows, taskArtifactRows } from '../repo/execution-repo.js';
 import { type SqlDb } from '../repo/sql-types.js';
 import { insertTaskEvent, insertTaskNotice, l1SessionOf, sessionIdOfInstance } from '../repo/collab-repo.js';
@@ -106,7 +107,7 @@ export const l1ProtocolLines = (): string[] => [
   '1. 先调用 piline_task_get 读取当前 Node；只对指派给你本人（l1_owner）的 Node 调用 piline_node_claim，指派给 L2 的由 L2 领取。',
   '1b. 开始节点（S）与结束节点（E）也归你：就绪后由你 claim → 按节点提示词与 Skills 完成 → piline_node_complete 附证据。S 未完成前业务节点不会就绪；E 未完成前任务不算完成。',
   '2. 你只做指派给 L1 自身 Agent 的节点（l1_owner）。指派给其他 Agent 的环节由引擎直接派生 L2 并派活，不经过你；不要自己派生 L2，也不要转交。',
-  '3. human Node 不能代做：验收结论写进 note，裁决卡由 PiLine 自动给出；完成节点必调 piline_node_complete 并附 evidence；下一 Node 由引擎自动 dispatch，不要自己猜推进顺序。',
+  '3. human Node 不能代做：裁决由人在 PiLine 插件页完成，裁决卡展示的就是你交付时附带的 evidence，所以完成节点必调 piline_node_complete 并附 evidence（不要只写进 Task Note）；下一 Node 由引擎自动 dispatch，不要自己猜推进顺序。',
   '3b. 你是与用户主对话平级的独立会话：做完就停，不向主会话或任何上级转述、汇报。需要人介入的事项由 PiLine 待决策卡片展示给人；需要别的 Agent 知道的事用 piline_consult 直接发给对方。',
   '4. 节点运行可用 Skills ＝ Agent Skills ∪ 节点 Skills；派发 payload 的 `skills` 已经是并集。模型取自本任务会话实例化的模型（可从派工单 `payload.model`/`payload.modelProvider`/`payload.modelId` 或 `piline_task_get` 的 `sessions` 读取），为空表示沿用 DSH 默认。',
   '5. 可正常结束回合等引擎唤醒；可用 skill 工具加载 piline-l1 查看完整规程。',
@@ -135,7 +136,7 @@ export function blockNodeForHuman(tx: SqlDb, taskId: string, node: Row, why: str
   if (run) closeRun(tx, run.id, 'failed', { verdict: 'blocked', reason: String(why).slice(0, 1000), by: 'engine' }, now);
   setNodeState(tx, node.id, 'blocked', 0, 'external', now, true);
   recordRevision(tx, { taskId, nodeId: node.id, eventType: 'node.block', from: 'running', to: 'blocked', note: String(why).slice(0, 300), actorKind: 'engine' });
-  escalateNotice(tx, taskId, node.id, `环节「${node.name}」受阻：${String(why).slice(0, 200)}`);
+  escalateNotice(tx, taskId, node.id, `环节「${node.name}」受阻：${String(why).slice(0, 200)}`, String(why).trim().slice(0, 400));
   return true;
 }
 
@@ -144,9 +145,16 @@ const edgeIterations = (tx: SqlDb, taskId: string, nodeId: string) => edgeIterat
  *  引擎代为派生 L2 时与 dispatchForTargets 共用这一份，保证两条路派出的活完全同构。 */
 
 export function nodeReadyPayload(tx: SqlDb, _globalDb: SqlDb, task: Row, target: Row, rt: Row, requires: string) {
-  const rework = reworkInfoOf(tx, task.id, target);
-  return { nodeName: target.name, nodeRole: target.node_role, prompt: target.prompt || '', requires, sessionKey: rt.sessionKey, skills: rt.skills, model: rt.model, modelProvider: rt.modelProvider, modelId: rt.modelId, nodeSkills: rt.nodeSkills, ...(rework ? { rework } : {}) };
+  const rework = reworkInfoOf(tx, task.id, target), feedback = collabFeedbackInfoOf(tx, task.id, target);
+  return { nodeName: target.name, nodeRole: target.node_role, prompt: target.prompt || '', requires, sessionKey: rt.sessionKey, skills: rt.skills, model: rt.model, modelProvider: rt.modelProvider, modelId: rt.modelId, nodeSkills: rt.nodeSkills, ...(rework ? { rework } : {}), ...(feedback ? { feedback } : {}) };
 }
+/** 人机节点（collab）最近一次收到的补充意见：跟着该环节自己的 node.ready 走（含暂停后恢复的补派），
+ *  让继续修改的人一眼看到「人补充了什么」。与 rework 无关：不占返工边、不计返工次数。 */
+const collabFeedbackInfoOf = (tx: SqlDb, taskId: string, node: Row) => {
+  const last = table(tx, 'task_events').findOne("task_id=? AND node_id=? AND type='node.collab-feedback' ORDER BY created_at DESC LIMIT 1", taskId, node.id);
+  if (!last) return null;
+  try { const p = JSON.parse(last.payload_json || '{}'); const text = String(p.feedback || '').trim(); return text ? { feedback: text.slice(0, 1000), feedbackAt: last.created_at } : null; } catch { return null; }
+};
 /** v0.4.0 消息机制：不再另发 node.rework 给 L1 转述——被打回的原因直接跟着该环节自己的 node.ready 走，
  *  重新执行的人一眼看到「为什么被打回、打回了几次」。取该节点最近一次被打回的记录（task.rework 记在被返工的节点上）。
  *  必须在该事件落库之后调用。 */
@@ -161,7 +169,8 @@ const flowDepsAllDone = (tx: SqlDb, taskId: string, nodeId: string) => { const i
 
 const dispatchToL1 = (tx: SqlDb, taskId: string, nodeId: string | null, type: string, payload: Row, causeId: string, actorSession: unknown = null) => { const l1 = l1SessionOf(tx, taskId); if (l1) enqueueDispatch(tx, { taskId, nodeId, targetSessionId: l1, targetRole: 'L1', type, causeId, payload, ...(actorSession ? { actorSession } : {}) }); };
 
-const escalateNotice = (tx: SqlDb, taskId: string, nodeId: string | null, title: string) => insertTaskNotice(tx, { taskId, nodeId, actorSessionId: 'engine', kind: 'escalate', level: 'warn', title });
+/* 受阻通知：title 是给人看的整句，body 是不带环节名前缀的原因原文（界面按结构化字段取用，不再解析文案）。 */
+const escalateNotice = (tx: SqlDb, taskId: string, nodeId: string | null, title: string, body = '') => insertTaskNotice(tx, { taskId, nodeId, actorSessionId: 'engine', kind: 'escalate', level: 'warn', title, body });
 
 const skillKeysOf = (db: SqlDb, tableName: string, id: string) => table(db, tableName).findAll('agent_id=? ORDER BY skill_key', id).map((r: { skill_key: string }) => r.skill_key);
 
@@ -175,6 +184,28 @@ export function nodeDispatchCause(tx: SqlDb, taskId: string, nodeId: string): st
   return `iter:${maxRunIterationOf(tx, nodeId) + 1}.rw:${reworkSumOf(tx, taskId, nodeId)}`;
 }
 
+/** 环节是否处于「打回了下游、在等显式重新就绪」：它最近一次相关记录是 node.reject（执行者打回）
+ *  而不是 task.rework（下游裁决让它再试），且它的已用 rework 分支里还有未完成的节点。
+ *  分支要沿已用过的 rework 边继续向下看：失败裁决人工节点选完分支后会 completed，
+ *  但被它放行的快速修复节点还没完成（例如 H→r2b→r3 尚未走完），原节点仍必须等上游重新完成后
+ *  由 completeTaskDomain 显式 flow 激活，不能沿旧 flow 前驱自动就绪。
+ *  显式动作（applyReworkDomain 的「再试一次」、completeTaskDomain 的 flow 激活）不经 advanceReadyNodes。 */
+function awaitingExplicitReady(tx: SqlDb, taskId: string, n: Row): boolean {
+  const last = table(tx, 'task_events').findOne("task_id=? AND node_id=? AND type IN ('node.reject','task.rework') ORDER BY seq DESC LIMIT 1", taskId, n.id);
+  if (last?.type !== 'node.reject') return false;
+  const usedOut = (nodeId: string) => table(tx, 'node_edges').findAll("task_id=? AND from_node_id=? AND kind='rework' AND current_iterations>0", taskId, nodeId);
+  const queue = usedOut(n.id).map((e: Row) => String(e.to_node_id)), seen = new Set<string>();
+  while (queue.length) {
+    const id = queue.shift()!;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    const t = table(tx, 'nodes').byId(id);
+    if (!t || t.status !== 'completed') return true;
+    for (const e of usedOut(id)) queue.push(String(e.to_node_id));
+  }
+  return false;
+}
+
 function advanceReadyNodes(tx: SqlDb, task: Row, now: number, opts: { collect?: boolean } = {}) {
   let changed = 0;
   const targets: Row[] = [];
@@ -182,6 +213,9 @@ function advanceReadyNodes(tx: SqlDb, task: Row, now: number, opts: { collect?: 
     const normal = n.node_role === 'normal' && n.status === 'not_started' && !n.is_ready;
     const end = n.node_role === 'end' && n.status !== 'completed' && !n.is_ready;
     if (!normal && !end) { if (opts.collect && n.status === 'not_started' && n.is_ready) targets.push(n); continue; }
+    /* 执行者把自己打回到下游（如人工失败裁决）后，该环节只凭 flow 前驱完成不得自动重新就绪——
+       要等下游的显式动作（再试一次的 rework，或上游重新完成后的 flow 激活）。见 awaitingExplicitReady。 */
+    if (normal && awaitingExplicitReady(tx, task.id, n)) continue;
     if (!flowDepsAllDone(tx, task.id, n.id)) continue;
     if (n.kind === 'human') table(tx, 'nodes').patchWhere("id=? AND status='not_started'", { status: 'blocked', is_ready: 0, blocked_reason: 'human', updated_at: now }, n.id);
     else table(tx, 'nodes').patch(n.id, { is_ready: 1, updated_at: now });
@@ -276,7 +310,7 @@ function dispatchForTargets(tx: SqlDb, globalDb: SqlDb, task: Row, targets: Row[
          具体文案进 L1 通知。 */
       setNodeState(tx, target.id, 'blocked', 0, 'external', Date.now());
       /* v0.4.0 消息机制：不再叫醒 L1 去处理——受阻是「需要人介入」，写通知并出卡片。 */
-      escalateNotice(tx, task.id, target.id, `环节「${target.name}」受阻：指派的 Agent 已被删除，请在工作流里重新指派后再推进。`);
+      escalateNotice(tx, task.id, target.id, `环节「${target.name}」受阻：指派的 Agent 已被删除，请在工作流里重新指派后再推进。`, '指派的 Agent 已被删除，请在工作流里重新指派后再推进。');
       continue;
     }
     if (isHuman || isMarker || !target.assignee_session_id) { dispatchToL1(tx, task.id, target.id, target.node_role === 'end' ? 'task.nearing-end' : 'node.ready', payload, causeId); continue; }
@@ -752,26 +786,44 @@ export function applyReworkDomain(wctx: WorkspaceContext, { taskId, targetNodeId
   withImmediateTx(wctx.db, tx => {
     /* v0.4.0 M1 暂停冻结：打回裁决照常记事件/迭代，但不置就绪、不派活；恢复时由追赶补派。 */
     const paused = isTaskPaused(table(tx, 'tasks').byId(taskId));
-    if (failedRunId) { closeRun(tx, failedRunId, 'failed', { verdict: 'reject', reason: String(reason).slice(0, 2000), by: String(by || '') }, now); if (fromNodeId) setNodeState(tx, fromNodeId, 'not_started', 0, null, now, true); }
-    setNodeState(tx, n.id, 'not_started', paused ? 0 : 1, null, now);
+    if (failedRunId) {
+      closeRun(tx, failedRunId, 'failed', { verdict: 'reject', reason: String(reason).slice(0, 2000), by: String(by || '') }, now);
+      const from = fromNodeId ? table(tx, 'nodes').byId(fromNodeId) : null;
+      if (from) { setNodeState(tx, from.id, 'not_started', 0, null, now, true); recordRevision(tx, { taskId, nodeId: from.id, eventType: 'node.reject', from: 'running', to: 'not_started', note: `执行者打回到 ${n.name}：${String(reason).slice(0, 200)}`, payload: { targetNodeId: n.id, reason: String(reason).slice(0, 300) }, actorSession, actorKind }); }
+    }
+    /* 打回目标是人工节点时，与 flow 到达人工节点同形：进入人工闸门（blocked/human、不就绪），由人在裁决卡处理；人工闸门不算派活，暂停中照常进入。 */
+    if (failedRunId && n.kind === 'human') setNodeState(tx, n.id, 'blocked', 0, 'human', now);
+    else setNodeState(tx, n.id, 'not_started', paused ? 0 : 1, null, now);
     table(tx, 'tasks').patchWhere("id=? AND status='completed'", { status: 'running', outcome: null, closed_at: null, updated_at: now }, taskId);
     reopenTaskSessions(tx, taskId);
     incEdgeIteration(tx, edge.id);
     recordRevision(tx, { taskId, nodeId: n.id, eventType: 'task.rework', from: 'completed', to: 'ready', note: `返工到 ${n.name}${reason ? `：${String(reason).slice(0, 200)}` : ''}`, payload: { nodeId: n.id, name: n.name, reason: String(reason).slice(0, 300) }, actorSession, actorKind });
     const causeId = nodeDispatchCause(tx, taskId, n.id), sess = sessionIdOfInstance(tx, n.assignee_session_id);
     /* v0.4.0 消息机制：返工不再通知 L1；被打回环节的执行者会从工人路径收到自己的 node.ready。 */
-    if (sess && !paused) enqueueDispatch(tx, { taskId, nodeId: n.id, targetSessionId: sess, targetRole: n.assignee_session_id === (table(tx, 'tasks').byId(taskId)?.l1_session_id ?? null) ? 'L1' : 'L2', type: 'node.ready', causeId, payload: { nodeName: n.name, requires: 'self', rework: reworkInfoOf(tx, taskId, n) || true } });
+    if (sess && !paused && n.kind !== 'human') enqueueDispatch(tx, { taskId, nodeId: n.id, targetSessionId: sess, targetRole: n.assignee_session_id === (table(tx, 'tasks').byId(taskId)?.l1_session_id ?? null) ? 'L1' : 'L2', type: 'node.ready', causeId, payload: { nodeName: n.name, requires: 'self', rework: reworkInfoOf(tx, taskId, n) || true } });
   });
   reconcileTasks(wctx.db);
 }
 
 export function applyHumanGateDomain(wctx: WorkspaceContext, runtime: Row | null, p: Row) {
   const verdict = String(p.verdict || '').trim(), actorSession = p.sessionId || p.actorSession || wctx.sessionId || null;
-  assertCond(['approve', 'rework', 'abort'].includes(verdict), 'gate/verdict', 'verdict must be approve | rework | abort.');
-  getTaskById(wctx.db, p.taskId);
-  if (verdict === 'approve') return completeTaskDomain(wctx, { taskId: p.taskId, nodeId: p.nodeId, evidence: p.note || 'human gate approved', actorSession, actorKind: 'human' });
+  assertCond(['approve', 'rework', 'abort', 'feedback'].includes(verdict), 'gate/verdict', 'verdict must be approve | rework | abort | feedback.');
+  const node = getTaskNode(wctx.db, p.taskId, p.nodeId);
+  /* 人机节点（collab）的最终确认卡只有两个选择：通过，或「补充意见继续修改」（feedback，回本环节、给原执行者）。不提供打回与终止。 */
+  assertCond(node.kind === 'collab' ? verdict === 'approve' || verdict === 'feedback' : verdict !== 'feedback', 'gate/verdict',
+    node.kind === 'collab' ? '人机节点的最终确认只有 approve（完成本环节）或 feedback（补充意见继续修改）。' : 'feedback 只适用于人机协作（collab）节点；人工节点请用 approve / rework / abort。');
+  if (verdict === 'feedback') return applyCollabFeedbackDomain(wctx, { taskId: p.taskId, nodeId: p.nodeId, feedback: p.feedback ?? p.note, actorSession, actorKind: 'human' });
+  if (verdict === 'approve') {
+    /* 人工节点没有 flow 后继（如只有返工出口的失败裁决）时，通过会把任务推进死路：明确拒绝，提示改选打回或终止。 */
+    const hasFlow = node.kind !== 'human' || table(wctx.db, 'node_edges').exists("task_id=? AND from_node_id=? AND kind='flow'", p.taskId, p.nodeId);
+    assertCond(hasFlow, 'gate/no-flow', '这个人工环节没有后续环节，不能「通过」；请选择打回到某个环节，或终止任务。', 409);
+    return completeTaskDomain(wctx, { taskId: p.taskId, nodeId: p.nodeId, evidence: p.note || 'human gate approved', actorSession, actorKind: 'human' });
+  }
   if (verdict === 'abort') return terminateTaskDomain(wctx, runtime, { taskId: p.taskId, actorSession, actorKind: 'human' });
-  const n = getTaskNode(wctx.db, p.taskId, p.nodeId), outgoing = table(wctx.db, 'node_edges').findAll("task_id=? AND from_node_id=? AND kind='rework' ORDER BY id", p.taskId, n.id);
+  const n = getTaskNode(wctx.db, p.taskId, p.nodeId);
+  /* 只能对正在等裁决的环节打回：已裁决完成（如无后续流程的失败裁决选了分支后）或尚未到达的环节不得重复/提前裁决。 */
+  assertCond(n.status === 'blocked' && n.blocked_reason === 'human', 'gate/not-waiting', '该环节不在等待人工裁决，不能再打回。', 409);
+  const outgoing = table(wctx.db, 'node_edges').findAll("task_id=? AND from_node_id=? AND kind='rework' ORDER BY id", p.taskId, n.id);
   let targetNodeId: string | null = null;
   if (outgoing.length) {
     const wanted = p.targetNodeId ? String(p.targetNodeId) : null;
@@ -780,6 +832,34 @@ export function applyHumanGateDomain(wctx: WorkspaceContext, runtime: Row | null
   } else targetNodeId = table(wctx.db, 'node_edges').findAll("task_id=? AND to_node_id=? AND kind='flow'", p.taskId, n.id).find((r: Row) => table(wctx.db, 'node_edges').exists("task_id=? AND to_node_id=? AND kind='rework'", p.taskId, r.from_node_id))?.from_node_id || null;
   assertCond(targetNodeId, 'gate/rework', '工作流没有指向上游节点的 rework 边，无法打回；请改用通过或终止。', 409);
   applyReworkDomain(wctx, { taskId: p.taskId, targetNodeId, fromNodeId: n.id, reason: String(p.note || p.reason || '人工打回').slice(0, 500), by: actorSession || 'human', actorSession, actorKind: 'human' });
+  /* 没有出 flow 的人工决策节点（如失败裁决）：选了打回分支，本次裁决即完成——节点置 completed、不再出卡、不能重复裁决；
+     下次再被打回到这里时按「人工节点作为 rework 目标进闸门」重新进入 blocked/human。有出 flow 的人工节点保持原语义（目标完成后还要回到它）。 */
+  if (n.kind === 'human' && !table(wctx.db, 'node_edges').exists("task_id=? AND from_node_id=? AND kind='flow'", p.taskId, n.id)) {
+    const target = getTaskNode(wctx.db, p.taskId, String(targetNodeId)), now = Date.now();
+    withImmediateTx(wctx.db, tx => {
+      setNodeState(tx, n.id, 'completed', 0, null, now, true);
+      recordRevision(tx, { taskId: p.taskId, nodeId: n.id, eventType: 'node.complete', from: 'blocked', to: 'completed', note: `已选择打回到 ${target.name}`, payload: { nodeId: n.id, displayId: n.display_id || '', name: n.name, evidence: String(p.note || p.reason || '').slice(0, 500) }, actorSession, actorKind: 'human' });
+    });
+    reconcileTasks(wctx.db);
+  }
+}
+
+/** 人机节点「补充意见继续修改」：意见必填并记事件；节点回到就绪（暂停中则只回未开始，恢复时追赶补派），
+ *  派工给原执行会话（L1 / L2 由 dispatchForTargets 统一判定），派工单带补充意见；不动任何 rework 边与次数。 */
+export function applyCollabFeedbackDomain(wctx: WorkspaceContext, { taskId, nodeId, feedback, actorSession = null, actorKind = 'human' }: Row) {
+  const t = getTaskById(wctx.db, taskId), n = getTaskNode(wctx.db, taskId, nodeId);
+  assertCond(n.kind === 'collab', 'gate/not-collab', '补充意见只适用于人机协作（collab）节点。', 409);
+  assertCond(n.status === 'blocked' && n.blocked_reason === 'human', 'gate/collab-not-waiting', '该环节不在等待人工确认，不能提交补充意见。', 409);
+  const text = String(feedback ?? '').trim().slice(0, 2000);
+  assertCond(text, 'gate/feedback-required', '请填写要补充给 Agent 的意见。');
+  const now = Date.now();
+  withImmediateTx(wctx.db, tx => {
+    const task = table(tx, 'tasks').byId(taskId), paused = isTaskPaused(task);
+    setNodeState(tx, n.id, 'not_started', paused ? 0 : 1, null, now, true);
+    recordRevision(tx, { taskId, nodeId: n.id, eventType: 'node.collab-feedback', from: 'blocked', to: 'ready', note: `人给了补充意见，请在本环节继续修改后再交付：${text.slice(0, 200)}`, payload: { nodeId: n.id, displayId: n.display_id, feedback: text.slice(0, 1000) }, actorSession, actorKind });
+    if (!paused) dispatchForTargets(tx, wctx.globalDb, table(tx, 'tasks').byId(taskId), [table(tx, 'nodes').byId(n.id)], { skipRevision: true });
+  });
+  reconcileTasks(wctx.db);
 }
 
 export function claimNodeDomain(wctx: WorkspaceContext, actor: Row, p: Row) {
@@ -833,7 +913,7 @@ export function completeNodeDomain(wctx: WorkspaceContext, actor: Row, p: Row, r
         closeRun(tx, run?.id, 'failed', { verdict: 'reject', reason: reason.slice(0, 2000), by }, now);
         setNodeState(tx, n.id, 'blocked', 0, 'failed', now);
         recordRevision(tx, { taskId: t.id, nodeId: n.id, eventType: 'node.reject', from: n.status, to: 'blocked', note: `打回超限（${edge.max_iterations} 次）：环节受阻`, payload: { displayId: n.display_id, reason: reason.slice(0, 300), limit: edge.max_iterations, limitExceeded: true }, actorSession: actor.sessionId, actorKind: 'agent' });
-        escalateNotice(tx, t.id, n.id, `打回超限（${edge.max_iterations} 次）：${n.name} 已阻塞，拒绝原因：${reason.slice(0, 200)}`);
+        escalateNotice(tx, t.id, n.id, `打回超限（${edge.max_iterations} 次）：${n.name} 已阻塞，拒绝原因：${reason.slice(0, 200)}`, `打回超限（${edge.max_iterations} 次），拒绝原因：${reason.slice(0, 400)}`);
       });
       return withState({ rejected: true, blocked: true, reason });
     }
@@ -869,7 +949,7 @@ export function blockNodeDomain(wctx: WorkspaceContext, actor: Row, p: Row) {
   withImmediateTx(wctx.db, tx => {
     setNodeState(tx, n.id, 'blocked', 0, reason, Date.now(), true);
     recordRevision(tx, { taskId: t.id, nodeId: n.id, eventType: 'node.block', from: n.status, to: 'blocked', note: reason, payload: { nodeId: n.id, displayId: n.display_id, reason, note: note.slice(0, 300) }, actorSession: actor.sessionId, actorKind: 'agent' });
-    escalateNotice(tx, t.id, n.id, `环节「${n.name}」受阻（${reason}）：${note.slice(0, 160)}`);
+    escalateNotice(tx, t.id, n.id, `环节「${n.name}」受阻（${reason}）：${note.slice(0, 160)}`, note.slice(0, 400));
   });
   return loadScopedTaskState(wctx.db, t.id, new Date().toISOString());
 }
@@ -896,7 +976,9 @@ export function taskNoteSetDomain(wctx: WorkspaceContext, p: Row = {}) {
   const entries = Object.entries(patch);
   assertCond(entries.length <= 200, 'task.note/invalid', `一次最多写入 200 个键（收到 ${entries.length}）。`);
   for (const [k, v] of entries) {
-    assertCond(/^[A-Za-z0-9_.-]{1,64}$/.test(k), 'task.note/invalid', `笔记键「${k}」不合法：长度 1–64 且只允许字母、数字、点、下划线、连字符。`);
+    /* 键名由各工作流自己的提示词约定，插件不规定命名：任意 Unicode 文字皆可（中英文都行），只限长度 1–64 个字符、不含控制字符。 */
+  const keyError = noteKeyError(k);
+  assertCond(!keyError, 'task.note/invalid', `笔记键「${k}」不合法：长度须为 1–${NOTE_KEY_MAX} 个字符，且不含控制字符或空白（${keyError}）。`);
     assertCond(v === null || typeof v === 'string', 'task.note/invalid', `笔记键「${k}」的值必须是字符串或 null（删除）。`);
     assertCond(typeof v !== 'string' || Buffer.byteLength(v, 'utf8') <= 4096, 'task.note/invalid', `笔记键「${k}」的值超过 4KB 上限（${typeof v === 'string' ? Buffer.byteLength(v, 'utf8') : 0} 字节）。`);
   }

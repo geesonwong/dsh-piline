@@ -1,4 +1,4 @@
-// T014 S7 文档守卫：把 docs/ARCHITECTURE.md 里可机械核对的数字，跟源码/数据库实测对齐。
+// T014 S7 文档守卫：把 docs/engineering/architecture.md 里可机械核对的数字，跟源码/数据库实测对齐。
 // 任一数字写错 → 本条红（R4 已做反向探针：改错一处表数 → 红 → 还原 → 绿）。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -7,7 +7,7 @@ import { join, resolve } from 'node:path';
 import { WORKSPACE_SCHEMA_VERSION, GLOBAL_SCHEMA_VERSION } from '../../lib/host/core/migrator.js';
 
 const ROOT = resolve(new URL('../../', import.meta.url).pathname.replace(/\/tests\/integration\/$/, ''));
-const doc = readFileSync(join(ROOT, 'docs/ARCHITECTURE.md'), 'utf8');
+const doc = readFileSync(join(ROOT, 'docs/engineering/architecture.md'), 'utf8');
 const list = (dir, re, acc = []) => {
   for (const name of readdirSync(dir)) {
     const p = join(dir, name);
@@ -36,7 +36,7 @@ test('S7 文档守卫：源码文件数与 schema 表/索引/触发器计数与�
   assert.equal(existsSync(join(ROOT, 'src/client/lib/runner-poses.ts')), false, 'runner-poses.ts 已退役，不得回来');
   const tsx = list(join(ROOT, 'src'), /\.(ts|tsx)$/);
   const css = list(join(ROOT, 'src'), /\.css$/);
-  assert.equal(tsx.length, 103, `src TS/TSX 文件数桩 ${tsx.length}`);
+  assert.equal(tsx.length, 106, `src TS/TSX 文件数桩 ${tsx.length}`);
   assert.equal(css.length, 6, `src CSS 文件数 ${css.length}`);
   assert.ok(doc.includes(`${tsx.length} TS/TSX`), `文档必须写 TS/TSX=${tsx.length}`);
   assert.ok(doc.includes(`${css.length} CSS`), `文档必须写 CSS=${css.length}`);

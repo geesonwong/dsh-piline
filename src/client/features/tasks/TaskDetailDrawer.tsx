@@ -15,11 +15,12 @@ import { FitToBox, TaskFlowCanvas, CanvasLegend } from '../../components/FlowCan
 import { renderMarkdown } from '../../lib/text-utils';
 import { taskFlowLayout } from '../../lib/canvas-math';
 import { isClosedTaskStatus, taskStatusOf } from '../../../shared/status';
+import { isNoteKeyValid } from '../../../shared/note-key';
 import { copyToast } from '../shells/PanelShell';
 import { fileIconSvg } from '../../file-icons';
 import type { UiRow } from '../../lib/types';
 
-const DYN_PAGE = 20, NOTE_KEY_RE = /^[A-Za-z0-9_.-]{1,64}$/, TAB_KEYS = ['b', 'c', 'd'] as const;
+const DYN_PAGE = 20, TAB_KEYS = ['b', 'c', 'd'] as const;
 const TABS = [['b', 'tasks.detail.tabBasic'], ['c', 'tasks.detail.tabWorkspace'], ['d', 'tasks.detail.tabFlow']] as const;
 const normalizeNote = (raw: UiRow): Record<string, string> => (raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {});
 const smallMuted = (text: string, Tag: 'div' | 'span' = 'span') => <Tag className="pl-muted" style={{ fontSize: 'var(--pl-font-sm)' }}>{text}</Tag>;
@@ -84,7 +85,7 @@ export function TaskDetailDrawer(props: UiRow) {
   };
   const saveNote = async () => {
     if (!noteEdit) return; const k = String(noteEdit.key || '').trim();
-    if (!NOTE_KEY_RE.test(k)) { setNoteEdit({ ...noteEdit, error: tr('tasks.note.keyInvalid') }); return; }
+    if (!isNoteKeyValid(k)) { setNoteEdit({ ...noteEdit, error: tr('tasks.note.keyInvalid') }); return; }
     applyNoteResult(await act('task.note.set', { taskId: task.id, patch: { [k]: String(noteEdit.value ?? '') } }));
   };
   /* v0.6（Geeson D1-A/D2-A/D3-A）：工作流出新版本后，任务可手动升级——先看差异清单，确认才执行；只替换未开始的环节。 */

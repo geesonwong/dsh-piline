@@ -84,8 +84,9 @@ const rejects = async (fn, match) => {
     const ok = r => assert.equal(r.note['goal'], '登录成功率 ≥ 99.5%');
     /* 合法写入 + 回读 */
     ok(svc.action({ type: 'task.note.set', payload: { taskId: t.id, patch: { goal: '登录成功率 ≥ 99.5%' } } }));
-    /* key 字符集 */
+    /* key 不含空白 / 控制字符（字符集不限：中文等任意 Unicode 键可写，见 gate-generic.test.mjs ①） */
     await rejects(() => svc.action({ type: 'task.note.set', payload: { taskId: t.id, patch: { 'bad key!': 'x' } } }), /不合法/);
+    await rejects(() => svc.action({ type: 'task.note.set', payload: { taskId: t.id, patch: { 'a\u0001b': 'x' } } }), /不合法/);
     /* key 长度 65 */
     await rejects(() => svc.action({ type: 'task.note.set', payload: { taskId: t.id, patch: { [String('k').repeat(65)]: 'x' } } }), /不合法/);
     /* 64 通过 */

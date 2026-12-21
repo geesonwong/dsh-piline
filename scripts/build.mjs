@@ -99,10 +99,10 @@ await build({
   logLevel: 'info',
 });
 
-/* 决策弹框成功提示的纯逻辑（按类型/结论/动作/编号/回执拼接），单独产出供单测引用。 */
-await build({
-  entryPoints: ['src/client/features/gate/decisionMessage.ts'],
-  outfile: 'lib/client/features/gate/decisionMessage.js',
+/* 决策弹框的纯逻辑（成功提示拼接；裁决证据 / 通用备注行 / 受阻原因的结构化取值），单独产出供单测引用。 */
+for (const name of ['decisionMessage', 'gateEvidence']) await build({
+  entryPoints: [`src/client/features/gate/${name}.ts`],
+  outfile: `lib/client/features/gate/${name}.js`,
   format: 'esm',
   target: 'es2022',
   charset: 'utf8',

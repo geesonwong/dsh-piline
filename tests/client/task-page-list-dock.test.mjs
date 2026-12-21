@@ -128,12 +128,12 @@ test('调整 23 ⑤：外壳交互复用原 Agent 树面板实现（9809fac）�
   has(openRule, /min-height:min\(var\(--pl-inbox-dock-min-h\),100%\)/, '展开态最小高度走令牌且不超过面板'); has(rule('pl-inbox-dock'), /margin-top:var\(--pl-space-2\)/, '与看板的间距走令牌');
   assert.equal(/#[0-9a-fA-F]{3,8}\b/.test(rule('pl-inbox-dock') + rule('pl-inbox-bar') + rule('pl-inbox-chip') + rule('pl-inbox-chip.on') + rule('pl-inbox-grip') + rule('pl-inbox-collapse')), false, '停靠栏样式不得硬编码色值');
 });
-test('调整 23 ⑥：分类映射写在纯函数里并进了构建清单；⑦ 字典 zh/en 成对、总数 1028', () => {
+test('调整 23 ⑥：分类映射写在纯函数里并进了构建清单；⑦ 字典 zh/en 成对、总数 1036', () => {
   has(libTs, /export function inboxCategoryOf\(kind: unknown\): InboxCategory \| null/, '分类纯函数'); has(libTs, /export const INBOX_CATEGORIES: readonly InboxCategory\[\] = \['blocked', 'heavy', 'light'\];/, '受阻 / 等待 / 询问三类别');
   has(buildMjs, /'src\/client\/lib\/inbox-dock\.ts'/, '纯函数进构建清单'); assert.equal(/from '\.\.\/i18n'|from 'react'/.test(libTs), false, '纯函数零依赖');
   const keys = ['inbox.dock.empty', 'inbox.dock.all', 'inbox.dock.resize', 'inbox.dock.filterLabel', 'inbox.dock.taskLabel', 'inbox.dock.tasksAll', 'inbox.dock.none'];
   for (const k of keys) { assert.ok(dict.zh[k], `zh 缺 ${k}`); assert.ok(dict.en[k], `en 缺 ${k}`); has(dockTsx, new RegExp(k.replace('.', '\\.') + "'"), `组件用到 ${k}`); }
-  assert.equal(dict.meta.totals.zh, 1028); assert.equal(dict.meta.totals.en, 1028); assert.equal(Object.keys(dict.zh).length, 1028); assert.equal(Object.keys(dict.en).length, 1028);
+  assert.equal(dict.meta.totals.zh, 1036); assert.equal(dict.meta.totals.en, 1036); assert.equal(Object.keys(dict.zh).length, 1036); assert.equal(Object.keys(dict.en).length, 1036);
   assert.equal(/待决策|受阻|等待|询问/.test(dockTsx.replace(/\/\/.*|\/\*[\s\S]*?\*\//g, '')), false, '组件里不写中文文案'); assert.equal(exists('src/client/styles/inbox.css'), false, '不得新增 CSS 文件');
 });
 // ---- 调整 24：环节卡片会话 + 底栏交互 ----

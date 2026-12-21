@@ -247,7 +247,9 @@ export const consultGetDomain = (wctx: WorkspaceContext, actor: Row, p: Row = {}
 export function runHumanGateDomain(wctx: WorkspaceContext, actor: Row, args: Row, applyGate: (p: Row) => any) {
   const n = getActorNode(wctx.db, actor, args.nodeId), spoken = String(args.verdict || '').trim();
   assertCond(n.kind === 'human' || n.kind === 'collab', 'gate/not-human', '人工闸门只适用于 human 或 collab Node。');
-  if (!spoken) return { pending: true, taskId: actor.taskId, nodeId: n.id, instruction: '人工裁决在 PiLine 插件页的「待决策」卡片里完成。把验收结论写进 note 的 verdict 后结束回合即可，不要等待，也不要转述。' };
-  assertCond(['approve', 'rework', 'abort'].includes(spoken), 'gate/verdict', 'verdict must be approve | rework | abort.');
-  return { verdict: spoken, source: 'spoken', applied: applyGate({ taskId: actor.taskId, nodeId: n.id, verdict: spoken, sessionId: actor.sessionId }) };
+  if (!spoken) return { pending: true, taskId: actor.taskId, nodeId: n.id, instruction: '人工裁决在 PiLine 插件页的「待决策」卡片里完成。结束回合即可，不要等待，也不要转述。' };
+  /* 人机节点可多一个 verdict=feedback（须带 feedback 文本）：人给了补充意见，请 Agent 在本环节继续修改。 */
+  assertCond(['approve', 'rework', 'abort', 'feedback'].includes(spoken), 'gate/verdict', 'verdict must be approve | rework | abort | feedback.');
+  if (spoken === 'feedback') assertCond(String(args.feedback || '').trim(), 'gate/feedback-required', 'feedback requires the feedback text.');
+  return { verdict: spoken, source: 'spoken', applied: applyGate({ taskId: actor.taskId, nodeId: n.id, verdict: spoken, sessionId: actor.sessionId, ...(spoken === 'feedback' ? { feedback: String(args.feedback).slice(0, 2000) } : {}) }) };
 }

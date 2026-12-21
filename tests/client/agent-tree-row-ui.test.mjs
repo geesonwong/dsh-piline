@@ -28,17 +28,17 @@ test('status icon ①: statusTone maps the five session states to distinct tone 
    2026-12-18：v0.5 调整 12（卡片展示内容）——新增 tasks.track.started / durationSec / durationMin / durationHour / durationDay / sessionStatus（+6），totals 同步为 1000。
    2026-12-18：v0.5 调整 10 高度压缩——新增 tasks.track.elapsedSec / elapsedMin / elapsedHour / elapsedDay（+4），totals 同步为 1004。
    2026-12-18：v0.5 调整 14（环节卡片定为样张 C + A 的说明收起）——新增 tasks.track.lastActive（+1）；卡片状态词改走共享词表，不自造键；totals 同步为 1005。
-   2026-12-18：v0.5 调整 16（环节卡片定版）——删除 tasks.track.humanSelf / sessionStatus / lastActive（-3），新增 session.status.closed（+1），totals 同步为 1028。
+   2026-12-18：v0.5 调整 16（环节卡片定版）——删除 tasks.track.humanSelf / sessionStatus / lastActive（-3），新增 session.status.closed（+1），totals 同步为 1036。
    2026-12-18：v0.5 调整 18（删除 Agent 角色字段）——删除 agents.noRole / roleField / rolePlaceholder / workflows.inspector.noRole（-4），totals 同步为 999。
    2026-12-18：v0.5 调整 20（耗时复合单位）——删除 tasks.track.duration 与 elapsed 两族共 8 键，新增 tasks.track.durDay/durHour/durMin/durSec（净 -4），totals 同步为 995。
    2026-12-18：v0.5 调整 21（卡片内容定版）——新增 tasks.track.notStarted（+1），totals 同步为 996。
-   2026-12-18：v0.5 调整 23（待决策停靠栏）——新增 inbox.dock.* 7 键，totals 同步为 1028。
+   2026-12-18：v0.5 调整 23（待决策停靠栏）——新增 inbox.dock.* 7 键，totals 同步为 1036。
    保留其行为侧契约：字典键数与 meta.totals 同步。 */
-test('i18n totals: zh/en 键数与 meta.totals 一致，当前定稿值 1028', () => {
+test('i18n totals: zh/en 键数与 meta.totals 一致，当前定稿值 1036', () => {
   assert.equal(Object.keys(dict.zh).length, dict.meta.totals.zh, 'zh totals synced');
   assert.equal(Object.keys(dict.en).length, dict.meta.totals.en, 'en totals synced');
-  assert.equal(dict.meta.totals.zh, 1028);
-  assert.equal(dict.meta.totals.en, 1028);
+  assert.equal(dict.meta.totals.zh, 1036);
+  assert.equal(dict.meta.totals.en, 1036);
 });
 
 test('tree-only dictionary keys are gone; session status labels stay for shared status maps', () => {

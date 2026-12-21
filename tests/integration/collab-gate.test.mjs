@@ -130,7 +130,7 @@ test('collab: an agent cannot push the node through on its own', async () => {
   } finally { close(svc, root); }
 });
 
-test('collab: human rework sends it upstream through the gate, same as a human node', async () => {
+test('collab: the final card offers no rework — a rework verdict is refused and points to approve / feedback', async () => {
   const { root, ctx } = make(); const svc = newTestService(ctx, {});
   svc.attachRuntime(withTopLevelSessions(fakeRuntime()));
   try {
@@ -138,8 +138,10 @@ test('collab: human rework sends it upstream through the gate, same as a human n
     svc.claimNode(dev, { nodeId: node.id });
     svc.completeNode(dev, { nodeId: node.id, evidence: '需求初稿' });
 
-    /* 没有指向上游的 rework 边时应明确报错，而不是静默通过。 */
+    /* 2026-12-21 起人机节点的最终卡只有「完成 / 补充意见继续修改」：rework 与 abort 一律被拒，并指明可用项（见 collab-feedback.test.mjs）。 */
     assert.throws(() => svc.applyHumanGate({ taskId: run.taskId, nodeId: node.id, verdict: 'rework', note: '再谈谈' }),
-      /rework|打回/i, 'rework without a drawn edge is refused');
+      /approve.*feedback/, 'rework is refused on a collab node');
+    assert.throws(() => svc.applyHumanGate({ taskId: run.taskId, nodeId: node.id, verdict: 'abort' }),
+      /approve.*feedback/, 'abort is refused on a collab node');
   } finally { close(svc, root); }
 });

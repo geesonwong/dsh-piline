@@ -226,9 +226,9 @@ test('piline_run spawns and binds a continuable L1; missing provider degrades ho
     assert.equal(result.provider, 'session');
     assert.equal(result.l1Form, 'session');
     assert.equal(svc.db.prepare('SELECT parent_session_id FROM agent_sessions WHERE session_id=?').get(result.l1SessionId).parent_session_id, null, '顶层 L1 不挂在主会话下');
-    assert.deepEqual(Object.keys(fake.calls.sessions.create[0]).sort(), ['agentPreset', 'workspaceId'], '在 L0 所在工作区新建会话并统一用 DSH preset；只给 workspaceId + agentPreset（宿主不允许与 cwd 同给）');
+    assert.deepEqual(Object.keys(fake.calls.sessions.create[0]).sort(), ['workspaceId'], '在 L0 所在工作区新建会话；只给 workspaceId（宿主不允许与 cwd 同给）');
     assert.equal(fake.calls.sessions.create[0].workspaceId, 'ws-1');
-    assert.equal(fake.calls.sessions.create[0].agentPreset, 'geeson-coding', 'L1 顶层会话统一使用 geeson-coding preset');
+    assert.equal(Object.prototype.hasOwnProperty.call(fake.calls.sessions.create[0], 'agentPreset'), false, '未配置 agent preset 时不写死任何 preset，沿用宿主默认（可配置见 agent-preset.test.mjs）');
     assert.equal(fake.calls.sessions.rename[0].title, `${result.displayId} 一键启动`, '会话命名为「任务号 标题」');
     assert.equal(fake.calls.sessions.prompt.length, 1, '派工单作为该会话的第一条消息');
     const binding = svc.db.prepare('SELECT * FROM agent_sessions WHERE session_id=?').get(result.l1SessionId);
