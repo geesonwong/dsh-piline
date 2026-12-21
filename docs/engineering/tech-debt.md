@@ -95,3 +95,13 @@
 - **证据**：`docs/engineering/gates.md` 附录 C 结论为「否」的 28 行。
 - **建议**：改名动测试文件，不在 T017 写域；可与 TD-T017-01 的改名任务合并处理。
 - **状态**：待评估
+
+## TD-T017-05 · typography 守卫头注释引用的排版规范文档不存在
+
+- **发现于**：T017 · R3 P4 施工 · 2026-12-22
+- **位置**：`tests/client/typography.test.mjs:1` · 文件头注释
+- **现象**：头注释写「排版守卫（`docs/typography-spec-v1.md` §4.5，2026-12-07）」，但该文档在仓里不存在；守卫依据的实际文档是 `AGENTS.md` §5-R10 与 `docs/specs/DESIGN.md` §2。
+- **影响**：按注释去找规范会落空；守卫的规则出处只能靠注释自述（与 TD-T017-02 同类）。
+- **证据**：`sed -n 1p tests/client/typography.test.mjs` 含 `docs/typography-spec-v1.md`；`ls docs/typography-spec-v1.md` → `No such file or directory`；`grep -rn 'typography-spec-v1' docs AGENTS.md README.md` → 0 命中。
+- **建议**：改测试文件头注释的指针（动测试文件，不在 T017 写域），可与 TD-T017-01、TD-T017-04 合并处理。
+- **状态**：待评估
