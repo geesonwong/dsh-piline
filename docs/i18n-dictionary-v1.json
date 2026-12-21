@@ -10,8 +10,8 @@
     "excluded": "品牌名 PiLine、DSH、Start/End/flow/rework 等协议词保留原文不设键；动态数据（Agent 名、任务标题、工作流名、模型名、Skill 名、工作区名、Cycle 名）不翻译",
     "combos": "组合行由键以 “ · ” 拼接，不单设键：工作流元信息「{n} 节点 · {n} 返工边 · {n} 个任务 · 更新 {age}」= workflows.nodeCount + workflows.reworkCount + workflows.taskCount + common.updatedAge；出边行「{target} · {kind}」= workflows.inspector.outEdgeItem；共享后缀 = common.sharedSuffix",
     "totals": {
-      "zh": 1036,
-      "en": 1036
+      "zh": 1043,
+      "en": 1043
     }
   },
   "zh": {
@@ -529,6 +529,13 @@
     "tasks.filter.statusTitle": "按状态筛选（可多选）",
     "tasks.filter.statusN": "状态 · {n}",
     "tasks.filter.status": "状态",
+    "tasks.filter.cycle": "版本",
+    "tasks.filter.module": "模块",
+    "tasks.filter.priority": "优先级",
+    "tasks.filter.listTitle": "按{field}筛选（可多选）",
+    "tasks.filter.listN": "{field} · {n}",
+    "tasks.filter.unfilled": "未填写",
+    "tasks.filter.priorityOption": "P{value}",
     "task.status.terminated": "已终止",
     "task.status.completed": "已完成",
     "task.status.paused": "暂停中",
@@ -1567,6 +1574,13 @@
     "tasks.filter.statusTitle": "Filter by status (multi-select)",
     "tasks.filter.statusN": "Status · {n}",
     "tasks.filter.status": "Status",
+    "tasks.filter.cycle": "Version",
+    "tasks.filter.module": "Module",
+    "tasks.filter.priority": "Priority",
+    "tasks.filter.listTitle": "Filter by {field} (multi-select)",
+    "tasks.filter.listN": "{field} · {n}",
+    "tasks.filter.unfilled": "Not filled",
+    "tasks.filter.priorityOption": "P{value}",
     "task.status.terminated": "Terminated",
     "task.status.completed": "Completed",
     "task.status.paused": "Paused",
