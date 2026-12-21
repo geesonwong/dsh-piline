@@ -115,3 +115,23 @@
 - **证据**：`grep -n "useState<any>" src/client/features/tasks/TaskDetailDrawer.tsx` → 3 处；`grep -n "window.addEventListener('click'" src/client/features/tasks/TaskDetailDrawer.tsx` → 1 处。
 - **建议**：另立杂务清理；T018、T019 都在改同文件，待两任务合入后再动，避免叠加冲突。
 - **状态**：待评估
+
+## TD-T019-02 · `piline_consult` 标题必填的调用规程没有同步进环节 Skill
+
+- **发现于**：T019 · S3 分批开发 · 2026-12-22
+- **位置**：主检出 `.agents/skills/` 下 13 个 SKILL.md（`sprint-s1~s5`、`sprint-s3-building` 的 B 模式问询、`refactor-r1~r5` 及 `refactor-r4-verifying/references/goal-check.md`、`release-r1-setup`）里写着 `piline_consult` 的旧用法
+- **现象**：v0.7 起 `piline_consult` 的 `title` 必填（需求 D12），这些 Skill 仍只教「question + note」，Agent 照 Skill 调用会被拒（`consult/title`，400）
+- **影响**：所有在跑任务的即时行为；与本仓 `src/host/transport/tools.ts` 的参数说明不一致
+- **证据**：`grep -rln "piline_consult" /Volumes/WorkSpace/CodeProjects/dsh-piline/.agents/skills` → 13 个文件；`git -C /Volumes/WorkSpace/CodeProjects/dsh-piline ls-files .agents` → 0（被 `.gitignore` 忽略，不在本仓跟踪）
+- **建议**：这批 Skill 是各任务共用的活文件，不在 T019 写域，也未随分支提交；需 Geeson 另行安排统一改写（每处补「先写标题、详情写正文」），L1 已单独立项上报
+- **状态**：待评估
+
+## TD-T019-03 · 全仓没有通用的硬编码色值守卫
+
+- **发现于**：T019 · S3 分批开发 · 2026-12-22（验收契约 C-28 断言 3 补正记录 3）
+- **位置**：`tests/client/typography.test.mjs`（排版守卫）；`tests/unit/runner-clips-assets.test.mjs`、`tests/client/task-page-list-dock.test.mjs`（两处只查各自局部块的 hex）
+- **现象**：排版守卫只查字号（`font-size: Npx`、10/11px 字面量、页面级控件覆盖），不查色值；在 `src/client/styles/tasks.css` 新增块里写 `color:#123456`，`node --test tests/client/typography.test.mjs` 仍 8 pass / 0 fail
+- **影响**：R10「样式只用 `--pl-*` 令牌」里的色值部分只能靠人眼与一次性 grep，长期门禁不覆盖
+- **证据**：`.piline/tasks/261222-T019/S3/m5-evidence/c28-probe.log`（注入色值，rc=0）、`c28-fontsize-probe.log`（同位置注入 `font-size:13px`，红并点名 `8339: .pl-tl-probe{font-size:13px}`）
+- **建议**：另立门禁变更条目，做全局色值守卫（扫描 `src/client/styles/*.css` 中令牌块以外的 `#rgb/a`、`rgb()`、`hsl()` 字面量，放行既有存量或按文件逐步清零）；T019 门禁变更清单 G1–G3 不含此项，未自行新增
+- **状态**：待评估
