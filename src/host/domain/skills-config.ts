@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { homedir, networkInterfaces } from 'node:os';
 import { basename, dirname, extname, isAbsolute, join, resolve, sep } from 'node:path';
 import { PilineError, assertCond, mustGet } from '../core/errors.js';
 import { readSchemaVersion, table, withImmediateTx, type Row } from '../core/db.js';
@@ -516,6 +516,30 @@ export function openLinkDomain(p: Row = {}) {
   assertCond(!isLinkBlockedFile(abs), 'link.open/blocked-type', `不支持打开此类文件（可执行或会再打开任意地址的类型）：${abs}`);
   openWithSystemDefault(abs);
   return { kind, channel: 'system', path: abs, opened: true };
+}
+
+/* 本机地址候选（T024 M5 / RQ-T024-2）：局域网取非回环私网 IPv4（网卡优先）；
+   Tailscale 先按网卡特征（接口名 tailscale* 或 100.64/10 段地址）识别，识别不到再调 `tailscale ip -4` 兜底。
+   只读、不读写库、不推 revision。 */
+export function localAddressCandidates(): Array<{ type: 'lan' | 'tailscale'; address: string }> {
+  const out: Array<{ type: 'lan' | 'tailscale'; address: string }> = [];
+  const seen = new Set<string>();
+  const push = (type: 'lan' | 'tailscale', address: string) => { if (address && !seen.has(address)) { seen.add(address); out.push({ type, address }); } };
+  const isPrivateV4 = (a: string) => /^(10\.|172\.(1[6-9]|2\d|3[01])\.|192\.168\.)/.test(a);
+  const isCgnatV4 = (a: string) => /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(a);
+  const nets = networkInterfaces();
+  for (const list of Object.values(nets) as ReturnType<typeof networkInterfaces>[string][]) for (const n of list || []) {
+    if (!n || n.family !== 'IPv4' || n.internal) continue;
+    if (isCgnatV4(n.address) || /tailscale/i.test(n.name ?? '')) push('tailscale', n.address);
+    else if (isPrivateV4(n.address)) push('lan', n.address);
+  }
+  if (!out.some((x) => x.type === 'tailscale')) {
+    try {
+      const r = spawnSync('tailscale', ['ip', '-4'], { encoding: 'utf8', timeout: 2000 });
+      for (const line of String(r.stdout || '').split('\n')) { const a = line.trim(); if (isCgnatV4(a)) push('tailscale', a); }
+    } catch { /* ignore: 无 tailscale 命令属正常环境 */ }
+  }
+  return out;
 }
 
 export async function loadCatalog(hostCtx: Row, sessionId: string | undefined, workspacePath: string) {
