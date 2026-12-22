@@ -15,10 +15,10 @@
 | 数据访问 | `src/host/repo/**` | **全仓除 core 外唯一允许 `.prepare(` 的地方**：全部 SQL、行映射、批量水合 | 不得 import domain/transport/根模块（repo 不得向上） |
 | 领域规则 | `src/host/domain/**` | 业务规则、状态机、提示词拼装、事务编排；收 `WorkspaceContext`/`tx` | **禁 `.prepare(`**；**禁 `node:child_process` 与 `spawn`/`spawnSync`**（T023，系统打开下沉到 `host/platform/`）；不直接 `process.env` 之外的 I/O 约定照旧（任务目录除外） |
 | 平台适配 | `src/host/platform/**` | 宿主机器的系统调用（当前只有「用系统默认程序打开」：同步等待 / 分离不等待两种） | 不得 import `repo/`、`domain/`、`transport/` 与 host 根模块（只依赖 `core/`）；**禁 `.prepare(`**；不含业务判定 |
-| 接入层 | `src/host/transport/**` | 48 原生工具、66 条 action 路由、6 条命令、HTTP/SSE 路由；只解析参数与委托 | **禁 `.prepare(`**；不得直接写 SQL |
+| 接入层 | `src/host/transport/**` | <!-- gen:tools:start -->48<!-- gen:tools:end --> 原生工具、<!-- gen:actions-total:start -->66<!-- gen:actions-total:end --> 条 action 路由、6 条命令、HTTP/SSE 路由；只解析参数与委托 | **禁 `.prepare(`**；不得直接写 SQL |
 | 组合根 | `src/host/service.ts` + `plugin.ts` | 装配 StoreManager/ChangeBus/注册路由工具；`PilineService` 薄门面 | 不得写业务规则或 SQL（原 1 处 `.prepare(` 已收口） |
 | 调度与提示 | `src/host/dispatch.ts`、`prompt-section.ts` | outbox 巡检 sweep、三层提示词注入（只调 repo/domain） | 禁 `.prepare(` |
-| 前端 | `src/client/**` | Classic React TSX 一文件一模块、6 份 CSS、store/bridge/features | 不 import `src/host/**`；只 import `src/shared/**` |
+| 前端 | `src/client/**` | Classic React TSX 一文件一模块、<!-- gen:src-css:start -->6<!-- gen:src-css:end --> 份 CSS、store/bridge/features | 不 import `src/host/**`；只 import `src/shared/**` |
 
 **自动守卫**：新增/修改后必跑；全仓守卫清单、每条守什么、成文依据与守它的测试文件，只在 `docs/engineering/gates.md` 附录 C 的守卫规则索引表维护，本文件不另列清单。横切规则的条款正文见 §1.2、§1.3 与 `AGENTS.md` §5。
 
@@ -50,8 +50,11 @@
 | tools-scope | Agent / Workflow 工具的作用域只用可选参数 `scope`（枚举 `workspace` / `global`，省略＝`workspace`）声明，并带中文说明；不得另设 `*_global` / `shared_*` 第二套全局工具面 | `tests/integration/tools-scope.test.mjs` |
 | failure-visibility（ST-12） | 失败必须可见：`src/**` 中含 `console.*` 的源文件数 ≥16，只增不减 | `tests/client/failure-visibility.test.mjs` |
 | uniform-text-render（T024） | ① 附录 A（2026-12-22 L1 冻结）B 类 7 锚点必须接线；② `.tsx` 引用用户文本字段（body/description/question/verdict/reason/note/brief/prompt 的成员访问或解构）必须走 `renderMarkdown`、入口组件 `PromptField`，或列入守卫白名单（16 条逐条带理由：附录 A C 类／编辑态／纯数据与桥接文件）；`dangerouslySetInnerHTML` 而 0 处 `renderMarkdown` 一律违规。已知边界：字符串标记抓不住改名/间接封装，运行时兜底归 S4 逐位置实走 | `tests/client/unified-text-render.test.mjs` |
+| arch-docs-fresh（d2） | 两份入口文档（本文件与 `AGENTS.md`）里可机械实测的计数（源文件数、schema 版本与表/索引/触发器数、action 路由数、只读白名单数、原生工具数、`service.ts`/`index.tsx` 行数）只允许写在 `<!-- gen:<id>:start -->…<!-- gen:<id>:end -->` 生成区块内，数值由 `scripts/gen-arch-counts.mjs` 从源码实测；手写数字回潮（区块外出现同类计数或区块值漂移）由门禁 `arch-docs-fresh` 抓红 | `tests/integration/architecture-doc.test.mjs`、`gates/node/tests/arch-docs-fresh.test.mjs` |
 
 ## 2. 代码地图（在哪找代码）
+
+> 现行实测（生成区块，`node scripts/gen-arch-counts.mjs --check` 守卫）：src 全量 <!-- gen:src-ts:start -->111<!-- gen:src-ts:end --> 个 TS/TSX ＋ <!-- gen:src-css:start -->6<!-- gen:src-css:end --> 份 CSS（生成物 `runner-clips.ts`/`file-icons.ts` 计入文件数）。
 
 ### 2.1 `src/host/core/`（7 文件）— 底座
 
@@ -102,8 +105,8 @@
 
 | 文件 | 职责 |
 |---|---|
-| `actions.ts` | `GLOBAL`（13 条）/ `WORKSPACE`（53 条）action 路由表、`dispatchGlobalAction`/`dispatchWorkspaceAction`（写路由先 `validateActionPayload`）、`createAgentStore`/`createGraphStore` |
-| `tools.ts` | 48 个原生工具（表驱动 + 角色门禁 `when`）、4 个协议 Skill、6 条命令、5 个 Hook、`buildDiagnostics`（含 `clientErrors`）、`registerAutomation` |
+| `actions.ts` | `GLOBAL`（<!-- gen:actions-global:start -->13<!-- gen:actions-global:end --> 条）/ `WORKSPACE`（<!-- gen:actions-workspace:start -->53<!-- gen:actions-workspace:end --> 条）action 路由表、`dispatchGlobalAction`/`dispatchWorkspaceAction`（写路由先 `validateActionPayload`）、`createAgentStore`/`createGraphStore` |
+| `tools.ts` | <!-- gen:tools:start -->48<!-- gen:tools:end --> 个原生工具（表驱动 + 角色门禁 `when`）、4 个协议 Skill、6 条命令、5 个 Hook、`buildDiagnostics`（含 `clientErrors`）、`registerAutomation` |
 | `commands.ts` | 6 条 `/piline-*` 斜杠命令（/piline-run、tasks、workflows、pause、resume、stop） |
 | `routes.ts` | 10 条 JSON 路由 + `/api/piline/assets/runner/` 静态片段路由（GET/HEAD，6 个外部片段各一条精确路由，白名单来自 `src/shared/runner-assets.ts`，其余 404）+ `/api/piline/events/v2` SSE（帧 `{rev, scopes?}`，无 scopes 时客户端回退全量）；写 `writeOk` 按 scope 推 `['workspace']` 或 `['global','globalDesign']`；请求体可选 `clientErrors` |
 | `src/host/service.ts` | `PilineService` 组合根/薄门面（StoreManager + State + ChangeBus + runtime），`noteChange(scopes)`→ChangeBus |
@@ -118,7 +121,7 @@
 | 文件 | 职责 |
 |---|---|
 | `contracts.ts` | 核心枚举/任务列常量 + 会话 key 唯一真源 `sessionKeyOf`/`sessionKeyBase` + 再导出只读白名单 |
-| `action-contracts.ts` | 66 条 action 的 payload 规格表、`READONLY_WORKSPACE_ACTIONS`(14)/`READONLY_GLOBAL_ACTIONS`(4)、`isReadonlyAction`、`validateActionPayload`、`ActionPayload`/`ActionBody` |
+| `action-contracts.ts` | <!-- gen:actions-total:start -->66<!-- gen:actions-total:end --> 条 action 的 payload 规格表、`READONLY_WORKSPACE_ACTIONS`(<!-- gen:readonly-ws:start -->14<!-- gen:readonly-ws:end -->)/`READONLY_GLOBAL_ACTIONS`(<!-- gen:readonly-g:start -->4<!-- gen:readonly-g:end -->)、`isReadonlyAction`、`validateActionPayload`、`ActionPayload`/`ActionBody` |
 | `status.ts` | 任务/节点/会话状态词表、显示状态派生 `deriveNodeDisplayStatus`、`LEGACY_TASK_VIEW_STATUS`（旧 UI 名唯一映射）、标签 |
 | `wf-validate.ts` | 工作流 DAG 校验 `validateGraphDefinition`、配置告警、节点技能/模型解析 |
 | `owned-skills.ts` | 归属 Skill 校验/上传解析/四来源筛选/统计 |
@@ -126,7 +129,7 @@
 | `bounded-map.ts` | 全仓唯一 `BoundedMap`（host change-bus 与 client store 共用） |
 | `runner-assets.ts` | Runner 外部片段清单唯一真身：六个外部片段名（4 个调度动作 + summit/meditate 两个终态循环）、资产文件名与静态路由路径 helper（内联的 run 不在清单）；Host 路由白名单与 Client 片段源同源 |
 
-### 2.6 `src/client/`（63 TS/TSX + 6 CSS）— 统一底座与高内聚域模块
+### 2.6 `src/client/`（<!-- gen:client-ts:start -->63<!-- gen:client-ts:end --> TS/TSX + <!-- gen:client-css:start -->6<!-- gen:client-css:end --> CSS）— 统一底座与高内聚域模块
 
 | 目录 | 文件与职责 |
 |---|---|
@@ -152,11 +155,11 @@
 - `gates/`（T017）：`gates.yaml` 门禁唯一登记源、`run.mjs` 唯一运行器（`npm run gate`）、`githooks/pre-commit` 提交钩子、`node/` 检查器（`repo-shape`、`docs-links`）及其自测；不含业务规则。目录正典见 `docs/engineering/repo-layout.md`。
 - `tests/{unit,protocol,integration,client,fixtures}`；`docs/`（地图见 `docs/README.md`；设计宪法与入口索引在 `docs/specs/`；任务整体报告在 `docs/quality/reports/`；`design/` 为历史设计稿）；`presets/`、`assets/`（`file-icons/` 图标源；`runner/` 墨笔小人 6 个外部片段 SVG（4 个调度动作 + summit/meditate），经 `GET /api/piline/assets/runner/<name>.svg` 白名单静态路由按需取，长缓存）、`locale/`。
 
-## 3. 数据设计（工作区 v33 / 全局 v25）
+## 3. 数据设计（<!-- gen:versions:start -->工作区 v33 / 全局 v25<!-- gen:versions:end -->）
 
 - **工作区 22 表**：元数据 3（`workspace_meta`、`schema_migrations`、`workspace_settings`）；工作区设计 8（`agents`、`agent_skills`、`graphs`、`graph_versions`、`graph_sessions`、`graph_nodes`、`graph_edges`、`node_assignments`）；任务运行时 5（`tasks`、`nodes`、`node_edges`、`node_runs`、`node_leases`）；协作与事件 2（`task_requests` 请求表（v33，取代通知 / 提问 / 互问三表，`kind` = notice / ask / consult）、`task_events`）；产物与审计 2（`task_artifacts`、`agent_tool_audit`）；会话与调度 2（`agent_sessions`、`dispatches`）。
 - **全局 13 表**：元数据（`global_meta`、`schema_migrations`、`global_settings`）+ 8 张 `global_*` 同构设计表 + 规范化 Skill 包（`skill_packages`、`skill_package_files`）。
-- **工作区约束**：`db/workspace/schema.sql` 终态 **22 表 · 37 索引 · 28 触发器**；全局 `db/global/schema.sql` **13 表 · 9 索引 · 22 触发器**。全部 `STRICT`；收紧 CHECK / UNIQUE / FK；发布版本行/节点/边/指派不可变触发器。
+- **工作区约束**：`db/workspace/schema.sql` 终态 **<!-- gen:ws-counts:start -->22 表 · 37 索引 · 28 触发器<!-- gen:ws-counts:end -->**；全局 `db/global/schema.sql` **<!-- gen:g-counts:start -->13 表 · 9 索引 · 22 触发器<!-- gen:g-counts:end -->**。全部 `STRICT`；收紧 CHECK / UNIQUE / FK；发布版本行/节点/边/指派不可变触发器。
 - **迁移**：`db/workspace/032_drop_agent_role.sql` 与 `db/global/025_drop_agent_role.sql`（调整 18）删除 `agents.role` / `global_agents.role` 两列，其余列与数据不变；`WORKSPACE_SCHEMA_VERSION = 32`、`GLOBAL_SCHEMA_VERSION = 25`。此前 `db/workspace/031_drop_unused_columns.sql`（T014 S5）删了 4 个零引用列：`agent_skills.source_root`、`agent_skills.validated_at`、`tasks.source_session_id`、`task_artifacts.created_by_agent_id`（表数 24 不变）。**此后 schema 变动仍按「schema.sql 终态 + 新迁移 + migrator 常量 + db/verify.mjs 计数/探针」四处同步**。
 - **会话模型**：`agent_sessions` 一行 = 一个会话（L1/L2/solo；status planned/running/idle/closed/failed；`session_key` × `graph_version` 绑定；`archived_at` 只作显示归档标记）。L0 主对话不入表；任务 L1 走顶层会话；V29/V30 修缮。
 - **状态机**：任务 5 态 `not_started/running/paused/completed/terminated`（`status` 字段），显示态由 `deriveNodeDisplayStatus` 派生（见 `shared/status.ts` 词表）；节点 DB 状态 `not_started/running/blocked/completed`；返工边 `max_iterations` + `cause_id` 幂等。
@@ -176,7 +179,7 @@
 
 ### 4.3 action / tool / 命令 / hooks
 
-- **66 条 action** = GLOBAL 13 + WORKSPACE 53；只读白名单 14(workspace) + 4(global)（T020 `link.open`、T024 `host.addresses` 本机地址候选）。action 表在 `transport/actions.ts`，入参规格在 `shared/action-contracts.ts`（一一对应，有守卫）。
+- **<!-- gen:actions-total:start -->66<!-- gen:actions-total:end --> 条 action** = GLOBAL <!-- gen:actions-global:start -->13<!-- gen:actions-global:end --> + WORKSPACE <!-- gen:actions-workspace:start -->53<!-- gen:actions-workspace:end -->；只读白名单 <!-- gen:readonly-ws:start -->14<!-- gen:readonly-ws:end -->(workspace) + <!-- gen:readonly-g:start -->4<!-- gen:readonly-g:end -->(global)（T020 `link.open`、T024 `host.addresses` 本机地址候选）。action 表在 `transport/actions.ts`，入参规格在 `shared/action-contracts.ts`（一一对应，有守卫）。
 - `link.open`（`host/domain/skills-config.ts` 的 `openLinkDomain`）：Markdown 链接的打开动作，不读写库、不推 revision；网址走系统浏览器，文件按工作区内外分宿主编辑器 / 系统默认程序；可执行类扩展名（`LINK_BLOCKED_EXTENSIONS`）不走系统默认程序，返回 `link.open/blocked-type`。
 - **48 原生工具**：`transport/tools.ts` 的 `runtimeSpecs`/`scopedTools` 表驱动；角色门禁 `when: visibleFor(...)`（L0/L1/L2），handler 内再验角色；写工具调用后 `noteChange`。
 - **6 条命令**：`transport/commands.ts`；**5 个 Hook**：`registerAutomation` 里 `on()`（provider-added / subagent.start/end / agent.status / tools.result）。
