@@ -15,7 +15,8 @@ export const barePathStartIn = (src: string): number => {
   for (const m of src.matchAll(new RegExp(BARE_PATH_START.source, 'g'))) { if (BARE_PATH_PRECEDED.test(src.slice(0, m.index))) return m.index; }
   return -1;
 };
-const BARE_PATH_RE = /^(~\/[^\s<]+|\/[^\s<]+)/;
+/* 路径字符不含反引号：行内代码前的 `/`（如 ``拆分/`noside` ``）不得被当成裸路径起点（T022 §14 C-48.6）。 */
+const BARE_PATH_RE = /^(~\/[^\s<`]+|\/[^\s<`]+)/;
 const HTML_ESC: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 const escapeHtml = (s: string): string => s.replace(/[&<>"']/g, (c) => HTML_ESC[c]);
 export const stripTrailingPunct = (raw: string): string => {

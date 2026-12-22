@@ -67,6 +67,9 @@ test('T020 barePathIn: absolute and ~/ paths are recognised up to the first whit
   assert.deepEqual(barePathIn('/tmp/t020 with space-1.txt, rest'), { raw: '/tmp/t020', href: '/tmp/t020' });
   assert.deepEqual(barePathIn('~/Documents/a.txt。'), { raw: '~/Documents/a.txt。', href: '~/Documents/a.txt' });
   assert.deepEqual(barePathIn('/tmp/a.txt'), { raw: '/tmp/a.txt', href: '/tmp/a.txt' });
+  /* T022 §14 C-48.6：行内代码前的 `/` 不是路径起点（路径字符不含反引号）。 */
+  assert.equal(barePathIn('/`pl-dyn-meta` 等特征串'), null);
+  assert.deepEqual(barePathIn('/`x`/tmp/a.txt'), null);
   assert.equal(barePathIn('worktree/docs/README.md'), null, 'relative path');
   assert.equal(barePathIn('example.com/x'), null, 'bare domain without protocol');
   assert.equal(barePathIn('/ alone'), null, 'a lone slash is not a path');

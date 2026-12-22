@@ -1,5 +1,4 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { homedir, networkInterfaces } from 'node:os';
 import { basename, dirname, extname, isAbsolute, join, resolve, sep } from 'node:path';
@@ -7,6 +6,7 @@ import { PilineError, assertCond, mustGet } from '../core/errors.js';
 import { readSchemaVersion, table, withImmediateTx, type Row } from '../core/db.js';
 import { resolveWorkspaceDataDir, resolveWorkspaceDbPath } from '../core/paths.js';
 import { type WorkspaceContext } from '../core/store-manager.js';
+import { readTailscaleIPv4 } from '../platform/open-with-system.js';
 import { PILINE_SKILLS } from '../skills.js';
 import { BINARY_EXTENSIONS, OwnedSkill, RESERVED_SKILL_SOURCES, SKILL_NAME_RE, looksBinary, ownedSkillNames, parseOwnedSkills, parseSkillFrontmatter, skillDescriptionOf, skillFilePathError, validateOwnedSkillRefs, validateOwnedSkills } from '../../shared/owned-skills.js';
 import { sanitizeNodeList } from '../../shared/wf-validate.js';
@@ -16,6 +16,7 @@ import { deleteSetting, getSetting, insertTaskEvent, setSetting } from '../repo/
 import { DEFAULT_TASK_COLUMNS, PROMPT_LAYER_NODE_TITLE, assertInsideTaskDir, normalizeTaskColumns, promptLayers, taskDirRoot } from './task-layout.js';
 import { padDisplayId } from '../repo/execution-repo.js';
 import { type SqlDb } from '../repo/sql-types.js';
+import { openWithSystemDetached, openWithSystemSync } from '../platform/open-with-system.js';
 export * from '../../shared/owned-skills.js';
 
 export const PROJECT_PROMPT_KEY = 'project_prompt', PROJECT_PROMPT_MAX_CHARS = 131072, DEFAULT_L1_AGENT_KEY = 'default_l1_agent';
@@ -471,7 +472,7 @@ export function fileOpenDomain(wctx: WorkspaceContext, p: Row = {}) {
   if (mode === 'probe') return { taskId, path: raw, channels: { dsh: true, system: true } };
   if (mode === 'system') {
     assertCond(process.platform === 'darwin', 'file.open/unsupported', `当前平台（${process.platform}）暂不支持系统打开。`);
-    spawn('open', [realTarget], { detached: true, stdio: 'ignore' }).unref();
+    openWithSystemDetached(realTarget);
     return { taskId, path: raw, opened: true };
   }
   throw new PilineError('file.open/mode', `mode 只支持 probe / system（收到 ${mode}）。`, 400);
@@ -482,13 +483,6 @@ export function fileOpenDomain(wctx: WorkspaceContext, p: Row = {}) {
 export const LINK_BLOCKED_EXTENSIONS: ReadonlySet<string> = new Set(['command', 'tool', 'inetloc', 'url', 'webloc', 'fileloc', 'terminal', 'workflow', 'action', 'jar', 'pkg', 'mpkg', 'scpt']);
 export const isLinkBlockedFile = (abs: string): boolean => LINK_BLOCKED_EXTENSIONS.has(extname(abs).slice(1).toLowerCase());
 
-function openWithSystemDefault(target: string): void {
-  const [cmd, args] = process.platform === 'darwin' ? ['open', [target]] : process.platform === 'linux' ? ['xdg-open', [target]] : [null, []];
-  assertCond(cmd, 'link.open/unsupported', `当前平台（${process.platform}）不支持系统打开。`);
-  const r = spawnSync(cmd!, args, { stdio: 'ignore', timeout: 8000 });
-  assertCond(!r.error && r.status === 0, 'link.open/failed', `系统打开失败（${cmd} ${r.error ? r.error.message : 'exit ' + r.status}）：${target}`);
-}
-
 /** Markdown 链接打开（global action link.open）：kind=url 用系统浏览器打开 http(s) 网址；kind=file 先确认文件存在，
  *  在传入的 workspacePath 内 → 返回 channel:'dsh'（由页面经宿主桥在编辑器里打开；forceSystem 时仍用系统程序），否则直接用系统默认程序打开。 */
 export function openLinkDomain(p: Row = {}) {
@@ -496,7 +490,7 @@ export function openLinkDomain(p: Row = {}) {
   if (kind === 'url') {
     const url = String(p.url ?? '').trim();
     assertCond(/^https?:\/\/\S+$/i.test(url), 'link.open/url', '只支持 http / https 网址。');
-    openWithSystemDefault(url);
+    openWithSystemSync(url);
     return { kind, channel: 'system', opened: true };
   }
   assertCond(kind === 'file', 'link.open/kind', `kind 只支持 url / file（收到 ${kind || '空'}）。`, 400);
@@ -514,7 +508,7 @@ export function openLinkDomain(p: Row = {}) {
   assertCond(isFile, 'link.open/not-found', `文件不存在：${abs}`);
   if (!forceSystem && ws && (abs === ws || abs.startsWith(ws + sep))) return { kind, channel: 'dsh', path: abs, opened: true };
   assertCond(!isLinkBlockedFile(abs), 'link.open/blocked-type', `不支持打开此类文件（可执行或会再打开任意地址的类型）：${abs}`);
-  openWithSystemDefault(abs);
+  openWithSystemSync(abs);
   return { kind, channel: 'system', path: abs, opened: true };
 }
 
@@ -534,10 +528,8 @@ export function localAddressCandidates(): Array<{ type: 'lan' | 'tailscale'; add
     else if (isPrivateV4(n.address)) push('lan', n.address);
   }
   if (!out.some((x) => x.type === 'tailscale')) {
-    try {
-      const r = spawnSync('tailscale', ['ip', '-4'], { encoding: 'utf8', timeout: 2000 });
-      for (const line of String(r.stdout || '').split('\n')) { const a = line.trim(); if (isCgnatV4(a)) push('tailscale', a); }
-    } catch { /* ignore: 无 tailscale 命令属正常环境 */ }
+    /* ST-07（T023）：系统调用只在 host/platform/；这里只拿结果做业务判定。 */
+    for (const a of readTailscaleIPv4()) if (isCgnatV4(a)) push('tailscale', a);
   }
   return out;
 }

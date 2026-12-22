@@ -8,29 +8,29 @@
 
 | 档 | 何时跑 | 包含 | 耗时 |
 |---|---|---|---|
-| commit | 每次提交前。钩子自动跑 `--staged`；`core.hooksPath` 设置前手动跑 `npm run gate` | `typecheck` → `build` → `tests` → `db-verify` → `gates-selftest` → `repo-shape` → `docs-links` → `css-color-literal`（登记顺序，按暂存路径选路） | 四道合计约 5.5 秒；全档含三个守卫与自测见附录 B 读数；时间盒 30 秒 |
-| push | 合入集成分支前 | `--tier commit` 同一批全量 | 同上 |
-| release | 发布预检 | `--tier commit` 同一批全量 | 同上 |
+| commit | 每次提交前。提交钩子自动跑 `--staged` | `typecheck` → `gates-selftest`（仅 `gates/**`）→ `repo-shape` → `docs-links`（登记顺序，按暂存路径选路） | 约 2–3 秒；时间盒 30 秒 |
+| push | 合入集成分支前（S5／R5 收口、发布预检） | commit 档全部 ＋ `build` → `tests` → `db-verify`（全量） | 约 40 秒 |
+| release | 发布预检 | 含 push 档全部（后续可登记发布/环境类检查） | 同 push |
 
-三档目前是同一批门禁；分档的意义在于以后把迁移、版本、环境类检查登记到 push／release 档而不拖慢每次提交。
+三档是**累积**的（commit ⊆ push ⊆ release）：`--tier <档>` 跑该档及更低档全部门禁。提交钩子只跑 commit 档的秒级检查；构建、全量测试与双库校验放在合入点由收口环节跑全量。`--staged` 只选 commit 档。
 
 ## 2. 门禁登记表
 
 与 `gates.yaml` 一致（8 条），顺序即执行顺序。机器可读版本见 `gates/README.md`（由 `--generate-readme` 生成）。
 
-| ID | 标题 | 触发面 | 命令 | 自测 | 判据 |
-|---|---|---|---|---|---|
-| `typecheck` | strict 类型检查 | `**` | `npx tsc --noEmit` | 同命令 | 退出 0，0 error |
-| `build` | 重建 `lib/` | `**` | `node scripts/build.mjs` | 同命令 | 退出 0 |
-| `tests` | 全量测试（读 `lib/`，含全部存量守卫） | `**` | `node --test tests/*/*.test.mjs` | 同命令 | 退出 0；0 fail |
-| `db-verify` | 双库五维不变量 | `**` | `node db/verify.mjs` | 同命令 | 退出 0；`ALL PASS` |
-| `gates-selftest` | 运行器与检查器自测 | `gates/**` | `node --test gates/node/tests/*.test.mjs` | 同命令 | 退出 0；0 fail |
-| `repo-shape` | 仓根一级条目在目录正典白名单内 | `**` | `node gates/node/repo-shape.mjs` | `node --test gates/node/tests/repo-shape.test.mjs` | 退出 0；白名单外 0 个 |
-| `docs-links` | 入口索引类文档的仓内路径存在 | `docs/README.md`、`docs/specs/ia/**` | `node gates/node/docs-links.mjs` | `node --test gates/node/tests/docs-links.test.mjs` | 退出 0；不存在 0 个 |
-| `css-color-literal` | 非令牌样式表硬编码色值基线 | `src/client/styles/**`、`gates/**` | `node gates/node/css-color-literal.mjs` | `node --test gates/node/tests/css-color-literal.test.mjs` | 退出 0；5 份样式表现值≤基线 12/3/2/1/1，超出红并点名「文件:行」；基线在 `gates.yaml` waivers，只减不增，低于基线明示可下调 |
+| ID | 档 | 标题 | 触发面 | 命令 | 自测 | 判据 |
+|---|---|---|---|---|---|---|
+| `typecheck` | commit | strict 类型检查 | `**` | `npx tsc --noEmit` | 同命令 | 退出 0，0 error |
+| `build` | push | 重建 `lib/` | `**` | `node scripts/build.mjs` | 同命令 | 退出 0 |
+| `tests` | push | 全量测试（读 `lib/`，含全部存量守卫） | `**` | `node --test tests/*/*.test.mjs` | 同命令 | 退出 0；0 fail |
+| `db-verify` | push | 双库五维不变量 | `**` | `node db/verify.mjs` | 同命令 | 退出 0；`ALL PASS` |
+| `gates-selftest` | commit | 运行器与检查器自测 | `gates/**` | `node --test gates/node/tests/*.test.mjs` | 同命令 | 退出 0；0 fail |
+| `repo-shape` | commit | 仓根一级条目在目录正典白名单内 | `**` | `node gates/node/repo-shape.mjs` | `node --test gates/node/tests/repo-shape.test.mjs` | 退出 0；白名单外 0 个 |
+| `docs-links` | commit | 入口索引类文档的仓内路径存在 | `docs/README.md`、`docs/specs/ia/**` | `node gates/node/docs-links.mjs` | `node --test gates/node/tests/docs-links.test.mjs` | 退出 0；不存在 0 个 |
+| `css-color-literal` | commit | 非令牌样式表硬编码色值基线 | `src/client/styles/**`、`gates/**` | `node gates/node/css-color-literal.mjs` | `node --test gates/node/tests/css-color-literal.test.mjs` | 退出 0；5 份样式表现值≤基线 12/3/2/1/1，超出红并点名「文件:行」；基线在 `gates.yaml` waivers，只减不增，低于基线明示可下调 |
 
 - 前四条的 `test` 字段与 `check` 相同：它们本身就是可复跑的检查，没有更底层的自测层；「会红」由反向探针证明（见 §5 与任务目录证据）。
-- 脚本入口 `npm run gate` ＝ `node gates/run.mjs --tier commit`（`package.json` 只保留这一个门禁脚本）。
+- 脚本入口 `npm run gate` ＝ `node gates/run.mjs --tier push`（全量，含 commit 档；`package.json` 只保留这一个门禁脚本）。
 - 两个新守卫的检查器入口只做读参数、打印、退出码；规则是纯函数（`rule()`），自测只测纯函数与解析函数。扫描到 0 条、白名单解析为空一律判空转（退出 2），不静默通过。
 - `repo-shape` 解析 `docs/engineering/repo-layout.md`「三、红线」里的固定锚点行「仓根只允许（一级条目白名单）」，该行格式勿改；gitignored 的条目不计。`docs-links` 只扫以 `docs/`、`src/`、`gates/`、`tests/`、`scripts/`、`db/` 开头的仓内路径与 `./`、`../` 相对链接，含 `*`、`<`、`{` 的示意路径不扫。
 - 存量守卫不单独登记：它们是 `tests` 门禁的一部分，清单见附录 A。
@@ -38,9 +38,9 @@
 ## 3. 运行方式
 
 ```sh
-npm run gate                        # 全量（commit 档）
+npm run gate                        # 全量（push 档，含 commit 档：类型检查、构建、全量测试、双库校验与守卫）
 node gates/run.mjs --gate tests     # 定向：只跑一条
-node gates/run.mjs --staged         # 按暂存路径选路（提交钩子用）
+node gates/run.mjs --staged         # 按暂存路径选 commit 档（提交钩子用）
 node gates/run.mjs --validate       # 校验登记文件
 node gates/run.mjs --generate-readme # 由登记源生成 gates/README.md
 ```
@@ -53,6 +53,7 @@ node gates/run.mjs --generate-readme # 由登记源生成 gates/README.md
 ### 提交钩子
 
 - 钩子文件 `gates/githooks/pre-commit` 已入库且可执行；只调 `node gates/run.mjs --staged` 并透传退出码，不含规则。
+- 钩子只跑 commit 档的秒级门禁（`typecheck`、`gates-selftest`（仅 `gates/**`）、`repo-shape`、`docs-links`）；**构建、全量测试与双库校验（push 档）不随每次提交跑**，在合入集成分支前（收口环节／发布预检）由 `npm run gate` 跑全量。施工中改了源码仍须先 `node scripts/build.mjs` 再提交 `lib/`（R11），钩子不替你重建。
 - 钩子里的 `node` 只从 `PATH` 找；找不到时按序把 `/opt/homebrew/bin`、`/usr/local/bin` 加进 `PATH` 再找；仍找不到则打印「钩子找不到 node，请设 PATH 或经授权用 --no-verify 并在提交说明留痕」并退出 2，**不静默放行**。不写机器专属的绝对 `node` 路径，不提供跳过开关。
 - 设置 `core.hooksPath` 后，必须在一个**真实终端**里做一次提交验证钩子确实在跑（看退出码与输出）；DSH 沙箱的 `PATH` 可能不含 `node`，沙箱内验证不作数。
 - 装法（仓库级配置，T017 R5 合并后在仓根设置一次）：`git config core.hooksPath gates/githooks`。核对：`git config --get core.hooksPath` 应输出 `gates/githooks`。
@@ -198,3 +199,20 @@ node gates/run.mjs --generate-readme # 由登记源生成 gates/README.md
 | tests/unit/task-filter.test.mjs | 否 | 任务筛选纯函数：状态多选、未完成快捷项、聚焦、偏好迁移；末条核已删导出不复存在（属重构收口的行为断言，非成文规则） | 无（行为测试） | status multi-select: checked statuses pass, unchecked are hidden; full selection filters nothing；removed zen/focus exports are gone |
 | tests/unit/task-groups.test.mjs | 否 | 任务分组排序纯函数：按 graphId 分组、组内 rank、组间受阻优先、不改输入 | 无（行为测试） | taskRank: human-blocked < any-blocked < running < not_started < rest; legacy status names map through taskStatusOf；grouping: by graphId with ungrouped fallback; missing graphName uses the injected label |
 | tests/unit/task-list-prefs.test.mjs | 否 | 手风琴偏好、负责人会话解析、归档标记纯函数 | 无（行为测试） | accordion prefs: legacy tasks array keeps its first entry as openTaskId, junk collapses all；ownerSessionIdOf: task l1SessionId wins, otherwise the task owner / L1 instance session is used |
+
+## 附录 D · T023 追记（2026-12-22，技术债重构；只追加，不改 T017 盘点表）
+
+`gates.yaml` 未改；以下守卫都落在 `tests` 门禁内，均经 Geeson 逐条确认（T023-3 / T023-5 / T023-6），反向探针日志见 `.piline/tasks/261222-T023/evidence/`。
+
+| 守卫 | 文件 | 守什么 | 依据 | 探针 |
+|---|---|---|---|---|
+| M1 | `tests/integration/import-graph.test.mjs` ST-07 | `src/host/domain/**` 不引入 `node:child_process`、不调用 `spawn` / `spawnSync` | `AGENTS §2` domain 行；`architecture.md §1.1` | `evidence/p2/reverse-probe-M1-M2.log` |
+| M2 | 同上 ST-02 扩规则 | `src/host/platform/**` 不 import `repo/`、`domain/`、`transport/` 与 host 根模块 | `architecture.md §1.1` 平台适配行 | 同上 |
+| M3 | `tests/integration/architecture-doc.test.mjs` | 源文件数桩 107 → 108（数值同步，非放宽） | 同文件既有口径 | 既有 |
+| M4 | `tests/client/workspace-files-menu.test.mjs` | 右键菜单 7 条现状行为锁（真实挂载，Chromium 缺席即沿用夹具 skip 规则） | TD-T019-01；R16 | `evidence/p1/reverse-probe-escape.log` |
+| M5 | `tests/client/r16-outside-close-guard.test.mjs` | `src/client/**` 无字面量 `addEventListener('click'` 自写点外关闭；豁免 `bridge/resource.tsx`（Markdown 链接捕获委托，T023-6 批准） | `AGENTS §5-R16` | `evidence/p4/reverse-probe-m5-m6.log` |
+| M6 | `tests/integration/import-graph.test.mjs` ST-04 | `: any` 棘轮 180 → 148、`as any` 26 → 23（只收紧） | `AGENTS §1` 禁 `any` 兜底 | 同上 |
+| M7 | 删 `tests/unit/canvas-orientation.test.mjs`、`task-drawer-core` 的 `#208` | 随死导出 `taskFlowLayout` 删除 6 条只测它的用例 | TD-T018-02 | 删后 grep 0 残留 |
+| M8 | `tests/client/primitives-live-rules.test.mjs` | `primitives.css` 中 `.pl-button:disabled`、`.pl-ctxmenu button`、`.pl-ctxmenu button:hover` 三条活规则存在 | TD-T018-01 | `evidence/p3/reverse-probe-m8.log` |
+
+附录 C 的 `import-graph.test.mjs` 行仍写 `≤180 / ≤26`，是 T017 盘点时点的读数；现值以本附录 M6 为准。

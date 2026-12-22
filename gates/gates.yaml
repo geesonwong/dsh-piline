@@ -12,7 +12,7 @@ gates:
   doc: docs/engineering/gates.md
 - id: build
   title: 重建 lib/ 产物（AGENTS.md §4 门禁 2）
-  tier: commit
+  tier: push
   trigger:
   - '**'
   check: node scripts/build.mjs
@@ -20,7 +20,7 @@ gates:
   doc: docs/engineering/gates.md
 - id: tests
   title: 全量测试，读 lib/ 产物（AGENTS.md §4 门禁 3）
-  tier: commit
+  tier: push
   trigger:
   - '**'
   check: node --test tests/*/*.test.mjs
@@ -28,7 +28,7 @@ gates:
   doc: docs/engineering/gates.md
 - id: db-verify
   title: 双库五维不变量（AGENTS.md §4 门禁 4）
-  tier: commit
+  tier: push
   trigger:
   - '**'
   check: node db/verify.mjs

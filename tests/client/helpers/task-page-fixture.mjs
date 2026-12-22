@@ -31,7 +31,7 @@ export const cssRule = (name, css = tasksCss) => {
 export const rule = (name, css = tasksCss) => { const body = cssRule(name, css); assert.ok(body, `.${name} rule exists`); return body; };
 export const theme = (name, css = tokensCss) => new RegExp(`\\[data-pl-theme="${name}"\\]\\{([^}]*)\\}`).exec(css)?.[1] || '';
 export const mustTheme = (name, css = tokensCss) => { const body = theme(name, css); assert.ok(body, `${name} theme block exists`); return body; };
-export const hoverRule = (css = tasksCss) => /\.pl-track-cell:hover,\.pl-track-cell:focus-within,\.pl-track-cell\.is-active\{([^}]*)\}/.exec(css)?.[1] || '';
+export const hoverRule = (css = tasksCss) => /\.pl-track-cell.is-hot,\.pl-track-cell:focus-within,\.pl-track-cell\.is-active\{([^}]*)\}/.exec(css)?.[1] || '';
 export const has = (s, re, what = '') => assert.ok(re.test(s), `缺少：${what}`);
 export const num = (re, css = tokensCss) => Number(re.exec(css)?.[1]);
 

@@ -100,17 +100,14 @@ export function priorityColorKey(value: unknown): string | null {
 }
 
 /* ===== Avatar colors & task progress segments ===== */
-export const MACARON_COLORS = ['#FCA5A5', '#FDBA74', '#FDE68A', '#BEF264', '#86EFAC', '#5EEAD4', '#7DD3FC', '#93C5FD', '#A5B4FC', '#C4B5FD', '#F0ABFC', '#F9A8D4'];
+/* T022：色值集中在 avatar-palette.ts；这里只留取值逻辑。 */
+import { paletteColorFor } from './avatar-palette.js';
 const ALPHA = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
 
-export function macaronFor(seed: unknown): string {
-  let x = 0; for (const ch of String(seed || '?')) x = (x * 31 + ch.charCodeAt(0)) >>> 0;
-  return MACARON_COLORS[x % MACARON_COLORS.length];
-}
-
+/* 已保存的底色原样显示（含色板外的旧值，不迁移）；没保存过底色的按名字推导出色板内的固定色。 */
 export const avatarBg = (agent: TaskLike | null | undefined): string => {
-  const c = String(agent?.avatarColor || '').toUpperCase();
-  return MACARON_COLORS.includes(c) ? c : macaronFor(agent?.avatarSeed || agent?.name || '?'); };
+  const c = String(agent?.avatarColor || '').trim().toUpperCase();
+  return /^#[0-9A-F]{6}$/.test(c) ? c : paletteColorFor(agent?.name || agent?.avatarSeed || '?'); };
 
 export const randomSeed = (): string => Array.from({ length: 8 }, () => ALPHA[Math.floor(Math.random() * ALPHA.length)]).join('');
 

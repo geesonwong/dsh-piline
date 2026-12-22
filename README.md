@@ -92,7 +92,7 @@ Agent 在 **PiLine** 面板的 Agent 页维护：显示名、角色、提示词�
 
 完整分层架构、双库 v32 / v25 数据模型、Client 组件体系与「改什么去哪里」二次开发速查表见 **[docs/engineering/architecture.md](docs/engineering/architecture.md)**。
 
-每次代码改动后必须通过**开发门禁**（依赖 Node.js 22.5+ 内置 `node:sqlite`）：
+每次合入前必须通过**开发门禁**全量检查（提交时钩子自动跑秒级门禁；构建、全量测试与双库校验在合入前跑；依赖 Node.js 22.5+ 内置 `node:sqlite`）：
 
 ```sh
 npm run gate   # 类型检查 → 构建 → 全量测试 → 双库不变量，按序执行，失败即停

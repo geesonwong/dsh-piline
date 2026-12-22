@@ -124,19 +124,28 @@ export function useReducedMotion(): boolean {
   return reduce;
 }
 
-/** ST-07：点外关闭的唯一实现（pointerdown/mousedown/focusin 由调用方按原语义指定）。 */
+/** ST-07：点外关闭的唯一实现（pointerdown/mousedown/focusin 由调用方按原语义指定；escape / resize 为 T023 新增的默认关闭能力）。 */
 export function useOutsideClose(
   ref: { current: Node | null } | null,
   onOutside: (e: Event) => void,
-  opts: { active?: boolean; event?: string; capture?: boolean; ignore?: (t: EventTarget | null) => boolean } = {},
+  opts: { active?: boolean; event?: string; capture?: boolean; ignore?: (t: EventTarget | null) => boolean; escape?: boolean; resize?: boolean } = {},
 ): void {
-  const { active = true, event = 'mousedown', capture = false, ignore } = opts; const handler = useRef(onOutside);
+  const { active = true, event = 'mousedown', capture = false, ignore, escape = false, resize = false } = opts; const handler = useRef(onOutside);
   handler.current = onOutside;
   useEffect(() => {
     if (!active) return;
     const on = (e: Event) => {
       const t = e.target; if (ignore ? ignore(t) : ref?.current?.contains(t as Node)) return;
       handler.current(e); };
-    document.addEventListener(event, on, capture); return () => document.removeEventListener(event, on, capture);
-  }, [active, event, capture]);
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') handler.current(e); };
+    const onResize = () => handler.current(new Event('resize'));
+    document.addEventListener(event, on, capture);
+    if (escape) document.addEventListener('keydown', onKey);
+    if (resize) window.addEventListener('resize', onResize);
+    return () => {
+      document.removeEventListener(event, on, capture);
+      if (escape) document.removeEventListener('keydown', onKey);
+      if (resize) window.removeEventListener('resize', onResize);
+    };
+  }, [active, event, capture, escape, resize]);
 }

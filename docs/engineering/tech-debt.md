@@ -125,6 +125,8 @@
 - **证据**：`git show 2040be0 -- src/host/domain/skills-config.ts`；`grep -n 'child_process\|openLinkDomain' src/host/domain/skills-config.ts`。
 - **建议**：另立重构卡把链接打开迁到独立模块并下沉系统调用；S3 说明原因是源文件数守卫写死 106（`tests/integration/architecture-doc.test.mjs`），迁移时要同步该计数。
 - **状态**：待评估
+- **更新**：2026-12-22 由 T023 · R3 P2 处理：系统调用下沉到 `src/host/platform/open-with-system.ts`（`openWithSystemSync` 同步等待、`openWithSystemDetached` 不等待），`openWithSystemDefault` 删除；口径勘误：原条目只点 `spawnSync` 1 处，实测 domain 层共 2 处调用（`fileOpenDomain` 的 `spawn('open')` 一并迁出）。守卫：`import-graph.test.mjs` ST-07（M1）与 ST-02 的 platform 规则（M2）。
+- **状态（2026-12-22 更新）**：已处理（T023 P2）
 
 ## TD-T020-02 · 字典总数写死在 5 个测试文件，每新增一键要同步十余条断言
 
@@ -159,6 +161,8 @@
 - **证据**：`grep -rn "pl-drawer-menu" src/client --include=*.tsx --include=*.ts` → 0 命中；`grep -rc "pl-drawer-menu" src/client/styles/primitives.css` → 4。
 - **建议**：删这 4 处片段（`primitives.css` 不在 T018 写域，未动）。
 - **状态**：待评估
+- **更新**：2026-12-22 由 T023 · R3 P3 处理：删除 `primitives.css` 里 4 处 `.pl-drawer-menu .pl-mi` 选择器片段（`.danger`、`:disabled`、基础、`:hover`），同规则其余选择器保留；`grep -c pl-drawer-menu src/client/styles/primitives.css` → 0。
+- **状态（2026-12-22 更新）**：已处理（T023 P3）
 
 ## TD-T018-02 · `taskFlowLayout` 在客户端已无调用，只剩单测在用
 
@@ -169,6 +173,8 @@
 - **证据**：`grep -rc "taskFlowLayout" src tests` 只命中 `canvas-math.ts`（定义）、`TaskDetailDrawer.tsx`（1 处，注释里说明已不用）与上述两个测试文件；`grep -c "taskFlowLayout" lib/client.js` → 0（已被构建摇掉）。
 - **建议**：确认无外部调用方后，连同两处单测一起删除。`canvas-math.ts` 在 T018 写域内，但删导出超出「收口与小调整」的范围，未擅动。
 - **状态**：待评估
+- **更新**：2026-12-22 由 T023 · R3 P3 处理：删除 `canvas-math.ts` 的 `taskFlowLayout` 与只测它的 6 个用例（`tests/unit/canvas-orientation.test.mjs` 整文件 5 个、`task-drawer-core.test.mjs` 的 `#208` 1 个），`TaskDetailDrawer.tsx:190` 注释去掉提法；`grep -rn "taskFlowLayout" src tests lib/client.js` → 0。
+- **状态（2026-12-22 更新）**：已处理（T023 P3）
 
 ## TD-T018-03 · 决策弹框盖在任务抽屉上时，点弹框会触发抽屉的「点外关闭」
 
@@ -178,6 +184,7 @@
 - **影响**：人想「看着任务详情做裁决」时被弹走，得重新打开抽屉；改前（`2365c7f` 基线构建）即可复现，不是 T018 引入。
 - **证据**：`.piline/tasks/261222-T018/截图/before-drawer-T011-text-buttons.png`（基线构建，T011 抽屉打开）→ 打开 T016 裁决弹框后抽屉消失（`before-dlg-wide-770.png`）；S3 装载页自测亦复现（`harness/log-m4act-after.txt`）。
 - **建议**：抽屉的点外关闭把弹框容器（及其 overlay 挂载点）视为「内部」，或在弹框打开期间暂停抽屉的点外关闭。
+- **状态**：已修复 T022（第一层 `b7ca555`：点外关闭 ignore 限定 `.pl-root, .pl-overlay-host`；彻底修复 `82dee0c`：面板内决策弹框挂在 `.pl-root` 子树而非 `.pl-overlay-host`，`ignoreClose` 增加浮层类名单 `.pl-overlay-host, .pl-ov-scope, .pl-modal`；守卫见 `tests/client/task-page-list-dock.test.mjs` 调用形态断言 ＋ R16 反向断言，引用更新见 S4 第 5 轮报告 §七）
 
 ## TD-T019-01 · WorkspaceFiles 残留 any 兜底与自写点外关闭
 
@@ -188,6 +195,8 @@
 - **证据**：`grep -n "useState<any>" src/client/features/tasks/TaskDetailDrawer.tsx` → 3 处；`grep -n "window.addEventListener('click'" src/client/features/tasks/TaskDetailDrawer.tsx` → 1 处。
 - **建议**：另立杂务清理；T018、T019 都在改同文件，待两任务合入后再动，避免叠加冲突。
 - **状态**：待评估
+- **更新**：2026-12-22 由 T023 · R3 P4 处理：`data` / `menu` 两处 `useState<any>` 改为显式 `WsTree` / `WsMenu` 类型；右键菜单的点外 / Escape / resize 关闭改走 `useOutsideClose`（新增默认关闭的 `escape` / `resize` 选项，指针事件用 `click`），自挂的 window click/resize/keydown 监听删除。
+- **状态（2026-12-22 更新）**：已处理（T023 P4）
 
 ## TD-T019-02 · `piline_consult` 标题必填的调用规程没有同步进环节 Skill
 
@@ -235,3 +244,66 @@
 - **状态**：待评估
 - **更新 2026-12-22**：状态：待评估 → 已立项 T024（T024 需求文档 `docs/product/requirements/T024.md` 引用本条）
 - **更新 2026-12-22**：状态：已立项 T024 → 已修复 T024@5c476a0（AGENTS.md §1、§8 第 5 步）＋仓外 gs-dsh-restart 由 L1 经 Geeson 授权（T024-5 选 A）覆盖完成（覆盖前与备份逐字节核对，现文件与备份差 2 行即口径行），闭环
+
+## TD-T022-01 · 头像相关组件里残留硬编码色值，违反 R10
+
+- **发现于**：T022 · S1 需求摸底 · 2026-12-22
+- **位置**：`src/client/components/Avatar.tsx`（首字母兜底的文字色）；`src/client/features/workflows/SessionManageModal.tsx`（三处默认底色）；`src/client/styles/primitives.css`（`.pl-avatar`、`.pl-avatar-fallback` 的白底与文字色）
+- **现象**：头像兜底与默认底色直接写了十六进制色值，没有走 `--pl-*` 令牌；台账 TD-T019-03 已记「全仓没有通用硬编码色值守卫」，所以长期门禁抓不到。
+- **影响**：主题切换时这些位置不变色；与 `AGENTS.md` §5-R10「样式只用 `--pl-*` 令牌」不符。
+- **证据**：`grep -n "#0f172a" src/client/components/Avatar.tsx src/client/styles/primitives.css`；`grep -n "#475569" src/client/features/workflows/SessionManageModal.tsx`（3 处）。
+- **建议**：T022 第 2.1 项换头像风格时会动 `Avatar.tsx` 与底色表，可顺带评估把这几处改为令牌；`SessionManageModal.tsx` 与 `primitives.css` 不在 T022 必改范围，未动。
+- **状态**：待评估
+
+## TD-T023-01 · 入口文档的源文件数与守卫桩漂移
+
+- **发现于**：T023 · R1 诊断 · 2026-12-22
+- **位置**：`AGENTS.md` §1（写「100 个 TS/TSX」）与 `docs/engineering/architecture.md` 快照说明（写「桩 106」）
+- **现象**：源文件数守卫（`architecture-doc.test.mjs`）与实测在 P2 前为 107，两处文档分别为 100 / 106；P2 新增 `host/platform/` 后实测与桩为 108。
+- **影响**：新 Agent 按文档建立的心智数与守卫不一致，改文件时误判桩值。
+- **建议**：文档以守卫桩为唯一事实；每次动桩同步两处。
+- **更新**：2026-12-22 由 T023 处理：`AGENTS.md` §1 更正为 108（P4）；`architecture.md` 快照行追加 108（P2）。
+- **状态（2026-12-22 更新）**：已处理（T023 P2/P4）
+
+## TD-T023-02 · 全仓仍有约 10 处 `useState<any>` 兜底（TaskDetailDrawer 之外）
+
+- **发现于**：T023 · R1 诊断 · 2026-12-22
+- **位置**：`src/client/**` 多个组件（TaskDetailDrawer 的 2 处已由 T023 P4 收口）
+- **现象**：`useState<any>` 不在 ST-04 的 `:\s*any` 统计口径内（无冒号），现有棘轮看不见它。
+- **影响**：字段漂移不报错，与「禁 any 兜底」的 §1 约定不符。
+- **建议**：另立卡逐个收成显式类型；可先把 `useState<any>` 纳入棘轮统计口径再收紧。
+- **状态**：待评估
+
+## TD-T023-03 · 右键菜单行为锁在没有 headless Chromium 的机器上会静默跳过
+
+- **发现于**：T023 · R4 验收 · 2026-12-22
+- **位置**：`tests/client/workspace-files-menu.test.mjs:228`（沿用 `tests/client/helpers/task-page-fixture.mjs` 的「未找到 headless Chromium 即 skip」规则）
+- **现象**：本机有 Chromium，全量读数 skipped 0；换一台没装 headless Chromium 的机器，C-1～C-6 这把行为锁会整条 skip，门禁仍绿。
+- **影响**：P4 改过的点外关闭机制在那类机器上失去自动回归保护，且没有任何提示。
+- **建议**：行为锁类用例缺渲染器时显式 fail（同文件对 `react-dom` 缺失已是显式 fail），或在门禁汇总里把 skipped>0 当告警。
+- **状态**：待评估
+
+## TD-T023-04 · `useOutsideClose` 传入 `ignore` 后不再检查「点在内部」
+
+- **发现于**：T023 · R4 验收（C-8 取证）· 2026-12-22
+- **位置**：`src/client/store/piline-store.tsx` 的 `useOutsideClose`：`if (ignore ? ignore(t) : ref?.current?.contains(t)) return;`
+- **现象**：只要调用方传了 `ignore`，容器内的点击是否「在里面」完全由调用方的 `ignore` 决定，hook 自己不再做 `contains` 判断。T023 未改这段逻辑（基线与现版行为逐项相同）。
+- **影响**：新调用方容易以为「内部自动不算点外」，漏写内部判断就会点里面也关闭。现有 2 处传 `ignore` 的调用方各自写对了。
+- **建议**：另立小卡评估是否把 `contains` 与 `ignore` 改成「任一命中即忽略」，改前需逐个核对现有调用方语义。
+## TD-T024-01 · 门禁检查器的入口判断用未解码 pathname，中文与空格路径下静默通过（存量 2 处）
+
+- **发现于**：T024 · S3 M3 复核（Neo）· 2026-12-22
+- **位置**：`gates/node/docs-links.mjs:62`、`gates/node/repo-shape.mjs:59`
+- **现象**：入口比较用 `resolve(process.argv[1]) === new URL(import.meta.url).pathname`；检出路径含中文或空格时 `pathname` 是 percent-encoded、与解码后的 `argv[1]` 不相等，`main()` 不执行，检查器零输出退出码 0，运行器汇总显示 PASS（kit-gate §3-8 不允许静默通过）。
+- **影响**：仓放在含中文/空格路径下时，这两条守卫空转且无提示。
+- **证据**：`.piline/tasks/261222-T024/evidence/M3-review/preexisting-chinese-path.txt`；同类缺陷在 `css-color-literal` 上已由 T024 修复（`c25a95e`，改用 `fileURLToPath`）。
+- **建议**：两处入口比较改 `fileURLToPath(import.meta.url)`，并各补一条中文路径前提回归自测。
+- **状态**：待评估
+
+## TD-T024-02 · css-color-literal 的色值正则会把 `mask: url(#abc)` 类 SVG 片段引用误报为色值
+
+- **发现于**：T024 · S3 M3 复核（Neo）· 2026-12-22
+- **位置**：`gates/node/css-color-literal.mjs` 的 COLOR 正则（`#[0-9a-fA-F]{3,8}\b`）
+- **现象**：`url(#fragment)` 形态的 SVG 片段引用（clip-path／mask）会被当成十六进制色值命中；当前 5 份样式表没有这类写法，不影响现有基线，但后续引入即误报。
+- **建议**：命中前剔除 `url(#…)` 片段引用，或在自测里加反例。
+- **状态**：待评估

@@ -37,10 +37,12 @@ export function NodeTrack({ task, agents, ctx, openTask, setToast, instances }: 
   const cells = trackCells(task, nodeDisplayStatus);
   const taskStatus = taskStatusOf(task);
   /* runner 入场 / 动作调度 / 视口观察 / 时间 tick / 定位与 CSS 令牌测量统一在 useTrackRunner（全部 hook 在提前 return 之前）。 */
-  const { anchor, terminalState, viewport, runnerPos, enterPhase, move, now, cellsRef, cellRefs, runnerRef, runnerInView } = useTrackRunner(task, taskStatus, cells);
+  const { anchor, terminalState, viewport, runnerPos, enterPhase, move, now, cellsRef, cellRefs, runnerRef, runnerInView, armed, onBandEnter, onBandLeave } = useTrackRunner(task, taskStatus, cells);
   const [hoveredId, setHoveredId] = useState<string | null>(null), [focusedId, setFocusedId] = useState<string | null>(null);
-  /* 调整 26：以下 state / effect 全部放在任何提前 return 之前（hooks-order 守卫）。 */
-  const activeId = hoveredId ?? focusedId;
+  /* 调整 26：以下 state / effect 全部放在任何提前 return 之前（hooks-order 守卫）。
+     T022 M4：卡带两态节奏在 useTrackRunner（armed，令牌计时）；默认态 hover 只轻微高亮，armed 后 hover 才展开；键盘聚焦不受计时限制。 */
+  const hotId = armed ? hoveredId : null;
+  const activeId = hotId ?? focusedId;
   /* 调整 26 掀卡：离开动画播完之前层级保持最前，播完（定时器，与令牌同长）才回落；快速来回用「上一个激活 id」做状态机。 */
   const [leavingId, setLeavingId] = useState<string | null>(null);
   const leaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null), prevActiveRef = useRef<string | null>(null);
@@ -92,12 +94,11 @@ export function NodeTrack({ task, agents, ctx, openTask, setToast, instances }: 
   } as React.CSSProperties;
   /* 墨笔小人：只有任务 running 且环节在进行时才播片段；离开视口的观察（useInViewport）由 useTrackRunner 承接，这里按 runnerInView 暂停动画。 */
   const clipStatus = runnerClipStatusFor(taskStatus);
-
   return (
     <div className="pl-track" onClick={e => e.stopPropagation()}>
       <div className="pl-track-scroll">
         <div className="pl-track-inner">
-          <div className="pl-track-cells" ref={cellsRef}>
+          <div className="pl-track-cells" ref={cellsRef} data-testid="node-track" onMouseEnter={onBandEnter} onMouseLeave={onBandLeave}>
             <div className="pl-track-runway" aria-hidden="true" style={runwayStyle} />
             {cells.map((c, i) => {
               const { who, label: ownerLabel } = whoOf(c);
@@ -152,7 +153,8 @@ export function NodeTrack({ task, agents, ctx, openTask, setToast, instances }: 
                 <div
                   key={c.id}
                   ref={(el: HTMLDivElement | null) => { cellRefs.current[i] = el; }}
-                  className={'pl-track-cell ' + trackToneClass(c.status) + (full ? ' is-active' : '') + (front && !full ? ' is-leaving' : '')}
+                  className={'pl-track-cell ' + trackToneClass(c.status) + (full ? ' is-active' : '') + (front && !full ? ' is-leaving' : '') + (!armed && hoveredId === c.id && focusedId !== c.id ? ' is-warm' : '')}
+                  data-testid="node-track-card"
                   style={{ ...(front ? trackExpandedBox(box, viewport.width, viewport.minExpanded) : { width: box.width, left: box.left }), zIndex: front ? layout.topZ : box.z, '--pl-track-tilt': `${box.tiltDeg}deg`, '--pl-track-dip': `${box.dipDeg}deg` } as React.CSSProperties}
                   role="button"
                   tabIndex={0}

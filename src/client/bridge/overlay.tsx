@@ -23,7 +23,8 @@ export function OverlayMount() {
   return items.length ? h('div', { className: 'pl-overlay-host', 'data-pl-theme': theme.resolved, lang: langAttr() }, items) : null;
 }
 
-const viewport = (): Rect => ({ left: 0, top: 0, width: window.innerWidth, height: window.innerHeight });
+export const viewportRectOf = (): Rect => ({ left: 0, top: 0, width: window.innerWidth, height: window.innerHeight });
+const viewport = viewportRectOf;
 const rectOf = (el: any, selector: string): Rect | null => {
   const r = el?.closest?.(selector)?.getBoundingClientRect();
   return r && r.width > 0 && r.height > 0 ? { left: r.left, top: r.top, width: r.width, height: r.height } : null; };
