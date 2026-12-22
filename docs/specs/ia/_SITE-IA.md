@@ -17,6 +17,13 @@
 
 面板壳：工作区面板 `src/client/features/shells/WorkspacePanel.tsx`（挂为宿主侧栏），全局面板 `src/client/features/shells/GlobalPanel.tsx`（挂宿主 `main` 槽位）；公共壳件 `src/client/features/shells/PanelShell.tsx`；挂载入口 `src/client/index.tsx`。
 
+## 宿主挂载位（T022 新增）
+
+| 挂载点 | 宿主槽位 | 入口文件 | 说明 |
+|---|---|---|---|
+| 聊天区右上角「待决策」按钮 | `conversation.session.header.actions`（id `piline.inbox`） | `src/client/features/gate/ChatInboxButton.tsx` | 仅 PiLine 会话且有待决策时显示；角标＝卡片数；点击弹最新一张 |
+| 全屏决策弹框 | `shell.overlay`（id `piline.fullscreenDecision`） | 同上（`FullscreenDecisionMount`） | 遮罩盖住整个 DSH；与插件页共用 `DecisionPanel` |
+
 ## 斜杠命令（6 条）
 
 来源：`src/host/transport/commands.ts`。命令只在**新开的会话**里可见。

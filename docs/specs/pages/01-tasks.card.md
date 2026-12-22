@@ -28,6 +28,12 @@
 - 分组为「无」时不显示组标题、任务平铺；倒序只反转组的先后，「未填写」组恒排最后；看板视图不显示「分组」按钮，也不受分组模式影响。（T020）
 - 测试锚点（验收契约 `.piline/tasks/261222-T020/验收/T020.md` §0.3）：`tasks-filter-{cycle,module,priority}` 及 `-menu`、`tasks-filter-option`、`tasks-group-button`、`tasks-group-menu`、`tasks-group-sort`、`tasks-group-option`、`tasks-group-head`、`tasks-task-row`、`tasks-empty-clear`、`tasks-view-board`、`tasks-view-list`。（T020）
 - 任务描述与 Task Note 的值按 Markdown 渲染，渲染容器不叠加 `pre-wrap`（叠了会把标签间换行再显示一次）。（T018）
+- 宽表任务行前没有三角展开列（任务编号是第一列）；点行内空白仍可展开／收起，点任务标题仍是打开详情侧栏；窄屏卡片视图的三角展开控件保留。（T022）
+- 宽表行内每一格内容上下居中：格内直接子元素统一 `vertical-align:middle`，同格与同行偏差 ≤1.5px。（T022）
+- 任务详情侧栏的「点外关闭」限定在插件页作用域：点 DSH 会话区／输入框／左栏不收；决策弹框及其遮罩（`.pl-overlay-host`）算内部；面板内空白、关闭按钮、Esc、点其他任务照常收。（T022，修复台账 TD-T018-03）
+- 环节卡带两态节奏：默认态 hover 只轻微高亮（`.is-warm`）不出大卡；鼠标进入卡带满 1 秒（`--pl-track-arm-ms`）进入「一碰就展开」，卡带内换卡不重新计时；离开整条卡带满 1 秒（`--pl-track-disarm-ms`）回默认态；键盘聚焦立即出大卡。（T022）
+- 测试锚点（验收契约 `.piline/tasks/261222-T022/验收/T022.md` §0）：`tasks-task-row`、`tasks-task-cell`、`tasks-drawer`、`node-track`、`node-track-card`、`pl-dyn-error`、`pl-dyn-timeline`。（T022）
+- 「动态」页签取数必须带会话号（`sessionId`）——不带会落到注册清单第一个工作区，任务必 not-found。（T022，修复台账 TD-T019-04 场景）
 - 任务详情抽屉头部只有图标按钮：升级（带新版本小圆点、提示含版本号）、编辑、打开会话、终止；悬停提示取自可访问名称；没有「更多」菜单。（T018）
 - 终止任务须两次点击：第一次进入「确认终止？」，2.5 秒无操作复原；已结束任务的终止按钮禁用。（T018）
 - 抽屉「节点流程」页用工作流页同一套自动排法（`src/client/lib/canvas-math.ts` 的 `wfLayout`），节点单列、按环节顺序，返工线从右侧绕出；不保留手工拖动位置。（T018）
