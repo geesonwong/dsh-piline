@@ -51,6 +51,20 @@ test('正例：全部 exit 0 → 退出 0，逐条 PASS', () => {
   assert.match(r.stdout, /2\/2 已跑，2 PASS，0 FAIL/);
 });
 
+test('选路：--tier 累积——commit 只跑 commit 档，push 包含 commit 档', () => {
+  const f = fixture(`gates:\n${GATE('fast', 'exit 0')}\n- id: slow\n  title: fixture slow\n  tier: push\n  trigger:\n  - '**'\n  check: exit 0\n  test: exit 0\n  doc: doc.md\nwaivers: []\n`);
+  const c = f.run(['--tier', 'commit']);
+  assert.equal(c.status, 0, c.stdout + c.stderr);
+  assert.match(c.stdout, /\[PASS\] fast/);
+  assert.doesNotMatch(c.stdout, /\[(PASS|FAIL)\] slow/);
+  assert.match(c.stdout, /1\/1 已跑/);
+  const p = f.run(['--tier', 'push']);
+  assert.equal(p.status, 0, p.stdout + p.stderr);
+  assert.match(p.stdout, /\[PASS\] fast/);
+  assert.match(p.stdout, /\[PASS\] slow/);
+  assert.match(p.stdout, /2\/2 已跑/);
+});
+
 test('正例：按登记顺序执行，并注入 GATES_ROOT', () => {
   const f = fixture(`gates:\n${GATE('probe-env', 'echo "root=$GATES_ROOT staged=[$GATES_STAGED_FILES]"')}\nwaivers: []\n`);
   const r = f.run(['--gate', 'probe-env']);

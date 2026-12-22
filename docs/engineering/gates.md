@@ -8,28 +8,28 @@
 
 | 档 | 何时跑 | 包含 | 耗时 |
 |---|---|---|---|
-| commit | 每次提交前。钩子自动跑 `--staged`；`core.hooksPath` 设置前手动跑 `npm run gate` | `typecheck` → `build` → `tests` → `db-verify` → `gates-selftest` → `repo-shape` → `docs-links`（登记顺序，按暂存路径选路） | 四道合计约 5.5 秒；全档含三个守卫与自测见附录 B 读数；时间盒 30 秒 |
-| push | 合入集成分支前 | `--tier commit` 同一批全量 | 同上 |
-| release | 发布预检 | `--tier commit` 同一批全量 | 同上 |
+| commit | 每次提交前。提交钩子自动跑 `--staged` | `typecheck` → `gates-selftest`（仅 `gates/**`）→ `repo-shape` → `docs-links`（登记顺序，按暂存路径选路） | 约 2–3 秒；时间盒 30 秒 |
+| push | 合入集成分支前（S5／R5 收口、发布预检） | commit 档全部 ＋ `build` → `tests` → `db-verify`（全量） | 约 40 秒 |
+| release | 发布预检 | 含 push 档全部（后续可登记发布/环境类检查） | 同 push |
 
-三档目前是同一批门禁；分档的意义在于以后把迁移、版本、环境类检查登记到 push／release 档而不拖慢每次提交。
+三档是**累积**的（commit ⊆ push ⊆ release）：`--tier <档>` 跑该档及更低档全部门禁。提交钩子只跑 commit 档的秒级检查；构建、全量测试与双库校验放在合入点由收口环节跑全量。`--staged` 只选 commit 档。
 
 ## 2. 门禁登记表
 
 与 `gates.yaml` 一致（7 条），顺序即执行顺序。机器可读版本见 `gates/README.md`（由 `--generate-readme` 生成）。
 
-| ID | 标题 | 触发面 | 命令 | 自测 | 判据 |
-|---|---|---|---|---|---|
-| `typecheck` | strict 类型检查 | `**` | `npx tsc --noEmit` | 同命令 | 退出 0，0 error |
-| `build` | 重建 `lib/` | `**` | `node scripts/build.mjs` | 同命令 | 退出 0 |
-| `tests` | 全量测试（读 `lib/`，含全部存量守卫） | `**` | `node --test tests/*/*.test.mjs` | 同命令 | 退出 0；0 fail |
-| `db-verify` | 双库五维不变量 | `**` | `node db/verify.mjs` | 同命令 | 退出 0；`ALL PASS` |
-| `gates-selftest` | 运行器与检查器自测 | `gates/**` | `node --test gates/node/tests/*.test.mjs` | 同命令 | 退出 0；0 fail |
-| `repo-shape` | 仓根一级条目在目录正典白名单内 | `**` | `node gates/node/repo-shape.mjs` | `node --test gates/node/tests/repo-shape.test.mjs` | 退出 0；白名单外 0 个 |
-| `docs-links` | 入口索引类文档的仓内路径存在 | `docs/README.md`、`docs/specs/ia/**` | `node gates/node/docs-links.mjs` | `node --test gates/node/tests/docs-links.test.mjs` | 退出 0；不存在 0 个 |
+| ID | 档 | 标题 | 触发面 | 命令 | 自测 | 判据 |
+|---|---|---|---|---|---|---|
+| `typecheck` | commit | strict 类型检查 | `**` | `npx tsc --noEmit` | 同命令 | 退出 0，0 error |
+| `build` | push | 重建 `lib/` | `**` | `node scripts/build.mjs` | 同命令 | 退出 0 |
+| `tests` | push | 全量测试（读 `lib/`，含全部存量守卫） | `**` | `node --test tests/*/*.test.mjs` | 同命令 | 退出 0；0 fail |
+| `db-verify` | push | 双库五维不变量 | `**` | `node db/verify.mjs` | 同命令 | 退出 0；`ALL PASS` |
+| `gates-selftest` | commit | 运行器与检查器自测 | `gates/**` | `node --test gates/node/tests/*.test.mjs` | 同命令 | 退出 0；0 fail |
+| `repo-shape` | commit | 仓根一级条目在目录正典白名单内 | `**` | `node gates/node/repo-shape.mjs` | `node --test gates/node/tests/repo-shape.test.mjs` | 退出 0；白名单外 0 个 |
+| `docs-links` | commit | 入口索引类文档的仓内路径存在 | `docs/README.md`、`docs/specs/ia/**` | `node gates/node/docs-links.mjs` | `node --test gates/node/tests/docs-links.test.mjs` | 退出 0；不存在 0 个 |
 
 - 前四条的 `test` 字段与 `check` 相同：它们本身就是可复跑的检查，没有更底层的自测层；「会红」由反向探针证明（见 §5 与任务目录证据）。
-- 脚本入口 `npm run gate` ＝ `node gates/run.mjs --tier commit`（`package.json` 只保留这一个门禁脚本）。
+- 脚本入口 `npm run gate` ＝ `node gates/run.mjs --tier push`（全量，含 commit 档；`package.json` 只保留这一个门禁脚本）。
 - 两个新守卫的检查器入口只做读参数、打印、退出码；规则是纯函数（`rule()`），自测只测纯函数与解析函数。扫描到 0 条、白名单解析为空一律判空转（退出 2），不静默通过。
 - `repo-shape` 解析 `docs/engineering/repo-layout.md`「三、红线」里的固定锚点行「仓根只允许（一级条目白名单）」，该行格式勿改；gitignored 的条目不计。`docs-links` 只扫以 `docs/`、`src/`、`gates/`、`tests/`、`scripts/`、`db/` 开头的仓内路径与 `./`、`../` 相对链接，含 `*`、`<`、`{` 的示意路径不扫。
 - 存量守卫不单独登记：它们是 `tests` 门禁的一部分，清单见附录 A。
@@ -37,9 +37,9 @@
 ## 3. 运行方式
 
 ```sh
-npm run gate                        # 全量（commit 档）
+npm run gate                        # 全量（push 档，含 commit 档：类型检查、构建、全量测试、双库校验与守卫）
 node gates/run.mjs --gate tests     # 定向：只跑一条
-node gates/run.mjs --staged         # 按暂存路径选路（提交钩子用）
+node gates/run.mjs --staged         # 按暂存路径选 commit 档（提交钩子用）
 node gates/run.mjs --validate       # 校验登记文件
 node gates/run.mjs --generate-readme # 由登记源生成 gates/README.md
 ```
@@ -52,6 +52,7 @@ node gates/run.mjs --generate-readme # 由登记源生成 gates/README.md
 ### 提交钩子
 
 - 钩子文件 `gates/githooks/pre-commit` 已入库且可执行；只调 `node gates/run.mjs --staged` 并透传退出码，不含规则。
+- 钩子只跑 commit 档的秒级门禁（`typecheck`、`gates-selftest`（仅 `gates/**`）、`repo-shape`、`docs-links`）；**构建、全量测试与双库校验（push 档）不随每次提交跑**，在合入集成分支前（收口环节／发布预检）由 `npm run gate` 跑全量。施工中改了源码仍须先 `node scripts/build.mjs` 再提交 `lib/`（R11），钩子不替你重建。
 - 钩子里的 `node` 只从 `PATH` 找；找不到时按序把 `/opt/homebrew/bin`、`/usr/local/bin` 加进 `PATH` 再找；仍找不到则打印「钩子找不到 node，请设 PATH 或经授权用 --no-verify 并在提交说明留痕」并退出 2，**不静默放行**。不写机器专属的绝对 `node` 路径，不提供跳过开关。
 - 设置 `core.hooksPath` 后，必须在一个**真实终端**里做一次提交验证钩子确实在跑（看退出码与输出）；DSH 沙箱的 `PATH` 可能不含 `node`，沙箱内验证不作数。
 - 装法（仓库级配置，T017 R5 合并后在仓根设置一次）：`git config core.hooksPath gates/githooks`。核对：`git config --get core.hooksPath` 应输出 `gates/githooks`。
