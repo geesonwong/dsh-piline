@@ -501,12 +501,17 @@ export function openLinkDomain(p: Row = {}) {
   }
   assertCond(kind === 'file', 'link.open/kind', `kind 只支持 url / file（收到 ${kind || '空'}）。`, 400);
   const raw = String(p.path ?? '').trim();
-  assertCond(raw.startsWith('/') || raw.startsWith('~/'), 'link.open/path', '只支持以 / 或 ~/ 开头的绝对路径。');
-  const abs = raw.startsWith('~/') ? join(homedir(), raw.slice(2)) : raw;
+  const ws = String(p.workspacePath || '').replace(/\/+$/, ''), forceSystem = p.forceSystem === true;
+  /* 相对路径（T024 M4 / RQ-T024-1）：按当前工作区根解析；解析后落在工作区外 → 系统默认程序；不给工作区根 → 明确拒绝（不猜基准目录）。 */
+  let abs: string;
+  if (raw.startsWith('/') || raw.startsWith('~/')) abs = raw.startsWith('~/') ? join(homedir(), raw.slice(2)) : raw;
+  else {
+    assertCond(ws.length > 0, 'link.open/relative', '相对路径需要工作区根才能解析（未提供 workspacePath）。', 400);
+    abs = resolve(ws, raw);
+  }
   let isFile = false;
   try { isFile = statSync(abs).isFile(); } catch { isFile = false; }
   assertCond(isFile, 'link.open/not-found', `文件不存在：${abs}`);
-  const ws = String(p.workspacePath || '').replace(/\/+$/, ''), forceSystem = p.forceSystem === true;
   if (!forceSystem && ws && (abs === ws || abs.startsWith(ws + sep))) return { kind, channel: 'dsh', path: abs, opened: true };
   assertCond(!isLinkBlockedFile(abs), 'link.open/blocked-type', `不支持打开此类文件（可执行或会再打开任意地址的类型）：${abs}`);
   openWithSystemDefault(abs);

@@ -37,6 +37,28 @@ export const barePathIn = (src: string): { raw: string; href: string } | null =>
   const href = stripTrailingPunct(m[1]);
   return /^[~/]/.test(href) && href.length > 1 ? { raw: m[1], href } : null;
 };
+/** 相对路径（T024 M4 / RQ-T024-1）：`./…`、`../…` 或「首段不含点、至少两段」的 `a/b` 形态；首段带点视为域名不识别。
+   点击由宿主 link.open 按工作区根解析（解析后落在工作区外走系统默认程序）。 */
+const RELATIVE_PATH_RE = /^(?:\.{1,2}\/[\w.@+-]+|(?:\.{1,2}\/)?[A-Za-z0-9_][\w-]*(?:\/[\w@+.-]+)+)/;
+export const relativePathIn = (src: string): { raw: string; href: string } | null => {
+  const scan = new RegExp(RELATIVE_PATH_RE.source.replace(/^\^/, ''), 'g');
+  for (const m of src.matchAll(scan)) {
+    if (!BARE_PATH_PRECEDED.test(src.slice(0, m.index))) continue;
+    const href = stripTrailingPunct(m[0]);
+    const first = href.split('/')[0];
+    if (/^\.{1,2}\//.test(href)) return { raw: m[0], href }; // ./ 与 ../ 开头：单段也接管（C-15 的 ../outside.txt 形态）
+    if (href.includes('/') && first && !first.includes('.') && href.length > (first.length + 1)) return { raw: m[0], href };
+  }
+  return null;
+};
+/** 「带空格的未加链接路径」（T024 M4）：Markdown 链接写法里 href 含空格时 marked 不成链，这里补——仅接管路径形态（/、~/、./、../ 开头且含空格）。 */
+export const spacedHrefIn = (src: string): { raw: string; inner: string; href: string } | null => {
+  const m = /\[([^\]\n]+)\]\(([^()\n]+)\)/.exec(src);
+  if (!m) return null;
+  const href = m[2].trim();
+  if (!/^(\/|~\/|\.{1,2}\/)/.test(href) || !href.includes(' ')) return null;
+  return { raw: m[0], inner: m[1], href: href.replace(/\s+/g, ' ') };
+};
 /** 「本机地址映射」（T020）：网址主机是 127.0.0.1 或 localhost 时换成 mapping 里的主机（端口与路径不变）；mapping 为空或不合法 → 原样返回。 */
 export function mapLocalUrl(url: string, mapping: string): string {
   const host = String(mapping || '').trim();
@@ -50,8 +72,8 @@ export function mapLocalUrl(url: string, mapping: string): string {
     return u.toString();
   } catch { return url; }
 }
-/** 链接类别：http(s) 网址 → url；以 / 或 ~/ 开头 → file；其余（锚点、相对路径、其他协议）不接管。 */
-export const linkKindOf = (href: string): 'url' | 'file' | null => (/^https?:\/\//i.test(href) ? 'url' : /^(\/|~\/)/.test(href) ? 'file' : null);
+/** 链接类别：http(s) 网址 → url；以 / 或 ~/ 开头、或相对路径形态 → file；其余（锚点、其他协议）不接管。 */
+export const linkKindOf = (href: string): 'url' | 'file' | null => (/^https?:\/\//i.test(href) ? 'url' : (/^(\/|~\/)/.test(href) || RELATIVE_PATH_RE.test(href) ? 'file' : null));
 const linkHtml = (href: string, inner: string, title?: string): string => {
   const kind = linkKindOf(href);
   const attrs = kind ? ' data-testid="pl-md-link" data-link-kind="' + kind + '"' : '';
@@ -59,6 +81,23 @@ const linkHtml = (href: string, inner: string, title?: string): string => {
 };
 marked.use({
   extensions: [{
+    name: 'spacedHref', level: 'inline',
+    tokenizer(this: any, src: string) {
+      if (this.lexer.state.inLink || this.lexer.state.inRawBlock) return undefined;
+      const hit = spacedHrefIn(src);
+      return hit ? { type: 'spacedHref', raw: hit.raw, href: hit.href, text: hit.inner } : undefined;
+    },
+    renderer(token: any) { return linkHtml(token.href, escapeHtml(token.text)); },
+  }, {
+    name: 'relPath', level: 'inline',
+    start(src: string) { const m = RELATIVE_PATH_RE.exec(src); return m ? m.index : undefined; },
+    tokenizer(this: any, src: string) {
+      if (this.lexer.state.inLink || this.lexer.state.inRawBlock) return undefined;
+      const hit = relativePathIn(src);
+      return hit ? { type: 'relPath', raw: hit.raw, href: hit.href, text: hit.href } : undefined;
+    },
+    renderer(token: any) { return linkHtml(token.href, escapeHtml(token.text)); },
+  }, {
     name: 'barePath', level: 'inline',
     start(src: string) { const at = barePathStartIn(src); return at < 0 ? undefined : at; },
     tokenizer(this: any, src: string) {
