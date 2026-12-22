@@ -133,7 +133,7 @@ function SystemBlock({ rows }: { rows: UiRow[] }) {
     {open ? <SystemRow rows={rows} /> : null}</div>);
 }
 
-export function TaskTimeline({ taskId, visible, liveTick }: { taskId: string; visible: boolean; liveTick: number }) {
+export function TaskTimeline({ taskId, visible, liveTick, sessionId }: { taskId: string; visible: boolean; liveTick: number; sessionId?: string }) {
   const [items, setItems] = useState<UiRow[]>([]), [counts, setCounts] = useState<UiRow>({}), [filter, setFilter] = useState<TimelineFilter>('all');
   const [loading, setLoading] = useState(true), [loadingMore, setLoadingMore] = useState(false), [error, setError] = useState<string | null>(null);
   const [hasMore, setHasMore] = useState(false), [nextCursor, setNextCursor] = useState<string | null>(null), [away, setAway] = useState(false), [attempt, setAttempt] = useState(0);
@@ -142,7 +142,8 @@ export function TaskTimeline({ taskId, visible, liveTick }: { taskId: string; vi
   const scroll = () => scrollRef.current, nearBottom = () => { const el = scroll(); return !!el && el.scrollHeight - el.scrollTop - el.clientHeight <= NEAR_BOTTOM_PX; };
   const toBottom = () => { const el = scroll(); if (el) el.scrollTop = el.scrollHeight; };
   const fetchPage = useCallback(async (cursor: string | null, kind: TimelineFilter, limit = PAGE) => {
-    const r = await queryAction('workspace', 'task.timeline', { taskId, ...(cursor ? { cursor } : {}), limit: String(limit), kind: kind === 'all' ? undefined : kind }, undefined);
+    /* T022 M5：取数必须带会话号——不带时 Host 落到注册清单第一个工作区，任务必 not-found（evidence/dynamic-repro）。 */
+    const r = await queryAction('workspace', 'task.timeline', { taskId, ...(cursor ? { cursor } : {}), limit: String(limit), kind: kind === 'all' ? undefined : kind }, sessionId);
     if (!r.ok) throw new Error(String(r.error || tr('tasks.tl.loadFailed')));
     return r.data as UiRow;
   }, [taskId]);
