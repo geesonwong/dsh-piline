@@ -168,6 +168,7 @@
 - **影响**：人想「看着任务详情做裁决」时被弹走，得重新打开抽屉；改前（`2365c7f` 基线构建）即可复现，不是 T018 引入。
 - **证据**：`.piline/tasks/261222-T018/截图/before-drawer-T011-text-buttons.png`（基线构建，T011 抽屉打开）→ 打开 T016 裁决弹框后抽屉消失（`before-dlg-wide-770.png`）；S3 装载页自测亦复现（`harness/log-m4act-after.txt`）。
 - **建议**：抽屉的点外关闭把弹框容器（及其 overlay 挂载点）视为「内部」，或在弹框打开期间暂停抽屉的点外关闭。
+- **状态**：已修复 T022（第一层 `b7ca555`：点外关闭 ignore 限定 `.pl-root, .pl-overlay-host`；彻底修复 `82dee0c`：面板内决策弹框挂在 `.pl-root` 子树而非 `.pl-overlay-host`，`ignoreClose` 增加浮层类名单 `.pl-overlay-host, .pl-ov-scope, .pl-modal`；守卫见 `tests/client/task-page-list-dock.test.mjs` 调用形态断言 ＋ R16 反向断言，引用更新见 S4 第 5 轮报告 §七）
 
 ## TD-T019-01 · WorkspaceFiles 残留 any 兜底与自写点外关闭
 
@@ -220,6 +221,16 @@
 - **影响**：按文档只刷新会误判「改动没生效」或「改动丢了」，在宿主里验到旧界面。
 - **证据**：`.piline/tasks/261222-T020/日志/s4-relink-c6.txt`（11:14 改软链后刷新，页面 `tasks-group-button` 数 0；`fetch` 组合 URL 取回的包 `hasGroupButton:false`）；同一软链指向下 `set_plugin` 关→开后包变为含新锚点（`s4-merged-*`）。
 - **建议**：改文档口径为「改 Client 也需要热重载（关→开）后才对新刷新的页面生效」（动 `AGENTS.md` 与系统 skill，不在 T020 写域）。
+- **状态**：待评估
+
+## TD-T022-01 · 头像相关组件里残留硬编码色值，违反 R10
+
+- **发现于**：T022 · S1 需求摸底 · 2026-12-22
+- **位置**：`src/client/components/Avatar.tsx`（首字母兜底的文字色）；`src/client/features/workflows/SessionManageModal.tsx`（三处默认底色）；`src/client/styles/primitives.css`（`.pl-avatar`、`.pl-avatar-fallback` 的白底与文字色）
+- **现象**：头像兜底与默认底色直接写了十六进制色值，没有走 `--pl-*` 令牌；台账 TD-T019-03 已记「全仓没有通用硬编码色值守卫」，所以长期门禁抓不到。
+- **影响**：主题切换时这些位置不变色；与 `AGENTS.md` §5-R10「样式只用 `--pl-*` 令牌」不符。
+- **证据**：`grep -n "#0f172a" src/client/components/Avatar.tsx src/client/styles/primitives.css`；`grep -n "#475569" src/client/features/workflows/SessionManageModal.tsx`（3 处）。
+- **建议**：T022 第 2.1 项换头像风格时会动 `Avatar.tsx` 与底色表，可顺带评估把这几处改为令牌；`SessionManageModal.tsx` 与 `primitives.css` 不在 T022 必改范围，未动。
 - **状态**：待评估
 
 ## TD-T023-01 · 入口文档的源文件数与守卫桩漂移

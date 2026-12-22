@@ -4,7 +4,8 @@ import { useEffect, useRef, useState } from 'react';
 import { useInViewport, useResize, prefersReducedMotion } from '../../store/piline-store';
 import {
   RUNNER_ENTER_MS, RUNNER_TERMINAL_ENTER_MS, RUNNER_TERMINAL_ENTER_OFFSET,
-  TRACK_CELL_MIN_EXPANDED, TRACK_CELL_MIN_WIDTH, TRACK_CELL_OVERLAP, TRACK_FLIP_BACK_MS,
+  TRACK_ARM_MS, TRACK_CELL_MIN_EXPANDED, TRACK_CELL_MIN_WIDTH, TRACK_CELL_OVERLAP, TRACK_DISARM_MS,
+  TRACK_FLIP_BACK_MS,
   parseTrackMs, parseTrackPx, runnerAnchor, runnerX,
 } from '../../lib/node-track';
 import type { CellBox, RunnerAnchor, TrackCell } from '../../lib/node-track';
@@ -22,6 +23,8 @@ export interface TrackViewport {
   runnerEnterMs: number;
   runnerTerminalEnterMs: number;
   runnerTerminalEnterOffset: number;
+  armMs: number;
+  disarmMs: number;
 }
 
 const INITIAL_VIEWPORT: TrackViewport = {
@@ -33,6 +36,8 @@ const INITIAL_VIEWPORT: TrackViewport = {
   runnerEnterMs: RUNNER_ENTER_MS,
   runnerTerminalEnterMs: RUNNER_TERMINAL_ENTER_MS,
   runnerTerminalEnterOffset: RUNNER_TERMINAL_ENTER_OFFSET,
+  armMs: TRACK_ARM_MS,
+  disarmMs: TRACK_DISARM_MS,
 };
 
 const positive = (n: number, fallback: number): number => (Number.isFinite(n) && n > 0 ? n : fallback);
@@ -54,13 +59,16 @@ function readViewport(el: HTMLElement): TrackViewport {
     runnerEnterMs: ms('--pl-runner-enter-dur', RUNNER_ENTER_MS),
     runnerTerminalEnterMs: ms('--pl-runner-terminal-enter-dur', RUNNER_TERMINAL_ENTER_MS),
     runnerTerminalEnterOffset: px('--pl-runner-terminal-enter-offset', RUNNER_TERMINAL_ENTER_OFFSET),
+    armMs: ms('--pl-track-arm-ms', TRACK_ARM_MS),
+    disarmMs: ms('--pl-track-disarm-ms', TRACK_DISARM_MS),
   };
 }
 
 const sameViewport = (a: TrackViewport, b: TrackViewport): boolean =>
   a.width === b.width && a.min === b.min && a.overlap === b.overlap && a.minExpanded === b.minExpanded &&
   a.flipBackMs === b.flipBackMs && a.runnerEnterMs === b.runnerEnterMs &&
-  a.runnerTerminalEnterMs === b.runnerTerminalEnterMs && a.runnerTerminalEnterOffset === b.runnerTerminalEnterOffset;
+  a.runnerTerminalEnterMs === b.runnerTerminalEnterMs && a.runnerTerminalEnterOffset === b.runnerTerminalEnterOffset &&
+  a.armMs === b.armMs && a.disarmMs === b.disarmMs;
 
 export function useTrackRunner(
   task: { id?: unknown; status?: unknown; updatedAt?: unknown },
@@ -147,5 +155,20 @@ export function useTrackRunner(
     return () => clearInterval(timer);
   }, []);
 
-  return { anchor, terminalState, viewport, runnerPos, enterPhase, move, now, cellsRef, cellRefs, runnerRef, runnerInView };
+  /* T022 M4（需求 2.7 / AC-6）：卡带两态节奏——默认态 hover 只轻微高亮；进入卡带满 armMs 进入「一碰就展开」（armed）；
+     卡带内换卡不重新计时；离开整条卡带满 disarmMs 回默认态；键盘聚焦不受计时限制（NodeTrack 里 focusedId 直连展开）。 */
+  const [armed, setArmed] = useState(false);
+  const armedRef = useRef(false); armedRef.current = armed;
+  const armTimer = useRef<ReturnType<typeof setTimeout> | null>(null), disarmTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const onBandEnter = () => {
+    if (disarmTimer.current) { clearTimeout(disarmTimer.current); disarmTimer.current = null; }
+    if (!armedRef.current && armTimer.current == null) armTimer.current = setTimeout(() => { armTimer.current = null; setArmed(true); }, viewport.armMs);
+  };
+  const onBandLeave = () => {
+    if (armTimer.current) { clearTimeout(armTimer.current); armTimer.current = null; }
+    if (armedRef.current && disarmTimer.current == null) disarmTimer.current = setTimeout(() => { disarmTimer.current = null; setArmed(false); }, viewport.disarmMs);
+  };
+  useEffect(() => () => { if (armTimer.current) clearTimeout(armTimer.current); if (disarmTimer.current) clearTimeout(disarmTimer.current); }, []);
+
+  return { anchor, terminalState, viewport, runnerPos, enterPhase, move, now, cellsRef, cellRefs, runnerRef, runnerInView, armed, onBandEnter, onBandLeave };
 }

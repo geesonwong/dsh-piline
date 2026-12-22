@@ -63,12 +63,15 @@ export function TasksView(props: UiRow) {
   const visible = tasks.filter((t: UiRow) => matchesTaskListFilter(t, listFilter) && taskMatches(t, q));
   const clearAllFilters = () => { const f = resetTaskListFilter(); setStatusSet(f.statusSet); setCycleSel(f.cycle); setModuleSel(f.module); setPrioritySel(f.priority); setQuery(''); };
   const groups = buildTaskGroups(visible, { noWorkflow: tr('tasks.detail.noWorkflow'), unfilled: tr('tasks.filter.unfilled') }, { mode: groupMode, dir: groupDir });
+  const filterKey = q + '|' + [...statusSet].sort().join(',') + '|' + [...cycleSel].sort().join(',') + '|' + [...moduleSel].sort().join(',') + '|' + [...prioritySel].sort().join(',');
+  useEffect(() => { setClosedWfs(new Set()); }, [filterKey]);
 
   const bp = taskBreakpoint(mainW);
   if (canvasTask) return <div ref={mainRef} className={'pl-tv ' + bp}><TaskCanvas task={canvasTask} agents={agents} onClose={() => setCanvasTaskId(null)} backLabel={tr('nav.backTasks')} /></div>;
   /* 筛选或搜索生效时组一律展开：命中筛选的任务不能因为组被折叠而看不见（T020）。 */
   const filtering = isTaskListFilterActive(listFilter) || q.length > 0;
-  const wfOpen = (grp: UiRow) => (filtering ? grp.tasks.length > 0 : closedWfs.has(grp.gid) ? false : openedWfs.has(grp.gid) ? true : grp.tasks.some((t: UiRow) => !isClosedTaskStatus(taskStatusOf(t))));
+  /* C-42：筛选/搜索生效时组默认展开但允许手动折叠；条件变化后清空手动折叠集合回到默认展开。未筛选时沿用 T020 逻辑。 */
+  const wfOpen = (grp: UiRow) => (filtering ? !closedWfs.has(grp.gid) && grp.tasks.length > 0 : closedWfs.has(grp.gid) ? false : openedWfs.has(grp.gid) ? true : grp.tasks.some((t: UiRow) => !isClosedTaskStatus(taskStatusOf(t))));
   const toggleWf = (gid: string) => {
     const open = wfOpen(groups.find(x => x.gid === gid) || { gid, tasks: [] }), flip = (p: Set<string>, add: boolean) => { const n = new Set(p); add ? n.add(gid) : n.delete(gid); return n; };
     setOpenedWfs(p => flip(p, !open)); setClosedWfs(p => flip(p, open));
@@ -84,7 +87,7 @@ export function TasksView(props: UiRow) {
     setToast?.(r.ok ? { text: tr('toast.taskIdInserted', { id: t.displayId }) } : { text: tr(r.reason === 'no-session' ? 'tasks.insertNoSession' : 'toast.taskIdInsertFailed'), kind: 'error' });
   };
   const onRowActivate = (t: UiRow, hasNodes: boolean) => (e: React.MouseEvent) => {
-    if (hasNodes && !(e.target as HTMLElement | null)?.closest?.('.pl-tt-title,.pl-tc-title,.pl-tt-exp,.pl-id-copy')) toggleTaskOpen(t, e);
+    if (hasNodes && !(e.target as HTMLElement | null)?.closest?.('.pl-tt-title,.pl-tc-title,.pl-id-copy')) toggleTaskOpen(t, e);
   };
 
   const leadOf = (t: UiRow) => agents.get(t.l1AgentId) || agents.get(taskNormalNodes(t).find((n: UiRow) => n.assigneeAgentId)?.assigneeAgentId);
@@ -123,7 +126,8 @@ export function TasksView(props: UiRow) {
   const groupHeadInner = (grp: UiRow) => { const agg = groupAggregate(grp.tasks); return <><span className="pl-chev-btn" aria-hidden="true"><FoldIcon open={wfOpen(grp)} size={13} /></span><span className="pl-wf-name">{grp.name}</span><span className="pl-count">{taskCountText(grp.tasks.length)}</span>{agg ? <span className="pl-agg">{agg}</span> : null}</>; };
 
   const emptyAction = (label: string, primary: boolean, onClick: () => void, testId?: string) => <div style={{ marginTop: 10 }}><button className={'pl-button' + (primary ? ' primary' : '')} data-testid={testId} onClick={onClick}>{tr(label)}</button></div>;
-  const cell = (id: string, node: React.ReactNode) => <td key={id} className={'pl-ttc-' + id}>{node}</td>;
+  /* T022 M3：宽表去掉行首三角列；每格带 tasks-task-cell 锚点（验收契约 §0）。 */
+  const cell = (id: string, node: React.ReactNode) => <td key={id} className={'pl-ttc-' + id} data-testid="tasks-task-cell">{node}</td>;
 
   /* 列表 / 看板切换：放在 spacer 之后、全部展开按钮左侧（筛选区不再有分段控件）。 */
   const viewSeg = <div className="pl-seg" role="group" aria-label={tr('pipeline.viewLabel')}><button data-testid="tasks-view-list" className={view === 'list' ? 'on' : ''} aria-pressed={view === 'list'} onClick={() => setView('list')}>{tr('pipeline.viewList')}</button><button data-testid="tasks-view-board" className={view === 'pipeline' ? 'on' : ''} aria-pressed={view === 'pipeline'} onClick={() => setView('pipeline')}>{tr('pipeline.viewPipeline')}</button></div>;
@@ -143,13 +147,13 @@ export function TasksView(props: UiRow) {
     <div className="pl-task-searchrow"><input className="pl-input pl-task-search" type="search" value={query} placeholder={tr('tasks.searchPlaceholder')} aria-label={tr('tasks.searchPlaceholder')} onChange={e => setQuery(e.target.value)} /></div>
     {!tasks.length ? <EmptyBox title={tr('empty.tasksAll')} hint={tr('empty.tasksAllHint')}>{emptyAction('tasks.newTask', true, createTask)}</EmptyBox>
     : view === 'pipeline' ? <PipelineView tasks={visible} graphs={state.graphs || []} agents={agents} preferredId={pipeGraph} onSelect={setPipeGraph} openTask={openTask} copyId={copyTaskId} />
-    : !visible.length ? <EmptyBox title={tr('tasks.emptyFilter')} hint={tr('tasks.emptyFilterHint')}>{emptyAction('tasks.clearFilter', false, clearAllFilters, 'tasks-empty-clear')}</EmptyBox>    : tableWide ? (<><div className="pl-card pl-ttable-card"><table className="pl-ttable"><colgroup><col className="pl-ttc-exp" />{columns.map(id => <col key={id} className={'pl-ttc-' + id} />)}</colgroup>
-      <thead><tr><th className="pl-ttc-exp" aria-hidden="true" />{columns.map(id => <th key={id} className={'pl-ttc-' + id} scope="col">{tr((TASK_COLUMN_LABELS as Record<string, string>)[id])}</th>)}</tr></thead><tbody>
-      {groups.map((grp, gi) => (<React.Fragment key={'g-' + grp.gid}>{groupMode === 'none' ? null : <tr className="pl-wf"><td colSpan={columns.length + 1}><div {...groupHeadProps(grp, 'pl-flex', gi)}>{groupHeadInner(grp)}</div></td></tr>}
+    : !visible.length ? <EmptyBox title={tr('tasks.emptyFilter')} hint={tr('tasks.emptyFilterHint')}>{emptyAction('tasks.clearFilter', false, clearAllFilters, 'tasks-empty-clear')}</EmptyBox>    : tableWide ? (<><div className="pl-card pl-ttable-card"><table className="pl-ttable"><colgroup>{columns.map(id => <col key={id} className={'pl-ttc-' + id} />)}</colgroup>
+      <thead><tr>{columns.map(id => <th key={id} className={'pl-ttc-' + id} scope="col">{tr((TASK_COLUMN_LABELS as Record<string, string>)[id])}</th>)}</tr></thead><tbody>
+      {groups.map((grp, gi) => (<React.Fragment key={'g-' + grp.gid}>{groupMode === 'none' ? null : <tr className="pl-wf"><td colSpan={columns.length}><div {...groupHeadProps(grp, 'pl-flex', gi)}>{groupHeadInner(grp)}</div></td></tr>}
         {wfOpen(grp) ? grp.tasks.map(t => {
           const cur = taskCurrentNode(t), lead = leadOf(t), open = openTaskId === String(t.id), hasNodes = taskNormalNodes(t).length > 0;
-          return <React.Fragment key={t.id}><tr className="pl-task-row" data-testid="tasks-task-row" data-task-id={String(t.id)} ref={setRowRef(t.id)} onClick={onRowActivate(t, hasNodes)}><td className="pl-ttc-exp">{expBtn(t, open, hasNodes)}</td>{columns.map(id => cell(id, taskCell(id, t, cur, lead)))}</tr>
-            {open && hasNodes ? <tr className="pl-track-row"><td className="pl-track-td" colSpan={columns.length + 1}><NodeTrack task={t} agents={agents} ctx={ctx} openTask={openTask} setToast={setToast} instances={state.instances} /></td></tr> : null}</React.Fragment>;
+          return <React.Fragment key={t.id}><tr className="pl-task-row" data-testid="tasks-task-row" data-task-id={String(t.id)} ref={setRowRef(t.id)} onClick={onRowActivate(t, hasNodes)}>{columns.map(id => cell(id, taskCell(id, t, cur, lead)))}</tr>
+            {open && hasNodes ? <tr className="pl-track-row"><td className="pl-track-td" colSpan={columns.length}><NodeTrack task={t} agents={agents} ctx={ctx} openTask={openTask} setToast={setToast} instances={state.instances} /></td></tr> : null}</React.Fragment>;
         }) : null}</React.Fragment>))}</tbody></table></div><div className="pl-ttable-reserve" aria-hidden="true" /></>
     ) : groups.map((grp, gi) => (<div className="pl-task-group" key={grp.gid}>{groupMode === 'none' ? null : <div {...groupHeadProps(grp, 'pl-group-head', gi)}>{groupHeadInner(grp)}</div>}
       {wfOpen(grp) ? grp.tasks.map(t => {

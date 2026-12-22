@@ -113,6 +113,9 @@ export const TRACK_TILT_RISE = 5;
 export const TRACK_TILT_DIP_RISE = 12;
 /** 调整 26：掀卡「盖回去」动画时长（毫秒，fallback 对应 --pl-track-flip-back-dur）；层级在这段时间内保持最前。 */
 export const TRACK_FLIP_BACK_MS = 300;
+/* T022 M4（需求 2.7）：卡带进入/退出「一碰就展开」的节奏，令牌缺失时兜底。 */
+export const TRACK_ARM_MS = 1000;
+export const TRACK_DISARM_MS = 1000;
 /** 调整 37/38：出场时长与终态起点偏移（fallback 对应同名 CSS 令牌）；transitionend 的兜底定时候选。 */
 export const RUNNER_ENTER_MS = 1000;
 export const RUNNER_TERMINAL_ENTER_MS = 200;

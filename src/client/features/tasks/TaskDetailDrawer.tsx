@@ -55,7 +55,17 @@ export function TaskDetailDrawer(props: UiRow) {
   useEffect(() => () => { dragCleanupRef.current?.(); }, []);
   useEffect(() => { if (rect && panelRef.current) try { ((panelRef.current.querySelector(FOCUSABLE) as HTMLElement | null) || panelRef.current).focus(); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ } }, [rect]);
   useEffect(() => { if (liveTick === seenTick.current) return; seenTick.current = liveTick; setFresh(true); const t = setTimeout(() => setFresh(false), 2000); return () => clearTimeout(t); }, [liveTick]);
-  useOutsideClose(panelRef, closeStable, { active: !editOpen });
+  /* T022 M4（TD-T018-03）：点外关闭限定在插件页作用域——.pl-root/.pl-overlay-host 之外（DSH 会话区、输入框、左栏）的点击不收侧栏。
+     注意共用钩子在传 ignore 时不做 contains 判断（ST-07 语义），这里逐类显式忽略：
+     ① DSH 区域（面板外）不收；② 侧栏内部不收；③ 插件页内的浮层（决策弹框 .pl-modal-dp、遮罩与 overlay 层）算「内部」不收——
+     面板内弹框就挂在 .pl-root 子树下（S4 第 2 轮退回 §五-2），必须按浮层类名单独放行。 */
+  const ignoreClose = (t: EventTarget | null): boolean => {
+    const el = t as Element | null;
+    if (!el?.closest?.('.pl-root, .pl-overlay-host')) return true;
+    if (panelRef.current?.contains(el)) return true;
+    return Boolean(el.closest?.('.pl-overlay-host, .pl-ov-scope, .pl-modal'));
+  };
+  useOutsideClose(panelRef, closeStable, { active: !editOpen, ignore: t => ignoreClose(t) });
   const terminate = async () => { const r = await act('task.terminate', { taskId: task.id }); if (r.ok) { closeStable(); return; } if (/Unknown action/i.test(r.error || '')) setTermUnsupported(true); };
   const nodes = task.nodes || [];
 
@@ -132,7 +142,7 @@ export function TaskDetailDrawer(props: UiRow) {
   ];
 
   return (<div ref={boxRef} className="pl-drawer" style={scopedStyle(rect)}>
-    <div className="pl-drawer-panel" ref={panelRef} style={{ width: `${panelW}px` }} onClick={e => e.stopPropagation()} role="dialog" aria-modal="true" aria-label={tr('tasks.detail.title', { id: task.displayId })}>
+    <div className="pl-drawer-panel" ref={panelRef} data-testid="tasks-drawer" style={{ width: `${panelW}px` }} onClick={e => e.stopPropagation()} role="dialog" aria-modal="true" aria-label={tr('tasks.detail.title', { id: task.displayId })}>
       {rect && rect.width >= PL_DRAWER_W.def ? <div className="pl-drawer-grip" onPointerDown={startDrag} title={tr('tasks.detail.resizeHint')} role="separator" aria-orientation="vertical" /> : null}
       {fresh ? <div className="pl-drawer-fresh" role="status">{tr('tasks.detail.fresh')}</div> : null}
       <div className="pl-drawer-a"><button className="pl-drawer-close pl-iconbtn" onClick={closeStable} aria-label={tr('common.close')} title={tr('common.close')}>✕</button>
@@ -179,7 +189,7 @@ export function TaskDetailDrawer(props: UiRow) {
             {diagRows.map((r) => <div className="pl-dyn-row" key={r.nodeId} title={r.lines.join(' · ')}><StatusIcon status="running" size={13} /><span className="pl-dyn-ev"><strong>{r.nodeName}</strong>{r.lines.map((l, i) => <span key={i} className="pl-chip">{l}</span>)}</span></div>)}
           </div> : null}
         </div>
-        <div className="pl-pane pl-pane-fill" role="tabpanel" id="pl-pane-e" aria-labelledby="pl-tab-e" hidden={tab !== 'e'} data-testid="pl-dyn-tabpane"><TaskTimeline key={task.id} taskId={String(task.id)} visible={tab === 'e'} liveTick={liveTick} /></div>
+        <div className="pl-pane pl-pane-fill" role="tabpanel" id="pl-pane-e" aria-labelledby="pl-tab-e" hidden={tab !== 'e'} data-testid="pl-dyn-tabpane"><TaskTimeline key={task.id} taskId={String(task.id)} visible={tab === 'e'} liveTick={liveTick} sessionId={sessionId} /></div>
         <div className="pl-pane pl-pane-fill" role="tabpanel" id="pl-pane-c" aria-labelledby="pl-tab-c" hidden={tab !== 'c'}><WorkspaceFiles task={task} setToast={setToast} sessionId={sessionId} ctx={ctx} workspacePath={workspacePath} /></div>
         <div className="pl-pane pl-pane-fill" role="tabpanel" id="pl-pane-d" aria-labelledby="pl-tab-d" hidden={tab !== 'd'}>{nodes.length ? <div className="pl-drawer-flow"><FitToBox mode="width"><DrawerFlow nodes={nodes} edges={task.edges || []} agents={agentsById} /></FitToBox><div className="pl-canvas-foot"><CanvasLegend /><span>{tr('canvas.instanceHint')}</span></div></div> : smallMuted(tr('tasks.detail.noNodes'))}</div>
       </div></div></div>);

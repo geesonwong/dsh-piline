@@ -6,7 +6,7 @@ import { Avatar } from '../components/Avatar';
 import { StatusIcon } from '../components/Icons';
 import { LEGACY_STATUS_LABEL, TASK_STATUS_LABEL, NODE_STATUS_LABEL, TASK_OUTCOME_LABEL, PAUSE_PHASE_LABEL, taskStatusOf, statusTone } from '../../shared/status';
 import type { UiTask, UiRow } from './types';
-import { MACARON_COLORS as TF_MACARON, avatarBg as tfAvatarBg, macaronFor as tfMacaronFor, randomSeed as tfRandomSeed, taskNormalNodes as tfTaskNormalNodes, taskSegments as tfTaskSegments, taskHumanBlocked as tfTaskHumanBlocked, taskAnyBlocked as tfTaskAnyBlocked, taskRank as tfTaskRank, priorityColorKey } from './task-logic';
+import { avatarBg as tfAvatarBg, randomSeed as tfRandomSeed, taskNormalNodes as tfTaskNormalNodes, taskSegments as tfTaskSegments, taskHumanBlocked as tfTaskHumanBlocked, taskAnyBlocked as tfTaskAnyBlocked, taskRank as tfTaskRank, priorityColorKey } from './task-logic';
 
 const h = React.createElement;
 /** LEGACY：Host 视图里旧 UI 状态名（todo/running/blocked/done/terminated/paused）的标签，只作显示兜底；判断状态一律用枚举值。 */
@@ -63,9 +63,7 @@ export const clockOf = (ms: string | number | null | undefined): string => { con
 
 export const ageText = (updatedAt: string | number | Date | null | undefined, now = Date.now()): string => { if (!updatedAt) return ''; const ts = toMs(updatedAt); return Number.isFinite(ts) ? friendlyLabel(friendlyTime(ts, now)) : ''; };
 
-export const MACARON_COLORS = TF_MACARON;
-
-export const macaronFor = tfMacaronFor;
+export { AVATAR_PALETTES, AVATAR_PALETTE_COLORS, inAvatarPalette, paletteColorFor } from './avatar-palette';
 
 export const avatarBg = tfAvatarBg;
 

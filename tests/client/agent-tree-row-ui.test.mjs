@@ -36,12 +36,18 @@ test('status icon ①: statusTone maps the five session states to distinct tone 
   2026-12-22：T020 任务列表筛选与分组——新增 tasks.filter.cycle / module / priority / listTitle / listN / unfilled / priorityOption（+7），totals 同步为 1043。
   2026-12-22：T020 M2–M5——新增 tasks.group.* 11 键、settings.localMapping* 3 键、toast.linkBlocked / linkOpenFailed（+16），totals 同步为 1104。
   2026-12-22：T020 S4 B 模式小修——新增 toast.linkTypeBlocked（+1），totals 同步为 1104。
+  2026-12-22：T022 M1——新增 agents.paletteLabel / agents.paletteSwatch（+2），totals 同步为 1106。
+  2026-12-22：T022 M6——新增 inbox.chatBtnAria / dp.detailToggle（+2），totals 同步为 1108。
+  2026-12-22：T022 返工（S4 反馈 R3）——新增 tasks.tl.targetYou（+1），totals 同步为 1109。
+  2026-12-22：T022 §9.A Phase A——新增 dp.section* 与 dp.field* 9 键（+9），totals 同步为 1118。
+  2026-12-22：T022 §10 C-44.5——新增 tasks.tl.tagDelivery（+1），totals 同步为 1119。
+  2026-12-22：T022 §13 C-47——新增 tasks.tl.expandFull/collapseFull/replyTitle/consultReplyTitle（+4），totals 同步为 1123。
    保留其行为侧契约：字典键数与 meta.totals 同步。 */
-test('i18n totals: zh/en 键数与 meta.totals 一致，当前定稿值 1104', () => {
+test('i18n totals: zh/en 键数与 meta.totals 一致，当前定稿值 1123', () => {
   assert.equal(Object.keys(dict.zh).length, dict.meta.totals.zh, 'zh totals synced');
   assert.equal(Object.keys(dict.en).length, dict.meta.totals.en, 'en totals synced');
-  assert.equal(dict.meta.totals.zh, 1104);
-  assert.equal(dict.meta.totals.en, 1104);
+  assert.equal(dict.meta.totals.zh, 1123);
+  assert.equal(dict.meta.totals.en, 1123);
 });
 
 test('tree-only dictionary keys are gone; session status labels stay for shared status maps', () => {

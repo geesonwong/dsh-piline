@@ -59,7 +59,8 @@ test('openAgentSessionWithToast: missing session / missing bridge / open failure
   assert.equal(openAgentSessionWithToast({}, 's4', null), false, 'missing setToast on failure does not throw');
 });
 test('task detail drawer has no translucent backdrop, closes on outside click via useOutsideClose, and keeps other modals unaffected', () => {
-  assert.match(drawer, /useOutsideClose\(panelRef, closeStable, \{ active: !editOpen \}\)/, 'drawer uses the shared useOutsideClose hook'); assert.ok(!/className="pl-drawer"[^>]*onClick=\{closeStable\}/.test(drawer), 'drawer wrapper no longer handles clicks via backdrop');
+  assert.match(drawer, /useOutsideClose\(panelRef, closeStable, \{ active: !editOpen, ignore: t => ignoreClose\(t\) \}\)/, 'drawer uses the shared useOutsideClose hook');
+  assert.match(drawer, /ignoreClose = \(t: EventTarget \| null\): boolean =>/, 'S4 退回 §四-2：侧栏点外关闭经 ignoreClose 显式分域'); assert.match(drawer, /\.pl-overlay-host, \.pl-ov-scope, \.pl-modal/, 'S4 第 2 轮退回 §五-2：插件页内浮层（含 .pl-modal-dp）算内部不收侧栏'); assert.equal((drawer.match(/addEventListener\('pointerdown'/g) || []).length, 0, 'R16：抽屉不自写 pointerdown 监听'); assert.equal((drawer.match(/addEventListener\('mousedown'/g) || []).length, 0, 'R16：抽屉不自写 mousedown 监听'); assert.ok(!/addEventListener\([^)]*\)\s*=>\s*[^\n]*contains/.test(drawer), 'R16：contains 只出现在 useOutsideClose 的 ignore 回调里，不自写监听'); assert.ok(!/className="pl-drawer"[^>]*onClick=\{closeStable\}/.test(drawer), 'drawer wrapper no longer handles clicks via backdrop');
   const m = /\.pl-drawer\{([^}]*)\}/.exec(tasksCss);
   assert.ok(m, '.pl-drawer rule exists'); assert.ok(!/background\s*:/.test(m[1]), '.pl-drawer has no translucent background');
   assert.match(m[1], /pointer-events:\s*none/, '.pl-drawer wrapper does not intercept outside clicks'); assert.match(tasksCss, /\.pl-drawer-panel\{[^}]*pointer-events:auto/, 'drawer panel itself remains interactive');
@@ -133,7 +134,7 @@ test('调整 23 ⑥：分类映射写在纯函数里并进了构建清单；⑦ 
   has(buildMjs, /'src\/client\/lib\/inbox-dock\.ts'/, '纯函数进构建清单'); assert.equal(/from '\.\.\/i18n'|from 'react'/.test(libTs), false, '纯函数零依赖');
   const keys = ['inbox.dock.empty', 'inbox.dock.all', 'inbox.dock.resize', 'inbox.dock.filterLabel', 'inbox.dock.taskLabel', 'inbox.dock.tasksAll', 'inbox.dock.none'];
   for (const k of keys) { assert.ok(dict.zh[k], `zh 缺 ${k}`); assert.ok(dict.en[k], `en 缺 ${k}`); has(dockTsx, new RegExp(k.replace('.', '\\.') + "'"), `组件用到 ${k}`); }
-  assert.equal(dict.meta.totals.zh, 1104); assert.equal(dict.meta.totals.en, 1104); assert.equal(Object.keys(dict.zh).length, 1104); assert.equal(Object.keys(dict.en).length, 1104);
+  assert.equal(dict.meta.totals.zh, 1123); assert.equal(dict.meta.totals.en, 1123); assert.equal(Object.keys(dict.zh).length, 1123); assert.equal(Object.keys(dict.en).length, 1123);
   assert.equal(/待决策|受阻|等待|询问/.test(dockTsx.replace(/\/\/.*|\/\*[\s\S]*?\*\//g, '')), false, '组件里不写中文文案'); assert.equal(exists('src/client/styles/inbox.css'), false, '不得新增 CSS 文件');
 });
 // ---- 调整 24：环节卡片会话 + 底栏交互 ----

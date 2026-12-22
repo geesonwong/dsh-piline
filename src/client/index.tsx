@@ -9,6 +9,7 @@ import { tr, useLang } from './i18n';
 import { syncHostTheme, usePluginTheme } from './store/theme';
 import { startSse } from './store/sse';
 import { OverlayMount, setOverlayLive } from './bridge/overlay';
+import { ChatInboxButton, FullscreenDecisionMount } from './features/gate/ChatInboxButton';
 import { installMarkdownLinkHandler } from './bridge/resource';
 import { Icon } from './components/Icons';
 import { WorkspacePanel } from './features/shells/WorkspacePanel';
@@ -96,6 +97,17 @@ const plugin = {
       ctx.slots.inject('shell.overlay', () => ctx.slots.register({ name: 'shell.overlay', id: 'piline.overlay' }, () => <OverlayMount />));
       setOverlayLive(true);
     } catch { setOverlayLive(false); }
+    /* T022 M6：聊天区右上角「待决策」按钮（conversation.session.header.actions， PiLine 会话才显示）
+       与全屏决策弹框（shell.overlay frame-wide 浮层位，盖住整个 DSH）。 */
+    try {
+      ctx.slots.inject('conversation.session.header.actions', () => ctx.slots.register(
+      /* 会话作用域挂载位：宿主渲染 occupant 时 props 为空对象，会话号经 register 的 inject 回调注入（S4 退回清单 §四-1）。 */
+      { name: 'conversation.session.header.utilities', id: 'piline.inbox', order: 900, inject: (sessionId: unknown) => ({ sessionId: String(sessionId || '') }) },
+      (props: { sessionId?: string } | undefined) => <ChatInboxButton sessionId={props?.sessionId} ctx={ctx} />));
+    } catch { /* 宿主版本缺该挂载位时按钮缺席，不阻塞插件（需求 2.4 风险节） */ }
+    try {
+      ctx.slots.inject('shell.overlay', () => ctx.slots.register({ name: 'shell.overlay', id: 'piline.fullscreenDecision' }, () => <FullscreenDecisionMount />));
+    } catch { /* 同上 */ }
   },
 };
 export default plugin;
