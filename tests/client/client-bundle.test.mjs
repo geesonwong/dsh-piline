@@ -129,10 +129,11 @@ test('client/host 产物：用户可见文案不再出现中文「技能」二�
 });
 
 test('client bundle: 依赖来源注释与检出深度无关（TD-T024-05，AGENTS.md §5-R11 产物口径）', () => {
-  /* esbuild 写的第三方依赖来源注释不得带 ../ 相对层级：跨深度检出构建出的产物必须字节一致。
-     构建脚本已把 // (../)+node_modules/ 归一为 // node_modules/，此处锁住「无 ../ 开头的依赖来源注释」
-     且归一形态确实存在（防止归一步骤被删后探针空转）。 */
-  const offenders = [...src.matchAll(/^\/\/ \.\.\/+node_modules\//gm)].map(m => m[0]);
+  /* esbuild 会把 node_modules 软链解析成真实路径，来源注释前缀随检出深度/环境变化
+     （// ../../node_modules/… 或 // ../../../Volumes/…/node_modules/…）。
+     构建脚本把第一个 node_modules/ 之前的任意前缀剥掉归一为 // node_modules/；
+     此处锁住「不存在任何带前缀的依赖来源注释」且归一形态确实存在（防归一步骤被删后探针空转）。 */
+  const offenders = [...src.matchAll(/^\/\/ (?!node_modules\/)\S*node_modules\//gm)].map(m => m[0]);
   assert.deepEqual(offenders, [], `depth-dependent dependency-source comments in lib/client.js: ${offenders.join(', ')}`);
   assert.ok(/^\/\/ node_modules\//m.test(src), 'normalized "// node_modules/" dependency-source comments must exist');
 });
