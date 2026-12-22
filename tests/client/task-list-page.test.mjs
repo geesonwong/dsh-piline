@@ -2,9 +2,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { pluralText, taskBreakpoint } from '../../lib/client/lib/text-utils.js';
 
-const here = new URL('../..', import.meta.url).pathname;
+const here = fileURLToPath(new URL('../..', import.meta.url)); // 反推仓根须解码，路径含中文/空格时不 percent-encode
 const dict = JSON.parse(readFileSync(`${here}docs/i18n-dictionary-v1.json`, 'utf8'));
 
 test('plural function handles 0/1/2/5 in both languages', () => {

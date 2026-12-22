@@ -4,9 +4,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { WORKSPACE_SCHEMA_VERSION, GLOBAL_SCHEMA_VERSION } from '../../lib/host/core/migrator.js';
 
-const ROOT = resolve(new URL('../../', import.meta.url).pathname.replace(/\/tests\/integration\/$/, ''));
+const ROOT = resolve(fileURLToPath(new URL('../../', import.meta.url)).replace(/\/tests\/integration\/$/, '')); // fileURLToPath 解码，中文/空格路径不误报 ENOENT
 const doc = readFileSync(join(ROOT, 'docs/engineering/architecture.md'), 'utf8');
 const list = (dir, re, acc = []) => {
   for (const name of readdirSync(dir)) {
