@@ -348,7 +348,10 @@ test('P0-4b: SSE rejects non-GET with 405, drops pre-aborted signals, removes ab
 test('P0-5: .gitignore lets Git track .piline/config/ while ignoring db/ and tasks/; path prefix bypass blocked', () => {
   const root = mkdtempSync(join(tmpdir(), 'piline-git-'));
   try {
-    execFileSync('git', ['init', '-q'], { cwd: root });
+    /* 只继承非 GIT_* 的环境：本测试会经提交钩子跑，钩子里带有 git 导出的 GIT_DIR 等内部变量，
+       不清掉的话 git init 会去「重新初始化」那个目录并把 core.bare 写成 true（2026-12-22 事故）。 */
+    const cleanEnv = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('GIT_')));
+    execFileSync('git', ['init', '-q'], { cwd: root, env: cleanEnv });
     /* Legacy .piline/.gitignore gets upgraded with !config/ */
     mkdirSync(join(root, '.piline'), { recursive: true });
     writeFileSync(join(root, '.piline', '.gitignore'), '*\n');
