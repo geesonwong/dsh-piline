@@ -43,6 +43,14 @@ const clearDrafts = (ids: string[]) => { try { ids.forEach(id => localStorage.re
 export const pruneDrafts = (keep: Set<string>) => { try { const drop: string[] = []; for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i) || ''; if (k.startsWith(DRAFT_PREFIX) && !keep.has(draftIdOf(k))) drop.push(k); } drop.forEach(k => localStorage.removeItem(k)); } catch { /* ignore */ } };
 
 /** 插件页统一弹框：重决策（人工环节裁决）与轻询问（一组题逐题作答，最后一次确认提交）。 */
+/* C-38.B（S4 反馈 2）：背景分区——区标题＋分割线（相邻分区 border-top）。 */
+function BgSection({ section, title, children }: { section: string; title: string; children?: React.ReactNode }) {
+  return (<div className="pl-dp-bg-section" data-testid="decision-bg-section" data-section={section}>
+    <div className="pl-dp-bg-title">{title}</div>
+    {children}
+  </div>);
+}
+
 export function DecisionPanel(props: UiRow) {
   const panel = usePanel(), state = props.state ?? panel?.state, sessionId = props.sessionId ?? panel?.sessionId;
   useLang();
@@ -199,12 +207,16 @@ export function DecisionPanel(props: UiRow) {
     {cardId ? <span className="pl-dp-cardid" data-testid="decision-dialog-card-id">{cardId}</span> : null}
     {isBatch && cur ? <span className="pl-dp-step" data-testid="decision-dialog-step">{tr('dp.batchStep', { n: cur.seq || step + 1, total: batch.length })}</span> : null}
   </div>);
+  /* C-38.D（S4 反馈 2）：无框三角按钮＋max-height 滑动；展开逐项一行带字段标题。 */
   const detailRow = (<div className="pl-dp-detailrow">
-    <button type="button" className="pl-mini" data-testid="decision-dialog-detail-toggle" aria-expanded={askDetailOpen} onClick={() => setAskDetailOpen(v => !v)}>{tr('dp.detailToggle')}</button>
-    {askDetailOpen ? <span className="pl-dp-detail" data-testid="decision-dialog-detail">
-      {task ? <span className="pl-dp-detail-item">{task.displayId} · {task.title}</span> : null}
-      {node ? <span className="pl-dp-detail-item">{node.name}</span> : null}
-    </span> : null}
+    <button type="button" className="pl-dp-detail-toggle" data-testid="decision-dialog-detail-toggle" aria-expanded={askDetailOpen} onClick={() => setAskDetailOpen(v => !v)}><span className="tri">▸</span>{tr('dp.detailToggle')}</button>
+    <div className={'pl-dp-detail-wrap' + (askDetailOpen ? ' open' : '')}>
+      <div className="pl-dp-detail" data-testid="decision-dialog-detail">
+        {task ? <div className="pl-dp-detail-item">{tr('dp.fieldTaskId')}：{task.displayId}</div> : null}
+        {task ? <div className="pl-dp-detail-item">{tr('dp.fieldTaskName')}：{task.title}</div> : null}
+        {node ? <div className="pl-dp-detail-item">{tr('dp.fieldNodeName')}：{node.name}</div> : null}
+      </div>
+    </div>
     {isBatch && cur?.status === 'expired' ? <span className="pl-chip">{tr('inbox.expired')}</span> : null}
   </div>);
   const footer = (<>{error ? <div className="pl-dp-error" role="alert">{error}</div> : null}
@@ -255,14 +267,22 @@ export function DecisionPanel(props: UiRow) {
         : isGate ? (<div className="pl-dp-body">
           {/* C-38.5 等待背景：流程进度＋交付内容＋环节提示＋任务备注＋决策记录，一直显示。 */}
           <div className="pl-dp-background" data-testid="decision-dialog-background">
+            <BgSection section="flow" title={tr('dp.sectionFlow')}>
             <div className="pl-dp-flow">{steps.map((s: UiRow, i: number) => <React.Fragment key={s.id}>{i ? <span className={'ln' + (isStepDone(s.status) ? ' done' : '')} /> : null}<span className={'st' + (isStepDone(s.status) ? ' done' : '') + (s.id === node?.id ? ' cur' : '')}><i />{s.name}</span></React.Fragment>)}</div>
-            <div className="pl-dp-sec">{tr('dp.verdict')}</div>{verdict ? <div className="pl-dp-verdict pl-md" data-testid="decision-dialog-body" dangerouslySetInnerHTML={{ __html: renderMarkdown(verdict) }} /> : <div className="pl-dp-note">{tr('dp.verdictEmpty')}</div>}
-            {node?.prompt && verdict ? <div className="pl-dp-check">{tr('dp.check')} · {String(node.prompt)}</div> : null}
-            {notes.length ? <div className="pl-dp-notes" data-testid="dp-notes"><div className="pl-dp-sec">{tr('dp.noteTitle')}</div>
-              {notes.map((r) => <div key={r.key} className="pl-dp-note-row"><span className="pl-chip">{r.key}</span><span className="pl-dp-note-val">{r.value}</span></div>)}</div> : null}
-            {history.length ? <div className="pl-dp-history"><div className="pl-dp-sec">{tr('dp.history')}</div>
+            {node?.prompt ? <div className="pl-dp-check">{tr('dp.check')} · {String(node.prompt)}</div> : null}
+          </BgSection>
+          <BgSection section="delivery" title={tr('dp.sectionDelivery')}>
+            {verdict ? <div className="pl-dp-verdict pl-md" data-testid="decision-dialog-body" dangerouslySetInnerHTML={{ __html: renderMarkdown(verdict) }} /> : <div className="pl-dp-note">{tr('dp.verdictEmpty')}</div>}
+          </BgSection>
+          <BgSection section="notes" title={tr('dp.sectionNotes')}>
+            {notes.length ? <div className="pl-dp-notes" data-testid="dp-notes">
+              {notes.map((r) => <div key={r.key} className="pl-dp-note-row"><span className="pl-chip">{r.key}</span><span className="pl-dp-note-val">{r.value}</span></div>)}</div> : <div className="pl-dp-note">{tr('dp.verdictEmpty')}</div>}
+          </BgSection>
+          <BgSection section="history" title={tr('dp.sectionHistory')}>
+            {history.length ? <div className="pl-dp-history">
               {history.map((e: UiRow, i: number) => <div key={i} className="h"><span className="pl-chip">{clockOf(e.createdAt)}</span>
-                <span>{EVENT_LABEL[e.type] ? tr(EVENT_LABEL[e.type]) : String(e.type || '')}</span>{e.note ? <span className="note">{String(e.note).slice(0, 80)}</span> : null}</div>)}</div> : null}
+                <span>{EVENT_LABEL[e.type] ? tr(EVENT_LABEL[e.type]) : String(e.type || '')}</span>{e.note ? <span className="note">{String(e.note).slice(0, 80)}</span> : null}</div>)}</div> : <div className="pl-dp-note">{tr('dp.verdictEmpty')}</div>}
+          </BgSection>
           </div>
           <div className="pl-dp-response">
             <div className="pl-dp-sec">{tr('dp.yourDecision')}</div>
@@ -287,7 +307,15 @@ export function DecisionPanel(props: UiRow) {
         </div>)
         : cur ? (<div className="pl-dp-body">
           {/* C-38.5 询问背景：题目标题＋描述。 */}
-          <div className="pl-dp-background" data-testid="decision-dialog-background"><div className="pl-dp-bg">{cur.question ? <div className="pl-dp-q pl-md" data-testid="decision-dialog-body" dangerouslySetInnerHTML={{ __html: renderMarkdown(cur.question) }} /> : null}{cur.detail ? <div className="pl-dp-qdetail pl-md" data-testid={cur.question ? undefined : 'decision-dialog-body'} dangerouslySetInnerHTML={{ __html: renderMarkdown(cur.detail) }} /> : null}</div></div>
+          {/* C-38.B.4（S4 反馈 2）：询问背景两分区——标题／内容，分割线分隔。 */}
+          <div className="pl-dp-background" data-testid="decision-dialog-background">
+            <BgSection section="title" title={tr('dp.sectionTitle')}>
+              {cur.question ? <div className="pl-dp-q pl-md" data-testid="decision-dialog-body" dangerouslySetInnerHTML={{ __html: renderMarkdown(cur.question) }} /> : null}
+            </BgSection>
+            <BgSection section="content" title={tr('dp.sectionContent')}>
+              {cur.detail ? <div className="pl-dp-qdetail pl-md" data-testid="decision-dialog-body" dangerouslySetInnerHTML={{ __html: renderMarkdown(cur.detail) }} /> : null}
+            </BgSection>
+          </div>
           <div className="pl-dp-response">
             {(cur.options || []).length ? <div className="pl-dp-sec">{tr('dp.pick')}{cur.multi ? <span className="pl-dp-multi-hint" data-testid="decision-multi-hint">{tr('dp.pickMulti')}</span> : null}</div> : null}
             {(cur.options || []).map((o: UiRow, i: number) => <OptionRow key={'o' + i} label={o.label} desc={o.description} recommended={o.recommended} multi={!!cur.multi} letter={ASK_LETTERS[i]} on={curDraft.selected.includes(o.label)} onClick={() => togglePick(cur.id, o.label, !!cur.multi)} />)}

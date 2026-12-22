@@ -63,12 +63,15 @@ export function TasksView(props: UiRow) {
   const visible = tasks.filter((t: UiRow) => matchesTaskListFilter(t, listFilter) && taskMatches(t, q));
   const clearAllFilters = () => { const f = resetTaskListFilter(); setStatusSet(f.statusSet); setCycleSel(f.cycle); setModuleSel(f.module); setPrioritySel(f.priority); setQuery(''); };
   const groups = buildTaskGroups(visible, { noWorkflow: tr('tasks.detail.noWorkflow'), unfilled: tr('tasks.filter.unfilled') }, { mode: groupMode, dir: groupDir });
+  const filterKey = q + '|' + [...statusSet].sort().join(',') + '|' + [...cycleSel].sort().join(',') + '|' + [...moduleSel].sort().join(',') + '|' + [...prioritySel].sort().join(',');
+  useEffect(() => { setClosedWfs(new Set()); }, [filterKey]);
 
   const bp = taskBreakpoint(mainW);
   if (canvasTask) return <div ref={mainRef} className={'pl-tv ' + bp}><TaskCanvas task={canvasTask} agents={agents} onClose={() => setCanvasTaskId(null)} backLabel={tr('nav.backTasks')} /></div>;
   /* 筛选或搜索生效时组一律展开：命中筛选的任务不能因为组被折叠而看不见（T020）。 */
   const filtering = isTaskListFilterActive(listFilter) || q.length > 0;
-  const wfOpen = (grp: UiRow) => (filtering ? grp.tasks.length > 0 : closedWfs.has(grp.gid) ? false : openedWfs.has(grp.gid) ? true : grp.tasks.some((t: UiRow) => !isClosedTaskStatus(taskStatusOf(t))));
+  /* C-42：筛选/搜索生效时组默认展开但允许手动折叠；条件变化后清空手动折叠集合回到默认展开。未筛选时沿用 T020 逻辑。 */
+  const wfOpen = (grp: UiRow) => (filtering ? !closedWfs.has(grp.gid) && grp.tasks.length > 0 : closedWfs.has(grp.gid) ? false : openedWfs.has(grp.gid) ? true : grp.tasks.some((t: UiRow) => !isClosedTaskStatus(taskStatusOf(t))));
   const toggleWf = (gid: string) => {
     const open = wfOpen(groups.find(x => x.gid === gid) || { gid, tasks: [] }), flip = (p: Set<string>, add: boolean) => { const n = new Set(p); add ? n.add(gid) : n.delete(gid); return n; };
     setOpenedWfs(p => flip(p, !open)); setClosedWfs(p => flip(p, open));

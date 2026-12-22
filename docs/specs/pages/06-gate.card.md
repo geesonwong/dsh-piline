@@ -29,6 +29,10 @@
 - 两类挂载位置（右上角全屏／插件页内）共用同一份 `DecisionPanel` 代码与同一 CSS 规则（`min(类型上限, 容器内宽−32)` 且 ≥`min(360, 容器内宽−32)`，各自容器内居中、全屏带 PiLine 主题作用域）。（T022 §8 C-37）
 - 询问类决策卡默认折叠头部信息（任务名、环节名、决策卡编号，detail-toggle 可展开），默认可见：任务编号、提问 Agent（头像与名字）、第 n／N 题、题目与详情、选项、输入框、按钮；三类弹框统一上下单列结构（T022 §8 C-38）：顶行（号召＋类型色标）→ 信息行（发起 Agent 头像＋名字＋卡编号，询问另有右对齐题号）→ 详情行（任务编号·任务名·环节名，默认折叠）→ 背景模块（询问＝题目＋描述；等待＝流程/交付/提示/备注/决策记录全常显；受阻＝环节名＋原因＋执行者）→ 选择与回应 → 按钮行；行内无 ✕，关闭＝稍后／Esc／点外面。
 - 选项去掉圆点／方点标记，只用高亮表示选中；多选题有明显「可多选」提示（`decision-multi-hint`）。（T022）
+- 入口按钮为透明底纯图标（无方底），角标实心圆用品牌色白字压图标右上。（T022 §9.A C-24B）
+- 详情行为无框三角按钮（▸，aria-expanded），展开带 max-height 滑动过渡；展开逐项一行带字段标题（任务编号／任务名／环节名）。（T022 §9.A C-38.D）
+- 弹框背景分区带区标题与分割线：等待＝环节全览／交付内容／任务备注／决策记录；询问＝标题／内容。（T022 §9.A C-38.B）
+- 卡编号为标签样式（边框＋圆角＋内边距）；选项字母放大（micro×3.5）、无框，标题/说明两行左对齐，行高 ≥56px。（T022 §9.A C-38.T）
 - 三类决策卡草稿存浏览器本地存储：询问 `piline.askDraft.v1:<messageId>`、等待/受阻 `piline.gateDraft.v1:<taskId>:<nodeId>`（choice/dest/comment）；稍后／点外／Esc 收起保留、重开恢复；提交成功清掉；决策卡已不存在时丢弃。（T022 §8 C-39）
 - 测试锚点：`chat-inbox-button`、`chat-inbox-badge`、`decision-dialog`、`decision-dialog-head`、`decision-dialog-detail-toggle`、`decision-option`（data-key）、`decision-multi-hint`、`decision-btn-later`。（T022）
 

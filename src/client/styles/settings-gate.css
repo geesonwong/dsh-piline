@@ -49,15 +49,26 @@
 /* v0.7.0 T018：决策弹框放大约 1.5 倍——提问/受阻 560→840、裁决 820→1230，上限仍是面板内宽减左右各 16px（窄面板自动收窄）；
    正文文字放大一档：问题 md→lg，详情/结论/受阻原因 sm→md。标题、按钮、选项行、角标、历史记录与间距不变。 */
 .pl-dp-panel .pl-dp-qdetail,.pl-dp-panel .pl-dp-verdict{font-size:var(--pl-font-md)}
-.pl-dp-letter{display:inline-grid;place-items:center;min-width:18px;height:18px;margin-right:6px;border:1px solid var(--dsw-alias-border-l2);border-radius:4px;font-size:var(--pl-font-micro);font-weight:700;color:var(--dsw-alias-label-secondary)}
+.pl-dp-letter{display:block;width:34px;min-height:28px;font-size:calc(var(--pl-font-micro) * 3.5);font-weight:700;line-height:1.15;color:var(--dsw-alias-label-secondary);text-align:left}
+.pl-dp-opt{min-height:56px} .pl-dp-opt .tx{min-width:0}
+.pl-dp-cardid{display:inline-flex;align-items:center;border:1px solid var(--dsw-alias-border-l1);border-radius:var(--pl-radius-1);padding:1px 6px;font-family:ui-monospace,Menlo,monospace;font-size:var(--pl-font-sm);color:var(--dsw-alias-label-secondary)}
+/* C-38.D：详情折叠——无框三角按钮＋max-height 滑动过渡。 */
+.pl-dp-detail-toggle{display:inline-flex;align-items:center;gap:4px;border:0;background:transparent;padding:0;color:var(--dsw-alias-brand-primary);cursor:pointer;font:inherit;font-size:var(--pl-font-sm)}
+.pl-dp-detail-toggle .tri{display:inline-block;transition:transform var(--pl-dur-2) ease}
+.pl-dp-detail-toggle[aria-expanded="true"] .tri{transform:rotate(90deg)}
+.pl-dp-detail-wrap{max-height:0;overflow:hidden;transition:max-height 260ms ease}
+.pl-dp-detail-wrap.open{max-height:180px}
+.pl-dp-detail{display:flex;flex-direction:column;gap:2px;font-size:var(--pl-font-md);color:var(--dsw-alias-label-primary);min-width:0}
+.pl-dp-detail-item{font-size:var(--pl-font-md);line-height:var(--pl-line-height);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pl-dp-opt.on .pl-dp-letter{border-color:var(--dsw-alias-brand-primary);color:var(--dsw-alias-brand-primary)} .pl-dp-opt .rec{margin-left:6px;font-size:var(--pl-font-micro);font-weight:650;color:var(--dsw-alias-brand-primary)}
 .pl-dp-opt.multi .dot{border-radius:4px} .pl-dp-opt.multi.on .dot{border-color:var(--dsw-alias-brand-primary);background:var(--dsw-alias-brand-primary);box-shadow:inset 0 0 0 2px var(--dsw-alias-bg-layer-1)}
 /* T020 全局面板设置项：输入框与保存按钮同行。 */
 .pl-setting-inline{display:flex;gap:var(--pl-space-2);margin-top:var(--pl-space-2)} .pl-setting-inline .pl-input{flex:1 1 auto;min-width:0}
 
 /* T022 M6：聊天区右上角「待决策」入口（数量角标＋新卡脉冲）与全屏决策弹框辅助样式。 */
-.pl-inbox-chatbtn{position:relative;display:inline-grid;place-items:center;width:26px;height:26px;padding:0;border:1px solid var(--dsw-alias-border-l1);border-radius:var(--pl-radius-2);background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);cursor:pointer;font:inherit}
-.pl-inbox-chatbtn .pl-inbox-badge{position:absolute;top:-4px;right:-5px}
+.pl-inbox-chatbtn{position:relative;display:inline-grid;place-items:center;width:26px;height:26px;padding:0;border:0;background:transparent;color:var(--dsw-alias-label-primary);cursor:pointer;font:inherit}
+.pl-inbox-chatbtn:hover{color:var(--dsw-alias-brand-primary)}
+.pl-inbox-chatbtn .pl-inbox-badge{position:absolute;top:-4px;right:-6px;min-width:16px;height:16px;padding:0;border-radius:999px;background:var(--dsw-alias-brand-primary);color:rgb(255,255,255)}
 .pl-inbox-chatbtn:hover{border-color:color-mix(in srgb,var(--dsw-alias-brand-primary) 55%,var(--dsw-alias-border-l1))}
 .pl-inbox-badge{display:inline-grid;place-items:center;min-width:16px;height:16px;padding:0 4px;border-radius:8px;background:var(--pl-pri-p0-bg);color:var(--pl-pri-p0-fg);font-size:var(--pl-font-micro);font-weight:700;font-variant-numeric:tabular-nums}
 .pl-inbox-chatbtn.pulse{animation:pl-inbox-pulse 1.2s ease-out}
@@ -78,4 +89,6 @@
 .pl-dp-detail{display:inline-flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:var(--pl-font-md);color:var(--dsw-alias-label-primary);min-width:0}
 .pl-dp-detail-item{font-size:var(--pl-font-md);line-height:var(--pl-line-height)}
 .pl-dp-background{background:var(--dsw-alias-bg-layer-2);border-radius:var(--pl-radius-2);padding:10px 12px;margin-bottom:10px}
+.pl-dp-bg-section + .pl-dp-bg-section{border-top:1px solid var(--dsw-alias-border-l1);margin-top:8px;padding-top:8px}
+.pl-dp-bg-title{font-size:var(--pl-font-sm);color:var(--dsw-alias-label-secondary);margin-bottom:4px}
 .pl-dp-response{margin-bottom:4px}
