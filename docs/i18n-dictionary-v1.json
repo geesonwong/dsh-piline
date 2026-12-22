@@ -10,8 +10,8 @@
     "excluded": "品牌名 PiLine、DSH、Start/End/flow/rework 等协议词保留原文不设键；动态数据（Agent 名、任务标题、工作流名、模型名、Skill 名、工作区名、Cycle 名）不翻译",
     "combos": "组合行由键以 “ · ” 拼接，不单设键：工作流元信息「{n} 节点 · {n} 返工边 · {n} 个任务 · 更新 {age}」= workflows.nodeCount + workflows.reworkCount + workflows.taskCount + common.updatedAge；出边行「{target} · {kind}」= workflows.inspector.outEdgeItem；共享后缀 = common.sharedSuffix",
     "totals": {
-      "zh": 1119,
-      "en": 1119
+      "zh": 1123,
+      "en": 1123
     }
   },
   "zh": {
@@ -279,6 +279,10 @@
     "dp.detailToggle": "详情",
     "tasks.tl.targetYou": "@你",
     "tasks.tl.tagDelivery": "交付",
+    "tasks.tl.expandFull": "展开全文 ▾",
+    "tasks.tl.collapseFull": "收起 ▴",
+    "tasks.tl.replyTitle": "回答",
+    "tasks.tl.consultReplyTitle": "回复",
     "dp.sectionFlow": "环节全览",
     "dp.sectionDelivery": "交付内容",
     "dp.sectionNotes": "任务备注",
@@ -1400,6 +1404,10 @@
     "dp.detailToggle": "Details",
     "tasks.tl.targetYou": "@You",
     "tasks.tl.tagDelivery": "Delivery",
+    "tasks.tl.expandFull": "Expand ▾",
+    "tasks.tl.collapseFull": "Collapse ▴",
+    "tasks.tl.replyTitle": "Answer",
+    "tasks.tl.consultReplyTitle": "Reply",
     "dp.sectionFlow": "Flow",
     "dp.sectionDelivery": "Delivery",
     "dp.sectionNotes": "Task notes",

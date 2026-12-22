@@ -60,9 +60,12 @@ export function groupTimeline(items: UiRow[]): Block[] {
   return blocks;
 }
 
+/* ===== 动态 v3（契约 §13 C-47，原型 dynamic-ux-v3）：Talk A（左列头像+名字悬空）/ B（气泡上方 meta 行）/ C（气泡）/ D（独立回复气泡） ===== */
+
 function FoldBody({ text, className = '', forceOpen = false }: { text: string; className?: string; forceOpen?: boolean }) {
   const [open, setOpen] = useState(false), fold = needFold(text);
   if (!text) return null;
+  /* C-46.5：forceOpen 时渲染全文，不再截断。 */
   const html = renderMarkdown(forceOpen || open || !fold ? text : text.slice(0, fold ? Math.max(text.lastIndexOf('\n', 280), 280) : text.length) + (fold ? '\n\n…' : ''));
   return (<div className={'pl-tl-body ' + className}>
     <div className={'pl-md pl-tl-text' + (fold && !open && !forceOpen ? ' clamp' : '')} data-testid="pl-dyn-msg-text" dangerouslySetInnerHTML={{ __html: html }} />
@@ -70,165 +73,147 @@ function FoldBody({ text, className = '', forceOpen = false }: { text: string; c
   </div>);
 }
 
-/* T022 S4 反馈返工 R3（C-40）：每条消息默认只显示标题/一行摘要；pl-dyn-msg-expand 原地展开、再点收起（aria-expanded 对账）。 */
 const plainOf = (t: unknown) => String(t || '').replace(/^#{1,6}\s+/gm, '').replace(/^\s*[-*+]\s+/gm, '').replace(/```[\s\S]*?```/g, ' ').replace(/`([^`]*)`/g, '$1').replace(/\*\*([^*]*)\*\*/g, '$1').replace(/^#{1,6}\s*/, '').replace(/[#>*_`~\[\]()|-]/g, '').replace(/\s+/g, ' ').trim();
 /* C-45.6：摘要/标题输出前的兜底清洗——未配对反引号、`**`、残留 `##` 一律去掉。 */
 const plainText = (t: unknown) => plainOf(t).replace(/`+/g, '').replace(/\*+/g, '').replace(/#+/g, '').replace(/\s+/g, ' ').trim();
-function Collapsible({ summary, children, msgOpen, onToggle, empty, foldable = true }: { summary: React.ReactNode; children: React.ReactNode; msgOpen: boolean; onToggle: () => void; empty?: boolean; foldable?: boolean }) {
-  /* C-44.7：无可显示内容 → 不渲染气泡与展开按钮。C-45.4：没有「折叠后未显示的内容」（foldable=false）→ 直接显示全文、不渲染展开按钮。 */
-  if (empty) return null;
-  /* C-45.4：不折叠时只渲染一份完整内容（children 自带全文/标题），不叠加摘要。 */
-  if (!foldable) return (<React.Fragment>{children}</React.Fragment>);
-  return (<React.Fragment>
-    {summary}
-    {open0(msgOpen, children)}
-    <button type="button" className="pl-tl-fold" data-testid="pl-dyn-msg-expand" aria-expanded={msgOpen} onClick={onToggle}>{tr(msgOpen ? 'tasks.tl.collapse' : 'common.expand')}</button>
-  </React.Fragment>);
-}
-const open0 = (msgOpen: boolean, children: React.ReactNode) => (msgOpen ? children : null);
-/* 左侧对话框：头像在左列（头像上、名字下），气泡在右；默认折叠，点展开按钮原地显示完整内容（C-40）。 */
-function Bubble({ item, tag, name, node, engine, body, title, className = '', children, target, avatarName }: { item: UiRow; tag: string; name: string; node?: string | null; engine?: boolean; body: string; title?: string; className?: string; children?: React.ReactNode; target?: React.ReactNode; avatarName?: string }) {
-  /* C-43（§9.B）：meta 行（类型/对象/环节/时间）在气泡外上方；气泡第一行＝标题或一行摘要；身份外置左列。 */
-  const [msgOpen, setMsgOpen] = useState(false);
-  const agent = engine ? null : agentOf(item.actorSeed, String(item.actorName || ''));
-  /* C-45.6：title 与 body 去标记后互含（预警标题常嵌正文）→ 只保留一份较长者；摘要走纯文本不出原始 Markdown。 */
-  const tPlain = plainOf(title), bPlain = plainOf(body);
-  /* 互含，或「title = 前缀 + 正文片段」（tPlain 末尾与 bPlain 开头有 ≥20 字公共片段）都视作重叠。 */
-  const overlapLen = (x: string, y: string) => { const max = Math.min(x.length, y.length); for (let n = max; n >= 20; n--) if (y.startsWith(x.slice(x.length - n))) return n; return 0; };
+
+/* C-45.6：title 与 body 去标记后互含 / 「title = 前缀 + 正文片段」→ 视作重叠，只保留一份。 */
+const overlapLen = (x: string, y: string) => { const max = Math.min(x.length, y.length); for (let n = max; n >= 20; n--) if (y.startsWith(x.slice(x.length - n))) return n; return 0; };
+function dedupeTitleBody(title?: string, body?: string): { effTitle: string; effBody: string } {
+  const tPlain = plainOf(title), bPlain = plainOf(body || '');
   const embedded = Boolean(tPlain && bPlain && overlapLen(tPlain, bPlain) > 0);
   const dup = Boolean(tPlain && bPlain && (tPlain.includes(bPlain) || bPlain.includes(tPlain)));
   const prefixOnly = dup && bPlain.length > tPlain.length ? '' : (embedded ? tPlain.slice(0, tPlain.length - (overlapLen(tPlain, bPlain) || 0)).replace(/[：:，,。.\s]+$/, '') : '');
   const effTitle = title ? ((dup && bPlain.length > tPlain.length) ? '' : (embedded ? prefixOnly : title)) : '';
-  const effBody = dup && tPlain.length >= bPlain.length ? '' : body;
-  const sumText = plainText(effTitle ? effTitle : effBody).slice(0, 90);
-  const bEmpty = !plainOf(effTitle) && !plainOf(effBody) && children === undefined;
-  /* C-45.4：正文短（≤90 字）或与标题同文 → 直接全文，不折叠。 */
-  const bFold = plainOf(effBody).length > 90 && !(effTitle && plainOf(effBody) === plainOf(effTitle));
-  return (<div className={'pl-tl-msg' + (engine ? ' noside' : '') + (className ? ' ' + className : '')} data-testid="pl-dyn-msg" data-kind={item.kind} data-id={itemKey(item)} data-at={String(atOf(item))} aria-expanded={msgOpen} role="article">
-    <div className="pl-tl-meta" data-testid="pl-dyn-meta"><span className={'pl-chip pl-tl-tag k-' + item.kind}>{tag}</span>{target}{node ? <span className="pl-tl-node">{node}</span> : null}<span className="pl-tl-time">{timeText(atOf(item))}</span></div>
-    {!engine ? (<div className="pl-tl-side">
+  const effBody = dup && tPlain.length >= bPlain.length ? '' : String(body || '');
+  return { effTitle, effBody };
+}
+
+/* C-47.9：展开/收起改为无边框文字链（默认 muted，hover 品牌色+下划线）。 */
+function ExpandLink({ open, onToggle, testId }: { open: boolean; onToggle: () => void; testId: string }) {
+  return (<button type="button" className="pl-tl-fold" data-testid={testId} aria-expanded={open} onClick={onToggle}>{tr(open ? 'tasks.tl.collapseFull' : 'tasks.tl.expandFull')}</button>);
+}
+
+/* C-47.12：高度缓动（0.28s cubic-bezier(.4,0,.2,1)）——用 grid-template-rows 0fr→1fr 过渡，结束后不残留内联 height/overflow。 */
+function useAnimOpen(): [boolean, () => void] {
+  const [open, setOpen] = useState(false);
+  return [open, () => setOpen((v: boolean) => !v)];
+}
+
+/* Talk C：气泡主体——标题（14/650，折叠单行省略，展开完整）→ 分割线（仅正文存在）→ 正文（12.5）；无内容不渲染气泡。 */
+function TalkBubble({ title, body, open, onToggle, foldable, testPrefix, replyTime }: { title: string; body: string; open: boolean; onToggle: () => void; foldable: boolean; testPrefix?: string; replyTime?: string }) {
+  const t = plainOf(title), b = plainOf(body);
+  if (!t && !b) return null;
+  const headerNode = t ? <div className={'pl-tl-title' + (open ? '' : ' clamp1')} data-testid={testPrefix ? testPrefix + '-title' : 'pl-dyn-msg-title'}>{plainText(title)}</div> : null;
+  const bodyNode = b ? <div className="pl-md pl-tl-text" data-testid={testPrefix ? testPrefix + '-text' : 'pl-dyn-msg-text'} dangerouslySetInnerHTML={{ __html: renderMarkdown(body) }} /> : null;
+  return (<div className="pl-tl-bubble">
+    {headerNode}
+    {t && b ? <div className="pl-tl-divider" aria-hidden="true" /> : null}
+    <div className={'pl-tl-anim' + (open || !foldable ? ' open' : '')}><div className="pl-tl-anim-inner">{bodyNode}</div></div>
+    {replyTime ? <div className="pl-tl-time pl-tl-replytime">{tr('tasks.tl.answeredAt', { t: replyTime })}</div> : null}
+    {foldable && b ? <ExpandLink open={open} onToggle={onToggle} testId={testPrefix ? testPrefix + '-expand' : 'pl-dyn-msg-expand'} /> : null}
+  </div>);
+}
+
+/* Talk A：左列 30px 圆形头像 + 名字（12/600）悬空；Talk B：气泡上方 meta 行（默认右对齐「类型＋时间」，hover 左侧出 @对象/环节）。 */
+function TalkMessage({ kind, tag, agent, avatarName, target, node, at, title, body, foldable, reply, className = '' }: {
+  kind: string; tag: string; agent: UiRow | null; avatarName: string; target?: React.ReactNode; node?: string | null; at: number;
+  title: string; body: string; foldable: boolean; reply?: React.ReactNode; className?: string;
+}) {
+  const [open, toggle] = useAnimOpen();
+  const hasBubble = Boolean(plainOf(title) || plainOf(body));
+  return (<div className={'pl-tl-msg ' + (agent ? '' : 'noside ') + className} data-testid="pl-dyn-msg" data-kind={kind} data-at={String(at)} aria-expanded={open} role="article">
+    <div className="pl-tl-meta" data-testid="pl-dyn-meta">
+      <span className="pl-tl-meta-l">{target}{node ? <span className="pl-tl-node">{node}</span> : null}</span>
+      <span className="pl-chip pl-tl-tag">{tag}</span><span className="pl-tl-time">{timeText(at)}</span>
+    </div>
+    {agent ? (<div className="pl-tl-side">
       <span className="pl-tl-ava" data-testid="pl-dyn-avatar"><Avatar agent={agent} size={30} /></span>
-      <span className="pl-tl-name" data-testid="pl-dyn-name">{avatarName || name}</span>
+      <span className="pl-tl-name" data-testid="pl-dyn-name">{avatarName}</span>
     </div>) : null}
     <div className="pl-tl-main">
-      {!bEmpty ? (<div className="pl-tl-bubble">
-        <Collapsible msgOpen={msgOpen} onToggle={() => setMsgOpen(v => !v)} empty={bEmpty} foldable={bFold} summary={<div className="pl-tl-sum"><span className={effTitle ? 'pl-tl-title' : 'pl-tl-sumtxt'}>{sumText}</span></div>}>
-          <div className="pl-tl-body">{!bFold && plainOf(effTitle) ? <div className="pl-tl-title">{plainText(effTitle)}</div> : null}{plainOf(effBody) ? <div className="pl-md pl-tl-text" data-testid="pl-dyn-msg-text" dangerouslySetInnerHTML={{ __html: renderMarkdown(effBody) }} /> : null}</div>
-        </Collapsible>
-      </div>) : null}
+      {hasBubble ? <TalkBubble title={title} body={body} open={open} onToggle={toggle} foldable={foldable && Boolean(plainOf(body))} /> : null}
+      {reply}
     </div>
   </div>);
 }
+
+/* Talk D（C-47.4）：有回复时在 C 下方独立气泡，始终显示、默认折叠（标题+时间+展开链）；左侧 24px 圆头像+名字；缩进 24px。 */
+function TalkReply({ agent, avatarName, title, body, at }: { agent: UiRow | null; avatarName: string; title: string; body: string; at: number }) {
+  const [open, toggle] = useAnimOpen();
+  const hasBody = Boolean(plainOf(body));
+  return (<div className="pl-tl-reply" data-testid="pl-dyn-reply">
+    <div className="pl-tl-side">
+      <span className="pl-tl-ava" data-testid="pl-dyn-reply-avatar"><Avatar agent={agent} size={24} /></span>
+      <span className="pl-tl-name" data-testid="pl-dyn-reply-name">{avatarName}</span>
+    </div>
+    <TalkBubble title={title} body={body} open={open} onToggle={toggle} foldable={hasBody} testPrefix="pl-dyn-reply" replyTime={timeText(at)} />
+  </div>);
+}
+
+/* 通知/预警（C-47.8）：Agent 发出的走 Talk A/B/C（对象 @Geeson）；引擎产生的保持现状——无头像气泡（noside），B 行 hover 只出环节。
+   标题+正文都存在且不同文 → 标题→分割线→正文→展开；只有标题 → 标题完整显示、无分割线/展开；只有正文 → 正文直接显示。 */
+function NoticeMessage({ item, humanExpr }: { item: UiRow; humanExpr: UiRow | null }) {
+  const hasActor = Boolean(item.actorName);
+  const agent = hasActor ? agentOf(item.actorSeed, String(item.actorName || '')) : null;
+  const { effTitle, effBody } = dedupeTitleBody(stripTitle(String(item.title || '')), String(item.body || ''));
+  const human = humanExpr || humanAgentOf();
+  const target = hasActor ? <span className="pl-tl-target" data-testid="pl-dyn-target">@{human.displayName}<Avatar agent={human} size={14} /></span> : undefined;
+  return <TalkMessage kind={item.kind} tag={tr(KIND_TAG[String(item.kind)] || 'tasks.tl.tagNotice')} agent={agent} avatarName={String(item.actorName || '')} at={atOf(item)} title={effTitle} body={effBody} foldable={Boolean(effBody)} target={target} node={item.nodeName} className={'lv-' + String(item.level || 'info')} />;
+}
+
 const letter = (i: number) => String.fromCharCode(65 + i);
+/* 提问组：一批次一个气泡（C）；有回答则每题答案汇成一条 Talk D（署名=工作区 human）。 */
 function AskCard({ rows, taskId, sessionId }: { rows: UiRow[]; taskId: string; sessionId?: string }) {
-  /* C-43.6（2-A）：一组分批一个气泡；meta 行在气泡外；默认首题标题一行；展开按题号列全部题目/选项/回复＋状态与去回答。 */
   const first = rows[0], open = rows.some((r) => r.status === 'pending'), expired = !open && rows.some((r) => r.status === 'expired');
   const statusKey = open ? 'tasks.tl.askPending' : expired ? 'tasks.tl.askExpired' : 'tasks.tl.askAnswered';
   const fromName = String(first.actorName || ''), agent = agentOf(first.actorSeed, fromName);
-  const [msgOpen, setMsgOpen] = useState(false);
-  const summary = <div className="pl-tl-sum"><span className="pl-tl-title">{plainText(rows[0]?.title)}</span></div>;
-  /* C-45.4：提问组有选项/多题/正文/回复才可展开；仅单题纯标题时直接显示。 */
-  const aFold = rows.length > 1 || rows.some((r) => parseStoredOptions(String(r.optionsJson || '[]')).length > 0 || plainOf(r.body) || r.status === 'answered');
-  return (<div className="pl-tl-msg k-ask" data-testid="pl-dyn-msg" data-kind="ask" data-id={itemKey(first)} data-rows={rows.length} data-at={String(atOf(first))} aria-expanded={msgOpen} role="article">
-    <div className="pl-tl-meta" data-testid="pl-dyn-meta"><span className="pl-chip pl-tl-tag k-ask">{tr('tasks.tl.tagAsk')}</span><span className="pl-tl-target" data-testid="pl-dyn-target">{tr('tasks.tl.targetYou')}</span>{first.nodeName ? <span className="pl-tl-node">{first.nodeName}</span> : null}<span className="pl-tl-time">{timeText(atOf(first))}</span></div>
-    <div className="pl-tl-side">
-      <span className="pl-tl-ava" data-testid="pl-dyn-avatar"><Avatar agent={agent} size={30} /></span>
-      <span className="pl-tl-name" data-testid="pl-dyn-name">{fromName}</span>
-    </div>
-    <div className="pl-tl-main">
-      <div className="pl-tl-bubble">
-        <Collapsible msgOpen={msgOpen} onToggle={() => setMsgOpen(v => !v)} foldable={aFold} summary={summary}>
-          {rows.map((q, i) => { const options = parseStoredOptions(String(q.optionsJson || '[]')), answered = q.status === 'answered'; return (<div className="pl-tl-q" key={itemKey(q)} data-seq={q.seq}>
-            <div className="pl-tl-qtitle"><span className="pl-tl-qnum">{q.seq}</span><span className="pl-tl-qtext">{q.title}</span></div>
-            {q.body ? <div className="pl-dp-qdetail pl-md" dangerouslySetInnerHTML={{ __html: renderMarkdown(String(q.body || '')) }} /> : null}
-            {options.length ? <ol className="pl-tl-opts">{options.map((o, j) => <li key={j} value={letter(j)}><span className="pl-tl-optletter">{letter(j)}.</span><span className="pl-tl-optlabel">{o.label}{o.recommended ? <span className="pl-chip">{tr('dp.recommended')}</span> : null}</span>{o.description ? <div className="pl-dp-qdetail pl-md" dangerouslySetInnerHTML={{ __html: renderMarkdown(String(o.description || '')) }} /> : null}</li>)}</ol> : null}
-            {q.multi ? <div className="pl-muted pl-tl-multi">{tr('dp.pickMulti')}</div> : null}
-            {answered ? <div className="pl-tl-reply" data-testid="pl-dyn-reply"><span className="pl-tl-replywho">{humanAgentOf(sessionId).displayName}</span><div className="pl-md pl-tl-text" dangerouslySetInnerHTML={{ __html: renderMarkdown(String(q.replyText || '')) }} />{q.repliedAt ? <span className="pl-tl-time">{tr('tasks.tl.answeredAt', { t: timeText(atOf({ at: q.repliedAt } as UiRow)) })}</span> : null}</div> : null}
-          </div>); })}
-          <div className="pl-tl-status" data-testid="pl-dyn-msg-status">{tr(statusKey)}{open ? <button type="button" className="pl-a-link pl-tl-goto" data-testid="pl-dyn-goto-answer" onClick={() => decisionBus.open({ kind: 'askBatch', batchId: first.batchId, taskId, fromName })}>{tr('inbox.openAsk')}</button> : null}</div>
-        </Collapsible>
-      </div>
-    </div>
-  </div>);
+  const human = humanAgentOf(sessionId);
+  const title = plainText(first.title);
+  /* 展开：全部题目（题号/选项/多选提示）由 children 承载——这里把展开态内容作为「body」markdown 拼出来。 */
+  const bodyMd = rows.map((q, i) => { const opts = parseStoredOptions(String(q.optionsJson || '[]')); const lines = [`**${q.seq}. ${q.title}**`]; if (q.body) lines.push(String(q.body)); if (opts.length) lines.push(opts.map((o, j) => `${letter(j)}. ${o.label}${o.recommended ? '（建议）' : ''}`).join('  \n')); if (q.multi) lines.push(tr('dp.pickMulti')); return lines.join('\n'); }).join('\n\n');
+  const answered = rows.filter((r) => r.status === 'answered' && r.replyText);
+  const replyMd = answered.map((q) => `**${q.seq}.** ${String(q.replyText || '')}`).join('\n\n');
+  const reply = answered.length ? <TalkReply agent={human} avatarName={human.displayName} title={tr('tasks.tl.replyTitle', { n: answered.length })} body={replyMd} at={Number(answered[answered.length - 1].repliedAt || answered[answered.length - 1].at || 0)} /> : null;
+  return (<React.Fragment>
+    <TalkMessage kind="ask" tag={tr('tasks.tl.tagAsk')} agent={agent} avatarName={fromName} at={atOf(first)} title={title} body={rows.length > 1 || plainOf(bodyMd) !== plainOf(title) ? bodyMd : ''} foldable={plainOf(bodyMd).length > 90 || rows.length > 1}
+      target={<span className="pl-tl-target" data-testid="pl-dyn-target">@{human.displayName}<Avatar agent={human} size={14} /></span>} node={first.nodeName} />
+    {reply}
+    <div className="pl-tl-status" data-testid="pl-dyn-msg-status">{tr(statusKey)}{open ? <button type="button" className="pl-a-link pl-tl-goto" data-testid="pl-dyn-goto-answer" onClick={() => decisionBus.open({ kind: 'askBatch', batchId: first.batchId, taskId, fromName })}>{tr('inbox.openAsk')}</button> : null}</div>
+  </React.Fragment>);
 }
-function ConsultBubble({ item, sessionId }: { item: UiRow; sessionId?: string }) {
-  /* C-43：meta 行在气泡外；气泡首行＝标题摘要，展开＝正文＋回复。 */
-  const [msgOpen, setMsgOpen] = useState(false);
+
+/* 互问：回复者为被问对象（targetAgentName，无则 targetNodeName 兜底），不得用 human。 */
+function ConsultBubble({ item }: { item: UiRow }) {
   const who = String(item.targetAgentName || ''), node = String(item.targetNodeName || '');
   const replied = Boolean(item.replyText);
   const statusKey = replied ? '' : item.status === 'unroutable' ? 'tasks.tl.consultUnroutable' : 'tasks.tl.consultPending';
-  const target = who ? (<span className="pl-tl-target" data-testid="pl-dyn-target">@{who}<Avatar agent={agentOf(item.targetAgentSeed, who)} size={14} /></span>) : null; /* node 由 meta 行环节名承担 */
   const agent = agentOf(item.actorSeed, String(item.actorName || ''));
-  const sumText = plainText(item.title).slice(0, 90);
-  const cEmpty = !sumText && !plainOf(item.body) && !replied && !statusKey;
-  const cFold = plainOf(item.body).length > 90 || replied || Boolean(statusKey);
-  return (<div className="pl-tl-msg" data-testid="pl-dyn-msg" data-kind="consult" data-id={itemKey(item)} data-at={String(atOf(item))} aria-expanded={msgOpen} role="article">
-    <div className="pl-tl-meta" data-testid="pl-dyn-meta"><span className="pl-chip pl-tl-tag k-consult">{tr('tasks.tl.tagConsult')}</span>{target}{node ? <span className="pl-tl-node">{node}</span> : null}<span className="pl-tl-time">{timeText(atOf(item))}</span></div>
-    <div className="pl-tl-side">
-      <span className="pl-tl-ava" data-testid="pl-dyn-avatar"><Avatar agent={agent} size={30} /></span>
-      <span className="pl-tl-name" data-testid="pl-dyn-name">{String(item.actorName || '')}</span>
-    </div>
-    <div className="pl-tl-main">
-      {!cEmpty ? (<div className="pl-tl-bubble">
-        <Collapsible msgOpen={msgOpen} onToggle={() => setMsgOpen(v => !v)} empty={cEmpty} foldable={cFold} summary={<div className="pl-tl-sum"><span className="pl-tl-sumtxt">{sumText}</span></div>}>
-          <div className="pl-tl-body">
-            {item.body ? <FoldBody text={String(item.body)} forceOpen /> : null}
-            {replied ? <div className="pl-tl-reply" data-testid="pl-dyn-reply"><span className="pl-tl-replywho">{who || node}</span><FoldBody text={String(item.replyText || '')} forceOpen />{item.repliedAt ? <span className="pl-tl-time">{tr('tasks.tl.answeredAt', { t: timeText(atOf({ at: item.repliedAt } as UiRow)) })}</span> : null}</div> : null}
-            {statusKey ? <div className="pl-tl-status" data-testid="pl-dyn-msg-status">{tr(statusKey)}{item.status === 'unroutable' ? <span className="pl-muted"> · {tr('tasks.tl.consultNoSession')}</span> : null}</div> : null}
-          </div>
-        </Collapsible>
-      </div>) : null}
-    </div>
-  </div>);
+  const { effTitle, effBody } = dedupeTitleBody(String(item.title || ''), String(item.body || ''));
+  const replyAgent = who ? agentOf(item.targetAgentSeed, who) : null;
+  const reply = replied ? <TalkReply agent={replyAgent} avatarName={who || node} title={tr('tasks.tl.consultReplyTitle')} body={String(item.replyText || '')} at={Number(item.repliedAt || item.at || 0)} /> : null;
+  return (<React.Fragment>
+    <TalkMessage kind="consult" tag={tr('tasks.tl.tagConsult')} agent={agent} avatarName={String(item.actorName || '')} at={atOf(item)} title={effTitle} body={effBody} foldable={plainOf(effBody).length > 90}
+      target={<span className="pl-tl-target" data-testid="pl-dyn-target">@{who}<Avatar agent={agentOf(item.targetAgentSeed, who)} size={14} /></span>} node={item.nodeName} />
+    {reply}
+    {statusKey ? <div className="pl-tl-status" data-testid="pl-dyn-msg-status">{tr(statusKey)}{item.status === 'unroutable' ? <span className="pl-muted"> · {tr('tasks.tl.consultNoSession')}</span> : null}</div> : null}
+  </React.Fragment>);
 }
+
 const VERDICT_KEY: Record<string, string> = { approve: 'tasks.tl.verdictApprove', rework: 'tasks.tl.verdictRework', abort: 'tasks.tl.verdictAbort', feedback: 'tasks.tl.verdictFeedback' };
+/* 交付（执行 Agent @Geeson）与裁决（工作区 human 发出；B 行 hover 只显环节不显 @对象——C-47.6 2-B）拆两条独立消息。 */
 function VerdictMessages({ delivery, verdict, taskId, humanAgent }: { delivery: UiRow | null; verdict: UiRow | null; taskId: string; humanAgent: UiRow | null }) {
-  /* C-43.1（1-A）：交付与裁决拆成两条独立消息。交付＝执行 Agent @你；裁决＝工作区内置 human（真实头像/名字），无 target。 */
-  const [dOpen, setDOpen] = useState(false), [vOpen, setVOpen] = useState(false);
-  const dAgent = agentOf(delivery?.actorSeed, String(delivery?.actorName || ''));
-  const dSum = plainText(delivery?.evidence).slice(0, 90);
+  const human = humanAgent || humanAgentOf();
+  const dNode = delivery ? (<TalkMessage kind="delivery" tag={tr('tasks.tl.tagDelivery')} agent={agentOf(delivery.actorSeed, String(delivery.actorName || ''))} avatarName={String(delivery.actorName || '')} at={atOf(delivery)}
+    title="" body={String(delivery.evidence || '')} foldable={plainOf(delivery.evidence).length > 90} className={Number(delivery.waitingHuman) ? 'waiting' : ''}
+    target={<span className="pl-tl-target" data-testid="pl-dyn-target">@{human.displayName}<Avatar agent={human} size={14} /></span>} node={delivery.nodeName} />) : null;
   const vTag = tr(VERDICT_KEY[String(verdict?.verdict || '')] || 'tasks.tl.tagVerdict');
   const vText = plainOf(verdict?.verdictText), vNote = plainOf(verdict?.note);
-  /* C-44.7：无正文＝verdictText 为空或与动作标签同文，且无 note → 不渲染气泡。 */
   const vEmpty = !((vText && vText !== vTag) || vNote);
-  const vSum = plainText(vText && vText !== vTag ? vText : (vNote || vTag));
-  const dEmpty = !plainOf(delivery?.evidence) && !Number(delivery?.waitingHuman);
-  const dFold = plainOf(delivery?.evidence).length > 90;
-  const dNode = delivery && (<div className="pl-tl-msg" data-testid="pl-dyn-msg" data-kind="delivery" data-id={itemKey(delivery)} data-at={String(atOf(delivery))} aria-expanded={dOpen} role="article">
-    <div className="pl-tl-meta" data-testid="pl-dyn-meta"><span className="pl-chip pl-tl-tag k-delivery">{tr('tasks.tl.tagDelivery')}</span><span className="pl-tl-target" data-testid="pl-dyn-target">{tr('tasks.tl.targetYou')}</span>{delivery?.nodeName ? <span className="pl-tl-node">{delivery.nodeName}</span> : null}<span className="pl-tl-time">{timeText(atOf(delivery))}</span></div>
-    <div className="pl-tl-side">
-      <span className="pl-tl-ava" data-testid="pl-dyn-avatar"><Avatar agent={dAgent} size={30} /></span>
-      <span className="pl-tl-name" data-testid="pl-dyn-name">{String(delivery?.actorName || '')}</span>
-    </div>
-    <div className="pl-tl-main">
-      {!dEmpty ? (<div className="pl-tl-bubble">
-        <Collapsible msgOpen={dOpen} onToggle={() => setDOpen(v => !v)} empty={dEmpty} foldable={dFold} summary={<div className="pl-tl-sum"><span className="pl-tl-sumtxt">{dSum}</span></div>}>
-          <div className="pl-tl-body">
-            <div className="pl-md pl-tl-text" data-testid="pl-dyn-msg-text" dangerouslySetInnerHTML={{ __html: renderMarkdown(String(delivery?.evidence || '')) }} />
-            {Number(delivery?.waitingHuman) ? <div className="pl-tl-status" data-testid="pl-dyn-msg-status">{tr('tasks.tl.awaiting')}<button type="button" className="pl-a-link pl-tl-goto" data-testid="pl-dyn-goto-decide" onClick={() => decisionBus.open({ kind: 'gate', taskId, nodeId: delivery.nodeId })}>{tr('inbox.openGate')}</button></div> : null}
-          </div>
-        </Collapsible>
-      </div>) : null}
-    </div>
-  </div>);
-  const vNode = verdict && (<div className="pl-tl-msg" data-testid="pl-dyn-msg" data-kind="verdict" data-id={itemKey(verdict)} data-at={String(atOf(verdict))} aria-expanded={vOpen} role="article">
-    <div className="pl-tl-meta" data-testid="pl-dyn-meta"><span className="pl-chip pl-tl-tag k-verdict">{tr(VERDICT_KEY[String(verdict?.verdict || '')] || 'tasks.tl.tagVerdict')}</span>{verdict?.nodeName ? <span className="pl-tl-node">{verdict.nodeName}</span> : null}<span className="pl-tl-time">{timeText(atOf(verdict))}</span></div>
-    <div className="pl-tl-side">
-      <span className="pl-tl-ava" data-testid="pl-dyn-avatar"><Avatar agent={humanAgent} size={30} /></span>
-      <span className="pl-tl-name" data-testid="pl-dyn-name">{humanAgent?.displayName || humanAgent?.name || ''}</span>
-    </div>
-    <div className="pl-tl-main">
-      {!vEmpty ? (<div className="pl-tl-bubble">
-        <Collapsible msgOpen={vOpen} onToggle={() => setVOpen(v => !v)} empty={vEmpty} foldable={false} summary={<div className="pl-tl-sum"><span className="pl-tl-sumtxt">{vSum}</span></div>}>
-          <div className="pl-tl-body">
-            {verdict?.verdictText ? <div className="pl-md pl-tl-text" data-testid="pl-dyn-msg-text" dangerouslySetInnerHTML={{ __html: renderMarkdown(String(verdict.verdictText)) }} /> : null}
-            {verdict?.note && !(vText && plainOf(verdict.note).includes(vText)) ? <div className="pl-md pl-tl-text pl-tl-note-extra" data-testid="pl-dyn-reply" dangerouslySetInnerHTML={{ __html: renderMarkdown(String(verdict.note)) }} /> : null}
-          </div>
-        </Collapsible>
-      </div>) : null}
-    </div>
-  </div>);
-  return (<React.Fragment>{delivery ? dNode : null}{verdict ? vNode : null}</React.Fragment>);
+  const vTitle = vText && vText !== vTag ? String(verdict?.verdictText) : '';
+  const vBody = vNote && !(vText && plainOf(verdict?.note).includes(vText)) ? String(verdict?.note) : '';
+  const vNode = verdict && !vEmpty ? (<TalkMessage kind="verdict" tag={vTag} agent={human} avatarName={human.displayName} at={atOf(verdict)} title={vTitle} body={vBody} foldable={false} node={verdict.nodeName} />) : null;
+  return (<React.Fragment>{dNode}{vNode}{delivery && Number(delivery.waitingHuman) ? <div className="pl-tl-status" data-testid="pl-dyn-msg-status">{tr('tasks.tl.awaiting')}<button type="button" className="pl-a-link pl-tl-goto" data-testid="pl-dyn-goto-decide" onClick={() => decisionBus.open({ kind: 'gate', taskId, nodeId: delivery.nodeId })}>{tr('inbox.openGate')}</button></div> : null}</React.Fragment>);
 }
 function SystemRow({ rows }: { rows: UiRow[] }) {
   return (<>{rows.map((r) => <div className="pl-tl-sys-row" data-testid="pl-dyn-msg" data-kind="system" data-id={itemKey(r)} data-at={String(atOf(r))} key={itemKey(r)}><span className="pl-tl-time">{timeText(atOf(r))}</span>{r.nodeName ? <span className="pl-tl-node">{r.nodeName}</span> : null}
@@ -314,10 +299,9 @@ export function TaskTimeline({ taskId, visible, liveTick, sessionId }: { taskId:
       {error ? <div className="pl-tl-state err" role="alert" data-testid="pl-dyn-error">{error}<button type="button" className="pl-button" data-testid="pl-dyn-retry" onClick={() => setAttempt(n => n + 1)}>{tr('common.retry')}</button></div> : null}
       {!loading && !error && !items.length ? <div className="pl-tl-state" data-testid="pl-dyn-empty">{tr('tasks.tl.empty')}</div> : null}
       {blocks.map((b, i) => (<React.Fragment key={b.kind + ':' + itemKey(b.kind === 'verdict' ? (b.delivery || (b.verdict as UiRow)) : b.item) + ':' + i}>{days[i] ? <div className="pl-tl-day" data-testid="pl-dyn-day">{days[i]}</div> : null}
-        {b.kind === 'msg' && b.item.kind === 'notice' ? <Bubble item={b.item} tag={tr('tasks.tl.tagNotice')} name={String(b.item.actorName || tr('tasks.tl.engine'))} engine={!b.item.actorName} node={b.item.nodeName} title={stripTitle(String(b.item.title || ''))} body={String(b.item.body || '')} className={'k-notice lv-' + String(b.item.level || 'info')}  target={<span className="pl-tl-target" data-testid="pl-dyn-target">{tr('tasks.tl.targetYou')}</span>} /> : null}
-        {/* 预警级通知：Agent 发出的（piline_notify_user level=warn）显示 Agent 名与环节；引擎产生的显示「引擎」且不带环节（D9 / D16）。 */}
-        {b.kind === 'msg' && b.item.kind === 'warn' ? <Bubble item={b.item} tag={tr('tasks.tl.tagWarn')} name={String(b.item.actorName || tr('tasks.tl.engine'))} engine={!b.item.actorName} body={String(b.item.body || '')} title={stripTitle(String(b.item.title || ''))} className="k-warn"  target={<span className="pl-tl-target" data-testid="pl-dyn-target">{tr('tasks.tl.targetYou')}</span>} /> : null}
-        {b.kind === 'msg' && b.item.kind === 'consult' ? <ConsultBubble item={b.item} sessionId={sessionId} /> : null}
+        {b.kind === 'msg' && b.item.kind === 'notice' ? <NoticeMessage item={b.item} humanExpr={(cacheFor('workspace', sessionId || '').state?.agents || []).find((a: UiRow) => a.name === 'human') || null} /> : null}
+        {b.kind === 'msg' && b.item.kind === 'warn' ? <NoticeMessage item={b.item} humanExpr={(cacheFor('workspace', sessionId || '').state?.agents || []).find((a: UiRow) => a.name === 'human') || null} /> : null}
+        {b.kind === 'msg' && b.item.kind === 'consult' ? <ConsultBubble item={b.item} /> : null}
         {b.kind === 'ask' ? <AskCard rows={b.rows} taskId={taskId} sessionId={sessionId} /> : null}
         {b.kind === 'verdict' ? <VerdictMessages delivery={b.delivery} verdict={b.verdict} taskId={taskId} humanAgent={(cacheFor('workspace', sessionId || '').state?.agents || []).find((a: UiRow) => a.name === 'human') || null} /> : null}
         {b.kind === 'sys' ? <SystemBlock rows={b.rows} /> : null}
