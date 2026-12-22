@@ -1,3 +1,4 @@
+// 依据：docs/engineering/architecture.md §1.3 守卫规则成文条款「inbox-blocked-card」；字典成对部分依据 AGENTS.md §5-R9。
 // 决策面板的行为守卫（2026-12-21 起不再锁源码形状）：
 // - 裁决证据回退链、通用备注行、受阻原因取值都是 lib/client/features/gate/gateEvidence.js 的纯函数，行为由 tests/unit/gate-evidence.test.mjs 覆盖；
 // - 这里只保留两条「不得回退」的源码探针：组件必须经该纯函数取值，且不得再直接读 Task Note 的固定键、不得用中文文案正则识别受阻。

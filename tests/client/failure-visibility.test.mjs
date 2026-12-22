@@ -1,3 +1,4 @@
+// 依据：docs/engineering/architecture.md §1.3 守卫规则成文条款「failure-visibility（ST-12）」；ST-10 依据 architecture.md §4.4 的 catch 约定。
 // T014 S3 守卫（B2：ST-10/ST-12）：无解释裸 catch {} = 0（只放行带 ignore 理由注释的）；含 console.* 的源文件数 ≥16。
 // ST-11 行为用例：客户端错误经 reportClientError/flushClientErrors 进 piline.diagnostics 只读结果（service.recordClientErrors / buildDiagnostics）。
 import { test } from 'node:test';

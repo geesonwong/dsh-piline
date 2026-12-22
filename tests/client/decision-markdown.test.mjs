@@ -1,4 +1,5 @@
-/* 决策卡长文本 Markdown 守卫：Agent/人写入的询问 question/detail、裁决 verdict、受阻 reason 与
+/* 依据：docs/engineering/architecture.md §1.3 守卫规则成文条款「decision-markdown」。
+   决策卡长文本 Markdown 守卫：Agent/人写入的询问 question/detail、裁决 verdict、受阻 reason 与
    忽略确认说明必须走 renderMarkdown（DOMPurify 净化）的 HTML，而不是裸文本；CSS 不再让
    .pl-dp-bg 继承 pre-wrap 放大 marked 输出的标签间空白，纯文本翻译仍保留 .pre 的 pre-line。 */
 import { test } from 'node:test';

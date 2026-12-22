@@ -1,4 +1,5 @@
-/* 2026-12-10 双作用域合并（scope: workspace | global）回归与全链路用例。
+/* 依据：docs/engineering/architecture.md §1.3 守卫规则成文条款「tools-scope」（末条源码扫描用例）。
+   2026-12-10 双作用域合并（scope: workspace | global）回归与全链路用例。
    需求来源：
      ① 每个 Agent/Workflow 工具新增可选 scope，省略＝workspace，旧调用零改动；
      ② 服务层薄分派（agentStore/graphStore）复用既有两套实现，不复制业务分支；

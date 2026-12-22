@@ -1,4 +1,5 @@
-/* 集中输出排版契约守卫：任务提示词层（L1/L2 共用 taskTempPrompt）、直接对话 SOLO_NOTE、
+/* 依据：docs/engineering/architecture.md §1.3 守卫规则成文条款「output-layout」。
+   集中输出排版契约守卫：任务提示词层（L1/L2 共用 taskTempPrompt）、直接对话 SOLO_NOTE、
    以及 ask_user / note / notify_user / node_complete 工具自述都必须要求 Markdown 与真实换行。 */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

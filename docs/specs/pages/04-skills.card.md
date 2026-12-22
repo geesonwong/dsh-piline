@@ -19,7 +19,7 @@
 ## 长期不变量
 
 - 界面统一写 `Skill`／`Skills`，不写中文「技能」。（`AGENTS.md` §5-R9）
-- 工作流发布与任务启动前校验所引用的 Skill 是否存在，缺失即拒绝并点名。（`tests/integration/template-guard.test.mjs`）
+- 工作流发布与任务启动前校验所引用的 Skill 是否存在，缺失即拒绝并点名。（`tests/integration/global-template-start-checks.test.mjs`）
 - 归属 Skill 随工作流复制与统计口径见 `docs/product/detail.md`。
 
 ## 跨页关系

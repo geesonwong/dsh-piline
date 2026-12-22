@@ -1,4 +1,5 @@
-/* Guard: 派生会话自动打开 PiLine 侧栏的接线进了 lib/client.js 产物，且标签 kind 全链路同源。
+/* 依据：docs/engineering/architecture.md §1.3 守卫规则成文条款「autoOpen-bundle」。
+   Guard: 派生会话自动打开 PiLine 侧栏的接线进了 lib/client.js 产物，且标签 kind 全链路同源。
    纯逻辑（isPilineSession / shouldAutoOpen / createAutoOpenSidebar）的行为守卫在 tests/unit/autoOpen.test.mjs；
    这里只锁产物层的两件事：
    ① 插件入口确实把这段逻辑接到了宿主 sidebarRight 上。只查 openTabIn / createAutoOpenSidebar 字串不够：
