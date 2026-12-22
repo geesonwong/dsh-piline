@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { layeredPrompt } from '../../lib/host/domain/task-engine.js';
+import { layeredPrompt } from '../../lib/host/domain/task-prompts.js';
 import { OUTPUT_LAYOUT_LINES } from '../../lib/host/domain/task-layout.js';
 import { SOLO_NOTE, SOLO_NOTE_TITLE, soloPromptText } from '../../lib/host/domain/agent-chat.js';
 import { newTestService } from '../fixtures/seed-fixture.mjs';

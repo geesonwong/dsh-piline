@@ -16,10 +16,8 @@ import { openDemo, seedDemo } from '../fixtures/demo-fixture.mjs';
 import { ensureDatabase, SCHEMA_VERSION, GLOBAL_SCHEMA_VERSION } from '../../lib/host/core/migrator.js';
 import { createLegacyGlobalDb } from '../fixtures/legacy-db.mjs';
 import { registerAutomation } from '../../lib/host/tools.js';
-import {
-  DEFAULT_TASK_COLUMNS, TASK_COLUMN_IDS, TASK_REQUIRED_COLUMNS,
-  normalizeTaskColumns, pickTaskPatch,
-} from '../../lib/host/domain/task-engine.js';
+import { pickTaskPatch } from '../../lib/host/domain/task-fields.js';
+import { DEFAULT_TASK_COLUMNS, TASK_COLUMN_IDS, TASK_REQUIRED_COLUMNS, normalizeTaskColumns } from '../../lib/host/domain/task-layout.js';
 
 const here = new URL('../..', import.meta.url).pathname;
 const workspaceSchema = join(here, 'db/workspace/schema.sql');

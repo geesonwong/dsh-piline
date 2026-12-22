@@ -11,7 +11,7 @@ import { PilineService } from '../../lib/host/service.js';
 import { newTestService, withTopLevelSessions } from '../fixtures/seed-fixture.mjs';
 import { registerAutomation } from '../../lib/host/tools.js';
 import { PILINE_SKILLS } from '../../lib/host/skills.js';
-import { l1ProtocolLines } from '../../lib/host/domain/task-engine.js';
+import { l1ProtocolLines } from '../../lib/host/domain/task-prompts.js';
 
 function make(withServices = {}) {
   const root = mkdtempSync(join(tmpdir(), 'piline-r5-'));

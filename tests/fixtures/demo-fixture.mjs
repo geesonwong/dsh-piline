@@ -4,7 +4,7 @@
    （全局共享流水线可用后它只剩干扰）。被测行为没变，所以把示例数据原样搬到这里，
    由需要的用例显式装入；产品代码不再自动写入任何示例。 */
 import { withImmediateTx } from '../../lib/host/core/db.js';
-import { ensureTaskDir } from '../../lib/host/domain/task-engine.js';
+import { ensureTaskDir } from '../../lib/host/domain/task-prompts.js';
 import { seedTestAgents } from './seed-fixture.mjs';
 
 export function seedDemo(db) {

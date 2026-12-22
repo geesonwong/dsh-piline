@@ -37,7 +37,7 @@ test('S7 文档守卫：源码文件数与 schema 表/索引/触发器计数与�
   assert.equal(existsSync(join(ROOT, 'src/client/lib/runner-poses.ts')), false, 'runner-poses.ts 已退役，不得回来');
   const tsx = list(join(ROOT, 'src'), /\.(ts|tsx)$/);
   const css = list(join(ROOT, 'src'), /\.css$/);
-  assert.equal(tsx.length, 111, `src TS/TSX 文件数桩 ${tsx.length}`); // T022 110 ＋ T024 localAddress.ts（合并后实测）
+  assert.equal(tsx.length, 117, `src TS/TSX 文件数桩 ${tsx.length}`); // 合并后 111 ＋ S3 拆分 task-engine 新增 6 模块（门面保留）
   assert.equal(css.length, 6, `src CSS 文件数 ${css.length}`);
   assert.ok(doc.includes(`${tsx.length} TS/TSX`), `文档必须写 TS/TSX=${tsx.length}`);
   assert.ok(doc.includes(`${css.length} CSS`), `文档必须写 CSS=${css.length}`);
