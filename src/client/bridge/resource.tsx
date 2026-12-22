@@ -149,11 +149,11 @@ export async function openMarkdownLink(href: string, deps: LinkOpenDeps = {}): P
   }
   let path = href; try { path = decodeURIComponent(href); } catch { /* 保留原样 */ }
   const r = await queryAction('global', 'link.open', { kind: 'file', path, workspacePath: deps.workspacePath || '' });
-  if (!r.ok) { toast(tr('toast.linkOpenFailed', { target: path })); return 'failed'; }
+  if (!r.ok) { toast(r.code === 'link.open/blocked-type' ? tr('toast.linkTypeBlocked') : tr('toast.linkOpenFailed', { target: path })); return 'failed'; }
   if (r.data?.channel === 'dsh' && typeof r.data?.path === 'string') {
     if (openWorkspaceResource(deps.ctx || {}, r.data.path)) return 'opened';
     const fallback = await queryAction('global', 'link.open', { kind: 'file', path: r.data.path, forceSystem: true });
-    if (!fallback.ok) { toast(tr('toast.linkOpenFailed', { target: r.data.path })); return 'failed'; }
+    if (!fallback.ok) { toast(fallback.code === 'link.open/blocked-type' ? tr('toast.linkTypeBlocked') : tr('toast.linkOpenFailed', { target: r.data.path })); return 'failed'; }
   }
   return 'opened';
 }

@@ -215,3 +215,17 @@ test('T020 link.open: readonly; url validation, file existence and workspace cha
     assert.equal(real, null);
   } finally { rmSync(ws, { recursive: true, force: true }); }
 });
+
+/* T020 C-30：可执行类文件不走系统默认程序打开（大小写不敏感）；清单外不受影响。 */
+test('T020 link.open: executable-like file types are never handed to the system opener', async () => {
+  const { openLinkDomain, isLinkBlockedFile, LINK_BLOCKED_EXTENSIONS } = await import('../../lib/host/domain/skills-config.js');
+  const dir = mkdtempSync(join(tmpdir(), 't020-block-'));
+  try {
+    for (const ext of ['.COMMAND', '.inetloc', '.scpt']) { const p = join(dir, 'x' + ext); writeFileSync(p, 'x'); assert.throws(() => openLinkDomain({ kind: 'file', path: p }), /不支持打开此类文件/, ext); }
+    assert.throws(() => openLinkDomain({ kind: 'file', path: join(dir, 'y.tool'), forceSystem: true }), /文件不存在/, 'existence is checked first; a missing blocked file reports not-found');
+    const ok = join(dir, 'x.txt'); writeFileSync(ok, 'x');
+    assert.equal(openLinkDomain({ kind: 'file', path: ok, workspacePath: dir + '/' }).channel, 'dsh', 'plain file inside the workspace still goes to the host channel');
+    assert.equal(isLinkBlockedFile('/a/b.url'), true); assert.equal(isLinkBlockedFile('/a/b.txt'), false); assert.equal(isLinkBlockedFile('/noext'), false);
+    assert.deepEqual([...LINK_BLOCKED_EXTENSIONS].sort(), ['action', 'command', 'fileloc', 'inetloc', 'jar', 'mpkg', 'pkg', 'scpt', 'terminal', 'tool', 'url', 'webloc', 'workflow']);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});

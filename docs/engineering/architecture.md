@@ -157,6 +157,7 @@
 ### 4.3 action / tool / 命令 / hooks
 
 - **64 条 action** = GLOBAL 11 + 1（T020 `link.open`，只读）+ WORKSPACE 52（去重 52 个名字）；只读白名单 13(workspace) + 3(global)。action 表在 `transport/actions.ts`，入参规格在 `shared/action-contracts.ts`（一一对应，有守卫）。
+- `link.open`（`host/domain/skills-config.ts` 的 `openLinkDomain`）：Markdown 链接的打开动作，不读写库、不推 revision；网址走系统浏览器，文件按工作区内外分宿主编辑器 / 系统默认程序；可执行类扩展名（`LINK_BLOCKED_EXTENSIONS`）不走系统默认程序，返回 `link.open/blocked-type`。
 - **48 原生工具**：`transport/tools.ts` 的 `runtimeSpecs`/`scopedTools` 表驱动；角色门禁 `when: visibleFor(...)`（L0/L1/L2），handler 内再验角色；写工具调用后 `noteChange`。
 - **6 条命令**：`transport/commands.ts`；**5 个 Hook**：`registerAutomation` 里 `on()`（provider-added / subagent.start/end / agent.status / tools.result）。
 - 新增 tool/action：同步改 `shared/contracts.ts` 的只读白名单（如果是只读）、`shared/action-contracts.ts` 规格、`tests/integration/action-contracts.test.mjs` 守卫与 `automation.test.mjs`。

@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path';
+import { basename, dirname, extname, isAbsolute, join, resolve, sep } from 'node:path';
 import { PilineError, assertCond, mustGet } from '../core/errors.js';
 import { readSchemaVersion, table, withImmediateTx, type Row } from '../core/db.js';
 import { resolveWorkspaceDataDir, resolveWorkspaceDbPath } from '../core/paths.js';
@@ -478,6 +478,10 @@ export function fileOpenDomain(wctx: WorkspaceContext, p: Row = {}) {
 }
 
 /** 用系统默认程序打开一个网址或文件（T020 Markdown 链接）：macOS 走 open，Linux 走 xdg-open；同步等待结果，失败即抛错给页面提示。 */
+/** 不允许用系统默认程序打开的可执行类扩展名（小写）：一点击就会被系统执行或再打开任意地址（T020 C-30，Geeson 2026-12-22 拍板）。 */
+export const LINK_BLOCKED_EXTENSIONS: ReadonlySet<string> = new Set(['command', 'tool', 'inetloc', 'url', 'webloc', 'fileloc', 'terminal', 'workflow', 'action', 'jar', 'pkg', 'mpkg', 'scpt']);
+export const isLinkBlockedFile = (abs: string): boolean => LINK_BLOCKED_EXTENSIONS.has(extname(abs).slice(1).toLowerCase());
+
 function openWithSystemDefault(target: string): void {
   const [cmd, args] = process.platform === 'darwin' ? ['open', [target]] : process.platform === 'linux' ? ['xdg-open', [target]] : [null, []];
   assertCond(cmd, 'link.open/unsupported', `当前平台（${process.platform}）不支持系统打开。`);
@@ -504,6 +508,7 @@ export function openLinkDomain(p: Row = {}) {
   assertCond(isFile, 'link.open/not-found', `文件不存在：${abs}`);
   const ws = String(p.workspacePath || '').replace(/\/+$/, ''), forceSystem = p.forceSystem === true;
   if (!forceSystem && ws && (abs === ws || abs.startsWith(ws + sep))) return { kind, channel: 'dsh', path: abs, opened: true };
+  assertCond(!isLinkBlockedFile(abs), 'link.open/blocked-type', `不支持打开此类文件（可执行或会再打开任意地址的类型）：${abs}`);
   openWithSystemDefault(abs);
   return { kind, channel: 'system', path: abs, opened: true };
 }
