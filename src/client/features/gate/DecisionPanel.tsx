@@ -89,6 +89,25 @@ export function DecisionPanel(props: UiRow) {
   const viewportScope = { left: 0, top: 0, width: typeof window !== 'undefined' ? window.innerWidth : 0, height: typeof window !== 'undefined' ? window.innerHeight : 0 };
   const scope = props.fullscreen ? viewportScope : busScope;
   const anchor = <span ref={anchorRef} aria-hidden="true" style={{ display: 'none' }} />;
+  /* C-39：等待/受阻草稿恢复。 */
+  useEffect(() => {
+    if (!target || !(target.kind === 'gate' || target.kind === 'blocked')) return;
+    const d = loadGateDraft(target.taskId, target.nodeId);
+    if (d) { if (d.choice) setChoice(d.choice); setDest(d.dest ?? null); if (d.comment) setComment(d.comment); }
+  }, [target?.kind, target?.taskId, target?.nodeId]);
+  useEffect(() => {
+    if (target && (target.kind === 'gate' || target.kind === 'blocked')) saveGateDraft(target.taskId, target.nodeId, { choice, dest, comment });
+  }, [rawChoice, dest, comment, target?.kind, target?.taskId, target?.nodeId]);
+  useEffect(() => {
+    const keep = new Set<string>();
+    for (const t of ((state?.tasks || []) as UiRow[])) {
+      if (!t || t.archivedAt) continue;
+      for (const n of taskHumanBlocked(t)) keep.add(`${String(t.id)}:${String(n.id)}`);
+      for (const n of taskNodesStuck(t)) keep.add(`${String(t.id)}:${String(n.id)}`);
+    }
+    pruneGateDrafts(keep);
+  }, [state]);
+
   if (!target) return anchor;
 
   const isGate = target.kind === 'gate', isBatch = target.kind === 'askBatch', isBlocked = target.kind === 'blocked';
@@ -142,8 +161,10 @@ export function DecisionPanel(props: UiRow) {
       finish(decisionSuccessToast({ kind: 'ask', label, receipt }, tr));
     } else if (isGate) {
       const branchLabel = directBranch && choice === 'rework' ? (targets.find((t: UiRow) => t.nodeId === activeDest)?.label || tr('gate.rework')) : undefined;
+      clearGateDraft(target.taskId, target.nodeId);
       finish(decisionSuccessToast({ kind: 'gate', verdict: choice, ...(branchLabel ? { label: branchLabel } : {}) }, tr));
     } else {
+      clearGateDraft(target.taskId, target.nodeId);
       finish(decisionSuccessToast({ kind: 'blocked', action: choice }, tr));
     }
   };
@@ -161,8 +182,29 @@ export function DecisionPanel(props: UiRow) {
   const submitLabel = busy ? tr('dp.working') : isBlocked ? tr('dp.resolveSubmit') : isGate ? (choice === 'approve' ? tr('dp.submitDecision') : choice === 'rework' ? (directBranch ? tr('dp.submitDecision') : tr('dp.submitRework')) : choice === 'feedback' ? tr('dp.submitFeedback') : tr('gate.abort')) : tr('dp.submitBatch');
   const last = step >= batch.length - 1;
   const closeBar = (label = tr('dp.close')) => <div className="pl-dp-bar"><button className="pl-button" onClick={close}>{label}</button></div>;
+  const goneView = Boolean((isGate || isBlocked) && (!task || !node)) || (isBatch && !batch.length);
   const gone = <div className="pl-dp-body">{tr('dp.gone')}{closeBar()}</div>;
   const area = (rows: number, placeholder: string, disabled: boolean, value: string, onChange: (v: string) => void) => <textarea className="pl-dp-text" rows={rows} value={value} placeholder={placeholder} disabled={disabled} onChange={e => onChange(e.target.value)} />;
+  /* T022 S4 反馈返工 R2（C-38）：三类卡统一上下单列的公共件。 */
+  const kindTag = tr(isBatch ? 'inbox.kindLight' : isBlocked ? 'inbox.kindBlocked' : 'inbox.kindHeavy');
+  const kindCls = isBatch ? 'kind-light' : isBlocked ? 'kind-blocked' : 'kind-heavy';
+  const agentLabel = isBatch ? asker : (node?.assigneeName || task?.ownerName || 'Agent');
+  const assigneeAgent = !isBatch && node?.assigneeAgentId ? (state?.agents || []).find((a: UiRow) => a.id === node?.assigneeAgentId) : null;
+  const nodeSeq = !isBatch && task && node ? steps.indexOf(node) + 1 : 0;
+  const cardId = isBatch ? String(cur?.batchLabel || target.batchId || '') : (task && node ? `${task.displayId}-${nodeSeq}` : '');
+  const infoRow = (<div className="pl-dp-info">
+    <span className="pl-dp-agent" data-testid="decision-dialog-agent"><Avatar agent={{ name: agentLabel, displayName: agentLabel, avatarSeed: String((isBatch ? cur?.actorSeed : assigneeAgent?.avatarSeed) || agentLabel || 'default'), avatarColor: isBatch ? undefined : (assigneeAgent?.avatarColor || undefined) }} size={20} />{agentLabel}</span>
+    {cardId ? <span className="pl-dp-cardid" data-testid="decision-dialog-card-id">{cardId}</span> : null}
+    {isBatch && cur ? <span className="pl-dp-step" data-testid="decision-dialog-step">{tr('dp.batchStep', { n: cur.seq || step + 1, total: batch.length })}</span> : null}
+  </div>);
+  const detailRow = (<div className="pl-dp-detailrow">
+    <button type="button" className="pl-mini" data-testid="decision-dialog-detail-toggle" aria-expanded={askDetailOpen} onClick={() => setAskDetailOpen(v => !v)}>{tr('dp.detailToggle')}</button>
+    {askDetailOpen ? <span className="pl-dp-detail" data-testid="decision-dialog-detail">
+      {task ? <span className="pl-dp-detail-item">{task.displayId} · {task.title}</span> : null}
+      {node ? <span className="pl-dp-detail-item">{node.name}</span> : null}
+    </span> : null}
+    {isBatch && cur?.status === 'expired' ? <span className="pl-chip">{tr('inbox.expired')}</span> : null}
+  </div>);
   const footer = (<>{error ? <div className="pl-dp-error" role="alert">{error}</div> : null}
     <div className="pl-dp-bar">
       {isBatch && !confirmIgnore ? <button className="pl-button ghost danger" onClick={() => setConfirmIgnore(true)} disabled={busy} title={tr('inbox.ignoreTip')}>{tr('inbox.ignore')}</button> : null}
@@ -173,81 +215,88 @@ export function DecisionPanel(props: UiRow) {
       <button className={'pl-button primary' + ((isGate && choice === 'rework') || (isBlocked && (choice === 'skip' || choice === 'terminate')) ? ' warn' : '')} onClick={submit} disabled={busy || (isBatch && !last) || (isBlocked && choice === 'reassign' && !reassignable.length)}>{submitLabel}</button></div></>);
 
   return (<>{anchor}<div className="pl-modal pl-modal-dp" style={scopedStyle(scope)} onClick={close} role="presentation">
+    {/* T022 S4 反馈返工 R2（C-38）：三类卡统一上下单列。顶行只有号召＋类型色标；信息行→详情行→背景模块→选择与回应→按钮行；关闭＝稍后／Esc／点外面。 */}
     <div className={'pl-dp-panel' + (isGate ? ' wide' : '')} ref={panelRef} data-testid="decision-dialog" onClick={e => e.stopPropagation()} role="dialog" aria-modal="true" aria-label={title}>
-      <div className="pl-dp-head" data-testid="decision-dialog-head"><span className="pl-dp-title">{title}</span>{task ? <><span className="pl-id">{task.displayId}</span></> : null}
-        {/* T022 M6（C-28，S4 退回 §四-4/5）：询问卡头部＝任务编号 · 提问 Agent（头像与名字）· 第 n／N 题；任务名默认不显示（详情开关里可看）。 */}
-        {isBatch && cur ? <><span className="pl-dp-asker"><Avatar agent={{ name: asker, displayName: asker, avatarSeed: String(cur.actorSeed || asker || 'default') }} size={20} />{asker}</span>
-          <span className="pl-dp-step">{tr('dp.batchStep', { n: cur.seq || step + 1, total: batch.length })}</span></> : null}
-        {task && !isBatch ? <span className="pl-dp-sub">{task.title}</span> : null}
-        <span className="pl-spacer" /><button className="pl-button ghost" onClick={close} aria-label={tr('dp.close')}>✕</button></div>
-      {confirmIgnore && isBatch ? (<div className="pl-dp-body">
+      <div className="pl-dp-head" data-testid="decision-dialog-head">
+        <span className="pl-dp-title" data-testid="decision-dialog-title">{title}</span>
+        <span className={'pl-dp-kind ' + kindCls} data-testid="decision-dialog-kind">{kindTag}</span>
+      </div>
+      {!goneView ? (<>
+        {infoRow}
+        {detailRow}
+        {confirmIgnore && isBatch ? (<div className="pl-dp-body">
           <div className="pl-dp-sec">{tr('dp.ignoreConfirmTitle')}</div>
-          <div className="pl-dp-bg"><div className="pl-dp-qdetail pl-md" data-testid="decision-dialog-body" dangerouslySetInnerHTML={{ __html: renderMarkdown(tr('dp.ignoreConfirmBody', { name: asker, n: batch.length })) }} /></div>
-          <div className="pl-dp-opt static" role="presentation"><span className="tx"><span className="l">{tr('dp.ignoreNoteLabel', { name: asker })}</span></span></div>
-          {area(2, tr('dp.resolveNote'), busy, comment, setComment)}
+          <div className="pl-dp-background" data-testid="decision-dialog-background"><div className="pl-dp-bg"><div className="pl-dp-qdetail pl-md" data-testid="decision-dialog-body" dangerouslySetInnerHTML={{ __html: renderMarkdown(tr('dp.ignoreConfirmBody', { name: asker, n: batch.length })) }} /></div></div>
+          <div className="pl-dp-response"><div className="pl-dp-opt static" role="presentation"><span className="tx"><span className="l">{tr('dp.ignoreNoteLabel', { name: asker })}</span></span></div>
+          {area(2, tr('dp.resolveNote'), busy, comment, setComment)}</div>
           {error ? <div className="pl-dp-error" role="alert">{error}</div> : null}
           <div className="pl-dp-bar"><button className="pl-button ghost" onClick={() => { setConfirmIgnore(false); setError(null); }} disabled={busy}>{tr('dp.ignoreCancel')}</button>
             <span className="pl-spacer" /><button className="pl-button warn" onClick={ignore} disabled={busy}>{busy ? tr('dp.working') : tr('dp.ignoreConfirm')}</button></div>
         </div>)
-        : ((isGate || isBlocked) && (!task || !node)) || (isBatch && !batch.length) ? gone
+        : isBlocked && node && node.status !== 'blocked' ? (<div className="pl-dp-body"><div className="pl-dp-background" data-testid="decision-dialog-background"><div className="pl-dp-bg"><span className="pl-dp-q pre">{tr('dp.resolveGone')}</span></div></div>{closeBar()}</div>)
         : isBlocked ? (<div className="pl-dp-body">
-          {node.status !== 'blocked' ? <div className="pl-dp-bg"><span className="pl-dp-q pre">{tr('dp.resolveGone')}</span></div> : (<>
-          <div className="pl-dp-bg"><span className="pl-dp-q">{node.name}</span><div className="pl-dp-qdetail pl-md" data-testid="decision-dialog-body" dangerouslySetInnerHTML={{ __html: renderMarkdown(target.reason || tr('inbox.blockedGeneric')) }} /></div>
-          <div className="pl-dp-meta">{node.assigneeName ? tr('inbox.blockedBy', { name: node.assigneeName }) : null}</div>
-          <div className="pl-dp-sec">{tr('dp.yourDecision')}</div>
-          {RESOLVE_ACTIONS.map(([id, label, desc]) => (<React.Fragment key={id}>
-            <OptionRow label={tr(label)} desc={id === 'reassign' && !reassignable.length ? tr('dp.noReassignable') : tr(desc)} on={choice === id} onClick={() => { setChoice(id); setDest(id === 'reassign' ? (reassignable[0]?.agentId || null) : null); }} />
-            {id === 'reassign' && choice === 'reassign' && reassignable.length ? <div className="pl-dp-dest">{tr('dp.pickAgent')}{reassignable.map((s: UiRow) => <button key={s.agentId} className={'pl-button sm' + (dest === s.agentId ? ' primary' : '')} onClick={() => setDest(s.agentId)}>{s.name}</button>)}</div> : null}
-          </React.Fragment>))}
-          {area(2, tr('dp.resolveNote'), busy, comment, setComment)}{footer}</>)}
+          {/* C-38.5 受阻背景：环节名＋受阻原因＋执行者。 */}
+          <div className="pl-dp-background" data-testid="decision-dialog-background">
+            <div className="pl-dp-bg"><span className="pl-dp-q">{node.name}</span><div className="pl-dp-qdetail pl-md" data-testid="decision-dialog-body" dangerouslySetInnerHTML={{ __html: renderMarkdown(target.reason || tr('inbox.blockedGeneric')) }} /></div>
+            <div className="pl-dp-meta">{node.assigneeName ? tr('inbox.blockedBy', { name: node.assigneeName }) : null}</div>
+          </div>
+          <div className="pl-dp-response">
+            <div className="pl-dp-sec">{tr('dp.yourDecision')}</div>
+            {RESOLVE_ACTIONS.map(([id, label, desc]) => (<React.Fragment key={id}>
+              <OptionRow label={tr(label)} desc={id === 'reassign' && !reassignable.length ? tr('dp.noReassignable') : tr(desc)} on={choice === id} onClick={() => { setChoice(id); setDest(id === 'reassign' ? (reassignable[0]?.agentId || null) : null); }} />
+              {id === 'reassign' && choice === 'reassign' && reassignable.length ? <div className="pl-dp-dest">{tr('dp.pickAgent')}{reassignable.map((s: UiRow) => <button key={s.agentId} className={'pl-button sm' + (dest === s.agentId ? ' primary' : '')} onClick={() => setDest(s.agentId)}>{s.name}</button>)}</div> : null}
+            </React.Fragment>))}
+            {area(2, tr('dp.resolveNote'), busy, comment, setComment)}
+          </div>
+          {footer}
         </div>)
         : isGate ? (<div className="pl-dp-body">
-          <div className="pl-dp-flow">{steps.map((s: UiRow, i: number) => <React.Fragment key={s.id}>{i ? <span className={'ln' + (isStepDone(s.status) ? ' done' : '')} /> : null}<span className={'st' + (isStepDone(s.status) ? ' done' : '') + (s.id === node?.id ? ' cur' : '')}><i />{s.name}</span></React.Fragment>)}</div>
-          <div className="pl-dp-grid"><div>
+          {/* C-38.5 等待背景：流程进度＋交付内容＋环节提示＋任务备注＋决策记录，一直显示。 */}
+          <div className="pl-dp-background" data-testid="decision-dialog-background">
+            <div className="pl-dp-flow">{steps.map((s: UiRow, i: number) => <React.Fragment key={s.id}>{i ? <span className={'ln' + (isStepDone(s.status) ? ' done' : '')} /> : null}<span className={'st' + (isStepDone(s.status) ? ' done' : '') + (s.id === node?.id ? ' cur' : '')}><i />{s.name}</span></React.Fragment>)}</div>
             <div className="pl-dp-sec">{tr('dp.verdict')}</div>{verdict ? <div className="pl-dp-verdict pl-md" data-testid="decision-dialog-body" dangerouslySetInnerHTML={{ __html: renderMarkdown(verdict) }} /> : <div className="pl-dp-note">{tr('dp.verdictEmpty')}</div>}
             {node?.prompt && verdict ? <div className="pl-dp-check">{tr('dp.check')} · {String(node.prompt)}</div> : null}
             {notes.length ? <div className="pl-dp-notes" data-testid="dp-notes"><div className="pl-dp-sec">{tr('dp.noteTitle')}</div>
               {notes.map((r) => <div key={r.key} className="pl-dp-note-row"><span className="pl-chip">{r.key}</span><span className="pl-dp-note-val">{r.value}</span></div>)}</div> : null}
-          </div><div>
-            <div className="pl-dp-sec">{tr('dp.yourDecision')}</div>
-            {isCollab ? <React.Fragment>
-              <OptionRow label={tr('dp.collabApprove')} desc={tr('dp.collabApproveDesc')} on={choice === 'approve'} onClick={() => setChoice('approve')} />
-              <OptionRow label={tr('dp.collabFeedback')} desc={tr('dp.collabFeedbackDesc')} on={choice === 'feedback'} onClick={() => setChoice('feedback')} />
-              {choice === 'feedback' ? <div className="pl-dp-sec">{tr('dp.feedbackComment')}</div> : null}
-              {area(3, tr('dp.feedbackPlaceholder'), busy, comment, setComment)}{footer}
-            </React.Fragment> : <React.Fragment>
-            {gate?.choices.includes('approve') ? <OptionRow label={tr('gate.approve')} desc={tr('dp.approveDesc')} on={choice === 'approve'} onClick={() => setChoice('approve')} /> : null}
-            {gate?.choices.includes('rework') ? <React.Fragment>
-            {directBranch ? targets.map((t: UiRow, i: number) => <OptionRow key={t.nodeId} label={t.label || tr('gate.rework')} desc={`→ ${t.name} ${tr('dp.reworkCount', { n: t.used, max: t.max })}`} on={choice === 'rework' && activeDest === t.nodeId} onClick={() => { setChoice('rework'); setDest(t.nodeId); }} letter={String.fromCharCode(65 + i)} />) : <React.Fragment>
-              <OptionRow label={tr('gate.rework')} desc={tr('dp.reworkDesc', { max: targets[0].max })} on={choice === 'rework'} onClick={() => { setChoice('rework'); setDest(targets[0]?.nodeId || null); }} />
-              {choice === 'rework' && targets.length > 1 ? <div className="pl-dp-dest">{tr('dp.pickTarget')}{targets.map((t: UiRow) => <button key={t.nodeId} className={'pl-button sm' + (dest === t.nodeId ? ' primary' : '')} onClick={() => setDest(t.nodeId)}>{t.name}</button>)}</div> : null}
-              {choice === 'rework' && targets.length === 1 ? <div className="pl-dp-dest one">→ {targets[0].name} {tr('dp.reworkCount', { n: targets[0].used, max: targets[0].max })}</div> : null}
-            </React.Fragment>}
-            </React.Fragment> : null}
-            <OptionRow label={tr('gate.abort')} desc={tr('dp.abortDesc')} on={choice === 'abort'} onClick={() => setChoice('abort')} letter={directBranch ? String.fromCharCode(65 + targets.length) : undefined} />
-            {directBranch ? <div className="pl-dp-sec">{tr('dp.resolveNote')}</div> : choice === 'rework' ? <div className="pl-dp-sec">{tr('dp.reworkComment')}</div> : null}
-            {area(3, directBranch ? tr('dp.freeTextAsk') : tr('dp.reworkPlaceholder'), busy, comment, setComment)}{footer}
-            </React.Fragment>}
             {history.length ? <div className="pl-dp-history"><div className="pl-dp-sec">{tr('dp.history')}</div>
               {history.map((e: UiRow, i: number) => <div key={i} className="h"><span className="pl-chip">{clockOf(e.createdAt)}</span>
                 <span>{EVENT_LABEL[e.type] ? tr(EVENT_LABEL[e.type]) : String(e.type || '')}</span>{e.note ? <span className="note">{String(e.note).slice(0, 80)}</span> : null}</div>)}</div> : null}
-          </div></div></div>
-        ) : cur ? (<div className="pl-dp-body">
-          {/* T022 M6（C-28）：默认只见提问 Agent（头像与名字）＋第 n／N 题；任务名、环节名、决策卡编号折叠，可点开。 */}
-          <div className="pl-dp-meta">
-            <button type="button" className="pl-mini" data-testid="decision-dialog-detail-toggle" aria-expanded={askDetailOpen} onClick={() => setAskDetailOpen(v => !v)}>{tr('dp.detailToggle')}</button>
-            {askDetailOpen ? <span className="pl-dp-detail">
-              {task ? <span className="pl-chip">{task.displayId} {task.title}</span> : null}
-              {cur.batchNodeName || cur.nodeName ? <span className="pl-chip">{cur.batchNodeName || cur.nodeName}</span> : null}
-              <span className="pl-chip">{cur.batchLabel}</span>
-            </span> : null}
-            {cur.status === 'expired' ? <span className="pl-chip">{tr('inbox.expired')}</span> : null}</div>
-          <div className="pl-dp-bg">{cur.question ? <div className="pl-dp-q pl-md" data-testid="decision-dialog-body" dangerouslySetInnerHTML={{ __html: renderMarkdown(cur.question) }} /> : null}{cur.detail ? <div className="pl-dp-qdetail pl-md" data-testid={cur.question ? undefined : 'decision-dialog-body'} dangerouslySetInnerHTML={{ __html: renderMarkdown(cur.detail) }} /> : null}</div>
-          {(cur.options || []).length ? <div className="pl-dp-sec">{tr('dp.pick')}{cur.multi ? <span className="pl-dp-multi-hint" data-testid="decision-multi-hint">{tr('dp.pickMulti')}</span> : null}</div> : null}
-          {(cur.options || []).map((o: UiRow, i: number) => <OptionRow key={'o' + i} label={o.label} desc={o.description} recommended={o.recommended} multi={!!cur.multi} letter={ASK_LETTERS[i]} on={curDraft.selected.includes(o.label)} onClick={() => togglePick(cur.id, o.label, !!cur.multi)} />)}
-          {area(3, tr('dp.freeTextAsk'), busy, curDraft.text, v => setText(cur.id, v))}{footer}</div>)
+          </div>
+          <div className="pl-dp-response">
+            <div className="pl-dp-sec">{tr('dp.yourDecision')}</div>
+            {isCollab ? (<React.Fragment>
+              <OptionRow label={tr('dp.collabApprove')} desc={tr('dp.collabApproveDesc')} on={choice === 'approve'} onClick={() => setChoice('approve')} />
+              <OptionRow label={tr('dp.collabFeedback')} desc={tr('dp.collabFeedbackDesc')} on={choice === 'feedback'} onClick={() => setChoice('feedback')} />
+              {choice === 'feedback' ? <div className="pl-dp-sec">{tr('dp.feedbackComment')}</div> : null}
+              {area(3, tr('dp.feedbackPlaceholder'), busy, comment, setComment)}
+            </React.Fragment>) : (<React.Fragment>
+              {gate?.choices.includes('approve') ? <OptionRow label={tr('gate.approve')} desc={tr('dp.approveDesc')} on={choice === 'approve'} onClick={() => setChoice('approve')} /> : null}
+              {gate?.choices.includes('rework') ? (directBranch ? targets.map((t: UiRow, i: number) => <OptionRow key={t.nodeId} label={t.label || tr('gate.rework')} desc={`→ ${t.name} ${tr('dp.reworkCount', { n: t.used, max: t.max })}`} on={choice === 'rework' && activeDest === t.nodeId} onClick={() => { setChoice('rework'); setDest(t.nodeId); }} letter={String.fromCharCode(65 + i)} />) : (<React.Fragment>
+                <OptionRow label={tr('gate.rework')} desc={tr('dp.reworkDesc', { max: targets[0].max })} on={choice === 'rework'} onClick={() => { setChoice('rework'); setDest(targets[0]?.nodeId || null); }} />
+                {choice === 'rework' && targets.length > 1 ? <div className="pl-dp-dest">{tr('dp.pickTarget')}{targets.map((t: UiRow) => <button key={t.nodeId} className={'pl-button sm' + (dest === t.nodeId ? ' primary' : '')} onClick={() => setDest(t.nodeId)}>{t.name}</button>)}</div> : null}
+                {choice === 'rework' && targets.length === 1 ? <div className="pl-dp-dest one">→ {targets[0].name} {tr('dp.reworkCount', { n: targets[0].used, max: targets[0].max })}</div> : null}
+              </React.Fragment>)) : null}
+              <OptionRow label={tr('gate.abort')} desc={tr('dp.abortDesc')} on={choice === 'abort'} onClick={() => setChoice('abort')} letter={directBranch ? String.fromCharCode(65 + targets.length) : undefined} />
+              {directBranch ? <div className="pl-dp-sec">{tr('dp.resolveNote')}</div> : choice === 'rework' ? <div className="pl-dp-sec">{tr('dp.reworkComment')}</div> : null}
+              {area(3, directBranch ? tr('dp.freeTextAsk') : tr('dp.reworkPlaceholder'), busy, comment, setComment)}
+            </React.Fragment>)}
+          </div>
+          {footer}
+        </div>)
+        : cur ? (<div className="pl-dp-body">
+          {/* C-38.5 询问背景：题目标题＋描述。 */}
+          <div className="pl-dp-background" data-testid="decision-dialog-background"><div className="pl-dp-bg">{cur.question ? <div className="pl-dp-q pl-md" data-testid="decision-dialog-body" dangerouslySetInnerHTML={{ __html: renderMarkdown(cur.question) }} /> : null}{cur.detail ? <div className="pl-dp-qdetail pl-md" data-testid={cur.question ? undefined : 'decision-dialog-body'} dangerouslySetInnerHTML={{ __html: renderMarkdown(cur.detail) }} /> : null}</div></div>
+          <div className="pl-dp-response">
+            {(cur.options || []).length ? <div className="pl-dp-sec">{tr('dp.pick')}{cur.multi ? <span className="pl-dp-multi-hint" data-testid="decision-multi-hint">{tr('dp.pickMulti')}</span> : null}</div> : null}
+            {(cur.options || []).map((o: UiRow, i: number) => <OptionRow key={'o' + i} label={o.label} desc={o.description} recommended={o.recommended} multi={!!cur.multi} letter={ASK_LETTERS[i]} on={curDraft.selected.includes(o.label)} onClick={() => togglePick(cur.id, o.label, !!cur.multi)} />)}
+            {area(3, tr('dp.freeTextAsk'), busy, curDraft.text, v => setText(cur.id, v))}
+          </div>
+          {footer}
+        </div>)
         : gone}
-    </div></div></>);
+      </>) : null}
+    </div>
+  </div></>);
 }
 
 /** 三类待决策卡：轻询问（Agent 提的一组问题）、重决策（人工环节等裁决）、受阻（执行者做不下去了）。 */
@@ -333,6 +382,22 @@ const KIND: Record<DecisionKind, { badge: string; source: (c: DecisionCard) => s
   light:   { badge: 'inbox.kindLight',   source: (c) => tr('inbox.askBy', { name: c.fromName }),      foot: 'inbox.askCount',  action: 'inbox.openAsk',  open: (c) => ({ kind: 'askBatch', batchId: c.batchId, taskId: c.taskId, fromName: c.fromName }) },
   heavy:   { badge: 'inbox.kindHeavy',   source: (c) => tr('inbox.askBy', { name: c.fromName }),      foot: 'inbox.humanNode', action: 'inbox.openGate', open: (c) => ({ kind: 'gate', taskId: c.taskId, nodeId: c.nodeId }) },
   blocked: { badge: 'inbox.kindBlocked', source: (c) => tr('inbox.blockedBy', { name: c.fromName }), foot: 'inbox.needsHuman', action: 'inbox.openTask', open: null as any },
+};
+/* C-39（S4 反馈返工）：等待/受阻卡草稿——键 `piline.gateDraft.v1:<taskId>:<nodeId>`，存 { choice, dest, comment }；
+   收起保留、重开恢复；提交成功清掉；卡失效（不再等待/受阻）即丢弃。 */
+const GATE_DRAFT_PREFIX = 'piline.gateDraft.v1:';
+const loadGateDraft = (taskId: unknown, nodeId: unknown): { choice?: string; dest?: string | null; comment?: string } | null => {
+  try { const raw = localStorage.getItem(`${GATE_DRAFT_PREFIX}${String(taskId)}:${String(nodeId)}`); if (raw) { const d = JSON.parse(raw); if (d && typeof d === 'object') return { choice: d.choice ? String(d.choice) : undefined, dest: d.dest == null ? null : String(d.dest), comment: String(d.comment || '') }; } } catch { /* ignore */ }
+  return null;
+};
+const saveGateDraft = (taskId: unknown, nodeId: unknown, d: { choice: string; dest: string | null; comment: string }) => { try { localStorage.setItem(`${GATE_DRAFT_PREFIX}${String(taskId)}:${String(nodeId)}`, JSON.stringify(d)); } catch { /* ignore */ } };
+const clearGateDraft = (taskId: unknown, nodeId: unknown) => { try { localStorage.removeItem(`${GATE_DRAFT_PREFIX}${String(taskId)}:${String(nodeId)}`); } catch { /* ignore */ } };
+const pruneGateDrafts = (keep: Set<string>) => {
+  try {
+    const drop: string[] = [];
+    for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i) || ''; if (k.startsWith(GATE_DRAFT_PREFIX) && !keep.has(k.slice(GATE_DRAFT_PREFIX.length))) drop.push(k); }
+    drop.forEach(k => localStorage.removeItem(k));
+  } catch { /* ignore */ }
 };
 
 /** 单张待决策卡。四行固定结构：任务行 / 来源行 /（仅受阻）原因行 / 页脚行。

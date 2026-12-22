@@ -9,6 +9,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { tr } from '../../i18n';
 import { usePiline } from '../../store/piline-store';
 import { isPilineSession } from '../../bridge/autoOpen';
+import { PathIcon } from '../../components/Icons';
 import { decisionCardToTarget, decisionCards, DecisionPanel } from './DecisionPanel';
 import type { DecisionCard } from './DecisionPanel';
 import type { UiRow } from '../../lib/types';
@@ -63,9 +64,10 @@ export function ChatInboxButton({ sessionId, ctx }: UiRow) {
   useEffect(() => () => { if (pulseTimer.current) clearTimeout(pulseTimer.current); }, []);
   if (!sid || !piline || !total || !state) return null;
   const label = total > 99 ? '99+' : String(total);
+  /* C-24A：纯图标按钮（收件箱/待决策图标）＋右上角数字角标；title/aria-label 含「待决策」与数量。 */
   return (<button type="button" className={'pl-inbox-chatbtn' + (pulse ? ' pulse' : '')} data-testid="chat-inbox-button"
-    title={tr('inbox.title')} aria-label={tr('inbox.chatBtnAria', { n: total })}
+    title={tr('inbox.chatBtnAria', { n: total })} aria-label={tr('inbox.chatBtnAria', { n: total })}
     onClick={() => openFullscreenDecision(decisionCardToTarget(cards[0]), sid)}>
-    {tr('inbox.title')}<span className="pl-inbox-badge" data-testid="chat-inbox-badge">{label}</span>
+    <PathIcon name="inbox" size={16} /><span className="pl-inbox-badge" data-testid="chat-inbox-badge">{label}</span>
   </button>);
 }

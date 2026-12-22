@@ -65,33 +65,61 @@ function FoldBody({ text, className = '' }: { text: string; className?: string }
     {fold ? <button type="button" className="pl-tl-fold" data-testid="pl-dyn-msg-expand" aria-expanded={open} onClick={() => setOpen(v => !v)}>{tr(open ? 'tasks.tl.collapse' : 'common.expand')}</button> : null}
   </div>);
 }
-/* 左侧对话框：头像、名、环节、时间、类型小标；左边线按类型取色（预警为告警色）。 */
-function Bubble({ item, tag, name, node, engine, body, title, className = '', inner = false, children }: { item: UiRow; tag: string; name: string; node?: string | null; engine?: boolean; body: string; title?: string; className?: string; inner?: boolean; children?: React.ReactNode }) {
+
+/* T022 S4 反馈返工 R3（C-40）：每条消息默认只显示标题/一行摘要；pl-dyn-msg-expand 原地展开、再点收起（aria-expanded 对账）。 */
+function Collapsible({ summary, children, msgOpen, onToggle }: { summary: React.ReactNode; children: React.ReactNode; msgOpen: boolean; onToggle: () => void }) {
+  return (<React.Fragment>
+    {summary}
+    {open0(msgOpen, children)}
+    <button type="button" className="pl-tl-fold" data-testid="pl-dyn-msg-expand" aria-expanded={msgOpen} onClick={onToggle}>{tr(msgOpen ? 'tasks.tl.collapse' : 'common.expand')}</button>
+  </React.Fragment>);
+}
+const open0 = (msgOpen: boolean, children: React.ReactNode) => (msgOpen ? children : null);
+/* 左侧对话框：头像在左列（头像上、名字下），气泡在右；默认折叠，点展开按钮原地显示完整内容（C-40）。 */
+function Bubble({ item, tag, name, node, engine, body, title, className = '', inner = false, children, target, avatarName }: { item: UiRow; tag: string; name: string; node?: string | null; engine?: boolean; body: string; title?: string; className?: string; inner?: boolean; children?: React.ReactNode; target?: React.ReactNode; avatarName?: string }) {
+  const [msgOpen, setMsgOpen] = useState(false);
   const agent = engine ? null : agentOf(item.actorSeed, String(item.actorName || ''));
-  return (<div className={'pl-tl-msg ' + className} {...(inner ? {} : { 'data-testid': 'pl-dyn-msg', 'data-kind': item.kind, 'data-id': itemKey(item), 'data-at': String(atOf(item)) })} role={inner ? undefined : 'article'}>
-    <div className="pl-tl-head"><span className="pl-tl-ava">{engine ? <span className="pl-tl-engine" aria-hidden="true">⚙</span> : owner(agent, null)}<span className="pl-tl-name">{name}</span></span>
-      {node && !engine ? <span className="pl-tl-node">{node}</span> : null}<span className="pl-tl-time" title={new Date(atOf(item)).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' })}>{timeText(atOf(item))}</span>
-      <span className={'pl-chip pl-tl-tag k-' + item.kind}>{tag}</span></div>
-    {title ? <div className="pl-tl-title">{title}</div> : null}
-    <FoldBody text={body} />
-    {children}</div>);
+  const sumText = title || String(body || '').replace(/[#>*_`~\[\]()|-]/g, '').replace(/\s+/g, ' ').trim().slice(0, 90);
+  return (<div className={'pl-tl-msg ' + className} {...(inner ? {} : { 'data-testid': 'pl-dyn-msg', 'data-kind': item.kind, 'data-id': itemKey(item), 'data-at': String(atOf(item)), 'aria-expanded': msgOpen })} role={inner ? undefined : 'article'}>
+    {!engine && !inner ? (<div className="pl-tl-side">
+      <span className="pl-tl-ava" data-testid="pl-dyn-avatar">{owner(agent, null)}</span>
+      <span className="pl-tl-name" data-testid="pl-dyn-name">{avatarName || name}</span>
+    </div>) : null}
+    <div className="pl-tl-bubble">
+      <div className="pl-tl-head"><span className={'pl-chip pl-tl-tag k-' + item.kind}>{tag}</span>{target}{node && !engine ? <span className="pl-tl-node">{node}</span> : null}<span className="pl-tl-time" title={new Date(atOf(item)).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' })}>{timeText(atOf(item))}</span></div>
+      <Collapsible msgOpen={msgOpen} onToggle={() => setMsgOpen(v => !v)} summary={<div className="pl-tl-sum">{title ? <span className="pl-tl-title">{title}</span> : null}{!title ? <span className="pl-tl-sumtxt">{sumText}</span> : null}</div>}>
+        {children !== undefined ? children : (<div className="pl-tl-body"><div className={'pl-md pl-tl-text' + (needFold(body) && !msgOpen ? ' clamp' : '')} data-testid="pl-dyn-msg-text" dangerouslySetInnerHTML={{ __html: renderMarkdown(body) }} /></div>)}
+      </Collapsible>
+    </div>
+  </div>);
 }
 const letter = (i: number) => String.fromCharCode(65 + i);
 function AskCard({ rows, taskId }: { rows: UiRow[]; taskId: string }) {
   const first = rows[0], open = rows.some((r) => r.status === 'pending'), expired = !open && rows.some((r) => r.status === 'expired');
   const statusKey = open ? 'tasks.tl.askPending' : expired ? 'tasks.tl.askExpired' : 'tasks.tl.askAnswered';
   const fromName = String(first.actorName || ''), agent = agentOf(first.actorSeed, fromName);
-  return (<div className="pl-tl-card k-ask" data-testid="pl-dyn-msg" data-kind="ask" data-id={itemKey(first)} data-rows={rows.length} data-at={String(atOf(first))} role="article">
-    <div className="pl-tl-head"><span className="pl-tl-ava">{owner(agent, null)}<span className="pl-tl-name">{fromName}</span></span>
-      {first.nodeName ? <span className="pl-tl-node">{first.nodeName}</span> : null}<span className="pl-tl-time">{timeText(atOf(first))}</span><span className="pl-chip pl-tl-tag k-ask">{tr('tasks.tl.tagAsk')}</span></div>
-    {rows.map((q, i) => { const options = parseStoredOptions(String(q.optionsJson || '[]')), answered = q.status === 'answered'; return (<div className="pl-tl-q" key={itemKey(q)} data-seq={q.seq}>
-      <div className="pl-tl-qtitle"><span className="pl-tl-qnum">{q.seq}</span><span className="pl-tl-qtext">{q.title}</span></div>
-      {q.body ? <FoldBody text={String(q.body)} className="qdetail" /> : null}
-      {options.length ? <ol className="pl-tl-opts">{options.map((o, j) => <li key={j} value={letter(j)}><span className="pl-tl-optletter">{letter(j)}.</span><span className="pl-tl-optlabel">{o.label}{o.recommended ? <span className="pl-chip">{tr('dp.recommended')}</span> : null}</span>{o.description ? <FoldBody text={String(o.description)} className="optdesc" /> : null}</li>)}</ol> : null}
-      {q.multi ? <div className="pl-muted pl-tl-multi">{tr('dp.pickMulti')}</div> : null}
-      {answered ? <div className="pl-tl-reply" data-testid="pl-dyn-reply"><span className="pl-tl-replywho">{tr('tasks.tl.human')}</span><FoldBody text={String(q.replyText || '')} />{q.repliedAt ? <span className="pl-tl-time">{tr('tasks.tl.answeredAt', { t: timeText(atOf({ at: q.repliedAt } as UiRow)) })}</span> : null}</div> : null}
-    </div>); })}
-    <div className="pl-tl-status" data-testid="pl-dyn-msg-status">{tr(statusKey)}{open ? <button type="button" className="pl-a-link pl-tl-goto" data-testid="pl-dyn-goto-answer" onClick={() => decisionBus.open({ kind: 'askBatch', batchId: first.batchId, taskId, fromName })}>{tr('inbox.openAsk')}</button> : null}</div>
+  /* C-40：默认折叠＝首题标题一行；展开后原地显示全部题目/选项/回复。 */
+  const [msgOpen, setMsgOpen] = useState(false);
+  const summary = <div className="pl-tl-sum"><span className="pl-tl-title">{String(rows[0]?.title || '')}</span></div>;
+  return (<div className="pl-tl-card k-ask" data-testid="pl-dyn-msg" data-kind="ask" data-id={itemKey(first)} data-rows={rows.length} data-at={String(atOf(first))} aria-expanded={msgOpen} role="article">
+    <div className="pl-tl-side">
+      <span className="pl-tl-ava" data-testid="pl-dyn-avatar">{owner(agent, null)}</span>
+      <span className="pl-tl-name" data-testid="pl-dyn-name">{fromName}</span>
+    </div>
+    <div className="pl-tl-bubble">
+      <div className="pl-tl-head"><span className="pl-chip pl-tl-tag k-ask">{tr('tasks.tl.tagAsk')}</span><span className="pl-tl-target" data-testid="pl-dyn-target">@{tr('tasks.tl.human')}</span>
+        {first.nodeName ? <span className="pl-tl-node">{first.nodeName}</span> : null}<span className="pl-tl-time">{timeText(atOf(first))}</span></div>
+      <Collapsible msgOpen={msgOpen} onToggle={() => setMsgOpen(v => !v)} summary={summary}>
+        {rows.map((q, i) => { const options = parseStoredOptions(String(q.optionsJson || '[]')), answered = q.status === 'answered'; return (<div className="pl-tl-q" key={itemKey(q)} data-seq={q.seq}>
+          <div className="pl-tl-qtitle"><span className="pl-tl-qnum">{q.seq}</span><span className="pl-tl-qtext">{q.title}</span></div>
+          {q.body ? <FoldBody text={String(q.body)} className="qdetail" /> : null}
+          {options.length ? <ol className="pl-tl-opts">{options.map((o, j) => <li key={j} value={letter(j)}><span className="pl-tl-optletter">{letter(j)}.</span><span className="pl-tl-optlabel">{o.label}{o.recommended ? <span className="pl-chip">{tr('dp.recommended')}</span> : null}</span>{o.description ? <FoldBody text={String(o.description)} className="optdesc" /> : null}</li>)}</ol> : null}
+          {q.multi ? <div className="pl-muted pl-tl-multi">{tr('dp.pickMulti')}</div> : null}
+          {answered ? <div className="pl-tl-reply" data-testid="pl-dyn-reply"><span className="pl-tl-replywho">{tr('tasks.tl.human')}</span><FoldBody text={String(q.replyText || '')} />{q.repliedAt ? <span className="pl-tl-time">{tr('tasks.tl.answeredAt', { t: timeText(atOf({ at: q.repliedAt } as UiRow)) })}</span> : null}</div> : null}
+        </div>); })}
+        <div className="pl-tl-status" data-testid="pl-dyn-msg-status">{tr(statusKey)}{open ? <button type="button" className="pl-a-link pl-tl-goto" data-testid="pl-dyn-goto-answer" onClick={() => decisionBus.open({ kind: 'askBatch', batchId: first.batchId, taskId, fromName })}>{tr('inbox.openAsk')}</button> : null}</div>
+      </Collapsible>
+    </div>
   </div>);
 }
 function ConsultBubble({ item }: { item: UiRow }) {
@@ -204,9 +232,9 @@ export function TaskTimeline({ taskId, visible, liveTick, sessionId }: { taskId:
       {error ? <div className="pl-tl-state err" role="alert" data-testid="pl-dyn-error">{error}<button type="button" className="pl-button" data-testid="pl-dyn-retry" onClick={() => setAttempt(n => n + 1)}>{tr('common.retry')}</button></div> : null}
       {!loading && !error && !items.length ? <div className="pl-tl-state" data-testid="pl-dyn-empty">{tr('tasks.tl.empty')}</div> : null}
       {blocks.map((b, i) => (<React.Fragment key={b.kind + ':' + itemKey(b.kind === 'verdict' ? (b.delivery || (b.verdict as UiRow)) : b.item) + ':' + i}>{days[i] ? <div className="pl-tl-day" data-testid="pl-dyn-day">{days[i]}</div> : null}
-        {b.kind === 'msg' && b.item.kind === 'notice' ? <Bubble item={b.item} tag={tr('tasks.tl.tagNotice')} name={String(b.item.actorName || tr('tasks.tl.engine'))} engine={!b.item.actorName} node={b.item.nodeName} title={stripTitle(String(b.item.title || ''))} body={String(b.item.body || '')} className={'k-notice lv-' + String(b.item.level || 'info')} /> : null}
+        {b.kind === 'msg' && b.item.kind === 'notice' ? <Bubble item={b.item} tag={tr('tasks.tl.tagNotice')} name={String(b.item.actorName || tr('tasks.tl.engine'))} engine={!b.item.actorName} node={b.item.nodeName} title={stripTitle(String(b.item.title || ''))} body={String(b.item.body || '')} className={'k-notice lv-' + String(b.item.level || 'info')}  target={<span className="pl-tl-target" data-testid="pl-dyn-target">@{tr('tasks.tl.human')}</span>} /> : null}
         {/* 预警级通知：Agent 发出的（piline_notify_user level=warn）显示 Agent 名与环节；引擎产生的显示「引擎」且不带环节（D9 / D16）。 */}
-        {b.kind === 'msg' && b.item.kind === 'warn' ? <Bubble item={b.item} tag={tr('tasks.tl.tagWarn')} name={String(b.item.actorName || tr('tasks.tl.engine'))} engine={!b.item.actorName} body={String(b.item.body || '')} title={stripTitle(String(b.item.title || ''))} className="k-warn" /> : null}
+        {b.kind === 'msg' && b.item.kind === 'warn' ? <Bubble item={b.item} tag={tr('tasks.tl.tagWarn')} name={String(b.item.actorName || tr('tasks.tl.engine'))} engine={!b.item.actorName} body={String(b.item.body || '')} title={stripTitle(String(b.item.title || ''))} className="k-warn"  target={<span className="pl-tl-target" data-testid="pl-dyn-target">@{tr('tasks.tl.human')}</span>} /> : null}
         {b.kind === 'msg' && b.item.kind === 'consult' ? <ConsultBubble item={b.item} /> : null}
         {b.kind === 'ask' ? <AskCard rows={b.rows} taskId={taskId} /> : null}
         {b.kind === 'verdict' ? <VerdictCard delivery={b.delivery} verdict={b.verdict} taskId={taskId} /> : null}

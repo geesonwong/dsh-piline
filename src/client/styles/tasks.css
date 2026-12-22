@@ -447,3 +447,11 @@ button.pl-pipe-col-head:hover{background:color-mix(in srgb,var(--dsw-alias-brand
 .pl-tl-humanmark{flex:none;padding:0 4px;border-radius:4px;background:color-mix(in srgb,var(--dsw-alias-brand-primary) 14%,transparent);color:var(--dsw-alias-label-secondary);font-size:var(--pl-font-micro)}
 .pl-tl-latest{position:absolute;right:var(--pl-space-4);bottom:var(--pl-space-5);height:26px;padding:0 10px;border:1px solid var(--dsw-alias-border-l2);border-radius:13px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font:var(--pl-font-xs)/24px inherit;box-shadow:var(--pl-shadow-1,none);cursor:pointer}
 .pl-tl-foot{flex:none;padding:var(--pl-space-1) var(--pl-space-4) var(--pl-space-2);border-top:1px solid var(--dsw-alias-border-l1);font-size:var(--pl-font-micro)}
+
+/* T022 S4 反馈返工 R3（C-40）：动态页签头像在左列（头像上、名字下），气泡在右；默认折叠＝标题/一行摘要，展开原地显示。 */
+.pl-tl-msg{display:grid;grid-template-columns:34px minmax(0,1fr);gap:2px var(--pl-space-2);align-items:start}
+.pl-tl-side{display:flex;flex-direction:column;align-items:center;gap:2px;min-width:34px}
+.pl-tl-side .pl-tl-name{max-width:34px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--pl-font-micro);color:var(--dsw-alias-label-secondary);text-align:center}
+.pl-tl-bubble{min-width:0;border:1px solid var(--dsw-alias-border-l1);border-radius:var(--pl-radius-2);padding:6px 9px;background:var(--dsw-alias-bg-layer-1);min-height:0}
+.pl-tl-sum{min-width:0}
+.pl-tl-sumtxt{display:block;color:var(--dsw-alias-label-secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
