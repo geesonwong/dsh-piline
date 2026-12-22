@@ -105,3 +105,33 @@
 - **证据**：`sed -n 1p tests/client/typography.test.mjs` 含 `docs/typography-spec-v1.md`；`ls docs/typography-spec-v1.md` → `No such file or directory`；`grep -rn 'typography-spec-v1' docs AGENTS.md README.md` → 0 命中。
 - **建议**：改测试文件头注释的指针（动测试文件，不在 T017 写域），可与 TD-T017-01、TD-T017-04 合并处理。
 - **状态**：待评估
+
+## TD-T020-01 · 链接打开的宿主逻辑落在域层并带系统调用副作用
+
+- **发现于**：T020 · S4 共同验收 · 2026-12-22
+- **位置**：`src/host/domain/skills-config.ts` · `openLinkDomain`、`openWithSystemDefault`（`node:child_process` 的 `spawnSync`）
+- **现象**：Markdown 链接打开的宿主判定与系统调用写在 Skills 配置的域模块里；域层出现 `child_process` 系统副作用，且与 Skills 配置无关。
+- **影响**：与 `docs/engineering/architecture.md`「domain 只调 repo」的分层口径不符；链接逻辑藏在无关模块，后续维护与测试定位成本高。不违 `AGENTS.md` §5 红线（无 `.prepare(`，门禁绿）。
+- **证据**：`git show 2040be0 -- src/host/domain/skills-config.ts`；`grep -n 'child_process\|openLinkDomain' src/host/domain/skills-config.ts`。
+- **建议**：另立重构卡把链接打开迁到独立模块并下沉系统调用；S3 说明原因是源文件数守卫写死 106（`tests/integration/architecture-doc.test.mjs`），迁移时要同步该计数。
+- **状态**：待评估
+
+## TD-T020-02 · 字典总数写死在 5 个测试文件，每新增一键要同步十余条断言
+
+- **发现于**：T020 · S3 M1 与 S4 小修 · 2026-12-22
+- **位置**：`tests/client/agent-tree-row-ui.test.mjs`、`task-page-card-layout.test.mjs`、`task-page-card-state.test.mjs`、`task-page-list-dock.test.mjs`（`assert.equal(dict.meta.totals.*, 1060)` 共 10 条）；`tests/client/task-list-page.test.mjs`（新增键清单）
+- **现象**：同一个事实「字典键总数」被重复写死；T020 两次改字典（1059、1060）都要改这 5 个文件。
+- **影响**：加文案必改测试，且容易漏（S2 盘点只列出 2 个文件，S3 实测要改 5 个）。
+- **证据**：`git grep -n "1060" -- tests/`；契约 `.piline/tasks/261222-T020/验收/T020.md` 补正记录（2026-12-22 G1 清单由 2 个文件补全到 5 个）。
+- **建议**：保留一处定稿值断言，其余改为「与 `meta.totals` 和实测键数一致」的相对断言；改动须单独一笔并做反向探针，不在 T020 范围。
+- **状态**：待评估
+
+## TD-T020-03 · 两份测试用文件 URL 反推仓根，路径含非 ASCII 字符时直接报文件不存在
+
+- **发现于**：T020 · S4 隔离探针 · 2026-12-22
+- **位置**：`tests/client/task-list-page.test.mjs`、`tests/integration/architecture-doc.test.mjs`
+- **现象**：在路径含中文的目录（`.piline/tasks/261222-T020/日志/probe-src`）下运行时，两份测试报 `ENOENT … %E6%97%A5%E5%BF%97/probe-src/docs/…`；换到纯 ASCII 路径 `/tmp/t020-probe-src` 后通过。
+- **影响**：仓目录路径一旦含中文或空格，这两份守卫失效并误报「文件不存在」，看起来像文档被删。
+- **证据**：`.piline/tasks/261222-T020/日志/s4-guards-baseline.log` 首次运行（中文路径，`fail 2`，两处 `ENOENT … %E6%97%A5%E5%BF%97`）；同日志后续 ASCII 路径 `89 pass / 0 fail`。
+- **建议**：反推仓根时对路径做 `decodeURIComponent`（或改用 `fileURLToPath` 后再解码），不在 T020 范围。
+- **状态**：待评估
