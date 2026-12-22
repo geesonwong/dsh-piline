@@ -336,4 +336,5 @@
 - **影响**：同源码在不同深度检出构建出的入仓产物不同，合并后在主检出跑构建会改脏 `lib/client.js`；有把构建差异误提交的风险。
 - **证据**：`.piline/tasks/261222-T024/日志/S5-build-lib-diff.txt`（S5 在集成分支 `npm run gate` 后 `git diff -- lib/client.js` 原文）；S4 Task Note「S-基线门禁」也记录过干净检出 build 后 `lib/client.js` 显示已修改。
 - **建议**：构建时固定/剥离第三方依赖的路径注释（或对依赖 sources 设固定别名），保证跨检出的 `lib/` 可复现；另补一条产物可复现探针。
-- **状态**：待评估
+- **证据（已解决，2026-12-23 d1-lib-untrack）**：`scripts/build.mjs` 构建后把 `lib/client.js` 里来源注释第一个 `node_modules/` 之前的任意前缀（相对层级或软链解析出的绝对真身路径）剥掉，归一为 `// node_modules/`；带前缀注释为 0；同源码在两个不同绝对位置的检出构建的 `lib/client.js` sha256 一致（`bedff131…`）；`tests/client/client-bundle.test.mjs` 断言锁「不存在带前缀的依赖来源注释」。
+- **状态**：已解决

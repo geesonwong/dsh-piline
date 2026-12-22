@@ -7,6 +7,7 @@
 |---|---|---|---|---|---|---|
 | `typecheck` | strict 类型检查（AGENTS.md §4 门禁 1） | commit | `**` | `npx tsc --noEmit` | `npx tsc --noEmit` | `docs/engineering/gates.md` |
 | `build` | 重建 lib/ 产物（AGENTS.md §4 门禁 2） | push | `**` | `node scripts/build.mjs` | `node scripts/build.mjs` | `docs/engineering/gates.md` |
+| `lib-fresh` | lib/ 产物新鲜度（AGENTS.md §5-R11：改源码必须重建） | commit | `src/**`<br>`scripts/build.mjs`<br>`package.json`<br>`tsconfig.json`<br>`docs/i18n-dictionary-v1.json` | `node gates/node/lib-fresh.mjs` | `node --test gates/node/tests/lib-fresh.test.mjs` | `docs/engineering/gates.md` |
 | `tests` | 全量测试，读 lib/ 产物（AGENTS.md §4 门禁 3） | push | `**` | `node --test tests/*/*.test.mjs` | `node --test tests/*/*.test.mjs` | `docs/engineering/gates.md` |
 | `db-verify` | 双库五维不变量（AGENTS.md §4 门禁 4） | push | `**` | `node db/verify.mjs` | `node db/verify.mjs` | `docs/engineering/gates.md` |
 | `gates-selftest` | 门禁运行器与检查器自测（kit-gate §3 第 5 条） | commit | `gates/**` | `node --test gates/node/tests/*.test.mjs` | `node --test gates/node/tests/*.test.mjs` | `docs/engineering/gates.md` |
