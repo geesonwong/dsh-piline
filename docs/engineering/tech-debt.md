@@ -213,3 +213,13 @@
 - **证据**：`.piline/tasks/261222-T020/日志/s4-relink-c6.txt`（11:14 改软链后刷新，页面 `tasks-group-button` 数 0；`fetch` 组合 URL 取回的包 `hasGroupButton:false`）；同一软链指向下 `set_plugin` 关→开后包变为含新锚点（`s4-merged-*`）。
 - **建议**：改文档口径为「改 Client 也需要热重载（关→开）后才对新刷新的页面生效」（动 `AGENTS.md` 与系统 skill，不在 T020 写域）。
 - **状态**：待评估
+
+## TD-T022-01 · 头像相关组件里残留硬编码色值，违反 R10
+
+- **发现于**：T022 · S1 需求摸底 · 2026-12-22
+- **位置**：`src/client/components/Avatar.tsx`（首字母兜底的文字色）；`src/client/features/workflows/SessionManageModal.tsx`（三处默认底色）；`src/client/styles/primitives.css`（`.pl-avatar`、`.pl-avatar-fallback` 的白底与文字色）
+- **现象**：头像兜底与默认底色直接写了十六进制色值，没有走 `--pl-*` 令牌；台账 TD-T019-03 已记「全仓没有通用硬编码色值守卫」，所以长期门禁抓不到。
+- **影响**：主题切换时这些位置不变色；与 `AGENTS.md` §5-R10「样式只用 `--pl-*` 令牌」不符。
+- **证据**：`grep -n "#0f172a" src/client/components/Avatar.tsx src/client/styles/primitives.css`；`grep -n "#475569" src/client/features/workflows/SessionManageModal.tsx`（3 处）。
+- **建议**：T022 第 2.1 项换头像风格时会动 `Avatar.tsx` 与底色表，可顺带评估把这几处改为令牌；`SessionManageModal.tsx` 与 `primitives.css` 不在 T022 必改范围，未动。
+- **状态**：待评估
