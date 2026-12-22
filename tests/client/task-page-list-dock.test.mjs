@@ -59,7 +59,7 @@ test('openAgentSessionWithToast: missing session / missing bridge / open failure
   assert.equal(openAgentSessionWithToast({}, 's4', null), false, 'missing setToast on failure does not throw');
 });
 test('task detail drawer has no translucent backdrop, closes on outside click via useOutsideClose, and keeps other modals unaffected', () => {
-  assert.match(drawer, /useOutsideClose\(panelRef, closeStable, \{ active: !editOpen \}\)/, 'drawer uses the shared useOutsideClose hook'); assert.ok(!/className="pl-drawer"[^>]*onClick=\{closeStable\}/.test(drawer), 'drawer wrapper no longer handles clicks via backdrop');
+  assert.match(drawer, /useOutsideClose\(panelRef, closeStable, \{ active: !editOpen, ignore: t => !inPluginScope\(t\) \}\)/, 'drawer uses the shared useOutsideClose hook'); assert.equal((drawer.match(/addEventListener\('pointerdown'/g) || []).length, 0, 'R16：抽屉不自写 pointerdown 监听'); assert.equal((drawer.match(/addEventListener\('mousedown'/g) || []).length, 0, 'R16：抽屉不自写 mousedown 监听'); assert.equal((drawer.match(/\.contains\(/g) || []).length, 0, 'R16：抽屉不自写 contains 点外判定'); assert.ok(!/className="pl-drawer"[^>]*onClick=\{closeStable\}/.test(drawer), 'drawer wrapper no longer handles clicks via backdrop');
   const m = /\.pl-drawer\{([^}]*)\}/.exec(tasksCss);
   assert.ok(m, '.pl-drawer rule exists'); assert.ok(!/background\s*:/.test(m[1]), '.pl-drawer has no translucent background');
   assert.match(m[1], /pointer-events:\s*none/, '.pl-drawer wrapper does not intercept outside clicks'); assert.match(tasksCss, /\.pl-drawer-panel\{[^}]*pointer-events:auto/, 'drawer panel itself remains interactive');
