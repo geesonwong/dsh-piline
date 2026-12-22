@@ -9,6 +9,7 @@ import { tr, useLang } from './i18n';
 import { syncHostTheme, usePluginTheme } from './store/theme';
 import { startSse } from './store/sse';
 import { OverlayMount, setOverlayLive } from './bridge/overlay';
+import { installMarkdownLinkHandler } from './bridge/resource';
 import { Icon } from './components/Icons';
 import { WorkspacePanel } from './features/shells/WorkspacePanel';
 import { GlobalPanel } from './features/shells/GlobalPanel';
@@ -64,6 +65,7 @@ const plugin = {
       return () => { style.remove(); };
     }, 'piline: client styles');
     ctx.effect(() => syncHostTheme(), 'piline: plugin theme');
+    ctx.effect(() => installMarkdownLinkHandler(), 'piline: markdown link clicks');
     ctx.effect(() => startSse(), 'piline: sse push');
     ctx.effect(() => {
       const autoOpen = createAutoOpenSidebar({

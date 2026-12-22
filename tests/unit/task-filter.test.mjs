@@ -115,3 +115,57 @@ test('removed zen/focus exports are gone', () => {
     assert.ok(!(name in f), `${name} export must be removed from task-logic`);
   }
 });
+
+/* ===== T020：版本 / 模块 / 优先级多选筛选与状态筛选叠加 ===== */
+const NONE = f.FILTER_NONE;
+const t20 = (id, o = {}) => ({ id, status: o.status ?? 'running', cycle: o.cycle, module: o.module, priority: o.priority, updatedAt: o.updatedAt ?? '2026-01-01T00:00:00Z' });
+
+test('T020 taskFilterValue: blank cycle / module and unparsable priority map to __none__', () => {
+  assert.equal(f.taskFilterValue(t20('a'), 'cycle'), NONE);
+  assert.equal(f.taskFilterValue(t20('a', { cycle: '  ' }), 'cycle'), NONE);
+  assert.equal(f.taskFilterValue(t20('a', { cycle: ' v0.4.0 ' }), 'cycle'), 'v0.4.0', 'trimmed, leading v kept as written');
+  assert.equal(f.taskFilterValue(t20('a'), 'module'), NONE);
+  assert.equal(f.taskFilterValue(t20('a', { module: '任务页' }), 'module'), '任务页');
+  assert.equal(f.taskFilterValue(t20('a'), 'priority'), NONE);
+  assert.equal(f.taskFilterValue(t20('a', { priority: '2' }), 'priority'), '2');
+  assert.equal(f.taskFilterValue(t20('a', { priority: 0 }), 'priority'), '0');
+  assert.equal(f.taskFilterValue(t20('a', { priority: 9 }), 'priority'), NONE, 'out of range is unparsable');
+  assert.equal(f.taskFilterValue(null, 'cycle'), NONE);
+});
+
+test('T020 matchesTaskListFilter: nothing selected = no restriction; selections intersect', () => {
+  const all = f.resetTaskListFilter();
+  assert.deepEqual(all, { statusSet: ALL, cycle: [], module: [], priority: [] });
+  const tasks = [t20('a', { cycle: '0.7', module: 'X', priority: 1 }), t20('b', { cycle: 'v0.4.0', priority: 3 }), t20('c', { module: 'Y', status: 'completed' })];
+  assert.ok(tasks.every(t => f.matchesTaskListFilter(t, all)), 'no selection keeps every task');
+  assert.deepEqual(tasks.filter(t => f.matchesTaskListFilter(t, { ...all, cycle: ['0.7'] })).map(t => t.id), ['a'], 'exact spelling: v0.7 is not folded into 0.7');
+  assert.deepEqual(tasks.filter(t => f.matchesTaskListFilter(t, { ...all, module: [NONE] })).map(t => t.id), ['b'], 'empty module is selected through __none__');
+  assert.deepEqual(tasks.filter(t => f.matchesTaskListFilter(t, { ...all, priority: ['1', '3'] })).map(t => t.id), ['a', 'b']);
+  assert.deepEqual(tasks.filter(t => f.matchesTaskListFilter(t, { ...all, cycle: ['0.7', 'v0.4.0'], priority: ['3'] })).map(t => t.id), ['b'], 'cycle AND priority');
+  assert.deepEqual(tasks.filter(t => f.matchesTaskListFilter(t, { ...all, statusSet: ['completed'], module: ['Y'] })).map(t => t.id), ['c'], 'status AND module');
+  assert.equal(f.matchesTaskListFilter(t20('a', { priority: 1 }), { ...all, priority: [NONE] }), false, 'a real priority never matches __none__');
+});
+
+test('T020 toggling every value back on equals selecting nothing', () => {
+  const a = t20('a', { cycle: '0.7' }), b = t20('b', { cycle: 'v0.4' }), c = t20('c');
+  const allValues = [NONE, '0.7', 'v0.4'];
+  assert.ok([a, b, c].every(t => f.matchesTaskListFilter(t, { ...f.resetTaskListFilter(), cycle: allValues })), 'all selected = unrestricted');
+  assert.deepEqual(f.toggleListValue([], 'x'), ['x']); assert.deepEqual(f.toggleListValue(['x'], 'x'), []); assert.deepEqual(f.toggleListValue(['x'], 'y'), ['x', 'y']);
+  assert.equal(f.isTaskListFilterActive(f.resetTaskListFilter()), false);
+  assert.equal(f.isTaskListFilterActive({ ...f.resetTaskListFilter(), priority: ['0'] }), true);
+  assert.equal(f.isTaskListFilterActive({ ...f.resetTaskListFilter(), statusSet: ['running'] }), true);
+});
+
+test('T020 readTaskListFilterPrefs: new fields default empty, junk is dropped, status logic untouched', () => {
+  assert.deepEqual(f.readTaskListFilterPrefs(undefined), { statusSet: ALL, cycle: [], module: [], priority: [] });
+  assert.deepEqual(f.readTaskListFilterPrefs({ filter: 'running' }), { statusSet: ['running'], cycle: [], module: [], priority: [] });
+  assert.deepEqual(f.readTaskListFilterPrefs({ cycle: ['0.7', 0.7, '', '0.7'], module: 'nope', priority: [null, '2'] }), { statusSet: ALL, cycle: ['0.7'], module: [], priority: ['2'] });
+});
+
+test('T020 taskFilterOptions: counts per value in group order with __none__ last', () => {
+  const tasks = [t20('a', { cycle: 'v0.3.0' }), t20('b', { cycle: '0.7' }), t20('c', { cycle: '0.7' }), t20('d'), t20('e', { priority: 4 }), t20('f', { priority: 0 })];
+  assert.deepEqual(f.taskFilterOptions(tasks, 'cycle'), [{ value: '0.7', count: 2 }, { value: 'v0.3.0', count: 1 }, { value: NONE, count: 3 }]);
+  assert.deepEqual(f.taskFilterOptions(tasks, 'module'), [{ value: NONE, count: 6 }]);
+  assert.deepEqual(f.taskFilterOptions(tasks, 'priority'), [{ value: '0', count: 1 }, { value: '4', count: 1 }, { value: NONE, count: 4 }]);
+  assert.deepEqual(f.taskFilterOptions([], 'cycle'), []);
+});

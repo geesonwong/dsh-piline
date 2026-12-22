@@ -52,3 +52,5 @@
 .pl-dp-letter{display:inline-grid;place-items:center;min-width:18px;height:18px;margin-right:6px;border:1px solid var(--dsw-alias-border-l2);border-radius:4px;font-size:var(--pl-font-micro);font-weight:700;color:var(--dsw-alias-label-secondary)}
 .pl-dp-opt.on .pl-dp-letter{border-color:var(--dsw-alias-brand-primary);color:var(--dsw-alias-brand-primary)} .pl-dp-opt .rec{margin-left:6px;font-size:var(--pl-font-micro);font-weight:650;color:var(--dsw-alias-brand-primary)}
 .pl-dp-opt.multi .dot{border-radius:4px} .pl-dp-opt.multi.on .dot{border-color:var(--dsw-alias-brand-primary);background:var(--dsw-alias-brand-primary);box-shadow:inset 0 0 0 2px var(--dsw-alias-bg-layer-1)}
+/* T020 全局面板设置项：输入框与保存按钮同行。 */
+.pl-setting-inline{display:flex;gap:var(--pl-space-2);margin-top:var(--pl-space-2)} .pl-setting-inline .pl-input{flex:1 1 auto;min-width:0}

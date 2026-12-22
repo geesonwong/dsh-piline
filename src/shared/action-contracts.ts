@@ -12,9 +12,10 @@ const a = (required = false): PayloadFieldSpec => ({ kind: 'array', required });
 const o = (required = false): PayloadFieldSpec => ({ kind: 'object', required });
 
 export const ACTION_PAYLOAD_SCHEMAS: Record<string, PayloadSchema> = {
-  // —— GLOBAL（11 条；shared 与 workspace 同名共用） ——
+  // —— GLOBAL（12 条；shared 与 workspace 同名共用） ——
   'skills.stats': {},
   'skill.read': { name: s(true) },
+  'link.open': { kind: s(true), url: s(), path: s(), workspacePath: s(), forceSystem: b() },
   'agent.avatar': { agentId: s(true), seed: s(true) },
   'agent.save': { agentId: s(true) },
   'agent.create': { name: s(true) },
@@ -93,7 +94,7 @@ export type Row = ActionPayload;
 export interface ActionBody { sessionId?: string; type?: string; payload?: ActionPayload; clientErrors?: unknown }
 
 /* 只读白名单与作用域元信息唯一真身：contracts.ts 直接 re-export 给 Host / Client / 测试。 */
-export const READONLY_GLOBAL_ACTIONS: ReadonlySet<string> = new Set(['skills.stats', 'skill.read']);
+export const READONLY_GLOBAL_ACTIONS: ReadonlySet<string> = new Set(['skills.stats', 'skill.read', 'link.open']);
 export const READONLY_WORKSPACE_ACTIONS: ReadonlySet<string> = new Set([
   'skills.stats', 'skill.read', 'skill.get', 'skill.list', 'task.dir', 'task.note.get',
   'task.columns.get', 'workspace.prompt.preview', 'config.status', 'piline.diagnostics', 'workspace.taskDirs.get', 'agent.chats', 'agent.chat.preview', 'task.timeline',

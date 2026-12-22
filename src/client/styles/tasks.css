@@ -7,6 +7,17 @@
 /* 状态多选：按钮 + 锚定在按钮下方的勾选面板（真实内容，无遮罩）。 */
 .pl-status-filter{position:relative;display:inline-flex;flex:none}
 .pl-status-btn .pl-ws-chev-ico{margin-left:2px}
+/* T020：有选中值的筛选按钮为激活态（与未激活态在 border / color / background 上可区分）。 */
+.pl-status-btn.on{border-color:color-mix(in srgb,var(--dsw-alias-brand-primary) 45%,transparent);background:color-mix(in srgb,var(--dsw-alias-brand-primary) 8%,transparent);color:var(--dsw-alias-brand-primary)}
+/* T020 分组弹层：第一行正序 / 倒序两个开关并排（复用分段控件形态），下方单选列表。 */
+.pl-group-dirs{display:flex;gap:2px;padding:0 6px 2px}
+.pl-group-dir{flex:1 1 0;border:0;background:transparent;color:var(--dsw-alias-label-secondary);font-family:inherit;font-size:var(--pl-font-sm);padding:var(--pl-space-1) 9px;border-radius:var(--pl-radius-1);cursor:pointer}
+.pl-group-dir:hover{background:var(--dsw-alias-bg-layer-2)}
+.pl-group-dir.on{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-brand-primary);font-weight:650}
+.pl-status-opt.pl-group-opt{width:100%;border:0;background:transparent;font-family:inherit;text-align:left}
+.pl-status-opt.pl-group-opt.on{color:var(--dsw-alias-brand-primary);font-weight:650}
+.pl-status-opt.pl-group-opt.on .txt::after{content:"✓";margin-left:auto;padding-left:var(--pl-space-2)}
+.pl-status-opt input:checked ~ .pl-count{color:var(--dsw-alias-brand-primary)}
 .pl-status-pop{position:absolute;left:0;top:calc(100% + 6px);z-index:36;display:flex;flex-direction:column;gap:2px;min-width:148px;padding:var(--pl-space-2);border-radius:var(--pl-radius-2);background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l1);box-shadow:var(--pl-shadow-2)}
 .pl-status-opt{display:flex;align-items:center;gap:8px;padding:4px 6px;border-radius:var(--pl-radius-1);color:var(--dsw-alias-label-primary);font-size:var(--pl-font-sm);cursor:pointer;white-space:nowrap}
 .pl-status-opt:hover{background:var(--dsw-alias-bg-layer-2)}
@@ -159,7 +170,7 @@ button.pl-track-owner:hover{text-decoration:underline;text-underline-offset:2px}
 .pl-tc-meta{grid-column:2 / span 2;grid-row:2;display:flex;align-items:center;gap:6px;min-width:0;overflow:hidden;padding-left:2px;color:var(--dsw-alias-label-secondary);font-size:var(--pl-font-xs)}
 .pl-tc-meta .cur{flex:0 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .pl-tc-prog{grid-column:4;grid-row:2;justify-self:end;white-space:nowrap;font-family:ui-monospace,Menlo,monospace;font-size:var(--pl-font-micro);color:var(--dsw-alias-label-secondary)}
-.pl-tv.narrow .pl-task-toolbar{flex-wrap:nowrap;gap:5px} .pl-tv.narrow .pl-task-toolbar .pl-button
+.pl-tv.narrow .pl-task-toolbar{flex-wrap:wrap;gap:5px} .pl-tv.narrow .pl-task-toolbar .pl-button
 .pl-tv.narrow .pl-group-head{padding-left:5px;padding-right:8px}
 .pl-tv.narrow .pl-task-card,.pl-tv.narrow .pl-empty{padding-left:8px;padding-right:8px}
 .pl-newtask-note{padding:10px 12px;border:1px dashed var(--dsw-alias-border-l2);border-radius:var(--pl-radius-2);background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);font-size:var(--pl-font-sm);line-height:var(--pl-line-height)}

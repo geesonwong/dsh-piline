@@ -40,6 +40,8 @@ const dispatch = (handlers: Record<string, Handler>, label: string, scope: 'glob
 const GLOBAL: Record<string, Handler> = {
   'skills.stats': (_s, g) => Sc.skillsStats(g, null),
   'skill.read': (_s, g, p) => Sc.skillReadGlobal(g, p),
+  /* Markdown 链接打开（T020）：不读写任何库，不推 revision；页面用只读通道 queryAction 调用。 */
+  'link.open': (_s, _g, p) => Sc.openLinkDomain(p),
   'agent.avatar': mutateGlobal((g, p) => Agent.setAvatarDomain(g, 'global', p)),
   'agent.save': mutateGlobal((g, p) => Agent.saveAgentDomain(g, 'global', p)),
   'agent.create': mutateGlobal((g, p) => Agent.createAgentDomain(g, 'global', null, p)),

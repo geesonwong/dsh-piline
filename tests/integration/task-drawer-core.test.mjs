@@ -194,3 +194,38 @@ const rejects = async (fn, match) => {
   assert.ok(xa < xc, 'rework edge does not reorder the flow columns');
   assert.ok(width > xc && height > pos.get('end').y, 'canvas size covers the layout');
 });
+
+/* T020：Markdown 链接打开（global action link.open，只读、不读写库）。不真正调起系统程序，只测判定与错误分支。 */
+test('T020 link.open: readonly; url validation, file existence and workspace channel', async () => {
+  const { openLinkDomain } = await import('../../lib/host/domain/skills-config.js');
+  const { isReadonlyAction } = await import('../../lib/shared/contracts.js');
+  assert.equal(isReadonlyAction('global', 'link.open'), true, 'link.open is a readonly action: no revision bump, no reload storm');
+  assert.throws(() => openLinkDomain({ kind: 'bogus' }), /kind 只支持/);
+  assert.throws(() => openLinkDomain({ kind: 'url', url: 'javascript:alert(1)' }), /只支持 http/);
+  assert.throws(() => openLinkDomain({ kind: 'url', url: 'ftp://a/b' }), /只支持 http/);
+  assert.throws(() => openLinkDomain({ kind: 'file', path: 'relative/a.txt' }), /以 \/ 或 ~\/ 开头/);
+  assert.throws(() => openLinkDomain({ kind: 'file', path: '/tmp/t020-definitely-missing-' + Date.now() + '.txt' }), /文件不存在/);
+  const ws = mkdtempSync(join(tmpdir(), 't020-ws-'));
+  try {
+    const inWs = join(ws, 'a.md');
+    writeFileSync(inWs, 'x');
+    assert.deepEqual(openLinkDomain({ kind: 'file', path: inWs, workspacePath: ws + '/' }), { kind: 'file', channel: 'dsh', path: inWs, opened: true }, 'file inside the workspace → the page opens it in the host editor');
+    assert.throws(() => openLinkDomain({ kind: 'file', path: ws, workspacePath: ws }), /文件不存在/, 'a directory is not a file');
+    const real = process.getuid && process.getuid() === 0 ? null : null; // 系统打开分支不在单测里调起
+    assert.equal(real, null);
+  } finally { rmSync(ws, { recursive: true, force: true }); }
+});
+
+/* T020 C-30：可执行类文件不走系统默认程序打开（大小写不敏感）；清单外不受影响。 */
+test('T020 link.open: executable-like file types are never handed to the system opener', async () => {
+  const { openLinkDomain, isLinkBlockedFile, LINK_BLOCKED_EXTENSIONS } = await import('../../lib/host/domain/skills-config.js');
+  const dir = mkdtempSync(join(tmpdir(), 't020-block-'));
+  try {
+    for (const ext of ['.COMMAND', '.inetloc', '.scpt']) { const p = join(dir, 'x' + ext); writeFileSync(p, 'x'); assert.throws(() => openLinkDomain({ kind: 'file', path: p }), /不支持打开此类文件/, ext); }
+    assert.throws(() => openLinkDomain({ kind: 'file', path: join(dir, 'y.tool'), forceSystem: true }), /文件不存在/, 'existence is checked first; a missing blocked file reports not-found');
+    const ok = join(dir, 'x.txt'); writeFileSync(ok, 'x');
+    assert.equal(openLinkDomain({ kind: 'file', path: ok, workspacePath: dir + '/' }).channel, 'dsh', 'plain file inside the workspace still goes to the host channel');
+    assert.equal(isLinkBlockedFile('/a/b.url'), true); assert.equal(isLinkBlockedFile('/a/b.txt'), false); assert.equal(isLinkBlockedFile('/noext'), false);
+    assert.deepEqual([...LINK_BLOCKED_EXTENSIONS].sort(), ['action', 'command', 'fileloc', 'inetloc', 'jar', 'mpkg', 'pkg', 'scpt', 'terminal', 'tool', 'url', 'webloc', 'workflow']);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});

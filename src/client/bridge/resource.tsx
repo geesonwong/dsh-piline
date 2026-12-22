@@ -1,5 +1,9 @@
 import { TAB_KIND } from './autoOpen';
 import { tr } from '../i18n';
+import { queryAction } from '../store/api';
+import { linkKindOf, mapLocalUrl } from '../lib/text-utils';
+import { loadLocalMapping } from '../store/prefs';
+export { mapLocalUrl };
 import type { SetToast, UiRow } from '../lib/types';
 
 const svc = (ctx: UiRow, name: string) => (ctx && typeof ctx.get === 'function' ? ctx.get(name) : null) || ctx?.[name] || null;
@@ -124,3 +128,44 @@ export async function runTask(act: any, taskId: string, setToast: any = null, _c
 }
 
 export const runTaskFromPanel = runTask;
+
+/* ===== Markdown 链接统一点击处理（T020）：所有 Markdown 区域里的 <a data-testid="pl-md-link"> 都走这里。
+   网址 → 宿主用系统浏览器打开（打开前按「本机地址映射」换主机）；文件 → 工作区内走宿主编辑器，否则系统默认程序；打不开给提示；危险协议拦截。
+   面板壳把自己的 ctx / 工作区路径 / setToast 登记到所在的 .pl-root（浮层里的卡片不在 .pl-root 内，退回最近一次登记）。 ===== */
+export type LinkOpenDeps = { ctx?: UiRow | null; workspacePath?: string | null; setToast?: SetToast | null };
+const linkHosts = new WeakMap<Element, LinkOpenDeps>();
+let lastLinkDeps: LinkOpenDeps = {};
+export const registerLinkHost = (root: Element | null, deps: LinkOpenDeps): void => { if (root) linkHosts.set(root, deps); lastLinkDeps = deps; };
+const linkDepsFor = (el: Element): LinkOpenDeps => { const root = el.closest('.pl-root'); return (root && linkHosts.get(root)) || lastLinkDeps || {}; };
+
+export async function openMarkdownLink(href: string, deps: LinkOpenDeps = {}): Promise<'opened' | 'blocked' | 'failed'> {
+  const kind = linkKindOf(href), toast = (text: string, level: 'error' | 'warn' = 'error') => deps.setToast?.({ text, kind: level });
+  if (!kind) { toast(tr('toast.linkBlocked'), 'warn'); return 'blocked'; }
+  if (kind === 'url') {
+    if (!/^https?:\/\//i.test(href)) { toast(tr('toast.linkBlocked'), 'warn'); return 'blocked'; }
+    const r = await queryAction('global', 'link.open', { kind: 'url', url: mapLocalUrl(href, loadLocalMapping()) });
+    if (!r.ok) { toast(tr('toast.linkOpenFailed', { target: href })); return 'failed'; }
+    return 'opened';
+  }
+  let path = href; try { path = decodeURIComponent(href); } catch { /* 保留原样 */ }
+  const r = await queryAction('global', 'link.open', { kind: 'file', path, workspacePath: deps.workspacePath || '' });
+  if (!r.ok) { toast(r.code === 'link.open/blocked-type' ? tr('toast.linkTypeBlocked') : tr('toast.linkOpenFailed', { target: path })); return 'failed'; }
+  if (r.data?.channel === 'dsh' && typeof r.data?.path === 'string') {
+    if (openWorkspaceResource(deps.ctx || {}, r.data.path)) return 'opened';
+    const fallback = await queryAction('global', 'link.open', { kind: 'file', path: r.data.path, forceSystem: true });
+    if (!fallback.ok) { toast(fallback.code === 'link.open/blocked-type' ? tr('toast.linkTypeBlocked') : tr('toast.linkOpenFailed', { target: r.data.path })); return 'failed'; }
+  }
+  return 'opened';
+}
+
+/** 文档级捕获阶段的统一委托：装一次，返回卸载函数。 */
+export function installMarkdownLinkHandler(): () => void {
+  const onClick = (e: MouseEvent) => {
+    const a = (e.target as Element | null)?.closest?.('a[data-testid="pl-md-link"]') as HTMLAnchorElement | null;
+    if (!a) return;
+    e.preventDefault(); e.stopPropagation();
+    void openMarkdownLink(a.getAttribute('href') || '', linkDepsFor(a));
+  };
+  document.addEventListener('click', onClick, true);
+  return () => document.removeEventListener('click', onClick, true);
+}

@@ -3,6 +3,7 @@ import { tr, useLang } from '../../i18n';
 import { postAction } from '../../store/api';
 import { usePiline, load, latestWorkspaceSessionId, sseState } from '../../store/piline-store';
 import { openAgentSession } from '../../bridge/resource';
+import { loadLocalMapping, saveLocalMapping } from '../../store/prefs';
 import { Modal, PromptDialog } from '../../components/Modal';
 import { WorkflowWorkspace } from '../workflows/WorkflowWorkspace';
 import { AgentPage } from '../agents/AgentPage';
@@ -17,6 +18,8 @@ export function GlobalPanel({ ctx }: UiRow) {
   const { state, error, reload, updatedAt }: UiRow = usePiline('global'), design: UiRow = usePiline('globalDesign');
   const [tab, setTab] = useState('workflows'), [toast, setToast] = useState<any>(null), [selectedGraph, setSelectedGraph] = useState<string | null>(null);
   const [dialog, setDialog] = useState<any>(null), [copyResult, setCopyResult] = useState<{ type: string; result: UiRow } | null>(null);
+  /* 本机地址映射（T020）：与工作区无关，存浏览器本机；打开主机为 127.0.0.1 / localhost 的网址时换成这里的主机。 */
+  const [mapping, setMapping] = useState<string>(() => loadLocalMapping());
   const { busy, setBusy, act } = usePanelAct('global', setToast);
 
   const copyToWorkspace = async (type: string, payload: UiRow) => {
@@ -62,5 +65,12 @@ export function GlobalPanel({ ctx }: UiRow) {
         <div className="pl-card pl-global-card"><h3>{tr('settings.workspacesTitle')}</h3>
           {state?.workspaces?.length ? state.workspaces.map((w: UiRow) => <div className="pl-global-ws-row" key={w.id}><div><strong>{w.title || w.path}</strong><div className="pl-muted pl-mono" title={w.path}>{w.path}</div></div><span className="pl-muted">{tr('settings.sessionCount', { n: w.sessions })}</span></div>)
             : <div className="pl-empty" style={{ padding: '18px 0' }}>{tr('empty.workspaces')}</div>}</div>
+        <div className="pl-card pl-global-card"><h3>{tr('settings.localMappingLabel')}</h3>
+          <div className="pl-muted">{tr('settings.localMappingHint')}</div>
+          <div className="pl-setting-inline">
+            <input className="pl-input" type="text" data-testid="settings-local-mapping-input" aria-label={tr('settings.localMappingLabel')} placeholder={tr('settings.localMappingPlaceholder')} value={mapping}
+              onChange={e => setMapping(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') { saveLocalMapping(mapping); setToast({ text: tr('toast.updated') }); } }} />
+            <button type="button" className="pl-button" data-testid="settings-local-mapping-save" onClick={() => { saveLocalMapping(mapping); setToast({ text: tr('toast.updated') }); }}>{tr('common.save')}</button>
+          </div></div>
       </div><div className="pl-global-note">{tr('settings.workspaceHint')}</div></div>)}</PanelShell>);
 }

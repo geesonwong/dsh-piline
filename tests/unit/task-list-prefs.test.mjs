@@ -1,7 +1,7 @@
 // 任务列表手风琴偏好、负责人会话解析与归档标记纯逻辑守卫（由原 tree-scope 中仍在使用的部分改写）。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { isArchived, ownerSessionIdOf, readOpenTaskId, toggleOpenTaskId } from '../../lib/client/lib/task-logic.js';
+import { isArchived, ownerSessionIdOf, readOpenTaskId, toggleOpenTaskId, readTaskGroupPrefs, readTaskListFilterPrefs, TASK_GROUP_MODES } from '../../lib/client/lib/task-logic.js';
 
 test('accordion prefs: legacy tasks array keeps its first entry as openTaskId, junk collapses all', () => {
   assert.equal(readOpenTaskId({ tasks: ['t-1', 't-2'] }), 't-1');
@@ -39,4 +39,21 @@ test('isArchived: null / undefined archivedAt is not archived; any other value i
   assert.equal(isArchived({ archivedAt: null }), false);
   assert.equal(isArchived({}), false);
   assert.equal(isArchived({ archivedAt: 1700000000000 }), true);
+});
+
+/* ===== T020：分组模式、方向与三列筛选按工作区偏好读写 ===== */
+test('T020 group prefs: default workflow/asc for fresh or junk prefs; valid values are kept', () => {
+  assert.deepEqual(readTaskGroupPrefs(undefined), { mode: 'workflow', dir: 'asc' });
+  assert.deepEqual(readTaskGroupPrefs({}), { mode: 'workflow', dir: 'asc' });
+  assert.deepEqual(readTaskGroupPrefs({ groupMode: 'bogus', groupDir: 'sideways' }), { mode: 'workflow', dir: 'asc' });
+  assert.deepEqual(readTaskGroupPrefs({ groupMode: 'cycle' }), { mode: 'cycle', dir: 'asc' });
+  assert.deepEqual(readTaskGroupPrefs({ groupMode: 'none', groupDir: 'desc' }), { mode: 'none', dir: 'desc' });
+  for (const mode of TASK_GROUP_MODES) assert.equal(readTaskGroupPrefs({ groupMode: mode }).mode, mode);
+  assert.deepEqual(readTaskGroupPrefs(null), { mode: 'workflow', dir: 'asc' }, 'default grouping = by workflow (same as before T020)');
+});
+
+test('T020 list filter prefs: old prefs without the new fields read as no restriction', () => {
+  const base = { statusSet: ['running'], query: 'x', view: 'pipeline', opened: ['g1'], closed: [], tasks: [] };
+  assert.deepEqual(readTaskListFilterPrefs(base), { statusSet: ['running'], cycle: [], module: [], priority: [] });
+  assert.deepEqual(readTaskListFilterPrefs({ ...base, cycle: ['0.7'], module: ['任务页'], priority: ['1'] }), { statusSet: ['running'], cycle: ['0.7'], module: ['任务页'], priority: ['1'] });
 });

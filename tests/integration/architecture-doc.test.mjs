@@ -56,7 +56,7 @@ test('S7 文档守卫：schema 版本常量与文档一致（工作区 v33 / 全
   assert.equal(doc.includes('工作区 v28'), false, '文档不得再把旧 schema v28 当现行版本');
 });
 
-test('S7 文档守卫：action 路由数 11 / 53（合计 64）与 actions.ts 源码一致', () => {
+test('S7 文档守卫：action 路由数 12 / 53（合计 65）与 actions.ts 源码一致', () => {
   const src = readFileSync(join(ROOT, 'src/host/transport/actions.ts'), 'utf8');
   const keys = (name) => {
     const m = src.match(new RegExp(`const ${name}: Record<string, Handler> = \\{([\\s\\S]*?)\\n\\};`));
@@ -64,9 +64,9 @@ test('S7 文档守卫：action 路由数 11 / 53（合计 64）与 actions.ts �
     return [...m[1].matchAll(/'([a-zA-Z0-9_.]+)':/g)].map(x => x[1]);
   };
   const g = keys('GLOBAL'), w = keys('WORKSPACE');
-  assert.equal(g.length, 11);
+  assert.equal(g.length, 12);
   assert.equal(w.length, 53);
   assert.ok(doc.includes('`GLOBAL`（' + g.length + ' 条）'), '文档写 GLOBAL 路由数');
   assert.ok(doc.includes('`WORKSPACE`（' + w.length + ' 条）'), '文档写 WORKSPACE 路由数');
-  assert.ok(doc.includes('**64 条 action**'), '文档写合计 64 条 action');
+  assert.ok(doc.includes('**65 条 action**'), '文档写合计 65 条 action');
 });

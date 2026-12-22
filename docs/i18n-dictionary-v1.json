@@ -10,8 +10,8 @@
     "excluded": "品牌名 PiLine、DSH、Start/End/flow/rework 等协议词保留原文不设键；动态数据（Agent 名、任务标题、工作流名、模型名、Skill 名、工作区名、Cycle 名）不翻译",
     "combos": "组合行由键以 “ · ” 拼接，不单设键：工作流元信息「{n} 节点 · {n} 返工边 · {n} 个任务 · 更新 {age}」= workflows.nodeCount + workflows.reworkCount + workflows.taskCount + common.updatedAge；出边行「{target} · {kind}」= workflows.inspector.outEdgeItem；共享后缀 = common.sharedSuffix",
     "totals": {
-      "zh": 1080,
-      "en": 1080
+      "zh": 1104,
+      "en": 1104
     }
   },
   "zh": {
@@ -1094,7 +1094,31 @@
     "toast.collabFeedback": "已把补充意见交给 Agent，本环节继续修改",
     "toast.blockResolved": "已处理：{action}",
     "toast.askAnsweredElsewhere": "这组提问已在别处回答，已为你同步最新状态",
-    "tasks.ownerNoSession": "该负责人还没有运行时会话"
+    "tasks.ownerNoSession": "该负责人还没有运行时会话",
+    "settings.localMappingLabel": "本机地址映射",
+    "settings.localMappingHint": "打开主机为 127.0.0.1 或 localhost 的网址时，换成这里填的主机名或 IP；端口与路径不变。留空则不替换。",
+    "settings.localMappingPlaceholder": "例如 100.x.x.x 或 mini.example.ts.net",
+    "toast.linkBlocked": "已拦截不安全的链接",
+    "toast.linkOpenFailed": "打不开：{target}",
+    "toast.linkTypeBlocked": "不支持打开此类文件（可执行或会再打开任意地址的类型）",
+    "tasks.filter.cycle": "版本",
+    "tasks.filter.module": "模块",
+    "tasks.filter.priority": "优先级",
+    "tasks.filter.listTitle": "按{field}筛选（可多选）",
+    "tasks.filter.listN": "{field} · {n}",
+    "tasks.filter.unfilled": "未填写",
+    "tasks.filter.priorityOption": "P{value}",
+    "tasks.group.title": "分组方式与组间顺序",
+    "tasks.group.button": "分组",
+    "tasks.group.buttonN": "分组：{mode}",
+    "tasks.group.mode.none": "无",
+    "tasks.group.mode.workflow": "工作流",
+    "tasks.group.mode.cycle": "版本",
+    "tasks.group.mode.module": "模块",
+    "tasks.group.mode.priority": "优先级",
+    "tasks.group.dirLabel": "组间顺序",
+    "tasks.group.dirAsc": "正序",
+    "tasks.group.dirDesc": "倒序"
   },
   "en": {
     "prompt.diffSummary": "+{added} / -{removed} lines",
@@ -2176,6 +2200,30 @@
     "toast.collabFeedback": "Notes sent to the Agent; this step continues",
     "toast.blockResolved": "Resolved: {action}",
     "toast.askAnsweredElsewhere": "This question batch was already answered elsewhere; the latest state has been loaded.",
-    "tasks.ownerNoSession": "This owner doesn't have a runtime session yet"
+    "tasks.ownerNoSession": "This owner doesn't have a runtime session yet",
+    "settings.localMappingLabel": "Local address mapping",
+    "settings.localMappingHint": "When opening a URL whose host is 127.0.0.1 or localhost, replace the host with this hostname or IP; port and path stay the same. Leave empty to keep the original.",
+    "settings.localMappingPlaceholder": "e.g. 100.x.x.x or mini.example.ts.net",
+    "toast.linkBlocked": "Blocked an unsafe link",
+    "toast.linkOpenFailed": "Could not open: {target}",
+    "toast.linkTypeBlocked": "This file type cannot be opened (executable or opens arbitrary addresses)",
+    "tasks.filter.cycle": "Version",
+    "tasks.filter.module": "Module",
+    "tasks.filter.priority": "Priority",
+    "tasks.filter.listTitle": "Filter by {field} (multi-select)",
+    "tasks.filter.listN": "{field} · {n}",
+    "tasks.filter.unfilled": "Not filled",
+    "tasks.filter.priorityOption": "P{value}",
+    "tasks.group.title": "Grouping and group order",
+    "tasks.group.button": "Group",
+    "tasks.group.buttonN": "Group: {mode}",
+    "tasks.group.mode.none": "None",
+    "tasks.group.mode.workflow": "Workflow",
+    "tasks.group.mode.cycle": "Version",
+    "tasks.group.mode.module": "Module",
+    "tasks.group.mode.priority": "Priority",
+    "tasks.group.dirLabel": "Group order",
+    "tasks.group.dirAsc": "Ascending",
+    "tasks.group.dirDesc": "Descending"
   }
 }
