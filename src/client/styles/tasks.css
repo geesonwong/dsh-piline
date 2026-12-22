@@ -447,7 +447,7 @@ button.pl-pipe-col-head:hover{background:color-mix(in srgb,var(--dsw-alias-brand
 .pl-tl-msg > .pl-tl-side{grid-area:talka}
 .pl-tl-msg > .pl-tl-main{grid-area:talkmain}
 /* Talk A：左列 30px 圆头像 + 名字（12/600）悬空，顶边 = C 顶边。 */
-.pl-tl-side{display:flex;flex-direction:column;align-items:center;gap:4px;min-width:46px;max-width:46px;padding-top:8px}
+.pl-tl-side{display:flex;flex-direction:column;align-items:center;gap:4px;min-width:46px;max-width:46px;padding-top:0}
 .pl-tl-side .pl-tl-name{max-width:46px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--pl-font-md);font-weight:600;color:var(--dsw-alias-label-primary);text-align:center;line-height:1.3}
 /* Talk B：meta 行独占气泡上方，左缘 = C 左缘；默认右对齐「类型 + 时间」；hover/focus 左侧出 @对象 + 环节。 */
 .pl-tl-meta{display:flex;align-items:center;justify-content:flex-end;gap:var(--pl-space-2);min-width:0;font-size:var(--pl-font-sm);line-height:16px;height:16px;margin-bottom:4px;padding-left:0}
@@ -479,7 +479,7 @@ button.pl-pipe-col-head:hover{background:color-mix(in srgb,var(--dsw-alias-brand
 .pl-tl-fold:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:2px;border-radius:2px}
 /* Talk D（C-47.4）：C 下方独立回复气泡，始终显示、默认折叠；缩进 24px，24px 圆头像 + 名字；展开独立于 C。 */
 .pl-tl-reply{display:grid;grid-template-columns:46px minmax(0,1fr);grid-template-areas:"replyside replymain";gap:0 10px;align-items:start;margin-top:10px;margin-left:24px}
-.pl-tl-reply > .pl-tl-side{grid-area:replyside;padding-top:8px}
+.pl-tl-reply > .pl-tl-side{grid-area:replyside;padding-top:0}
 .pl-tl-reply > .pl-tl-bubble{grid-area:replymain;border-radius:10px}
 .pl-tl-reply .pl-tl-replytime{margin-top:6px;font-size:var(--pl-font-sm);color:var(--dsw-alias-label-secondary)}
 /* 类型标签统一轻样式（同色相）。 */
@@ -497,3 +497,13 @@ button.pl-pipe-col-head:hover{background:color-mix(in srgb,var(--dsw-alias-brand
 .pl-tl-sys-row{display:flex;align-items:baseline;justify-content:center;gap:6px;padding:2px 0;font-size:var(--pl-font-sm);color:var(--dsw-alias-label-secondary)}
 .pl-tl-sys-row .pl-tl-time{margin-left:0;flex:none}
 .pl-tl-sys-row .pl-tl-ev{min-width:0;white-space:pre-wrap;word-break:break-word;text-align:center}
+
+/* 提问组展开态：结构化选项行（字母 + 文案两行 + 建议标 + 多选提示）。 */
+.pl-tl-asklist .pl-tl-q + .pl-tl-q{margin-top:8px;padding-top:8px;border-top:1px solid color-mix(in srgb,var(--dsw-alias-label-secondary) 16%,transparent)}
+.pl-tl-qtitle{display:flex;gap:6px;font-size:var(--pl-font-md);font-weight:650;color:var(--dsw-alias-label-primary)}
+.pl-tl-qnum{color:var(--dsw-alias-label-secondary);font-weight:600}
+.pl-tl-opts{margin:6px 0 0;padding:0;list-style:none;display:flex;flex-direction:column;gap:6px}
+.pl-tl-opts li{display:grid;grid-template-columns:22px minmax(0,1fr);gap:8px;align-items:start;border:1px solid var(--dsw-alias-border-l1);border-radius:8px;padding:6px 10px}
+.pl-tl-optletter{font-size:var(--pl-font-lg);font-weight:700;color:var(--dsw-alias-label-secondary);line-height:1.2}
+.pl-tl-optlabel{font-size:var(--pl-font-md);font-weight:600;color:var(--dsw-alias-label-primary)}
+.pl-tl-multi{margin-top:6px}
