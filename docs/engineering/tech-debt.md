@@ -203,3 +203,13 @@
 - **证据**：`.piline/tasks/261222-T019/S4/m345-review/c10-c12-full.out` 末行「不带 sessionId: ok items=50」
 - **建议**：另立条目评估：会话号为空时是拒绝（`workspace/unresolved`）还是要求显式传工作区；需先盘清哪些调用方会不带会话号（斜杠命令、外部 HTTP），再定是否加守卫
 - **状态**：待评估
+
+## TD-T020-04 · AGENTS.md「只改 Client 刷新页面即生效」与实测不符
+
+- **发现于**：T020 · S4 共同验收 · 2026-12-22
+- **位置**：`AGENTS.md` §1「让改动生效（热重载，不重启）」；`gs-dsh-restart` §0 同口径
+- **现象**：客户端包由宿主在读入内存后经 `/plugins/??…,dsh-piline/client.js&rev=<rev>` 组合下发；只改 `lib/client.js` 后刷新页面，拿到的仍是旧包（实测无新锚点），`rev` 不变；必须 `set_plugin` 关→开才换包。
+- **影响**：按文档只刷新会误判「改动没生效」或「改动丢了」，在宿主里验到旧界面。
+- **证据**：`.piline/tasks/261222-T020/日志/s4-relink-c6.txt`（11:14 改软链后刷新，页面 `tasks-group-button` 数 0；`fetch` 组合 URL 取回的包 `hasGroupButton:false`）；同一软链指向下 `set_plugin` 关→开后包变为含新锚点（`s4-merged-*`）。
+- **建议**：改文档口径为「改 Client 也需要热重载（关→开）后才对新刷新的页面生效」（动 `AGENTS.md` 与系统 skill，不在 T020 写域）。
+- **状态**：待评估
