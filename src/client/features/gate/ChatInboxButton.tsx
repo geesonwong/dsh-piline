@@ -6,8 +6,9 @@
    S4 退回第 2 轮修正：状态源改走共享 `usePiline('workspace', sessionId)`——订阅真实 store 通知，
    首次挂载即加载、新写入自动刷新（修「首次不出现 / 出现后不刷新 / 点击弹旧卡」，退回清单 §五-1）。 */
 import React, { useEffect, useRef, useState } from 'react';
-import { tr } from '../../i18n';
+import { tr, useLang, langAttr } from '../../i18n';
 import { usePiline } from '../../store/piline-store';
+import { usePluginTheme } from '../../store/theme';
 import { isPilineSession } from '../../bridge/autoOpen';
 import { PathIcon } from '../../components/Icons';
 import { decisionCardToTarget, decisionCards, DecisionPanel } from './DecisionPanel';
@@ -38,8 +39,12 @@ const useFullscreenDecision = (): FullscreenState => {
 export function FullscreenDecisionMount() {
   const fs = useFullscreenDecision();
   const { state } = usePiline('workspace', fs?.sessionId || undefined);
+  const theme = usePluginTheme(), lang = useLang();
   if (!fs) return null;
-  return <DecisionPanel fullscreen directTarget={fs.target} onClose={closeFullscreenDecision} state={state} sessionId={fs.sessionId} />;
+  /* C-37：经 pl-overlay-host 载体补 PiLine 主题/语言作用域（data-pl-theme + lang），全屏弹框与面板内同令牌同字体。 */
+  return (<div className="pl-overlay-host" data-pl-theme={theme.resolved} lang={langAttr()}>
+    <DecisionPanel fullscreen directTarget={fs.target} onClose={closeFullscreenDecision} state={state} sessionId={fs.sessionId} />
+  </div>);
 }
 
 const byNewest = (a: DecisionCard, b: DecisionCard) => Number(b.at || 0) - Number(a.at || 0);

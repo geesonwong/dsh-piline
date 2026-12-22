@@ -188,8 +188,10 @@ export function DecisionPanel(props: UiRow) {
   /* T022 S4 反馈返工 R2（C-38）：三类卡统一上下单列的公共件。 */
   const kindTag = tr(isBatch ? 'inbox.kindLight' : isBlocked ? 'inbox.kindBlocked' : 'inbox.kindHeavy');
   const kindCls = isBatch ? 'kind-light' : isBlocked ? 'kind-blocked' : 'kind-heavy';
-  const agentLabel = isBatch ? asker : (node?.assigneeName || task?.ownerName || 'Agent');
-  const assigneeAgent = !isBatch && node?.assigneeAgentId ? (state?.agents || []).find((a: UiRow) => a.id === node?.assigneeAgentId) : null;
+  /* C-38.3（S4 第 6 轮 §二）：发起人与停靠卡来源一致——等待＝任务负责人（owner），受阻＝环节执行者。 */
+  const ownerAgent = !isBatch && task ? (state?.agents || []).find((a: UiRow) => a.id === task.l1AgentId) : null;
+  const agentLabel = isBatch ? asker : (isBlocked ? (node?.assigneeName || task?.ownerName || 'Agent') : (task?.ownerName || 'Agent'));
+  const assigneeAgent = isBlocked ? (state?.agents || []).find((a: UiRow) => a.id === node?.assigneeAgentId) : ownerAgent;
   const nodeSeq = !isBatch && task && node ? steps.indexOf(node) + 1 : 0;
   const cardId = isBatch ? String(cur?.batchLabel || target.batchId || '') : (task && node ? `${task.displayId}-${nodeSeq}` : '');
   const infoRow = (<div className="pl-dp-info">

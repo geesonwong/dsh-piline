@@ -56,7 +56,8 @@
 .pl-setting-inline{display:flex;gap:var(--pl-space-2);margin-top:var(--pl-space-2)} .pl-setting-inline .pl-input{flex:1 1 auto;min-width:0}
 
 /* T022 M6：聊天区右上角「待决策」入口（数量角标＋新卡脉冲）与全屏决策弹框辅助样式。 */
-.pl-inbox-chatbtn{display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 10px;border:1px solid var(--dsw-alias-border-l1);border-radius:999px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);cursor:pointer;font:inherit;font-size:var(--pl-font-sm)}
+.pl-inbox-chatbtn{position:relative;display:inline-grid;place-items:center;width:26px;height:26px;padding:0;border:1px solid var(--dsw-alias-border-l1);border-radius:var(--pl-radius-2);background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);cursor:pointer;font:inherit}
+.pl-inbox-chatbtn .pl-inbox-badge{position:absolute;top:-4px;right:-5px}
 .pl-inbox-chatbtn:hover{border-color:color-mix(in srgb,var(--dsw-alias-brand-primary) 55%,var(--dsw-alias-border-l1))}
 .pl-inbox-badge{display:inline-grid;place-items:center;min-width:16px;height:16px;padding:0 4px;border-radius:8px;background:var(--pl-pri-p0-bg);color:var(--pl-pri-p0-fg);font-size:var(--pl-font-micro);font-weight:700;font-variant-numeric:tabular-nums}
 .pl-inbox-chatbtn.pulse{animation:pl-inbox-pulse 1.2s ease-out}
@@ -64,3 +65,17 @@
 .pl-dp-asker{display:inline-flex;align-items:center;gap:6px;min-width:0;font-weight:600}
 .pl-dp-detail{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}
 .pl-dp-multi-hint{margin-left:10px;font-size:var(--pl-font-md);font-weight:650;color:var(--dsw-alias-brand-primary)}
+/* T022 S4 反馈返工 R2（C-38/C-39）：三类统一弹框——类型色标（与停靠栏卡片同色源）、信息行、详情行、背景/回应模块。 */
+.pl-dp-kind{display:inline-flex;align-items:center;height:18px;padding:0 7px;margin-left:8px;border-radius:var(--pl-radius-1);font-size:var(--pl-font-micro);font-weight:650}
+.pl-dp-kind.kind-light{color:var(--dsw-alias-brand-primary);border:1px solid color-mix(in srgb,var(--dsw-alias-brand-primary) 45%,transparent);background:color-mix(in srgb,var(--dsw-alias-brand-primary) 10%,transparent)}
+.pl-dp-kind.kind-heavy{color:var(--dsw-alias-state-warn-primary);border:1px solid color-mix(in srgb,var(--dsw-alias-state-warn-primary) 45%,transparent);background:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 10%,transparent)}
+.pl-dp-kind.kind-blocked{color:var(--dsw-alias-state-error-primary);border:1px solid color-mix(in srgb,var(--dsw-alias-state-error-primary) 45%,transparent);background:color-mix(in srgb,var(--dsw-alias-state-error-primary) 10%,transparent)}
+.pl-dp-info{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px}
+.pl-dp-agent{display:inline-flex;align-items:center;gap:6px;min-width:0;font-weight:600}
+.pl-dp-cardid{font-family:ui-monospace,Menlo,monospace;font-size:var(--pl-font-sm);color:var(--dsw-alias-label-secondary)}
+.pl-dp-step{margin-left:auto}
+.pl-dp-detailrow{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px}
+.pl-dp-detail{display:inline-flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:var(--pl-font-md);color:var(--dsw-alias-label-primary);min-width:0}
+.pl-dp-detail-item{font-size:var(--pl-font-md);line-height:var(--pl-line-height)}
+.pl-dp-background{background:var(--dsw-alias-bg-layer-2);border-radius:var(--pl-radius-2);padding:10px 12px;margin-bottom:10px}
+.pl-dp-response{margin-bottom:4px}

@@ -21,7 +21,7 @@
 
 | 挂载点 | 宿主槽位 | 入口文件 | 说明 |
 |---|---|---|---|
-| 聊天区右上角「待决策」按钮 | `conversation.session.header.actions`（id `piline.inbox`） | `src/client/features/gate/ChatInboxButton.tsx` | 仅 PiLine 会话且有待决策时显示；角标＝卡片数；点击弹最新一张 |
+| 聊天区右上角「待决策」按钮 | `conversation.session.header.utilities`（id `piline.inbox`） | `src/client/features/gate/ChatInboxButton.tsx` | 仅 PiLine 会话且有待决策时显示；角标＝卡片数；点击弹最新一张 |
 | 全屏决策弹框 | `shell.overlay`（id `piline.fullscreenDecision`） | 同上（`FullscreenDecisionMount`） | 遮罩盖住整个 DSH；与插件页共用 `DecisionPanel` |
 
 ## 斜杠命令（6 条）

@@ -30,6 +30,7 @@
 | `--pl-node-agent`、`--pl-node-human`、`--pl-node-collab` | 节点类别色 | （同上，`tokens.css`） |
 | `--pl-dur-*` | 过渡与反馈时长 | 页面里写毫秒字面值（`AGENTS.md` §5-R10） |
 | 十六进制色值 | 只允许出现在令牌层 `tokens.css`；例外：用户可选的数据色板（头像底色 3 套 × 8 色）允许以字面量集中在单一数据模块 `src/client/lib/avatar-palette.ts`（T022，例外是否成文由 S4 请 Geeson 拍板） | 出现在任何组件样式或生成物里（`tokens.css`「调整 37 定稿」注释；`runner-clips-assets.test.mjs` ①） |
+| 决策弹框宽度 | `min(类型上限, 挂载容器内宽 − 32px)` 且 ≥`min(360px, 容器内宽 − 32px)`；上限：询问/受阻 840、等待 1230；容器＝插件页面板矩形或全屏视口，各自居中（T022 §8 C-37） | 写死单一容器或只按视口取宽 |
 
 - 字号令牌的个数与取值以 `tokens.css` 的令牌块为准；改令牌先改令牌源，排版守卫会核。（`typography.test.mjs`「seven font tokens are defined with exact values」）
 - 行高写成字面比例，不引用自身。（`typography.test.mjs`「line-height is a literal, not a self-reference」）

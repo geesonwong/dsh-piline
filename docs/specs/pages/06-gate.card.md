@@ -24,12 +24,12 @@
 - 卡片上的结论、备注、受阻原因只经纯函数从结构化数据取值；界面不直接读 Task Note 的固定键，不用中文文案正则识别受阻。（`tests/client/inbox-blocked-card.test.mjs`；`tests/integration/gate-generic.test.mjs`）
 - 同一环节有未答或过期的提问时，不派生受阻卡。（`tests/client/inbox-blocked-card.test.mjs`「v0.6 配对防护」）
 - 决策弹框宽度：提问卡与受阻卡 840px、裁决卡 1230px，上限是所在面板内宽减左右各 16px（窄面板自动收窄，不超出面板）；正文文字比控件大一档，按钮、选项行与间距不随弹框放大。（T018）
-- 聊天区右上角「待决策」入口：挂宿主 `conversation.session.header.actions`（「更多操作」之前）；当前会话是 PiLine 会话且有待决策才显示，角标数＝待决策卡数（>99 显示 99+），新决策卡出现时按钮脉冲一下；非 PiLine 会话隐藏；不做左侧栏图标角标。（T022）
+- 聊天区右上角「待决策」入口：挂宿主 `conversation.session.header.utilities`（「更多操作」之前）；当前会话是 PiLine 会话且有待决策才显示，角标数＝待决策卡数（>99 显示 99+），新决策卡出现时按钮脉冲一下；非 PiLine 会话隐藏；不做左侧栏图标角标。（T022）
 - 全屏决策弹框：右上角入口点击弹出最新一张（从新到旧），经宿主 `shell.overlay` 挂载，遮罩盖住整个 DSH 窗口；宽度沿用同一组口径（840／1230px，上限为窗口内宽减左右各 16px），窗口内居中、超高内部滚动；提交后消失，再点出下一张。（T022）
-- 两种挂载位置（右上角全屏／插件页内）共用同一份 `DecisionPanel` 代码，只差挂载范围。（T022）
-- 询问类决策卡默认折叠头部信息（任务名、环节名、决策卡编号，detail-toggle 可展开），默认可见：任务编号、提问 Agent（头像与名字）、第 n／N 题、题目与详情、选项、输入框、按钮；人工裁决与受阻卡不简化、与改前逐项相同。（T022-5，Geeson 改定）
+- 两类挂载位置（右上角全屏／插件页内）共用同一份 `DecisionPanel` 代码与同一 CSS 规则（`min(类型上限, 容器内宽−32)` 且 ≥`min(360, 容器内宽−32)`，各自容器内居中、全屏带 PiLine 主题作用域）。（T022 §8 C-37）
+- 询问类决策卡默认折叠头部信息（任务名、环节名、决策卡编号，detail-toggle 可展开），默认可见：任务编号、提问 Agent（头像与名字）、第 n／N 题、题目与详情、选项、输入框、按钮；三类弹框统一上下单列结构（T022 §8 C-38）：顶行（号召＋类型色标）→ 信息行（发起 Agent 头像＋名字＋卡编号，询问另有右对齐题号）→ 详情行（任务编号·任务名·环节名，默认折叠）→ 背景模块（询问＝题目＋描述；等待＝流程/交付/提示/备注/决策记录全常显；受阻＝环节名＋原因＋执行者）→ 选择与回应 → 按钮行；行内无 ✕，关闭＝稍后／Esc／点外面。
 - 选项去掉圆点／方点标记，只用高亮表示选中；多选题有明显「可多选」提示（`decision-multi-hint`）。（T022）
-- 询问草稿存浏览器本地存储（键前缀 `piline.askDraft.v1:`）：稍后／点外／Esc 收起保留、重开恢复；提交成功清掉；决策卡已不存在时草稿丢弃。（T022）
+- 三类决策卡草稿存浏览器本地存储：询问 `piline.askDraft.v1:<messageId>`、等待/受阻 `piline.gateDraft.v1:<taskId>:<nodeId>`（choice/dest/comment）；稍后／点外／Esc 收起保留、重开恢复；提交成功清掉；决策卡已不存在时丢弃。（T022 §8 C-39）
 - 测试锚点：`chat-inbox-button`、`chat-inbox-badge`、`decision-dialog`、`decision-dialog-head`、`decision-dialog-detail-toggle`、`decision-option`（data-key）、`decision-multi-hint`、`decision-btn-later`。（T022）
 
 ## 跨页关系
