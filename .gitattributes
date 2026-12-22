@@ -1,0 +1,3 @@
+# d2/doc-merge：只对「各任务只追加、不改写他人内容」的文档开并集合并；architecture.md / AGENTS.md 会被改写，禁设 union。
+docs/decisions.md merge=union
+docs/engineering/tech-debt.md merge=union

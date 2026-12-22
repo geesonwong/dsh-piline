@@ -65,6 +65,8 @@
     "build": "node scripts/build.mjs",
     "prepack": "node scripts/build.mjs",
     "gate": "node gates/run.mjs --tier push",
-    "gen:runner": "node scripts/gen-runner-clips.mjs"
+    "gen:runner": "node scripts/gen-runner-clips.mjs",
+    "setup": "git config merge.union.driver union",
+    "gen:arch-counts": "node scripts/gen-arch-counts.mjs"
   }
 }
