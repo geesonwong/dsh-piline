@@ -55,7 +55,10 @@ export function TaskDetailDrawer(props: UiRow) {
   useEffect(() => () => { dragCleanupRef.current?.(); }, []);
   useEffect(() => { if (rect && panelRef.current) try { ((panelRef.current.querySelector(FOCUSABLE) as HTMLElement | null) || panelRef.current).focus(); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ } }, [rect]);
   useEffect(() => { if (liveTick === seenTick.current) return; seenTick.current = liveTick; setFresh(true); const t = setTimeout(() => setFresh(false), 2000); return () => clearTimeout(t); }, [liveTick]);
-  useOutsideClose(panelRef, closeStable, { active: !editOpen });
+  /* T022 M4（TD-T018-03）：点外关闭限定在插件页作用域——.pl-root 之外（DSH 会话区、输入框、左栏）的点击不收侧栏；
+     决策弹框与遮罩挂在 .pl-overlay-host（不在 .pl-root 子树内），一并算「内部」（C-15/C-17）。面板内的关闭按钮、Esc、点其他任务照常收（C-16）。 */
+  const inPluginScope = (t: EventTarget | null): boolean => Boolean((t as Element | null)?.closest?.('.pl-root, .pl-overlay-host'));
+  useOutsideClose(panelRef, closeStable, { active: !editOpen, ignore: t => !inPluginScope(t) });
   const terminate = async () => { const r = await act('task.terminate', { taskId: task.id }); if (r.ok) { closeStable(); return; } if (/Unknown action/i.test(r.error || '')) setTermUnsupported(true); };
   const nodes = task.nodes || [];
 
@@ -132,7 +135,7 @@ export function TaskDetailDrawer(props: UiRow) {
   ];
 
   return (<div ref={boxRef} className="pl-drawer" style={scopedStyle(rect)}>
-    <div className="pl-drawer-panel" ref={panelRef} style={{ width: `${panelW}px` }} onClick={e => e.stopPropagation()} role="dialog" aria-modal="true" aria-label={tr('tasks.detail.title', { id: task.displayId })}>
+    <div className="pl-drawer-panel" ref={panelRef} data-testid="tasks-drawer" style={{ width: `${panelW}px` }} onClick={e => e.stopPropagation()} role="dialog" aria-modal="true" aria-label={tr('tasks.detail.title', { id: task.displayId })}>
       {rect && rect.width >= PL_DRAWER_W.def ? <div className="pl-drawer-grip" onPointerDown={startDrag} title={tr('tasks.detail.resizeHint')} role="separator" aria-orientation="vertical" /> : null}
       {fresh ? <div className="pl-drawer-fresh" role="status">{tr('tasks.detail.fresh')}</div> : null}
       <div className="pl-drawer-a"><button className="pl-drawer-close pl-iconbtn" onClick={closeStable} aria-label={tr('common.close')} title={tr('common.close')}>✕</button>

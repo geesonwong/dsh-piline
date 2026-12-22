@@ -77,7 +77,9 @@ background:color-mix(in srgb,var(--pl-track-tone) var(--pl-track-tint),var(--dsw
 .pl-track-cell.is-live{background:color-mix(in srgb,var(--pl-track-tone) var(--pl-track-tint-live),var(--dsw-alias-bg-layer-1));border-color:var(--pl-track-tone);color:var(--dsw-alias-label-primary)}
 .pl-track-cell.is-running{background:color-mix(in srgb,var(--pl-track-running) var(--pl-track-tint-live),var(--dsw-alias-bg-layer-1))}
 /* 调整 37：修复调整 30 的回归——下面这条选择器列表曾被注释截断，导致 :hover / :focus-within 只拿到 min-width:250、拿不到展开样式。调整 26：左内边距 = 上内边距（头像距左/上边框一致）。 */
-.pl-track-cell:hover,.pl-track-cell:focus-within,.pl-track-cell.is-active{--pl-track-name-fs:var(--pl-font-lg);--pl-track-name-fw:700;border-color:var(--pl-track-tone);color:var(--dsw-alias-label-primary);height:var(--pl-track-card-h-expanded);padding:var(--pl-track-pad) 8px 8px var(--pl-track-pad);border-radius:var(--pl-radius-3);align-items:flex-start;box-shadow:var(--pl-track-card-shadow-hover);transform:rotate(0deg) translateY(var(--pl-track-lift-y))}
+/* T022 M4（需求 2.7）：默认态 hover 只轻微高亮（is-warm），不满 1 秒不出大卡；满 1 秒后卡带进入「一碰就展开」，hover 卡挂 is-hot 走原展示态。 */
+.pl-track-cell.is-warm{background:color-mix(in srgb,var(--pl-track-tone) 12%,var(--dsw-alias-bg-layer-1));border-color:color-mix(in srgb,var(--pl-track-tone) 45%,var(--dsw-alias-border-l1))}
+.pl-track-cell.is-hot,.pl-track-cell:focus-within,.pl-track-cell.is-active{--pl-track-name-fs:var(--pl-font-lg);--pl-track-name-fw:700;border-color:var(--pl-track-tone);color:var(--dsw-alias-label-primary);height:var(--pl-track-card-h-expanded);padding:var(--pl-track-pad) 8px 8px var(--pl-track-pad);border-radius:var(--pl-radius-3);align-items:flex-start;box-shadow:var(--pl-track-card-shadow-hover);transform:rotate(0deg) translateY(var(--pl-track-lift-y))}
 /* 展示状态最小宽度只挂在 .is-active：离开时由 width 过渡自己收回，避免类摘掉的瞬间从 250 跳到布局宽度。 */
 .pl-track-cell.is-active{min-width:var(--pl-track-cell-min-expanded)}
 /* 调整 26 掀卡：进入 = 从被压住的倾斜位置微微下沉、放大并带一点 rotateX 掀到正对视角，阴影由浅到深；离开 = 反向盖回去（约 2/3 时长），由 .is-leaving 触发。 */
@@ -103,10 +105,10 @@ background:color-mix(in srgb,var(--pl-track-tone) var(--pl-track-tint),var(--dsw
 /* 序号块与头像仍叠在同一区域，用透明度 + 缩放交叉淡入：默认序号可见，展示状态换头像。 */
 .pl-track-seq-ava{position:absolute;left:calc(var(--pl-track-band-width) + var(--pl-track-pad-compact) + 1px);top:var(--pl-track-pad-compact);box-sizing:border-box;flex:none;width:var(--pl-badge-h);height:var(--pl-badge-h);min-width:0;min-height:0;margin:0;padding:0;display:flex;align-items:center;justify-content:center;border:var(--pl-badge-border) solid currentColor;border-radius:var(--pl-badge-radius);background:transparent;color:var(--dsw-alias-label-primary);font-family:ui-monospace,Menlo,monospace;font-size:var(--pl-badge-fs);font-weight:700;line-height:1;font-variant-numeric:tabular-nums;vertical-align:top;opacity:1;transform:scale(1);pointer-events:none;transition:opacity var(--pl-dur-2) ease,transform var(--pl-dur-2) ease}
 /* 调整 26：展示态左栏按内容高度排（不再撑满卡片内容盒），头像+名字靠左上、与右栏第一行对齐；否则左栏占满整个内容区会把第三行与说明挤出卡片。 */
-.pl-track-cell:hover .pl-track-left,.pl-track-cell:focus-within .pl-track-left,.pl-track-cell.is-active .pl-track-left{justify-content:flex-start;height:auto;align-self:flex-start}
+.pl-track-cell.is-hot .pl-track-left,.pl-track-cell:focus-within .pl-track-left,.pl-track-cell.is-active .pl-track-left{justify-content:flex-start;height:auto;align-self:flex-start}
 /* 调整 40：展示态左栏只放头像（40px，占原来头像+名字的高度）；名字移至右栏第二行、环节状态左侧。 */
-.pl-track-cell:hover .pl-track-seq-ava,.pl-track-cell:focus-within .pl-track-seq-ava,.pl-track-cell.is-active .pl-track-seq-ava{opacity:0;transform:scale(.8)}
-.pl-track-cell:hover .pl-track-ava,.pl-track-cell:focus-within .pl-track-ava,.pl-track-cell.is-active .pl-track-ava{opacity:1;transform:scale(1)}
+.pl-track-cell.is-hot .pl-track-seq-ava,.pl-track-cell:focus-within .pl-track-seq-ava,.pl-track-cell.is-active .pl-track-seq-ava{opacity:0;transform:scale(.8)}
+.pl-track-cell.is-hot .pl-track-ava,.pl-track-cell:focus-within .pl-track-ava,.pl-track-cell.is-active .pl-track-ava{opacity:1;transform:scale(1)}
 /* 调整 26/38：标题字号与字重分状态切换（默认 sm/400 不比任务标题大，展示 lg/700），不做 font-size 过渡（过渡会让文字发虚并反复回流）。 */
 .pl-track-name{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--pl-track-name-fs);font-weight:var(--pl-track-name-fw);line-height:24px;letter-spacing:-.005em;color:inherit}
 .pl-track-sub{display:flex;align-items:center;gap:5px;height:17px;min-width:0;overflow:hidden;font-size:var(--pl-font-xs);line-height:1;white-space:nowrap;color:var(--dsw-alias-label-secondary)}
@@ -128,7 +130,7 @@ background:color-mix(in srgb,var(--pl-track-tone) var(--pl-track-tint),var(--dsw
 button.pl-track-owner{cursor:pointer}
 button.pl-track-owner:hover{text-decoration:underline;text-underline-offset:2px}
 .pl-track-ava{display:flex;align-items:center;justify-content:center;flex:none;width:var(--pl-track-avatar);height:var(--pl-track-avatar);line-height:0;border-radius:calc(var(--pl-track-avatar) * .28);overflow:hidden;opacity:0;transform:scale(.8);transition:opacity var(--pl-dur-2) ease,transform var(--pl-dur-2) ease}
-.pl-track-cell:hover .pl-track-person.no-session .pl-track-ava,.pl-track-cell:focus-within .pl-track-person.no-session .pl-track-ava,.pl-track-cell.is-active .pl-track-person.no-session .pl-track-ava{opacity:.55}
+.pl-track-cell.is-hot .pl-track-person.no-session .pl-track-ava,.pl-track-cell:focus-within .pl-track-person.no-session .pl-track-ava,.pl-track-cell.is-active .pl-track-person.no-session .pl-track-ava{opacity:.55}
 .pl-track-ava-empty{background:var(--dsw-alias-bg-layer-2);box-shadow:inset 0 0 0 1px var(--dsw-alias-border-l1);color:var(--dsw-alias-label-secondary)}
 .pl-track-ava-empty{font-size:var(--pl-font-xs)}
 @media (prefers-reduced-motion: reduce){.pl-track-cell,.pl-track-ava,.pl-track-seq-ava{transition:none}.pl-track-cell,.pl-track-cell.is-active,.pl-track-cell.is-leaving:not(.is-active){animation:none}}
