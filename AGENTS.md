@@ -42,6 +42,7 @@
 | `src/host/core/` | 底座：`store-manager`（不可变 `WorkspaceContext`）、`db`、`migrator`、`change-bus`、`lock`、`paths`、`errors` | 只被上层依赖；**禁 import repo/domain/transport**；允许 `.prepare(`（底座豁免） |
 | `src/host/repo/` | 数据访问（5 个模块：4 聚合根 `design/execution/session/collab-repo.ts` + `sql-types.ts`）。**SQL 只许出现在 repo/ 与 core/（db/migrator/store-manager 三件底座）** | 入参一律 `WorkspaceContext`，禁全局可变状态 |
 | `src/host/domain/` | 业务规则：`task-engine`、`workflow`、`agent`、`session`、`interaction`、`state`、`skills-config` | 不写 SQL，只调 repo |
+| `src/host/platform/` | 平台适配：宿主机器的系统调用（当前只有 `open-with-system.ts`「用系统默认程序打开」，全 host 唯一引入 `node:child_process` 的地方） | 只依赖 `core/`；**禁 import repo/domain/transport 与根模块**；禁写 `.prepare(`；不含业务判定 |
 | `src/host/transport/` | 接入层：`tools.ts`（48 个原生工具）、`actions.ts`（HTTP action 路由）、`routes.ts`、`commands.ts`（斜杠命令） | **禁写 `.prepare(`**；只做参数解析与委托 |
 | `src/host/service.ts` | 组合根 ＋ 薄门面（224 行）。宿主只认它 | 只做装配与委托，禁写业务逻辑 |
 | `src/host/*.ts`（根） | 组合根 plugin/service、调度 dispatch、提示注入 prompt-section、协议 skills + 2 个 1 行 re-export（routes/tools） | 新业务逻辑不要加到根；新模块直接进分层目录 |
