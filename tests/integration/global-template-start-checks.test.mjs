@@ -3,8 +3,8 @@
    ② fail-closed：宿主技能服务缺失或 list() 抛错时同样拒绝，消息含原因；
    ③ graph.publish 发布前校验技能存在（工作区与全局模板都校验）；
    ④ 面板 action 接线：workflow.instantiate / agent.instantiate 返回 state + result。
-   「建任务传全局工作流 id 被拒」的主断言在 tests/unit/skills-shared.test.mjs 与
-   tests/integration/global-template-copy.test.mjs；本文件不含源码/产物扫描，不是守卫。 */
+   「建任务传全局工作流 id 被拒」的主断言在 tests/integration/global-template-copy.test.mjs；
+   本文件不含源码/产物扫描，不是守卫。 */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
