@@ -12,6 +12,8 @@
   --dsw-alias-bg-base:#e9e9e9; --dsw-alias-bg-layer-1:#faf7f1; --dsw-alias-bg-layer-2:#f3efe7; --dsw-alias-border-l1:rgba(61,55,48,.12); --dsw-alias-border-l2:rgba(61,55,48,.16);
   --dsw-alias-brand-primary:#0e6e63; --dsw-alias-label-primary:#3d3730; --dsw-alias-label-secondary:#5a5348;
   --dsw-alias-state-error-primary:#9c4436; --dsw-alias-state-idle-primary:#857d70; --dsw-alias-state-success-primary:#4e7a4e; --dsw-alias-state-warn-primary:#a97323;
+  /* T022 §15 C-49.1：柔和淡彩气泡底（按 LCh 定标：浅 L*91/C*8–14，深 L*23/C*9–13；hex 仅在令牌层）。 */
+  --pl-tl-bubble-notice:#d3e9ee; --pl-tl-hue-notice:#009bbe; --pl-tl-bubble-warn:#f5e3cb; --pl-tl-hue-warn:#ac7b0a; --pl-tl-bubble-ask:#ccece5; --pl-tl-hue-ask:#009c82; --pl-tl-bubble-consult:#d9ead6; --pl-tl-hue-consult:#39963c; --pl-tl-bubble-delivery:#cde9fb; --pl-tl-hue-delivery:#0095e2; --pl-tl-bubble-verdict:#fddde4; --pl-tl-hue-verdict:#e04f7d;
 }
 [data-pl-theme="dark"]{
   --pl-todo-color:var(--dsw-alias-state-idle-primary);
@@ -26,8 +28,8 @@
 }
 .pl-root,.pl-overlay-host{
   --pl-space-1:4px; --pl-space-2:8px; --pl-space-3:12px; --pl-space-4:16px; --pl-space-5:22px; --pl-radius-1:6px; --pl-radius-2:8px; --pl-radius-3:12px;
-  /* T022 §11 C-45.3：动态气泡按类型浅色相（只用 dsw 语义令牌，主题感知）。 */
-  --pl-tl-hue-notice:color-mix(in srgb,var(--dsw-alias-state-idle-primary) 70%,var(--dsw-alias-state-error-primary)); --pl-tl-hue-warn:var(--dsw-alias-state-warn-primary); --pl-tl-hue-ask:var(--dsw-alias-brand-primary); --pl-tl-hue-consult:color-mix(in srgb,var(--dsw-alias-state-success-primary) 70%,var(--dsw-alias-state-error-primary) 30%); --pl-tl-hue-delivery:color-mix(in srgb,var(--dsw-alias-brand-primary) 80%,var(--dsw-alias-state-success-primary) 20%); --pl-tl-hue-verdict:var(--dsw-alias-state-error-primary);
+  /* T022 §15 C-49.1：柔和淡彩气泡底（按 LCh 定标：浅 L*91/C*8–14，深 L*23/C*9–13；hex 仅在令牌层）。 */
+  --pl-tl-bubble-notice:#253a3e; --pl-tl-hue-notice:#00c3e3; --pl-tl-bubble-warn:#413524; --pl-tl-hue-warn:#d6a345; --pl-tl-bubble-ask:#203c37; --pl-tl-hue-ask:#00c4a9; --pl-tl-bubble-consult:#2d3a2b; --pl-tl-hue-consult:#6cbd68; --pl-tl-bubble-delivery:#1f3a48; --pl-tl-hue-delivery:#00bbff; --pl-tl-bubble-verdict:#493036; --pl-tl-hue-verdict:#ff7fa5;
   --pl-font-micro:9.5px; --pl-font-xs:10.5px; --pl-font-sm:11.5px; --pl-font-md:12.5px; --pl-font-sec:13px; --pl-font-lg:14px; --pl-font-xl:17px; --pl-font-2xl:20px;
   --pl-shadow-1:0 1px 2px rgba(0,0,0,.06),0 1px 3px rgba(0,0,0,.04); --pl-shadow-2:0 6px 18px rgba(0,0,0,.10); --pl-line-height:1.5; --pl-dur-1:120ms; --pl-dur-2:200ms; --pl-indent-step:12px;
   /* 调整 37 定稿：优先级固定色值（两主题相同、不用透明度）；hex 只允许出现在这里（令牌层）。 */
