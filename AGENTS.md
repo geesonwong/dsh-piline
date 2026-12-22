@@ -41,7 +41,7 @@
 | `src/shared/` | 双端契约：`contracts.ts`（类型/常量/只读 action 白名单）、`wf-validate.ts`（工作流校验）、`owned-skills.ts` | 双端唯一真身，**禁在 Host 或 Client 各写一份** |
 | `src/host/core/` | 底座：`store-manager`（不可变 `WorkspaceContext`）、`db`、`migrator`、`change-bus`、`lock`、`paths`、`errors` | 只被上层依赖；**禁 import repo/domain/transport**；允许 `.prepare(`（底座豁免） |
 | `src/host/repo/` | 数据访问（5 个模块：4 聚合根 `design/execution/session/collab-repo.ts` + `sql-types.ts`）。**SQL 只许出现在 repo/ 与 core/（db/migrator/store-manager 三件底座）** | 入参一律 `WorkspaceContext`，禁全局可变状态 |
-| `src/host/domain/` | 业务规则：`task-engine`、`workflow`、`agent`、`session`、`interaction`、`state`、`skills-config` | 不写 SQL，只调 repo |
+| `src/host/domain/` | 业务规则：任务域 `task-fields` / `task-prompts` / `task-skills` / `node-advance` / `task-lifecycle` / `task-actions`（`task-engine` 仅为聚合门面）、`workflow`、`agent`、`session`、`interaction`、`state`、`skills-config` | 不写 SQL，只调 repo |
 | `src/host/platform/` | 平台适配：宿主机器的系统调用（当前只有 `open-with-system.ts`「用系统默认程序打开」，全 host 唯一引入 `node:child_process` 的地方） | 只依赖 `core/`；**禁 import repo/domain/transport 与根模块**；禁写 `.prepare(`；不含业务判定 |
 | `src/host/transport/` | 接入层：`tools.ts`（48 个原生工具）、`actions.ts`（HTTP action 路由）、`routes.ts`、`commands.ts`（斜杠命令） | **禁写 `.prepare(`**；只做参数解析与委托 |
 | `src/host/service.ts` | 组合根 ＋ 薄门面（224 行）。宿主只认它 | 只做装配与委托，禁写业务逻辑 |
@@ -61,7 +61,7 @@
 
 | 需求 | 改哪里（按顺序） |
 |---|---|
-| 新增任务字段 | ① `db/workspace/schema.sql` ＋ 新迁移 `db/workspace/03N_*.sql` ＋ `core/migrator.ts` 版本常量 ② `shared/contracts.ts` 的 `TaskView` ＋ `repo/execution-repo.ts` 水合 ③ `domain/task-engine.ts` 的 `pickTaskPatch` |
+| 新增任务字段 | ① `db/workspace/schema.sql` ＋ 新迁移 `db/workspace/03N_*.sql` ＋ `core/migrator.ts` 版本常量 ② `shared/contracts.ts` 的 `TaskView` ＋ `repo/execution-repo.ts` 水合 ③ `domain/task-fields.ts` 的 `pickTaskPatch` |
 | 新增原生 Tool | ① `domain/*.ts` 实现方法（收 `WorkspaceContext`）② `service.ts` 加薄委托 ③ `transport/tools.ts` 声明（禁写 SQL） |
 | 新增 HTTP 路由 / Action | ① `transport/actions.ts` 登记（`WORKSPACE` 或 `GLOBAL`）② **只读**的必须在 `shared/contracts.ts` 的 `READONLY_*_ACTIONS` 登记 ③ 前端用 `queryAction` / `postAction` |
 | 新增数据库迁移 | ① `db/{global,workspace}/schema.sql` 更新终态 ② 新增 `03N_<name>.sql` ③ `core/migrator.ts` 版本常量 ＋ `db/verify.mjs` 计数与探针 |
