@@ -55,11 +55,16 @@ export function TaskDetailDrawer(props: UiRow) {
   useEffect(() => () => { dragCleanupRef.current?.(); }, []);
   useEffect(() => { if (rect && panelRef.current) try { ((panelRef.current.querySelector(FOCUSABLE) as HTMLElement | null) || panelRef.current).focus(); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ } }, [rect]);
   useEffect(() => { if (liveTick === seenTick.current) return; seenTick.current = liveTick; setFresh(true); const t = setTimeout(() => setFresh(false), 2000); return () => clearTimeout(t); }, [liveTick]);
-  /* T022 M4（TD-T018-03）：点外关闭限定在插件页作用域——.pl-root/.pl-overlay-host 之外（DSH 会话区、输入框、左栏）的点击不收侧栏；
-     决策弹框与遮罩算「内部」（C-17）。注意共用钩子在传 ignore 时不做 contains 判断（S4 退回清单 §四-2）：
-     侧栏内部的按下必须由这里显式忽略，否则侧栏内任意点击都会收起。 */
-  const inPluginScope = (t: EventTarget | null): boolean => Boolean((t as Element | null)?.closest?.('.pl-root, .pl-overlay-host'));
-  const ignoreClose = (t: EventTarget | null): boolean => !inPluginScope(t) || Boolean(panelRef.current?.contains(t as Node));
+  /* T022 M4（TD-T018-03）：点外关闭限定在插件页作用域——.pl-root/.pl-overlay-host 之外（DSH 会话区、输入框、左栏）的点击不收侧栏。
+     注意共用钩子在传 ignore 时不做 contains 判断（ST-07 语义），这里逐类显式忽略：
+     ① DSH 区域（面板外）不收；② 侧栏内部不收；③ 插件页内的浮层（决策弹框 .pl-modal-dp、遮罩与 overlay 层）算「内部」不收——
+     面板内弹框就挂在 .pl-root 子树下（S4 第 2 轮退回 §五-2），必须按浮层类名单独放行。 */
+  const ignoreClose = (t: EventTarget | null): boolean => {
+    const el = t as Element | null;
+    if (!el?.closest?.('.pl-root, .pl-overlay-host')) return true;
+    if (panelRef.current?.contains(el)) return true;
+    return Boolean(el.closest?.('.pl-overlay-host, .pl-ov-scope, .pl-modal'));
+  };
   useOutsideClose(panelRef, closeStable, { active: !editOpen, ignore: t => ignoreClose(t) });
   const terminate = async () => { const r = await act('task.terminate', { taskId: task.id }); if (r.ok) { closeStable(); return; } if (/Unknown action/i.test(r.error || '')) setTermUnsupported(true); };
   const nodes = task.nodes || [];
