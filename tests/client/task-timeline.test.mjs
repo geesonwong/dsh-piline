@@ -1,6 +1,6 @@
 /* T019 · 「动态」时间线的逻辑层自测（内环单测；不作验收依据）。
    ① 正文折叠阈值（契约 §0：纯文本 > 300 字，或源 Markdown 换行 ≥ 8）；
-   ② 条目组织：成组提问、回复/裁决挂到更早的交付上、连续系统事件成组、孤立单条不并组；
+   ② 条目组织：成组提问、交付与裁决分别是独立消息、连续系统事件成组、孤立单条不并组；
    ③ 页签与旧清单：页签顺序 基本信息｜动态｜工作空间｜节点流程；基本信息里不再有旧动态清单；
    ④ 只读：时间线组件源码里没有 input / textarea / contenteditable / 作答回调。
    组件经 esbuild 打包，react / i18n / api / 头像等宿主依赖用桩替掉，只测纯函数。 */
@@ -48,7 +48,7 @@ test('① 折叠阈值：301 字单行折叠、300 字不折叠；9 行折叠、
   assert.equal(needFold('**短**正文'), false, '短正文不折叠');
 });
 
-test('② 条目组织：提问成组、裁决挂交付、连续系统事件成组、孤立单条不并组', async () => {
+test('② 条目组织：提问成组、交付/裁决拆两条独立消息、连续系统事件成组、孤立单条不并组', async () => {
   const { groupTimeline } = await loadTimeline();
   const it = (src, id, kind, extra = {}) => ({ src, id, at: Number(id.slice(1)), kind, batchId: '', ...extra });
   const items = [
@@ -65,15 +65,18 @@ test('② 条目组织：提问成组、裁决挂交付、连续系统事件成�
     it('e', 't11', 'verdict', { part: 'verdict', nodeId: 'nX', verdict: 'abort' }),
   ];
   const b = groupTimeline(items);
-  assert.deepEqual(b.map((x) => x.kind), ['sys', 'msg', 'ask', 'sys', 'verdict', 'msg', 'sys', 'verdict'], '块顺序与类型');
+  assert.deepEqual(b.map((x) => x.kind), ['sys', 'msg', 'ask', 'sys', 'verdict', 'msg', 'verdict', 'sys', 'verdict'], '块顺序与类型（交付/裁决各自成块）');
   assert.deepEqual(b[2].rows.map((r) => r.id), ['t03', 't04'], '同组两道题合成一张卡');
   assert.deepEqual(b[3].rows.map((r) => r.id), ['t05', 't06'], '连续两条系统事件成组');
   assert.equal(b[0].rows.length, 1, '通知前的单条系统事件自成一组（不跨消息合并）');
-  assert.equal(b[4].delivery.id, 't07', '交付自成一块');
-  assert.equal(b[4].verdict.verdict, 'approve', '裁决并进同环节更早的那条交付卡，交付只渲染一次');
-  assert.deepEqual(b[6].rows.map((r) => r.id), ['t10'], '孤立单条系统事件单独成组');
-  assert.equal(b[7].delivery, null, '找不到对应交付的裁决单独成块');
+  assert.equal(b[4].delivery?.id, 't07', '交付自成一块');
+  assert.equal(b[4].verdict, null, '交付块不携带裁决（拆分后各自一条）');
+  assert.equal(b[6].delivery, null, '裁决块不挂交付（拆分后各自一条）');
+  assert.equal(b[6].verdict?.verdict, 'approve', '裁决块承载 t09 的裁决');
+  assert.deepEqual(b[7].rows.map((r) => r.id), ['t10'], '孤立单条系统事件单独成组');
+  assert.equal(b[8].delivery, null, '找不到对应交付的裁决单独成块');
   assert.equal(b.filter((x) => x.kind === 'verdict' && x.delivery?.id === 't07').length, 1, '同一条交付只出现一次');
+  assert.equal(b.filter((x) => x.kind === 'verdict' && x.verdict?.id === 't09').length, 1, '同一条裁决只出现一次');
 });
 
 test('③ 页签顺序与旧清单移除', () => {

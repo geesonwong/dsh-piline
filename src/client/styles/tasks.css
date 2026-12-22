@@ -456,3 +456,13 @@ button.pl-pipe-col-head:hover{background:color-mix(in srgb,var(--dsw-alias-brand
 .pl-tl-msg.noside{grid-template-columns:minmax(0,1fr)}
 .pl-tl-sum{min-width:0}
 .pl-tl-sumtxt{display:block;color:var(--dsw-alias-label-secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* T022 §9.B C-43：动态 v2——meta 行在气泡外；展开/收起按钮胶囊更醒目。 */
+.pl-tl-msg{display:grid;grid-template-columns:34px minmax(0,1fr);gap:2px var(--pl-space-2);align-items:start}
+.pl-tl-msg.noside{grid-template-columns:minmax(0,1fr)}
+.pl-tl-main{min-width:0;display:flex;flex-direction:column;gap:3px}
+.pl-tl-meta{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}
+.pl-tl-bubble{min-width:0;border:1px solid var(--dsw-alias-border-l1);border-radius:var(--pl-radius-2);padding:6px 9px;background:var(--dsw-alias-bg-layer-1);min-height:0}
+.pl-tl-fold{display:inline-flex;align-items:center;gap:5px;min-height:20px;padding:0 10px;border:1px solid color-mix(in srgb,var(--dsw-alias-brand-primary) 45%,transparent);border-radius:999px;background:color-mix(in srgb,var(--dsw-alias-brand-primary) 8%,var(--dsw-alias-bg-layer-1));color:var(--dsw-alias-brand-primary);cursor:pointer;font:inherit;font-size:var(--pl-font-sm)}
+.pl-tl-fold::before{content:"▸";font-size:var(--pl-font-sm)}
+.pl-tl-fold[aria-expanded="true"]::before{transform:rotate(90deg)}
+.pl-tl-fold[aria-expanded="true"]{color:var(--dsw-alias-label-secondary);border-color:var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-2)}
