@@ -15,7 +15,7 @@ dsh-piline/
 │   └── githooks/        # 提交钩子（pre-commit）
 ├── src/                 # TypeScript 源码（Host ＋ Client ＋ shared 契约）
 │   ├── shared/          # 双端契约：类型、action 白名单、工作流校验
-│   ├── host/            # 宿主侧：core / repo / domain / transport ＋ 组合根
+│   ├── host/            # 宿主侧：core / repo / domain / platform / transport ＋ 组合根
 │   └── client/          # 前端：features / components / store / bridge / styles
 ├── lib/                 # 构建产物（lib/index.js、lib/client.js），入仓提交
 ├── db/                  # SQLite 双库：schema 终态、增量迁移、verify.mjs 五维门禁
