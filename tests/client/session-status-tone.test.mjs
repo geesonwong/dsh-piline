@@ -1,4 +1,4 @@
-// 状态色调与字典总数守卫（Agent 树 UI 已取消；保留仍在使用的状态配色与词典计数契约）。
+// 会话状态色调与已删 Agent 树键守卫（Agent 树 UI 已取消；保留仍在使用的状态配色契约；字典总数权威断言在 i18n.test.mjs）。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { SESSION_STATUSES, STATUS_TONE, statusTone } from '../../lib/shared/status.js';
