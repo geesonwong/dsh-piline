@@ -13,12 +13,14 @@ import { decisionCards, DecisionPanel } from './DecisionPanel';
 import type { DecisionCard } from './DecisionPanel';
 import type { UiRow } from '../../lib/types';
 
-/* 全屏决策卡的模块级状态：头部按钮（有 sessionId 上下文）写入，shell.overlay 挂载位读取渲染。 */
-type FullscreenState = { target: any; state: UiRow; sessionId: string } | null;
+/* 全屏决策卡的模块级状态：头部按钮写入「目标标识 + 会话号」，shell.overlay 挂载位读取渲染。
+   S4 第 3 轮退回（C-26.1/C-27.2）：不快照 state——挂载位自己用 usePiline 订阅实时 state，
+   否则点击时冻结的快照会把「已作答/已失效」的旧 asks 带进弹框（显示「已经处理或不存在」）。 */
+type FullscreenState = { target: any; sessionId: string } | null;
 const fullscreenStore = { value: null as FullscreenState, listeners: new Set<() => void>() };
 const emitFullscreen = () => { for (const fn of Array.from(fullscreenStore.listeners)) { try { fn(); } catch { /* ignore */ } } };
-export const openFullscreenDecision = (target: any, state: UiRow, sessionId: string) => {
-  fullscreenStore.value = { target, state, sessionId };
+export const openFullscreenDecision = (target: any, sessionId: string) => {
+  fullscreenStore.value = { target, sessionId };
   emitFullscreen();
 };
 const closeFullscreenDecision = () => { fullscreenStore.value = null; emitFullscreen(); };
@@ -34,8 +36,9 @@ const useFullscreenDecision = (): FullscreenState => {
 /** shell.overlay 挂载位：渲染全屏决策弹框（盖住整个 DSH；提交或收起后消失）。 */
 export function FullscreenDecisionMount() {
   const fs = useFullscreenDecision();
+  const { state } = usePiline('workspace', fs?.sessionId || undefined);
   if (!fs) return null;
-  return <DecisionPanel fullscreen directTarget={fs.target} onClose={closeFullscreenDecision} state={fs.state} sessionId={fs.sessionId} />;
+  return <DecisionPanel fullscreen directTarget={fs.target} onClose={closeFullscreenDecision} state={state} sessionId={fs.sessionId} />;
 }
 
 const byNewest = (a: DecisionCard, b: DecisionCard) => Number(b.at || 0) - Number(a.at || 0);
@@ -62,7 +65,7 @@ export function ChatInboxButton({ sessionId, ctx }: UiRow) {
   const label = total > 99 ? '99+' : String(total);
   return (<button type="button" className={'pl-inbox-chatbtn' + (pulse ? ' pulse' : '')} data-testid="chat-inbox-button"
     title={tr('inbox.title')} aria-label={tr('inbox.chatBtnAria', { n: total })}
-    onClick={() => openFullscreenDecision(cards[0], state, sid)}>
+    onClick={() => openFullscreenDecision(cards[0], sid)}>
     {tr('inbox.title')}<span className="pl-inbox-badge" data-testid="chat-inbox-badge">{label}</span>
   </button>);
 }
