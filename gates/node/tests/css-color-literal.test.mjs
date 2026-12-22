@@ -1,6 +1,7 @@
 // css-color-literal 自测：正例、反例、令牌块豁免、基线解析与超出点名。只测纯函数 scanLines()/parseBaselines()/rule()，不碰真实仓库。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { scanLines, parseBaselines, rule, SCAN_FILES } from '../css-color-literal.mjs';
 
 test('正例：只有令牌引用与布局值的样式表 → 0 命中', () => {
@@ -62,4 +63,13 @@ test('SCAN_FILES：5 份非令牌样式表，不含 tokens.css', () => {
   assert.equal(SCAN_FILES.length, 5);
   assert.ok(SCAN_FILES.every(f => f.startsWith('src/client/styles/')));
   assert.ok(!SCAN_FILES.some(f => f.includes('tokens')));
+});
+
+test('C-9b 回归：入口比较用解码路径——中文与空格路径下 argv[1] 能命中本模块', () => {
+  // 含中文与空格的路径下，URL.pathname 是 percent-encoded，与真实路径不相等；
+  // fileURLToPath 才还原真实路径。入口比较必须用后者，否则 main() 不执行、守卫静默 rc=0。
+  const fake = '/Volumes/中文 路径/检出/gates/node/css-color-literal.mjs';
+  const url = pathToFileURL(fake);
+  assert.equal(url.pathname === fake, false, '前提：pathname 对该路径是 percent-encoded');
+  assert.equal(fileURLToPath(url), fake, 'fileURLToPath 还原真实路径');
 });

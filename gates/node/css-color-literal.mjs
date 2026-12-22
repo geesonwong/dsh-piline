@@ -7,6 +7,7 @@
 //   低于基线时绿但明示「基线可下调」。豁免读法：从 ../run.mjs 的 parseRegistry 取本 id 的 waivers，rule 字段须含数字。
 // 退出码：0 在基线内；1 有文件超出基线；2 用法错误／登记里缺本门禁豁免／文件缺失（空转）。
 import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { join, resolve } from 'node:path';
 import { parseRegistry } from '../run.mjs';
 
@@ -106,6 +107,8 @@ function main(argv) {
   return 0;
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === new URL(import.meta.url).pathname) {
+/* 入口比较须解码：含中文/空格的检出里 argv[1] 是解码路径，pathname 是 percent-encoded，
+   不解码时 main() 不执行、检查器静默 rc=0（C-9b 退回项，T024 修复）。 */
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   process.exit(main(process.argv.slice(2)));
 }
