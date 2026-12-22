@@ -71,7 +71,7 @@ function FoldBody({ text, className = '', forceOpen = false }: { text: string; c
 }
 
 /* T022 S4 反馈返工 R3（C-40）：每条消息默认只显示标题/一行摘要；pl-dyn-msg-expand 原地展开、再点收起（aria-expanded 对账）。 */
-const plainOf = (t: unknown) => String(t || '').replace(/[#>*_`~\[\]()|-]/g, '').replace(/\s+/g, ' ').trim();
+const plainOf = (t: unknown) => String(t || '').replace(/^#{1,6}\s+/gm, '').replace(/^\s*[-*+]\s+/gm, '').replace(/```[\s\S]*?```/g, ' ').replace(/`([^`]*)`/g, '$1').replace(/\*\*([^*]*)\*\*/g, '$1').replace(/^#{1,6}\s*/, '').replace(/[#>*_`~\[\]()|-]/g, '').replace(/\s+/g, ' ').trim();
 function Collapsible({ summary, children, msgOpen, onToggle, empty, foldable = true }: { summary: React.ReactNode; children: React.ReactNode; msgOpen: boolean; onToggle: () => void; empty?: boolean; foldable?: boolean }) {
   /* C-44.7：无可显示内容 → 不渲染气泡与展开按钮。C-45.4：没有「折叠后未显示的内容」（foldable=false）→ 直接显示全文、不渲染展开按钮。 */
   if (empty) return null;
@@ -89,10 +89,15 @@ function Bubble({ item, tag, name, node, engine, body, title, className = '', ch
   /* C-43（§9.B）：meta 行（类型/对象/环节/时间）在气泡外上方；气泡第一行＝标题或一行摘要；身份外置左列。 */
   const [msgOpen, setMsgOpen] = useState(false);
   const agent = engine ? null : agentOf(item.actorSeed, String(item.actorName || ''));
-  const sumText = title || plainOf(body).slice(0, 90);
-  const bEmpty = !title && !plainOf(body) && children === undefined;
+  /* C-45.6：title 与 body 去标记后互含（预警标题常嵌正文）→ 只保留一份较长者；摘要走纯文本不出原始 Markdown。 */
+  const tPlain = plainOf(title), bPlain = plainOf(body);
+  const dup = Boolean(tPlain && bPlain && (tPlain.includes(bPlain) || bPlain.includes(tPlain)));
+  const effTitle = title && !(dup && bPlain.length > tPlain.length) ? title : '';
+  const effBody = body && !(dup && tPlain.length >= bPlain.length) ? body : '';
+  const sumText = (effTitle ? plainOf(effTitle) : plainOf(effBody)).slice(0, 90);
+  const bEmpty = !plainOf(effTitle) && !plainOf(effBody) && children === undefined;
   /* C-45.4：正文短（≤90 字）或与标题同文 → 直接全文，不折叠。 */
-  const bFold = plainOf(body).length > 90 && !(title && plainOf(body) === plainOf(title));
+  const bFold = plainOf(effBody).length > 90 && !(effTitle && plainOf(effBody) === plainOf(effTitle));
   return (<div className={'pl-tl-msg' + (engine ? ' noside' : '') + (className ? ' ' + className : '')} data-testid="pl-dyn-msg" data-kind={item.kind} data-id={itemKey(item)} data-at={String(atOf(item))} aria-expanded={msgOpen} role="article">
     {!engine ? (<div className="pl-tl-side">
       <span className="pl-tl-ava" data-testid="pl-dyn-avatar"><Avatar agent={agent} size={30} /></span>
@@ -101,8 +106,8 @@ function Bubble({ item, tag, name, node, engine, body, title, className = '', ch
     <div className="pl-tl-main">
       <div className="pl-tl-meta" data-testid="pl-dyn-meta"><span className={'pl-chip pl-tl-tag k-' + item.kind}>{tag}</span>{target}{node ? <span className="pl-tl-node">{node}</span> : null}<span className="pl-tl-time">{timeText(atOf(item))}</span></div>
       {!bEmpty ? (<div className="pl-tl-bubble">
-        <Collapsible msgOpen={msgOpen} onToggle={() => setMsgOpen(v => !v)} empty={bEmpty} foldable={bFold} summary={<div className="pl-tl-sum">{title ? <span className="pl-tl-title">{title}</span> : null}{!title ? <span className="pl-tl-sumtxt">{sumText}</span> : null}</div>}>
-          <div className="pl-tl-body">{title && (!plainOf(body) || plainOf(body) !== plainOf(title)) ? <div className="pl-tl-title">{title}</div> : null}{plainOf(body) && !(title && plainOf(body) === plainOf(title)) ? <div className="pl-md pl-tl-text" data-testid="pl-dyn-msg-text" dangerouslySetInnerHTML={{ __html: renderMarkdown(body) }} /> : null}</div>
+        <Collapsible msgOpen={msgOpen} onToggle={() => setMsgOpen(v => !v)} empty={bEmpty} foldable={bFold} summary={<div className="pl-tl-sum"><span className={effTitle ? 'pl-tl-title' : 'pl-tl-sumtxt'}>{sumText}</span></div>}>
+          <div className="pl-tl-body">{plainOf(effTitle) ? <div className="pl-tl-title">{effTitle}</div> : null}{plainOf(effBody) ? <div className="pl-md pl-tl-text" data-testid="pl-dyn-msg-text" dangerouslySetInnerHTML={{ __html: renderMarkdown(effBody) }} /> : null}</div>
         </Collapsible>
       </div>) : null}
     </div>
