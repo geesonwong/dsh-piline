@@ -24,15 +24,12 @@ try { await import('react-dom/client'); hasReactDom = true; } catch { hasReactDo
 const OVERIDES = {
   'stub:api': `export const queryAction = async (scope, action, payload) => { globalThis.__calls.push({ action, payload }); return { ok: true, data: (globalThis.__TREE || {})[payload && payload.taskId] || null }; };
     export const postAction = async () => ({ ok: true }); export const call = async () => ({ ok: true });`,
-  'stub:store': `export const WS_TREE_CACHE = new Map();
-    if (typeof globalThis !== 'undefined') globalThis.__WS_CACHE = WS_TREE_CACHE;
-    export const useOutsideClose = () => {}; export const useStoreTick = () => 0; export const useResize = () => null; export const useStoreSync = () => null;`,
 };
 const STUB_RE = [
   [/(^|\/)i18n$/, 'stub:i18n'],
   [/lib\/format$/, 'stub:format'],
   [/store\/api$/, 'stub:api'],
-  [/store\/(piline-store|prefs)$/, 'stub:store'],
+  [/store\/prefs$/, 'stub:store'],
   [/store\/panel-context$/, 'stub:panel'],
   [/store\/decision-bus$/, 'stub:decision'],
   [/bridge\/(resource|overlay)$/, 'stub:resource'],
@@ -79,20 +76,18 @@ const task2 = { id: 't2', tempDir: '/tmp/ws-t2' };
 
 (async () => {
   const container = document.getElementById('root');
-  globalThis.__WS_CACHE.set('t1', globalThis.__TREE.t1);
-  globalThis.__WS_CACHE.set('t2', globalThis.__TREE.t2);
   const root = ReactDOMClient.createRoot(container);
   ReactDOM.flushSync(() => root.render(React.createElement(WorkspaceFiles, {
     task: task1, setToast: () => {}, sessionId: 's1', ctx: {}, workspacePath: '/tmp/ws-t1',
   })));
   flush();
-  for (let i = 0; i < 60; i++) await Promise.resolve(); flush(); // 等首帧 effect（微任务）落定
+  await new Promise(r => setTimeout(r, 10)); flush(); // passive effect / 默认 lane 更新走 scheduler 宏任务，setTimeout 等它落定
 
   // C-1：文件行右键 → role=menu 出现，5 个 menuitem，位置 = 指针 +2px
   const fileRow = rows().find(r => r.textContent.includes('a.md'));
   const ev = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 120, clientY: 88 });
   fileRow.dispatchEvent(ev); flush();
-  for (let i = 0; i < 60; i++) await Promise.resolve(); flush();
+  await new Promise(r => setTimeout(r, 10)); flush();
   const m1 = menu();
   out.c1 = {
     menuAppears: !!m1, role: m1?.getAttribute('role') || null,
@@ -102,48 +97,48 @@ const task2 = { id: 't2', tempDir: '/tmp/ws-t2' };
 
   // C-2：菜单外点击（冒泡阶段）→ 菜单消失
   document.body.dispatchEvent(new MouseEvent('click', { bubbles: true })); flush();
-  for (let i = 0; i < 60; i++) await Promise.resolve(); flush();
+  await new Promise(r => setTimeout(r, 10)); flush();
   out.c2 = { menuGone: !menu() };
 
   // C-3：点击菜单项 → 动作被调用且菜单消失；点菜单容器非按钮区 → 菜单不消失
   fileRow.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 100, clientY: 80 })); flush();
-  for (let i = 0; i < 60; i++) await Promise.resolve(); flush();
+  await new Promise(r => setTimeout(r, 10)); flush();
   const beforeCalls = globalThis.__calls.length;
   items()[0].click(); flush(); // 第一项 = tasks.file.openDsh → openWorkspaceResource 桩
-  for (let i = 0; i < 60; i++) await Promise.resolve(); flush();
+  await new Promise(r => setTimeout(r, 10)); flush();
   const actionCalled = globalThis.__calls.length > beforeCalls;
   const goneAfterItem = !menu();
   fileRow.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 100, clientY: 80 })); flush();
-  for (let i = 0; i < 60; i++) await Promise.resolve(); flush();
+  await new Promise(r => setTimeout(r, 10)); flush();
   const m3 = menu();
   m3.dispatchEvent(new MouseEvent('click', { bubbles: true })); flush(); // 容器非按钮区域（onClick stopPropagation）
-  for (let i = 0; i < 60; i++) await Promise.resolve(); flush();
+  await new Promise(r => setTimeout(r, 10)); flush();
   out.c3 = { actionCalled, goneAfterItem, staysOpenOnContainer: !!menu() };
   document.body.dispatchEvent(new MouseEvent('click', { bubbles: true })); flush();
 
   // C-4：Escape → 消失
   fileRow.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 100, clientY: 80 })); flush();
-  for (let i = 0; i < 60; i++) await Promise.resolve(); flush();
-  window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); flush();
-  for (let i = 0; i < 60; i++) await Promise.resolve(); flush();
+  await new Promise(r => setTimeout(r, 10)); flush();
+  document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); flush();
+  await new Promise(r => setTimeout(r, 10)); flush();
   out.c4 = { menuGone: !menu() };
 
   // C-5：窗口 resize → 消失
   fileRow.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 100, clientY: 80 })); flush();
-  for (let i = 0; i < 60; i++) await Promise.resolve(); flush();
+  await new Promise(r => setTimeout(r, 10)); flush();
   window.dispatchEvent(new Event('resize')); flush();
-  for (let i = 0; i < 60; i++) await Promise.resolve(); flush();
+  await new Promise(r => setTimeout(r, 10)); flush();
   out.c5 = { menuGone: !menu() };
 
   // C-6：切换任务 → 菜单被清空
   fileRow.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 100, clientY: 80 })); flush();
-  for (let i = 0; i < 60; i++) await Promise.resolve(); flush();
+  await new Promise(r => setTimeout(r, 10)); flush();
   ReactDOM.flushSync(() => root.render(React.createElement(WorkspaceFiles, {
     task: task2, setToast: () => {}, sessionId: 's1', ctx: {}, workspacePath: '/tmp/ws-t2',
   })));
   await new Promise(r => setTimeout(r, 50)); // passive effect（setMenu(null)）与 effect 的 setData 是 scheduler 宏任务，等虚拟时间跑完再读
   flush();
-  out.c6 = { menuGone: !menu(), menuPresent: !!menu(), rows2: rows().length, kids: document.getElementById('root').childNodes.length };
+  out.c6 = { menuGone: !menu() };
 
   document.getElementById('out').textContent = JSON.stringify(out);
 })().catch(e => { document.getElementById('out').textContent = JSON.stringify({ driverError: (e && (e.stack || e.message)) || String(e) }); });
@@ -256,7 +251,7 @@ test('C-1～C-6 右键菜单行为（真实挂载 WorkspaceFiles）', async (t) 
     // C-4 / C-5 / C-6
     assert.equal(r.c4.menuGone, true, 'C-4 Escape 后消失');
     assert.equal(r.c5.menuGone, true, 'C-5 resize 后消失');
-    assert.equal(r.c6.menuGone, true, `C-6 切任务后清空（读数 ${JSON.stringify(r.c6)}）`);
+    assert.equal(r.c6.menuGone, true, 'C-6 切任务后清空');
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
