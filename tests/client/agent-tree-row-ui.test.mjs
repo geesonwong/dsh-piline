@@ -16,11 +16,11 @@ test('status icon ①: statusTone maps the five session states to distinct tone 
 
 /* 字典 totals 定稿值断言（全仓唯一一处）：zh/en 键数与 meta.totals 一致，且等于当前定稿值。
    定稿值随字典键增减同步改本处；其余测试只做相对断言。变更历史见 git log 本文件。 */
-test('i18n totals: zh/en 键数与 meta.totals 一致，当前定稿值 1104', () => {
+test('i18n totals: zh/en 键数与 meta.totals 一致，当前定稿值 1110', () => {
   assert.equal(Object.keys(dict.zh).length, dict.meta.totals.zh, 'zh totals synced');
   assert.equal(Object.keys(dict.en).length, dict.meta.totals.en, 'en totals synced');
-  assert.equal(dict.meta.totals.zh, 1104);
-  assert.equal(dict.meta.totals.en, 1104);
+  assert.equal(dict.meta.totals.zh, 1110);
+  assert.equal(dict.meta.totals.en, 1110);
 });
 
 test('tree-only dictionary keys are gone; session status labels stay for shared status maps', () => {

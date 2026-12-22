@@ -10,8 +10,8 @@
     "excluded": "品牌名 PiLine、DSH、Start/End/flow/rework 等协议词保留原文不设键；动态数据（Agent 名、任务标题、工作流名、模型名、Skill 名、工作区名、Cycle 名）不翻译",
     "combos": "组合行由键以 “ · ” 拼接，不单设键：工作流元信息「{n} 节点 · {n} 返工边 · {n} 个任务 · 更新 {age}」= workflows.nodeCount + workflows.reworkCount + workflows.taskCount + common.updatedAge；出边行「{target} · {kind}」= workflows.inspector.outEdgeItem；共享后缀 = common.sharedSuffix",
     "totals": {
-      "zh": 1104,
-      "en": 1104
+      "zh": 1110,
+      "en": 1110
     }
   },
   "zh": {
@@ -1118,7 +1118,13 @@
     "tasks.group.mode.priority": "优先级",
     "tasks.group.dirLabel": "组间顺序",
     "tasks.group.dirAsc": "正序",
-    "tasks.group.dirDesc": "倒序"
+    "tasks.group.dirDesc": "倒序",
+    "settings.localAddressNone": "不替换",
+    "settings.localAddressLan": "局域网 · {addr}",
+    "settings.localAddressTailscale": "Tailscale · {addr}",
+    "settings.localAddressManual": "手动填写…",
+    "settings.localAddressEmpty": "探不到本机地址，只能保持「不替换」。",
+    "settings.localAddressError": "本机地址探测失败：{msg}"
   },
   "en": {
     "prompt.diffSummary": "+{added} / -{removed} lines",
@@ -2224,6 +2230,12 @@
     "tasks.group.mode.priority": "Priority",
     "tasks.group.dirLabel": "Group order",
     "tasks.group.dirAsc": "Ascending",
-    "tasks.group.dirDesc": "Descending"
+    "tasks.group.dirDesc": "Descending",
+    "settings.localAddressNone": "Don't replace",
+    "settings.localAddressLan": "LAN · {addr}",
+    "settings.localAddressTailscale": "Tailscale · {addr}",
+    "settings.localAddressManual": "Enter manually…",
+    "settings.localAddressEmpty": "No local addresses detected; only \"Don't replace\" is available.",
+    "settings.localAddressError": "Failed to detect local addresses: {msg}"
   }
 }
