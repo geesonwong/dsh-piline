@@ -153,7 +153,8 @@
 - **影响**：所有在跑任务的即时行为；与本仓 `src/host/transport/tools.ts` 的参数说明不一致
 - **证据**：`grep -rln "piline_consult" /Volumes/WorkSpace/CodeProjects/dsh-piline/.agents/skills` → 13 个文件；`git -C /Volumes/WorkSpace/CodeProjects/dsh-piline ls-files .agents` → 0（被 `.gitignore` 忽略，不在本仓跟踪）
 - **建议**：这批 Skill 是各任务共用的活文件，不在 T019 写域，也未随分支提交；需 Geeson 另行安排统一改写（每处补「先写标题、详情写正文」），L1 已单独立项上报
-- **状态**：待评估
+- **处置**：2026-12-22 Geeson 授权 Neo 直接改写。已改 12 个文件（11 个 SKILL.md 主干里教「怎么发 consult」的位置各补一句写法，`refactor-r3-building/references/report-to-l1.md` 的四行报告模板加 `title` 行并注明缺标题会被拒）；front matter 未动；`sprint-s1-shaping` 本人不发 consult，未改。改前备份在 `.piline/skill-backups/20261222-consult-title/`。
+- **状态**：已处理（2026-12-22）
 
 ## TD-T019-03 · 全仓没有通用的硬编码色值守卫
 
