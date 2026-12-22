@@ -3,7 +3,7 @@
 - 页面标识：`tasks`
 - 路由：工作区面板 `tab=tasks`
 - 入口文件：`src/client/features/tasks/TasksView.tsx`
-- 最后更新：2026-12-22
+- 最后更新：2026-12-22（T018、T019）
 
 ## 定位
 
@@ -27,6 +27,12 @@
 - 筛选或搜索生效时组一律展开，命中筛选的任务不因组折叠而隐藏；仅当「状态、版本、模块、优先级任一有选中值，或搜索词非空」时生效，全部清空后回到用户原有折叠偏好。（T020，2026-12-22 Geeson 确认）
 - 分组为「无」时不显示组标题、任务平铺；倒序只反转组的先后，「未填写」组恒排最后；看板视图不显示「分组」按钮，也不受分组模式影响。（T020）
 - 测试锚点（验收契约 `.piline/tasks/261222-T020/验收/T020.md` §0.3）：`tasks-filter-{cycle,module,priority}` 及 `-menu`、`tasks-filter-option`、`tasks-group-button`、`tasks-group-menu`、`tasks-group-sort`、`tasks-group-option`、`tasks-group-head`、`tasks-task-row`、`tasks-empty-clear`、`tasks-view-board`、`tasks-view-list`。（T020）
+- 任务描述与 Task Note 的值按 Markdown 渲染，渲染容器不叠加 `pre-wrap`（叠了会把标签间换行再显示一次）。（T018）
+- 任务详情抽屉头部只有图标按钮：升级（带新版本小圆点、提示含版本号）、编辑、打开会话、终止；悬停提示取自可访问名称；没有「更多」菜单。（T018）
+- 终止任务须两次点击：第一次进入「确认终止？」，2.5 秒无操作复原；已结束任务的终止按钮禁用。（T018）
+- 抽屉「节点流程」页用工作流页同一套自动排法（`src/client/lib/canvas-math.ts` 的 `wfLayout`），节点单列、按环节顺序，返工线从右侧绕出；不保留手工拖动位置。（T018）
+- 动态是任务协作消息的唯一时间线：通知、提问与回答、互问与回复、交付与裁决、引擎预警、系统事件只在任务详情抽屉的「动态」页签里按旧→新成流；其他位置不再出现第二条时间线（基本信息里的旧动态清单已删）。动态只读——不发消息、不作答，回答与裁决仍走待决策卡（「去回答」「去裁决」直达对应卡片）。（v0.7 T019，Geeson 2026-12-22）
+- 动态的取数是只读查询（action `task.timeline`），不推版本号、不触发全量重载，取数次数不随消息条数增长。（`AGENTS.md` §5-R2、R12）
 
 ## 跨页关系
 
@@ -38,4 +44,5 @@
 ## 相关代码与测试
 
 - `tests/client/task-list-page.test.mjs`、`tests/unit/task-filter.test.mjs`、`tests/unit/task-groups.test.mjs`、`tests/unit/pipeline-layout.test.mjs`、`tests/unit/node-track.test.mjs`、`tests/unit/runner-clips-assets.test.mjs`
+- 任务详情「动态」：`src/client/features/tasks/TaskTimeline.tsx`；`tests/client/task-timeline.test.mjs`
 - 门禁：`npm run gate`

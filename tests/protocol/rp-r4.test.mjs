@@ -103,7 +103,7 @@ test('run-end classification: completed turn idles the session, never blocks; te
       assert.equal(task.status, 'running', `a top-level L1 end event (${stopReason}) never blocks the task`);
       assert.equal(task.status_reason, null);
     }
-    assert.equal(svc.db.prepare("SELECT count(*) n FROM task_notices WHERE task_id=? AND kind='escalate'").get(run.taskId).n, 0, 'no false blocked notice');
+    assert.equal(svc.db.prepare("SELECT count(*) n FROM task_requests WHERE kind='notice' AND task_id=? AND variant='escalate'").get(run.taskId).n, 0, 'no false blocked notice');
 
     // A subagent (L2) is still classified: a completed turn idles it, a terminal outcome closes it.
     const n1 = svc.db.prepare("SELECT * FROM nodes WHERE task_id=? AND template_node_key='n1'").get(run.taskId);
@@ -116,7 +116,7 @@ test('run-end classification: completed turn idles the session, never blocks; te
     assert.equal(blocked.status, 'running', 'an L2 exit alone never blocks the task');
     /* E2E-2：L1 是顶层会话，不存在 l1-exited 阻塞，因此也没有任何面向 L0 的死派发或「已阻塞」通知。 */
     assert.equal(svc.db.prepare("SELECT count(*) n FROM dispatches WHERE target_role='L0'").get().n, 0, 'no dead L0 dispatch');
-    assert.equal(svc.db.prepare("SELECT count(*) n FROM task_notices WHERE kind='escalate' AND title LIKE '%已阻塞%'").get().n, 0, 'no blocked notice');
+    assert.equal(svc.db.prepare("SELECT count(*) n FROM task_requests WHERE kind='notice' AND variant='escalate' AND title LIKE '%已阻塞%'").get().n, 0, 'no blocked notice');
   } finally { close(svc, root); }
 });
 
@@ -138,7 +138,7 @@ test('inbox answer to a pending ask queues ask.answered; pending return carries 
     const result = await svc.askUser(run.l1SessionId, { question: '用哪种？' });
     assert.equal(result.pending, true);
     assert.ok(result.listText.includes('用哪种？') && result.instruction.includes('结束回合'), 'pending return carries the reply-body list and the end-turn instruction');
-    assert.equal(svc.db.prepare('SELECT status FROM human_asks WHERE id=?').get(result.messageId).status, 'pending');
+    assert.equal(svc.db.prepare('SELECT status FROM task_requests WHERE kind=\'ask\' AND id=?').get(result.messageId).status, 'pending');
 
     // The inbox answers while no tool call is hanging: ask.answered is pushed.
     svc.answerAsk(result.messageId, '方案 B', 'ui-session-3');

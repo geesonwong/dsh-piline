@@ -71,8 +71,8 @@ function fakeRuntime(uq = undefined) {
   };
 }
 
-const askRow = (svc, id) => svc.db.prepare('SELECT * FROM human_asks WHERE id=?').get(id);
-const noticeRow = (svc, id) => svc.db.prepare('SELECT * FROM task_notices WHERE id=?').get(id);
+const askRow = (svc, id) => svc.db.prepare('SELECT * FROM task_requests WHERE kind=\'ask\' AND id=?').get(id);
+const noticeRow = (svc, id) => svc.db.prepare('SELECT * FROM task_requests WHERE kind=\'notice\' AND id=?').get(id);
 
 test('ask_user persists a pending ask row with the right fields and targets the human', async () => {
   const { root, ctx } = make(); const svc = newTestService(ctx, {});
@@ -87,8 +87,8 @@ test('ask_user persists a pending ask row with the right fields and targets the 
     assert.equal(m.status, 'pending');
     assert.equal(m.multi, 0);
     assert.deepEqual(JSON.parse(m.options_json), [{ label: 'A', description: '', recommended: false }, { label: 'B', description: '', recommended: false }], 'v26 options keep label/description/recommended');
-    assert.ok(m.question.includes('采用方案 A 还是 B'), 'title stored in question');
-    assert.equal(m.detail, '影响表结构', 'legacy note maps to the question description');
+    assert.ok(m.title.includes('采用方案 A 还是 B'), 'title stored in question');
+    assert.equal(m.body, '影响表结构', 'legacy note maps to the question description');
     assert.equal(m.batch_id, result.batchId); assert.equal(m.seq, 1);
     assert.equal(result.batchLabel, `${run.displayId}-1`, 'stable batch label = task id + ordinal');
     assert.ok(m.timeout_at > Date.now() + 23 * 60 * 60 * 1000, 'timeout_at ≈ now + 24h');
@@ -112,11 +112,11 @@ test('answerAsk answers once; a second answer is a conflict and does not overwri
     assert.equal(r1.ok, true);
     const m = askRow(svc, created.messageId);
     assert.equal(m.status, 'answered');
-    assert.equal(m.answer, '用文字方案');
+    assert.equal(m.reply_text, '用文字方案');
     assert.equal(m.answered_by_session, 'ui-session-9');
-    assert.ok(m.answered_at);
+    assert.ok(m.replied_at);
     assert.throws(() => svc.answerAsk(created.messageId, '再来一次', 'ui-session-9'), /answered|回答/);
-    assert.equal(askRow(svc, created.messageId).answer, '用文字方案', 'first answer not overwritten');
+    assert.equal(askRow(svc, created.messageId).reply_text, '用文字方案', 'first answer not overwritten');
     assert.equal(run.taskId ? svc.state().asks.length : -1, 0, 'answered ask leaves the inbox');
   } finally { close(svc, root); }
 });
@@ -133,7 +133,7 @@ test('timeout sweep: expired + escalate notice (no dead dispatch); late answer f
     const m = askRow(svc, result.messageId);
     assert.equal(m.status, 'expired');
     /* E2E-2: the expiry surfaces as an escalate notice, not a dead dispatch. */
-    const expired = svc.db.prepare("SELECT * FROM task_notices WHERE task_id=? AND kind='escalate' ORDER BY created_at DESC LIMIT 1").get(run.taskId);
+    const expired = svc.db.prepare("SELECT * FROM task_requests WHERE kind='notice' AND task_id=? AND variant='escalate' ORDER BY created_at DESC LIMIT 1").get(run.taskId);
     assert.ok(expired, 'escalate notice written');
     assert.ok(expired.title.includes('已超时未答'));
     assert.equal(svc.db.prepare("SELECT count(*) n FROM dispatches WHERE task_id=? AND target_role='L0'").get(run.taskId).n, 0, 'no dead L0 dispatch');
@@ -159,7 +159,7 @@ test('notify_user writes a notify row, produces no dispatch, and shows in task s
     const r = svc.notifyUser(l1, { title: '风险提示', body: '迁移未跑三断言', level: 'warn' });
     assert.equal(r.ok, true);
     const m = noticeRow(svc, r.messageId);
-    assert.equal(m.kind, 'notify');
+    assert.equal(m.variant, 'notify');
     assert.ok(m.title.includes('风险提示'));
     assert.equal(m.level, 'warn');
     assert.equal(m.body, '迁移未跑三断言');
@@ -190,15 +190,15 @@ test('askUser returns at once with the reply-body list; one panel submit answers
     const second = svc.askUser(l1, { title: '还要补充吗？' });
     assert.equal(second.batchId, first.batchId, 'same task + node + asker joins the open batch');
     assert.equal(second.totalInBatch, 2);
-    assert.deepEqual(svc.db.prepare('SELECT seq,status FROM human_asks WHERE batch_id=? ORDER BY seq').all(first.batchId).map(r => [r.seq, r.status]), [[1, 'pending'], [2, 'pending']]);
+    assert.deepEqual(svc.db.prepare('SELECT seq,status FROM task_requests WHERE kind=\'ask\' AND batch_id=? ORDER BY seq').all(first.batchId).map(r => [r.seq, r.status]), [[1, 'pending'], [2, 'pending']]);
 
     // A partial batch is rejected atomically: nothing is written, nobody is messaged.
     assert.throws(() => svc.answerBatch(first.batchId, [{ messageId: first.messageId, selected: ['A'] }], 'ui-session-7'), /第 2 题/);
-    assert.equal(svc.db.prepare("SELECT count(*) n FROM human_asks WHERE batch_id=? AND status='answered'").get(first.batchId).n, 0, 'nothing written on a partial submit');
+    assert.equal(svc.db.prepare("SELECT count(*) n FROM task_requests WHERE kind='ask' AND batch_id=? AND status='answered'").get(first.batchId).n, 0, 'nothing written on a partial submit');
     const r = svc.answerBatch(first.batchId, [{ messageId: first.messageId, selected: ['A'], text: '尽量简单' }, { messageId: second.messageId, text: '不用' }], 'ui-session-7');
     assert.equal(r.answered, 2);
-    assert.equal(askRow(svc, first.messageId).answer, 'A｜补充：尽量简单');
-    assert.equal(askRow(svc, second.messageId).answer, '补充：不用');
+    assert.equal(askRow(svc, first.messageId).reply_text, 'A｜补充：尽量简单');
+    assert.equal(askRow(svc, second.messageId).reply_text, '补充：不用');
     const pushed = svc.db.prepare("SELECT * FROM dispatches WHERE task_id=? AND type='ask.answered'").all(run.taskId);
     assert.equal(pushed.length, 1, 'the whole batch is pushed to the asker as ONE message');
     const payload = JSON.parse(pushed[0].payload_json);
@@ -242,9 +242,9 @@ test('the asking agent records its own chat reply: receipt returned, no message 
     assert.equal(r.answered, 2);
     assert.equal(r.receipt, `已记录 ${ask.batchLabel}：1-B、2-AB（先做核心）`, 'receipt uses option letters and echoes the text');
     assert.match(r.instruction, /不要向上级/, 'the agent is told not to relay the answer');
-    assert.equal(askRow(svc, ask.messageIds[0]).answer, 'B');
-    assert.equal(askRow(svc, ask.messageIds[1]).answer, '大；小｜补充：先做核心', 'multi-select keeps every selected label plus the text supplement');
-    assert.deepEqual(splitAskAnswer(askRow(svc, ask.messageIds[1]).answer, true), { selected: ['大', '小'], text: '先做核心' }, 'stored answer splits back into labels and text');
+    assert.equal(askRow(svc, ask.messageIds[0]).reply_text, 'B');
+    assert.equal(askRow(svc, ask.messageIds[1]).reply_text, '大；小｜补充：先做核心', 'multi-select keeps every selected label plus the text supplement');
+    assert.deepEqual(splitAskAnswer(askRow(svc, ask.messageIds[1]).reply_text, true), { selected: ['大', '小'], text: '先做核心' }, 'stored answer splits back into labels and text');
     assert.equal(svc.db.prepare("SELECT count(*) n FROM dispatches WHERE task_id=? AND type='ask.answered'").get(run.taskId).n, 0, 'the asker records in its own turn: nothing is dispatched');
     assert.equal(svc.state().asks.length, 0);
 
@@ -265,12 +265,12 @@ test('legacy single-question input and legacy stored rows keep working (title/de
     const { run, l1 } = await start(svc, '旧形态兼容');
     const legacy = svc.askUser(l1, { question: '旧形态？', options: ['A', 'B'], note: '旧说明', multi: true });
     const m = askRow(svc, legacy.messageId);
-    assert.equal(m.question, '旧形态？'); assert.equal(m.detail, '旧说明'); assert.equal(m.multi, 1);
+    assert.equal(m.title, '旧形态？'); assert.equal(m.body, '旧说明'); assert.equal(m.multi, 1);
     assert.deepEqual(JSON.parse(m.options_json).map(o => o.label), ['A', 'B']);
     assert.match(legacy.listText, /无选项|A\. A/, 'legacy rows still render a list');
 
     // A pre-v26 row (string options, empty batch_id) is hydrated as its own batch with normalized options.
-    svc.db.prepare("INSERT INTO human_asks (id,root_session_id,task_id,node_id,actor_session_id,question,options_json,multi,status,created_at) VALUES ('legacy-1','piline',?,?,?,?,'[\"X\",\"Y\"]',0,'pending',?)")
+    svc.db.prepare("INSERT INTO task_requests (id,kind,root_session_id,task_id,node_id,actor_session_id,recipient_kind,title,options_json,multi,status,created_at) VALUES ('legacy-1','ask','piline',?,?,?,'human',?,'[\"X\",\"Y\"]',0,'pending',?)")
       .run(run.taskId, null, m.actor_session_id, '旧题？', Date.now());
     const row = svc.state().asks.find(a => a.id === 'legacy-1');
     assert.ok(row, 'legacy row stays in the inbox');
@@ -290,7 +290,7 @@ test('batch labels stay stable when two batches share the same millisecond (inse
     const b = svc.askUser(l1, { title: '三？' });
     assert.equal(a.batchLabel, 'T001-1'); assert.equal(b.batchLabel, 'T001-2');
     // Force the tie: every row shares one timestamp; the ordinal must follow insertion order, not the random uuid.
-    svc.db.prepare('UPDATE human_asks SET created_at=?').run(Date.now() - 1000);
+    svc.db.prepare("UPDATE task_requests SET created_at=? WHERE kind='ask'").run(Date.now() - 1000);
     assert.equal(svc.state().asks.find(x => x.id === b.messageId)?.batchLabel, 'T001-2', 'the later batch keeps ordinal 2 on a timestamp tie');
     assert.throws(() => svc.answerBatchFromChat(l1, { batchLabel: 'T001-1', answers: [{ n: 1, text: '再答' }] }), /already been answered/, 'T001-1 still resolves to the first batch');
     assert.equal(askRow(svc, b.messageId).status, 'pending');
@@ -312,7 +312,7 @@ test('an option label containing spaces or separators is accepted verbatim from 
     const r = svc.answerBatch(ask.batchId, [{ messageId: ask.messageId, selected: [chosen], text: '' }], 'ui-session-7');
     assert.equal(r.answered, 1);
     assert.equal(askRow(svc, ask.messageId).status, 'answered');
-    assert.equal(askRow(svc, ask.messageId).answer, chosen, 'the full label (with spaces) is stored, not dropped as an empty answer');
+    assert.equal(askRow(svc, ask.messageId).reply_text, chosen, 'the full label (with spaces) is stored, not dropped as an empty answer');
   } finally { close(svc, root); }
 });
 
@@ -338,17 +338,17 @@ test('self-numbered option labels lose their duplicate A./B. prefix exactly once
     assert.ok(ask.listText.includes('- B. A、B 两种都试'), 'a prefix that is not this option\'s own ordinal is kept');
     const r = svc.answerBatchFromChat(l1, { batchLabel: ask.batchLabel, answers: [{ n: 1, options: 'B' }, { n: 2, options: 'B' }] });
     assert.equal(r.receipt, `已记录 ${ask.batchLabel}：1-B、2-B`, 'letters still resolve to the canonical option by position');
-    assert.equal(askRow(svc, ask.messageIds[0]).answer, '授权删功能面换 30%');
+    assert.equal(askRow(svc, ask.messageIds[0]).reply_text, '授权删功能面换 30%');
     /* 面板入账同样能解析清理后的完整标签（含空格）。 */
     const next = svc.askUser(l1, { title: '再确认？', options: [{ label: 'A. 继续推进', description: '' }, { label: 'B. 到此为止', description: '' }] });
     const r2 = svc.answerBatch(next.batchId, [{ messageId: next.messageId, selected: ['继续推进'], text: '' }], 'ui-session-7');
     assert.equal(r2.answered, 1);
-    assert.equal(askRow(svc, next.messageId).answer, '继续推进');
+    assert.equal(askRow(svc, next.messageId).reply_text, '继续推进');
     /* 聊天回复里仍按 Agent 原先自带的「B. 到此 为止」写法作答（标签内部还有空格），也能认到去掉序号后的同一选项。 */
     const again = svc.askUser(l1, { title: '最后一次？', options: [{ label: 'A. 继续 推进', description: '' }, { label: 'B. 到此 为止', description: '' }] });
     const r3 = svc.answerBatchFromChat(l1, { batchLabel: again.batchLabel, answers: [{ n: 1, options: 'B. 到此 为止' }] });
     assert.equal(r3.answered, 1);
-    assert.equal(askRow(svc, again.messageId).answer, '到此 为止');
+    assert.equal(askRow(svc, again.messageId).reply_text, '到此 为止');
   } finally { close(svc, root); }
 });
 
@@ -359,12 +359,12 @@ test('legacy stored labels with their own A./B. prefix are displayed and answere
     const { l1 } = await start(svc, '旧行去重');
     const ask = svc.askUser(l1, { title: '旧题？', options: ['甲端', '乙端'] });
     const m = askRow(svc, ask.messageId);
-    svc.db.prepare('UPDATE human_asks SET options_json=? WHERE id=?').run(JSON.stringify([{ label: 'A. 甲端', description: '旧写法', recommended: false }, { label: 'B. 乙端', description: '', recommended: false }]), m.id);
+    svc.db.prepare('UPDATE task_requests SET options_json=? WHERE kind=\'ask\' AND id=?').run(JSON.stringify([{ label: 'A. 甲端', description: '旧写法', recommended: false }, { label: 'B. 乙端', description: '', recommended: false }]), m.id);
     const row = svc.state().asks.find(a => a.id === m.id);
     assert.deepEqual(row.options.map(o => o.label), ['甲端', '乙端'], 'rows stored before the fix hydrate without the stale letter prefix');
     const r = svc.answerBatch(m.batch_id, [{ messageId: m.id, selected: ['乙端'], text: '' }], 'ui-session-7');
     assert.equal(r.answered, 1);
-    assert.equal(askRow(svc, m.id).answer, '乙端');
+    assert.equal(askRow(svc, m.id).reply_text, '乙端');
   } finally { close(svc, root); }
 });
 
@@ -380,7 +380,7 @@ test('chat answers accept an array of full labels that contain spaces (multi-sel
     ] }] });
     const r = svc.answerBatchFromChat(l1, { batchLabel: ask.batchLabel, answers: [{ n: 1, options: ['继续攻 30%：授权再开大批次高风险结构改写', '放宽行为 等价'] }] });
     assert.equal(r.answered, 1);
-    assert.equal(askRow(svc, ask.messageId).answer, '继续攻 30%：授权再开大批次高风险结构改写；放宽行为 等价');
+    assert.equal(askRow(svc, ask.messageId).reply_text, '继续攻 30%：授权再开大批次高风险结构改写；放宽行为 等价');
   } finally { close(svc, root); }
 });
 

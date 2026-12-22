@@ -3,7 +3,7 @@
 - 页面标识：`gate`
 - 路由：任务页顶部 `DecisionPanel` 与底部停靠栏 `InboxDock`
 - 入口文件：`src/client/features/gate/DecisionPanel.tsx`、`src/client/features/gate/InboxDock.tsx`
-- 最后更新：2026-12-22
+- 最后更新：2026-12-22（T018）
 
 ## 定位
 
@@ -23,6 +23,7 @@
 - 补充意见必填并记事件，环节回到就绪并派回原执行会话，不计返工次数。（`tests/integration/collab-feedback.test.mjs`）
 - 卡片上的结论、备注、受阻原因只经纯函数从结构化数据取值；界面不直接读 Task Note 的固定键，不用中文文案正则识别受阻。（`tests/client/inbox-blocked-card.test.mjs`；`tests/integration/gate-generic.test.mjs`）
 - 同一环节有未答或过期的提问时，不派生受阻卡。（`tests/client/inbox-blocked-card.test.mjs`「v0.6 配对防护」）
+- 决策弹框宽度：提问卡与受阻卡 840px、裁决卡 1230px，上限是所在面板内宽减左右各 16px（窄面板自动收窄，不超出面板）；正文文字比控件大一档，按钮、选项行与间距不随弹框放大。（T018）
 
 ## 跨页关系
 

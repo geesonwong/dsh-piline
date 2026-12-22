@@ -26,8 +26,8 @@
 .pl-taskdirs-status{flex:none;display:inline-flex;align-items:center;height:18px;padding:0 8px;border-radius:999px;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);font-size:var(--pl-font-micro);white-space:nowrap}
 .pl-taskdirs-row .pl-taskdirs-path{flex-basis:100%;width:100%;min-width:0;display:block;text-align:left;padding:0;border:0;background:transparent;color:var(--dsw-alias-label-secondary);font-family:ui-monospace,Menlo,monospace;font-size:var(--pl-font-micro);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
 .pl-global-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:var(--pl-space-3)} .pl-global-card h3{margin:0 0 10px;font-size:var(--pl-font-md)} .pl-global-note{margin-top:14px}
-.pl-modal.pl-modal-dp{position:fixed;inset:auto;z-index:90;display:grid;place-items:center} .pl-dp-panel.wide{width:min(820px,calc(100% - 32px))}
-.pl-dp-panel{width:min(560px,calc(100% - 32px));max-height:calc(100% - 48px);overflow:auto;background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l1);border-radius:14px;padding:16px 18px;box-shadow:0 18px 48px rgba(0,0,0,.22)}
+.pl-modal.pl-modal-dp{position:fixed;inset:auto;z-index:90;display:grid;place-items:center} .pl-dp-panel.wide{width:min(1230px,calc(100% - 32px))}
+.pl-dp-panel{width:min(840px,calc(100% - 32px));max-height:calc(100% - 48px);overflow:auto;background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l1);border-radius:14px;padding:16px 18px;box-shadow:0 18px 48px rgba(0,0,0,.22)}
 .pl-dp-head,.pl-dp-links,.pl-dp-dest,.pl-dp-meta{display:flex;align-items:center;gap:8px;flex-wrap:wrap} .pl-dp-head{margin-bottom:12px}
 .pl-dp-title{font-weight:650;font-size:var(--pl-font-lg)} .pl-dp-sub{color:var(--dsw-alias-label-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:46%}
 .pl-dp-flow{display:flex;align-items:center;flex-wrap:wrap;gap:2px 0;margin-bottom:4px;font-size:var(--pl-font-xs);color:var(--dsw-alias-label-secondary)}
@@ -44,8 +44,11 @@
 .pl-dp-error{margin-top:10px;padding:8px 10px;border-left:3px solid var(--dsw-alias-state-error-primary);border-radius:var(--pl-radius-1);background:color-mix(in srgb,var(--dsw-alias-state-error-primary) 10%,var(--dsw-alias-bg-layer-1));color:var(--dsw-alias-state-error-primary);font-size:var(--pl-font-sm);line-height:var(--pl-line-height);white-space:pre-wrap;overflow-wrap:anywhere}
 .pl-dp-history{margin-top:12px;border-top:1px solid var(--dsw-alias-border-l1);padding-top:8px} .pl-dp-history .h{display:flex;gap:8px;align-items:center;padding:3px 0;font-size:var(--pl-font-sm)}
 /* v0.4.0 逐题作答弹框：题号、选项字母与建议标、多选方框 */
-.pl-dp-step{font-size:var(--pl-font-xs);font-weight:600;color:var(--dsw-alias-label-secondary)} .pl-dp-q{font-weight:600;font-size:var(--pl-font-md)}
+.pl-dp-step{font-size:var(--pl-font-xs);font-weight:600;color:var(--dsw-alias-label-secondary)} .pl-dp-q{font-weight:600;font-size:var(--pl-font-lg)}
 .pl-dp-qdetail{display:block;margin-top:4px;font-weight:400;color:var(--dsw-alias-label-secondary)}
+/* v0.7.0 T018：决策弹框放大约 1.5 倍——提问/受阻 560→840、裁决 820→1230，上限仍是面板内宽减左右各 16px（窄面板自动收窄）；
+   正文文字放大一档：问题 md→lg，详情/结论/受阻原因 sm→md。标题、按钮、选项行、角标、历史记录与间距不变。 */
+.pl-dp-panel .pl-dp-qdetail,.pl-dp-panel .pl-dp-verdict{font-size:var(--pl-font-md)}
 .pl-dp-letter{display:inline-grid;place-items:center;min-width:18px;height:18px;margin-right:6px;border:1px solid var(--dsw-alias-border-l2);border-radius:4px;font-size:var(--pl-font-micro);font-weight:700;color:var(--dsw-alias-label-secondary)}
 .pl-dp-opt.on .pl-dp-letter{border-color:var(--dsw-alias-brand-primary);color:var(--dsw-alias-brand-primary)} .pl-dp-opt .rec{margin-left:6px;font-size:var(--pl-font-micro);font-weight:650;color:var(--dsw-alias-brand-primary)}
 .pl-dp-opt.multi .dot{border-radius:4px} .pl-dp-opt.multi.on .dot{border-color:var(--dsw-alias-brand-primary);background:var(--dsw-alias-brand-primary);box-shadow:inset 0 0 0 2px var(--dsw-alias-bg-layer-1)}

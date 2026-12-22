@@ -48,10 +48,10 @@ function buildV29(path) {
 
 test('迁移 030：v29 → v30 老库升级只加可空 archived_at、行与状态原样保留、可重跑幂等、FK 0 残留', () => {
   const { root } = make(), p = join(root, 'ws-v29.db'); buildV29(p).close();
-  assert.equal(WORKSPACE_SCHEMA_VERSION, 32); assert.equal(SCHEMA_VERSION, 32);
+  assert.equal(WORKSPACE_SCHEMA_VERSION, 33); assert.equal(SCHEMA_VERSION, 33);
   const up = ensureDatabase(p, { kind: 'workspace', schemaPath: join(wsDir, 'schema.sql'), workspaceId: 'mig-ws', workspacePath: '/tmp/piline-mig' });
   try {
-    assert.equal(up.schemaVersion, 32); assert.deepEqual(up.upgradedVersions, [30, 31, 32]);
+    assert.equal(up.schemaVersion, 33); assert.deepEqual(up.upgradedVersions, [30, 31, 32, 33]);
     assert.ok(cols(up.db, 'agent_sessions').includes('archived_at'), 'v30 adds agent_sessions.archived_at');
     const ci = up.db.prepare("PRAGMA table_info('agent_sessions')").all().find(c => c.name === 'archived_at');
     assert.equal(ci.type, 'INTEGER'); assert.equal(ci.notnull, 0);
@@ -66,7 +66,7 @@ test('迁移 030：v29 → v30 老库升级只加可空 archived_at、行与状�
   } finally { up.db.close(); }
   /* 重跑幂等：版本不变、不再升级、行数不变 */
   const again = ensureDatabase(p, { kind: 'workspace', schemaPath: join(wsDir, 'schema.sql'), workspaceId: 'mig-ws', workspacePath: '/tmp/piline-mig' });
-  try { assert.equal(again.schemaVersion, 32); assert.deepEqual(again.upgradedVersions || [], []); assert.equal(again.db.prepare('SELECT count(*) n FROM agent_sessions').get().n, 3); }
+  try { assert.equal(again.schemaVersion, 33); assert.deepEqual(again.upgradedVersions || [], []); assert.equal(again.db.prepare('SELECT count(*) n FROM agent_sessions').get().n, 3); }
   finally { again.db.close(); }
   rmSync(root, { recursive: true, force: true });
 });
@@ -88,7 +88,7 @@ test('迁移 030：回滚一步——030 中途失败整步回滚停在 v29（�
   writeFileSync(file, original);
   const resumed = ensureDatabase(p, opts);
   try {
-    assert.equal(resumed.schemaVersion, 32); assert.ok(cols(resumed.db, 'agent_sessions').includes('archived_at'));
+    assert.equal(resumed.schemaVersion, 33); assert.ok(cols(resumed.db, 'agent_sessions').includes('archived_at'));
     assert.equal(resumed.db.prepare('SELECT count(*) n FROM agent_sessions').get().n, 3);
   } finally { resumed.db.close(); }
   rmSync(root, { recursive: true, force: true });

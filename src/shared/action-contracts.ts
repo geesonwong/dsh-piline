@@ -32,6 +32,7 @@ export const ACTION_PAYLOAD_SCHEMAS: Record<string, PayloadSchema> = {
   'task.start': { taskId: s(true) },
   'task.update': { taskId: s(true) },
   'task.dir': { taskId: s(true) },
+  'task.timeline': { taskId: s(true), cursor: s(), limit: s(), kind: s() },
   'task.note.get': { taskId: s(true) },
   'task.note.set': { taskId: s(true), patch: o(true) },
   'file.open': { taskId: s(true), path: s(true) },
@@ -96,7 +97,7 @@ export interface ActionBody { sessionId?: string; type?: string; payload?: Actio
 export const READONLY_GLOBAL_ACTIONS: ReadonlySet<string> = new Set(['skills.stats', 'skill.read', 'link.open']);
 export const READONLY_WORKSPACE_ACTIONS: ReadonlySet<string> = new Set([
   'skills.stats', 'skill.read', 'skill.get', 'skill.list', 'task.dir', 'task.note.get',
-  'task.columns.get', 'workspace.prompt.preview', 'config.status', 'piline.diagnostics', 'workspace.taskDirs.get', 'agent.chats', 'agent.chat.preview',
+  'task.columns.get', 'workspace.prompt.preview', 'config.status', 'piline.diagnostics', 'workspace.taskDirs.get', 'agent.chats', 'agent.chat.preview', 'task.timeline',
 ]);
 export function isReadonlyAction(scope: 'workspace' | 'global', type: string | undefined | null, payload?: Record<string, unknown> | null): boolean {
   const t = String(type || '');

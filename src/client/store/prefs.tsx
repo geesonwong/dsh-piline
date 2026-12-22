@@ -31,7 +31,7 @@ export const loadThemeMode = (): string => pick(readRaw(PL_THEME_KEY), PL_THEME_
 
 export const saveThemeMode = (mode: string): void => writeRaw(PL_THEME_KEY, pick(mode, PL_THEME_MODES, 'auto'));
 
-const DRAWER_TABS = ['b', 'c', 'd'] as const;
+const DRAWER_TABS = ['b', 'e', 'c', 'd'] as const;
 
 export const loadDrawerWidth = (): number => { const v = Number(readRaw(PL_DRAWER_W_KEY)); return Number.isFinite(v) && v > 0 ? Math.min(PL_DRAWER_W.max, Math.max(PL_DRAWER_W.min, v)) : PL_DRAWER_W.def; };
 

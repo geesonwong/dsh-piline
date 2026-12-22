@@ -134,4 +134,72 @@
 - **影响**：仓目录路径一旦含中文或空格，这两份守卫失效并误报「文件不存在」，看起来像文档被删。
 - **证据**：`.piline/tasks/261222-T020/日志/s4-guards-baseline.log` 首次运行（中文路径，`fail 2`，两处 `ENOENT … %E6%97%A5%E5%BF%97`）；同日志后续 ASCII 路径 `89 pass / 0 fail`。
 - **建议**：反推仓根时对路径做 `decodeURIComponent`（或改用 `fileURLToPath` 后再解码），不在 T020 范围。
+## TD-T018-01 · primitives.css 里抽屉「更多」菜单的选择器片段成为死代码
+
+- **发现于**：T018 · S3 M2 施工 · 2026-12-22
+- **位置**：`src/client/styles/primitives.css` · 4 条规则里的 `.pl-drawer-menu .pl-mi` 选择器片段（基础样式、`:hover`、`:disabled`、`.danger`）
+- **现象**：T018 删除了任务详情抽屉的「更多」菜单（`.pl-drawer-menu`），这 4 处选择器片段不再命中任何元素。
+- **影响**：死样式；读样式的人会误以为菜单仍在。
+- **证据**：`grep -rn "pl-drawer-menu" src/client --include=*.tsx --include=*.ts` → 0 命中；`grep -rc "pl-drawer-menu" src/client/styles/primitives.css` → 4。
+- **建议**：删这 4 处片段（`primitives.css` 不在 T018 写域，未动）。
+- **状态**：待评估
+
+## TD-T018-02 · `taskFlowLayout` 在客户端已无调用，只剩单测在用
+
+- **发现于**：T018 · S3 M3 施工 · 2026-12-22
+- **位置**：`src/client/lib/canvas-math.ts` · `taskFlowLayout`
+- **现象**：抽屉「节点流程」页改用工作流页的排法（`wfLayout`）后，客户端没有调用方；只有 `tests/unit/canvas-orientation.test.mjs`（8 处）与 `tests/integration/task-drawer-core.test.mjs`（4 处）在测它。
+- **影响**：多维护一套布局算法与 12 处只测它自己的用例；后来者可能误以为它仍是在用的抽屉排法。
+- **证据**：`grep -rc "taskFlowLayout" src tests` 只命中 `canvas-math.ts`（定义）、`TaskDetailDrawer.tsx`（1 处，注释里说明已不用）与上述两个测试文件；`grep -c "taskFlowLayout" lib/client.js` → 0（已被构建摇掉）。
+- **建议**：确认无外部调用方后，连同两处单测一起删除。`canvas-math.ts` 在 T018 写域内，但删导出超出「收口与小调整」的范围，未擅动。
+- **状态**：待评估
+
+## TD-T018-03 · 决策弹框盖在任务抽屉上时，点弹框会触发抽屉的「点外关闭」
+
+- **发现于**：T018 · S4 共同验收取证 · 2026-12-22
+- **位置**：`src/client/features/tasks/TaskDetailDrawer.tsx` 的点外关闭（`useOutsideClose`）与 `src/client/features/gate/DecisionPanel.tsx` 的弹框层叠关系
+- **现象**：任务详情抽屉打开时，从底部「待决策」停靠栏点开任一决策弹框，随后在弹框内按下鼠标（选项、按钮、空白处），底层抽屉随即关闭；弹框本身不受影响。
+- **影响**：人想「看着任务详情做裁决」时被弹走，得重新打开抽屉；改前（`2365c7f` 基线构建）即可复现，不是 T018 引入。
+- **证据**：`.piline/tasks/261222-T018/截图/before-drawer-T011-text-buttons.png`（基线构建，T011 抽屉打开）→ 打开 T016 裁决弹框后抽屉消失（`before-dlg-wide-770.png`）；S3 装载页自测亦复现（`harness/log-m4act-after.txt`）。
+- **建议**：抽屉的点外关闭把弹框容器（及其 overlay 挂载点）视为「内部」，或在弹框打开期间暂停抽屉的点外关闭。
+
+## TD-T019-01 · WorkspaceFiles 残留 any 兜底与自写点外关闭
+
+- **发现于**：T019 · S1 需求摸底 · 2026-12-22
+- **位置**：`src/client/features/tasks/TaskDetailDrawer.tsx` · `WorkspaceFiles` 组件（`useState<any>` 三处；右键菜单关闭自挂 `window` 的 `click` / `resize` / `keydown` 监听）
+- **现象**：数据、菜单、排序状态用 `any`；菜单点外关闭没有走 `useOutsideClose`，自己 `addEventListener`。
+- **影响**：违反「禁 `any` 兜底」与 R16（前端公共交互单点）；类型漂移不报错，重复实现与漂移风险回来。
+- **证据**：`grep -n "useState<any>" src/client/features/tasks/TaskDetailDrawer.tsx` → 3 处；`grep -n "window.addEventListener('click'" src/client/features/tasks/TaskDetailDrawer.tsx` → 1 处。
+- **建议**：另立杂务清理；T018、T019 都在改同文件，待两任务合入后再动，避免叠加冲突。
+- **状态**：待评估
+
+## TD-T019-02 · `piline_consult` 标题必填的调用规程没有同步进环节 Skill
+
+- **发现于**：T019 · S3 分批开发 · 2026-12-22
+- **位置**：主检出 `.agents/skills/` 下 13 个 SKILL.md（`sprint-s1~s5`、`sprint-s3-building` 的 B 模式问询、`refactor-r1~r5` 及 `refactor-r4-verifying/references/goal-check.md`、`release-r1-setup`）里写着 `piline_consult` 的旧用法
+- **现象**：v0.7 起 `piline_consult` 的 `title` 必填（需求 D12），这些 Skill 仍只教「question + note」，Agent 照 Skill 调用会被拒（`consult/title`，400）
+- **影响**：所有在跑任务的即时行为；与本仓 `src/host/transport/tools.ts` 的参数说明不一致
+- **证据**：`grep -rln "piline_consult" /Volumes/WorkSpace/CodeProjects/dsh-piline/.agents/skills` → 13 个文件；`git -C /Volumes/WorkSpace/CodeProjects/dsh-piline ls-files .agents` → 0（被 `.gitignore` 忽略，不在本仓跟踪）
+- **建议**：这批 Skill 是各任务共用的活文件，不在 T019 写域，也未随分支提交；需 Geeson 另行安排统一改写（每处补「先写标题、详情写正文」），L1 已单独立项上报
+- **处置**：2026-12-22 Geeson 授权 Neo 直接改写。已改 12 个文件（11 个 SKILL.md 主干里教「怎么发 consult」的位置各补一句写法，`refactor-r3-building/references/report-to-l1.md` 的四行报告模板加 `title` 行并注明缺标题会被拒）；front matter 未动；`sprint-s1-shaping` 本人不发 consult，未改。改前备份在 `.piline/skill-backups/20261222-consult-title/`。
+- **状态**：已处理（2026-12-22）
+
+## TD-T019-03 · 全仓没有通用的硬编码色值守卫
+
+- **发现于**：T019 · S3 分批开发 · 2026-12-22（验收契约 C-28 断言 3 补正记录 3）
+- **位置**：`tests/client/typography.test.mjs`（排版守卫）；`tests/unit/runner-clips-assets.test.mjs`、`tests/client/task-page-list-dock.test.mjs`（两处只查各自局部块的 hex）
+- **现象**：排版守卫只查字号（`font-size: Npx`、10/11px 字面量、页面级控件覆盖），不查色值；在 `src/client/styles/tasks.css` 新增块里写 `color:#123456`，`node --test tests/client/typography.test.mjs` 仍 8 pass / 0 fail
+- **影响**：R10「样式只用 `--pl-*` 令牌」里的色值部分只能靠人眼与一次性 grep，长期门禁不覆盖
+- **证据**：`.piline/tasks/261222-T019/S3/m5-evidence/c28-probe.log`（注入色值，rc=0）、`c28-fontsize-probe.log`（同位置注入 `font-size:13px`，红并点名 `8339: .pl-tl-probe{font-size:13px}`）
+- **建议**：另立门禁变更条目，做全局色值守卫（扫描 `src/client/styles/*.css` 中令牌块以外的 `#rgb/a`、`rgb()`、`hsl()` 字面量，放行既有存量或按文件逐步清零）；T019 门禁变更清单 G1–G3 不含此项，未自行新增
+- **状态**：待评估
+
+## TD-T019-04 · 不带会话号的工作区 action 会落到某个默认工作区
+
+- **发现于**：T019 · S4 共同验收 · 2026-12-22
+- **位置**：`src/host/service.ts` 的 `action()`（经 `storeManager.resolveWorkspace(ctx, sessionId)`）；本任务新增的只读 action `task.timeline` 沿用同一入口
+- **现象**：请求体不带 `sessionId` 调 `task.timeline`，仍返回 200 与某个工作区的数据；在只登记了一个工作区的隔离宿主里返回的就是该工作区的 50 条消息
+- **影响**：多工作区并存的宿主上，漏带会话号的调用方会读到另一个工作区的数据（R3 的串库风险在入口处没有被拒）；现有客户端都带会话号，日常不触发
+- **证据**：`.piline/tasks/261222-T019/S4/m345-review/c10-c12-full.out` 末行「不带 sessionId: ok items=50」
+- **建议**：另立条目评估：会话号为空时是拒绝（`workspace/unresolved`）还是要求显式传工作区；需先盘清哪些调用方会不带会话号（斜杠命令、外部 HTTP），再定是否加守卫
 - **状态**：待评估

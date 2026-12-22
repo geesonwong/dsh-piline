@@ -1,4 +1,4 @@
--- PiLine SQLite workspace schema v32 (v31 + 032_drop_agent_role: 删除 agents.role)
+-- PiLine SQLite workspace schema v33 (v32 + 033_task_requests: 通知/提问/互问三表合成请求表 task_requests)
 -- One file per canonical workspace at <workspace>/.piline/db/piline.db.
 -- Global meta/settings/templates live in $DSH_PROFILE_DIR/.piline/db/global.db.
 -- Apply inside one explicit write transaction after PRAGMA foreign_keys=ON and WAL.
@@ -7,7 +7,7 @@
 --   - drops dead table reminders
 --   - removes all 13 redundant B-Tree indexes duplicating inline UNIQUE constraints
 --   - adds template lineage columns (agents / graphs) and draft_revision/updated_at (graph_versions)
---   - splits 28-col agent_messages into human_asks / agent_consults / task_notices
+--   - splits 28-col agent_messages into human_asks / agent_consults / task_notices (v33: merged into task_requests)
 --   - merges events + task_revisions into task_events with monotonic (task_id, seq)
 --   - adds dispatches.cause_id + covering/hot indexes across workspace tables
 
@@ -331,62 +331,52 @@ CREATE TABLE task_artifacts (
   FOREIGN KEY (created_by_session_id) REFERENCES agent_sessions(id) ON DELETE SET NULL
 ) STRICT;
 
--- ===== Orthogonal communication tables (v18, replacing agent_messages) =====
+-- ===== Communication (v33, T019): 请求表 task_requests 取代 task_notices / human_asks / agent_consults；事件表 task_events 不动 =====
+-- 请求 = 通知(notice) / 提问(ask) / 互问(consult)。回答与回复写在同一条记录上。
 
-CREATE TABLE human_asks (
-  id                      TEXT PRIMARY KEY NOT NULL,
-  root_session_id         TEXT NOT NULL,
-  task_id                 TEXT REFERENCES tasks(id) ON DELETE CASCADE,
-  node_id                 TEXT REFERENCES nodes(id) ON DELETE SET NULL,
-  actor_agent_id          TEXT REFERENCES agents(id) ON DELETE SET NULL,
-  actor_session_id        TEXT REFERENCES agent_sessions(id) ON DELETE SET NULL,
-  actor_runtime_session_id TEXT,
-  question                TEXT NOT NULL,
-  detail                  TEXT NOT NULL DEFAULT '',
-  options_json            TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(options_json)),
-  multi                   INTEGER NOT NULL DEFAULT 0 CHECK (multi IN (0,1)),
-  batch_id                TEXT NOT NULL DEFAULT '',
-  seq                     INTEGER NOT NULL DEFAULT 0,
-  status                  TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','answered','expired')),
-  answer                  TEXT,
-  answered_at             INTEGER,
-  answered_by_session     TEXT,
-  timeout_at              INTEGER,
-  created_at              INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER) * 1000)
-) STRICT;
-
-CREATE TABLE agent_consults (
+CREATE TABLE task_requests (
   id                       TEXT PRIMARY KEY NOT NULL,
+  kind                     TEXT NOT NULL CHECK (kind IN ('notice','ask','consult')),
   root_session_id          TEXT NOT NULL,
   task_id                  TEXT REFERENCES tasks(id) ON DELETE CASCADE,
-  from_node_id             TEXT REFERENCES nodes(id) ON DELETE SET NULL,
-  from_agent_id            TEXT REFERENCES agents(id) ON DELETE SET NULL,
-  from_session_id          TEXT REFERENCES agent_sessions(id) ON DELETE SET NULL,
-  from_runtime_session_id  TEXT,
-  target_node_id           TEXT REFERENCES nodes(id) ON DELETE SET NULL,
+  node_id                  TEXT REFERENCES nodes(id) ON DELETE SET NULL,
+  actor_agent_id           TEXT REFERENCES agents(id) ON DELETE SET NULL,
+  actor_session_id         TEXT REFERENCES agent_sessions(id) ON DELETE SET NULL,
+  actor_runtime_session_id TEXT,
+  recipient_kind           TEXT NOT NULL CHECK (recipient_kind IN ('human','agent')),
   target_agent_id          TEXT REFERENCES agents(id) ON DELETE SET NULL,
+  target_node_id           TEXT REFERENCES nodes(id) ON DELETE SET NULL,
   target_session_id        TEXT REFERENCES agent_sessions(id) ON DELETE SET NULL,
   target_runtime_session_id TEXT,
-  question                 TEXT NOT NULL,
-  status                   TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','replied','unroutable')),
+  title                    TEXT NOT NULL DEFAULT '',
+  body                     TEXT NOT NULL DEFAULT '',
+  variant                  TEXT NOT NULL DEFAULT '' CHECK (variant IN ('','notify','escalate','report')),
+  level                    TEXT NOT NULL DEFAULT 'info' CHECK (level IN ('info','warn','error')),
+  options_json             TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(options_json)),
+  multi                    INTEGER NOT NULL DEFAULT 0 CHECK (multi IN (0,1)),
+  batch_id                 TEXT NOT NULL DEFAULT '',
+  seq                      INTEGER NOT NULL DEFAULT 0 CHECK (seq >= 0),
+  timeout_at               INTEGER,
+  status                   TEXT NOT NULL CHECK (
+                             (kind = 'notice'   AND status = 'none')
+                             OR (kind = 'ask'     AND status IN ('pending','answered','expired'))
+                             OR (kind = 'consult' AND status IN ('pending','replied','unroutable'))
+                           ),
   reply_text               TEXT,
   replied_at               INTEGER,
-  created_at               INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER) * 1000)
-) STRICT;
-
-CREATE TABLE task_notices (
-  id                      TEXT PRIMARY KEY NOT NULL,
-  root_session_id         TEXT NOT NULL,
-  task_id                 TEXT REFERENCES tasks(id) ON DELETE CASCADE,
-  node_id                 TEXT REFERENCES nodes(id) ON DELETE SET NULL,
-  actor_agent_id          TEXT REFERENCES agents(id) ON DELETE SET NULL,
-  actor_session_id        TEXT REFERENCES agent_sessions(id) ON DELETE SET NULL,
-  actor_runtime_session_id TEXT,
-  kind                    TEXT NOT NULL CHECK (kind IN ('notify','escalate','report')),
-  level                   TEXT NOT NULL DEFAULT 'info' CHECK (level IN ('info','warn','error')),
-  title                   TEXT NOT NULL,
-  body                    TEXT NOT NULL DEFAULT '',
-  created_at              INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER) * 1000)
+  answered_by_session      TEXT,
+  created_at               INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER) * 1000),
+  CHECK (
+    (kind IN ('notice','ask')
+      AND recipient_kind = 'human'
+      AND target_agent_id IS NULL AND target_node_id IS NULL
+      AND target_session_id IS NULL AND target_runtime_session_id IS NULL)
+    OR
+    (kind = 'consult'
+      AND recipient_kind = 'agent'
+      AND (target_node_id IS NOT NULL OR target_agent_id IS NOT NULL)
+      AND answered_by_session IS NULL)
+  )
 ) STRICT;
 
 -- ===== Automation control plane =====
@@ -493,13 +483,12 @@ CREATE INDEX ix_task_events_task ON task_events(task_id, created_at);
 CREATE INDEX ix_task_events_seq ON task_events(task_id, seq);
 CREATE INDEX ix_task_events_node ON task_events(node_id, created_at) WHERE node_id IS NOT NULL;
 CREATE INDEX ix_artifacts_task ON task_artifacts(task_id);
-CREATE INDEX ix_human_asks_task ON human_asks(task_id, created_at DESC);
-CREATE INDEX ix_human_asks_open ON human_asks(status, created_at DESC);
-CREATE INDEX ix_human_asks_timeout ON human_asks(status, timeout_at) WHERE status = 'pending' AND timeout_at IS NOT NULL;
-CREATE INDEX ix_agent_consults_task ON agent_consults(task_id, created_at DESC);
-CREATE INDEX ix_agent_consults_target_session ON agent_consults(target_runtime_session_id);
-CREATE INDEX ix_agent_consults_route ON agent_consults(task_id, from_session_id, target_node_id, status);
-CREATE INDEX ix_task_notices_task ON task_notices(task_id, created_at DESC);
+-- v33：请求表索引（按任务时间线、收件箱未结、超时清扫、按目标会话、互问查重）。
+CREATE INDEX ix_task_requests_task ON task_requests(task_id, created_at);
+CREATE INDEX ix_task_requests_open ON task_requests(kind, status, created_at DESC);
+CREATE INDEX ix_task_requests_timeout ON task_requests(status, timeout_at) WHERE status = 'pending' AND timeout_at IS NOT NULL;
+CREATE INDEX ix_task_requests_target_session ON task_requests(target_runtime_session_id);
+CREATE INDEX ix_task_requests_route ON task_requests(task_id, actor_session_id, target_node_id, status) WHERE kind = 'consult';
 CREATE INDEX ix_agent_sessions_task ON agent_sessions(task_id, role);
 CREATE INDEX ix_agent_sessions_parent ON agent_sessions(parent_session_id);
 -- v29：Agent 页「最近对话」按 Agent 取直接对话会话（两条部分索引：工作区 Agent 与共享 Agent 各一条，只含 solo 行）。

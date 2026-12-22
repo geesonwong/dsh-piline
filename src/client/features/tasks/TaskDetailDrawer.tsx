@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
-import { tr, eventCodeLabel } from '../../i18n';
+import { tr } from '../../i18n';
 import { statusCell, priorityBadge, friendlyTimeCell, friendlyTimeText, timeTitle, formatBytes, owner, agentById, taskHumanBlocked, taskSegments, nodeDisplayStatus, nodeStatusText, taskStatusExtra } from '../../lib/format';
 import { queryAction } from '../../store/api';
 import { useStoreTick, useOutsideClose, WS_TREE_CACHE } from '../../store/piline-store';
@@ -8,36 +8,33 @@ import { PL_DRAWER_W, loadDrawerWidth, saveDrawerWidth, loadDrawerTab, saveDrawe
 import { decisionBus } from '../../store/decision-bus';
 import { openAgentSession, openWorkspaceResource, insertPathReference } from '../../bridge/resource';
 import { scopeRectOf } from '../../bridge/overlay';
-import { StatusIcon, FolderGlyph, WsChevron } from '../../components/Icons';
+import { StatusIcon, FolderGlyph, WsChevron, Svg, S } from '../../components/Icons';
 import { TaskProgress } from '../../components/Avatar';
 import { ConfirmButton, FOCUSABLE, useDialogFocus, useScopeRect, scopedStyle } from '../../components/Modal';
-import { FitToBox, TaskFlowCanvas, CanvasLegend } from '../../components/FlowCanvasCore';
+import { FitToBox, CanvasLegend, CanvasArrows, CanvasEdgeLayer, CanvasNodeFrame } from '../../components/FlowCanvasCore';
+import type { CanvasWire } from '../../components/FlowCanvasCore';
+import { NodeKindIcon } from '../../components/Icons';
+import { Avatar } from '../../components/Avatar';
 import { renderMarkdown } from '../../lib/text-utils';
-import { taskFlowLayout } from '../../lib/canvas-math';
+import { wfLayout, wfRows, wfReworkBulge, wfEdgePath, wfSizeOf } from '../../lib/canvas-math';
 import { isClosedTaskStatus, taskStatusOf } from '../../../shared/status';
 import { isNoteKeyValid } from '../../../shared/note-key';
 import { copyToast } from '../shells/PanelShell';
 import { fileIconSvg } from '../../file-icons';
 import type { UiRow } from '../../lib/types';
+import { TaskTimeline } from './TaskTimeline';
 
-const DYN_PAGE = 20, TAB_KEYS = ['b', 'c', 'd'] as const;
-const TABS = [['b', 'tasks.detail.tabBasic'], ['c', 'tasks.detail.tabWorkspace'], ['d', 'tasks.detail.tabFlow']] as const;
+/* 页签顺序（T019 契约 §0）：基本信息｜动态｜工作空间｜节点流程。 */
+const TAB_KEYS = ['b', 'e', 'c', 'd'] as const;
+const TABS = [['b', 'tasks.detail.tabBasic'], ['e', 'tasks.detail.tabActivity'], ['c', 'tasks.detail.tabWorkspace'], ['d', 'tasks.detail.tabFlow']] as const;
 const normalizeNote = (raw: UiRow): Record<string, string> => (raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {});
 const smallMuted = (text: string, Tag: 'div' | 'span' = 'span') => <Tag className="pl-muted" style={{ fontSize: 'var(--pl-font-sm)' }}>{text}</Tag>;
-
-function buildDynamics(task: UiRow) {
-  const rows: Array<{ id: string; at: string | number | null; text: string; code?: string | null }> = [];
-  const push = (pre: string, rawId: string | number | null | undefined, at: string | number | null, text: string, code: string | null = null) => rows.push({ id: pre + (rawId || rows.length), at, text, code });
-  (Array.isArray(task.notices) ? task.notices : []).forEach((no: UiRow) => push('n', no.id, no.createdAt, (no.level === 'warn' ? '⚠ ' : '') + (no.summary || '') + (no.body ? ` · ${no.body}` : '')));
-  (Array.isArray(task.consults) ? task.consults : []).forEach((c: UiRow) => push('c', c.id, c.createdAt,
-    tr('consult.askLine', { from: c.fromNodeName ? `${c.fromName || ''} (${c.fromNodeName})` : (c.fromName || ''), to: c.targetNodeName || '', q: c.question || '' })
-      + (c.status === 'replied' ? tr('consult.replied') + (c.reply ? tr('consult.replyPrefix') + c.reply : '') : tr(c.status === 'unroutable' ? 'consult.unroutable' : 'consult.pending'))));
-  (Array.isArray(task.events) ? task.events : []).forEach((ev: UiRow) => {
-    const lab = eventCodeLabel(ev.type), evText = ev.note || (lab.known ? lab.label : '');
-    push('e', ev.id, ev.createdAt || ev.at, evText + (ev.actorKind === 'human' ? ' · ' + tr('tasks.detail.actorHuman') : ''), !ev.note && !evText && ev.type ? String(ev.type) : null);
-  });
-  return rows.sort((a, b) => String(b.at || '').localeCompare(String(a.at || '')));
-}
+/* v0.7.0 T018：头部四枚图标按钮共用一套线框图标——同 viewBox（Svg 基座默认 14）、同描边宽度；悬停提示走 .pl-drawer-acts 的 CSS 伪元素（文字取 aria-label）。 */
+const ACT_STROKE = 1.4;
+const IcoUpgrade = () => <Svg strokeWidth={ACT_STROKE}>{S('M7 11V3.6')}{S('M3.8 6.8 7 3.6l3.2 3.2')}{S('M2.8 12h8.4')}</Svg>;
+const IcoEdit = () => <Svg strokeWidth={ACT_STROKE}>{S('M2.5 11.5l.6-2.7 6.5-6.5a1.1 1.1 0 0 1 1.6 0l.5.5a1.1 1.1 0 0 1 0 1.6l-6.5 6.5z')}{S('M8.9 3l2.1 2.1')}</Svg>;
+const IcoSession = () => <Svg strokeWidth={ACT_STROKE}>{S('M2.3 3.5h9.4v5.8H7.5L4.7 11.5V9.3H2.3z')}</Svg>;
+const IcoTerminate = () => <Svg strokeWidth={ACT_STROKE}><rect x={3.7} y={3.7} width={6.6} height={6.6} rx={1.2} /></Svg>;
 
 export function TaskDetailDrawer(props: UiRow) {
   const panel = usePanel(), { task, close, onClose, onEdit, runTask, leaderSessionId, tick, editOpen, workspacePath } = props;
@@ -46,27 +43,21 @@ export function TaskDetailDrawer(props: UiRow) {
   const storeTick = useStoreTick(), liveTick = tick ?? storeTick;
   const [fresh, setFresh] = useState(false), [termUnsupported, setTermUnsupported] = useState(false), [drawerW, setDrawerW] = useState<number>(loadDrawerWidth);
   const [dragW, setDragW] = useState<number | null>(null), [tab, setTab] = useState<string>(loadDrawerTab), [menuOpen, setMenuOpen] = useState(false);
-  const [descOpen, setDescOpen] = useState(false), [dynLimit, setDynLimit] = useState(DYN_PAGE);
+  const [descOpen, setDescOpen] = useState(false);
   const serverNote = normalizeNote(task.note), serverNoteSig = JSON.stringify(serverNote);
   const [note, setNote] = useState<Record<string, string>>(serverNote), [noteEdit, setNoteEdit] = useState<{ key: string; value: string; isNew: boolean; error: string | null } | null>(null);
   const panelRef = useRef<HTMLDivElement>(null), boxRef = useRef<HTMLDivElement>(null), dragCleanupRef = useRef<(() => void) | null>(null), seenTick = useRef(liveTick), closeRef = useRef(onClose || close);
   closeRef.current = onClose || close;
   const closeStable = useCallback(() => closeRef.current?.(), []), rect = useScopeRect(boxRef, scopeRectOf, '.pl-root');
   useDialogFocus(panelRef, closeStable, !editOpen);
-  useEffect(() => { setDynLimit(DYN_PAGE); setNoteEdit(null); }, [task.id]);
+  useEffect(() => { setNoteEdit(null); }, [task.id]);
   useEffect(() => { setNote(serverNote); }, [task.id, serverNoteSig]);
   useEffect(() => () => { dragCleanupRef.current?.(); }, []);
   useEffect(() => { if (rect && panelRef.current) try { ((panelRef.current.querySelector(FOCUSABLE) as HTMLElement | null) || panelRef.current).focus(); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ } }, [rect]);
   useEffect(() => { if (liveTick === seenTick.current) return; seenTick.current = liveTick; setFresh(true); const t = setTimeout(() => setFresh(false), 2000); return () => clearTimeout(t); }, [liveTick]);
-  useOutsideClose(null, () => setMenuOpen(false), { active: menuOpen, ignore: t => Boolean((t as Element | null)?.closest?.('.pl-drawer-more,.pl-drawer-menu')) });
   useOutsideClose(panelRef, closeStable, { active: !editOpen });
-  const terminate = async () => { setMenuOpen(false); const r = await act('task.terminate', { taskId: task.id }); if (r.ok) { closeStable(); return; } if (/Unknown action/i.test(r.error || '')) setTermUnsupported(true); };
+  const terminate = async () => { const r = await act('task.terminate', { taskId: task.id }); if (r.ok) { closeStable(); return; } if (/Unknown action/i.test(r.error || '')) setTermUnsupported(true); };
   const nodes = task.nodes || [];
-  const flowLayout = useMemo(() => {
-    const mapped = nodes.map((n: UiRow) => ({ ...n, key: n.id || n.templateKey || n.displayId }));
-    const laid = taskFlowLayout(mapped, (task.edges || []).map((e: UiRow) => ({ ...e, fromKey: e.fromId || e.fromKey, toKey: e.toId || e.toKey })), { vertical: true });
-    return mapped.map((n: UiRow) => { const p = laid.pos.get(n.key) || { x: 0, y: 0 }; return { key: n.key, x: p.x, y: p.y, role: n.nodeRole }; });
-  }, [nodes, task.edges]);
 
   const agentsById = agents instanceof Map ? agents : agentById(agents || []);
   const normal = nodes.filter((n: UiRow) => n.nodeRole === 'normal'), st = taskSegments(task), pri = priorityBadge(task.priority), leadAgent = agentsById.get(task.l1AgentId);
@@ -113,7 +104,6 @@ export function TaskDetailDrawer(props: UiRow) {
     dragCleanupRef.current = up; window.addEventListener('pointermove', move); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
   };
 
-  const dynamics = useMemo(() => buildDynamics(task), [task.notices, task.consults, task.events]);
   const focusNode = runningNode || humanBlocked[0] || normal.find((n: UiRow) => n.status === 'blocked') || readyNode || normal[normal.length - 1] || null;
   const summaryText = finished
     ? tr(taskStatusOf(task) === 'completed' ? 'tasks.detail.summaryDone' : 'tasks.detail.summaryTerminated', { done: st.done, total: st.total })
@@ -130,7 +120,7 @@ export function TaskDetailDrawer(props: UiRow) {
       return { nodeId: String(d.nodeId), nodeName: nodeName.get(String(d.nodeId)) || String(d.displayId || d.nodeId), lines };
     });
   }, [task.diagnostics, task.nodes]);
-  const dynItems = dynamics.slice(0, dynLimit), desc = String(task.description || '');
+  const desc = String(task.description || '');
   const descLong = desc.length > 320 || desc.split('\n').length > 8, currentLabel = focusNode ? String(focusNode.name || '') : '', emptyVal = <span className="pl-muted">{tr('tasks.emptyValue')}</span>;
   const attrs: Array<[string, React.ReactNode]> = [
     [tr('tasks.detail.moduleLabel'), task.module ? <span className="pl-module">{task.module}</span> : emptyVal],
@@ -147,12 +137,14 @@ export function TaskDetailDrawer(props: UiRow) {
       {fresh ? <div className="pl-drawer-fresh" role="status">{tr('tasks.detail.fresh')}</div> : null}
       <div className="pl-drawer-a"><button className="pl-drawer-close pl-iconbtn" onClick={closeStable} aria-label={tr('common.close')} title={tr('common.close')}>✕</button>
         <div className="pl-a-kicker"><span className="pl-id">{task.displayId}</span>{task.graphName ? <span className="gk" style={{ fontSize: 'var(--pl-font-sm)' }}>{'· ' + task.graphName + (task.graphVersion ? ` v${task.graphVersion}` : '')}</span> : null}
-          <span className="pl-spacer" />{statusCell(task.status)}{taskStatusExtra(task) ? <span className="pl-status-extra">{taskStatusExtra(task)}</span> : null}{upgradable ? <button className="pl-button" disabled={busy} title={tr('tasks.upgrade.hint')} onClick={openUpgrade}>{tr('tasks.upgrade.available', { n: task.latestVersion })}</button> : null}<button className="pl-button" title={tr('common.edit')} onClick={() => onEdit(task)}>{tr('common.edit')}</button>
-          {leaderSessionId ? <button className="pl-button" title={leaderSessionId} onClick={() => openAgentSession(ctx, leaderSessionId)}>{tr('tasks.detail.openSession')}</button> : null}
-          <div className="pl-drawer-more"><button className="pl-iconbtn" aria-label={tr('common.more')} aria-haspopup="menu" aria-expanded={menuOpen} title={tr('common.more')} onClick={() => setMenuOpen(v => !v)}>⋯</button>
-            {menuOpen ? <div className="pl-menu pl-drawer-menu" role="menu">
-              <ConfirmButton role="menuitem" className="pl-mi danger" armedClassName="" label={tr('tasks.detail.abort')} confirmLabel={tr('tasks.detail.abortTitle')} disabled={finished || busy || termUnsupported} resetMs={2500} title={tr(termUnsupported ? 'tasks.detail.terminateUnsupported' : 'tasks.detail.abortDanger')} onConfirm={terminate} />
-              <button role="menuitem" className="pl-mi" onClick={() => setMenuOpen(false)}>{tr('common.cancel')}</button></div> : null}</div></div>
+          <span className="pl-spacer" />{statusCell(task.status)}{taskStatusExtra(task) ? <span className="pl-status-extra">{taskStatusExtra(task)}</span> : null}
+          <div className="pl-drawer-acts">
+            {upgradable ? <button type="button" className="pl-iconbtn has-upgrade" data-testid="drawer-btn-upgrade" disabled={busy} aria-label={tr('tasks.upgrade.available', { n: task.latestVersion })} onClick={openUpgrade}><IcoUpgrade /><span className="pl-dot" aria-hidden="true" /></button> : null}
+            <button type="button" className="pl-iconbtn" data-testid="drawer-btn-edit" aria-label={tr('common.edit')} onClick={() => onEdit(task)}><IcoEdit /></button>
+            {leaderSessionId ? <button type="button" className="pl-iconbtn" data-testid="drawer-btn-open-session" aria-label={tr('tasks.detail.openSession')} onClick={() => openAgentSession(ctx, leaderSessionId)}><IcoSession /></button> : null}
+            <ConfirmButton type="button" className="pl-iconbtn danger" armedClassName=" armed" data-testid="drawer-btn-terminate" nativeTitle={false} icon={<IcoTerminate />} label={tr('tasks.detail.abort')} confirmLabel={tr('tasks.detail.abortTitle')} disabled={finished || busy || termUnsupported} resetMs={2500}
+              title={tr(termUnsupported ? 'tasks.detail.terminateUnsupported' : 'tasks.detail.abortDanger')} armedTitle={tr('tasks.detail.abortTitle')} onConfirm={terminate} />
+          </div></div>
         <h2 className="pl-a-title">{task.title}</h2>
         <div className="pl-a-meta"><span className="pl-a-owner">{(leadAgent || task.ownerName) ? owner(leadAgent || { name: task.ownerName, displayName: task.ownerName }, null) : <span className="pl-muted">{tr('common.unassigned')}</span>}</span>
           <span className="pl-a-sep" aria-hidden="true">·</span><span className="pl-a-node" title={currentLabel}>{`${tr('tasks.colCurrent')} · ${currentLabel || tr('tasks.emptyValue')}`}</span>
@@ -162,19 +154,20 @@ export function TaskDetailDrawer(props: UiRow) {
         {(upgrade.added || []).concat(upgrade.replaced || [], upgrade.deleted || []).length ? null : <div className="pl-dp-note">{tr('tasks.upgrade.nothing')}</div>}
         <div className="pl-drawer-upgrade-actions"><button className="pl-button primary" disabled={upgrading} onClick={confirmUpgrade}>{tr('tasks.upgrade.confirm')}</button><button className="pl-button" disabled={upgrading} onClick={() => setUpgrade(null)}>{tr('common.cancel')}</button></div></div> : null}
       <div className="pl-drawer-tabs" role="tablist" aria-label={tr('tasks.detail.tabsLabel')} onKeyDown={onTabsKey}>
-        {TABS.map(([key, lbl]) => <button key={key} role="tab" type="button" className={'pl-tab' + (tab === key ? ' on' : '')} aria-selected={tab === key} tabIndex={tab === key ? 0 : -1} aria-controls={'pl-pane-' + key} id={'pl-tab-' + key} onClick={() => selectTab(key)}>{tr(lbl)}</button>)}</div>
+        {TABS.map(([key, lbl]) => <button key={key} role="tab" type="button" className={'pl-tab' + (tab === key ? ' on' : '')} aria-selected={tab === key} tabIndex={tab === key ? 0 : -1} aria-controls={'pl-pane-' + key} id={'pl-tab-' + key} data-testid={key === 'e' ? 'pl-dyn-tab' : undefined} onClick={() => selectTab(key)}>{tr(lbl)}</button>)}</div>
       <div className="pl-drawer-panes">
         <div className="pl-pane" role="tabpanel" id="pl-pane-b" aria-labelledby="pl-tab-b" hidden={tab !== 'b'}>
-          {desc ? <div className={'pl-md pl-desc' + (descLong && !descOpen ? ' clamp' : '')} dangerouslySetInnerHTML={{ __html: renderMarkdown(desc) }} /> : <span className="pl-muted">{tr('tasks.detail.descEmpty')}</span>}
+          <div className="pl-gsec" data-testid="drawer-sec-description">{tr('tasks.detail.groupDescription')}</div>
+          {desc ? <div className={'pl-md pl-desc' + (descLong && !descOpen ? ' clamp' : '')} data-testid="drawer-desc" dangerouslySetInnerHTML={{ __html: renderMarkdown(desc) }} /> : <div className="pl-md pl-desc" data-testid="drawer-desc"><span className="pl-muted">{tr('tasks.detail.descEmpty')}</span></div>}
           {descLong ? <button className="pl-desc-toggle" onClick={() => setDescOpen(v => !v)}>{tr(descOpen ? 'tasks.detail.descLess' : 'tasks.detail.descMore')}</button> : null}
-          <div className="pl-gsec">{tr('tasks.detail.groupBasic')}</div>
+          <div className="pl-gsec" data-testid="drawer-sec-attrs">{tr('tasks.detail.groupBasic')}</div>
           <div className="pl-attrs">{attrs.map(([k, v]) => <div className="pl-attr" key={k}><span className="k">{k}</span><span className="v">{v}</span></div>)}</div>
-          <div className="pl-gsec">{tr('tasks.detail.groupNote')}</div>
+          <div className="pl-gsec" data-testid="drawer-sec-notes">{tr('tasks.detail.groupNote')}</div>
           {Object.keys(note).length ? <div className="pl-note">{Object.entries(note).sort(([a], [b]) => a.localeCompare(b)).map(([k, v]) => (
             <div className="pl-note-item" key={k}><div className="pl-note-head"><span className="pl-note-key" title={k}>{k}</span><span className="pl-note-acts">
               <button className="pl-note-act" onClick={() => setNoteEdit({ key: k, value: String(v), isNew: false, error: null })}>{tr('common.edit')}</button>
               <button className="pl-note-act" title={tr('common.delete')} onClick={() => deleteNoteKey(k)}>{tr('common.delete')}</button></span></div>
-              <div className="pl-md pl-note-val" dangerouslySetInnerHTML={{ __html: renderMarkdown(v) }} /></div>))}</div> : smallMuted(tr('tasks.note.empty'), 'div')}
+              <div className="pl-md pl-note-val" data-testid="drawer-note-value" dangerouslySetInnerHTML={{ __html: renderMarkdown(v) }} /></div>))}</div> : smallMuted(tr('tasks.note.empty'), 'div')}
           <div style={{ display: 'flex', gap: 8, marginTop: 8 }}><button className="pl-mini" onClick={() => setNoteEdit({ key: '', value: '', isNew: true, error: null })}>{tr('tasks.note.add')}</button>
             {noteEdit ? <span className="pl-muted" style={{ fontSize: 'var(--pl-font-xs)', alignSelf: 'center' }}>{tr('tasks.note.hint')}</span> : null}</div>
           {noteEdit ? <div className="pl-note-edit" style={{ marginTop: 8 }}>
@@ -185,13 +178,54 @@ export function TaskDetailDrawer(props: UiRow) {
           {diagRows.length ? <div className="pl-diag" data-testid="pl-diag"><div className="pl-gsec">{tr('tasks.diag.title')}</div>
             {diagRows.map((r) => <div className="pl-dyn-row" key={r.nodeId} title={r.lines.join(' · ')}><StatusIcon status="running" size={13} /><span className="pl-dyn-ev"><strong>{r.nodeName}</strong>{r.lines.map((l, i) => <span key={i} className="pl-chip">{l}</span>)}</span></div>)}
           </div> : null}
-          <div className="pl-gsec dyn">{tr('tasks.detail.dynamicLabel')}</div>
-          <div className="pl-dyn">{dynItems.length ? dynItems.map((row, i) => <div className="pl-dyn-row" key={row.id || i} title={row.text}><span className="pl-tl-dot" aria-hidden="true" />{row.code ? <code className="pl-dyn-code">{row.code}</code> : <span className="pl-dyn-ev">{row.text}</span>}{friendlyTimeCell(row.at)}</div>)
-            : <div className="pl-dyn-row"><StatusIcon status={focusNode ? nodeDisplayStatus(focusNode) : 'todo'} size={13} /><span className="pl-dyn-ev">{summaryText}</span><span className="pl-derived">{tr('tasks.detail.eventDerived')}</span></div>}</div>
-          {dynamics.length > dynLimit ? <button className="pl-desc-toggle" onClick={() => setDynLimit(v => v + DYN_PAGE)}>{tr('tasks.detail.dynMore')}</button> : null}</div>
+        </div>
+        <div className="pl-pane pl-pane-fill" role="tabpanel" id="pl-pane-e" aria-labelledby="pl-tab-e" hidden={tab !== 'e'} data-testid="pl-dyn-tabpane"><TaskTimeline key={task.id} taskId={String(task.id)} visible={tab === 'e'} liveTick={liveTick} /></div>
         <div className="pl-pane pl-pane-fill" role="tabpanel" id="pl-pane-c" aria-labelledby="pl-tab-c" hidden={tab !== 'c'}><WorkspaceFiles task={task} setToast={setToast} sessionId={sessionId} ctx={ctx} workspacePath={workspacePath} /></div>
-        <div className="pl-pane pl-pane-fill" role="tabpanel" id="pl-pane-d" aria-labelledby="pl-tab-d" hidden={tab !== 'd'}>{nodes.length ? <div className="pl-drawer-flow"><FitToBox mode="width"><TaskFlowCanvas nodes={nodes} edges={task.edges || []} agents={agentsById} instance layoutOverride={flowLayout} /></FitToBox><div className="pl-canvas-foot"><CanvasLegend /><span>{tr('canvas.instanceHint')}</span></div></div> : smallMuted(tr('tasks.detail.noNodes'))}</div>
+        <div className="pl-pane pl-pane-fill" role="tabpanel" id="pl-pane-d" aria-labelledby="pl-tab-d" hidden={tab !== 'd'}>{nodes.length ? <div className="pl-drawer-flow"><FitToBox mode="width"><DrawerFlow nodes={nodes} edges={task.edges || []} agents={agentsById} /></FitToBox><div className="pl-canvas-foot"><CanvasLegend /><span>{tr('canvas.instanceHint')}</span></div></div> : smallMuted(tr('tasks.detail.noNodes'))}</div>
       </div></div></div>);
+}
+
+/* v0.7.0 T018：「节点流程」页改用工作流页的同一套自动排法——canvas-math 的 wfLayout（单列、按环节顺序）、wfEdgePath ＋ wfReworkBulge
+   （返工线从右侧绕出），节点格子与画布尺寸算法都取工作流页的值（wfSizeOf、右边距 34、下边距 30、最小 340×240）。
+   不再用「同级节点横排」的 taskFlowLayout，也不保留手工拖动位置（需求文档执行口径）。卡片内容沿用原任务画布：环节名、Agent、状态图标。 */
+function DrawerFlow({ nodes, edges, agents }: { nodes: UiRow[]; edges: UiRow[]; agents: UiRow }) {
+  const keyed = useMemo(() => (nodes || []).map((n: UiRow) => ({ ...n, key: n.id || n.key })), [nodes]);
+  const wired = useMemo(() => (edges || []).map((e: UiRow) => ({ ...e, fromKey: e.fromId || e.fromKey, toKey: e.toId || e.toKey, kind: e.kind || 'flow' })), [edges]);
+  const { placed, size } = useMemo(() => {
+    const { pos } = wfLayout(keyed, wired);
+    const placed: UiRow[] = keyed.map((n: UiRow) => { const p: { x: number; y: number } = pos.get(n.key) || { x: 40, y: 40 }; return { ...n, x: p.x, y: p.y }; });
+    let w = 340, h = 240; for (const n of placed) { const s = wfSizeOf(n.nodeRole); w = Math.max(w, n.x + s.w + 34); h = Math.max(h, n.y + s.h + 30); }
+    return { placed, size: { w, h } };
+  }, [keyed, wired]);
+  const rowOf = useMemo(() => wfRows(placed, wired), [placed, wired]), byKey = useMemo(() => new Map(placed.map((n: UiRow) => [n.key, n])), [placed]);
+  const wires: CanvasWire[] = [];
+  wired.forEach((e: UiRow, i: number) => {
+    const a = byKey.get(e.fromKey), b = byKey.get(e.toKey); if (!a || !b) return;
+    const kind = e.kind || 'flow', g = wfEdgePath(a, b, kind, kind === 'rework' ? wfReworkBulge(rowOf, wired, e.fromKey, e.toKey) : 0);
+    const label = e.label || (kind === 'rework' && e.maxIterations ? tr('canvas.reworkTag', { n: e.maxIterations }) : '');
+    wires.push({ key: 'e' + i, d: g.d, className: 'pl-gedge' + (kind === 'rework' ? ' loop' : ''), markerEnd: kind === 'rework' ? 'url(#pl-arrow-loop)' : 'url(#pl-arrow)',
+      ...(label ? { label, labelClass: 'pl-glabel', labelX: g.lx, labelY: g.ly } : {}) });
+  });
+  return (<div className="pl-canvas-wrap" role="application" aria-label={tr('canvas.instanceTitle')}>
+    <div className="pl-canvas" style={{ width: size.w, height: size.h }}>
+      <svg className="pl-edges" viewBox={`0 0 ${size.w} ${size.h}`} preserveAspectRatio="none" aria-hidden="true">
+        <CanvasArrows arrow="pl-arrow" loop="pl-arrow-loop" width={6} /><CanvasEdgeLayer wires={wires} />
+      </svg>
+      {placed.map((n: UiRow) => {
+        const st = nodeDisplayStatus(n), done = st === 'done' || st === 'completed', attrs = { 'data-testid': 'drawer-flow-node' };
+        if (n.nodeRole === 'start' || n.nodeRole === 'end' || n.kind === 'marker') return (
+          <CanvasNodeFrame key={n.key} className={'pl-gnode marker ' + (n.nodeRole === 'start' ? 'start' : 'end') + (done ? ' is-done' : '')} style={{ left: n.x, top: n.y }} attrs={attrs}>
+            <div className="marker-icon">{n.nodeRole === 'start' ? '▶' : '■'}</div>
+            <div className="marker-label">{n.name || tr(n.nodeRole === 'start' ? 'canvas.startLabel' : 'canvas.endLabel')}</div>
+            <span className="gstatus"><StatusIcon status={st} size={13} /></span></CanvasNodeFrame>);
+        const statusCls = done ? 'is-done' : st === 'running' ? 'is-run' : (st === 'blocked' || st === 'awaiting') ? 'is-block' : '', agent = agents.get(n.assigneeAgentId || n.agentId);
+        return (<CanvasNodeFrame key={n.key} className={'pl-gnode ' + statusCls} style={{ left: n.x, top: n.y }} attrs={attrs}>
+          <span className="gstatus"><StatusIcon status={st} size={16} /></span>
+          <div className="gname">{n.displayId ? `${n.displayId} ` : ''}{n.name}{n.nodeRole === 'normal' ? <NodeKindIcon kind={n.kind} size={10} /> : null}</div>
+          <div className="gagent">{agent ? [<Avatar agent={agent} key="a" />, <span key="n">{agent.displayName || agent.name}</span>] : <span>{tr('canvas.unassigned')}</span>}</div>
+        </CanvasNodeFrame>);
+      })}
+    </div></div>);
 }
 
 /* ===== 工作空间文件浏览器（原 WorkspaceFiles.tsx） ===== */

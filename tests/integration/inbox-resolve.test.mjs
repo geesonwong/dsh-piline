@@ -144,7 +144,7 @@ test('⑤ 忽略询问卡：整组标为已答（带「人工忽略」标记）�
     assert.ok(ask.batchId);
     const out = svc.action({ sessionId: SESSION, type: 'ask.ignore', payload: { batchId: ask.batchId, note: '已经在聊天里聊过了' } });
     assert.equal(out.result.ignored, 2);
-    const rows = svc.db.prepare('SELECT status, answer FROM human_asks WHERE batch_id=? ORDER BY seq').all(ask.batchId);
+    const rows = svc.db.prepare('SELECT status, reply_text answer FROM task_requests WHERE kind=\'ask\' AND batch_id=? ORDER BY seq').all(ask.batchId);
     assert.ok(rows.every(r => r.status === 'answered'), 'the card disappears (no pending asks left)');
     assert.match(rows[0].answer, /人工忽略/, 'recorded honestly as a human ignore, not a fake answer');
     assert.match(rows[0].answer, /已经在聊天里聊过了/, 'with the note');
@@ -171,7 +171,7 @@ test('⑥ D3-A：一组必须整组答完；缺答时一次列全所有还缺的
     for (const n of [2, 3, 5, 6, 7, 8, 9]) assert.match(msg, new RegExp(`第 ${n} 题「第${'一二三四五六七八九'[n - 1]}题」`), `lists missing #${n}`);
     assert.doesNotMatch(msg, /第 1 题|第 4 题「/, 'does not list the ones that were answered');
     assert.match(msg, /1-A、2-BC/, 'shows the reply format');
-    assert.equal(svc.db.prepare("SELECT count(*) n FROM human_asks WHERE batch_id=? AND status='answered'").get(ask.batchId).n, 0, 'nothing was recorded (whole-group rule)');
+    assert.equal(svc.db.prepare("SELECT count(*) n FROM task_requests WHERE kind='ask' AND batch_id=? AND status='answered'").get(ask.batchId).n, 0, 'nothing was recorded (whole-group rule)');
     // answering all nine succeeds
     const ok = svc.answerBatchFromChat(l2, { batchLabel: ask.batchLabel, answers: qs.map((_, i) => ({ n: i + 1, options: 'A' })) });
     assert.ok(ok, 'full batch accepted');

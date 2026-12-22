@@ -14,7 +14,7 @@ import { deriveNodeDisplayStatus, isTaskPaused } from '../../shared/status.js';
 import { NOTE_KEY_MAX, noteKeyError } from '../../shared/note-key.js';
 import { getTaskById, insertArtifact, loadScopedTaskState, padDisplayId, parseTaskNote, statusOf, artifactListRows, taskArtifactRows } from '../repo/execution-repo.js';
 import { type SqlDb } from '../repo/sql-types.js';
-import { insertTaskEvent, insertTaskNotice, l1SessionOf, sessionIdOfInstance } from '../repo/collab-repo.js';
+import { insertTaskEvent, insertTaskNotice, l1SessionOf, requestsOf, sessionIdOfInstance } from '../repo/collab-repo.js';
 import { archiveTopLevelSession, canOpenTopLevelL1, cancelTopLevelSession, isTopLevelL1, openL1TopLevelSession } from './l1-session.js';
 import { assertWorkspaceGraphId, firstAvailableAgent, instanceHandleOf, instanceRoleToken, l1DisplayName, templateGuardError } from './agent.js';
 import { agentBasePrompt, fallbackReservedSkillNames, projectPromptOfDb, requireSkillCatalog } from './skills-config.js';
@@ -110,7 +110,9 @@ export const l1ProtocolLines = (): string[] => [
   '3. human Node 不能代做：裁决由人在 PiLine 插件页完成，裁决卡展示的就是你交付时附带的 evidence，所以完成节点必调 piline_node_complete 并附 evidence（不要只写进 Task Note）；下一 Node 由引擎自动 dispatch，不要自己猜推进顺序。',
   '3b. 你是与用户主对话平级的独立会话：做完就停，不向主会话或任何上级转述、汇报。需要人介入的事项由 PiLine 待决策卡片展示给人；需要别的 Agent 知道的事用 piline_consult 直接发给对方。',
   '4. 节点运行可用 Skills ＝ Agent Skills ∪ 节点 Skills；派发 payload 的 `skills` 已经是并集。模型取自本任务会话实例化的模型（可从派工单 `payload.model`/`payload.modelProvider`/`payload.modelId` 或 `piline_task_get` 的 `sessions` 读取），为空表示沿用 DSH 默认。',
-  '5. 可正常结束回合等引擎唤醒；可用 skill 工具加载 piline-l1 查看完整规程。',
+  '5. 完成节点后立即结束回合：不要再用 piline_task_get 巡检任务状态；指派给你本人的环节就绪时引擎会唤醒你。',
+  '6. 别的环节已向人发出的提问（待决策页里的待答卡）不要重复发、不要改写后代问、不要催答——那是发问者与人的事；你本人要问的，先确认没有同一问题的待答卡再发。',
+  '7. 可正常结束回合等引擎唤醒；可用 skill 工具加载 piline-l1 查看完整规程。',
 ];
 
 export const l2HandoffLines = (node: Row): string[] => [
@@ -939,7 +941,7 @@ export function blockNodeDomain(wctx: WorkspaceContext, actor: Row, p: Row) {
   const { t, n } = requireOpenTaskNode(wctx.db, actor, p.nodeId), reason = String(p.reason || '').trim();
   assertCond(['external', 'failed'].includes(reason), 'node/block-reason', 'reason must be external | failed; human gates belong to the user.');
   assertCond(n.kind !== 'human', 'node/human-gate', 'Human gates cannot be blocked by agents.', 403);
-  const waiting = table(wctx.db, 'human_asks').count("task_id=? AND node_id=? AND status IN ('pending','expired')", t.id, n.id);
+  const waiting = requestsOf(wctx.db, 'ask').count("task_id=? AND node_id=? AND status IN ('pending','expired')", t.id, n.id);
   assertCond(!waiting, 'node/block-while-asking', '该环节有未回答的提问，请等待回答；提问不是受阻，不要调用 piline_node_block 把等待回答标成受阻。', 409);
   /* v0.6：受阻卡是给人的待办，必须写清「缺什么、需要人做什么」，且等待人回答/裁决不是受阻（那是 piline_ask_user 的事）。 */
   const note = String(p.note || '').trim();

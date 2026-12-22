@@ -109,8 +109,8 @@ test('1. Multi-workspace concurrency: interleaved B writes during A awaits never
     assert.equal(svc.db, dbB, 'active cursor moved to B after A askUser');
     const answered = svc.action({ sessionId: 'main-a', type: 'ask.batchAnswer', payload: { batchId: askA.batchId, answers: [{ messageId: askA.messageId, selected: ['A-Choice'] }] } });
     assert.equal(answered.result.ok, true);
-    assert.equal(dbA.prepare('SELECT status, answer FROM human_asks WHERE id=?').get(askA.messageId)?.answer, 'A-Choice', 'answer written to dbA');
-    assert.equal(dbB.prepare('SELECT count(*) n FROM human_asks').get().n, 0, 'zero asks leaked into dbB');
+    assert.equal(dbA.prepare('SELECT status, reply_text answer FROM task_requests WHERE kind=\'ask\' AND id=?').get(askA.messageId)?.answer, 'A-Choice', 'answer written to dbA');
+    assert.equal(dbB.prepare('SELECT count(*) n FROM task_requests WHERE kind=\'ask\'').get().n, 0, 'zero asks leaked into dbB');
     assert.equal(runB.l1SessionId, 'l1-b');
   } finally {
     svc.close();
