@@ -233,15 +233,19 @@ type SortKey = 'name' | 'size' | 'time';
 const HEAD_COLS: Array<[SortKey, string, string, string]> = [
   ['name', '', 'tasks.detail.sortByName', 'tasks.detail.sortName'], ['size', 'pl-ws-hsize', 'tasks.file.sizeCol', 'tasks.file.sizeCol'], ['time', 'pl-ws-htime', 'tasks.detail.sortByTime', 'tasks.file.timeCol'],
 ];
-const topDirs = (d: UiRow) => new Set<string>((Array.isArray(d?.entries) ? d.entries : []).filter((e: UiRow) => e.kind === 'dir').map((e: UiRow) => String(e.name)));
+const topDirs = (d: WsTree | null) => new Set<string>((Array.isArray(d?.entries) ? d.entries : []).filter((e: WsEntry) => e.kind === 'dir').map((e: WsEntry) => String(e.name)));
 const wsRel = (base: string, abs: string) => (base && abs.startsWith(base + '/') ? abs.slice(base.length + 1) : abs);
 const dirSize = (e: UiRow) => (e.kind === 'dir' ? (e.children?.length || 0) : (Number(e.size) || 0));
+/* T023 P4：WorkspaceFiles 的两处兜底 any 收成显式类型（服务端形状见 task.dir 的返回契约）。 */
+type WsEntry = { name?: string; kind?: string; size?: number; mtime?: string; children?: WsEntry[] };
+type WsTree = { root?: string; entries?: WsEntry[]; truncated?: boolean; reason?: string };
+type WsMenu = { x: number; y: number; rel: string; abs: string; label: string; kind: string };
 
 export function WorkspaceFiles({ task, setToast, sessionId, ctx, workspacePath }: UiRow) {
-  const [data, setData] = useState<any>(() => WS_TREE_CACHE.get(task.id) || null);
+  const [data, setData] = useState<WsTree | null>(() => WS_TREE_CACHE.get(task.id) || null);
   const [loading, setLoading] = useState(false), [error, setError] = useState<string | null>(null), [sortBy, setSortBy] = useState<SortKey>(loadWsSort);
-  const [selected, setSelected] = useState<string | null>(null), [menu, setMenu] = useState<any>(null), [expanded, setExpanded] = useState<Set<string>>(() => topDirs(data));
-  const seqRef = useRef(0), autoTaskRef = useRef<string | null>(data ? task.id : null);
+  const [selected, setSelected] = useState<string | null>(null), [menu, setMenu] = useState<WsMenu | null>(null), [expanded, setExpanded] = useState<Set<string>>(() => topDirs(data));
+  const menuRef = useRef<HTMLDivElement | null>(null), seqRef = useRef(0), autoTaskRef = useRef<string | null>(data ? task.id : null);
 
   const load = async (force: boolean) => {
     if (!force && WS_TREE_CACHE.has(task.id)) { setData(WS_TREE_CACHE.get(task.id)); return; }
@@ -257,12 +261,10 @@ export function WorkspaceFiles({ task, setToast, sessionId, ctx, workspacePath }
     load(false); return () => { seqRef.current += 1; };
   }, [task.id]);
   useEffect(() => { if (!data || autoTaskRef.current === task.id) return; autoTaskRef.current = task.id; setExpanded(topDirs(data)); }, [data, task.id]);
-  useEffect(() => {
-    if (!menu) return;
-    const close = () => setMenu(null), onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setMenu(null); };
-    for (const ev of ['click', 'resize']) window.addEventListener(ev, close); window.addEventListener('keydown', onKey);
-    return () => { for (const ev of ['click', 'resize']) window.removeEventListener(ev, close); window.removeEventListener('keydown', onKey); };
-  }, [menu]);
+  /* T023 P4（R16）：菜单的点外 / Escape / resize 关闭统一走 useOutsideClose，不再自挂 window 监听。
+     指针事件必须是 click（右键打开菜单不能被自己的 mousedown 关掉）；菜单内点击由 menuRef.contains 挡住。 */
+  const closeMenu = useCallback(() => setMenu(null), []);
+  useOutsideClose(menuRef, closeMenu, { active: !!menu, event: 'click', escape: true, resize: true });
 
   const toggle = (rel: string) => setExpanded(p => { const n = new Set(p); n.has(rel) ? n.delete(rel) : n.add(rel); return n; });
   const setSort = (v: SortKey) => { setSortBy(v); saveWsSort(v); };
@@ -278,7 +280,7 @@ export function WorkspaceFiles({ task, setToast, sessionId, ctx, workspacePath }
     if (setToast && !r.ok) setToast({ text: tr('tasks.file.openFailed'), kind: 'error' });
   };
   const openAuto = async (abs: string) => { if (!openWorkspaceResource(ctx, abs)) await openWithSystem(abs); };
-  const openMenu = (e: React.MouseEvent, info: UiRow) => { e.preventDefault(); e.stopPropagation(); setMenu({ x: e.clientX + 2, y: e.clientY + 2, ...info }); };
+  const openMenu = (e: React.MouseEvent, info: Omit<WsMenu, 'x' | 'y'>) => { e.preventDefault(); e.stopPropagation(); setMenu({ x: e.clientX + 2, y: e.clientY + 2, ...info }); };
 
   const entries = Array.isArray(data?.entries) ? data.entries : [], reason = typeof data?.reason === 'string' ? data.reason : '';
   const sortEntries = (list: UiRow[]) => [...(list || [])].sort((a, b) => {
@@ -292,7 +294,7 @@ export function WorkspaceFiles({ task, setToast, sessionId, ctx, workspacePath }
   const walk = (list: UiRow[], depth: number, prefix: string, parentAbs: string) => sortEntries(list).forEach(entry => {
     const rel = prefix ? `${prefix}/${entry.name}` : String(entry.name), abs = `${parentAbs || absRoot}/${entry.name}`;
     const isDir = entry.kind === 'dir', open = isDir && expanded.has(rel), kids = isDir && Array.isArray(entry.children) ? entry.children : [];
-    const info = { rel: wsRel(base, abs), abs, label: String(entry.name), kind: entry.kind };
+    const info = { rel: wsRel(base, abs), abs, label: String(entry.name), kind: String(entry.kind || '') };
     const size = isDir ? (kids.length ? tr(kids.length === 1 ? 'tasks.detail.dirCountOne' : 'tasks.detail.dirCount', kids.length === 1 ? undefined : { n: kids.length }) : '') : formatBytes(entry.size);
     rows.push(<div key={rel} className={'pl-ws-row' + (isDir ? ' dir' : '') + (selected === rel ? ' sel' : '')} style={{ paddingLeft: `${8 + depth * 14}px` }} title={rel}
       onClick={() => (isDir ? toggle(rel) : setSelected(rel))} onDoubleClick={e => { e.preventDefault(); openAuto(abs); }} onContextMenu={e => openMenu(e, info)}>
@@ -315,6 +317,6 @@ export function WorkspaceFiles({ task, setToast, sessionId, ctx, workspacePath }
     {stateMsg ? <div className="pl-ws-state">{stateMsg}</div> : <div className="pl-ws-tree" aria-label={tr('tasks.detail.workspaceLabel')}><div className="pl-ws-head">
       {HEAD_COLS.map(([k, cls, tip, lbl]) => <button key={k} type="button" className={[cls, sortBy === k && 'on'].filter(Boolean).join(' ')} title={tr(tip)} onClick={() => setSort(k)}>{tr(lbl)}</button>)}
     </div>{data?.truncated ? <div className="pl-ws-banner">{tr('tasks.detail.filesTruncated')}</div> : null}{rows}</div>}
-    {menu ? <div className="pl-ctxmenu" style={{ left: Math.min(menu.x, Math.max(8, (window.innerWidth || 1200) - 190)), top: menu.y }} role="menu" onClick={e => e.stopPropagation()}>
+    {menu ? <div ref={menuRef} className="pl-ctxmenu" style={{ left: Math.min(menu.x, Math.max(8, (window.innerWidth || 1200) - 190)), top: menu.y }} role="menu" onClick={e => e.stopPropagation()}>
       {menuActions.map(([k, fn]) => <button key={k} role="menuitem" onClick={() => { fn(); setMenu(null); }}>{tr(k)}</button>)}</div> : null}</div>);
 }
