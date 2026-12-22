@@ -149,7 +149,7 @@ function VerdictCard({ delivery, verdict, taskId }: { delivery: UiRow | null; ve
       <span className="pl-tl-name" data-testid="pl-dyn-name">{tr('tasks.tl.human')}</span>
     </div>
     <div className="pl-tl-bubble">
-      <div className="pl-tl-head"><span className="pl-chip pl-tl-tag k-verdict">{tr(VERDICT_KEY[String(verdict?.verdict || '')] || 'tasks.tl.tagVerdict')}</span>
+      <div className="pl-tl-head"><span className="pl-chip pl-tl-tag k-verdict">{tr(verdict ? (VERDICT_KEY[String(verdict.verdict)] || 'tasks.tl.tagVerdict') : 'tasks.tl.tagDelivered')}</span>
         {verdict?.nodeName ? <span className="pl-tl-node">{verdict.nodeName}</span> : null}{delivery ? <span className="pl-tl-time">{timeText(atOf(delivery))}</span> : null}</div>
       <Collapsible msgOpen={msgOpen} onToggle={() => setMsgOpen(v => !v)} summary={<div className="pl-tl-sum"><span className="pl-tl-sumtxt">{sumText}</span></div>}>
         {delivery ? (<div className="pl-tl-body">
