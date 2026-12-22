@@ -1,10 +1,10 @@
-/* 全局即模板（v17 阶段 4）守卫：
-   ① 建任务传全局工作流 id 被拒（shared:graph: 前缀 / 裸全局 id）——主断言在
-      shared.test.mjs，这里补 task.start / task.run 两条启动入口的技能存在性校验；
-   ② 指派候选：客户端选择器只列本工作区的 Agent/真人（源级守卫）；
-   ③ 没有工作区 Agent 时的兜底不抓全局的（seed-guard.test.mjs 已测拒绝路径）；
-   ④ 面板 action 接线：workflow.instantiate / agent.instantiate 走主机 action；
-   ⑤ 产物里有限制相关文案（构建后的客户端 bundle 含模板提示）。 */
+/* 全局即模板的行为测试（全局工作流只读模板，任务只能建在工作区实例上）：
+   ① task.start / task.run 两条启动入口的技能存在性校验：发布时技能齐、启动前被拿走则拒绝并点名；
+   ② fail-closed：宿主技能服务缺失或 list() 抛错时同样拒绝，消息含原因；
+   ③ graph.publish 发布前校验技能存在（工作区与全局模板都校验）；
+   ④ 面板 action 接线：workflow.instantiate / agent.instantiate 返回 state + result。
+   「建任务传全局工作流 id 被拒」的主断言在 tests/unit/skills-shared.test.mjs 与
+   tests/integration/global-template-copy.test.mjs；本文件不含源码/产物扫描，不是守卫。 */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
