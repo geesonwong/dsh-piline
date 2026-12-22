@@ -178,6 +178,8 @@
 - **证据**：`grep -n "useState<any>" src/client/features/tasks/TaskDetailDrawer.tsx` → 3 处；`grep -n "window.addEventListener('click'" src/client/features/tasks/TaskDetailDrawer.tsx` → 1 处。
 - **建议**：另立杂务清理；T018、T019 都在改同文件，待两任务合入后再动，避免叠加冲突。
 - **状态**：待评估
+- **更新**：2026-12-22 由 T023 · R3 P4 处理：`data` / `menu` 两处 `useState<any>` 改为显式 `WsTree` / `WsMenu` 类型；右键菜单的点外 / Escape / resize 关闭改走 `useOutsideClose`（新增默认关闭的 `escape` / `resize` 选项，指针事件用 `click`），自挂的 window click/resize/keydown 监听删除。
+- **状态（2026-12-22 更新）**：已处理（T023 P4）
 
 ## TD-T019-02 · `piline_consult` 标题必填的调用规程没有同步进环节 Skill
 
@@ -218,4 +220,23 @@
 - **影响**：按文档只刷新会误判「改动没生效」或「改动丢了」，在宿主里验到旧界面。
 - **证据**：`.piline/tasks/261222-T020/日志/s4-relink-c6.txt`（11:14 改软链后刷新，页面 `tasks-group-button` 数 0；`fetch` 组合 URL 取回的包 `hasGroupButton:false`）；同一软链指向下 `set_plugin` 关→开后包变为含新锚点（`s4-merged-*`）。
 - **建议**：改文档口径为「改 Client 也需要热重载（关→开）后才对新刷新的页面生效」（动 `AGENTS.md` 与系统 skill，不在 T020 写域）。
+- **状态**：待评估
+
+## TD-T023-01 · 入口文档的源文件数与守卫桩漂移
+
+- **发现于**：T023 · R1 诊断 · 2026-12-22
+- **位置**：`AGENTS.md` §1（写「100 个 TS/TSX」）与 `docs/engineering/architecture.md` 快照说明（写「桩 106」）
+- **现象**：源文件数守卫（`architecture-doc.test.mjs`）与实测在 P2 前为 107，两处文档分别为 100 / 106；P2 新增 `host/platform/` 后实测与桩为 108。
+- **影响**：新 Agent 按文档建立的心智数与守卫不一致，改文件时误判桩值。
+- **建议**：文档以守卫桩为唯一事实；每次动桩同步两处。
+- **更新**：2026-12-22 由 T023 处理：`AGENTS.md` §1 更正为 108（P4）；`architecture.md` 快照行追加 108（P2）。
+- **状态（2026-12-22 更新）**：已处理（T023 P2/P4）
+
+## TD-T023-02 · 全仓仍有约 10 处 `useState<any>` 兜底（TaskDetailDrawer 之外）
+
+- **发现于**：T023 · R1 诊断 · 2026-12-22
+- **位置**：`src/client/**` 多个组件（TaskDetailDrawer 的 2 处已由 T023 P4 收口）
+- **现象**：`useState<any>` 不在 ST-04 的 `:\s*any` 统计口径内（无冒号），现有棘轮看不见它。
+- **影响**：字段漂移不报错，与「禁 any 兜底」的 §1 约定不符。
+- **建议**：另立卡逐个收成显式类型；可先把 `useState<any>` 纳入棘轮统计口径再收紧。
 - **状态**：待评估
