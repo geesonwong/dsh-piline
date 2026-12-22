@@ -65,6 +65,7 @@
 - **证据**：`ls tests/*/*.test.mjs | grep -E 'v0|v[0-9]'` → `tests/client/v030-m10-session-model-ui.test.mjs`、`tests/integration/v20-global-cleanup.test.mjs`、`tests/integration/v21-graph-sessions.test.mjs`、`tests/integration/v22-session-names.test.mjs`、`tests/integration/v23-stale-pointer.test.mjs`、`tests/integration/v24-human-clone-save.test.mjs`、`tests/integration/v24-session-model.test.mjs`、`tests/integration/v25-task-session-models.test.mjs`。
 - **建议**：另立任务统一改名（改名动测试文件，不在 T017 写域）。
 - **状态**：待评估
+- **更新 2026-12-22**：状态：待评估 → 已立项 T024（T024 需求文档 `docs/product/requirements/T024.md` 引用本条）
 
 ## TD-T017-02 · 多条存量守卫的规则没有成文依据，只在测试注释里自述
 
@@ -75,6 +76,7 @@
 - **证据**：`docs/engineering/gates.md` 附录 C 依据列中写「无成文依据（仅注释自述）」的行；逐条复核方法：在 `AGENTS.md` 与 `docs/engineering/` 下检索该规则关键词。
 - **建议**：另立任务把这些规则补进 `AGENTS.md` §5 或 `architecture.md` §1.1（文档改动，不动测试）。
 - **状态**：待评估
+- **更新 2026-12-22**：状态：待评估 → 已立项 T024（T024 需求文档 `docs/product/requirements/T024.md` 引用本条）
 
 ## TD-T017-03 · architecture.md 的自动守卫清单不全
 
@@ -85,6 +87,7 @@
 - **证据**：`grep -n '自动守卫' docs/engineering/architecture.md` 后逐行数文件名（6 个）；对照 `docs/engineering/gates.md` 附录 C。
 - **建议**：另立文档任务把清单改为指向 `gates.md` 附录 C 的目录级指针，避免两处维护（`architecture.md` §1.1 不在 T017 写域）。
 - **状态**：待评估
+- **更新 2026-12-22**：状态：待评估 → 已立项 T024（T024 需求文档 `docs/product/requirements/T024.md` 引用本条）
 
 ## TD-T017-04 · 测试文件名与头注释自称「守卫」但实为行为测试
 
@@ -95,6 +98,7 @@
 - **证据**：`docs/engineering/gates.md` 附录 C 结论为「否」的 28 行。
 - **建议**：改名动测试文件，不在 T017 写域；可与 TD-T017-01 的改名任务合并处理。
 - **状态**：待评估
+- **更新 2026-12-22**：状态：待评估 → 已立项 T024（T024 需求文档 `docs/product/requirements/T024.md` 引用本条）
 
 ## TD-T017-05 · typography 守卫头注释引用的排版规范文档不存在
 
@@ -105,6 +109,7 @@
 - **证据**：`sed -n 1p tests/client/typography.test.mjs` 含 `docs/typography-spec-v1.md`；`ls docs/typography-spec-v1.md` → `No such file or directory`；`grep -rn 'typography-spec-v1' docs AGENTS.md README.md` → 0 命中。
 - **建议**：改测试文件头注释的指针（动测试文件，不在 T017 写域），可与 TD-T017-01、TD-T017-04 合并处理。
 - **状态**：待评估
+- **更新 2026-12-22**：状态：待评估 → 已立项 T024（T024 需求文档 `docs/product/requirements/T024.md` 引用本条）
 
 ## TD-T020-01 · 链接打开的宿主逻辑落在域层并带系统调用副作用
 
@@ -125,6 +130,7 @@
 - **证据**：`git grep -n "1060" -- tests/`；契约 `.piline/tasks/261222-T020/验收/T020.md` 补正记录（2026-12-22 G1 清单由 2 个文件补全到 5 个）。
 - **建议**：保留一处定稿值断言，其余改为「与 `meta.totals` 和实测键数一致」的相对断言；改动须单独一笔并做反向探针，不在 T020 范围。
 - **状态**：待评估
+- **更新 2026-12-22**：状态：待评估 → 已立项 T024（T024 需求文档 `docs/product/requirements/T024.md` 引用本条）
 
 ## TD-T020-03 · 两份测试用文件 URL 反推仓根，路径含非 ASCII 字符时直接报文件不存在
 
@@ -134,6 +140,9 @@
 - **影响**：仓目录路径一旦含中文或空格，这两份守卫失效并误报「文件不存在」，看起来像文档被删。
 - **证据**：`.piline/tasks/261222-T020/日志/s4-guards-baseline.log` 首次运行（中文路径，`fail 2`，两处 `ENOENT … %E6%97%A5%E5%BF%97`）；同日志后续 ASCII 路径 `89 pass / 0 fail`。
 - **建议**：反推仓根时对路径做 `decodeURIComponent`（或改用 `fileURLToPath` 后再解码），不在 T020 范围。
+- **状态**：待评估（原条目漏写状态行，S1 据台账规则补记）
+- **更新 2026-12-22**：状态：待评估 → 已立项 T024（T024 需求文档 `docs/product/requirements/T024.md` 引用本条）
+
 ## TD-T018-01 · primitives.css 里抽屉「更多」菜单的选择器片段成为死代码
 
 - **发现于**：T018 · S3 M2 施工 · 2026-12-22
@@ -193,6 +202,7 @@
 - **证据**：`.piline/tasks/261222-T019/S3/m5-evidence/c28-probe.log`（注入色值，rc=0）、`c28-fontsize-probe.log`（同位置注入 `font-size:13px`，红并点名 `8339: .pl-tl-probe{font-size:13px}`）
 - **建议**：另立门禁变更条目，做全局色值守卫（扫描 `src/client/styles/*.css` 中令牌块以外的 `#rgb/a`、`rgb()`、`hsl()` 字面量，放行既有存量或按文件逐步清零）；T019 门禁变更清单 G1–G3 不含此项，未自行新增
 - **状态**：待评估
+- **更新 2026-12-22**：状态：待评估 → 已立项 T024（T024 需求文档 `docs/product/requirements/T024.md` 引用本条）
 
 ## TD-T019-04 · 不带会话号的工作区 action 会落到某个默认工作区
 
@@ -203,6 +213,7 @@
 - **证据**：`.piline/tasks/261222-T019/S4/m345-review/c10-c12-full.out` 末行「不带 sessionId: ok items=50」
 - **建议**：另立条目评估：会话号为空时是拒绝（`workspace/unresolved`）还是要求显式传工作区；需先盘清哪些调用方会不带会话号（斜杠命令、外部 HTTP），再定是否加守卫
 - **状态**：待评估
+- **更新 2026-12-22**：状态：待评估 → 已立项 T024（T024 需求文档 `docs/product/requirements/T024.md` 引用本条）
 
 ## TD-T020-04 · AGENTS.md「只改 Client 刷新页面即生效」与实测不符
 
@@ -213,3 +224,4 @@
 - **证据**：`.piline/tasks/261222-T020/日志/s4-relink-c6.txt`（11:14 改软链后刷新，页面 `tasks-group-button` 数 0；`fetch` 组合 URL 取回的包 `hasGroupButton:false`）；同一软链指向下 `set_plugin` 关→开后包变为含新锚点（`s4-merged-*`）。
 - **建议**：改文档口径为「改 Client 也需要热重载（关→开）后才对新刷新的页面生效」（动 `AGENTS.md` 与系统 skill，不在 T020 写域）。
 - **状态**：待评估
+- **更新 2026-12-22**：状态：待评估 → 已立项 T024（T024 需求文档 `docs/product/requirements/T024.md` 引用本条）
