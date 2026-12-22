@@ -12,7 +12,7 @@ export function Avatar({ agent, size }: { agent?: any; size?: 'big' | number }) 
   const dims = px || (big ? 38 : 18);
   return (
     <span className={cls} title={name} style={{ background: bg, ...box }}>
-      <img src={`https://api.dicebear.com/9.x/adventurer/svg?seed=${encodeURIComponent(seed)}&backgroundColor=${bg.replace('#', '')}&backgroundType=solid`}
+      <img src={`https://api.dicebear.com/11.x/jonna/svg?seed=${encodeURIComponent(seed)}&backgroundColor=${bg.replace('#', '')}&backgroundType=solid`}
         alt={name} width={dims} height={dims} loading="lazy" onError={() => setBroken(true)} />
     </span>
   );
