@@ -72,6 +72,8 @@ function FoldBody({ text, className = '', forceOpen = false }: { text: string; c
 
 /* T022 S4 反馈返工 R3（C-40）：每条消息默认只显示标题/一行摘要；pl-dyn-msg-expand 原地展开、再点收起（aria-expanded 对账）。 */
 const plainOf = (t: unknown) => String(t || '').replace(/^#{1,6}\s+/gm, '').replace(/^\s*[-*+]\s+/gm, '').replace(/```[\s\S]*?```/g, ' ').replace(/`([^`]*)`/g, '$1').replace(/\*\*([^*]*)\*\*/g, '$1').replace(/^#{1,6}\s*/, '').replace(/[#>*_`~\[\]()|-]/g, '').replace(/\s+/g, ' ').trim();
+/* C-45.6：摘要/标题输出前的兜底清洗——未配对反引号、`**`、残留 `##` 一律去掉。 */
+const plainText = (t: unknown) => plainOf(t).replace(/`+/g, '').replace(/\*+/g, '').replace(/#+/g, '').replace(/\s+/g, ' ').trim();
 function Collapsible({ summary, children, msgOpen, onToggle, empty, foldable = true }: { summary: React.ReactNode; children: React.ReactNode; msgOpen: boolean; onToggle: () => void; empty?: boolean; foldable?: boolean }) {
   /* C-44.7：无可显示内容 → 不渲染气泡与展开按钮。C-45.4：没有「折叠后未显示的内容」（foldable=false）→ 直接显示全文、不渲染展开按钮。 */
   if (empty) return null;
@@ -98,7 +100,7 @@ function Bubble({ item, tag, name, node, engine, body, title, className = '', ch
   const prefixOnly = dup && bPlain.length > tPlain.length ? '' : (embedded ? tPlain.slice(0, tPlain.length - (overlapLen(tPlain, bPlain) || 0)).replace(/[：:，,。.\s]+$/, '') : '');
   const effTitle = title ? ((dup && bPlain.length > tPlain.length) ? '' : (embedded ? prefixOnly : title)) : '';
   const effBody = dup && tPlain.length >= bPlain.length ? '' : body;
-  const sumText = (effTitle ? plainOf(effTitle) : plainOf(effBody)).slice(0, 90);
+  const sumText = plainText(effTitle ? effTitle : effBody).slice(0, 90);
   const bEmpty = !plainOf(effTitle) && !plainOf(effBody) && children === undefined;
   /* C-45.4：正文短（≤90 字）或与标题同文 → 直接全文，不折叠。 */
   const bFold = plainOf(effBody).length > 90 && !(effTitle && plainOf(effBody) === plainOf(effTitle));
@@ -111,7 +113,7 @@ function Bubble({ item, tag, name, node, engine, body, title, className = '', ch
       <div className="pl-tl-meta" data-testid="pl-dyn-meta"><span className={'pl-chip pl-tl-tag k-' + item.kind}>{tag}</span>{target}{node ? <span className="pl-tl-node">{node}</span> : null}<span className="pl-tl-time">{timeText(atOf(item))}</span></div>
       {!bEmpty ? (<div className="pl-tl-bubble">
         <Collapsible msgOpen={msgOpen} onToggle={() => setMsgOpen(v => !v)} empty={bEmpty} foldable={bFold} summary={<div className="pl-tl-sum"><span className={effTitle ? 'pl-tl-title' : 'pl-tl-sumtxt'}>{sumText}</span></div>}>
-          <div className="pl-tl-body">{plainOf(effTitle) ? <div className="pl-tl-title">{plainOf(effTitle)}</div> : null}{plainOf(effBody) ? <div className="pl-md pl-tl-text" data-testid="pl-dyn-msg-text" dangerouslySetInnerHTML={{ __html: renderMarkdown(effBody) }} /> : null}</div>
+          <div className="pl-tl-body">{!bFold && plainOf(effTitle) ? <div className="pl-tl-title">{plainText(effTitle)}</div> : null}{plainOf(effBody) ? <div className="pl-md pl-tl-text" data-testid="pl-dyn-msg-text" dangerouslySetInnerHTML={{ __html: renderMarkdown(effBody) }} /> : null}</div>
         </Collapsible>
       </div>) : null}
     </div>
@@ -124,7 +126,7 @@ function AskCard({ rows, taskId, sessionId }: { rows: UiRow[]; taskId: string; s
   const statusKey = open ? 'tasks.tl.askPending' : expired ? 'tasks.tl.askExpired' : 'tasks.tl.askAnswered';
   const fromName = String(first.actorName || ''), agent = agentOf(first.actorSeed, fromName);
   const [msgOpen, setMsgOpen] = useState(false);
-  const summary = <div className="pl-tl-sum"><span className="pl-tl-title">{String(rows[0]?.title || '')}</span></div>;
+  const summary = <div className="pl-tl-sum"><span className="pl-tl-title">{plainText(rows[0]?.title)}</span></div>;
   /* C-45.4：提问组有选项/多题/正文/回复才可展开；仅单题纯标题时直接显示。 */
   const aFold = rows.length > 1 || rows.some((r) => parseStoredOptions(String(r.optionsJson || '[]')).length > 0 || plainOf(r.body) || r.status === 'answered');
   return (<div className="pl-tl-msg k-ask" data-testid="pl-dyn-msg" data-kind="ask" data-id={itemKey(first)} data-rows={rows.length} data-at={String(atOf(first))} aria-expanded={msgOpen} role="article">
@@ -157,7 +159,7 @@ function ConsultBubble({ item, sessionId }: { item: UiRow; sessionId?: string })
   const statusKey = replied ? '' : item.status === 'unroutable' ? 'tasks.tl.consultUnroutable' : 'tasks.tl.consultPending';
   const target = who ? (<span className="pl-tl-target" data-testid="pl-dyn-target">@{who}<Avatar agent={agentOf(item.targetAgentSeed, who)} size={14} /></span>) : null; /* node 由 meta 行环节名承担 */
   const agent = agentOf(item.actorSeed, String(item.actorName || ''));
-  const sumText = plainOf(item.title).slice(0, 90);
+  const sumText = plainText(item.title).slice(0, 90);
   const cEmpty = !sumText && !plainOf(item.body) && !replied && !statusKey;
   const cFold = plainOf(item.body).length > 90 || replied || Boolean(statusKey);
   return (<div className="pl-tl-msg" data-testid="pl-dyn-msg" data-kind="consult" data-id={itemKey(item)} data-at={String(atOf(item))} aria-expanded={msgOpen} role="article">
@@ -184,12 +186,12 @@ function VerdictMessages({ delivery, verdict, taskId, humanAgent }: { delivery: 
   /* C-43.1（1-A）：交付与裁决拆成两条独立消息。交付＝执行 Agent @你；裁决＝工作区内置 human（真实头像/名字），无 target。 */
   const [dOpen, setDOpen] = useState(false), [vOpen, setVOpen] = useState(false);
   const dAgent = agentOf(delivery?.actorSeed, String(delivery?.actorName || ''));
-  const dSum = String(delivery?.evidence || '').replace(/[#>*_`~\[\]()|-]/g, '').replace(/\s+/g, ' ').trim().slice(0, 90);
+  const dSum = plainText(delivery?.evidence).slice(0, 90);
   const vTag = tr(VERDICT_KEY[String(verdict?.verdict || '')] || 'tasks.tl.tagVerdict');
   const vText = plainOf(verdict?.verdictText), vNote = plainOf(verdict?.note);
   /* C-44.7：无正文＝verdictText 为空或与动作标签同文，且无 note → 不渲染气泡。 */
   const vEmpty = !((vText && vText !== vTag) || vNote);
-  const vSum = vText && vText !== vTag ? vText : (vNote || vTag);
+  const vSum = plainText(vText && vText !== vTag ? vText : (vNote || vTag));
   const dEmpty = !plainOf(delivery?.evidence) && !Number(delivery?.waitingHuman);
   const dFold = plainOf(delivery?.evidence).length > 90;
   const dNode = delivery && (<div className="pl-tl-msg" data-testid="pl-dyn-msg" data-kind="delivery" data-id={itemKey(delivery)} data-at={String(atOf(delivery))} aria-expanded={dOpen} role="article">
