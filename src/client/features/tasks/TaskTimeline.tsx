@@ -88,7 +88,18 @@ const plainOf = (t: unknown) => String(t || '').replace(/^#{1,6}\s+/gm, '').repl
 /* C-45.6：摘要/标题输出前的兜底清洗——未配对反引号、`**`、残留 `##` 一律去掉。 */
 const plainText = (t: unknown) => plainOf(t).replace(/`+/g, '').replace(/\*+/g, '').replace(/#+/g, '').replace(/\s+/g, ' ').trim();
 /* 摘要：取正文首行/首句（纯文本，≤60 字，单行省略由 CSS 承担）。 */
-const summaryOf = (t: unknown): string => { const p = plainText(t); if (!p) return ''; const first = p.split(/(?<=[。！？!?；;])\s*/)[0] || p; return first.length > 60 ? first.slice(0, 60) : first; };
+/* 摘要截断落在词/路径中时回退到上一个边界（空白或中文句读；西文标点须后接空白）——保证正文从完整字词开始、标题＋正文覆盖原文。 */
+const cutAtBoundary = (p: string, max: number): string => {
+  if (p.length <= max) return p;
+  let k = max;
+  while (k > 0) { const c = p[k - 1], nxt = p[k] ?? '';
+    if (/[\s，。：；！？]/.test(c)) break;
+    if (/[.,:;!?]/.test(c) && (/\s/.test(nxt) || nxt === '')) break;
+    if (/[，。：；！？\s]/.test(nxt)) break;
+    k--; }
+  return (k > 0 ? p.slice(0, k) : p.slice(0, max)).trim();
+};
+const summaryOf = (t: unknown): string => { const p = plainText(t); if (!p) return ''; const first = p.split(/(?<=[。！？!?；;])\s*/)[0] || p; return cutAtBoundary(first, 60); };
 /* 标题已显示的摘要句，正文开头同句不再重复（信息不丢：标题保留；正文从其后开始）。 */
 /* C-45.6：title 与 body 去标记后互含 / 「title = 前缀 + 正文片段」→ 视作重叠，只保留一份。 */
 const overlapLen = (x: string, y: string) => { const max = Math.min(x.length, y.length); for (let n = max; n >= 20; n--) if (y.startsWith(x.slice(x.length - n))) return n; return 0; };
@@ -125,14 +136,13 @@ const stripSummaryPrefix = (body: string, title: string): string => {
   const text = norm.slice(pos).join('');
   if (!text.startsWith(t)) return src;
   let cut = map[pos + t.length - 1] + 1;
-  /* 标题按 60 字截断落在词中 → 延到词边界（句末标点结尾则不延）。 */
+  /* 标题已在词边界截断（summaryOf），这里不再延伸——延伸会吞掉正文开头的路径/标识符导致丢字。 */
   /* 边界＝空白/中文句读，或后接空白或行尾的西文标点（路径里的 `.` 不算边界）。 */
   const atBoundary = (k: number) => { const c = src[k]; if (c === undefined) return true; if (/[\s，。：；！？]/.test(c)) return true; if (/[.,:;!?]/.test(c)) { const n = src[k + 1]; return n === undefined || /[\s]/.test(n); } return false; };
-  if (!/[。！？!?；;]$/.test(t)) while (cut < src.length && !atBoundary(cut)) cut++;
   /* 切点后紧跟的标记符若只是闭合符（其后即边界）一并跳过。 */
   let cj = cut; while (cj < src.length && '#*_`~'.includes(src[cj])) cj++;
   if (cj > cut && atBoundary(cj)) cut = cj;
-  return src.slice(cut).replace(/^[\s，,。.：:；;]+/, '');
+  return src.slice(cut).replace(/^[\s，。：；]+/, '');
 };
 /* C-47.9：展开/收起改为无边框文字链（默认 muted，hover 品牌色+下划线）。 */
 function ExpandLink({ open, onToggle, testId }: { open: boolean; onToggle: () => void; testId: string }) {
