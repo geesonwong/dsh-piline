@@ -75,7 +75,8 @@ const plainOf = (t: unknown) => String(t || '').replace(/[#>*_`~\[\]()|-]/g, '')
 function Collapsible({ summary, children, msgOpen, onToggle, empty, foldable = true }: { summary: React.ReactNode; children: React.ReactNode; msgOpen: boolean; onToggle: () => void; empty?: boolean; foldable?: boolean }) {
   /* C-44.7：无可显示内容 → 不渲染气泡与展开按钮。C-45.4：没有「折叠后未显示的内容」（foldable=false）→ 直接显示全文、不渲染展开按钮。 */
   if (empty) return null;
-  if (!foldable) return (<React.Fragment>{summary}{children}</React.Fragment>);
+  /* C-45.4：不折叠时只渲染一份完整内容（children 自带全文/标题），不叠加摘要。 */
+  if (!foldable) return (<React.Fragment>{children}</React.Fragment>);
   return (<React.Fragment>
     {summary}
     {open0(msgOpen, children)}
@@ -101,7 +102,7 @@ function Bubble({ item, tag, name, node, engine, body, title, className = '', ch
       <div className="pl-tl-meta" data-testid="pl-dyn-meta"><span className={'pl-chip pl-tl-tag k-' + item.kind}>{tag}</span>{target}{node ? <span className="pl-tl-node">{node}</span> : null}<span className="pl-tl-time">{timeText(atOf(item))}</span></div>
       {!bEmpty ? (<div className="pl-tl-bubble">
         <Collapsible msgOpen={msgOpen} onToggle={() => setMsgOpen(v => !v)} empty={bEmpty} foldable={bFold} summary={<div className="pl-tl-sum">{title ? <span className="pl-tl-title">{title}</span> : null}{!title ? <span className="pl-tl-sumtxt">{sumText}</span> : null}</div>}>
-          <div className="pl-tl-body"><div className="pl-md pl-tl-text" data-testid="pl-dyn-msg-text" dangerouslySetInnerHTML={{ __html: renderMarkdown(body) }} /></div>
+          <div className="pl-tl-body">{title && plainOf(body) && plainOf(body) !== plainOf(title) ? <div className="pl-tl-title">{title}</div> : null}{plainOf(body) ? <div className="pl-md pl-tl-text" data-testid="pl-dyn-msg-text" dangerouslySetInnerHTML={{ __html: renderMarkdown(body) }} /> : null}</div>
         </Collapsible>
       </div>) : null}
     </div>
@@ -158,7 +159,7 @@ function ConsultBubble({ item, sessionId }: { item: UiRow; sessionId?: string })
     <div className="pl-tl-main">
       <div className="pl-tl-meta" data-testid="pl-dyn-meta"><span className="pl-chip pl-tl-tag k-consult">{tr('tasks.tl.tagConsult')}</span>{target}{node ? <span className="pl-tl-node">{node}</span> : null}<span className="pl-tl-time">{timeText(atOf(item))}</span></div>
       {!cEmpty ? (<div className="pl-tl-bubble">
-        <Collapsible msgOpen={msgOpen} onToggle={() => setMsgOpen(v => !v)} empty={cEmpty} summary={<div className="pl-tl-sum"><span className="pl-tl-sumtxt">{sumText}</span></div>}>
+        <Collapsible msgOpen={msgOpen} onToggle={() => setMsgOpen(v => !v)} empty={cEmpty} foldable={cFold} summary={<div className="pl-tl-sum"><span className="pl-tl-sumtxt">{sumText}</span></div>}>
           <div className="pl-tl-body">
             {item.body ? <FoldBody text={String(item.body)} forceOpen /> : null}
             {replied ? <div className="pl-tl-reply" data-testid="pl-dyn-reply"><span className="pl-tl-replywho">{humanAgentOf(sessionId).displayName}</span><FoldBody text={String(item.replyText || '')} forceOpen />{item.repliedAt ? <span className="pl-tl-time">{tr('tasks.tl.answeredAt', { t: timeText(atOf({ at: item.repliedAt } as UiRow)) })}</span> : null}</div> : null}
@@ -210,7 +211,7 @@ function VerdictMessages({ delivery, verdict, taskId, humanAgent }: { delivery: 
         <Collapsible msgOpen={vOpen} onToggle={() => setVOpen(v => !v)} empty={vEmpty} foldable={false} summary={<div className="pl-tl-sum"><span className="pl-tl-sumtxt">{vSum}</span></div>}>
           <div className="pl-tl-body">
             {verdict?.verdictText ? <div className="pl-md pl-tl-text" data-testid="pl-dyn-msg-text" dangerouslySetInnerHTML={{ __html: renderMarkdown(String(verdict.verdictText)) }} /> : null}
-            {verdict?.note ? <div className="pl-md pl-tl-text pl-tl-note-extra" data-testid="pl-dyn-reply" dangerouslySetInnerHTML={{ __html: renderMarkdown(String(verdict.note)) }} /> : null}
+            {verdict?.note && !(vText && plainOf(verdict.note).includes(vText)) ? <div className="pl-md pl-tl-text pl-tl-note-extra" data-testid="pl-dyn-reply" dangerouslySetInnerHTML={{ __html: renderMarkdown(String(verdict.note)) }} /> : null}
           </div>
         </Collapsible>
       </div>) : null}
