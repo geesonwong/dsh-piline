@@ -65,6 +65,19 @@ test('C-15c-10（L1 S4 补样本）：句中路径前为中文标点/左开括�
   assert.equal(preLink('前缀：/Volumes/My Dir 后'), '前缀：/Volumes/My Dir 后');
 });
 
+test('C-16 断言 2（L1 S4 补）：前文已有链接时，后置围栏代码块/行内代码内原文不被改写；对照组（前文无链接）同样不改写', () => {
+  const fence = '\n\n```\n/Volumes/My Dir/x.md\n/Volumes/WorkSpace/CodeProjects/dsh-piline/docs/README.md\nhttp://127.0.0.1:54400/x?a=1\n```';
+  const linked = '[/Volumes/My Dir/x.md](/Volumes/My%20Dir/x.md)';
+  // 前文有链接（曾因替换后索引失配把围栏内路径改写）
+  assert.equal(preLink('见 /Volumes/My Dir/x.md 完' + fence), '见 ' + linked + ' 完' + fence);
+  // 对照组：前文无链接
+  assert.equal(preLink('见 完' + fence), '见 完' + fence);
+  // 行内代码：前文有链接时同样不改写
+  assert.equal(preLink('见 /Volumes/My Dir/x.md 完，再看 `/Volumes/My Dir/x.md`'), '见 ' + linked + ' 完，再看 `/Volumes/My Dir/x.md`');
+  // 既有 Markdown 链接后置代码块：链接本身不被拆、代码块不改写
+  assert.equal(preLink('[label](/Volumes/My Dir/x.md)' + fence), '[label](/Volumes/My Dir/x.md)' + fence);
+});
+
 test('v2 规则维持：./ ../ 单段可、多级完整、域名不识别、日期与读写词不链', () => {
   assert.equal(preLink('路径 docs/README.md 与 ./x/y.txt'), '路径 [docs/README.md](docs/README.md) 与 [./x/y.txt](./x/y.txt)');
   assert.equal(preLink('../a/b/c.md'), '[../a/b/c.md](../a/b/c.md)');

@@ -109,6 +109,8 @@ const rawOf = (s: string, i: number, j: number) => s.slice(i, j);
 const LAST_SEG_EXT = (s: string) => { const seg = s.slice(s.lastIndexOf('/') + 1); return /^[\w@ %./\u4e00-\u9fff-]*[\w\u4e00-\u9fff-]\.[A-Za-z0-9]{1,10}$|^\.[A-Za-z0-9]{1,10}$/.test(seg); };
 const PRECED_OK = /(^|[\s（(\[【「『“‘"'《<，。、；：！？])$/;
 export const preLink = (src: string): string => {
+  /* 保护区（围栏/行内代码、既有 Markdown 链接）用**原文**索引；扫描也在原文上做，只记录命中区间，最后一次性拼装。
+     此前在 rest 上边扫边替换，替换后 rest 变长、与原文保护区索引失配——前文已有链接时，后置围栏代码块会被改写（C-16 断言 2）。 */
   const protectedSpans: Array<[number, number]> = [];
   for (const m of src.matchAll(/```[\s\S]*?```|~~~[\s\S]*?~~~|`[^`\n]+`|\[[^\]\n]*\]\([^)\n]*\)|!\[[^\]\n]*\]\([^)\n]*\)/g)) protectedSpans.push([m.index ?? 0, (m.index ?? 0) + m[0].length]);
   const inProtected = (i: number) => protectedSpans.some(([a, b]) => i >= a && i < b);
@@ -117,44 +119,48 @@ export const preLink = (src: string): string => {
   const startOK = (c: string) => /^(\/|~\/|\.{1,2}\/)/.test(c) || !/^[^/]*\./.test(c.split('/')[0]);
   const acceptSpaced = (c: string) => startOK(c) && LAST_SEG_EXT(c);
   const acceptPlain = (c: string) => (/^(\/|~\/)/.test(c) ? !!barePathIn(c) : !!relativePathIn(c));
-  let out = '', rest = src;
-  for (;;) {
-    let best: { at: number; raw: string; href: string } | null = null;
-    for (let i = 0; i < rest.length; i++) {
-      if (inProtected(i)) continue;
-      if (!PRECED_OK.test(rest.slice(0, i))) continue;
-      if (!/^[/~.A-Za-z0-9_]$/.test(rest[i])) continue;
-      /* 按「硬边界分隔符」切 token，逐 token 累加候选：末段带扩展名即收口（C-15c）；
-         首个空格处若候选已满足 T020/v2 规则则收口（不含空格路径维持旧行为），否则若形态可延伸则吃掉空格继续。 */
-      const pieces = rest.slice(i).split(/([\s、。，；：！？）】》」』”’)\]},;:!?"])/);
-      let cur = '', bestHere: string | null = null, bestCut = '', fallback: string | null = null, extended = false;
-      for (let k = 0; k < pieces.length; k++) {
-        const piece = pieces[k];
-        if (!piece) continue;
-        if (HARD.test(piece)) {
-          if (piece === ' ' && cur.includes('/')) {
-            { const st = stripTrailingPunct(cur); if (!fallback && st && acceptPlain(st)) fallback = st; }
-            const next = pieces[k + 1] || '';
-            if (startOK(cur) && !/[（(\[【「『“"'《<，。、；：！？]/.test(cur) && /^[/~.\w\u4e00-\u9fff]/.test(next)) { extended = true; cur += ' '; continue; }
-            break;
-          }
+  const hits: Array<{ at: number; len: number; href: string }> = [];
+  for (let i = 0; i < src.length; i++) {
+    if (inProtected(i)) continue;
+    if (!PRECED_OK.test(src.slice(0, i))) continue;
+    if (!/^[/~.A-Za-z0-9_]$/.test(src[i])) continue;
+    /* 按「硬边界分隔符」切 token，逐 token 累加候选：末段带扩展名即收口（C-15c）；
+       首个空格处若候选已满足 T020/v2 规则则收口（不含空格路径维持旧行为），否则若形态可延伸则吃掉空格继续。 */
+    const pieces = src.slice(i).split(/([\s、。，；：！？）】》」』”’)\]},;:!?"])/);
+    let cur = '', bestHere: string | null = null, bestCut = '', fallback: string | null = null, extended = false, consumed = 0;
+    for (let k = 0; k < pieces.length; k++) {
+      const piece = pieces[k];
+      if (!piece) continue;
+      consumed += piece.length;
+      if (HARD.test(piece)) {
+        if (piece === ' ' && cur.includes('/')) {
+          { const st = stripTrailingPunct(cur); if (!fallback && st && acceptPlain(st)) fallback = st; }
+          const next = pieces[k + 1] || '';
+          if (startOK(cur) && !/[（(\[【「『“‘"'《<，。、；：！？]/.test(cur) && /^[/~.\w\u4e00-\u9fff]/.test(next)) { extended = true; cur += ' '; continue; }
           break;
         }
-        cur += piece;
-        const cand = stripTrailingPunct(cur);
-        if (cand && acceptSpaced(cand)) { bestHere = cand; bestCut = cur; break; }
+        break;
       }
-      const strippedCur = stripTrailingPunct(cur);
-      let finalRaw = bestHere || (!extended ? fallback : null);
-      if (!finalRaw && !extended && strippedCur && strippedCur.includes('/') && acceptPlain(strippedCur)) finalRaw = strippedCur;
-      if (finalRaw && finalRaw.includes('/') && acceptPlain(finalRaw) || finalRaw && acceptSpaced(finalRaw)) { best = { at: i, raw: bestCut || finalRaw, href: finalRaw }; break; }
+      cur += piece;
+      const cand = stripTrailingPunct(cur);
+      if (cand && acceptSpaced(cand)) { bestHere = cand; bestCut = cur; break; }
     }
-    if (!best) { out += rest; break; }
-    out += rest.slice(0, best.at);
-    out += '[' + best.href + '](' + best.href.replace(/ /g, '%20') + ')';
-    rest = rest.slice(best.at + best.raw.length);
+    const strippedCur = stripTrailingPunct(cur);
+    let finalRaw = bestHere || (!extended ? fallback : null);
+    if (!finalRaw && !extended && strippedCur && strippedCur.includes('/') && acceptPlain(strippedCur)) finalRaw = strippedCur;
+    if (finalRaw && finalRaw.includes('/') && acceptPlain(finalRaw) || finalRaw && acceptSpaced(finalRaw)) {
+      hits.push({ at: i, len: (bestCut || finalRaw).length, href: finalRaw });
+      i = i + (bestCut || finalRaw).length - 1; // 跳过本次命中，继续向后找
+    }
   }
-  return out;
+  if (!hits.length) return src;
+  let out = '', last = 0;
+  for (const h of hits) {
+    if (h.at < last) continue; // 防御：命中区间重叠时丢弃后者
+    out += src.slice(last, h.at) + '[' + h.href + '](' + h.href.replace(/ /g, '%20') + ')';
+    last = h.at + h.len;
+  }
+  return out + src.slice(last);
 };
 
 export function renderMarkdown(text: unknown): string {
