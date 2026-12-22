@@ -5,8 +5,9 @@
    resolved ONCE from the host factory require('react'), classic JSX runtime,
    inline .css text + .json, wrapped in window.__ModuleLoader__.load(...). */
 import { build } from 'esbuild';
-import { mkdirSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { inputHashes } from './build-inputs.mjs';
 
 /* 版本号唯一真身是 package.json；构建期把它替换进 __PLUGIN_VERSION__，
    避免 Host 里再硬编码一份（历史上 0.9.0 散落四处，改版本必漏）。 */
@@ -164,3 +165,14 @@ await build({
   },
   logLevel: 'info',
 });
+
+/* 构建新鲜度戳（commit 档门禁 lib-fresh 的事实源）：对全部构建输入算哈希写入
+   lib/.build-stamp.json；门禁重算比对，改源码未重建的提交会被拦截。
+   输入清单与哈希逻辑在 scripts/build-inputs.mjs，与门禁检查器共用同一正本。 */
+const inputs = inputHashes();
+writeFileSync('lib/.build-stamp.json', `${JSON.stringify({
+  version: PLUGIN_VERSION,
+  builtAt: new Date().toISOString(),
+  inputs: { algorithm: 'sha256', files: inputs },
+}, null, 2)}\n`);
+console.log(`build stamp: ${Object.keys(inputs).length} input files -> lib/.build-stamp.json`);
