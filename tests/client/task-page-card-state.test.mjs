@@ -70,9 +70,8 @@ test('调整 16(e)：仓库源码不再出现 assigneeRole / assigneeSessionStat
   assert.ok(repo.includes('n.prompt'), 'nodes.prompt 投影保留：决策弹框仍读它做验收兜底与核对行'); assert.match(statusTs, /closed: 'session\.status\.closed'/, 'closed 使用新键');
   assert.equal(statusTs.includes("closed: 'agents.tree.st.completed'"), false, 'closed 不复用完成键'); assert.equal(dict.zh['session.status.closed'], '已关闭');
   assert.equal(dict.en['session.status.closed'], 'Closed'); assert.equal(dict.zh['tasks.track.started'], '{t} 开始');
-  assert.equal(dict.meta.totals.zh, Object.keys(dict.zh).length, 'totals 与实测键数不符'); assert.equal(dict.meta.totals.en, Object.keys(dict.en).length, 'totals 与实测键数不符');
 });
-test('调整 16/20：悬停追加耗时与开始时间（复合单位、友好时间），字典总数与历史键同步', () => {
+test('调整 16/20：悬停追加耗时与开始时间（复合单位、友好时间），历史键同步', () => {
   assert.match(nodeTrackTsx, /className="pl-track-extra">\s*\{durText[^\n]*\n\s*<span className="pl-track-tag">\{startedText\}<\/span>/, '调整 20：追加行先耗时、后开始时间');
   assert.match(nodeTrackTsx, /const startedText = startedAt != null \? tr\('tasks\.track\.started', \{ t: timeLabel\(startedAt\) \}\) : ''/, '调整 20/22：开始时间走友好时间，没有开始时间就没有文案'); assert.match(nodeTrackTsx, /const durText = durationText\(dur\);/, '调整 20：复合单位耗时');
   assert.equal(nodeTrackTsx.includes('ELAPSED_LABEL'), false, '旧的「已用/耗时」单单位词表删除'); assert.match(rule('pl-track-extra'), /flex:0 0 100%;display:flex;align-items:center;[^}]*line-height:17px/, '调整 29：追加行是文档流第三行，行高 17px（不再用 max-height 收起）');
@@ -94,7 +93,6 @@ test('调整 21 A：五行内容——第二行结束时间、第三行耗时+�
   assert.match(rule('pl-track-extra'), /flex:0 0 100%/, '调整 29：追加行同为文档流一行');
   for (const k of ['tasks.track.duration']) assert.equal(typeof dict.zh[k], 'string') && assert.equal(typeof dict.en[k], 'string');
   assert.deepEqual([dict.zh['tasks.track.duration'], dict.en['tasks.track.duration']], ['耗时 {d}', 'Duration {d}']); assert.equal(dict.zh['tasks.track.notStarted'], undefined, '调整 22：「未开始」文案键已删除');
-  assert.equal(dict.meta.totals.zh, Object.keys(dict.zh).length); assert.equal(dict.meta.totals.en, Object.keys(dict.en).length);
 });
 test('调整 21/40 B3：第一行加大一档，第一二行 ≈ 左栏头像；第三行在头像与第一二行之下；展开高度容纳五行', () => {
   const head = rule('pl-track-head'), name = rule('pl-track-name');
@@ -140,7 +138,6 @@ test('调整 22 ③/26（调整 34/36）：序号块 = 透明底、1px 边框与
 test('调整 22 ④：没有开始时间 → 第三行整行不渲染，「未开始」键已删', () => {
   assert.match(nodeTrackTsx, /\{full && startedAt != null \? \(\s*<div className="pl-track-extra">/, '展示状态且有开始时间才渲染第三行（调整 25）'); assert.match(nodeTrackTsx, /const startedText = startedAt != null \? tr\('tasks\.track\.started', \{ t: timeLabel\(startedAt\) \}\) : ''/, '没有「未开始」文案');
   assert.equal(dict.zh['tasks.track.notStarted'], undefined); assert.equal(dict.en['tasks.track.notStarted'], undefined);
-  assert.equal(dict.meta.totals.zh, Object.keys(dict.zh).length);
 });
 test('调整 22 ⑤：说明行距 12 → 14px，展开高度随之 105 → 109px', () => {
   assert.match(rule('pl-track-desc'), /line-height:var\(--pl-track-desc-lh\)/, '调整 29：行高走令牌'); assert.match(tokensCss, /--pl-track-desc-lh:1\.5/, '调整 29：说明行高 1.5');

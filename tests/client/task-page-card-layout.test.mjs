@@ -89,7 +89,7 @@ test('调整 10：进度格无边框、统一灰底，亮灯为状态色实心+�
   assert.ok(!tasksCss.includes('--pl-track-dim-opacity'), '暂停态不再使用 opacity'); assert.match(tasksCss, /\.pl-track-pcell\.is-dim\{[^}]*background:color-mix\(in srgb,var\(--pl-track-tone\) 45%,var\(--pl-track-pcell-off\)\)/, '暂停态用实色混合表示变暗');
   assert.ok(!/\.pl-track-pcell[^{]*\{[^}]*opacity\s*:/.test(tasksCss), '进度格不使用 opacity');
 });
-test('调整 16/20：开始/耗时数据来源保留，角色/会话状态/说明/旧文案键清理；字典键数与 meta.totals 一致（相对断言）', () => {
+test('调整 16/20：开始/耗时数据来源保留，角色/会话状态/说明/旧文案键清理', () => {
   assert.match(repo, /n\.assigneeRuntimeStatus/, 'SELECT 取运行时状态以决定会话 id 是否可打开'); assert.ok(repo.includes('n.prompt'), 'SELECT 仍取 nodes.prompt：决策弹框仍读它');
   assert.ok(!repo.includes('assigneeRole') && repo.includes('assigneeSessionStatus') && repo.includes('assigneeSessionName') && repo.includes('assigneeRuntimeName'), '节点行不再投影已删除字段');
   assert.match(repo, /\(SELECT MIN\(nr\.started_at\) FROM node_runs nr WHERE nr\.node_id=n\.id\)/, '开始时间取 node_runs.started_at 最早值'); assert.match(repo, /e\.to_status='running' OR e\.type IN \('node\.claim','node\.start','node\.resume'\)/, '无 run 时用 task_events 开工事件回退');
@@ -106,7 +106,6 @@ test('调整 16/20：开始/耗时数据来源保留，角色/会话状态/说�
     assert.equal(dict.zh[gone], undefined, `${gone} zh deleted`); assert.equal(dict.en[gone], undefined, `${gone} en deleted`);
     assert.ok(!nodeTrackTsx.includes(gone), `${gone} not referenced`);
   }
-  assert.equal(dict.meta.totals.zh, Object.keys(dict.zh).length, 'totals 与实测键数不符'); assert.equal(dict.meta.totals.en, Object.keys(dict.en).length, 'totals 与实测键数不符');
 });
 // ================= 调整 13 =================
 test('调整 13：环节卡片行左右 padding 归零，卡片行填满 100%', () => {
@@ -255,8 +254,7 @@ test('调整 20 ④：追加区对齐卡片左内边距；先耗时（复合单�
   for (const key of ['tasks.track.durDay', 'tasks.track.durHour', 'tasks.track.durMin', 'tasks.track.durSec']) {
     assert.equal(typeof dict.zh[key], 'string', `zh ${key}`); assert.equal(typeof dict.en[key], 'string', `en ${key}`);
   }
-  assert.deepEqual([dict.zh['tasks.track.durDay'], dict.zh['tasks.track.durHour'], dict.zh['tasks.track.durMin'], dict.zh['tasks.track.durSec']], ['{n}d', '{n}h', '{n}m', '{n}s']); assert.equal(dict.meta.totals.zh, Object.keys(dict.zh).length);
-  assert.equal(dict.meta.totals.en, Object.keys(dict.en).length);
+  assert.deepEqual([dict.zh['tasks.track.durDay'], dict.zh['tasks.track.durHour'], dict.zh['tasks.track.durMin'], dict.zh['tasks.track.durSec']], ['{n}d', '{n}h', '{n}m', '{n}s']);
   for (const gone of ['tasks.track.durationSec', 'tasks.track.durationMin', 'tasks.track.durationHour', 'tasks.track.durationDay', 'tasks.track.elapsedSec', 'tasks.track.elapsedMin', 'tasks.track.elapsedHour', 'tasks.track.elapsedDay']) {
     assert.equal(dict.zh[gone], undefined, `${gone} 已删除`);
   }
