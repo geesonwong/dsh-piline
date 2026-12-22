@@ -307,3 +307,23 @@
 - **现象**：`url(#fragment)` 形态的 SVG 片段引用（clip-path／mask）会被当成十六进制色值命中；当前 5 份样式表没有这类写法，不影响现有基线，但后续引入即误报。
 - **建议**：命中前剔除 `url(#…)` 片段引用，或在自测里加反例。
 - **状态**：待评估
+
+## TD-T024-03 · `workspace-files-menu.test.mjs` 硬读仓根 `node_modules`，git worktree 无依赖时整条测试失败
+
+- **发现于**：T024 · S4 验收 · 2026-12-23
+- **位置**：`tests/client/workspace-files-menu.test.mjs:182-183`
+- **现象**：测试用 `join(ROOT, 'node_modules/react/umd/react.production.min.js')` 与 react-dom 对应文件硬读仓根 `node_modules`；git worktree 检出不含 `node_modules`，直接 `ENOENT` 失败。
+- **影响**：S4 在独立复核 worktree 跑全量测试时需临时建 `node_modules` 目录＋两条软链才能通过（未入库）；其他 worktree／CI 无依赖时同样会红。
+- **证据**：`.piline/tasks/261222-T024/evidence/S4/td-t024-03-node-modules-required.log`（干净 worktree 跑该文件：2 条，1 pass / 1 fail，ENOENT）。
+- **建议**：测试改为从 `import.meta.resolve('react/umd/...')` 或 `createRequire(import.meta.url).resolve(...)` 解析依赖路径，避免依赖 cwd/worktree 的 `node_modules` 目录形态。
+- **状态**：待评估
+
+## TD-T024-04 · T020 无空格绝对路径尾部贴着中文标点/括号时会把后缀吞进 href
+
+- **发现于**：T024 · S4 页面取证 · 2026-12-23
+- **位置**：`src/client/lib/text-utils.ts` 的 `BARE_PATH_RE` / `stripTrailingPunct`（T020 遗留的裸绝对路径识别）
+- **现象**：T002 时间线 ask 选项标签「按候选三件存 /Volumes/Backup/dsh-piline/v0.4.0/（推荐）」经统一渲染后生成链接，href 为 `/Volumes/Backup/dsh-piline/v0.4.0/%EF%BC%88%E6%8E%A8%E8%8D%90`，把中文全角括号与「推荐」吞进了路径。
+- **影响**：C-15c 冻结口径下「不含空格的绝对路径维持 T020 既有行为」，T024 未改该行为；T024 把选项标签接入统一渲染后，这类历史选项会显示错误链接，点开可能定位不到原路径。
+- **证据**：`.piline/tasks/261222-T024/evidence/S4/c14-b5-T002.json`（页面真实 DOM 的链接文字与 href）。
+- **建议**：另立卡统一「无空格绝对路径在中文标点/括号处收尾」的口径，并回归 T020 的路径剥离测试。
+- **状态**：待评估
