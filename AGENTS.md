@@ -23,7 +23,7 @@
 
 | 事实 | 说明 |
 |---|---|
-| 类型系统 | 全仓 `tsconfig.json` **`strict: true`**，108 个 TS/TSX 源文件 0 error（另有 6 份 CSS）。禁 `any` 兜底、禁 `@ts-ignore`（确需时须在提交说明写明理由）。 |
+| 类型系统 | 全仓 `tsconfig.json` **`strict: true`**，111 个 TS/TSX 源文件 0 error（另有 6 份 CSS）。禁 `any` 兜底、禁 `@ts-ignore`（确需时须在提交说明写明理由）。 |
 | 构建 | `node scripts/build.mjs`：清空重建 `lib/`。逐文件编译 `src/shared/**`、`src/host/**`、`src/entry.ts` → `lib/index.js`；用 `single-host-react` 插件打包 `src/client/index.tsx` → `lib/client.js`。 |
 | 前端形态 | **Classic JSX**（非 automatic runtime）。全包只允许 **1 次 `require('react')`**，由构建插件保证；新增组件一律 `import React from 'react'` 走同一入口。 |
 | CSS | 6 份独立 CSS（`tokens / primitives / tasks / workflow / agents-skills / settings-gate`），由构建脚本以 text loader 内联。禁新增第 7 份全局样式表。 |

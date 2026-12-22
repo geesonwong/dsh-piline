@@ -126,7 +126,7 @@
 | `bounded-map.ts` | 全仓唯一 `BoundedMap`（host change-bus 与 client store 共用） |
 | `runner-assets.ts` | Runner 外部片段清单唯一真身：六个外部片段名（4 个调度动作 + summit/meditate 两个终态循环）、资产文件名与静态路由路径 helper（内联的 run 不在清单）；Host 路由白名单与 Client 片段源同源 |
 
-### 2.6 `src/client/`（54 TS/TSX + 6 CSS）— 统一底座与高内聚域模块
+### 2.6 `src/client/`（63 TS/TSX + 6 CSS）— 统一底座与高内聚域模块
 
 | 目录 | 文件与职责 |
 |---|---|
