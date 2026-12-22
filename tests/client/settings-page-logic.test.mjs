@@ -142,6 +142,4 @@ test('i18n: the 16 new ws.* keys exist in zh and en with the same placeholder se
     assert.ok(dict.zh[k] && dict.zh[k].trim(), `zh ${k}`);
     assert.ok(dict.en[k] && dict.en[k].trim(), `en ${k}`);
   }
-  assert.equal(dict.meta.totals.zh, Object.keys(dict.zh).length);
-  assert.equal(dict.meta.totals.en, Object.keys(dict.en).length);
 });

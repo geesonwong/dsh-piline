@@ -139,6 +139,7 @@
 - **状态**：待评估
 - **更新 2026-12-22**：状态：待评估 → 已立项 T024（T024 需求文档 `docs/product/requirements/T024.md` 引用本条）
 - **更新 2026-12-22**：状态：已立项 T024 → 已修复 T024@491ba2b（定稿值只留 agent-tree-row-ui 一处，其余改相对断言；甲/乙/丙三探针留证）
+- **更新 2026-12-23（彻底解决）**：定稿值断言连同变更历史注释一并删除（`2ed47bf`）；全仓唯一权威断言收拢到 `tests/client/i18n.test.mjs`「dictionary: zh and en key sets are identical and totals match meta」（zh/en 键集合一致 ＋ 与 `meta.totals` 相符的相对断言），其余文件 8 处重复的 totals 断言删除；`grep -rn "meta.totals" tests/` 实测只剩 `i18n.test.mjs` 一处。原四个位置文件已按主题拆分改名（agent-tree-row-ui → `session-status-tone`；task-page-card-layout / task-page-card-state → `task-track-*` 五件；task-page-list-dock → `task-inbox-dock` / `task-list-table` / `task-session-open`），新增字典键不再需要改任何测试。
 
 ## TD-T020-03 · 两份测试用文件 URL 反推仓根，路径含非 ASCII 字符时直接报文件不存在
 
@@ -184,7 +185,7 @@
 - **影响**：人想「看着任务详情做裁决」时被弹走，得重新打开抽屉；改前（`2365c7f` 基线构建）即可复现，不是 T018 引入。
 - **证据**：`.piline/tasks/261222-T018/截图/before-drawer-T011-text-buttons.png`（基线构建，T011 抽屉打开）→ 打开 T016 裁决弹框后抽屉消失（`before-dlg-wide-770.png`）；S3 装载页自测亦复现（`harness/log-m4act-after.txt`）。
 - **建议**：抽屉的点外关闭把弹框容器（及其 overlay 挂载点）视为「内部」，或在弹框打开期间暂停抽屉的点外关闭。
-- **状态**：已修复 T022（第一层 `b7ca555`：点外关闭 ignore 限定 `.pl-root, .pl-overlay-host`；彻底修复 `82dee0c`：面板内决策弹框挂在 `.pl-root` 子树而非 `.pl-overlay-host`，`ignoreClose` 增加浮层类名单 `.pl-overlay-host, .pl-ov-scope, .pl-modal`；守卫见 `tests/client/task-page-list-dock.test.mjs` 调用形态断言 ＋ R16 反向断言，引用更新见 S4 第 5 轮报告 §七）
+- **状态**：已修复 T022（第一层 `b7ca555`：点外关闭 ignore 限定 `.pl-root, .pl-overlay-host`；彻底修复 `82dee0c`：面板内决策弹框挂在 `.pl-root` 子树而非 `.pl-overlay-host`，`ignoreClose` 增加浮层类名单 `.pl-overlay-host, .pl-ov-scope, .pl-modal`；守卫见 `tests/client/task-list-table.test.mjs`（原 task-page-list-dock，2026-12-23 拆分改名）调用形态断言 ＋ R16 反向断言，引用更新见 S4 第 5 轮报告 §七）
 
 ## TD-T019-01 · WorkspaceFiles 残留 any 兜底与自写点外关闭
 
@@ -212,7 +213,7 @@
 ## TD-T019-03 · 全仓没有通用的硬编码色值守卫
 
 - **发现于**：T019 · S3 分批开发 · 2026-12-22（验收契约 C-28 断言 3 补正记录 3）
-- **位置**：`tests/client/typography.test.mjs`（排版守卫）；`tests/unit/runner-clips-assets.test.mjs`、`tests/client/task-page-list-dock.test.mjs`（两处只查各自局部块的 hex）
+- **位置**：`tests/client/typography.test.mjs`（排版守卫）；`tests/unit/runner-clips-assets.test.mjs`、`tests/client/task-inbox-dock.test.mjs`（原 task-page-list-dock，2026-12-23 拆分改名；只查各自局部块的 hex）
 - **现象**：排版守卫只查字号（`font-size: Npx`、10/11px 字面量、页面级控件覆盖），不查色值；在 `src/client/styles/tasks.css` 新增块里写 `color:#123456`，`node --test tests/client/typography.test.mjs` 仍 8 pass / 0 fail
 - **影响**：R10「样式只用 `--pl-*` 令牌」里的色值部分只能靠人眼与一次性 grep，长期门禁不覆盖
 - **证据**：`.piline/tasks/261222-T019/S3/m5-evidence/c28-probe.log`（注入色值，rc=0）、`c28-fontsize-probe.log`（同位置注入 `font-size:13px`，红并点名 `8339: .pl-tl-probe{font-size:13px}`）
