@@ -210,6 +210,7 @@
 - **建议**：另立门禁变更条目，做全局色值守卫（扫描 `src/client/styles/*.css` 中令牌块以外的 `#rgb/a`、`rgb()`、`hsl()` 字面量，放行既有存量或按文件逐步清零）；T019 门禁变更清单 G1–G3 不含此项，未自行新增
 - **状态**：待评估
 - **更新 2026-12-22**：状态：待评估 → 已立项 T024（T024 需求文档 `docs/product/requirements/T024.md` 引用本条）
+- **更新 2026-12-22**：状态：已立项 T024 → 已修复 T024@6dddca5（css-color-literal 门禁＋19 行基线冻结）＋c25a95e（中文路径入口修复，C-9b）
 
 ## TD-T019-04 · 不带会话号的工作区 action 会落到某个默认工作区
 
@@ -221,6 +222,7 @@
 - **建议**：另立条目评估：会话号为空时是拒绝（`workspace/unresolved`）还是要求显式传工作区；需先盘清哪些调用方会不带会话号（斜杠命令、外部 HTTP），再定是否加守卫
 - **状态**：待评估
 - **更新 2026-12-22**：状态：待评估 → 已立项 T024（T024 需求文档 `docs/product/requirements/T024.md` 引用本条）
+- **更新 2026-12-22**：状态：已立项 T024 → 已修复 T024@5dc8da4（工作区 action 无 sessionId 拒绝 workspace/unresolved，落点 routes.ts，Neo 批准偏离入 decisions）
 
 ## TD-T020-04 · AGENTS.md「只改 Client 刷新页面即生效」与实测不符
 
@@ -232,4 +234,4 @@
 - **建议**：改文档口径为「改 Client 也需要热重载（关→开）后才对新刷新的页面生效」（动 `AGENTS.md` 与系统 skill，不在 T020 写域）。
 - **状态**：待评估
 - **更新 2026-12-22**：状态：待评估 → 已立项 T024（T024 需求文档 `docs/product/requirements/T024.md` 引用本条）
-- **更新 2026-12-22**：状态：已立项 T024 → 仓内已修复 T024@5c476a0（AGENTS.md §1、§8 第 5 步）；仓外 gs-dsh-restart 备份与新版已备好（.piline/skill-backups/20261222-client-reload/、.piline/tasks/261222-T024/skill-new/），覆盖后闭环
+- **更新 2026-12-22**：状态：已立项 T024 → 已修复 T024@5c476a0（AGENTS.md §1、§8 第 5 步）＋仓外 gs-dsh-restart 由 L1 经 Geeson 授权（T024-5 选 A）覆盖完成（覆盖前与备份逐字节核对，现文件与备份差 2 行即口径行），闭环
