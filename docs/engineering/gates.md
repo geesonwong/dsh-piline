@@ -16,7 +16,7 @@
 
 ## 2. 门禁登记表
 
-与 `gates.yaml` 一致（8 条），顺序即执行顺序。机器可读版本见 `gates/README.md`（由 `--generate-readme` 生成）。
+与 `gates.yaml` 一致（9 条），顺序即执行顺序。机器可读版本见 `gates/README.md`（由 `--generate-readme` 生成）。
 
 | ID | 档 | 标题 | 触发面 | 命令 | 自测 | 判据 |
 |---|---|---|---|---|---|---|
@@ -28,6 +28,7 @@
 | `repo-shape` | commit | 仓根一级条目在目录正典白名单内 | `**` | `node gates/node/repo-shape.mjs` | `node --test gates/node/tests/repo-shape.test.mjs` | 退出 0；白名单外 0 个 |
 | `docs-links` | commit | 入口索引类文档的仓内路径存在 | `docs/README.md`、`docs/specs/ia/**` | `node gates/node/docs-links.mjs` | `node --test gates/node/tests/docs-links.test.mjs` | 退出 0；不存在 0 个 |
 | `css-color-literal` | commit | 非令牌样式表硬编码色值基线 | `src/client/styles/**`、`gates/**` | `node gates/node/css-color-literal.mjs` | `node --test gates/node/tests/css-color-literal.test.mjs` | 退出 0；5 份样式表现值≤基线 12/3/2/1/1，超出红并点名「文件:行」；基线在 `gates.yaml` waivers，只减不增，低于基线明示可下调 |
+| `arch-docs-fresh` | commit | 入口文档生成计数区块与源码实测一致（d2/doc-merge，2026-12-23） | `AGENTS.md`、`docs/engineering/architecture.md`、`src/**`、`db/**` | `node gates/node/arch-docs-fresh.mjs` | `node --test gates/node/tests/arch-docs-fresh.test.mjs` | 退出 0；两份入口文档全部 `gen:` 区块与 `scripts/gen-arch-counts.mjs` 实测一致，漂移红并点名「文档 · gen:<id> · 文档值 ≠ 实测值」；文档计数只经生成区块改写，禁手写数字回潮 |
 
 - 前四条的 `test` 字段与 `check` 相同：它们本身就是可复跑的检查，没有更底层的自测层；「会红」由反向探针证明（见 §5 与任务目录证据）。
 - 脚本入口 `npm run gate` ＝ `node gates/run.mjs --tier push`（全量，含 commit 档；`package.json` 只保留这一个门禁脚本）。
@@ -94,6 +95,7 @@ node gates/run.mjs --generate-readme # 由登记源生成 gates/README.md
 | `repo-shape` | 仓根新建白名单外一级目录；没漏探针换成白名单外一级文件 |
 | `docs-links` | 在 `docs/README.md` 写一个不存在的路径；没漏探针写进入口索引表格单元 |
 | `css-color-literal` | 在非令牌样式表加一行 `color:#ff0000;` → 红并点名「文件:行」；盲区探针换 `rgb()/hsl()/#AABBCC80` 与其他文件；反向：`tokens.css` 与令牌块内的字面量不报；基线探针加 2 行红、删 1 行绿并提示可下调 |
+| `arch-docs-fresh` | 手改 `architecture.md` 某个 `gen:` 区块里的数字 → 红并点名该 id 与两侧数值；跑 `node scripts/gen-arch-counts.mjs` 复原 → 复绿 |
 
 ## 6. 新增 / 修改门禁步骤
 

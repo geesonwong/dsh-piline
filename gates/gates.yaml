@@ -68,6 +68,17 @@ gates:
   check: node gates/node/css-color-literal.mjs
   test: node --test gates/node/tests/css-color-literal.test.mjs
   doc: docs/engineering/gates.md
+- id: arch-docs-fresh
+  title: 入口文档生成计数区块与源码实测一致（docs/engineering/gates.md 守卫规则索引 · TD-T023-01）
+  tier: commit
+  trigger:
+  - AGENTS.md
+  - docs/engineering/architecture.md
+  - src/**
+  - db/**
+  check: node gates/node/arch-docs-fresh.mjs
+  test: node --test gates/node/tests/arch-docs-fresh.test.mjs
+  doc: docs/engineering/gates.md
 
 waivers:
 - gate: css-color-literal
