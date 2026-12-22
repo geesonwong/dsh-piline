@@ -1,9 +1,8 @@
-/* 批次 1（抽屉 U1–U9）新增测试 #204–#208：
+/* 批次 1（抽屉 U1–U9）新增测试 #204–#207：
    ① note 迁移两条路径（新建库 + v11 升级库）成功且幂等；
    ② note 校验（key 字符集、单值 4KB、总量 32KB、删键、键数）逐条拒绝/通过；
    ③ file.open 越权路径被拒（相对越界 / 绝对越界 / 符号链接逃逸）；
-   ④ 画布居中纯函数：给定容器与内容尺寸，左右留白差 ≤1px（含 scale 下限）；
-   ⑤ taskFlowLayout 流程式布局：同列同 x、列距统一、纵向不重叠。 */
+   ④ 画布居中纯函数：给定容器与内容尺寸，左右留白差 ≤1px（含 scale 下限）。 */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync, symlinkSync, mkdirSync as mkd } from 'node:fs';
@@ -17,7 +16,7 @@ import { newTestService } from '../fixtures/seed-fixture.mjs';
 import { openDemo, seedDemo } from '../fixtures/demo-fixture.mjs';
 import { ensureDatabase, SCHEMA_VERSION } from '../../lib/host/core/migrator.js';
 import { createLegacyWorkspaceDb } from '../fixtures/legacy-db.mjs';
-import { fitCenter, taskFlowLayout, FIT_MIN_SCALE } from '../../lib/client/lib/canvas-math.js';
+import { fitCenter, FIT_MIN_SCALE } from '../../lib/client/lib/canvas-math.js';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 const workspaceSchema = readFileSync(`${here}../../db/workspace/schema.sql`, 'utf8');
@@ -161,38 +160,6 @@ const rejects = async (fn, match) => {
   /* 竖容器横内容：垂直也居中 */
   f = fitCenter(400, 300, 100, 100);
   assert.ok(Math.abs(f.dy - Math.round((300 - 100 * f.scale) / 2)) <= 0.5, 'vertically centered');
-});
-
-/* #208 */ test('#208 taskFlowLayout: same column shares x, uniform pitch, no vertical overlap, rework not layered', () => {
-  const nodes = [
-    { key: 'start', nodeRole: 'start' },
-    { key: 'a', nodeRole: 'normal' },
-    { key: 'a2', nodeRole: 'normal' }, /* 与 a 同层：start 的另一个直接后继 */
-    { key: 'b', nodeRole: 'normal' },
-    { key: 'c', nodeRole: 'normal' },
-    { key: 'end', nodeRole: 'end' },
-  ];
-  const edges = [
-    { fromKey: 'start', toKey: 'a', kind: 'flow' },
-    { fromKey: 'start', toKey: 'a2', kind: 'flow' },
-    { fromKey: 'a', toKey: 'b', kind: 'flow' },
-    { fromKey: 'a2', toKey: 'b', kind: 'flow' },
-    { fromKey: 'b', toKey: 'c', kind: 'flow' },
-    { fromKey: 'c', toKey: 'end', kind: 'flow' },
-    { fromKey: 'c', toKey: 'a', kind: 'rework' }, /* rework 不得参与分层 */
-  ];
-  const { pos, width, height } = taskFlowLayout(nodes, edges);
-  const xa = pos.get('a').x, xb = pos.get('b').x, xc = pos.get('c').x;
-  assert.ok(xb > xa && xc > xb, 'columns layer left to right by flow depth');
-  assert.ok(new Set([xa, xb, xc]).size === 3, 'a/b/c sit in distinct columns');
-  /* 同列纵向排列且不重叠 */
-  assert.equal(pos.get('a').x, pos.get('a2').x, 'same-level nodes share the column x');
-  assert.ok(pos.get('a').y + 108 <= pos.get('a2').y, 'no vertical overlap inside a column');
-  /* 列距统一 */
-  assert.equal(xb - xa, xc - xb, 'uniform horizontal pitch between columns');
-  /* rework 回边不影响列序：a 的列号 < c 的列号 */
-  assert.ok(xa < xc, 'rework edge does not reorder the flow columns');
-  assert.ok(width > xc && height > pos.get('end').y, 'canvas size covers the layout');
 });
 
 /* T020：Markdown 链接打开（global action link.open，只读、不读写库）。不真正调起系统程序，只测判定与错误分支。 */

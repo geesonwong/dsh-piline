@@ -9,19 +9,19 @@ import React, { useEffect, useRef, useState } from 'react';
 import { tr, useLang, langAttr } from '../../i18n';
 import { usePiline } from '../../store/piline-store';
 import { usePluginTheme } from '../../store/theme';
-import { isPilineSession } from '../../bridge/autoOpen';
+import { isPilineSession, type AutoOpenState } from '../../bridge/autoOpen';
 import { PathIcon } from '../../components/Icons';
-import { decisionCardToTarget, decisionCards, DecisionPanel } from './DecisionPanel';
+import { decisionCardToTarget, decisionCards, DecisionPanel, type DecisionTarget } from './DecisionPanel';
 import type { DecisionCard } from './DecisionPanel';
 import type { UiRow } from '../../lib/types';
 
 /* 全屏决策卡的模块级状态：头部按钮写入「目标标识 + 会话号」，shell.overlay 挂载位读取渲染。
    S4 第 3 轮退回（C-26.1/C-27.2）：不快照 state——挂载位自己用 usePiline 订阅实时 state，
    否则点击时冻结的快照会把「已作答/已失效」的旧 asks 带进弹框（显示「已经处理或不存在」）。 */
-type FullscreenState = { target: any; sessionId: string } | null;
+type FullscreenState = { target: DecisionTarget; sessionId: string } | null;
 const fullscreenStore = { value: null as FullscreenState, listeners: new Set<() => void>() };
 const emitFullscreen = () => { for (const fn of Array.from(fullscreenStore.listeners)) { try { fn(); } catch { /* ignore */ } } };
-export const openFullscreenDecision = (target: any, sessionId: string) => {
+export const openFullscreenDecision = (target: DecisionTarget, sessionId: string) => {
   fullscreenStore.value = { target, sessionId };
   emitFullscreen();
 };
@@ -55,7 +55,7 @@ export function ChatInboxButton({ sessionId, ctx }: UiRow) {
   const { state } = usePiline('workspace', sid || undefined);
   const [pulse, setPulse] = useState(false);
   const prevTotal = useRef<number | null>(null), pulseTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const piline = isPilineSession(state as any, sid);
+  const piline = isPilineSession(state as AutoOpenState, sid);
   const cards = piline && state ? decisionCards(state).slice().sort(byNewest) : [];
   const total = cards.length;
   useEffect(() => {

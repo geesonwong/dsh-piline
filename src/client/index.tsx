@@ -102,8 +102,8 @@ const plugin = {
     try {
       ctx.slots.inject('conversation.session.header.actions', () => ctx.slots.register(
       /* 会话作用域挂载位：宿主渲染 occupant 时 props 为空对象，会话号经 register 的 inject 回调注入（S4 退回清单 §四-1）。 */
-      { name: 'conversation.session.header.utilities', id: 'piline.inbox', order: 900, inject: (sessionId: any) => ({ sessionId: String(sessionId || '') }) },
-      (props: any) => <ChatInboxButton sessionId={props?.sessionId} ctx={ctx} />));
+      { name: 'conversation.session.header.utilities', id: 'piline.inbox', order: 900, inject: (sessionId: unknown) => ({ sessionId: String(sessionId || '') }) },
+      (props: { sessionId?: string } | undefined) => <ChatInboxButton sessionId={props?.sessionId} ctx={ctx} />));
     } catch { /* 宿主版本缺该挂载位时按钮缺席，不阻塞插件（需求 2.4 风险节） */ }
     try {
       ctx.slots.inject('shell.overlay', () => ctx.slots.register({ name: 'shell.overlay', id: 'piline.fullscreenDecision' }, () => <FullscreenDecisionMount />));

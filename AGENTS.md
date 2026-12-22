@@ -23,7 +23,7 @@
 
 | 事实 | 说明 |
 |---|---|
-| 类型系统 | 全仓 `tsconfig.json` **`strict: true`**，100 个 TS/TSX 源文件 0 error（另有 6 份 CSS）。禁 `any` 兜底、禁 `@ts-ignore`（确需时须在提交说明写明理由）。 |
+| 类型系统 | 全仓 `tsconfig.json` **`strict: true`**，108 个 TS/TSX 源文件 0 error（另有 6 份 CSS）。禁 `any` 兜底、禁 `@ts-ignore`（确需时须在提交说明写明理由）。 |
 | 构建 | `node scripts/build.mjs`：清空重建 `lib/`。逐文件编译 `src/shared/**`、`src/host/**`、`src/entry.ts` → `lib/index.js`；用 `single-host-react` 插件打包 `src/client/index.tsx` → `lib/client.js`。 |
 | 前端形态 | **Classic JSX**（非 automatic runtime）。全包只允许 **1 次 `require('react')`**，由构建插件保证；新增组件一律 `import React from 'react'` 走同一入口。 |
 | CSS | 6 份独立 CSS（`tokens / primitives / tasks / workflow / agents-skills / settings-gate`），由构建脚本以 text loader 内联。禁新增第 7 份全局样式表。 |
@@ -42,6 +42,7 @@
 | `src/host/core/` | 底座：`store-manager`（不可变 `WorkspaceContext`）、`db`、`migrator`、`change-bus`、`lock`、`paths`、`errors` | 只被上层依赖；**禁 import repo/domain/transport**；允许 `.prepare(`（底座豁免） |
 | `src/host/repo/` | 数据访问（5 个模块：4 聚合根 `design/execution/session/collab-repo.ts` + `sql-types.ts`）。**SQL 只许出现在 repo/ 与 core/（db/migrator/store-manager 三件底座）** | 入参一律 `WorkspaceContext`，禁全局可变状态 |
 | `src/host/domain/` | 业务规则：`task-engine`、`workflow`、`agent`、`session`、`interaction`、`state`、`skills-config` | 不写 SQL，只调 repo |
+| `src/host/platform/` | 平台适配：宿主机器的系统调用（当前只有 `open-with-system.ts`「用系统默认程序打开」，全 host 唯一引入 `node:child_process` 的地方） | 只依赖 `core/`；**禁 import repo/domain/transport 与根模块**；禁写 `.prepare(`；不含业务判定 |
 | `src/host/transport/` | 接入层：`tools.ts`（48 个原生工具）、`actions.ts`（HTTP action 路由）、`routes.ts`、`commands.ts`（斜杠命令） | **禁写 `.prepare(`**；只做参数解析与委托 |
 | `src/host/service.ts` | 组合根 ＋ 薄门面（224 行）。宿主只认它 | 只做装配与委托，禁写业务逻辑 |
 | `src/host/*.ts`（根） | 组合根 plugin/service、调度 dispatch、提示注入 prompt-section、协议 skills + 2 个 1 行 re-export（routes/tools） | 新业务逻辑不要加到根；新模块直接进分层目录 |
@@ -75,13 +76,14 @@
 
 ---
 
-## §4 四道门禁（每次改动按序全跑）
+## §4 四道门禁（提交钩子跑 commit 档，合入点跑全量）
 
 ```sh
-npm run gate   # = node gates/run.mjs --tier commit：按登记顺序跑全部门禁，失败即停
+npm run gate   # = node gates/run.mjs --tier push：按登记顺序跑全量（commit 档 + push 档），失败即停
 ```
 
 - **唯一登记源与运行器**：四道门禁（类型检查 → 构建 → 全量测试 → 双库不变量）与门禁自检登记在 `gates/gates.yaml`，只由 `node gates/run.mjs` 执行；定向跑法、提交钩子、读数口径与存量守卫清单见 [docs/engineering/gates.md](docs/engineering/gates.md)。
+- **提交钩子只跑 commit 档秒级门禁**：`typecheck`、`gates-selftest`（仅 `gates/**`）、`repo-shape`、`docs-links`；`build`／`tests`／`db-verify` 是 push 档，**合入集成分支前（收口环节）必须跑 `npm run gate` 全量**，红不合入。改源码仍须先重建 `lib/` 再提交（R11）。
 - **顺序不可颠倒**：测试与数据库门禁读 `lib/` 产物，未 build 的结果无效；运行器按登记顺序执行。
 - **失败即停**：禁止用放宽判据、跳过用例、注释守卫换取绿灯；只允许「声明依赖 / 提高判据精度 / 修正判据对象」。
 - **改守卫必须做反向探针**：注入一处故意违规，确认守卫抓红，还原后复绿，再提交。

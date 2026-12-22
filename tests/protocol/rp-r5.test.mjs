@@ -90,10 +90,12 @@ test('R4-A: three skills registered via ctx.skills with non-empty bodies and key
        协议 Skill 与 L1 启动提示词两处都要写明「别重复发、别巡检」。 */
     assert.ok(l1.content.includes('别的环节已向人发出的提问不要重复发') && l1.content.includes('不要用 piline_ask_user 把这些题'), 'piline-l1 forbids re-asking questions another node already sent');
     assert.ok(l1.content.includes('不要再 piline_task_get 巡检任务'), 'piline-l1 tells the L1 to stop polling after node_complete');
+    assert.ok(l1.content.includes('收到里程碑复核请求须当轮处理'), 'piline-l1 tells the L1 to answer milestone reviews in the same turn');
     {
       const lines = l1ProtocolLines().join('\n');
       assert.ok(lines.includes('别的环节已向人发出的提问') && lines.includes('不要重复发'), 'L1 start prompt carries the no-duplicate-ask rule');
-      assert.ok(lines.includes('不要再用 piline_task_get 巡检任务状态'), 'L1 start prompt forbids polling after completing a node');
+  assert.ok(lines.includes('不要再用 piline_task_get 巡检任务状态'), 'L1 start prompt forbids polling after completing a node');
+  assert.ok(lines.includes('收到 L2 的里程碑复核') && lines.includes('须当轮处理'), 'L1 start prompt carries the milestone-review duty');
     }
     const node = registered.find(d => d.name === 'piline-node');
     assert.ok(node.content.includes('piline_consult') && node.content.includes('piline_artifact_put'));

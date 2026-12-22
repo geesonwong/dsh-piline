@@ -16,7 +16,9 @@ import { decisionSuccessToast } from './decisionMessage';
 import { gateSummary, noteRows, blockedReason, gateChoices, gateDefaultChoice, gateSubmitError, type GateChoice } from './gateEvidence';
 import { Avatar } from '../../components/Avatar';
 
-const isStepDone = (st: any) => st === 'done' || st === 'completed';
+/* 决策弹框的打开目标（gate / askBatch / verdict 等形态的宽松记录）。 */
+export type DecisionTarget = Record<string, unknown>;
+const isStepDone = (st: unknown) => st === 'done' || st === 'completed';
 const RESOLVE_ACTIONS = [
   ['resume', 'dp.resolveResume', 'dp.resolveResumeDesc'], ['respawn', 'dp.resolveRespawn', 'dp.resolveRespawnDesc'],
   ['reassign', 'dp.resolveReassign', 'dp.resolveReassignDesc'], ['skip', 'dp.resolveSkip', 'dp.resolveSkipDesc'],
@@ -58,7 +60,7 @@ export function DecisionPanel(props: UiRow) {
   const controlled = props.directTarget !== undefined;
   const panelRef = useRef<HTMLDivElement>(null), anchorRef = useRef<HTMLSpanElement>(null), [busTarget, setBusTarget] = useState<any>(null), [rawChoice, setChoice] = useState('approve'), [dest, setDest] = useState<string | null>(null);
   const target = controlled ? props.directTarget : busTarget;
-  const setTarget = (t: any) => { if (!controlled) setBusTarget(t); };
+  const setTarget = (t: DecisionTarget | null) => { if (!controlled) setBusTarget(t); };
   const [comment, setComment] = useState(''), [step, setStep] = useState(0), [drafts, setDrafts] = useState<Record<string, AskDraft>>({});
   const { busy, error, setError, run } = useAsyncAction();
   /* 「忽略」要二次确认：confirmIgnore=true 时正文换成确认视图，说清忽略代表什么。 */
@@ -402,7 +404,7 @@ export function decisionCards(state: UiRow): DecisionCard[] {
 }
 
 /** 卡片 → 决策弹框 target 的唯一映射（T022 S3：右上角全屏入口与停靠栏卡片共用同一正本，S4 第 4 轮退回）。 */
-export function decisionCardToTarget(card: DecisionCard): any {
+export function decisionCardToTarget(card: DecisionCard): DecisionTarget {
   return card.kind === 'blocked' ? { kind: 'blocked', taskId: card.taskId, nodeId: card.nodeId, reason: card.reason }
     : card.kind === 'heavy' ? { kind: 'gate', taskId: card.taskId, nodeId: card.nodeId }
     : { kind: 'askBatch', batchId: card.batchId, taskId: card.taskId, fromName: card.fromName };
