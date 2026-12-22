@@ -166,6 +166,15 @@ await build({
   logLevel: 'info',
 });
 
+/* TD-T024-05：esbuild 为第三方依赖写的来源注释带相对层级（如 // ../../../../node_modules/.pnpm/...），
+   随检出深度变化，跨检出构建出的 client.js 不同。归一为 // node_modules/ 使产物与检出位置无关。 */
+{
+  const clientPath = 'lib/client.js';
+  const raw = readFileSync(clientPath, 'utf8');
+  const normalized = raw.replace(/^\/\/ (?:\.\.\/)+node_modules\//gm, '// node_modules/');
+  if (normalized !== raw) writeFileSync(clientPath, normalized);
+}
+
 /* 构建新鲜度戳（commit 档门禁 lib-fresh 的事实源）：对全部构建输入算哈希写入
    lib/.build-stamp.json；门禁重算比对，改源码未重建的提交会被拦截。
    输入清单与哈希逻辑在 scripts/build-inputs.mjs，与门禁检查器共用同一正本。 */
