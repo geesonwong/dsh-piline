@@ -55,10 +55,12 @@ export function TaskDetailDrawer(props: UiRow) {
   useEffect(() => () => { dragCleanupRef.current?.(); }, []);
   useEffect(() => { if (rect && panelRef.current) try { ((panelRef.current.querySelector(FOCUSABLE) as HTMLElement | null) || panelRef.current).focus(); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ } }, [rect]);
   useEffect(() => { if (liveTick === seenTick.current) return; seenTick.current = liveTick; setFresh(true); const t = setTimeout(() => setFresh(false), 2000); return () => clearTimeout(t); }, [liveTick]);
-  /* T022 M4（TD-T018-03）：点外关闭限定在插件页作用域——.pl-root 之外（DSH 会话区、输入框、左栏）的点击不收侧栏；
-     决策弹框与遮罩挂在 .pl-overlay-host（不在 .pl-root 子树内），一并算「内部」（C-15/C-17）。面板内的关闭按钮、Esc、点其他任务照常收（C-16）。 */
+  /* T022 M4（TD-T018-03）：点外关闭限定在插件页作用域——.pl-root/.pl-overlay-host 之外（DSH 会话区、输入框、左栏）的点击不收侧栏；
+     决策弹框与遮罩算「内部」（C-17）。注意共用钩子在传 ignore 时不做 contains 判断（S4 退回清单 §四-2）：
+     侧栏内部的按下必须由这里显式忽略，否则侧栏内任意点击都会收起。 */
   const inPluginScope = (t: EventTarget | null): boolean => Boolean((t as Element | null)?.closest?.('.pl-root, .pl-overlay-host'));
-  useOutsideClose(panelRef, closeStable, { active: !editOpen, ignore: t => !inPluginScope(t) });
+  const ignoreClose = (t: EventTarget | null): boolean => !inPluginScope(t) || Boolean(panelRef.current?.contains(t as Node));
+  useOutsideClose(panelRef, closeStable, { active: !editOpen, ignore: t => ignoreClose(t) });
   const terminate = async () => { const r = await act('task.terminate', { taskId: task.id }); if (r.ok) { closeStable(); return; } if (/Unknown action/i.test(r.error || '')) setTermUnsupported(true); };
   const nodes = task.nodes || [];
 

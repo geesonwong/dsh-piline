@@ -24,7 +24,7 @@ const RESOLVE_ACTIONS = [
 ] as const;
 /* T022 M6（需求 2.5 / C-29）：选项去掉圆点／方点标记，只以高亮表示选中；每项带 decision-option 锚点与 data-key。 */
 const OptionRow = ({ label, desc, on, onClick, multi = false, letter, recommended = false }: UiRow) => (
-  <div className={'pl-dp-opt' + (on ? ' on' : '') + (multi ? ' multi' : '')} data-testid="decision-option" {...(letter ? { 'data-key': letter } : {})} {...(pressable(onClick, { role: multi ? 'checkbox' : 'radio', 'aria-checked': on }) as any)}>
+  <div className={'pl-dp-opt' + (on ? ' on' : '') + (multi ? ' multi' : '')} data-testid="decision-option" data-key={letter || ''} {...(pressable(onClick, { role: multi ? 'checkbox' : 'radio', 'aria-checked': on }) as any)}>
     <span className="tx"><span className="l">{letter ? <span className="pl-dp-letter">{letter}</span> : null}{label}{recommended ? <span className="rec">{tr('dp.recommended')}</span> : null}</span>{desc ? <span className="d">{desc}</span> : null}</span></div>
 );
 type AskDraft = { selected: string[]; text: string };
@@ -40,7 +40,7 @@ const loadDrafts = (asks: UiRow[]): Record<string, AskDraft> => {
 };
 const saveDraft = (id: string, d: AskDraft) => { try { localStorage.setItem(DRAFT_PREFIX + id, JSON.stringify(d)); } catch { /* ignore */ } };
 const clearDrafts = (ids: string[]) => { try { ids.forEach(id => localStorage.removeItem(DRAFT_PREFIX + id)); } catch { /* ignore */ } };
-const pruneDrafts = (keep: Set<string>) => { try { const drop: string[] = []; for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i) || ''; if (k.startsWith(DRAFT_PREFIX) && !keep.has(draftIdOf(k))) drop.push(k); } drop.forEach(k => localStorage.removeItem(k)); } catch { /* ignore */ } };
+export const pruneDrafts = (keep: Set<string>) => { try { const drop: string[] = []; for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i) || ''; if (k.startsWith(DRAFT_PREFIX) && !keep.has(draftIdOf(k))) drop.push(k); } drop.forEach(k => localStorage.removeItem(k)); } catch { /* ignore */ } };
 
 /** 插件页统一弹框：重决策（人工环节裁决）与轻询问（一组题逐题作答，最后一次确认提交）。 */
 export function DecisionPanel(props: UiRow) {
@@ -71,6 +71,11 @@ export function DecisionPanel(props: UiRow) {
   const answeredElsewhere = (code: string | undefined) => { if (code !== 'ask/answered') return false; refreshLoadedScopes(); finish(tr('toast.askAnsweredElsewhere')); return true; };
   /* 草稿恢复与丢弃（C-31/C-32）：打开一组询问时按本地存储恢复；已不在待处理序列里的草稿键清掉。 */
   const stateRef = useRef(state); stateRef.current = state;
+  /* C-32.2（S4 退回）：决策卡已不存在（已答/失效/任务关闭）→ 对应草稿立即丢弃，不等下次打开同组。 */
+  useEffect(() => {
+    const asks = ((state?.asks || []) as UiRow[]).filter((m: UiRow) => m && m.status !== 'answered');
+    pruneDrafts(new Set(asks.map((m: UiRow) => String(m.id))));
+  }, [state]);
   useEffect(() => {
     if (!target || target.kind !== 'askBatch') return;
     const asks = ((stateRef.current?.asks || []) as UiRow[]).filter((m: UiRow) => m.batchId === target.batchId && m.status !== 'answered');
@@ -169,7 +174,12 @@ export function DecisionPanel(props: UiRow) {
 
   return (<>{anchor}<div className="pl-modal pl-modal-dp" style={scopedStyle(scope)} onClick={close} role="presentation">
     <div className={'pl-dp-panel' + (isGate ? ' wide' : '')} ref={panelRef} data-testid="decision-dialog" onClick={e => e.stopPropagation()} role="dialog" aria-modal="true" aria-label={title}>
-      <div className="pl-dp-head" data-testid="decision-dialog-head"><span className="pl-dp-title">{title}</span>{task ? <><span className="pl-id">{task.displayId}</span><span className="pl-dp-sub">{task.title}</span></> : null}<span className="pl-spacer" /><button className="pl-button ghost" onClick={close} aria-label={tr('dp.close')}>✕</button></div>
+      <div className="pl-dp-head" data-testid="decision-dialog-head"><span className="pl-dp-title">{title}</span>{task ? <><span className="pl-id">{task.displayId}</span></> : null}
+        {/* T022 M6（C-28，S4 退回 §四-4/5）：询问卡头部＝任务编号 · 提问 Agent（头像与名字）· 第 n／N 题；任务名默认不显示（详情开关里可看）。 */}
+        {isBatch && cur ? <><span className="pl-dp-asker"><Avatar agent={{ name: asker, displayName: asker, avatarSeed: String(cur.actorSeed || asker || 'default') }} size={20} />{asker}</span>
+          <span className="pl-dp-step">{tr('dp.batchStep', { n: cur.seq || step + 1, total: batch.length })}</span></> : null}
+        {task && !isBatch ? <span className="pl-dp-sub">{task.title}</span> : null}
+        <span className="pl-spacer" /><button className="pl-button ghost" onClick={close} aria-label={tr('dp.close')}>✕</button></div>
       {confirmIgnore && isBatch ? (<div className="pl-dp-body">
           <div className="pl-dp-sec">{tr('dp.ignoreConfirmTitle')}</div>
           <div className="pl-dp-bg"><div className="pl-dp-qdetail pl-md" data-testid="decision-dialog-body" dangerouslySetInnerHTML={{ __html: renderMarkdown(tr('dp.ignoreConfirmBody', { name: asker, n: batch.length })) }} /></div>
@@ -224,8 +234,7 @@ export function DecisionPanel(props: UiRow) {
           </div></div></div>
         ) : cur ? (<div className="pl-dp-body">
           {/* T022 M6（C-28）：默认只见提问 Agent（头像与名字）＋第 n／N 题；任务名、环节名、决策卡编号折叠，可点开。 */}
-          <div className="pl-dp-meta"><span className="pl-dp-asker"><Avatar agent={{ name: asker, displayName: asker, avatarSeed: String(cur.actorSeed || asker || 'default') }} size={20} />{tr('dp.askedBy', { name: asker })}</span>
-            <span className="pl-dp-step">{tr('dp.batchStep', { n: cur.seq || step + 1, total: batch.length })}</span>
+          <div className="pl-dp-meta">
             <button type="button" className="pl-mini" data-testid="decision-dialog-detail-toggle" aria-expanded={askDetailOpen} onClick={() => setAskDetailOpen(v => !v)}>{tr('dp.detailToggle')}</button>
             {askDetailOpen ? <span className="pl-dp-detail">
               {task ? <span className="pl-chip">{task.displayId} {task.title}</span> : null}

@@ -195,7 +195,7 @@ export function AgentProfile({ agent, isNew, scope, graphs, act, busy, catalog, 
       <button className="pl-mini" onClick={() => setLeave(false)}>{tr('common.cancel')}</button></div> : null}
     <div className="pl-agent-detail-grid">
       <div className="pl-agent-block">
-        <div className="pl-agent-identity"><Avatar agent={{ ...agent, ...f, avatarSeed: f.avatarSeed, avatarColor: f.avatarColor }} size="big" />
+        <div className="pl-agent-identity"><span data-testid="agent-avatar" className="pl-agent-avatar-slot"><Avatar agent={{ ...agent, ...f, avatarSeed: f.avatarSeed, avatarColor: f.avatarColor }} size="big" /></span>
           <div className="who"><div className="n">{f.displayName || tr('common.unnamed')}</div><div className="s">{human ? tr('agents.humanGateBadge') : (f.slug || agent?.name || '—')}</div></div>
           {readOnly ? null : <button className="pl-mini" data-testid="agent-btn-random-avatar" onClick={shuffleAvatar}>{tr('common.shuffle')}</button>}</div>
         {readOnly ? null : <PalettePicker value={f.avatarColor} onPick={(c: string) => set('avatarColor', c)} />}
