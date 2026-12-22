@@ -1,4 +1,5 @@
 // T014 S1 守卫：import 图分层与环（ST-01/ST-02）＋ `: any` / `as any` 棘轮（ST-04）。
+// T023（TD-T020-01）追加：ST-07 domain 层不得有进程副作用（M1）；ST-02 增 platform 层向内依赖规则（M2）。
 // 只允许「声明依赖/提高精度」；基线取 R1 实测（1891 / 28），只降不升。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -67,7 +68,7 @@ test('ST-01 src 相对 import 图无环（SCC>1 = 0）', () => {
   assert.deepEqual(sccs.map(c => c.map(f => relative(SRC, f))), []);
 });
 
-test('ST-02 repo 不向上 import；core 不 import repo/domain/transport', () => {
+test('ST-02 repo 不向上 import；core / platform 不 import repo/domain/transport（platform 也不 import host 根模块）', () => {
   const violations = [];
   for (const file of listFiles(join(SRC, 'host'))) {
     const rel = relative(SRC, file);
@@ -75,7 +76,20 @@ test('ST-02 repo 不向上 import；core 不 import repo/domain/transport', () =
     for (const t of targets) {
       if (rel.startsWith('host/repo/') && /^(host\/(domain|transport)|host\/(dispatch|service|tasks|tree|prompt-section|lifecycle|lock|paths|db|config-files|owned-skills)\.ts)/.test(t)) violations.push(`${rel} -> ${t}`);
       if (rel.startsWith('host/core/') && /^host\/(repo|domain|transport)\//.test(t)) violations.push(`${rel} -> ${t}`);
+      if (rel.startsWith('host/platform/') && /^host\/(repo|domain|transport)\//.test(t)) violations.push(`${rel} -> ${t}`);
+      if (rel.startsWith('host/platform/') && /^host\/(dispatch|service|tasks|tree|prompt-section|lifecycle|lock|paths|db|config-files|owned-skills|plugin|skills|index|entry)\.ts$/.test(t)) violations.push(`${rel} -> ${t}`);
     }
+  }
+  assert.deepEqual(violations, []);
+});
+
+test('ST-07 domain 层不得引入 node:child_process，不得调用 spawn / spawnSync（T023 M1）', () => {
+  const violations = [];
+  for (const file of listFiles(join(SRC, 'host/domain'))) {
+    const text = readFileSync(file, 'utf8');
+    if (/node:child_process/.test(text)) violations.push(`${relative(SRC, file)}: node:child_process`);
+    const calls = text.match(/\bspawn(Sync)?\(/g) || [];
+    for (const _ of calls) violations.push(`${relative(SRC, file)}: spawn 调用`);
   }
   assert.deepEqual(violations, []);
 });
