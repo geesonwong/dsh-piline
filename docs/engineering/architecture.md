@@ -54,7 +54,7 @@
 
 ## 2. 代码地图（在哪找代码）
 
-> 现行实测（生成区块，`node scripts/gen-arch-counts.mjs --check` 守卫）：src 全量 <!-- gen:src-ts:start -->111<!-- gen:src-ts:end --> 个 TS/TSX ＋ <!-- gen:src-css:start -->6<!-- gen:src-css:end --> 份 CSS（生成物 `runner-clips.ts`/`file-icons.ts` 计入文件数）。
+> 现行实测（生成区块，`node scripts/gen-arch-counts.mjs --check` 守卫）：src 全量 <!-- gen:src-ts:start -->117<!-- gen:src-ts:end --> 个 TS/TSX ＋ <!-- gen:src-css:start -->6<!-- gen:src-css:end --> 份 CSS（生成物 `runner-clips.ts`/`file-icons.ts` 计入文件数）。
 
 ### 2.1 `src/host/core/`（7 文件）— 底座
 
