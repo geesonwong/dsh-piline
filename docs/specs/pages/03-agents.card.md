@@ -23,6 +23,7 @@
 - 模型属于会话，Agent 上没有模型字段。（`AGENTS.md` §5-R15）
 - 仍在被活动工作流或活动任务引用的 Agent 不允许删除。（`tests/integration/agent-delete-history.test.mjs`）
 - 工作区自有与全局共享用作用域色条区分。（`tests/client/typography.test.mjs`）
+- 全站头像一律圆形（`border-radius:50%`，含尺寸内联、big、环节卡、画布、检视等各处；色板色块 `.pl-avatar-swatch` 不是头像，保持圆角方）。（T022 §12 C-46.1）
 - 头像图案统一为 DiceBear 11.x `jonna` 风格，所有 Agent 与真人一起换。（T022，`src/client/components/Avatar.tsx`）
 - 底色是三套用户可选色板（波普／马卡龙／霓虹，各 8 色共 24 值），取值单点在 `src/client/lib/avatar-palette.ts`；改色先改需求文档 §2.1 再改该模块。（T022）
 - 「随机头像」只换头像图案（seed），不改底色；已保存的底色（含色板外旧值）原样显示、不迁移；未手选底色的 Agent 按名字稳定推导出色板内的固定色，不随刷新改变。（T022）

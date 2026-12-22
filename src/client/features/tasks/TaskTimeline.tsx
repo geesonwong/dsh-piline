@@ -63,7 +63,7 @@ export function groupTimeline(items: UiRow[]): Block[] {
 function FoldBody({ text, className = '', forceOpen = false }: { text: string; className?: string; forceOpen?: boolean }) {
   const [open, setOpen] = useState(false), fold = needFold(text);
   if (!text) return null;
-  const html = renderMarkdown(open || !fold ? text : text.slice(0, fold ? Math.max(text.lastIndexOf('\n', 280), 280) : text.length) + (fold ? '\n\n…' : ''));
+  const html = renderMarkdown(forceOpen || open || !fold ? text : text.slice(0, fold ? Math.max(text.lastIndexOf('\n', 280), 280) : text.length) + (fold ? '\n\n…' : ''));
   return (<div className={'pl-tl-body ' + className}>
     <div className={'pl-md pl-tl-text' + (fold && !open && !forceOpen ? ' clamp' : '')} data-testid="pl-dyn-msg-text" dangerouslySetInnerHTML={{ __html: html }} />
     {fold && !forceOpen ? <button type="button" className="pl-tl-fold" data-testid="pl-dyn-body-expand" aria-expanded={open} onClick={() => setOpen(v => !v)}>{tr(open ? 'tasks.tl.collapse' : 'common.expand')}</button> : null}
@@ -105,12 +105,12 @@ function Bubble({ item, tag, name, node, engine, body, title, className = '', ch
   /* C-45.4：正文短（≤90 字）或与标题同文 → 直接全文，不折叠。 */
   const bFold = plainOf(effBody).length > 90 && !(effTitle && plainOf(effBody) === plainOf(effTitle));
   return (<div className={'pl-tl-msg' + (engine ? ' noside' : '') + (className ? ' ' + className : '')} data-testid="pl-dyn-msg" data-kind={item.kind} data-id={itemKey(item)} data-at={String(atOf(item))} aria-expanded={msgOpen} role="article">
+    <div className="pl-tl-meta" data-testid="pl-dyn-meta"><span className={'pl-chip pl-tl-tag k-' + item.kind}>{tag}</span>{target}{node ? <span className="pl-tl-node">{node}</span> : null}<span className="pl-tl-time">{timeText(atOf(item))}</span></div>
     {!engine ? (<div className="pl-tl-side">
       <span className="pl-tl-ava" data-testid="pl-dyn-avatar"><Avatar agent={agent} size={30} /></span>
       <span className="pl-tl-name" data-testid="pl-dyn-name">{avatarName || name}</span>
     </div>) : null}
     <div className="pl-tl-main">
-      <div className="pl-tl-meta" data-testid="pl-dyn-meta"><span className={'pl-chip pl-tl-tag k-' + item.kind}>{tag}</span>{target}{node ? <span className="pl-tl-node">{node}</span> : null}<span className="pl-tl-time">{timeText(atOf(item))}</span></div>
       {!bEmpty ? (<div className="pl-tl-bubble">
         <Collapsible msgOpen={msgOpen} onToggle={() => setMsgOpen(v => !v)} empty={bEmpty} foldable={bFold} summary={<div className="pl-tl-sum"><span className={effTitle ? 'pl-tl-title' : 'pl-tl-sumtxt'}>{sumText}</span></div>}>
           <div className="pl-tl-body">{!bFold && plainOf(effTitle) ? <div className="pl-tl-title">{plainText(effTitle)}</div> : null}{plainOf(effBody) ? <div className="pl-md pl-tl-text" data-testid="pl-dyn-msg-text" dangerouslySetInnerHTML={{ __html: renderMarkdown(effBody) }} /> : null}</div>
@@ -130,12 +130,12 @@ function AskCard({ rows, taskId, sessionId }: { rows: UiRow[]; taskId: string; s
   /* C-45.4：提问组有选项/多题/正文/回复才可展开；仅单题纯标题时直接显示。 */
   const aFold = rows.length > 1 || rows.some((r) => parseStoredOptions(String(r.optionsJson || '[]')).length > 0 || plainOf(r.body) || r.status === 'answered');
   return (<div className="pl-tl-msg k-ask" data-testid="pl-dyn-msg" data-kind="ask" data-id={itemKey(first)} data-rows={rows.length} data-at={String(atOf(first))} aria-expanded={msgOpen} role="article">
+    <div className="pl-tl-meta" data-testid="pl-dyn-meta"><span className="pl-chip pl-tl-tag k-ask">{tr('tasks.tl.tagAsk')}</span><span className="pl-tl-target" data-testid="pl-dyn-target">{tr('tasks.tl.targetYou')}</span>{first.nodeName ? <span className="pl-tl-node">{first.nodeName}</span> : null}<span className="pl-tl-time">{timeText(atOf(first))}</span></div>
     <div className="pl-tl-side">
       <span className="pl-tl-ava" data-testid="pl-dyn-avatar"><Avatar agent={agent} size={30} /></span>
       <span className="pl-tl-name" data-testid="pl-dyn-name">{fromName}</span>
     </div>
     <div className="pl-tl-main">
-      <div className="pl-tl-meta" data-testid="pl-dyn-meta"><span className="pl-chip pl-tl-tag k-ask">{tr('tasks.tl.tagAsk')}</span><span className="pl-tl-target" data-testid="pl-dyn-target">{tr('tasks.tl.targetYou')}</span>{first.nodeName ? <span className="pl-tl-node">{first.nodeName}</span> : null}<span className="pl-tl-time">{timeText(atOf(first))}</span></div>
       <div className="pl-tl-bubble">
         <Collapsible msgOpen={msgOpen} onToggle={() => setMsgOpen(v => !v)} foldable={aFold} summary={summary}>
           {rows.map((q, i) => { const options = parseStoredOptions(String(q.optionsJson || '[]')), answered = q.status === 'answered'; return (<div className="pl-tl-q" key={itemKey(q)} data-seq={q.seq}>
@@ -163,17 +163,17 @@ function ConsultBubble({ item, sessionId }: { item: UiRow; sessionId?: string })
   const cEmpty = !sumText && !plainOf(item.body) && !replied && !statusKey;
   const cFold = plainOf(item.body).length > 90 || replied || Boolean(statusKey);
   return (<div className="pl-tl-msg" data-testid="pl-dyn-msg" data-kind="consult" data-id={itemKey(item)} data-at={String(atOf(item))} aria-expanded={msgOpen} role="article">
+    <div className="pl-tl-meta" data-testid="pl-dyn-meta"><span className="pl-chip pl-tl-tag k-consult">{tr('tasks.tl.tagConsult')}</span>{target}{node ? <span className="pl-tl-node">{node}</span> : null}<span className="pl-tl-time">{timeText(atOf(item))}</span></div>
     <div className="pl-tl-side">
       <span className="pl-tl-ava" data-testid="pl-dyn-avatar"><Avatar agent={agent} size={30} /></span>
       <span className="pl-tl-name" data-testid="pl-dyn-name">{String(item.actorName || '')}</span>
     </div>
     <div className="pl-tl-main">
-      <div className="pl-tl-meta" data-testid="pl-dyn-meta"><span className="pl-chip pl-tl-tag k-consult">{tr('tasks.tl.tagConsult')}</span>{target}{node ? <span className="pl-tl-node">{node}</span> : null}<span className="pl-tl-time">{timeText(atOf(item))}</span></div>
       {!cEmpty ? (<div className="pl-tl-bubble">
         <Collapsible msgOpen={msgOpen} onToggle={() => setMsgOpen(v => !v)} empty={cEmpty} foldable={cFold} summary={<div className="pl-tl-sum"><span className="pl-tl-sumtxt">{sumText}</span></div>}>
           <div className="pl-tl-body">
             {item.body ? <FoldBody text={String(item.body)} forceOpen /> : null}
-            {replied ? <div className="pl-tl-reply" data-testid="pl-dyn-reply"><span className="pl-tl-replywho">{humanAgentOf(sessionId).displayName}</span><FoldBody text={String(item.replyText || '')} forceOpen />{item.repliedAt ? <span className="pl-tl-time">{tr('tasks.tl.answeredAt', { t: timeText(atOf({ at: item.repliedAt } as UiRow)) })}</span> : null}</div> : null}
+            {replied ? <div className="pl-tl-reply" data-testid="pl-dyn-reply"><span className="pl-tl-replywho">{who || node}</span><FoldBody text={String(item.replyText || '')} forceOpen />{item.repliedAt ? <span className="pl-tl-time">{tr('tasks.tl.answeredAt', { t: timeText(atOf({ at: item.repliedAt } as UiRow)) })}</span> : null}</div> : null}
             {statusKey ? <div className="pl-tl-status" data-testid="pl-dyn-msg-status">{tr(statusKey)}{item.status === 'unroutable' ? <span className="pl-muted"> · {tr('tasks.tl.consultNoSession')}</span> : null}</div> : null}
           </div>
         </Collapsible>
@@ -195,12 +195,12 @@ function VerdictMessages({ delivery, verdict, taskId, humanAgent }: { delivery: 
   const dEmpty = !plainOf(delivery?.evidence) && !Number(delivery?.waitingHuman);
   const dFold = plainOf(delivery?.evidence).length > 90;
   const dNode = delivery && (<div className="pl-tl-msg" data-testid="pl-dyn-msg" data-kind="delivery" data-id={itemKey(delivery)} data-at={String(atOf(delivery))} aria-expanded={dOpen} role="article">
+    <div className="pl-tl-meta" data-testid="pl-dyn-meta"><span className="pl-chip pl-tl-tag k-delivery">{tr('tasks.tl.tagDelivery')}</span><span className="pl-tl-target" data-testid="pl-dyn-target">{tr('tasks.tl.targetYou')}</span>{delivery?.nodeName ? <span className="pl-tl-node">{delivery.nodeName}</span> : null}<span className="pl-tl-time">{timeText(atOf(delivery))}</span></div>
     <div className="pl-tl-side">
       <span className="pl-tl-ava" data-testid="pl-dyn-avatar"><Avatar agent={dAgent} size={30} /></span>
       <span className="pl-tl-name" data-testid="pl-dyn-name">{String(delivery?.actorName || '')}</span>
     </div>
     <div className="pl-tl-main">
-      <div className="pl-tl-meta" data-testid="pl-dyn-meta"><span className="pl-chip pl-tl-tag k-delivery">{tr('tasks.tl.tagDelivery')}</span><span className="pl-tl-target" data-testid="pl-dyn-target">{tr('tasks.tl.targetYou')}</span>{delivery?.nodeName ? <span className="pl-tl-node">{delivery.nodeName}</span> : null}<span className="pl-tl-time">{timeText(atOf(delivery))}</span></div>
       {!dEmpty ? (<div className="pl-tl-bubble">
         <Collapsible msgOpen={dOpen} onToggle={() => setDOpen(v => !v)} empty={dEmpty} foldable={dFold} summary={<div className="pl-tl-sum"><span className="pl-tl-sumtxt">{dSum}</span></div>}>
           <div className="pl-tl-body">
@@ -212,12 +212,12 @@ function VerdictMessages({ delivery, verdict, taskId, humanAgent }: { delivery: 
     </div>
   </div>);
   const vNode = verdict && (<div className="pl-tl-msg" data-testid="pl-dyn-msg" data-kind="verdict" data-id={itemKey(verdict)} data-at={String(atOf(verdict))} aria-expanded={vOpen} role="article">
+    <div className="pl-tl-meta" data-testid="pl-dyn-meta"><span className="pl-chip pl-tl-tag k-verdict">{tr(VERDICT_KEY[String(verdict?.verdict || '')] || 'tasks.tl.tagVerdict')}</span>{verdict?.nodeName ? <span className="pl-tl-node">{verdict.nodeName}</span> : null}<span className="pl-tl-time">{timeText(atOf(verdict))}</span></div>
     <div className="pl-tl-side">
       <span className="pl-tl-ava" data-testid="pl-dyn-avatar"><Avatar agent={humanAgent} size={30} /></span>
       <span className="pl-tl-name" data-testid="pl-dyn-name">{humanAgent?.displayName || humanAgent?.name || ''}</span>
     </div>
     <div className="pl-tl-main">
-      <div className="pl-tl-meta" data-testid="pl-dyn-meta"><span className="pl-chip pl-tl-tag k-verdict">{tr(VERDICT_KEY[String(verdict?.verdict || '')] || 'tasks.tl.tagVerdict')}</span>{verdict?.nodeName ? <span className="pl-tl-node">{verdict.nodeName}</span> : null}<span className="pl-tl-time">{timeText(atOf(verdict))}</span></div>
       {!vEmpty ? (<div className="pl-tl-bubble">
         <Collapsible msgOpen={vOpen} onToggle={() => setVOpen(v => !v)} empty={vEmpty} foldable={false} summary={<div className="pl-tl-sum"><span className="pl-tl-sumtxt">{vSum}</span></div>}>
           <div className="pl-tl-body">

@@ -17,7 +17,7 @@
 .pl-agent-detail-head .title,.pl-sk-subject{display:flex;align-items:center;gap:8px;min-width:0;font-size:var(--pl-font-lg);font-weight:700} .pl-agent-detail-grid{display:grid;grid-template-columns:minmax(0,3fr) minmax(240px,1fr);min-width:0}
 .pl-agent-block,.pl-global-card{padding:14px;min-width:0} .pl-agent-block h4{margin:0 0 10px;font-size:var(--pl-font-md);font-weight:650;color:var(--dsw-alias-label-secondary)}
 .pl-agent-hint{margin:-4px 0 10px;font-size:var(--pl-font-xs);line-height:1.5;color:var(--dsw-alias-label-secondary)} .pl-agent-identity{display:flex;align-items:center;gap:12px;margin-bottom:12px}
-.pl-agent-identity .pl-avatar.big{width:52px;height:52px;border-radius:14px} .pl-agent-identity .who{min-width:0;flex:1} .pl-agent-identity .who .s{font-size:var(--pl-font-sm);color:var(--dsw-alias-label-secondary);margin-top:1px}
+.pl-agent-identity .pl-avatar.big{width:52px;height:52px;border-radius:50%} .pl-agent-identity .who{min-width:0;flex:1} .pl-agent-identity .who .s{font-size:var(--pl-font-sm);color:var(--dsw-alias-label-secondary);margin-top:1px}
 .pl-agent-form{display:grid;gap:10px} .pl-agent-form .field input:disabled,.pl-agent-form .field select:disabled,.pl-agent-form .field textarea:disabled{opacity:.65;cursor:not-allowed}
 /* T022 底色色板：三套 × 8 色块；选中态用描边（transparent vs 前景色），无圆点／方点标记。 */
 .pl-avatar-palette{display:flex;flex-direction:column;gap:6px;margin:0 0 12px}
