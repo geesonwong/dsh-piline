@@ -90,23 +90,6 @@ const plainText = (t: unknown) => plainOf(t).replace(/`+/g, '').replace(/\*+/g, 
 /* 摘要：取正文首行/首句（纯文本，≤60 字，单行省略由 CSS 承担）。 */
 const summaryOf = (t: unknown): string => { const p = plainText(t); if (!p) return ''; const first = p.split(/(?<=[。！？!?；;])\s*/)[0] || p; return first.length > 60 ? first.slice(0, 60) : first; };
 /* 标题已显示的摘要句，正文开头同句不再重复（信息不丢：标题保留；正文从其后开始）。 */
-/* 按「去标记后的明文」对齐切点：逐字扫描 body 源文，跳过 Markdown 标记后与 title 明文比对；匹配到底后从源文对应位置切，不留残句。 */
-const stripSummaryPrefix = (body: string, title: string): string => {
-  const src = String(body || ''), t = plainOf(title); if (!t || !src) return src;
-  const isMd = (ch: string) => '#*_`~'.includes(ch);
-  let si = 0, ti = 0;
-  while (si < src.length && ti < t.length) {
-    const ch = src[si];
-    if (isMd(ch)) { si++; continue; }
-    if (/\s/.test(ch)) { if (/\s/.test(t[ti])) ti++; si++; continue; }
-    if (ch !== t[ti]) return src;
-    si++; ti++;
-  }
-  if (ti < t.length) return src;
-  const rest = src.slice(si).replace(/^[#*_`~\s，,。.：:；;]+/, '').replace(/^[#*_`~\s]+/, '');
-  return rest;
-};
-
 /* C-45.6：title 与 body 去标记后互含 / 「title = 前缀 + 正文片段」→ 视作重叠，只保留一份。 */
 const overlapLen = (x: string, y: string) => { const max = Math.min(x.length, y.length); for (let n = max; n >= 20; n--) if (y.startsWith(x.slice(x.length - n))) return n; return 0; };
 function dedupeTitleBody(title?: string, body?: string): { effTitle: string; effBody: string } {
@@ -119,6 +102,36 @@ function dedupeTitleBody(title?: string, body?: string): { effTitle: string; eff
   return { effTitle, effBody };
 }
 
+/* C-45.6：正文开头与标题摘要同句 → 去掉重复前缀。按「源文 → 明文」索引映射定位：明文去掉 Markdown 标记（#*_`~）、
+   行首列表符号/引用符，空白归一；只在正文明文以标题明文开头时切，切点映射回源文——不剥正文自身的标记、不留残句。 */
+const stripSummaryPrefix = (body: string, title: string): string => {
+  const src = String(body || ''), t = plainOf(title);
+  if (!t || !src) return src;
+  const norm: string[] = [], map: number[] = []; let i = 0, lineStart = true;
+  while (i < src.length) {
+    const ch = src[i];
+    if (ch === '\n') { lineStart = true; if (norm.length && norm[norm.length - 1] !== ' ') { norm.push(' '); map.push(i); } i++; continue; }
+    if (lineStart) {
+      const m = /^(\s*(?:[-*+]|\d+[.)])\s+|\s*>+\s?)/.exec(src.slice(i, i + 10));
+      if (m && m[0].length) { i += m[0].length; continue; }
+      if (/\s/.test(ch)) { i++; continue; }
+      lineStart = false;
+    }
+    if ('#*_`~'.includes(ch)) { i++; continue; }
+    if (/\s/.test(ch)) { if (norm.length && norm[norm.length - 1] !== ' ') { norm.push(' '); map.push(i); } i++; continue; }
+    norm.push(ch); map.push(i); i++;
+  }
+  let pos = 0; while (pos < norm.length && norm[pos] === ' ') pos++;
+  const text = norm.slice(pos).join('');
+  if (!text.startsWith(t)) return src;
+  let cut = map[pos + t.length - 1] + 1;
+  /* 标题按 60 字截断落在词中 → 延到词边界（句末标点结尾则不延）。 */
+  if (!/[。！？!?；;]$/.test(t)) while (cut < src.length && !/[\s，,。.：:；;！!？?]/.test(src[cut])) cut++;
+  /* 切点后紧跟的标记符若只是闭合符（其后即边界）一并跳过。 */
+  let cj = cut; while (cj < src.length && '#*_`~'.includes(src[cj])) cj++;
+  if (cj > cut && (cj >= src.length || /[\s，,。.：:；;！!？?]/.test(src[cj]))) cut = cj;
+  return src.slice(cut).replace(/^[\s，,。.：:；;]+/, '');
+};
 /* C-47.9：展开/收起改为无边框文字链（默认 muted，hover 品牌色+下划线）。 */
 function ExpandLink({ open, onToggle, testId }: { open: boolean; onToggle: () => void; testId: string }) {
   return (<button type="button" className="pl-tl-fold" data-testid={testId} aria-expanded={open} onClick={onToggle}>{tr(open ? 'tasks.tl.collapseFull' : 'tasks.tl.expandFull')}</button>);
