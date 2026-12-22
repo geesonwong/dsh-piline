@@ -48,6 +48,23 @@ test('C-15c-8/9（L1 复核补样本）：英文句号结尾剥句号；汉字�
   assert.equal(preLink('/Volumes/资料 目录'), '/Volumes/资料 目录', '无扩展名的带空格裸路径（含汉字段）不识别');
 });
 
+test('C-15c-10（L1 S4 补样本）：句中路径前为中文标点/左开括号/引号时，起点在该标点之后，前缀与括号不进链接', () => {
+  // 10a～10g：中文标点（：，；、。！？）后接带空格绝对路径
+  for (const p of ['：', '，', '；', '、', '。', '！', '？']) {
+    assert.equal(preLink(`前缀${p}/Volumes/My Dir/x.md 后`), `前缀${p}[/Volumes/My Dir/x.md](/Volumes/My%20Dir/x.md) 后`, p);
+  }
+  // 10h～10n：左开括号/引号（全角）后接带空格绝对路径，收尾括号/引号不进 href
+  for (const [l, r] of [['（', '）'], ['【', '】'], ['《', '》'], ['「', '」'], ['『', '』'], ['“', '”'], ['‘', '’']]) {
+    assert.equal(preLink(`前缀${l}/Volumes/My Dir/x.md${r}`), `前缀${l}[/Volumes/My Dir/x.md](/Volumes/My%20Dir/x.md)${r}`, l);
+  }
+  // 10o：半角左括号
+  assert.equal(preLink('前缀(/Volumes/My Dir/x.md 后'), '前缀([/Volumes/My Dir/x.md](/Volumes/My%20Dir/x.md) 后');
+  // 10p：中文标点后接带空格相对路径
+  assert.equal(preLink('前缀：docs/My File.md 后'), '前缀：[docs/My File.md](docs/My%20File.md) 后');
+  // 10q（反向）：中文标点后的带空格路径若无扩展名，不识别
+  assert.equal(preLink('前缀：/Volumes/My Dir 后'), '前缀：/Volumes/My Dir 后');
+});
+
 test('v2 规则维持：./ ../ 单段可、多级完整、域名不识别、日期与读写词不链', () => {
   assert.equal(preLink('路径 docs/README.md 与 ./x/y.txt'), '路径 [docs/README.md](docs/README.md) 与 [./x/y.txt](./x/y.txt)');
   assert.equal(preLink('../a/b/c.md'), '[../a/b/c.md](../a/b/c.md)');
