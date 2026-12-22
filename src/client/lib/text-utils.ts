@@ -41,9 +41,9 @@ export const barePathIn = (src: string): { raw: string; href: string } | null =>
    ① `./`、`../` 开头（单段也接管，如 ../outside.txt）；② 无点前缀时要求 ≥2 段且至少一段带扩展名点（docs/README.md）。
    这样日期（12/22）、比例（3/4）、读写词（read/write）、N/A、A/B、单段词都不会被误判为链接；
    首段带点的多段串（example.com/a）视为域名不识别。点击由宿主 link.open 按工作区根解析。 */
-const RELATIVE_PATH_RE = /^(?:\.{1,2}\/[\w@./-]*[\w-]|[\w-]+(?:\/[\w@.-]*[\w-])+)/;
+const RELATIVE_PATH_RE = /^(?:\.{1,2}\/[\w@.%/-]*[\w-]|[\w-]+(?:\/[\w@.%-]*[\w-])+)/;
 const HAS_EXTENSION_SEG = (href: string) => href.split('/').some((seg, i) => i > 0 && /[\w-]\.[\w-]/.test(seg));
-const SEG_OK = (seg: string) => seg === '..' || seg === '.' || /^[\w@-]+$|^(?:[\w@-]+\.)+[\w@-]+$/.test(seg);
+const SEG_OK = (seg: string) => seg === '..' || seg === '.' || /^[\w@%-]+$|^(?:[\w@%-]+\.)+[\w@%-]+$/.test(seg);
 export const relativePathIn = (src: string): { raw: string; href: string; index: number } | null => {
   const scan = new RegExp(RELATIVE_PATH_RE.source.replace(/^\^/, ''), 'g');
   for (const m of src.matchAll(scan)) {
@@ -87,27 +87,6 @@ const linkHtml = (href: string, inner: string, title?: string): string => {
   return `<a href="${escapeHtml(href)}"${title ? ' title="' + escapeHtml(title) + '"' : ''}${attrs}>${inner}</a>`;
 };
 marked.use({
-  extensions: [{
-    name: 'relPath', level: 'inline',
-    /* start 必须返回带上下文校验的真实匹配位置：锚定正则会对任何路径形 src 返回 0，marked 会在文本中间硬切并吃错字符（C-15b）。 */
-    start(src: string) { const hit = relativePathIn(src); return hit ? hit.index : undefined; },
-    tokenizer(this: any, src: string) {
-      if (this.lexer.state.inLink || this.lexer.state.inRawBlock) return undefined;
-      const hit = relativePathIn(src);
-      if (hit && hit.index !== 0) return undefined;
-      return hit ? { type: 'relPath', raw: hit.raw, href: hit.href, text: hit.href } : undefined;
-    },
-    renderer(token: any) { return linkHtml(token.href, escapeHtml(token.text)); },
-  }, {
-    name: 'barePath', level: 'inline',
-    start(src: string) { const at = barePathStartIn(src); return at < 0 ? undefined : at; },
-    tokenizer(this: any, src: string) {
-      if (this.lexer.state.inLink || this.lexer.state.inRawBlock) return undefined;
-      const hit = barePathIn(src);
-      return hit ? { type: 'barePath', raw: hit.raw, href: hit.href, text: hit.href } : undefined;
-    },
-    renderer(token: any) { return linkHtml(token.href, escapeHtml(token.text)); },
-  }],
   renderer: {
     link(this: any, token: { href: string; title?: string | null; text: string; tokens?: any[]; autolink?: boolean }) {
       let href = token.href;
@@ -117,10 +96,67 @@ marked.use({
   },
 });
 
+/* ===== 裸路径预链（T024 M4/C-15c）：解析前在「完整上下文」里统一扫描裸路径并替换成 Markdown 链接，
+   取代 v1 的 marked 扩展（扩展的 start 切点拿不到前文，导致 A/B、N/A 被误链、带空格路径识别不可行）。
+   规则（L1 冻结，C-15c）：起点在行首/空白/左开括号/引号/中文标点之后；token 到空白、中文标点（含汉字）、
+   英文收尾标点（) ] } , ; : ! ? " '）为止；末段须带扩展名（1–10 位字母数字）：
+   · 含空格（C-15c 新纳）：以 /、~/、./、../ 开头，或首段不含点的相对路径；不含扩展名的带空格裸路径不识别；
+   · 不含空格：绝对（/、~/）维持 T020 行为（无扩展名也可）；相对维持 v2（./ ../ 单段可，否则须有扩展名段）。
+   代码块/行内代码、既有 Markdown 链接写法整体跳过（后者另由 renderMarkdown 预处理编码 %20）。 ===== */
+const PRELINK_BOUNDARY = /[\s、。，；：！？）】》」』)\]},;:!?"'][\s\u4e00-\u9fff、。，；：！？）】》」』)\]},;:!?"']?$/;
+const rawOf = (s: string, i: number, j: number) => s.slice(i, j);
+const LAST_SEG_EXT = (s: string) => { const seg = s.slice(s.lastIndexOf('/') + 1); return /^[\w@ %./-]*[\w-]\.[A-Za-z0-9]{1,10}$|^\.[A-Za-z0-9]{1,10}$/.test(seg); };
+const PRECED_OK = /(^|[\s（(\[【「『“"'《<])$/;
+export const preLink = (src: string): string => {
+  const protectedSpans: Array<[number, number]> = [];
+  for (const m of src.matchAll(/```[\s\S]*?```|~~~[\s\S]*?~~~|`[^`\n]+`|\[[^\]\n]*\]\([^)\n]*\)|!\[[^\]\n]*\]\([^)\n]*\)/g)) protectedSpans.push([m.index ?? 0, (m.index ?? 0) + m[0].length]);
+  const inProtected = (i: number) => protectedSpans.some(([a, b]) => i >= a && i < b);
+  const HARD = /[\s、。，；：！？）】》」』)\]},;:!?"]|[\u4e00-\u9fff]/;
+  const startOK = (c: string) => /^(\/|~\/|\.{1,2}\/)/.test(c) || !/^[^/]*\./.test(c.split('/')[0]);
+  const acceptSpaced = (c: string) => startOK(c) && LAST_SEG_EXT(c);
+  const acceptPlain = (c: string) => (/^(\/|~\/)/.test(c) ? !!barePathIn(c) : !!relativePathIn(c));
+  let out = '', rest = src;
+  for (;;) {
+    let best: { at: number; raw: string } | null = null;
+    for (let i = 0; i < rest.length; i++) {
+      if (inProtected(i)) continue;
+      if (!PRECED_OK.test(rest.slice(0, i))) continue;
+      if (!/^[/~.A-Za-z0-9_]$/.test(rest[i])) continue;
+      /* 按「硬边界分隔符」切 token，逐 token 累加候选：末段带扩展名即收口（C-15c）；
+         首个空格处若候选已满足 T020/v2 规则则收口（不含空格路径维持旧行为），否则若形态可延伸则吃掉空格继续。 */
+      const pieces = rest.slice(i).split(/([\s、。，；：！？）】》」』)\]},;:!?"]|[\u4e00-\u9fff])/);
+      let cur = '', bestHere: string | null = null, fallback: string | null = null, extended = false;
+      for (let k = 0; k < pieces.length; k++) {
+        const piece = pieces[k];
+        if (!piece) continue;
+        if (HARD.test(piece)) {
+          if (piece === ' ' && cur.includes('/')) {
+            if (!fallback && acceptPlain(cur)) fallback = cur;
+            const next = pieces[k + 1] || '';
+            if (startOK(cur) && /^[/~.\w]/.test(next)) { extended = true; cur += ' '; continue; }
+            break;
+          }
+          break;
+        }
+        cur += piece;
+        if (acceptSpaced(cur)) { bestHere = cur; break; }
+      }
+      let finalRaw = bestHere || (!extended ? fallback : null);
+      if (!finalRaw && !extended && cur.includes('/') && acceptPlain(cur)) finalRaw = cur;
+      if (finalRaw && finalRaw.includes('/') && acceptPlain(finalRaw) || finalRaw && acceptSpaced(finalRaw)) { best = { at: i, raw: finalRaw }; break; }
+    }
+    if (!best) { out += rest; break; }
+    out += rest.slice(0, best.at);
+    out += '[' + best.raw + '](' + best.raw.replace(/ /g, '%20') + ')';
+    rest = rest.slice(best.at + best.raw.length);
+  }
+  return out;
+};
+
 export function renderMarkdown(text: unknown): string {
   const src = typeof text === 'string' ? text : String(text == null ? '' : text); if (src.trim() === '') return '';
-  /* 带空格的 Markdown 链接写法（T024 M4）：先把 href 里的空格编码成 %20，marked 即可原生成链（渲染器统一加锚点）。 */
-  const prepared = src.replace(/\[([^\]\n]+)\]\(([^()\n]*[^()\s][^()\n]*)\)/g, (whole, inner: string, href: string) => {
+  /* 裸路径预链（C-15c）＋ 带空格 Markdown 链接的 href 空格编码 %20（T024 M4），marked 原生成链（渲染器统一加锚点）。 */
+  const prepared = preLink(src).replace(/\[([^\]\n]+)\]\(([^()\n]*[^()\s][^()\n]*)\)/g, (whole, inner: string, href: string) => {
     const h = href.trim();
     return /^(\/|~\/|\.{1,2}\/)/.test(h) && h.includes(' ') ? `[${inner}](${h.replace(/ /g, '%20')})` : whole;
   });

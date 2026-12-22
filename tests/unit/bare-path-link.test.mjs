@@ -1,0 +1,47 @@
+/* C-15c（T024-7 Geeson 裁定纳入）：正文中带空格的裸路径可点，普通文本不被误链。
+   依据：docs/engineering/architecture.md §1.3「uniform-text-render」附带的裸路径预链（preLink）规则；
+   样本与判据照验收契约 C-15c 七组。直接 import src 纯函数（不依赖构建产物与 DOM）。 */
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { preLink, linkKindOf } from '../../src/client/lib/text-utils.ts';
+
+test('C-15c-1/2：带空格的绝对与 ~ 路径成链，末尾中文句号不进 href', () => {
+  assert.equal(preLink('请看 /Volumes/Work Space/my file.md 这个文件'), '请看 [/Volumes/Work Space/my file.md](/Volumes/Work%20Space/my%20file.md) 这个文件');
+  assert.equal(preLink('~/My Docs/a b.txt。'), '[~/My Docs/a b.txt](~/My%20Docs/a%20b.txt)。');
+});
+
+test('C-15c-3：带空格的相对路径两个都成链', () => {
+  assert.equal(preLink('docs/My File.md 和 ./a b/c.txt'), '[docs/My File.md](docs/My%20File.md) 和 [./a b/c.txt](./a%20b/c.txt)');
+});
+
+test('C-15c-4：既有 Markdown 链接写法（href 带空格）不被预链拆坏', () => {
+  assert.equal(preLink('[label](/Volumes/My Dir/x.md)'), '[label](/Volumes/My Dir/x.md)');
+});
+
+test('C-15c-5/反向：普通文本 0 链接且逐字不变', () => {
+  const s = 'A/B 测试 N/A 日期 12/22，比例 3/4 read/write';
+  assert.equal(preLink(s), s);
+  assert.equal(linkKindOf('12/22'), null);
+  assert.equal(linkKindOf('read/write'), null);
+  assert.equal(linkKindOf('N/A'), null);
+});
+
+test('C-15c-6：代码块与行内代码内不识别', () => {
+  assert.equal(preLink('```\n/Volumes/Work Space/my file.md\n```'), '```\n/Volumes/Work Space/my file.md\n```');
+  assert.equal(preLink('看 `/Volumes/x y.md` 即可'), '看 `/Volumes/x y.md` 即可');
+});
+
+test('C-15c-7：中文标点紧贴不进 href', () => {
+  assert.equal(preLink('见 /Volumes/My Dir/x.md，然后'), '见 [/Volumes/My Dir/x.md](/Volumes/My%20Dir/x.md)，然后');
+});
+
+test('反向：无扩展名的带空格裸路径不识别；含扩展名路径的 href 经 %20 编码后 linkKindOf 仍判 file', () => {
+  assert.equal(preLink('看 /Volumes/My Dir 说明'), '看 /Volumes/My Dir 说明');
+  assert.equal(linkKindOf('docs/My%20File.md'), 'file');
+});
+
+test('v2 规则维持：./ ../ 单段可、多级完整、域名不识别、日期与读写词不链', () => {
+  assert.equal(preLink('路径 docs/README.md 与 ./x/y.txt'), '路径 [docs/README.md](docs/README.md) 与 [./x/y.txt](./x/y.txt)');
+  assert.equal(preLink('../a/b/c.md'), '[../a/b/c.md](../a/b/c.md)');
+  assert.equal(preLink('见 example.com/a/b 说明'), '见 example.com/a/b 说明');
+});
