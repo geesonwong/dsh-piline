@@ -7,3 +7,4 @@ node_modules/
 .piline/tasks/
 .agents/
 .worktrees/
+.pnpm-store/
