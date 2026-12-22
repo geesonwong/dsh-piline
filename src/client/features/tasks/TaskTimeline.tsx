@@ -162,7 +162,7 @@ function TalkBubble({ title, body, bodyNode, open, onToggle, foldable, testPrefi
   const t = plainOf(title), b = bodyNode ? true : plainOf(effBody);
   if (!t && !b) return null;
   {/* T024 附录 A B5：消息标题属用户文本，走统一渲染入口（renderMarkdown）；T022 的单行省略/去重逻辑不变（去重按 plainOf 比较，不依赖渲染形态）。 */}
-  const headerNode = t ? <div className={'pl-tl-title pl-md' + (open ? '' : ' clamp1')} data-testid={testPrefix ? testPrefix + '-title' : 'pl-tl-title'} dangerouslySetInnerHTML={{ __html: renderMarkdown(title) }} /> : null;
+  const headerNode = t ? <div className={'pl-tl-title pl-md' + (open ? '' : ' clamp1')} data-testid="pl-tl-title" dangerouslySetInnerHTML={{ __html: renderMarkdown(title) }} /> : null;
   const bodyEl = bodyNode ?? (plainOf(effBody) ? <div className="pl-md pl-tl-text" data-testid={testPrefix ? testPrefix + '-text' : 'pl-dyn-msg-text'} dangerouslySetInnerHTML={{ __html: renderMarkdown(effBody) }} /> : null);
   return (<div className="pl-tl-bubble">
     {headerNode}
