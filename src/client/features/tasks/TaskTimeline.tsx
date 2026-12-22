@@ -1,0 +1,218 @@
+/* T019 · 任务详情「动态」页签：只读消息流。来源 = 请求表 + 事件表（Host 的 task.timeline 已分类并分页）。
+   这里只负责展示与本地状态：类型筛选、向上加载更早、正文折叠、系统事件折叠、回复挂在原消息下、去回答/去裁决直达既有决策卡。
+   没有任何输入或作答控件（D0）。 */
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { tr } from '../../i18n';
+import { owner } from '../../lib/format';
+import { renderMarkdown } from '../../lib/text-utils';
+import { queryAction } from '../../store/api';
+import { decisionBus } from '../../store/decision-bus';
+import { parseStoredOptions } from '../../../shared/ask-batch';
+import type { UiRow } from '../../lib/types';
+
+export type TimelineFilter = 'all' | 'notice' | 'ask' | 'consult' | 'verdict' | 'system';
+const FILTERS: TimelineFilter[] = ['all', 'notice', 'ask', 'consult', 'verdict', 'system'];
+const PAGE = 50, FOLD_CHARS = 300, FOLD_LINES = 8, NEAR_BOTTOM_PX = 24;
+const FILTER_KEY: Record<TimelineFilter, string> = { all: 'tasks.tl.filterAll', notice: 'tasks.tl.filterNotice', ask: 'tasks.tl.filterAsk', consult: 'tasks.tl.filterConsult', verdict: 'tasks.tl.filterVerdict', system: 'tasks.tl.filterSystem' };
+const KIND_TAG: Record<string, string> = { notice: 'tasks.tl.tagNotice', ask: 'tasks.tl.tagAsk', consult: 'tasks.tl.tagConsult', warn: 'tasks.tl.tagWarn', verdict: 'tasks.tl.tagVerdict' };
+const atOf = (x: UiRow) => Number(x.at || 0);
+const byTime = (a: UiRow, b: UiRow) => atOf(a) - atOf(b) || String(a.id).localeCompare(String(b.id));
+const itemKey = (x: UiRow) => `${x.src}:${x.id}`;
+const timeText = (at: number) => new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(at));
+const dayText = (at: number) => new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', year: 'numeric', month: 'numeric', day: 'numeric' }).format(new Date(at));
+const dayKey = (at: number) => dayText(at);
+/* 折叠阈值（契约 §0）：正文渲染为纯文本后 > 300 字，或源 Markdown 换行数 ≥ 8。 */
+const plainLength = (text: string) => text.replace(/[#>*_`~[\]()|-]|\s+/g, '').length;
+export const needFold = (text: string): boolean => plainLength(text) > FOLD_CHARS || (text.match(/\n/g) || []).length >= FOLD_LINES;
+const stripTitle = (t: string) => String(t || '').replace(/^\[(info|warn)\]\s*/, '');
+const AGENT_FALLBACK = { name: '', displayName: '', avatarSeed: 'default' };
+const agentOf = (seed: unknown, name: string): UiRow => ({ ...AGENT_FALLBACK, name, displayName: name, avatarSeed: String(seed || 'default') });
+
+const blockAt = (b: Block): number => atOf(b.kind === 'verdict' ? (b.delivery || (b.verdict as UiRow)) : b.item);
+type Block = { kind: 'msg'; item: UiRow } | { kind: 'ask'; rows: UiRow[]; item: UiRow } | { kind: 'verdict'; delivery: UiRow | null; verdict: UiRow | null } | { kind: 'sys'; rows: UiRow[]; item: UiRow };
+/* 把升序的条目组织成显示块：成组提问卡、交付＋裁决卡、连续系统事件折叠。回复与裁决按 node 挂到更早的那条交付上。 */
+export function groupTimeline(items: UiRow[]): Block[] {
+  const blocks: Block[] = [], lastDelivery = new Map<string, number>(), sys: UiRow[] = [];
+  const flushSys = () => { if (sys.length) { blocks.push({ kind: 'sys', rows: sys.slice(), item: sys[0] }); sys.length = 0; } };
+  const last = () => blocks[blocks.length - 1];
+  for (const it of items) {
+    if (it.kind === 'system') { sys.push(it); continue; }
+    flushSys();
+    if (it.kind === 'ask') {
+      const p = last();
+      if (p && p.kind === 'ask' && p.rows[0].batchId === it.batchId && String(p.item.batchId || '') !== '') { p.rows.push(it); continue; }
+      blocks.push({ kind: 'ask', rows: [it], item: it }); continue;
+    }
+    if (it.kind === 'verdict') {
+      const nodeId = String(it.nodeId || '');
+      if (it.part === 'delivery') { blocks.push({ kind: 'verdict', delivery: it, verdict: null }); if (nodeId) lastDelivery.set(nodeId, blocks.length - 1); continue; }
+      const di = nodeId ? lastDelivery.get(nodeId) : undefined;
+      if (di !== undefined) { const b = blocks[di]; if (b.kind === 'verdict') blocks[di] = { ...b, verdict: it }; continue; } /* 裁决并进那条交付所在的卡，不另起一张、不重复渲染交付 */
+      blocks.push({ kind: 'verdict', delivery: null, verdict: it }); continue;
+    }
+    blocks.push({ kind: 'msg', item: it });
+  }
+  flushSys();
+  return blocks;
+}
+
+function FoldBody({ text, className = '' }: { text: string; className?: string }) {
+  const [open, setOpen] = useState(false), fold = needFold(text);
+  if (!text) return null;
+  const html = renderMarkdown(open || !fold ? text : text.slice(0, fold ? Math.max(text.lastIndexOf('\n', 280), 280) : text.length) + (fold ? '\n\n…' : ''));
+  return (<div className={'pl-tl-body ' + className}>
+    <div className={'pl-md pl-tl-text' + (fold && !open ? ' clamp' : '')} data-testid="pl-dyn-msg-text" dangerouslySetInnerHTML={{ __html: html }} />
+    {fold ? <button type="button" className="pl-tl-fold" data-testid="pl-dyn-msg-expand" aria-expanded={open} onClick={() => setOpen(v => !v)}>{tr(open ? 'tasks.tl.collapse' : 'common.expand')}</button> : null}
+  </div>);
+}
+/* 左侧对话框：头像、名、环节、时间、类型小标；左边线按类型取色（预警为告警色）。 */
+function Bubble({ item, tag, name, node, engine, body, title, className = '', inner = false, children }: { item: UiRow; tag: string; name: string; node?: string | null; engine?: boolean; body: string; title?: string; className?: string; inner?: boolean; children?: React.ReactNode }) {
+  const agent = engine ? null : agentOf(item.actorSeed, String(item.actorName || ''));
+  return (<div className={'pl-tl-msg ' + className} {...(inner ? {} : { 'data-testid': 'pl-dyn-msg', 'data-kind': item.kind, 'data-id': itemKey(item), 'data-at': String(atOf(item)) })} role={inner ? undefined : 'article'}>
+    <div className="pl-tl-head"><span className="pl-tl-ava">{engine ? <span className="pl-tl-engine" aria-hidden="true">⚙</span> : owner(agent, null)}<span className="pl-tl-name">{name}</span></span>
+      {node && !engine ? <span className="pl-tl-node">{node}</span> : null}<span className="pl-tl-time" title={new Date(atOf(item)).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' })}>{timeText(atOf(item))}</span>
+      <span className={'pl-chip pl-tl-tag k-' + item.kind}>{tag}</span></div>
+    {title ? <div className="pl-tl-title">{title}</div> : null}
+    <FoldBody text={body} />
+    {children}</div>);
+}
+const letter = (i: number) => String.fromCharCode(65 + i);
+function AskCard({ rows, taskId }: { rows: UiRow[]; taskId: string }) {
+  const first = rows[0], open = rows.some((r) => r.status === 'pending'), expired = !open && rows.some((r) => r.status === 'expired');
+  const statusKey = open ? 'tasks.tl.askPending' : expired ? 'tasks.tl.askExpired' : 'tasks.tl.askAnswered';
+  const fromName = String(first.actorName || ''), agent = agentOf(first.actorSeed, fromName);
+  return (<div className="pl-tl-card k-ask" data-testid="pl-dyn-msg" data-kind="ask" data-id={itemKey(first)} data-rows={rows.length} data-at={String(atOf(first))} role="article">
+    <div className="pl-tl-head"><span className="pl-tl-ava">{owner(agent, null)}<span className="pl-tl-name">{fromName}</span></span>
+      {first.nodeName ? <span className="pl-tl-node">{first.nodeName}</span> : null}<span className="pl-tl-time">{timeText(atOf(first))}</span><span className="pl-chip pl-tl-tag k-ask">{tr('tasks.tl.tagAsk')}</span></div>
+    {rows.map((q, i) => { const options = parseStoredOptions(String(q.optionsJson || '[]')), answered = q.status === 'answered'; return (<div className="pl-tl-q" key={itemKey(q)} data-seq={q.seq}>
+      <div className="pl-tl-qtitle"><span className="pl-tl-qnum">{q.seq}</span><span className="pl-tl-qtext">{q.title}</span></div>
+      {q.body ? <FoldBody text={String(q.body)} className="qdetail" /> : null}
+      {options.length ? <ol className="pl-tl-opts">{options.map((o, j) => <li key={j} value={letter(j)}><span className="pl-tl-optletter">{letter(j)}.</span><span className="pl-tl-optlabel">{o.label}{o.recommended ? <span className="pl-chip">{tr('dp.recommended')}</span> : null}</span>{o.description ? <FoldBody text={String(o.description)} className="optdesc" /> : null}</li>)}</ol> : null}
+      {q.multi ? <div className="pl-muted pl-tl-multi">{tr('dp.pickMulti')}</div> : null}
+      {answered ? <div className="pl-tl-reply" data-testid="pl-dyn-reply"><span className="pl-tl-replywho">{tr('tasks.tl.human')}</span><FoldBody text={String(q.replyText || '')} />{q.repliedAt ? <span className="pl-tl-time">{tr('tasks.tl.answeredAt', { t: timeText(atOf({ at: q.repliedAt } as UiRow)) })}</span> : null}</div> : null}
+    </div>); })}
+    <div className="pl-tl-status" data-testid="pl-dyn-msg-status">{tr(statusKey)}{open ? <button type="button" className="pl-a-link pl-tl-goto" data-testid="pl-dyn-goto-answer" onClick={() => decisionBus.open({ kind: 'askBatch', batchId: first.batchId, taskId, fromName })}>{tr('inbox.openAsk')}</button> : null}</div>
+  </div>);
+}
+function ConsultBubble({ item }: { item: UiRow }) {
+  const replied = item.status === 'replied';
+  /* 小标：有环节写「问 谁 · 哪个环节」；按 Agent 路由且对方无负责环节时只写「问 谁」；没有目标 Agent 时只写环节。 */
+  const who = String(item.targetAgentName || ''), node = String(item.targetNodeName || '');
+  const askTag = who && node ? tr('tasks.tl.consultTag', { who, node }) : who ? tr('tasks.tl.consultTagAgent', { who }) : tr('tasks.tl.consultTagNode', { node });
+  const statusKey = replied ? '' : item.status === 'unroutable' ? 'tasks.tl.consultUnroutable' : 'tasks.tl.consultPending';
+  return (<Bubble item={item} tag={askTag} name={String(item.actorName || '')} node={item.nodeName} body={String(item.title || '')} className="k-consult">
+    <FoldBody text={String(item.body || '')} />
+    {statusKey ? <div className="pl-tl-status" data-testid="pl-dyn-msg-status">{tr(statusKey)}{item.status === 'unroutable' ? <span className="pl-muted"> · {tr('tasks.tl.consultNoSession')}</span> : null}</div> : null}
+    {replied ? <div className="pl-tl-reply" data-testid="pl-dyn-reply"><div className="pl-tl-head"><span className="pl-tl-name">{who || node || tr('tasks.tl.targetAgent')}</span><span className="pl-tl-time">{tr('tasks.tl.repliedAt', { t: item.repliedAt ? timeText(atOf({ at: item.repliedAt } as UiRow)) : '' })}</span></div><FoldBody text={String(item.replyText || '')} /></div> : null}
+  </Bubble>);
+}
+const VERDICT_KEY: Record<string, string> = { approve: 'tasks.tl.verdictApprove', rework: 'tasks.tl.verdictRework', abort: 'tasks.tl.verdictAbort', feedback: 'tasks.tl.verdictFeedback' };
+function VerdictCard({ delivery, verdict, taskId }: { delivery: UiRow | null; verdict: UiRow | null; taskId: string }) {
+  return (<div className={'pl-tl-card k-verdict' + (delivery ? '' : ' solo')} data-testid="pl-dyn-msg" data-kind="verdict" data-id={itemKey(delivery || (verdict as UiRow))} data-at={String(atOf(delivery || (verdict as UiRow)))} data-rows={1 + (verdict ? 1 : 0)} role="article">
+    {delivery ? (<React.Fragment>
+      <Bubble item={delivery} tag={tr('tasks.tl.tagDelivered')} name={String(delivery.actorName || '')} node={delivery.nodeName} body={String(delivery.evidence || '')} className="k-delivery" inner />
+      {Number(delivery.waitingHuman) ? <div className="pl-tl-status" data-testid="pl-dyn-msg-status">{tr('tasks.tl.awaiting')}<button type="button" className="pl-a-link pl-tl-goto" data-testid="pl-dyn-goto-decide" onClick={() => decisionBus.open({ kind: 'gate', taskId, nodeId: delivery.nodeId })}>{tr('inbox.openGate')}</button></div> : null}
+    </React.Fragment>) : null}
+    {verdict ? <div className="pl-tl-verdict" data-testid="pl-dyn-reply">
+      <div className="pl-tl-head"><span className="pl-tl-ava"><span className="pl-tl-human">{tr('tasks.tl.human')}</span></span><span className="pl-tl-name">{tr('tasks.tl.human')}</span>
+        {verdict.nodeName ? <span className="pl-tl-node">{verdict.nodeName}</span> : null}<span className="pl-tl-time">{timeText(atOf(verdict))}</span><span className="pl-chip pl-tl-tag k-verdict">{tr(VERDICT_KEY[String(verdict.verdict)] || 'tasks.tl.tagVerdict')}</span></div>
+      {verdict.verdict === 'rework' && verdict.targetVerdictNodeName ? <div className="pl-tl-title">{tr('tasks.tl.verdictReworkTo', { name: verdict.targetVerdictNodeName })}</div> : null}
+      {verdict.verdictText ? <FoldBody text={String(verdict.verdictText)} /> : (String(verdict.note || '') ? <FoldBody text={String(verdict.note)} /> : null)}
+    </div> : null}</div>);
+}
+function SystemRow({ rows }: { rows: UiRow[] }) {
+  return (<>{rows.map((r) => <div className="pl-tl-sys-row" data-testid="pl-dyn-msg" data-kind="system" data-id={itemKey(r)} data-at={String(atOf(r))} key={itemKey(r)}><span className="pl-tl-time">{timeText(atOf(r))}</span>{r.nodeName ? <span className="pl-tl-node">{r.nodeName}</span> : null}
+    <span className="pl-tl-ev">{labOf(r)}</span>{r.actorKind === 'human' ? <span className="pl-tl-humanmark">{tr('tasks.tl.byHuman')}</span> : null}</div>)}</>);
+}
+const labOf = (r: UiRow) => String(r.note || r.type || '');
+function SystemBlock({ rows }: { rows: UiRow[] }) {
+  const [open, setOpen] = useState(false);
+  if (rows.length < 2) return <SystemRow rows={rows} />;
+  return (<div className="pl-tl-sys" data-testid="pl-dyn-collapsed" data-count={rows.length}>
+    <button type="button" className="pl-tl-sys-toggle" data-testid="pl-dyn-collapsed-toggle" aria-expanded={open} onClick={() => setOpen(v => !v)}>{tr('tasks.tl.sysSummary', { n: rows.length, from: timeText(atOf(rows[0])), to: timeText(atOf(rows[rows.length - 1])) })}<span className="pl-tl-caret">{open ? '▴' : '▾'}</span></button>
+    {open ? <SystemRow rows={rows} /> : null}</div>);
+}
+
+export function TaskTimeline({ taskId, visible, liveTick }: { taskId: string; visible: boolean; liveTick: number }) {
+  const [items, setItems] = useState<UiRow[]>([]), [counts, setCounts] = useState<UiRow>({}), [filter, setFilter] = useState<TimelineFilter>('all');
+  const [loading, setLoading] = useState(true), [loadingMore, setLoadingMore] = useState(false), [error, setError] = useState<string | null>(null);
+  const [hasMore, setHasMore] = useState(false), [nextCursor, setNextCursor] = useState<string | null>(null), [away, setAway] = useState(false), [attempt, setAttempt] = useState(0);
+  const scrollRef = useRef<HTMLDivElement>(null), seqRef = useRef(0), visibleRef = useRef(visible), filterRef = useRef(filter);
+  visibleRef.current = visible; filterRef.current = filter;
+  const scroll = () => scrollRef.current, nearBottom = () => { const el = scroll(); return !!el && el.scrollHeight - el.scrollTop - el.clientHeight <= NEAR_BOTTOM_PX; };
+  const toBottom = () => { const el = scroll(); if (el) el.scrollTop = el.scrollHeight; };
+  const fetchPage = useCallback(async (cursor: string | null, kind: TimelineFilter, limit = PAGE) => {
+    const r = await queryAction('workspace', 'task.timeline', { taskId, ...(cursor ? { cursor } : {}), limit: String(limit), kind: kind === 'all' ? undefined : kind }, undefined);
+    if (!r.ok) throw new Error(String(r.error || tr('tasks.tl.loadFailed')));
+    return r.data as UiRow;
+  }, [taskId]);
+  /* 首屏（或切筛选/换任务）：停在最新处。 */
+  useEffect(() => {
+    const seq = ++seqRef.current; setLoading(true); setError(null); setItems([]); setAway(false);
+    fetchPage(null, filter).then((d) => { if (seq !== seqRef.current) return; setItems(d.items || []); setCounts(d.counts || {}); setHasMore(!!d.hasMore); setNextCursor(d.nextCursor || null); setLoading(false); })
+      .catch((e: unknown) => { if (seq !== seqRef.current) return; setError(e instanceof Error ? e.message : String(e)); setLoading(false); });
+    return () => { seqRef.current += 1; };
+  }, [taskId, filter, attempt]);
+  /* 停在最新处：首屏取数后，以及页签从隐藏变为可见时（隐藏时滚动容器没有高度，滚不动）。 */
+  useEffect(() => { if (!loading && visible) { const t = setTimeout(() => toBottom(), 160); requestAnimationFrame(() => toBottom()); return () => clearTimeout(t); } return undefined; }, [loading, visible]);
+  /* 加载更早：位置不跳的量法——记下加载前的 scrollHeight，补进更早的条目后把 scrollTop 加上高度差（契约 §0：原可见首条 top 变化 ≤ 2px）。 */
+  const loadEarlier = async () => {
+    if (loadingMore || loading || !nextCursor) return;
+    const el = scroll(); if (!el) return;
+    const h0 = el.scrollHeight, firstVisible = Array.from(el.querySelectorAll('[data-id]')).find((n) => n.getBoundingClientRect().bottom > el.getBoundingClientRect().top + 2) as HTMLElement | null;
+    const anchorTop = firstVisible?.getBoundingClientRect().top ?? null;
+    setLoadingMore(true); const seq = seqRef.current;
+    try {
+      const d = await fetchPage(nextCursor, filter); if (seq !== seqRef.current) return;
+      setItems((prev) => { const have = new Set(prev.map(itemKey)); return [...(d.items || []).filter((x: UiRow) => !have.has(itemKey(x))), ...prev]; });
+      setCounts(d.counts || {}); setHasMore(!!d.hasMore); setNextCursor(d.nextCursor || null);
+      requestAnimationFrame(() => {
+        const el2 = scroll(); if (!el2) return;
+        el2.scrollTop += el2.scrollHeight - h0;
+        /* 二次校正：若浏览器滚动锚定已自行补偿，按原可见首条的实际位置对齐。 */
+        if (firstVisible && anchorTop !== null) { const now = el2.querySelector(`[data-id="${firstVisible.dataset.id}"]`) as HTMLElement | null; if (now) el2.scrollTop += now.getBoundingClientRect().top - anchorTop; }
+      });
+    } catch (e: unknown) { setError(e instanceof Error ? e.message : String(e)); } finally { setLoadingMore(false); }
+  };
+  /* 新消息自动补上（不整页重载）：有新写入时取最新一页，合并进已加载的条目（同 id 更新状态）；已向上滚离底部时不拉到底，给「回到最新」。 */
+  const seenTick = useRef(liveTick);
+  useEffect(() => {
+    if (liveTick === seenTick.current || !visibleRef.current || loading) return; seenTick.current = liveTick;
+    const kind = filterRef.current, stick = nearBottom(), seq = seqRef.current;
+    fetchPage(null, kind).then((d) => {
+      if (seq !== seqRef.current) return;
+      setItems((prev) => {
+        if (!prev.length) return (d.items || []).slice();
+        const oldest = atOf(prev[0]), map = new Map(prev.map((x: UiRow) => [itemKey(x), x])), latest = d.items || [];
+        for (const x of latest) if (atOf(x) >= oldest) map.set(itemKey(x), x);
+        /* 比已加载范围还新但不在最新一页里的条目不会被漏：最新一页覆盖 [倒数第 50 条, 最新]，与已加载区间相接或重叠。 */
+        return [...map.values()].sort(byTime);
+      });
+      setCounts(d.counts || {}); setAway(!stick);
+      if (stick) requestAnimationFrame(() => toBottom());
+    }).catch(() => { /* 实时补数失败不打扰阅读；下次写入再试 */ });
+  }, [liveTick]);
+  const blocks = useMemo(() => groupTimeline(items), [items]);
+  /* 日期分隔行：跨自然日（北京时间）处插一条。 */
+  const days = useMemo(() => { const seen = new Set<string>(); return blocks.map((b) => { const k = dayKey(blockAt(b)); if (seen.has(k)) return null; seen.add(k); return k; }); }, [blocks]);
+    return (<div className="pl-tl" data-testid="pl-dyn-panel">
+    <div className="pl-tl-bar" role="group" aria-label={tr('tasks.tl.filterLabel')}>{FILTERS.map((f) => <button key={f} type="button" className={'pl-tl-chip' + (filter === f ? ' on' : '')} data-testid={'pl-dyn-filter-' + f} aria-pressed={filter === f} onClick={() => setFilter(f)}>{tr(FILTER_KEY[f])}<span className="pl-tl-count">{Number(counts[f] || 0)}</span></button>)}<span className="pl-tl-count" data-testid="pl-dyn-filter-count">{tr('tasks.tl.total', { n: Number(counts.all || 0) })}</span></div>
+    <div className="pl-tl-scroll" ref={scrollRef} data-testid="pl-dyn-timeline" onScroll={() => setAway(!nearBottom())}>
+      {hasMore ? <button type="button" className="pl-tl-load" data-testid="pl-dyn-load-earlier" disabled={loadingMore || loading} onClick={loadEarlier}>{tr(loadingMore ? 'common.loading' : 'tasks.tl.loadEarlier')}</button> : null}
+      {loading ? <div className="pl-tl-state" role="status">{tr('common.loading')}</div> : null}
+      {error ? <div className="pl-tl-state err" role="alert" data-testid="pl-dyn-error">{error}<button type="button" className="pl-button" data-testid="pl-dyn-retry" onClick={() => setAttempt(n => n + 1)}>{tr('common.retry')}</button></div> : null}
+      {!loading && !error && !items.length ? <div className="pl-tl-state" data-testid="pl-dyn-empty">{tr('tasks.tl.empty')}</div> : null}
+      {blocks.map((b, i) => (<React.Fragment key={b.kind + ':' + itemKey(b.kind === 'verdict' ? (b.delivery || (b.verdict as UiRow)) : b.item) + ':' + i}>{days[i] ? <div className="pl-tl-day" data-testid="pl-dyn-day">{days[i]}</div> : null}
+        {b.kind === 'msg' && b.item.kind === 'notice' ? <Bubble item={b.item} tag={tr('tasks.tl.tagNotice')} name={String(b.item.actorName || tr('tasks.tl.engine'))} engine={!b.item.actorName} node={b.item.nodeName} title={stripTitle(String(b.item.title || ''))} body={String(b.item.body || '')} className={'k-notice lv-' + String(b.item.level || 'info')} /> : null}
+        {/* 预警级通知：Agent 发出的（piline_notify_user level=warn）显示 Agent 名与环节；引擎产生的显示「引擎」且不带环节（D9 / D16）。 */}
+        {b.kind === 'msg' && b.item.kind === 'warn' ? <Bubble item={b.item} tag={tr('tasks.tl.tagWarn')} name={String(b.item.actorName || tr('tasks.tl.engine'))} engine={!b.item.actorName} body={String(b.item.body || '')} title={stripTitle(String(b.item.title || ''))} className="k-warn" /> : null}
+        {b.kind === 'msg' && b.item.kind === 'consult' ? <ConsultBubble item={b.item} /> : null}
+        {b.kind === 'ask' ? <AskCard rows={b.rows} taskId={taskId} /> : null}
+        {b.kind === 'verdict' ? <VerdictCard delivery={b.delivery} verdict={b.verdict} taskId={taskId} /> : null}
+        {b.kind === 'sys' ? <SystemBlock rows={b.rows} /> : null}
+      </React.Fragment>))}
+    </div>
+    {away && !loading ? <button type="button" className="pl-tl-latest" data-testid="pl-dyn-back-latest" onClick={() => { toBottom(); setAway(false); }}>{tr('tasks.tl.backLatest')}</button> : null}
+    <div className="pl-tl-foot pl-muted">{tr('tasks.tl.readOnly')}</div>
+  </div>);
+}

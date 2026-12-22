@@ -164,7 +164,7 @@ test('M2 容错：指向已删 Agent 的节点任务能建、不可启动、受�
     assert.equal(n1b.blocked_reason, 'external', 'blocked with enum-safe reason');
     /* v0.4.0 消息机制：不再给 L1 发 node.blocked；受阻原因写进通知，由「任务受阻」卡片交给人。 */
     assert.equal(svc.db.prepare("SELECT count(*) n FROM dispatches WHERE task_id=? AND type='node.blocked'").get(run.taskId).n, 0, 'the L1 is not woken');
-    const notice = svc.db.prepare("SELECT title FROM task_notices WHERE task_id=? AND kind='escalate' ORDER BY created_at DESC LIMIT 1").get(run.taskId);
+    const notice = svc.db.prepare("SELECT title FROM task_requests WHERE kind='notice' AND task_id=? AND variant='escalate' ORDER BY created_at DESC LIMIT 1").get(run.taskId);
     assert.ok(notice && notice.title.includes('失效环节') && notice.title.includes('已被删除'), 'the human is told which node is stuck and why');
     assert.match(notice.title, /指派的 Agent 已被删除，请在工作流里重新指派/, 'clear Chinese message telling the human what to do');
   } finally { close(svc, root); }

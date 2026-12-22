@@ -151,14 +151,14 @@ test('多题追问（A1）：一次调用就是一组，清单逐题编号并带
     assert.equal(out.count, 2); assert.equal(out.messageIds.length, 2);
     assert.match(out.listText, /第一、要不要带参数？[\s\S]*需求已收敛[\s\S]*- A\. 不带参数 —— 最省（建议）/, 'title, description, option description and the suggested mark all reach the reply body');
     assert.match(out.listText, /第二、文档放哪？[\s\S]*- B\. README/, 'questions are ordered 第一/第二 in one list');
-    const rows = svc.db.prepare('SELECT seq,question,detail,options_json FROM human_asks WHERE batch_id=? ORDER BY seq').all(out.batchId);
+    const rows = svc.db.prepare('SELECT seq,title question,body detail,options_json FROM task_requests WHERE kind=\'ask\' AND batch_id=? ORDER BY seq').all(out.batchId);
     assert.deepEqual(rows.map(r => [r.seq, r.question]), [[1, '要不要带参数？'], [2, '文档放哪？']], 'each question keeps its own inbox row, ordered in the batch');
     assert.equal(JSON.parse(rows[0].options_json)[0].description, '最省', 'option description is stored');
     const rec = await handlers.piline_ask_answer({ batchLabel: out.batchLabel, answers: [{ n: 1, options: 'A' }, { n: 2, options: 'docs/greet.md' }] }, execFor(run.l1SessionId));
     assertLosslessJson(assert, rec, 'ask_answer');
     assert.equal(rec.answered, 2);
     assert.match(rec.receipt, /^已记录 T001-1：1-A、2-A$/);
-    assert.deepEqual(svc.db.prepare('SELECT status FROM human_asks WHERE batch_id=? ORDER BY seq').all(out.batchId).map(r => r.status), ['answered', 'answered']);
+    assert.deepEqual(svc.db.prepare('SELECT status FROM task_requests WHERE kind=\'ask\' AND batch_id=? ORDER BY seq').all(out.batchId).map(r => r.status), ['answered', 'answered']);
   } finally { try { svc.close(); } finally { rmSync(root, { recursive: true, force: true }); } }
 });
 
@@ -171,11 +171,11 @@ test('多题追问（A1）：面板整组提交，漏答的题挡住提交并保
     assert.equal(out.pending, true);
     /* 面板只答第一题：整组拒绝，第二题保持待答，不发明答案，也不发任何消息。 */
     assert.throws(() => svc.answerBatch(out.batchId, [{ messageId: out.messageIds[0], selected: ['A'] }], 'ui-session-1'), /第 2 题/);
-    assert.deepEqual(svc.db.prepare('SELECT status FROM human_asks WHERE id IN (?,?) ORDER BY rowid').all(...out.messageIds).map(r => r.status), ['pending', 'pending']);
+    assert.deepEqual(svc.db.prepare('SELECT status FROM task_requests WHERE kind=\'ask\' AND id IN (?,?) ORDER BY rowid').all(...out.messageIds).map(r => r.status), ['pending', 'pending']);
     assert.equal(svc.db.prepare("SELECT count(*) n FROM dispatches WHERE task_id=? AND type='ask.answered'").get(run.taskId).n, 0, 'a rejected submit dispatches nothing');
     const r = svc.answerBatch(out.batchId, [{ messageId: out.messageIds[0], selected: ['A'] }, { messageId: out.messageIds[1], text: '不用 C，直接做' }], 'ui-session-1');
     assert.equal(r.answered, 2);
-    assert.deepEqual(svc.db.prepare('SELECT status FROM human_asks WHERE id IN (?,?)').all(...out.messageIds).map(r => r.status).sort(), ['answered', 'answered']);
+    assert.deepEqual(svc.db.prepare('SELECT status FROM task_requests WHERE kind=\'ask\' AND id IN (?,?)').all(...out.messageIds).map(r => r.status).sort(), ['answered', 'answered']);
     const pushed = svc.db.prepare("SELECT * FROM dispatches WHERE task_id=? AND type='ask.answered'").all(run.taskId);
     assert.equal(pushed.length, 1, 'one confirm = one message to the asking agent');
     assert.equal(pushed[0].target_session_id, run.l1SessionId);

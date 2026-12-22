@@ -14,7 +14,7 @@ import { deriveNodeDisplayStatus, isTaskPaused } from '../../shared/status.js';
 import { NOTE_KEY_MAX, noteKeyError } from '../../shared/note-key.js';
 import { getTaskById, insertArtifact, loadScopedTaskState, padDisplayId, parseTaskNote, statusOf, artifactListRows, taskArtifactRows } from '../repo/execution-repo.js';
 import { type SqlDb } from '../repo/sql-types.js';
-import { insertTaskEvent, insertTaskNotice, l1SessionOf, sessionIdOfInstance } from '../repo/collab-repo.js';
+import { insertTaskEvent, insertTaskNotice, l1SessionOf, requestsOf, sessionIdOfInstance } from '../repo/collab-repo.js';
 import { archiveTopLevelSession, canOpenTopLevelL1, cancelTopLevelSession, isTopLevelL1, openL1TopLevelSession } from './l1-session.js';
 import { assertWorkspaceGraphId, firstAvailableAgent, instanceHandleOf, instanceRoleToken, l1DisplayName, templateGuardError } from './agent.js';
 import { agentBasePrompt, fallbackReservedSkillNames, projectPromptOfDb, requireSkillCatalog } from './skills-config.js';
@@ -941,7 +941,7 @@ export function blockNodeDomain(wctx: WorkspaceContext, actor: Row, p: Row) {
   const { t, n } = requireOpenTaskNode(wctx.db, actor, p.nodeId), reason = String(p.reason || '').trim();
   assertCond(['external', 'failed'].includes(reason), 'node/block-reason', 'reason must be external | failed; human gates belong to the user.');
   assertCond(n.kind !== 'human', 'node/human-gate', 'Human gates cannot be blocked by agents.', 403);
-  const waiting = table(wctx.db, 'human_asks').count("task_id=? AND node_id=? AND status IN ('pending','expired')", t.id, n.id);
+  const waiting = requestsOf(wctx.db, 'ask').count("task_id=? AND node_id=? AND status IN ('pending','expired')", t.id, n.id);
   assertCond(!waiting, 'node/block-while-asking', '该环节有未回答的提问，请等待回答；提问不是受阻，不要调用 piline_node_block 把等待回答标成受阻。', 409);
   /* v0.6：受阻卡是给人的待办，必须写清「缺什么、需要人做什么」，且等待人回答/裁决不是受阻（那是 piline_ask_user 的事）。 */
   const note = String(p.note || '').trim();

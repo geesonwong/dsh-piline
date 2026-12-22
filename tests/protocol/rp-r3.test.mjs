@@ -90,7 +90,7 @@ async function start(svc, title, graph) {
     };
 }
 
-const consultRow = (svc, id) => svc.db.prepare('SELECT * FROM agent_consults WHERE id=?').get(id);
+const consultRow = (svc, id) => svc.db.prepare('SELECT *, node_id from_node_id, actor_session_id from_session_id FROM task_requests WHERE kind=\'consult\' AND id=?').get(id);
 
 test('legal consult: pending row, routed session, consult.incoming queued, zero state change', async () => {
   const { root, ctx } = make(); const svc = newTestService(ctx, {});
@@ -104,7 +104,7 @@ test('legal consult: pending row, routed session, consult.incoming queued, zero 
       runs: svc.db.prepare('SELECT id,status,iteration,result_json FROM node_runs ORDER BY id').all(),
       tasks: svc.db.prepare('SELECT id,status,revision,outcome FROM tasks WHERE id=?').all(a.run.taskId),
     };
-    const result = svc.consult(a.l1, { targetNodeKey: 'n2', question: '实现里登录失败有没有锁定？', note: '验收要点' });
+    const result = svc.consult(a.l1, { title: '问一句', targetNodeKey: 'n2', question: '实现里登录失败有没有锁定？', note: '验收要点' });
     assert.equal(result.status, 'pending');
     const m = consultRow(svc, result.messageId);
     assert.equal(m.status, 'pending');
@@ -113,7 +113,7 @@ test('legal consult: pending row, routed session, consult.incoming queued, zero 
       svc.db.prepare("SELECT session_id FROM node_runs WHERE node_id=? AND status='completed' ORDER BY iteration DESC LIMIT 1").get(a.n2.id).session_id);
     assert.equal(m.target_session_id, routed.id, 'v0.4 M4：target_session_id 指向会话行');
     assert.equal(m.target_runtime_session_id, routed.session_id, 'DSH 会话 id 存 target_runtime_session_id');
-    assert.ok(m.question.includes('实现里登录失败有没有锁定'));
+    assert.ok(m.body.includes('实现里登录失败有没有锁定'));
     const incoming = svc.db.prepare("SELECT * FROM dispatches WHERE task_id=? AND type='consult.incoming' AND state='pending'").all(a.run.taskId);
     assert.equal(incoming.length, 1);
     assert.equal(JSON.parse(incoming[0].payload_json).messageId, result.messageId);
@@ -127,7 +127,7 @@ test('legal consult: pending row, routed session, consult.incoming queued, zero 
     assert.deepEqual(after.runs, before.runs, 'node_runs untouched');
     assert.deepEqual(after.tasks, before.tasks, 'tasks untouched (no revision bump)');
     // Second open consult to the same target from the same asker is refused.
-    assert.throws(() => svc.consult(a.l1, { targetNodeKey: 'n2', question: '再问一次' }), /unanswered|open/);
+    assert.throws(() => svc.consult(a.l1, { title: '问一句', targetNodeKey: 'n2', question: '再问一次' }), /unanswered|open/);
   } finally { close(svc, root); }
 });
 
@@ -150,8 +150,8 @@ test('cross-task target is refused: keys resolve only inside the caller task', a
     } });
     svc.action({ type: 'graph.publish', payload: { versionId: g2.versionId } });
     await svc.runTask({ graphId: g2.id, title: '任务乙', description: '任务乙正文' }, { id: 'main-1' });
-    assert.throws(() => svc.consult(a.l1, { targetNodeKey: 'solo', question: '跨任务问一句' }), /not found in this task|consult\/target/);
-    assert.equal(svc.db.prepare('SELECT count(*) n FROM agent_consults').get().n, 0);
+    assert.throws(() => svc.consult(a.l1, { title: '问一句', targetNodeKey: 'solo', question: '跨任务问一句' }), /not found in this task|consult\/target/);
+    assert.equal(svc.db.prepare('SELECT count(*) n FROM task_requests WHERE kind=\'consult\'').get().n, 0);
   } finally { close(svc, root); }
 });
 
@@ -160,8 +160,8 @@ test('target without a completed attempt is refused', async () => {
   svc.attachRuntime(withTopLevelSessions(fakeRuntime()));
   try {
     const a = await start(svc, '无产出拒绝');
-    assert.throws(() => svc.consult(a.l1, { targetNodeKey: 'n2', question: '还没产出就问' }), /completed/i);
-    assert.equal(svc.db.prepare('SELECT count(*) n FROM agent_consults').get().n, 0);
+    assert.throws(() => svc.consult(a.l1, { title: '问一句', targetNodeKey: 'n2', question: '还没产出就问' }), /completed/i);
+    assert.equal(svc.db.prepare('SELECT count(*) n FROM task_requests WHERE kind=\'consult\'').get().n, 0);
   } finally { close(svc, root); }
 });
 
@@ -175,7 +175,7 @@ test('closed routed instance: unroutable is returned to the asker, L1 is not wok
     // the L1, so the completed run belongs to the L1 instance).
     const runnerId = svc.db.prepare("SELECT session_id FROM node_runs WHERE node_id=? AND status='completed' ORDER BY iteration DESC LIMIT 1").get(a.n2.id).session_id;
     svc.db.prepare("UPDATE agent_sessions SET status='closed' WHERE id=?").run(runnerId);
-    const result = svc.consult(a.l1, { targetNodeKey: 'n2', question: '实例没了怎么问' });
+    const result = svc.consult(a.l1, { title: '问一句', targetNodeKey: 'n2', question: '实例没了怎么问' });
     assert.equal(result.status, 'unroutable');
     const m = consultRow(svc, result.messageId);
     assert.equal(m.status, 'unroutable');
@@ -193,7 +193,7 @@ test('reply flow: routed session answers, consult.answered queued; double reply 
   try {
     const a = await start(svc, '回复流');
     a.completeN2();
-    const result = svc.consult(a.l1, { targetNodeKey: 'n2', question: '锁定了没有？' });
+    const result = svc.consult(a.l1, { title: '问一句', targetNodeKey: 'n2', question: '锁定了没有？' });
     // An outsider (a session bound elsewhere) may not answer.
     svc.bindTaskSession({ taskId: a.run.taskId, role: 'L2', sessionId: 'outsider', parentSessionId: a.l1, agentId: null, nodeId: a.n1.id });
     assert.throws(() => svc.consultReply('outsider', { messageId: result.messageId, reply: '我不是被路由的人' }), /routed|403|Only/i);
@@ -221,19 +221,19 @@ test('dispatcher tick lazily expires overdue pending asks and queues ask.expired
     const { run, l1 } = await start(svc, '过期扫描');
     const created = await svc.askUser(l1, { question: '会不会过期？', options: ['继续'] });
     assert.equal(askRow2(svc, created.messageId).status, 'pending');
-    svc.db.prepare('UPDATE human_asks SET timeout_at=? WHERE id=?').run(Date.now() - 1000, created.messageId);
+    svc.db.prepare('UPDATE task_requests SET timeout_at=? WHERE kind=\'ask\' AND id=?').run(Date.now() - 1000, created.messageId);
     const dispatcher = createDispatcher(svc);
     await dispatcher.sweep();
     assert.equal(askRow2(svc, created.messageId).status, 'expired');
     /* E2E-2: the L0-facing expiry surfaces as an escalate notice, not a dead dispatch. */
-    const notice = svc.db.prepare("SELECT * FROM task_notices WHERE task_id=? AND kind='escalate' ORDER BY created_at DESC LIMIT 1").get(run.taskId);
+    const notice = svc.db.prepare("SELECT * FROM task_requests WHERE kind='notice' AND task_id=? AND variant='escalate' ORDER BY created_at DESC LIMIT 1").get(run.taskId);
     assert.ok(notice, 'escalate notice written');
     assert.ok(notice.title.includes('已超时未答'));
     assert.equal(svc.db.prepare("SELECT count(*) n FROM dispatches WHERE task_id=? AND target_role='L0'").get(run.taskId).n, 0, 'no dead L0 dispatch');
     // Idempotent: a second sweep does nothing.
     await dispatcher.sweep();
-    assert.equal(svc.db.prepare("SELECT count(*) n FROM task_notices WHERE task_id=? AND kind='escalate'").get(run.taskId).n, 1);
+    assert.equal(svc.db.prepare("SELECT count(*) n FROM task_requests WHERE kind='notice' AND task_id=? AND variant='escalate'").get(run.taskId).n, 1);
   } finally { close(svc, root); }
 });
 
-function askRow2(svc, id) { return svc.db.prepare('SELECT * FROM human_asks WHERE id=?').get(id); }
+function askRow2(svc, id) { return svc.db.prepare('SELECT * FROM task_requests WHERE kind=\'ask\' AND id=?').get(id); }

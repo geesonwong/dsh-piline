@@ -84,7 +84,7 @@ test('collab: agent finishing the work parks the node on the human gate and asks
     const toL1 = svc.db.prepare("SELECT type FROM dispatches WHERE task_id=? AND target_role='L1'").all(run.taskId).map(r => r.type);
     assert.deepEqual([...new Set(toL1)], ['node.ready'], 'the L1 only ever receives its own node work');
     assert.equal(toL1.includes('node.human-gate'), false, 'the L1 is not woken to run a human gate');
-    const notice = svc.db.prepare("SELECT * FROM task_notices WHERE task_id=? AND kind='escalate' ORDER BY created_at DESC LIMIT 1").get(run.taskId);
+    const notice = svc.db.prepare("SELECT * FROM task_requests WHERE kind='notice' AND task_id=? AND variant='escalate' ORDER BY created_at DESC LIMIT 1").get(run.taskId);
     assert.ok(notice && notice.title.includes('等你确认'), 'the human is told through a notice (surfaced as a decision card)');
   } finally { close(svc, root); }
 });

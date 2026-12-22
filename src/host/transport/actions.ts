@@ -12,7 +12,7 @@ import * as Sess from '../domain/session.js';
 import * as Inter from '../domain/interaction.js';
 import * as Chat from '../domain/agent-chat.js';
 import { buildDiagnostics } from './tools.js';
-import { getTaskById } from '../repo/execution-repo.js';
+import { getTaskById, listTaskTimeline, timelineCounts } from '../repo/execution-repo.js';
 
 /* C2（ST-13/15）：Handler 的 p/body 用共享契约类型；svc/ctx 用结构别名。 */
 export type ServiceLike = {
@@ -67,6 +67,7 @@ const WORKSPACE: Record<string, Handler> = {
   'task.run': (s, w, p, b) => s.runTask(p, s.runtime?.agents?.get?.(b?.sessionId) || null, null, w, 'human').then((run: ActionPayload) => ({ ...s.stateForContext(w), run })),
   'task.start': (s, w, p) => (Task.pendingSkillsForTask(w.db, w.globalDb, p.taskId).length ? Task.assertTaskSkillsAvailableDomain(s.ctx, w, p.taskId).then(() => { Task.startTaskDomain(w, p.taskId); return s.stateForContext(w); }) : (Task.startTaskDomain(w, p.taskId), s.stateForContext(w))),
   'task.update': (s, w, p) => { const { taskId, sessionId: _s, type: _t, ...rest } = p; Task.applyTaskPatchDomain(w, getTaskById(w.db, String(taskId)), Task.pickTaskPatch(rest), 'ui'); return s.stateForContext(w); }, 'task.dir': (_s, w, p) => Sc.taskDirListingDomain(w, p), 'task.note.get': (_s, w, p) => Task.taskNoteGetDomain(w, p), 'task.note.set': (_s, w, p) => Task.taskNoteSetDomain(w, p),
+  'task.timeline': (_s, w, p) => { const tid = String(p.taskId || ''); getTaskById(w.db, tid); return { ...listTaskTimeline(w.db, tid, p), counts: timelineCounts(w.db, tid) }; },
   'file.open': (_s, w, p) => Sc.fileOpenDomain(w, p), 'task.columns.get': (s, w) => s.stateForContext(w), 'task.columns.set': mutateWs(Sc.writeTaskColumns),
   'workspace.prompt.save': mutateWs(Sc.setProjectPromptDomain, true), 'workspace.prompt.preview': (_s, w, p) => Sc.previewProjectPromptDomain(w, p),
   'skill.save': (s, _w, p, b) => s.saveWorkspaceSkill(p, b?.sessionId), 'skill.delete': (s, _w, p, b) => s.deleteWorkspaceSkill(p, b?.sessionId),

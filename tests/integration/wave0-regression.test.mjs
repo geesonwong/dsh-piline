@@ -86,7 +86,7 @@ test('P0-1: blockNode enqueues L1 node.blocked dispatch atomically, bumps rev, a
     assert.equal(env.svc.db.prepare('SELECT count(*) n FROM node_leases WHERE node_id=?').get(work.id).n, 0, 'lease released');
     /* v0.4.0 消息机制：执行者受阻不再通知 L1；写通知并出「任务受阻」卡片交给人。 */
     assert.equal(env.svc.db.prepare("SELECT count(*) n FROM dispatches WHERE task_id=? AND node_id=? AND type='node.blocked'").get(t.id, work.id).n, 0, 'no node.blocked dispatch to the L1');
-    const notice = env.svc.db.prepare("SELECT * FROM task_notices WHERE task_id=? AND node_id=? AND kind='escalate'").get(t.id, work.id);
+    const notice = env.svc.db.prepare("SELECT * FROM task_requests WHERE kind='notice' AND task_id=? AND node_id=? AND variant='escalate'").get(t.id, work.id);
     assert.ok(notice && notice.title.includes('受阻') && notice.title.includes('等待外部接口'), 'the human is told why the node is stuck');
   } finally { env.cleanup(); }
 });
@@ -440,11 +440,11 @@ test('P1-6: decisions includes human task.rework, completeTask clears leases, ma
     const graph = s0.graphs[0];
 
     /* 3. invalid JSON is blocked by human_asks CHECK; non-array JSON degrades cleanly in state() */
-    assert.throws(() => env.svc.db.prepare(`INSERT INTO human_asks (id,root_session_id,task_id,node_id,actor_runtime_session_id,question,options_json,multi,status)
-      VALUES ('bad-ask-invalid',?, ?, ?, ?, '坏 JSON', '{broken json', 0, 'pending')`)
+    assert.throws(() => env.svc.db.prepare(`INSERT INTO task_requests (id,kind,root_session_id,task_id,node_id,actor_runtime_session_id,recipient_kind,title,options_json,multi,status)
+      VALUES ('bad-ask-invalid','ask',?, ?, ?, ?, 'human', '坏 JSON', '{broken json', 0, 'pending')`)
       .run(SESSION, t.id, n1.id, SESSION), /CHECK constraint failed/, 'human_asks CHECK rejects malformed JSON');
-    env.svc.db.prepare(`INSERT INTO human_asks (id,root_session_id,task_id,node_id,actor_runtime_session_id,question,options_json,multi,status)
-      VALUES ('bad-ask',?, ?, ?, ?, '非数组选项', '{"oops":1}', 0, 'pending')`)
+    env.svc.db.prepare(`INSERT INTO task_requests (id,kind,root_session_id,task_id,node_id,actor_runtime_session_id,recipient_kind,title,options_json,multi,status)
+      VALUES ('bad-ask','ask',?, ?, ?, ?, 'human', '非数组选项', '{"oops":1}', 0, 'pending')`)
       .run(SESSION, t.id, n1.id, SESSION);
     const safeState = env.svc.state(SESSION);
     const badAsk = safeState.asks.find(a => a.id === 'bad-ask');

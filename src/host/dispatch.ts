@@ -1,5 +1,6 @@
 // Dispatch outbox + unified task_events revision writer + multi-workspace ask expiry loop.
 import { table, withImmediateTx, type Row } from './core/db.js';
+import { requestsOf } from './repo/collab-repo.js';
 import { recordRevision } from './repo/session-repo.js';
 import { formatDispatchText } from './domain/dispatch-message.js';
 import { canOpenTopLevelL1, followupTopLevelSession, isTopLevelL1, liveAgentOfSession, promptTopLevelSession } from './domain/l1-session.js';
@@ -74,7 +75,7 @@ export async function sweepOnce(service: Row) {
 export async function sweepExpiredAsks(service: Row) {
   let expired = 0;
   for (const store of service.stores.values()) {
-    for (const { id } of table(store.db, 'human_asks').findAll("status='pending' AND timeout_at IS NOT NULL AND timeout_at < ? ORDER BY timeout_at LIMIT 20", Date.now())) {
+    for (const { id } of requestsOf(store.db, 'ask').findAll("status='pending' AND timeout_at IS NOT NULL AND timeout_at < ? ORDER BY timeout_at LIMIT 20", Date.now())) {
       try { if (service.expireAsk(id, store.db)?.expired) expired++; } catch (e) { console.warn(`[piline] ask expiry sweep failed for ${id}: ${String((e as Row)?.message || e)}`); }
     }
   }

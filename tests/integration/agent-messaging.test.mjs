@@ -85,7 +85,7 @@ test('① L1 只收到自己环节的派工：引擎不再向 L1 发任何调度
     }
     assert.equal(svc.db.prepare("SELECT count(*) n FROM dispatches WHERE task_id=? AND JSON_EXTRACT(payload_json,'$.requires')='L2'").get(run.taskId).n, 0, 'no "go derive an L2" instruction');
     /* 受阻交给人：有通知，没有消息。 */
-    const notice = svc.db.prepare("SELECT title FROM task_notices WHERE task_id=? AND kind='escalate'").get(run.taskId);
+    const notice = svc.db.prepare("SELECT title FROM task_requests WHERE kind='notice' AND task_id=? AND variant='escalate'").get(run.taskId);
     assert.match(notice.title, /受阻/);
   } finally { close(svc, root); }
 });
@@ -174,7 +174,7 @@ test('③ D2/0.6：L2 正常停下但环节没做完 → 同一个会话催办�
     assert.equal(await sweepSpawnL2(svc), 0, '受阻的环节不会被巡检派生新会话');
     assert.equal(fake.calls.activations.length, 2);
     assert.equal(svc.db.prepare("SELECT session_id FROM agent_sessions WHERE task_id=? AND role='L2'").get(run.taskId).session_id, l2, '实例仍绑定原会话');
-    const notice = svc.db.prepare("SELECT title FROM task_notices WHERE task_id=? AND kind='escalate'").get(run.taskId);
+    const notice = svc.db.prepare("SELECT title FROM task_requests WHERE kind='notice' AND task_id=? AND variant='escalate'").get(run.taskId);
     assert.match(notice.title, /已提醒 4 次仍未交付/, '卡片写明已催办次数');
     assert.match(notice.title, /继续、改派、换新会话或终止/, '卡片写明可选的人工动作');
     assert.deepEqual([...new Set(toL1(svc, run.taskId, l1).map(r => r.type))], ['node.ready'], 'and the L1 was never woken');
@@ -391,7 +391,7 @@ test('⑥ D2 上限：同一会话第 6 次崩溃 → 标受阻交人（提示�
     const node = nodeRow(svc, work.id);
     assert.equal(node.status, 'blocked', 'the node is parked for the human');
     assert.equal(node.blocked_reason, 'external');
-    const notice = svc.db.prepare("SELECT title FROM task_notices WHERE task_id=? AND kind='escalate' ORDER BY created_at DESC LIMIT 1").get(run.taskId);
+    const notice = svc.db.prepare("SELECT title FROM task_requests WHERE kind='notice' AND task_id=? AND variant='escalate' ORDER BY created_at DESC LIMIT 1").get(run.taskId);
     assert.ok(notice && /派生新会话/.test(notice.title), 'the human is told a new session needs their confirmation');
     assert.equal(fake.calls.activations.length, activationsBefore, 'no replacement session was ever started without the human');
     assert.equal(instanceRow(svc, run.taskId).session_id, first, 'the crashed session stays attached until the human decides');
@@ -472,7 +472,7 @@ test('⑦ v0.6 阻塞语义校验：note 必填且写清要人做什么；只写
     const ok = '第三方 openapi 配额已用完，需要你补充新的配额或授权换用备用 key';
     svc.blockNode(l2, { nodeId: work.id, reason: 'external', note: ok });
     assert.equal(stuck(), 'blocked', '写清缺什么、要人做什么的真实外部阻塞照常受理');
-    const notice = svc.db.prepare("SELECT title FROM task_notices WHERE task_id=? AND kind='escalate' ORDER BY created_at DESC LIMIT 1").get(run.taskId);
+    const notice = svc.db.prepare("SELECT title FROM task_requests WHERE kind='notice' AND task_id=? AND variant='escalate' ORDER BY created_at DESC LIMIT 1").get(run.taskId);
     assert.ok(notice.title.includes(ok.slice(0, 20)), '卡片通知直接带执行者写的原因');
   } finally { close(svc, root); }
 });
@@ -580,17 +580,17 @@ test('⑩ v0.6 B 模式按 Agent 问询：piline_consult 给 targetAgent 即路�
     const work = svc.db.prepare("SELECT id FROM nodes WHERE task_id=? AND template_node_key='work'").get(run.taskId);
     svc.claimNode(l2, { nodeId: work.id });
     const lead = svc.db.prepare("SELECT id, display_name FROM agents WHERE id=?").get(TEST_LEAD);
-    const c = svc.consult(l2, { targetAgent: lead.display_name || TEST_LEAD, question: '这条 case 的断言口径是按状态码还是按响应体？' });
+    const c = svc.consult(l2, { title: '问一句', targetAgent: lead.display_name || TEST_LEAD, question: '这条 case 的断言口径是按状态码还是按响应体？' });
     assert.equal(c.status, 'pending', '按 Agent 路由成功（对方环节没有“已完成尝试”也可以问）');
     assert.equal(c.targetAgent, lead.display_name);
-    const row = svc.db.prepare("SELECT target_session_id, target_runtime_session_id, target_agent_id, status FROM agent_consults WHERE id=?").get(c.messageId);
+    const row = svc.db.prepare("SELECT target_session_id, target_runtime_session_id, target_agent_id, status FROM task_requests WHERE kind='consult' AND id=?").get(c.messageId);
     const l1Inst = svc.db.prepare('SELECT id FROM agent_sessions WHERE session_id=?').get(run.l1SessionId);
     assert.equal(row.target_session_id, l1Inst.id, '记录指向 L1 的实例行');
     assert.equal(row.target_runtime_session_id, run.l1SessionId, '运行时会话是 L1 的 DSH 会话');
     assert.equal(row.target_agent_id, TEST_LEAD);
     assert.ok(svc.db.prepare("SELECT 1 FROM dispatches WHERE task_id=? AND type='consult.incoming' AND target_session_id=?").get(run.taskId, run.l1SessionId), '对方收到一条 consult.incoming');
-    assert.throws(() => svc.consult(l2, { question: '没有目标' }), /targetNodeKey or targetAgent/, '必须给目标');
-    assert.throws(() => svc.consult(l2, { targetAgent: '不存在的Agent', question: '?' }), /not found/, '不存在的 Agent 被拒');
+    assert.throws(() => svc.consult(l2, { title: '问一句', question: '没有目标' }), /targetNodeKey or targetAgent/, '必须给目标');
+    assert.throws(() => svc.consult(l2, { title: '问一句', targetAgent: '不存在的Agent', question: '?' }), /not found/, '不存在的 Agent 被拒');
     assert.equal(svc.db.prepare("SELECT status FROM nodes WHERE id=?").get(work.id).status, 'running', 'B 模式不改变任何环节状态');
   } finally { close(svc, root); }
 });

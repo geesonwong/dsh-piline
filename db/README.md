@@ -5,7 +5,7 @@
 | 库 | 路径 | 版本 | 表数 | 内容 |
 |---|---|---|---|---|
 | global | `<DSH profile>/.piline/db/global.db` | v25 | 13 | `global_meta`、`schema_migrations`、`global_settings`、共享模板设计表（`global_*`）、`skill_packages`、`skill_package_files`、会话表 |
-| workspace | `<工作区>/.piline/db/piline.db` | v32 | 24 | `workspace_meta`、`schema_migrations`、`workspace_settings`、设计／运行时表、正交沟通表（`human_asks` / `agent_consults` / `task_notices`）、统一事件流（`task_events`）、控制面表 |
+| workspace | `<工作区>/.piline/db/piline.db` | v33 | 22 | `workspace_meta`、`schema_migrations`、`workspace_settings`、设计／运行时表、请求表（`task_requests`：通知 / 提问 / 互问，v33 取代三张正交沟通表）、统一事件流（`task_events`）、控制面表 |
 
 以上数字为实测（2026-12-22，`4b828c1`）；复测命令：
 
