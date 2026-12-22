@@ -12,7 +12,7 @@ import { SCOPE_TABLES, Scope, cloneVersionAsDraft, graphRowInScope, latestVersio
 import { deleteSetting, getSetting, setSetting } from '../repo/collab-repo.js';
 import { assertWorkspaceAgentId, createAgentDomain, firstAvailableAgent, globalBareId, resolveCreateGraphDefaultL1, saveAgentDomain } from './agent.js';
 import { AGENT_FILE_FORMAT, WORKFLOW_FILE_FORMAT, configExportAllDomain, discoverWorkspaceSkills, fallbackReservedSkillNames, findProjectRoot, listConfigFiles, readConfigFile, recordConfigError, requireSkillCatalog, resolveConfigDirs, validateOwnedSkillListAsync, validateOwnedSkillListSync, writeOwnedSkills } from './skills-config.js';
-import { reconcileTasks } from './task-engine.js';
+import { reconcileTasks } from './node-advance.js';
 
 const KEY_RE = /^[A-Za-z0-9_-]{1,64}$/, BUILTIN_PRESETS_KEY = 'builtin_presets';
 

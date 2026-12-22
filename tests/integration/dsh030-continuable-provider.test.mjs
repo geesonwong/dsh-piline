@@ -11,7 +11,7 @@ import { mkdtempSync, mkdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { registerAutomation } from '../../lib/host/transport/tools.js';
-import { resolveContinuableProvider, isContinuableProvider, isContinuableSpawnProvider } from '../../lib/host/domain/task-engine.js';
+import { resolveContinuableProvider, isContinuableProvider, isContinuableSpawnProvider } from '../../lib/host/domain/node-advance.js';
 import { newTestService, withTopLevelSessions } from '../fixtures/seed-fixture.mjs';
 
 function make() {

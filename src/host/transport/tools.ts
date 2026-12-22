@@ -3,7 +3,7 @@ import { PilineError } from '../core/errors.js';
 import { PILINE_SKILLS } from '../skills.js';
 import { createDispatcher } from '../dispatch.js';
 import { COMMAND_DEFS } from './commands.js';
-import { isContinuableSpawnProvider } from '../domain/task-engine.js';
+import { isContinuableSpawnProvider } from '../domain/node-advance.js';
 import { ASK_USER_LAYOUT_HINT, COMPLETE_LAYOUT_HINT, NOTE_LAYOUT_HINT, NOTIFY_LAYOUT_HINT } from '../domain/task-layout.js';
 import type { ActorRole } from '../../shared/contracts.js';
 import type { ActionPayload } from '../../shared/action-contracts.js';

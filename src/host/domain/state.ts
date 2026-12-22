@@ -9,7 +9,7 @@ import { agentChatsView } from './agent-chat.js';
 import { sharedGraphsProjection } from './workflow.js';
 import { buildAgentTreeFromContext, refreshAgentTreeDomain, type SessionRuntimeState } from './session.js';
 import { DEFAULT_L1_AGENT_KEY, PROJECT_PROMPT_KEY, buildWorkspaceInfoView, configStatusView, readTaskColumns } from './skills-config.js';
-import { TASK_COLUMN_IDS, TASK_REQUIRED_COLUMNS } from './task-engine.js';
+import { TASK_COLUMN_IDS, TASK_REQUIRED_COLUMNS } from './task-layout.js';
 
 export function buildWorkspaceState(wctx: WorkspaceContext, view: { runtime: Row | null; sessionState: SessionRuntimeState; onChange: () => void }) {
   const localAgents = listDesignAgents(wctx.db, 'workspace');

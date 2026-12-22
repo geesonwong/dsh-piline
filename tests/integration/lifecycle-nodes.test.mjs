@@ -190,7 +190,7 @@ test('migration v13 adds nodes.skills_json and keeps old rows at []', () => {
 /* 编辑器侧：开始/结束节点的属性面板与业务节点同形（Skills、模型、系统提示词），
    且保存载荷不再按 nodeRole 过滤 skills/models。 */
 test('L1 mission prompt teaches the start/end responsibility', async () => {
-  const { taskMissionPrompt, l1ProtocolLines } = await import('../../lib/host/domain/task-engine.js');
+  const { taskMissionPrompt, l1ProtocolLines } = await import('../../lib/host/domain/task-prompts.js');
   const text = taskMissionPrompt({ title: 't', description: 'd', priority: 2 }, '/tmp/x', 'L1', 'test_lead', l1ProtocolLines());
   assert.match(text, /开始节点（S）与结束节点（E）也归你/, 'protocol names the start/end responsibility');
   assert.match(text, /S 未完成前业务节点不会就绪/, 'protocol states the blocking rule');

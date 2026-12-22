@@ -14,8 +14,8 @@ test('任意 Unicode 键通过：中文、emoji、连字符；控制字符、空
 test('同源守卫：Host 与任务抽屉都引用 shared/note-key，客户端不得再写 ASCII 键名正则', () => {
   const read = p => readFileSync(new URL(`../../${p}`, import.meta.url), 'utf8');
   assert.match(read('src/client/features/tasks/TaskDetailDrawer.tsx'), /isNoteKeyValid\(k\)/, '抽屉按共享规则校验');
-  assert.match(read('src/host/domain/task-engine.ts'), /noteKeyError\(k\)/, 'Host 按共享规则校验');
-  for (const p of ['src/client/features/tasks/TaskDetailDrawer.tsx', 'src/host/domain/task-engine.ts']) {
+  assert.match(read('src/host/domain/task-actions.ts'), /noteKeyError\(k\)/, 'Host 按共享规则校验');
+  for (const p of ['src/client/features/tasks/TaskDetailDrawer.tsx', 'src/host/domain/task-actions.ts']) {
     assert.equal(/A-Za-z0-9_\.-/.test(read(p)), false, `${p} 不得残留 ASCII 键名正则`);
   }
 });

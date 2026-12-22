@@ -1,7 +1,7 @@
 // System prompt section (`piline/project-context`) injecting Project -> Agent -> Node Prompt.
 // 直接对话（solo）会话同一通道：按 agent_sessions 行解析出 Agent，注入 Project -> Agent -> 直接对话说明；没有环节层。
 import { resolve } from 'node:path';
-import { PROMPT_LAYER_AGENT_TITLE, PROMPT_LAYER_NODE_TITLE, PROMPT_LAYER_PROJECT_TITLE } from './domain/task-engine.js';
+import { PROMPT_LAYER_AGENT_TITLE, PROMPT_LAYER_NODE_TITLE, PROMPT_LAYER_PROJECT_TITLE } from './domain/task-layout.js';
 import { agentBasePrompt, projectPromptOfDb } from './domain/skills-config.js';
 import { soloPromptText } from './domain/agent-chat.js';
 import { activeNodePromptOf } from './repo/session-repo.js';
