@@ -106,6 +106,35 @@
 - **建议**：改测试文件头注释的指针（动测试文件，不在 T017 写域），可与 TD-T017-01、TD-T017-04 合并处理。
 - **状态**：待评估
 
+## TD-T018-01 · primitives.css 里抽屉「更多」菜单的选择器片段成为死代码
+
+- **发现于**：T018 · S3 M2 施工 · 2026-12-22
+- **位置**：`src/client/styles/primitives.css` · 4 条规则里的 `.pl-drawer-menu .pl-mi` 选择器片段（基础样式、`:hover`、`:disabled`、`.danger`）
+- **现象**：T018 删除了任务详情抽屉的「更多」菜单（`.pl-drawer-menu`），这 4 处选择器片段不再命中任何元素。
+- **影响**：死样式；读样式的人会误以为菜单仍在。
+- **证据**：`grep -rn "pl-drawer-menu" src/client --include=*.tsx --include=*.ts` → 0 命中；`grep -rc "pl-drawer-menu" src/client/styles/primitives.css` → 4。
+- **建议**：删这 4 处片段（`primitives.css` 不在 T018 写域，未动）。
+- **状态**：待评估
+
+## TD-T018-02 · `taskFlowLayout` 在客户端已无调用，只剩单测在用
+
+- **发现于**：T018 · S3 M3 施工 · 2026-12-22
+- **位置**：`src/client/lib/canvas-math.ts` · `taskFlowLayout`
+- **现象**：抽屉「节点流程」页改用工作流页的排法（`wfLayout`）后，客户端没有调用方；只有 `tests/unit/canvas-orientation.test.mjs`（8 处）与 `tests/integration/task-drawer-core.test.mjs`（4 处）在测它。
+- **影响**：多维护一套布局算法与 12 处只测它自己的用例；后来者可能误以为它仍是在用的抽屉排法。
+- **证据**：`grep -rc "taskFlowLayout" src tests` 只命中 `canvas-math.ts`（定义）、`TaskDetailDrawer.tsx`（1 处，注释里说明已不用）与上述两个测试文件；`grep -c "taskFlowLayout" lib/client.js` → 0（已被构建摇掉）。
+- **建议**：确认无外部调用方后，连同两处单测一起删除。`canvas-math.ts` 在 T018 写域内，但删导出超出「收口与小调整」的范围，未擅动。
+- **状态**：待评估
+
+## TD-T018-03 · 决策弹框盖在任务抽屉上时，点弹框会触发抽屉的「点外关闭」
+
+- **发现于**：T018 · S4 共同验收取证 · 2026-12-22
+- **位置**：`src/client/features/tasks/TaskDetailDrawer.tsx` 的点外关闭（`useOutsideClose`）与 `src/client/features/gate/DecisionPanel.tsx` 的弹框层叠关系
+- **现象**：任务详情抽屉打开时，从底部「待决策」停靠栏点开任一决策弹框，随后在弹框内按下鼠标（选项、按钮、空白处），底层抽屉随即关闭；弹框本身不受影响。
+- **影响**：人想「看着任务详情做裁决」时被弹走，得重新打开抽屉；改前（`2365c7f` 基线构建）即可复现，不是 T018 引入。
+- **证据**：`.piline/tasks/261222-T018/截图/before-drawer-T011-text-buttons.png`（基线构建，T011 抽屉打开）→ 打开 T016 裁决弹框后抽屉消失（`before-dlg-wide-770.png`）；S3 装载页自测亦复现（`harness/log-m4act-after.txt`）。
+- **建议**：抽屉的点外关闭把弹框容器（及其 overlay 挂载点）视为「内部」，或在弹框打开期间暂停抽屉的点外关闭。
+
 ## TD-T019-01 · WorkspaceFiles 残留 any 兜底与自写点外关闭
 
 - **发现于**：T019 · S1 需求摸底 · 2026-12-22

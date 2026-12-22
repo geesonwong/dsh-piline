@@ -10,8 +10,8 @@
     "excluded": "品牌名 PiLine、DSH、Start/End/flow/rework 等协议词保留原文不设键；动态数据（Agent 名、任务标题、工作流名、模型名、Skill 名、工作区名、Cycle 名）不翻译",
     "combos": "组合行由键以 “ · ” 拼接，不单设键：工作流元信息「{n} 节点 · {n} 返工边 · {n} 个任务 · 更新 {age}」= workflows.nodeCount + workflows.reworkCount + workflows.taskCount + common.updatedAge；出边行「{target} · {kind}」= workflows.inspector.outEdgeItem；共享后缀 = common.sharedSuffix",
     "totals": {
-      "zh": 1079,
-      "en": 1079
+      "zh": 1080,
+      "en": 1080
     }
   },
   "zh": {
@@ -669,6 +669,7 @@
     "tasks.detail.logsLess": "收起",
     "tasks.detail.resizeHint": "拖动调整宽度",
     "tasks.detail.groupBasic": "基础属性",
+    "tasks.detail.groupDescription": "任务描述",
     "tasks.detail.copyRelPath": "复制相对路径",
     "tasks.detail.copyAbsPath": "复制绝对路径",
     "tasks.detail.addToInput": "加入输入框",
@@ -1750,6 +1751,7 @@
     "tasks.detail.logsLess": "Show less",
     "tasks.detail.resizeHint": "Drag to resize",
     "tasks.detail.groupBasic": "Basics",
+    "tasks.detail.groupDescription": "Description",
     "tasks.detail.copyRelPath": "Copy relative path",
     "tasks.detail.copyAbsPath": "Copy absolute path",
     "tasks.detail.addToInput": "Add to input",

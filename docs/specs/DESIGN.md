@@ -55,6 +55,7 @@
 | 内联字号 | `fontSize: 'var(--pl-font-*)'` | 内联写数值（`typography.test.mjs`「inline fontSize uses tokens only」） |
 | 状态词 | `src/shared/status.ts` 的枚举与词表边界 | 在客户端或共享代码里拿旧状态名字面量比较（`status-wordbook.test.mjs`；`AGENTS.md` §5-R5） |
 | 样式表 | 现有的按域拆分的样式表 | 新增全局样式表（`AGENTS.md` §1「CSS」） |
+| 一级分组标题（详情页、表单的分节标题） | `.pl-gsec`：`--pl-font-lg` / 700、左侧 3px 竖条，同一页所有一级分组共用一条规则 | 各页另写一套小号分组标题，或同一页给个别分组单独改字号、上下距（T018） |
 
 ## 5. 状态与反馈
 

@@ -32,13 +32,14 @@ test('status icon ①: statusTone maps the five session states to distinct tone 
    2026-12-18：v0.5 调整 18（删除 Agent 角色字段）——删除 agents.noRole / roleField / rolePlaceholder / workflows.inspector.noRole（-4），totals 同步为 999。
    2026-12-18：v0.5 调整 20（耗时复合单位）——删除 tasks.track.duration 与 elapsed 两族共 8 键，新增 tasks.track.durDay/durHour/durMin/durSec（净 -4），totals 同步为 995。
    2026-12-18：v0.5 调整 21（卡片内容定版）——新增 tasks.track.notStarted（+1），totals 同步为 996。
-   2026-12-18：v0.5 调整 23（待决策停靠栏）——新增 inbox.dock.* 7 键，totals 同步为 1079。
+   2026-12-18：v0.5 调整 23（待决策停靠栏）——新增 inbox.dock.* 7 键，totals 同步为 1036。
+   2026-12-22：v0.7.0 T018（任务详情抽屉收口）——新增 tasks.detail.groupDescription（+1），totals 同步为 1080。
    保留其行为侧契约：字典键数与 meta.totals 同步。 */
-test('i18n totals: zh/en 键数与 meta.totals 一致，当前定稿值 1079', () => {
+test('i18n totals: zh/en 键数与 meta.totals 一致，当前定稿值 1080', () => {
   assert.equal(Object.keys(dict.zh).length, dict.meta.totals.zh, 'zh totals synced');
   assert.equal(Object.keys(dict.en).length, dict.meta.totals.en, 'en totals synced');
-  assert.equal(dict.meta.totals.zh, 1079);
-  assert.equal(dict.meta.totals.en, 1079);
+  assert.equal(dict.meta.totals.zh, 1080);
+  assert.equal(dict.meta.totals.en, 1080);
 });
 
 test('tree-only dictionary keys are gone; session status labels stay for shared status maps', () => {
