@@ -75,14 +75,16 @@ test('T020 barePathIn: absolute and ~/ paths are recognised up to the first whit
   assert.equal(barePathIn('http://a/b'), null, 'urls are left to marked autolink');
 });
 
-test('T020 linkKindOf: http(s) → url, / or ~/ → file, everything else is not taken over', () => {
+test('T020/T024 linkKindOf: http(s) → url, / or ~/ → file; 相对路径（T024）也归 file；锚点与其他协议不接管', () => {
   assert.equal(linkKindOf('https://example.com/x'), 'url');
   assert.equal(linkKindOf('http://127.0.0.1:54400/a'), 'url');
   assert.equal(linkKindOf('/tmp/a.txt'), 'file');
   assert.equal(linkKindOf('~/a.txt'), 'file');
   assert.equal(linkKindOf('javascript:alert(1)'), null);
   assert.equal(linkKindOf('data:text/html,x'), null);
-  assert.equal(linkKindOf('worktree/docs/README.md'), null);
+  assert.equal(linkKindOf('worktree/docs/README.md'), 'file', 'T024: 相对路径接管（宿主按工作区根解析）');
+  assert.equal(linkKindOf('../outside.txt'), 'file', 'T024: ../ 形态接管');
+  assert.equal(linkKindOf('example.com/a/b'), null, '首段带点＝域名，不识别');
   assert.equal(linkKindOf('#anchor'), null);
   assert.equal(linkKindOf('mailto:a@b.c'), null);
 });
