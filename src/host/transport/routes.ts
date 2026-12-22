@@ -39,6 +39,10 @@ export function registerRoutes(ctx: Row, service: Row) {
   const route = (path: string, method: string, handler: (req: Row) => Promise<unknown>) => disposers.push(ctx.connection.fetch.register({ path, methods: [method], requestBody: 'buffered', fetch: async (req: Row) => { try { return await handler(req); } catch (e) { return fail(e); } } }));
   const actionRoute = (path: string, scope: 'global' | 'workspace') => route(path, 'POST', async req => {
     const body = await readJson(req);
+    /* TD-T019-04（T024 M3）：工作区 action 不带 sessionId 一律拒绝，禁止回落到第一个工作区（防串库，AGENTS §5-R3）。 */
+    if (scope === 'workspace' && !String(body?.sessionId ?? '').trim()) {
+      throw new PilineError('workspace/unresolved', 'Workspace action requires a sessionId; pass the sessionId of a session attached to the workspace.', 400);
+    }
     /* T014 S3（ST-11）：客户端可随任意既有 action 顺带上报错误（body.clientErrors），不新增路由。 */
     if (Array.isArray(body?.clientErrors)) service.recordClientErrors(body.clientErrors);
     const data = await (scope === 'global' ? service.globalAction(body) : service.action(body));
