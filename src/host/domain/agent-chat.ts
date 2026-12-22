@@ -8,7 +8,7 @@ import { table, withImmediateTx, type Row } from '../core/db.js';
 import { type WorkspaceContext } from '../core/store-manager.js';
 import { splitProviderModel } from '../../shared/wf-validate.js';
 import { agentBasePrompt, projectPromptOfDb } from './skills-config.js';
-import { PROMPT_LAYER_AGENT_TITLE, PROMPT_LAYER_PROJECT_TITLE } from './task-engine.js';
+import { PROMPT_LAYER_AGENT_TITLE, PROMPT_LAYER_PROJECT_TITLE } from './task-layout.js';
 import { OUTPUT_LAYOUT_SOLO } from './task-layout.js';
 import { canOpenTopLevelL1, openTopLevelSession } from './l1-session.js';
 import { chatEffortOf, chatEffortsOf, chatModelOf, chatModelsOf, rememberChatEffort, rememberChatModel } from '../repo/collab-repo.js';

@@ -13,7 +13,8 @@ const liveAgentById = (db: unknown, id: string) => table(db, 'agents').findOne("
 
 const liveAgentByIdOrName = (db: unknown, key: string) => table(db, 'agents').findOne("deleted_at IS NULL AND kind='agent' AND (id=? OR name=? OR display_name=?)", key, key, key) || null;
 import { agentBasePrompt, projectPromptOfDb } from './skills-config.js';
-import { blockNodeForHuman, ensureTaskDir, l2HandoffLines, layeredPrompt, nodeDispatchCause } from './task-engine.js';
+import { blockNodeForHuman, nodeDispatchCause } from './node-advance.js';
+import { ensureTaskDir, l2HandoffLines, layeredPrompt } from './task-prompts.js';
 import { type SqlDb } from '../repo/sql-types.js';
 
 const SESSION_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
