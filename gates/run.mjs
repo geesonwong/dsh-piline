@@ -215,7 +215,11 @@ function runGate(g, root, staged) {
   try {
     const r = spawnSync('sh', ['-c', g.check], {
       cwd: root,
-      env: { ...process.env, GATES_ROOT: root, GATES_STAGED_FILES: staged.join('\n') },
+      /* 检查器不继承 git 的内部变量：本运行器会被 pre-commit 钩子调用，此时环境里带有 GIT_DIR（链接工作树里指向
+         .git/worktrees/<名>）、GIT_INDEX_FILE 等；检查器里的测试若在临时目录 git init 并继承了 GIT_DIR，会把
+         工作树管理目录重新初始化，git 随即把 core.bare=true 写进公共配置（2026-12-22 四次事故）。暂存面已在上面算好，
+         经 GATES_STAGED_FILES 传入，检查器不需要这些变量。 */
+      env: { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('GIT_'))), GATES_ROOT: root, GATES_STAGED_FILES: staged.join('\n') },
       encoding: 'utf8',
       maxBuffer: 256 * 1024 * 1024,
     });

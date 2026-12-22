@@ -4,6 +4,11 @@
 # node 只从 PATH 找；找不到时按序把常见安装目录加进 PATH 再找；仍找不到就明确报错，不静默放行。
 root=$(git rev-parse --show-toplevel) || exit 2
 cd "$root" || exit 2
+# git 调钩子时会导出 GIT_DIR / GIT_INDEX_FILE 等内部变量（链接工作树里 GIT_DIR 指向 .git/worktrees/<名>）。
+# 继承 GIT_DIR 的程序若在别处 git init，会把工作树管理目录重新初始化，git 随即把 core.bare=true 写进公共配置，
+# 主检出变成「裸库」（2026-12-22 四次事故的根因）。这里清掉 GIT_DIR 等定位变量；GIT_INDEX_FILE 必须保留——
+# 运行器靠它用 git diff --cached 算暂存面。运行器启动各条检查器时会再清一遍全部 GIT_*（见 gates/run.mjs）。
+unset GIT_DIR GIT_WORK_TREE GIT_PREFIX GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_COMMON_DIR
 command -v node >/dev/null 2>&1 || {
   for dir in /opt/homebrew/bin /usr/local/bin; do
     if [ -x "$dir/node" ]; then PATH="$dir:$PATH"; export PATH; break; fi
