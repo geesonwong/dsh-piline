@@ -28,7 +28,7 @@
 | 前端形态 | **Classic JSX**（非 automatic runtime）。全包只允许 **1 次 `require('react')`**，由构建插件保证；新增组件一律 `import React from 'react'` 走同一入口。 |
 | CSS | 6 份独立 CSS（`tokens / primitives / tasks / workflow / agents-skills / settings-gate`），由构建脚本以 text loader 内联。禁新增第 7 份全局样式表。 |
 | i18n | 唯一字典正本 `docs/i18n-dictionary-v1.json`，前端**直引**（构建期内联），禁复制副本。 |
-| 产物 | `lib/` **入仓提交**。改源码后必须重建再提交，否则装到 DSH 里跑的是旧产物。 |
+| 产物 | `lib/` **不入库**（gitignored，磁盘保留）。改源码后必须 `node scripts/build.mjs` 重建，commit 档门禁 `lib-fresh` 会拦住没重建的提交；拉取本变更后先构建一次才有 `lib/`；`prepack` 仍会自动构建。 |
 | **让改动生效（热重载，不重启）** | 本仓以 `link:` 装在 DSH `web` profile，改完**默认热重载**，禁动辄重启宿主。判据与步骤：① `node scripts/build.mjs`；② 用 `plugin_manager` 的 `set_plugin` 把插件**关→开**，`target` 必须是 `list_plugins` 给的精确 entryId **`include:piline`**（用包名 `dsh-piline` 报 `unknown-plugin`）；③ 两次都须返回 `application: "applied"`、`warnings: []`，且宿主进程号不变（`launchctl print gui/$(id -u)/nl.geeson.dsh-web-host`）。**核对时 `/api/piline/state` 必须带 `sessionId`**（取该工作区里的会话），否则会解析到别的工作区。**命令类改动只在会话开始时发现**：要**新开一个会话**才看得到，在重载前已打开的会话里看不到——这不是失败。**改 Client 也需热重载后才对新刷新的页面生效**：客户端包按 `rev` 组合下发，只刷新页面取回的还是旧包。**不要**为了热重载把 `link:` 改成拷贝安装，`link:` 本身就能热重载。仍须重启的只有：改 `~/.dsh/AGENTS.md` 读副本、profile 组合之外的东西、或热重载没返回 `applied`。完整做法与事故记录见系统 skill `gs-dsh-restart`；Agent 在沙箱内重启的授权与命令见 `~/.agents/MACHINE.md`「DSH 宿主」。 |
 | 依赖 | 运行时零第三方依赖（仅 `node:` 内置 ＋ 宿主注入）；新增任何 npm 依赖须先说明理由与体积影响。 |
 
@@ -83,7 +83,7 @@ npm run gate   # = node gates/run.mjs --tier push：按登记顺序跑全量（c
 ```
 
 - **唯一登记源与运行器**：四道门禁（类型检查 → 构建 → 全量测试 → 双库不变量）与门禁自检登记在 `gates/gates.yaml`，只由 `node gates/run.mjs` 执行；定向跑法、提交钩子、读数口径与存量守卫清单见 [docs/engineering/gates.md](docs/engineering/gates.md)。
-- **提交钩子只跑 commit 档秒级门禁**：`typecheck`、`gates-selftest`（仅 `gates/**`）、`repo-shape`、`docs-links`；`build`／`tests`／`db-verify` 是 push 档，**合入集成分支前（收口环节）必须跑 `npm run gate` 全量**，红不合入。改源码仍须先重建 `lib/` 再提交（R11）。
+- **提交钩子只跑 commit 档秒级门禁**：`typecheck`、`gates-selftest`（仅 `gates/**`）、`lib-fresh`（仅构建输入面）、`repo-shape`、`docs-links`；`build`／`tests`／`db-verify` 是 push 档，**合入集成分支前（收口环节）必须跑 `npm run gate` 全量**，红不合入。改源码必须先 `node scripts/build.mjs` 重建（R11），没重建的提交会被 `lib-fresh` 拦住。
 - **顺序不可颠倒**：测试与数据库门禁读 `lib/` 产物，未 build 的结果无效；运行器按登记顺序执行。
 - **失败即停**：禁止用放宽判据、跳过用例、注释守卫换取绿灯；只允许「声明依赖 / 提高判据精度 / 修正判据对象」。
 - **改守卫必须做反向探针**：注入一处故意违规，确认守卫抓红，还原后复绿，再提交。
@@ -104,7 +104,7 @@ npm run gate   # = node gates/run.mjs --tier push：按登记顺序跑全量（c
 | R8 | `require('react')` 全包只许 1 次；组件写 Classic JSX | 重复引入导致宿主 React 实例分裂，hooks 报错 |
 | R9 | 用户可见文案只走 i18n 字典，`zh`/`en` 成对；界面统一写 `Skill`/`Skills`，禁中文「技能」 | 字典缺键显示原始 key；中英错位 |
 | R10 | 样式只用 `--pl-*` 令牌，禁硬编码色值与字号 | 主题切换失效、排版守卫抓红 |
-| R11 | `lib/` 是入仓产物：改源码必须重建后再提交，禁手改 `lib/` | 仓库与运行态不一致，装到 DSH 里跑旧代码 |
+| R11 | `lib/` 是不入库的本地构建产物（gitignored，磁盘保留）：改源码必须重建（`lib-fresh` 门禁拦住没重建的提交），禁手改 `lib/`；拉取/合并本变更后先构建一次才有 `lib/` | 装到 DSH 里跑旧代码或压根没有 lib/ |
 | R12 | 状态批量查询走 `repo` 的批量水合，禁在循环里逐条查 | `state()` 退化为约 1000 次 SQL 的 N+1 |
 | R13 | Agent 的 `name` 就是 **Slug ID**（`^[a-z0-9_]{1,48}$`），创建后不可变；真人恒为 `human` | 改名会让模板判重、配置镜像与历史归因全部错位；Host 侧 `save` 已忽略 name，禁在 UI 另开改名入口 |
 | R14 | 节点绑定的是**会话**（`node_assignments.session_key`），不是 Agent；会话 key 版本内唯一、不可随意改；`l1` 会话固定存在、不可删；保存必须带 `sessions`，否则 Host 会按指派自动重生成并覆盖自定义会话 | 会话错位会让同 Agent 多会话并行、运行时实例化与历史归因全部失真 |
@@ -157,4 +157,4 @@ npm run gate   # = node gates/run.mjs --tier push：按登记顺序跑全量（c
 - 包内容由 `package.json` 的 `files` 白名单决定（`lib`、`db`、`presets`、`locale/*.json`、`docs/*`、`cordis.patch.yml`、`icon.svg`、`index.js`）。新增运行时资源必须加进 `files`，否则装到 profile 里缺文件。
 - `engines.dsh` 是宿主版本门（当前 `>=0.2.2-rc.5`）；`dsh.bundle.patch` → `cordis.patch.yml` 负责自动挂载，缺了插件不会出现在宿主。宿主大版本升级后若被跳过，先看 `~/.dsh/bin/dsh-web-host.log` 里的 `skipping profile bundle` 一行。
 - 回滚：装回上一版 tgz，或 `dsh plugin remove dsh-piline` 后重装。
-- `lib/` 是入仓产物：不 build 直接 pack 会打出旧代码；`prepack` 钩子已兜住这一点。
+- `lib/` 不入库：全新检出/合并后先 `node scripts/build.mjs` 再 pack 或测试；`prepack` 钩子已兜住 pack 这一点。

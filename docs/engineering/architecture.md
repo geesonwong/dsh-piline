@@ -233,7 +233,7 @@ npm run gate   # 类型检查 → 构建 → 全量测试 → 双库五维不变
 node --test --experimental-test-coverage tests/*/*.test.mjs   # 覆盖率（当前基线 lines≥95 / branches≥80 / functions≥93）
 ```
 
-- **改源码必须重建 `lib/` 并一起提交**（`lib/` 入仓；R11）。改守卫必须做反向探针：注入违规→红→还原→绿。禁止放宽断言/白名单/skip。
+- **改源码必须重建 `lib/`**（`lib/` 不入库，gitignored 磁盘保留；commit 档门禁 `lib-fresh` 拦住没重建的提交；R11）。改守卫必须做反向探针：注入违规→红→还原→绿。禁止放宽断言/白名单/skip。
 - **本轮（v0.5 架构重构，`refactor/v05-vertical-arch`）收口实测**：`src` **102 文件**（96 TS/TSX + 6 CSS，较基线 130 文件 **−21.5%**），**SLOC 11,295**（基线 12,214，**−919 / −7.52%**），**avgLineLen 84.1**（≤85.0 可读性红线通过）；全量测试 **720 pass / 0 fail / 0 skipped**（经门禁 `tests`）；门禁 `db-verify` ALL PASS（EQP 9/9）；**`: any` 1,519 → 156（−89.7%，棘轮收紧至 ≤180）**、`as any` 27 → 25（棘轮收紧至 ≤26）；`import-graph` SCC=0；`.prepare(` 仅在 4 聚合根 repo + core。
 - **v0.5 实际交付**：① `core/db.ts` 泛型 `table()` 底座 + 14 薄壳 repo 收口为 **4 个聚合根 Repository + `sql-types.ts`**（5 文件；repo SLOC −33.75%）；② 只读 action 白名单收口至 `shared/action-contracts.ts` 单一真身 + 删 27 个冗余 service 转发方法 + `service/tools/commands/plugin/host/domain` 几乎全量清零 `: any`；③ 合流 L1/Solo 顶层会话 `openTopLevelSession`、表驱动 `dispatch-message`/`status`/`wfValidate`、合并任务推进/受阻清理公共骨架；④ 净化 8 个假 shared 迁回 `client/lib/`、合并 18 个碎片文件、引入 `PilinePanelContext`/`useAsyncAction`、合流双画布 `FlowCanvasCore` 与 `SearchableCombo`/`SkillRow`/`SessionGridRow`/`TemplateModal`。
 - **已知边界/债务（诚实记录）**：在「零功能损失 + 保留 `.piline/config/` 镜像 + 不压行（avgLineLen ≤ 85）」三重硬约束下，SLOC 实降 **−7.52%（−919 行）**，未触及原 −20% 目标（差额主要来自 63 条 action/48 个 tool 字面量与测试直调接口、`.piline/config/` 镜像、及既有 83+ 字符高密度基线）；后续若要继续减重，需经人拍板裁剪历史功能（如 `.piline/config/` 镜像）或退役 84 个绑定源码结构的集成测试直调入口。

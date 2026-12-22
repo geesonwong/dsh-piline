@@ -17,7 +17,7 @@ dsh-piline/
 │   ├── shared/          # 双端契约：类型、action 白名单、工作流校验
 │   ├── host/            # 宿主侧：core / repo / domain / platform / transport ＋ 组合根
 │   └── client/          # 前端：features / components / store / bridge / styles
-├── lib/                 # 构建产物（lib/index.js、lib/client.js），入仓提交
+├── lib/                 # 构建产物（lib/index.js、lib/client.js），不入库（gitignored，磁盘保留）
 ├── db/                  # SQLite 双库：schema 终态、增量迁移、verify.mjs 五维门禁
 │   ├── global/          # 全局库（v25）
 │   └── workspace/       # 工作区库（v32）
@@ -48,7 +48,7 @@ dsh-piline/
 以下目录不入仓（gitignored），不属长期结构：
 
 - `node_modules/`：依赖。
-- `lib/` **例外**：是构建产物但入仓（见「二、已批准的例外」）。
+- `lib/`：构建产物，不入库（gitignored，磁盘保留）；改源码必须重建（`AGENTS.md` §5-R11，门禁 `lib-fresh`）。
 - `.piline/`：任务临时目录与任务工作树（`tasks/<任务号>/worktree`）、工作区库 `db/piline.db`。
 - `.agents/`：项目级 Agent 与 Skill。
 - `.worktrees/`：历史遗留的工作树位置（现约定改用 `.piline/tasks/<任务号>/worktree`）。
@@ -76,7 +76,7 @@ dsh-piline/
 | 例外 | 位置 | 依据 |
 |---|---|---|
 | `docs/i18n-dictionary-v1.json`：运行期文案正本放在 `docs/` 根 | `docs/` | 构建期内联、前端直引；`docs/README.md` 已声明 |
-| `lib/`：构建产物入仓 | 仓根 | 改源码必须重建后提交（`AGENTS.md` §5-R11） |
+| `lib/`：构建产物不入库 | 仓根 | 改源码必须重建（`AGENTS.md` §5-R11，门禁 `lib-fresh`）；拉取/合并后先构建一次 |
 
 ## 三、红线
 
