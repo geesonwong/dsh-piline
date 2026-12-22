@@ -72,7 +72,7 @@ function Bubble({ item, tag, name, node, engine, body, title, className = '', in
     <div className="pl-tl-head"><span className="pl-tl-ava">{engine ? <span className="pl-tl-engine" aria-hidden="true">⚙</span> : owner(agent, null)}<span className="pl-tl-name">{name}</span></span>
       {node && !engine ? <span className="pl-tl-node">{node}</span> : null}<span className="pl-tl-time" title={new Date(atOf(item)).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' })}>{timeText(atOf(item))}</span>
       <span className={'pl-chip pl-tl-tag k-' + item.kind}>{tag}</span></div>
-    {title ? <div className="pl-tl-title">{title}</div> : null}
+    {title ? <div className="pl-tl-title pl-md" data-testid="pl-tl-title" dangerouslySetInnerHTML={{ __html: renderMarkdown(title) }} /> : null}
     <FoldBody text={body} />
     {children}</div>);
 }
@@ -85,9 +85,9 @@ function AskCard({ rows, taskId }: { rows: UiRow[]; taskId: string }) {
     <div className="pl-tl-head"><span className="pl-tl-ava">{owner(agent, null)}<span className="pl-tl-name">{fromName}</span></span>
       {first.nodeName ? <span className="pl-tl-node">{first.nodeName}</span> : null}<span className="pl-tl-time">{timeText(atOf(first))}</span><span className="pl-chip pl-tl-tag k-ask">{tr('tasks.tl.tagAsk')}</span></div>
     {rows.map((q, i) => { const options = parseStoredOptions(String(q.optionsJson || '[]')), answered = q.status === 'answered'; return (<div className="pl-tl-q" key={itemKey(q)} data-seq={q.seq}>
-      <div className="pl-tl-qtitle"><span className="pl-tl-qnum">{q.seq}</span><span className="pl-tl-qtext">{q.title}</span></div>
+      <div className="pl-tl-qtitle"><span className="pl-tl-qnum">{q.seq}</span><span className="pl-tl-qtext pl-md" data-testid="pl-tl-qtext" dangerouslySetInnerHTML={{ __html: renderMarkdown(q.title) }} /></div>
       {q.body ? <FoldBody text={String(q.body)} className="qdetail" /> : null}
-      {options.length ? <ol className="pl-tl-opts">{options.map((o, j) => <li key={j} value={letter(j)}><span className="pl-tl-optletter">{letter(j)}.</span><span className="pl-tl-optlabel">{o.label}{o.recommended ? <span className="pl-chip">{tr('dp.recommended')}</span> : null}</span>{o.description ? <FoldBody text={String(o.description)} className="optdesc" /> : null}</li>)}</ol> : null}
+      {options.length ? <ol className="pl-tl-opts">{options.map((o, j) => <li key={j} value={letter(j)}><span className="pl-tl-optletter">{letter(j)}.</span><span className="pl-tl-optlabel pl-md" data-testid="pl-tl-optlabel" dangerouslySetInnerHTML={{ __html: renderMarkdown(o.label) }} />{o.recommended ? <span className="pl-chip">{tr('dp.recommended')}</span> : null}{o.description ? <FoldBody text={String(o.description)} className="optdesc" /> : null}</li>)}</ol> : null}
       {q.multi ? <div className="pl-muted pl-tl-multi">{tr('dp.pickMulti')}</div> : null}
       {answered ? <div className="pl-tl-reply" data-testid="pl-dyn-reply"><span className="pl-tl-replywho">{tr('tasks.tl.human')}</span><FoldBody text={String(q.replyText || '')} />{q.repliedAt ? <span className="pl-tl-time">{tr('tasks.tl.answeredAt', { t: timeText(atOf({ at: q.repliedAt } as UiRow)) })}</span> : null}</div> : null}
     </div>); })}

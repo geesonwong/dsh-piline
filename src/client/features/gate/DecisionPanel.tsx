@@ -162,9 +162,9 @@ export function DecisionPanel(props: UiRow) {
           <div className="pl-dp-flow">{steps.map((s: UiRow, i: number) => <React.Fragment key={s.id}>{i ? <span className={'ln' + (isStepDone(s.status) ? ' done' : '')} /> : null}<span className={'st' + (isStepDone(s.status) ? ' done' : '') + (s.id === node?.id ? ' cur' : '')}><i />{s.name}</span></React.Fragment>)}</div>
           <div className="pl-dp-grid"><div>
             <div className="pl-dp-sec">{tr('dp.verdict')}</div>{verdict ? <div className="pl-dp-verdict pl-md" data-testid="decision-dialog-body" dangerouslySetInnerHTML={{ __html: renderMarkdown(verdict) }} /> : <div className="pl-dp-note">{tr('dp.verdictEmpty')}</div>}
-            {node?.prompt && verdict ? <div className="pl-dp-check">{tr('dp.check')} · {String(node.prompt)}</div> : null}
+            {node?.prompt && verdict ? <div className="pl-dp-check" data-testid="dp-check-line"><span>{tr('dp.check')} · </span><span className="pl-md" dangerouslySetInnerHTML={{ __html: renderMarkdown(String(node.prompt)) }} /></div> : null}
             {notes.length ? <div className="pl-dp-notes" data-testid="dp-notes"><div className="pl-dp-sec">{tr('dp.noteTitle')}</div>
-              {notes.map((r) => <div key={r.key} className="pl-dp-note-row"><span className="pl-chip">{r.key}</span><span className="pl-dp-note-val">{r.value}</span></div>)}</div> : null}
+              {notes.map((r) => <div key={r.key} className="pl-dp-note-row"><span className="pl-chip">{r.key}</span><span className="pl-dp-note-val pl-md" data-testid="dp-note-value" dangerouslySetInnerHTML={{ __html: renderMarkdown(r.value) }} /></div>)}</div> : null}
           </div><div>
             <div className="pl-dp-sec">{tr('dp.yourDecision')}</div>
             {isCollab ? <React.Fragment>
@@ -187,7 +187,7 @@ export function DecisionPanel(props: UiRow) {
             </React.Fragment>}
             {history.length ? <div className="pl-dp-history"><div className="pl-dp-sec">{tr('dp.history')}</div>
               {history.map((e: UiRow, i: number) => <div key={i} className="h"><span className="pl-chip">{clockOf(e.createdAt)}</span>
-                <span>{EVENT_LABEL[e.type] ? tr(EVENT_LABEL[e.type]) : String(e.type || '')}</span>{e.note ? <span className="note">{String(e.note).slice(0, 80)}</span> : null}</div>)}</div> : null}
+                <span>{EVENT_LABEL[e.type] ? tr(EVENT_LABEL[e.type]) : String(e.type || '')}</span>{e.note ? <span className="note pl-md" data-testid="dp-history-note" dangerouslySetInnerHTML={{ __html: renderMarkdown(String(e.note).slice(0, 80)) }} /> : null}</div>)}</div> : null}
           </div></div></div>
         ) : cur ? (<div className="pl-dp-body">
           <div className="pl-dp-meta">{tr('dp.askedBy', { name: cur.batchFromName || cur.fromName || 'Agent' })}{cur.batchNodeName || cur.nodeName ? <span className="pl-chip">{cur.batchNodeName || cur.nodeName}</span> : null}<span className="pl-chip">{cur.batchLabel}</span>{cur.status === 'expired' ? <span className="pl-chip">{tr('inbox.expired')}</span> : null}</div>
@@ -290,7 +290,7 @@ export function InboxCard({ card }: { card: DecisionCard }) {
       <span className="pl-inbox-card-kind">{tr(k.badge)}</span><span className="pl-spacer" /><span className="pl-inbox-card-at">{relativeTime(card.at) || ''}</span></span>
     <span className="pl-inbox-row src">{card.nodeName ? <span className="pl-inbox-node">{card.nodeName}</span> : null}{k.source(card)}</span>
     {(card.kind === 'blocked' ? card.reason : card.brief)
-      ? <span className="pl-inbox-row reason" title={card.kind === 'blocked' ? card.reason : card.brief}>{card.kind === 'blocked' ? card.reason : card.brief}</span>
+      ? <span className="pl-inbox-row reason pl-md" data-testid="inbox-card-reason" title={card.kind === 'blocked' ? card.reason : card.brief} dangerouslySetInnerHTML={{ __html: renderMarkdown(card.kind === 'blocked' ? card.reason : card.brief) }} />
       : <span className="pl-inbox-row reason empty" aria-hidden="true">&nbsp;</span>}
     <span className="pl-inbox-row foot"><span className="pl-inbox-card-kind sub">{foot}</span>
       {card.expired ? <span className="pl-inbox-expired">{tr('inbox.expired')}</span> : null}<span className="pl-spacer" />
