@@ -257,4 +257,20 @@
 - **现象**：只要调用方传了 `ignore`，容器内的点击是否「在里面」完全由调用方的 `ignore` 决定，hook 自己不再做 `contains` 判断。T023 未改这段逻辑（基线与现版行为逐项相同）。
 - **影响**：新调用方容易以为「内部自动不算点外」，漏写内部判断就会点里面也关闭。现有 2 处传 `ignore` 的调用方各自写对了。
 - **建议**：另立小卡评估是否把 `contains` 与 `ignore` 改成「任一命中即忽略」，改前需逐个核对现有调用方语义。
+## TD-T024-01 · 门禁检查器的入口判断用未解码 pathname，中文与空格路径下静默通过（存量 2 处）
+
+- **发现于**：T024 · S3 M3 复核（Neo）· 2026-12-22
+- **位置**：`gates/node/docs-links.mjs:62`、`gates/node/repo-shape.mjs:59`
+- **现象**：入口比较用 `resolve(process.argv[1]) === new URL(import.meta.url).pathname`；检出路径含中文或空格时 `pathname` 是 percent-encoded、与解码后的 `argv[1]` 不相等，`main()` 不执行，检查器零输出退出码 0，运行器汇总显示 PASS（kit-gate §3-8 不允许静默通过）。
+- **影响**：仓放在含中文/空格路径下时，这两条守卫空转且无提示。
+- **证据**：`.piline/tasks/261222-T024/evidence/M3-review/preexisting-chinese-path.txt`；同类缺陷在 `css-color-literal` 上已由 T024 修复（`c25a95e`，改用 `fileURLToPath`）。
+- **建议**：两处入口比较改 `fileURLToPath(import.meta.url)`，并各补一条中文路径前提回归自测。
+- **状态**：待评估
+
+## TD-T024-02 · css-color-literal 的色值正则会把 `mask: url(#abc)` 类 SVG 片段引用误报为色值
+
+- **发现于**：T024 · S3 M3 复核（Neo）· 2026-12-22
+- **位置**：`gates/node/css-color-literal.mjs` 的 COLOR 正则（`#[0-9a-fA-F]{3,8}\b`）
+- **现象**：`url(#fragment)` 形态的 SVG 片段引用（clip-path／mask）会被当成十六进制色值命中；当前 5 份样式表没有这类写法，不影响现有基线，但后续引入即误报。
+- **建议**：命中前剔除 `url(#…)` 片段引用，或在自测里加反例。
 - **状态**：待评估

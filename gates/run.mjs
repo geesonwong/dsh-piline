@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 const USAGE = `用法：node gates/run.mjs <一种选路>
   --staged                 按暂存路径 × trigger 选 commit 档门禁（提交钩子用）
-  --tier <commit|push|release>  跑该档全部门禁
+  --tier <commit|push|release>  跑该档及更低档全部门禁（commit ⊆ push ⊆ release）
   --gate <id>              只跑一条
   --validate               校验登记文件（7 字段、引用存在、README 同源）
   --generate-readme        由 gates.yaml 生成 gates/README.md
@@ -287,9 +287,10 @@ function main() {
       if (selected.length === 0) { console.error(`[空过] 暂存路径未命中任何门禁触发面：${staged.join(', ')}`); return 2; }
       console.log(`选路 --staged：暂存 ${staged.length} 个路径，命中 ${selected.length}/${reg.gates.length} 条`);
     } else if (sel.mode === '--tier') {
-      selected = reg.gates.filter((g) => g.tier === sel.tier);
+      const rank = { commit: 0, push: 1, release: 2 };
+      selected = reg.gates.filter((g) => rank[g.tier] <= rank[sel.tier]);
       if (selected.length === 0) { console.error(`[空过] 档 \`${sel.tier}\` 下没有登记任何门禁`); return 2; }
-      console.log(`选路 --tier ${sel.tier}：${selected.length}/${reg.gates.length} 条`);
+      console.log(`选路 --tier ${sel.tier}（含更低档）：${selected.length}/${reg.gates.length} 条`);
     } else {
       selected = reg.gates.filter((g) => g.id === sel.gate);
       if (selected.length === 0) { console.error(`[空过] 未登记的门禁 id：\`${sel.gate}\`（已登记：${reg.gates.map((g) => g.id).join(', ')}）`); return 2; }

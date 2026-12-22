@@ -64,7 +64,7 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "prepack": "node scripts/build.mjs",
-    "gate": "node gates/run.mjs --tier commit",
+    "gate": "node gates/run.mjs --tier push",
     "gen:runner": "node scripts/gen-runner-clips.mjs"
   }
 }

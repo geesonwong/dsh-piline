@@ -76,13 +76,14 @@
 
 ---
 
-## §4 四道门禁（每次改动按序全跑）
+## §4 四道门禁（提交钩子跑 commit 档，合入点跑全量）
 
 ```sh
-npm run gate   # = node gates/run.mjs --tier commit：按登记顺序跑全部门禁，失败即停
+npm run gate   # = node gates/run.mjs --tier push：按登记顺序跑全量（commit 档 + push 档），失败即停
 ```
 
 - **唯一登记源与运行器**：四道门禁（类型检查 → 构建 → 全量测试 → 双库不变量）与门禁自检登记在 `gates/gates.yaml`，只由 `node gates/run.mjs` 执行；定向跑法、提交钩子、读数口径与存量守卫清单见 [docs/engineering/gates.md](docs/engineering/gates.md)。
+- **提交钩子只跑 commit 档秒级门禁**：`typecheck`、`gates-selftest`（仅 `gates/**`）、`repo-shape`、`docs-links`；`build`／`tests`／`db-verify` 是 push 档，**合入集成分支前（收口环节）必须跑 `npm run gate` 全量**，红不合入。改源码仍须先重建 `lib/` 再提交（R11）。
 - **顺序不可颠倒**：测试与数据库门禁读 `lib/` 产物，未 build 的结果无效；运行器按登记顺序执行。
 - **失败即停**：禁止用放宽判据、跳过用例、注释守卫换取绿灯；只允许「声明依赖 / 提高判据精度 / 修正判据对象」。
 - **改守卫必须做反向探针**：注入一处故意违规，确认守卫抓红，还原后复绿，再提交。
