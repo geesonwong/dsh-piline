@@ -112,11 +112,14 @@ test('T020 module grouping: name order, unfilled group last, every task in exact
   assert.deepEqual(desc.map(([, ids]) => ids), [...asc.slice(0, -1).reverse(), asc.at(-1)].map(([, ids]) => ids), 'in-group order identical in desc');
 });
 
-test('T020 cycle grouping: newer first, suffixed before its main version, unparsable after parsable, unfilled last, no merging of spellings', () => {
+test('T020 cycle grouping: newer first, suffixed after its main version, unparsable after parsable, unfilled last, no merging of spellings', () => {
   const list = ['v0.4.0', 'v0.4.0-preview', '0.7', 'v0.7', 'v0.3', 'v0.4.0-verify', 'next', undefined].map((c, i) => task('t' + i, { cycle: c }));
   const got = keys(list, 'cycle').map(([k]) => k);
-  assert.deepEqual(got, ['v0.7', '0.7', 'v0.4.0-verify', 'v0.4.0-preview', 'v0.4.0', 'v0.3', 'next', NONE] /* 同一主版本的多个后缀之间按后缀文字降序 */);
-  assert.equal(compareCycleKeys('v0.4.0-preview', 'v0.4.0') < 0, true, 'suffixed spelling sorts above its main version');
+  assert.deepEqual(got, ['v0.7', '0.7', 'v0.4.0', 'v0.4.0-verify', 'v0.4.0-preview', 'v0.3', 'next', NONE] /* 无后缀者在同数字段之上；同一主版本的多个后缀之间按后缀文字降序 */);
+  assert.equal(compareCycleKeys('v0.4.0-preview', 'v0.4.0') > 0, true, 'suffixed spelling sorts below its main version (C-6③)');
+  assert.equal(compareCycleKeys('v0.4.0-verify', 'v0.4') > 0, true, 'v0.4 counts as 0.4.0 without suffix, so it is above the suffixed spellings');
+  assert.equal(compareCycleKeys('0.7', 'v0.4.0') < 0, true, '0.7 is on top');
+  assert.equal(compareCycleKeys('v0.4', 'v0.4.0') > 0, true, 'same numbers, both without suffix: raw text descending');
   assert.equal(compareCycleKeys('v0.7', '0.7'), -1, 'same numbers after dropping v: raw text descending');
   assert.equal(compareCycleKeys('next', 'v0.3') > 0, true, 'unparsable after parsable');
   assert.equal(compareCycleKeys('next', NONE) < 0, true, 'unparsable before unfilled');

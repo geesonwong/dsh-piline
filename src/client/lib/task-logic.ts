@@ -85,12 +85,12 @@ export function taskFilterOptions(tasks: readonly TaskLike[], field: TaskListFie
   return sortGroupKeys([...counts.keys()], field).map(value => ({ value, count: counts.get(value) || 0 }));
 }
 export const compareCycleKeys = (a: string, b: string): number => {
-  const parse = (raw: string) => { const body = raw.replace(/^[vV]/, ''), m = /^(\d+)(?:\.(\d+))?(?:\.(\d+))?/.exec(body); return m ? { nums: [m[1], m[2] || '', m[3] || ''].map(x => (x === '' ? -1 : Number(x))), suffix: body.slice(m[0].length) } : null; };
+  const parse = (raw: string) => { const body = raw.replace(/^[vV]/, ''), m = /^(\d+)(?:\.(\d+))?(?:\.(\d+))?/.exec(body); return m ? { nums: [m[1], m[2] || '0', m[3] || '0'].map(Number), suffix: body.slice(m[0].length) } : null; };
   const textDesc = (x: string, y: string) => (x < y ? 1 : x > y ? -1 : 0), pa = parse(a), pb = parse(b);
   if (!pa || !pb) return pa ? -1 : pb ? 1 : textDesc(a, b);
   for (let i = 0; i < 3; i++) if (pa.nums[i] !== pb.nums[i]) return pb.nums[i] - pa.nums[i];
   const aPre = pa.suffix !== '', bPre = pb.suffix !== '';
-  return aPre !== bPre ? (aPre ? -1 : 1) : pa.suffix !== pb.suffix ? textDesc(pa.suffix, pb.suffix) : textDesc(a, b);
+  return aPre !== bPre ? (aPre ? 1 : -1) : pa.suffix !== pb.suffix ? textDesc(pa.suffix, pb.suffix) : textDesc(a, b);
 };
 
 /* ===== Task view state ===== */
@@ -147,6 +147,8 @@ export function readTaskGroupPrefs(prefs: Record<string, any> | null | undefined
 }
 
 /** 版本 / 模块 / 优先级三列的组键正序（「未填写」恒排最后）：模块按名称码点升序（不随浏览器语言排序变），版本新的在前，优先级 P0 → P4。 */
+// 版本键比较（T020 C-6③，2026-12-22 契约口径）：先比数字段（缺位补 0），数字大者在前；数字段相同，无后缀者在前、带后缀者在后，
+// 都有或都无后缀时按文字降序；解析不出的排在可解析之后、「未填写」之前，彼此按文字降序。
 export function sortGroupKeys(keys: readonly string[], mode: 'cycle' | 'module' | 'priority'): string[] {
   const none = keys.filter(k => k === FILTER_NONE), rest = keys.filter(k => k !== FILTER_NONE);
   const cmp = mode === 'cycle' ? compareCycleKeys
