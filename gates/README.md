@@ -14,6 +14,7 @@
 | `repo-shape` | 仓根一级条目须在目录正典白名单内（docs/engineering/repo-layout.md 红线） | commit | `**` | `node gates/node/repo-shape.mjs` | `node --test gates/node/tests/repo-shape.test.mjs` | `docs/engineering/gates.md` |
 | `docs-links` | 入口索引类文档里的仓内路径必须存在（kit-docs 入口索引硬规则） | commit | `docs/README.md`<br>`docs/specs/ia/**` | `node gates/node/docs-links.mjs` | `node --test gates/node/tests/docs-links.test.mjs` | `docs/engineering/gates.md` |
 | `css-color-literal` | 非令牌样式表硬编码色值基线（AGENTS.md §5-R10） | commit | `src/client/styles/**`<br>`gates/**` | `node gates/node/css-color-literal.mjs` | `node --test gates/node/tests/css-color-literal.test.mjs` | `docs/engineering/gates.md` |
+| `arch-docs-fresh` | 入口文档生成计数区块与源码实测一致（docs/engineering/gates.md 守卫规则索引 · TD-T023-01） | commit | `AGENTS.md`<br>`docs/engineering/architecture.md`<br>`src/**`<br>`db/**` | `node gates/node/arch-docs-fresh.mjs` | `node --test gates/node/tests/arch-docs-fresh.test.mjs` | `docs/engineering/gates.md` |
 
 ## 豁免
 

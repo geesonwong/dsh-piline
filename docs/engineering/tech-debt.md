@@ -264,7 +264,8 @@
 - **影响**：新 Agent 按文档建立的心智数与守卫不一致，改文件时误判桩值。
 - **建议**：文档以守卫桩为唯一事实；每次动桩同步两处。
 - **更新**：2026-12-22 由 T023 处理：`AGENTS.md` §1 更正为 108（P4）；`architecture.md` 快照行追加 108（P2）。
-- **状态（2026-12-22 更新）**：已处理（T023 P2/P4）
+- **更新**：2026-12-23 由 d2/doc-merge 彻底解决：两份入口文档的可机械实测计数全部改为 `<!-- gen:<id>:start/end -->` 生成区块，由 `scripts/gen-arch-counts.mjs` 从源码实测（`--check` 比对漂移），守卫升级为门禁 `arch-docs-fresh`（commit 档）＋ `tests/integration/architecture-doc.test.mjs` 不再写死数字；计数只经生成区块改写，同类手写数字回潮即红。证据：`node gates/run.mjs --gate arch-docs-fresh` PASS；反向探针（改错 `architecture.md` gen:tools → 红 → 脚本复原 → 绿）。
+- **状态（2026-12-23 更新）**：已修复 d2@refactor/doc-merge（生成区块 + 门禁 arch-docs-fresh）
 
 ## TD-T023-02 · 全仓仍有约 10 处 `useState<any>` 兜底（TaskDetailDrawer 之外）
 

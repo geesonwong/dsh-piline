@@ -2,7 +2,7 @@
 // 门禁 repo-shape 入口：只做读参数、打印、退出码。规则在 rule()，纯函数，便于自测。
 // 查什么：仓根一级条目是否都在 docs/engineering/repo-layout.md 红线节的白名单里。依据：repo-layout.md「三、红线」。
 // 退出码：0 合规；1 有白名单外条目；2 用法错误／白名单解析为空／扫描到 0 条（空转）。
-import { readdirSync, readFileSync } from 'node:fs';
+import { lstatSync, readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 
@@ -25,8 +25,10 @@ export function rule({ entries, whitelist }) {
 
 function listRoot(root) {
   const all = readdirSync(root).filter((n) => n !== '.git');
-  // gitignored 的目录与文件不属长期结构（node_modules、.piline、.agents、.worktrees 等）
-  return all.filter((n) => spawnSync('git', ['check-ignore', '-q', '--', n], { cwd: root }).status !== 0);
+  // gitignored 的目录与文件不属长期结构（node_modules、.piline、.agents、.worktrees 等）；
+  // 符号链接（如任务工作树把 node_modules 软链到仓根）同理——git 的 node_modules/ 模式不匹配软链，这里显式跳过。
+  return all.filter((n) => !lstatSync(join(root, n)).isSymbolicLink())
+    .filter((n) => spawnSync('git', ['check-ignore', '-q', '--', n], { cwd: root }).status !== 0);
 }
 
 function main(argv) {

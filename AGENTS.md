@@ -1,7 +1,7 @@
 # AGENTS.md · dsh-piline 开发指南
 
 > **读者**：接手本仓的 Agent。**目标**：3 分钟内知道这是什么、改哪里、怎么验、踩什么会炸。
-> **本文件只写入口与硬约束**；分层架构全景、双库（工作区 v32 / 全局 v25）数据模型、48 个工具清单与完整「改什么去哪里」速查表见 **[docs/engineering/architecture.md](docs/engineering/architecture.md)**，不在此复述。
+> **本文件只写入口与硬约束**；分层架构全景、双库（<!-- gen:versions:start -->工作区 v33 / 全局 v25<!-- gen:versions:end -->）数据模型、<!-- gen:tools:start -->48<!-- gen:tools:end --> 个工具清单与完整「改什么去哪里」速查表见 **[docs/engineering/architecture.md](docs/engineering/architecture.md)**，不在此复述。
 > **书写规范**：祈使句 ＋ 判据 ＋ 表格。不写解释、举例、沿革、辩解。
 
 ---
@@ -13,7 +13,7 @@
 | 是什么 | **PiLine 的 DSH 插件**（DeepSeek Harness 插件）。任务编排、工作流、Agent、Skill 与人工闸门，全部跑在本机 SQLite。 |
 | 不是什么 | 不是 PiLine 产品主仓（`/Volumes/WorkSpace/CodeProjects/piline`，Python/Vue/PostgreSQL）。**本仓无 Alembic、无 PG、无 Vue**。 |
 | 与主仓关系 | 主仓的研发宪法（角色、任务流水线、验收门禁）管**主仓**；本仓只承接其中的提交纪律与门禁思想，不复述角色体系。 |
-| 语言 | TypeScript（Host ESM ＋ Client 单文件 Bundle）、SQLite（工作区 v32 / 全局 v25）、React（宿主提供的 React，不自带）。 |
+| 语言 | TypeScript（Host ESM ＋ Client 单文件 Bundle）、SQLite（<!-- gen:versions:start -->工作区 v33 / 全局 v25<!-- gen:versions:end -->）、React（宿主提供的 React，不自带）。 |
 | 运行时 | Node.js ≥ 22.5（依赖内置 `node:sqlite`）；DSH `>=0.2.2-rc.5`（已在 0.3.0-alpha.1 上运行）。 |
 | 数据位置 | 全局库 `<DSH profile>/.piline/db/global.db`；工作区库 `<工作区>/.piline/db/piline.db`。 |
 
@@ -23,7 +23,7 @@
 
 | 事实 | 说明 |
 |---|---|
-| 类型系统 | 全仓 `tsconfig.json` **`strict: true`**，111 个 TS/TSX 源文件 0 error（另有 6 份 CSS）。禁 `any` 兜底、禁 `@ts-ignore`（确需时须在提交说明写明理由）。 |
+| 类型系统 | 全仓 `tsconfig.json` **`strict: true`**，<!-- gen:src-ts:start -->111<!-- gen:src-ts:end --> 个 TS/TSX 源文件 0 error（另有 <!-- gen:src-css:start -->6<!-- gen:src-css:end --> 份 CSS）。禁 `any` 兜底、禁 `@ts-ignore`（确需时须在提交说明写明理由）。 |
 | 构建 | `node scripts/build.mjs`：清空重建 `lib/`。逐文件编译 `src/shared/**`、`src/host/**`、`src/entry.ts` → `lib/index.js`；用 `single-host-react` 插件打包 `src/client/index.tsx` → `lib/client.js`。 |
 | 前端形态 | **Classic JSX**（非 automatic runtime）。全包只允许 **1 次 `require('react')`**，由构建插件保证；新增组件一律 `import React from 'react'` 走同一入口。 |
 | CSS | 6 份独立 CSS（`tokens / primitives / tasks / workflow / agents-skills / settings-gate`），由构建脚本以 text loader 内联。禁新增第 7 份全局样式表。 |
@@ -43,10 +43,10 @@
 | `src/host/repo/` | 数据访问（5 个模块：4 聚合根 `design/execution/session/collab-repo.ts` + `sql-types.ts`）。**SQL 只许出现在 repo/ 与 core/（db/migrator/store-manager 三件底座）** | 入参一律 `WorkspaceContext`，禁全局可变状态 |
 | `src/host/domain/` | 业务规则：`task-engine`、`workflow`、`agent`、`session`、`interaction`、`state`、`skills-config` | 不写 SQL，只调 repo |
 | `src/host/platform/` | 平台适配：宿主机器的系统调用（当前只有 `open-with-system.ts`「用系统默认程序打开」，全 host 唯一引入 `node:child_process` 的地方） | 只依赖 `core/`；**禁 import repo/domain/transport 与根模块**；禁写 `.prepare(`；不含业务判定 |
-| `src/host/transport/` | 接入层：`tools.ts`（48 个原生工具）、`actions.ts`（HTTP action 路由）、`routes.ts`、`commands.ts`（斜杠命令） | **禁写 `.prepare(`**；只做参数解析与委托 |
-| `src/host/service.ts` | 组合根 ＋ 薄门面（224 行）。宿主只认它 | 只做装配与委托，禁写业务逻辑 |
+| `src/host/transport/` | 接入层：`tools.ts`（<!-- gen:tools:start -->48<!-- gen:tools:end --> 个原生工具）、`actions.ts`（HTTP action 路由）、`routes.ts`、`commands.ts`（斜杠命令） | **禁写 `.prepare(`**；只做参数解析与委托 |
+| `src/host/service.ts` | 组合根 ＋ 薄门面（<!-- gen:service-lines:start -->235<!-- gen:service-lines:end --> 行）。宿主只认它 | 只做装配与委托，禁写业务逻辑 |
 | `src/host/*.ts`（根） | 组合根 plugin/service、调度 dispatch、提示注入 prompt-section、协议 skills + 2 个 1 行 re-export（routes/tools） | 新业务逻辑不要加到根；新模块直接进分层目录 |
-| `src/client/` | `index.tsx`（65 行入口）＋ `features/`（tasks/workflows/agents/skills/settings/gate/shells）＋ `components/`（公共组件）＋ `store/`（api、状态缓存、SSE）＋ `bridge/`（宿主桥）＋ `styles/` | 一域一目录；跨域复用上提 `components/` |
+| `src/client/` | `index.tsx`（<!-- gen:client-entry-lines:start -->113<!-- gen:client-entry-lines:end --> 行入口）＋ `features/`（tasks/workflows/agents/skills/settings/gate/shells）＋ `components/`（公共组件）＋ `store/`（api、状态缓存、SSE）＋ `bridge/`（宿主桥）＋ `styles/` | 一域一目录；跨域复用上提 `components/` |
 | `db/global/`、`db/workspace/` | `schema.sql`（终态）＋ 编号增量迁移（`019_*`…`032_*`；工作区最新 `032_drop_agent_role.sql`（v32），全局最新 `025_drop_agent_role.sql`（v25）；会话表见 `021_graph_sessions.sql`，会话默认模型见 `024_session_model.sql`，实例模型见 `025_instance_model.sql`，提问成组见 `026_ask_batches.sql`） | 新增迁移必须同步三处，见 §5-R6 |
 | `db/verify.mjs` | 五维数据库不变量门禁 | 改 schema 必须同步其表/索引/触发器计数与 EQP 探针 |
 | `scripts/` | `build.mjs`、`gen-file-icons.mjs`、`gen-runner-clips.mjs`（墨笔小人素材 → `src/client/runner-clips.ts` + `assets/runner/*.svg`，勿手改产物）、`export-presets.mjs`、`arch-metrics.mjs` | — |
@@ -118,7 +118,7 @@ npm run gate   # = node gates/run.mjs --tier push：按登记顺序跑全量（c
 | 内容 | 位置 |
 |---|---|
 | 长期文档地图、全局重要决策、需求池 | [docs/README.md](docs/README.md)、[docs/decisions.md](docs/decisions.md)、[docs/product/backlog-pool.md](docs/product/backlog-pool.md) |
-| 分层架构全景、双库（工作区 v32 / 全局 v25）数据模型、Host 四层与 Client 组件体系、**完整修改速查表** | [docs/engineering/architecture.md](docs/engineering/architecture.md) |
+| 分层架构全景、双库（<!-- gen:versions:start -->工作区 v33 / 全局 v25<!-- gen:versions:end -->）数据模型、Host 四层与 Client 组件体系、**完整修改速查表** | [docs/engineering/architecture.md](docs/engineering/architecture.md) |
 | 归属 Skill、模板复制与四来源统计 | [docs/product/detail.md](docs/product/detail.md) |
 | 版本文档与发布纪实（一版一份） | `docs/product/releases/` |
 | 自动化控制面与派发协议 | [docs/engineering/automation-protocol.md](docs/engineering/automation-protocol.md) |
@@ -136,6 +136,7 @@ npm run gate   # = node gates/run.mjs --tier push：按登记顺序跑全量（c
 ## §7 提交与分支
 
 - 提交形态：`git commit -m "…" -- <pathspec>`。**禁** `git add -A`、`commit -a`、裸 `commit`、`stash`、`reset`、`rebase`。
+- 追加型文档（`.gitattributes` 设 `merge=union` 的：`docs/decisions.md`、`docs/engineering/tech-debt.md`）合并时自动并集；驱动依赖本机配置 `git config merge.union.driver union`（不随仓库走），新检出先跑 `npm run setup`。
 - 一个提交只做一件事；提交说明首行写 `type(scope): 结论`（`feat` / `fix` / `refactor` / `test` / `docs` / `chore`）。
 - 提交前必须四道门禁全绿；提交说明里写清「动了哪一层、门禁读数」。
 - 推送、合主干、改版本号、打标签：需 Geeson 明确文字授权。
