@@ -108,7 +108,7 @@ function AskCard({ rows, taskId, sessionId }: { rows: UiRow[]; taskId: string; s
   const fromName = String(first.actorName || ''), agent = agentOf(first.actorSeed, fromName);
   const [msgOpen, setMsgOpen] = useState(false);
   const summary = <div className="pl-tl-sum"><span className="pl-tl-title">{String(rows[0]?.title || '')}</span></div>;
-  return (<div className="pl-tl-card pl-tl-msg k-ask" data-testid="pl-dyn-msg" data-kind="ask" data-id={itemKey(first)} data-rows={rows.length} data-at={String(atOf(first))} aria-expanded={msgOpen} role="article">
+  return (<div className="pl-tl-msg k-ask" data-testid="pl-dyn-msg" data-kind="ask" data-id={itemKey(first)} data-rows={rows.length} data-at={String(atOf(first))} aria-expanded={msgOpen} role="article">
     <div className="pl-tl-side">
       <span className="pl-tl-ava" data-testid="pl-dyn-avatar"><Avatar agent={agent} size={18} /></span>
       <span className="pl-tl-name" data-testid="pl-dyn-name">{fromName}</span>
@@ -171,7 +171,7 @@ function VerdictMessages({ delivery, verdict, taskId, humanAgent }: { delivery: 
       <span className="pl-tl-name" data-testid="pl-dyn-name">{String(delivery?.actorName || '')}</span>
     </div>
     <div className="pl-tl-main">
-      <div className="pl-tl-meta" data-testid="pl-dyn-meta"><span className="pl-chip pl-tl-tag k-delivery">{tr('tasks.tl.tagDelivered')}</span><span className="pl-tl-target" data-testid="pl-dyn-target">{tr('tasks.tl.targetYou')}</span>{delivery?.nodeName ? <span className="pl-tl-node">{delivery.nodeName}</span> : null}<span className="pl-tl-time">{timeText(atOf(delivery))}</span></div>
+      <div className="pl-tl-meta" data-testid="pl-dyn-meta"><span className="pl-chip pl-tl-tag k-delivery">{tr('tasks.tl.tagDelivery')}</span><span className="pl-tl-target" data-testid="pl-dyn-target">{tr('tasks.tl.targetYou')}</span>{delivery?.nodeName ? <span className="pl-tl-node">{delivery.nodeName}</span> : null}<span className="pl-tl-time">{timeText(atOf(delivery))}</span></div>
       <div className="pl-tl-bubble">
         <Collapsible msgOpen={dOpen} onToggle={() => setDOpen(v => !v)} summary={<div className="pl-tl-sum"><span className="pl-tl-sumtxt">{dSum}</span></div>}>
           <div className="pl-tl-body">
@@ -190,7 +190,7 @@ function VerdictMessages({ delivery, verdict, taskId, humanAgent }: { delivery: 
     <div className="pl-tl-main">
       <div className="pl-tl-meta" data-testid="pl-dyn-meta"><span className="pl-chip pl-tl-tag k-verdict">{tr(VERDICT_KEY[String(verdict?.verdict || '')] || 'tasks.tl.tagVerdict')}</span>{verdict?.nodeName ? <span className="pl-tl-node">{verdict.nodeName}</span> : null}<span className="pl-tl-time">{timeText(atOf(verdict))}</span></div>
       <div className="pl-tl-bubble">
-        <Collapsible msgOpen={vOpen} onToggle={() => setVOpen(v => !v)} summary={<div className="pl-tl-sum"><span className="pl-tl-sumtxt">{vSum}</span></div>}>
+        <Collapsible msgOpen={vOpen} onToggle={() => setVOpen(v => !v)} summary={<div className="pl-tl-sum">{vSum && vSum !== tr(VERDICT_KEY[String(verdict?.verdict || '')] || 'tasks.tl.tagVerdict') ? <span className="pl-tl-sumtxt">{vSum}</span> : null}</div>}>
           <div className="pl-tl-body">
             {verdict?.verdictText ? <div className="pl-md pl-tl-text" data-testid="pl-dyn-msg-text" dangerouslySetInnerHTML={{ __html: renderMarkdown(String(verdict.verdictText)) }} /> : null}
             {verdict?.note ? <div className="pl-md pl-tl-text pl-tl-note-extra" data-testid="pl-dyn-reply" dangerouslySetInnerHTML={{ __html: renderMarkdown(String(verdict.note)) }} /> : null}

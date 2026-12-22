@@ -134,7 +134,7 @@ test('调整 23 ⑥：分类映射写在纯函数里并进了构建清单；⑦ 
   has(buildMjs, /'src\/client\/lib\/inbox-dock\.ts'/, '纯函数进构建清单'); assert.equal(/from '\.\.\/i18n'|from 'react'/.test(libTs), false, '纯函数零依赖');
   const keys = ['inbox.dock.empty', 'inbox.dock.all', 'inbox.dock.resize', 'inbox.dock.filterLabel', 'inbox.dock.taskLabel', 'inbox.dock.tasksAll', 'inbox.dock.none'];
   for (const k of keys) { assert.ok(dict.zh[k], `zh 缺 ${k}`); assert.ok(dict.en[k], `en 缺 ${k}`); has(dockTsx, new RegExp(k.replace('.', '\\.') + "'"), `组件用到 ${k}`); }
-  assert.equal(dict.meta.totals.zh, 1118); assert.equal(dict.meta.totals.en, 1118); assert.equal(Object.keys(dict.zh).length, 1118); assert.equal(Object.keys(dict.en).length, 1118);
+  assert.equal(dict.meta.totals.zh, 1119); assert.equal(dict.meta.totals.en, 1119); assert.equal(Object.keys(dict.zh).length, 1119); assert.equal(Object.keys(dict.en).length, 1119);
   assert.equal(/待决策|受阻|等待|询问/.test(dockTsx.replace(/\/\/.*|\/\*[\s\S]*?\*\//g, '')), false, '组件里不写中文文案'); assert.equal(exists('src/client/styles/inbox.css'), false, '不得新增 CSS 文件');
 });
 // ---- 调整 24：环节卡片会话 + 底栏交互 ----
