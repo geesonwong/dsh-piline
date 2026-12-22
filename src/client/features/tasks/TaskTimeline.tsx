@@ -90,7 +90,22 @@ const plainText = (t: unknown) => plainOf(t).replace(/`+/g, '').replace(/\*+/g, 
 /* 摘要：取正文首行/首句（纯文本，≤60 字，单行省略由 CSS 承担）。 */
 const summaryOf = (t: unknown): string => { const p = plainText(t); if (!p) return ''; const first = p.split(/(?<=[。！？!?；;])\s*/)[0] || p; return first.length > 60 ? first.slice(0, 60) : first; };
 /* 标题已显示的摘要句，正文开头同句不再重复（信息不丢：标题保留；正文从其后开始）。 */
-const stripSummaryPrefix = (body: string, title: string): string => { const b = plainOf(body), t = plainOf(title); if (!b || !t || !b.startsWith(t)) return body; const idx = String(body).indexOf(t.slice(0, Math.min(12, t.length))); if (idx < 0 || idx > 4) return body; return String(body).slice(idx + t.length).replace(/^[，,。.：:；;\s]+/, ''); };
+/* 按「去标记后的明文」对齐切点：逐字扫描 body 源文，跳过 Markdown 标记后与 title 明文比对；匹配到底后从源文对应位置切，不留残句。 */
+const stripSummaryPrefix = (body: string, title: string): string => {
+  const src = String(body || ''), t = plainOf(title); if (!t || !src) return src;
+  const isMd = (ch: string) => '#*_`~'.includes(ch);
+  let si = 0, ti = 0;
+  while (si < src.length && ti < t.length) {
+    const ch = src[si];
+    if (isMd(ch)) { si++; continue; }
+    if (/\s/.test(ch)) { if (/\s/.test(t[ti])) ti++; si++; continue; }
+    if (ch !== t[ti]) return src;
+    si++; ti++;
+  }
+  if (ti < t.length) return src;
+  const rest = src.slice(si).replace(/^[#*_`~\s，,。.：:；;]+/, '').replace(/^[#*_`~\s]+/, '');
+  return rest;
+};
 
 /* C-45.6：title 与 body 去标记后互含 / 「title = 前缀 + 正文片段」→ 视作重叠，只保留一份。 */
 const overlapLen = (x: string, y: string) => { const max = Math.min(x.length, y.length); for (let n = max; n >= 20; n--) if (y.startsWith(x.slice(x.length - n))) return n; return 0; };
@@ -117,10 +132,10 @@ function useAnimOpen(): [boolean, () => void] {
 
 /* Talk C：气泡主体——标题（14/650，折叠单行省略，展开完整）→ 分割线（仅正文存在）→ 正文（12.5）；无内容不渲染气泡。 */
 function TalkBubble({ title, body, bodyNode, open, onToggle, foldable, testPrefix, replyTime }: { title: string; body: string; bodyNode?: React.ReactNode; open: boolean; onToggle: () => void; foldable: boolean; testPrefix?: string; replyTime?: string }) {
-  const t = plainOf(title), b = bodyNode ? true : plainOf(body);
+  /* C-45.6：正文开头与标题摘要同句 → 去掉重复前缀；去重后正文为空则按无正文处理（无分割线/无展开，标题保留）。 */
+  const effBody = (plainOf(title) && !bodyNode) ? stripSummaryPrefix(body, title) : body;
+  const t = plainOf(title), b = bodyNode ? true : plainOf(effBody);
   if (!t && !b) return null;
-  /* C-45.6：正文开头与标题摘要同句 → 去掉重复前缀。 */
-  const effBody = (t && !bodyNode) ? stripSummaryPrefix(body, title) : body;
   const headerNode = t ? <div className={'pl-tl-title' + (open ? '' : ' clamp1')} data-testid={testPrefix ? testPrefix + '-title' : 'pl-dyn-msg-title'}>{plainText(title)}</div> : null;
   const bodyEl = bodyNode ?? (plainOf(effBody) ? <div className="pl-md pl-tl-text" data-testid={testPrefix ? testPrefix + '-text' : 'pl-dyn-msg-text'} dangerouslySetInnerHTML={{ __html: renderMarkdown(effBody) }} /> : null);
   return (<div className="pl-tl-bubble">
@@ -268,7 +283,11 @@ export function TaskTimeline({ taskId, visible, liveTick, sessionId }: { taskId:
   /* 首屏（或切筛选/换任务）：停在最新处。 */
   useEffect(() => {
     const seq = ++seqRef.current; setLoading(true); setError(null); setItems([]); setAway(false);
-    fetchPage(null, filter).then((d) => { if (seq !== seqRef.current) return; setItems(d.items || []); setCounts(d.counts || {}); setHasMore(!!d.hasMore); setNextCursor(d.nextCursor || null); setLoading(false); })
+    Promise.all([fetchPage(null, filter), filter === 'system' || filter === 'notice' || filter === 'consult' || filter === 'verdict' ? Promise.resolve(null) : fetchPage(null, 'ask', 200)]).then(([d, asks]) => { if (seq !== seqRef.current) return;
+      /* C-43.6/C-47：提问按批次成组，分页边界会把同组切缺题——首页额外取全部 ask 行并并入（只读、既有白名单 action），一组一气泡一题不漏。 */
+      const base = (d.items || []) as UiRow[]; const have = new Set(base.map(itemKey));
+      const merged = asks ? [...(asks.items || []).filter((x: UiRow) => !have.has(itemKey(x))), ...base].sort(byTime) : base;
+      setItems(merged); setCounts(d.counts || {}); setHasMore(!!d.hasMore); setNextCursor(d.nextCursor || null); setLoading(false); })
       .catch((e: unknown) => { if (seq !== seqRef.current) return; setError(e instanceof Error ? e.message : String(e)); setLoading(false); });
     return () => { seqRef.current += 1; };
   }, [taskId, filter, attempt]);
