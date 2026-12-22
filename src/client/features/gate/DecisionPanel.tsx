@@ -321,6 +321,13 @@ export function decisionCards(state: UiRow): DecisionCard[] {
   return cards.sort((a, b) => (rank[b.kind] - rank[a.kind]) || (ts(b.at) - ts(a.at)));
 }
 
+/** 卡片 → 决策弹框 target 的唯一映射（T022 S3：右上角全屏入口与停靠栏卡片共用同一正本，S4 第 4 轮退回）。 */
+export function decisionCardToTarget(card: DecisionCard): any {
+  return card.kind === 'blocked' ? { kind: 'blocked', taskId: card.taskId, nodeId: card.nodeId, reason: card.reason }
+    : card.kind === 'heavy' ? { kind: 'gate', taskId: card.taskId, nodeId: card.nodeId }
+    : { kind: 'askBatch', batchId: card.batchId, taskId: card.taskId, fromName: card.fromName };
+}
+
 /** 每类卡片**只有这几处不同**：三个文案 + 点击行为。布局与结构完全一致，改样式只改这一张表和 CSS 的一个变量。 */
 const KIND: Record<DecisionKind, { badge: string; source: (c: DecisionCard) => string; foot: string; action: string; open: (c: DecisionCard) => any }> = {
   light:   { badge: 'inbox.kindLight',   source: (c) => tr('inbox.askBy', { name: c.fromName }),      foot: 'inbox.askCount',  action: 'inbox.openAsk',  open: (c) => ({ kind: 'askBatch', batchId: c.batchId, taskId: c.taskId, fromName: c.fromName }) },
@@ -334,7 +341,7 @@ export function InboxCard({ card }: { card: DecisionCard }) {
   const k = KIND[card.kind];
   const words = card.taskLabel.split(' ');
   const foot = card.kind === 'light' ? tr(k.foot, { n: card.count }) : tr(k.foot);
-  const onClick = () => decisionBus.open(card.kind === 'blocked' ? { kind: 'blocked', taskId: card.taskId, nodeId: card.nodeId, reason: card.reason } : k.open(card));
+  const onClick = () => decisionBus.open(decisionCardToTarget(card));
   return (<button type="button" className={'pl-inbox-card kind-' + card.kind} data-kind={card.kind} onClick={onClick} title={card.reason || undefined}>
     <span className="pl-inbox-row top"><span className="pl-id">{words[0]}</span><span className="pl-inbox-card-task">{words.slice(1).join(' ')}</span>
       <span className="pl-inbox-card-kind">{tr(k.badge)}</span><span className="pl-spacer" /><span className="pl-inbox-card-at">{relativeTime(card.at) || ''}</span></span>

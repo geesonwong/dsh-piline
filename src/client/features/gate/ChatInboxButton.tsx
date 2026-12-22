@@ -9,7 +9,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { tr } from '../../i18n';
 import { usePiline } from '../../store/piline-store';
 import { isPilineSession } from '../../bridge/autoOpen';
-import { decisionCards, DecisionPanel } from './DecisionPanel';
+import { decisionCardToTarget, decisionCards, DecisionPanel } from './DecisionPanel';
 import type { DecisionCard } from './DecisionPanel';
 import type { UiRow } from '../../lib/types';
 
@@ -65,7 +65,7 @@ export function ChatInboxButton({ sessionId, ctx }: UiRow) {
   const label = total > 99 ? '99+' : String(total);
   return (<button type="button" className={'pl-inbox-chatbtn' + (pulse ? ' pulse' : '')} data-testid="chat-inbox-button"
     title={tr('inbox.title')} aria-label={tr('inbox.chatBtnAria', { n: total })}
-    onClick={() => openFullscreenDecision(cards[0], sid)}>
+    onClick={() => openFullscreenDecision(decisionCardToTarget(cards[0]), sid)}>
     {tr('inbox.title')}<span className="pl-inbox-badge" data-testid="chat-inbox-badge">{label}</span>
   </button>);
 }
