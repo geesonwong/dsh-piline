@@ -102,7 +102,7 @@ function Bubble({ item, tag, name, node, engine, body, title, className = '', ch
       <div className="pl-tl-meta" data-testid="pl-dyn-meta"><span className={'pl-chip pl-tl-tag k-' + item.kind}>{tag}</span>{target}{node ? <span className="pl-tl-node">{node}</span> : null}<span className="pl-tl-time">{timeText(atOf(item))}</span></div>
       {!bEmpty ? (<div className="pl-tl-bubble">
         <Collapsible msgOpen={msgOpen} onToggle={() => setMsgOpen(v => !v)} empty={bEmpty} foldable={bFold} summary={<div className="pl-tl-sum">{title ? <span className="pl-tl-title">{title}</span> : null}{!title ? <span className="pl-tl-sumtxt">{sumText}</span> : null}</div>}>
-          <div className="pl-tl-body">{title && plainOf(body) && plainOf(body) !== plainOf(title) ? <div className="pl-tl-title">{title}</div> : null}{plainOf(body) ? <div className="pl-md pl-tl-text" data-testid="pl-dyn-msg-text" dangerouslySetInnerHTML={{ __html: renderMarkdown(body) }} /> : null}</div>
+          <div className="pl-tl-body">{title && (!plainOf(body) || plainOf(body) !== plainOf(title)) ? <div className="pl-tl-title">{title}</div> : null}{plainOf(body) && !(title && plainOf(body) === plainOf(title)) ? <div className="pl-md pl-tl-text" data-testid="pl-dyn-msg-text" dangerouslySetInnerHTML={{ __html: renderMarkdown(body) }} /> : null}</div>
         </Collapsible>
       </div>) : null}
     </div>
