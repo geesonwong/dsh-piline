@@ -8,7 +8,7 @@
 
 | 档 | 何时跑 | 包含 | 耗时 |
 |---|---|---|---|
-| commit | 每次提交前。提交钩子自动跑 `--staged` | `typecheck` → `gates-selftest`（仅 `gates/**`）→ `repo-shape` → `docs-links`（登记顺序，按暂存路径选路） | 约 2–3 秒；时间盒 30 秒 |
+| commit | 每次提交前。提交钩子自动跑 `--staged` | `typecheck` → `gates-selftest`（仅 `gates/**`）→ `lib-fresh`（仅构建输入面）→ `repo-shape` → `docs-links`（登记顺序，按暂存路径选路） | 约 2–3 秒；时间盒 30 秒 |
 | push | 合入集成分支前（S5／R5 收口、发布预检） | commit 档全部 ＋ `build` → `tests` → `db-verify`（全量） | 约 40 秒 |
 | release | 发布预检 | 含 push 档全部（后续可登记发布/环境类检查） | 同 push |
 
@@ -16,12 +16,13 @@
 
 ## 2. 门禁登记表
 
-与 `gates.yaml` 一致（8 条），顺序即执行顺序。机器可读版本见 `gates/README.md`（由 `--generate-readme` 生成）。
+与 `gates.yaml` 一致（9 条），顺序即执行顺序。机器可读版本见 `gates/README.md`（由 `--generate-readme` 生成）。
 
 | ID | 档 | 标题 | 触发面 | 命令 | 自测 | 判据 |
 |---|---|---|---|---|---|---|
 | `typecheck` | commit | strict 类型检查 | `**` | `npx tsc --noEmit` | 同命令 | 退出 0，0 error |
 | `build` | push | 重建 `lib/` | `**` | `node scripts/build.mjs` | 同命令 | 退出 0 |
+| `lib-fresh` | commit | `lib/` 产物新鲜度 | `src/**`、`scripts/build.mjs`、`package.json`、`tsconfig.json`、`docs/i18n-dictionary-v1.json` | `node gates/node/lib-fresh.mjs` | `node --test gates/node/tests/lib-fresh.test.mjs` | 退出 0；戳缺失／不可读／与输入哈希不一致即红并提示「先跑 node scripts/build.mjs」。`lib/` 已不入库（gitignored，磁盘保留），门禁重算 `scripts/build-inputs.mjs` 的输入哈希与 `lib/.build-stamp.json` 比对，毫秒级、不构建 |
 | `tests` | push | 全量测试（读 `lib/`，含全部存量守卫） | `**` | `node --test tests/*/*.test.mjs` | 同命令 | 退出 0；0 fail |
 | `db-verify` | push | 双库五维不变量 | `**` | `node db/verify.mjs` | 同命令 | 退出 0；`ALL PASS` |
 | `gates-selftest` | commit | 运行器与检查器自测 | `gates/**` | `node --test gates/node/tests/*.test.mjs` | 同命令 | 退出 0；0 fail |
@@ -53,7 +54,7 @@ node gates/run.mjs --generate-readme # 由登记源生成 gates/README.md
 ### 提交钩子
 
 - 钩子文件 `gates/githooks/pre-commit` 已入库且可执行；只调 `node gates/run.mjs --staged` 并透传退出码，不含规则。
-- 钩子只跑 commit 档的秒级门禁（`typecheck`、`gates-selftest`（仅 `gates/**`）、`repo-shape`、`docs-links`）；**构建、全量测试与双库校验（push 档）不随每次提交跑**，在合入集成分支前（收口环节／发布预检）由 `npm run gate` 跑全量。施工中改了源码仍须先 `node scripts/build.mjs` 再提交 `lib/`（R11），钩子不替你重建。
+- 钩子只跑 commit 档的秒级门禁（`typecheck`、`gates-selftest`（仅 `gates/**`）、`lib-fresh`（仅构建输入面）、`repo-shape`、`docs-links`）；**构建、全量测试与双库校验（push 档）不随每次提交跑**，在合入集成分支前（收口环节／发布预检）由 `npm run gate` 跑全量。施工中改了源码必须先 `node scripts/build.mjs` 重建（R11）；commit 档门禁 `lib-fresh` 重算输入哈希与 `lib/.build-stamp.json` 比对，没重建的提交会被钩子拦住（`lib/` 已不入库，门禁毫秒级、不在钩子里构建）。
 - 钩子里的 `node` 只从 `PATH` 找；找不到时按序把 `/opt/homebrew/bin`、`/usr/local/bin` 加进 `PATH` 再找；仍找不到则打印「钩子找不到 node，请设 PATH 或经授权用 --no-verify 并在提交说明留痕」并退出 2，**不静默放行**。不写机器专属的绝对 `node` 路径，不提供跳过开关。
 - 设置 `core.hooksPath` 后，必须在一个**真实终端**里做一次提交验证钩子确实在跑（看退出码与输出）；DSH 沙箱的 `PATH` 可能不含 `node`，沙箱内验证不作数。
 - 装法（仓库级配置，T017 R5 合并后在仓根设置一次）：`git config core.hooksPath gates/githooks`。核对：`git config --get core.hooksPath` 应输出 `gates/githooks`。
@@ -92,6 +93,7 @@ node gates/run.mjs --generate-readme # 由登记源生成 gates/README.md
 | `gates-selftest`（运行器） | 从 `gates.yaml` 删一条的 `test` 字段 → `--validate` 退出 2 并点名 |
 | 钩子 | 暂存一个类型错误文件 → `sh gates/githooks/pre-commit` 非 0 并点名 `typecheck` |
 | `repo-shape` | 仓根新建白名单外一级目录；没漏探针换成白名单外一级文件 |
+| `lib-fresh` | 临时改一个 `src/` 文件 → 红、点名该文件并提示重建；还原并重建 → 复绿（2026-12-23 实测，见本行） |
 | `docs-links` | 在 `docs/README.md` 写一个不存在的路径；没漏探针写进入口索引表格单元 |
 | `css-color-literal` | 在非令牌样式表加一行 `color:#ff0000;` → 红并点名「文件:行」；盲区探针换 `rgb()/hsl()/#AABBCC80` 与其他文件；反向：`tokens.css` 与令牌块内的字面量不报；基线探针加 2 行红、删 1 行绿并提示可下调 |
 

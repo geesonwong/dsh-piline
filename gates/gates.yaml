@@ -18,6 +18,18 @@ gates:
   check: node scripts/build.mjs
   test: node scripts/build.mjs
   doc: docs/engineering/gates.md
+- id: lib-fresh
+  title: lib/ 产物新鲜度（AGENTS.md §5-R11：改源码必须重建）
+  tier: commit
+  trigger:
+  - 'src/**'
+  - 'scripts/build.mjs'
+  - 'package.json'
+  - 'tsconfig.json'
+  - 'docs/i18n-dictionary-v1.json'
+  check: node gates/node/lib-fresh.mjs
+  test: node --test gates/node/tests/lib-fresh.test.mjs
+  doc: docs/engineering/gates.md
 - id: tests
   title: 全量测试，读 lib/ 产物（AGENTS.md §4 门禁 3）
   tier: push
