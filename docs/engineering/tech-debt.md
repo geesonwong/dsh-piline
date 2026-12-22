@@ -145,6 +145,8 @@
 - **证据**：`grep -rn "pl-drawer-menu" src/client --include=*.tsx --include=*.ts` → 0 命中；`grep -rc "pl-drawer-menu" src/client/styles/primitives.css` → 4。
 - **建议**：删这 4 处片段（`primitives.css` 不在 T018 写域，未动）。
 - **状态**：待评估
+- **更新**：2026-12-22 由 T023 · R3 P3 处理：删除 `primitives.css` 里 4 处 `.pl-drawer-menu .pl-mi` 选择器片段（`.danger`、`:disabled`、基础、`:hover`），同规则其余选择器保留；`grep -c pl-drawer-menu src/client/styles/primitives.css` → 0。
+- **状态（2026-12-22 更新）**：已处理（T023 P3）
 
 ## TD-T018-02 · `taskFlowLayout` 在客户端已无调用，只剩单测在用
 
@@ -155,6 +157,8 @@
 - **证据**：`grep -rc "taskFlowLayout" src tests` 只命中 `canvas-math.ts`（定义）、`TaskDetailDrawer.tsx`（1 处，注释里说明已不用）与上述两个测试文件；`grep -c "taskFlowLayout" lib/client.js` → 0（已被构建摇掉）。
 - **建议**：确认无外部调用方后，连同两处单测一起删除。`canvas-math.ts` 在 T018 写域内，但删导出超出「收口与小调整」的范围，未擅动。
 - **状态**：待评估
+- **更新**：2026-12-22 由 T023 · R3 P3 处理：删除 `canvas-math.ts` 的 `taskFlowLayout` 与只测它的 6 个用例（`tests/unit/canvas-orientation.test.mjs` 整文件 5 个、`task-drawer-core.test.mjs` 的 `#208` 1 个），`TaskDetailDrawer.tsx:190` 注释去掉提法；`grep -rn "taskFlowLayout" src tests lib/client.js` → 0。
+- **状态（2026-12-22 更新）**：已处理（T023 P3）
 
 ## TD-T018-03 · 决策弹框盖在任务抽屉上时，点弹框会触发抽屉的「点外关闭」
 
