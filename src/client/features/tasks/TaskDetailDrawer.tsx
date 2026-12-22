@@ -187,7 +187,7 @@ export function TaskDetailDrawer(props: UiRow) {
 
 /* v0.7.0 T018：「节点流程」页改用工作流页的同一套自动排法——canvas-math 的 wfLayout（单列、按环节顺序）、wfEdgePath ＋ wfReworkBulge
    （返工线从右侧绕出），节点格子与画布尺寸算法都取工作流页的值（wfSizeOf、右边距 34、下边距 30、最小 340×240）。
-   不再用「同级节点横排」的 taskFlowLayout，也不保留手工拖动位置（需求文档执行口径）。卡片内容沿用原任务画布：环节名、Agent、状态图标。 */
+   不再用早先「同级节点横排」的排法，也不保留手工拖动位置（需求文档执行口径）。卡片内容沿用原任务画布：环节名、Agent、状态图标。 */
 function DrawerFlow({ nodes, edges, agents }: { nodes: UiRow[]; edges: UiRow[]; agents: UiRow }) {
   const keyed = useMemo(() => (nodes || []).map((n: UiRow) => ({ ...n, key: n.id || n.key })), [nodes]);
   const wired = useMemo(() => (edges || []).map((e: UiRow) => ({ ...e, fromKey: e.fromId || e.fromKey, toKey: e.toId || e.toKey, kind: e.kind || 'flow' })), [edges]);
