@@ -1,4 +1,4 @@
-/* v0.4 M10 B6 行为守卫：换负责人后节点视图函数实时返回新 Agent（resolveNodeAgent 统一入口）。
+/* 行为测试（resolveNodeAgent 统一入口）：换负责人后节点视图函数实时返回新 Agent。
    A6 校准：源码/JSX/CSS 形状断言已退役，见 R3/shape-guard-ledger.md。 */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

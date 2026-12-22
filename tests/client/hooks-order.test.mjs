@@ -1,4 +1,5 @@
-/* hooks 顺序静态守卫（P0 事故 2026-12-12：WorkflowWorkspace 的 useMemo 位于提前 return 之后，
+/* 依据：docs/engineering/architecture.md §1.3 守卫规则成文条款「hooks-order」。
+   hooks 顺序静态守卫（P0 事故 2026-12-12：WorkflowWorkspace 的 useMemo 位于提前 return 之后，
    编辑器打开时 React #300「Rendered more hooks than during the previous render」）。
    规则：每个函数体（函数声明 / 方法 / 箭头函数 / 函数表达式）的顶层语句里，若第一个 return
    之后仍存在 hook 调用（callee 为 use 开头的标识符直接调用），判违规并报文件与行号。

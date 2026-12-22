@@ -48,6 +48,7 @@
 
 ## 跨页关系
 
+- 插件内凡向用户展示文本的位置（任务描述、Task Note、动态时间线、决策面板、待决策卡、Skill 预览、提示词预览——契约附录 A 冻结清单），路径与网址都可直接点击打开；相对路径（`docs/README.md`、`./x`、`../y`）按当前工作区根解析：解析后仍在工作区内走宿主编辑器，落在外走系统默认程序；代码块内不识别；Markdown 链接写法里 href 带空格也可识别。守卫 `tests/client/unified-text-render.test.mjs` 保证新组件必须走统一渲染入口。（T024 M4/RQ-T024-1）
 - Markdown 区域（任务描述、Task Note 等）里的网址与文件链接点击直接打开：网址用系统浏览器；文件在工作区内走宿主编辑器，否则用系统默认程序。可执行或会再打开任意地址的类型（`command`、`tool`、`inetloc`、`url`、`webloc`、`fileloc`、`terminal`、`workflow`、`action`、`jar`、`pkg`、`mpkg`、`scpt`，不分大小写）不走系统默认程序，改为提示「不支持打开此类文件」。（T020 C-30，2026-12-22 Geeson 确认）
 
 - 待决策（06）挂在本页顶部与底部。

@@ -170,7 +170,18 @@ test('T020 link.open: readonly; url validation, file existence and workspace cha
   assert.throws(() => openLinkDomain({ kind: 'bogus' }), /kind 只支持/);
   assert.throws(() => openLinkDomain({ kind: 'url', url: 'javascript:alert(1)' }), /只支持 http/);
   assert.throws(() => openLinkDomain({ kind: 'url', url: 'ftp://a/b' }), /只支持 http/);
-  assert.throws(() => openLinkDomain({ kind: 'file', path: 'relative/a.txt' }), /以 \/ 或 ~\/ 开头/);
+  /* T024 M4：相对路径按工作区根解析；缺工作区根明确拒绝，落在外走系统（不真正调起）。 */
+  assert.throws(() => openLinkDomain({ kind: 'file', path: 'relative/a.txt' }), /相对路径需要工作区根/);
+  const relWs = mkdtempSync(join(tmpdir(), 't020-rel-'));
+  try {
+    mkdirSync(join(relWs, 'relative'), { recursive: true });
+    const relFile = join(relWs, 'relative', 'a.txt'); writeFileSync(relFile, 'x');
+    assert.deepEqual(openLinkDomain({ kind: 'file', path: 'relative/a.txt', workspacePath: relWs }), { kind: 'file', channel: 'dsh', path: relFile, opened: true }, 'relative inside workspace resolves to the host channel');
+    const outside = mkdtempSync(join(tmpdir(), 't020-rel-out-'));
+    try { const out = join(outside, 'o.txt'); writeFileSync(out, 'x');
+      assert.equal(openLinkDomain({ kind: 'file', path: '../' + outside.split('/').pop() + '/o.txt', workspacePath: relWs }).channel, 'system', 'resolved outside the workspace → system default');
+    } finally { rmSync(outside, { recursive: true, force: true }); }
+  } finally { rmSync(relWs, { recursive: true, force: true }); }
   assert.throws(() => openLinkDomain({ kind: 'file', path: '/tmp/t020-definitely-missing-' + Date.now() + '.txt' }), /文件不存在/);
   const ws = mkdtempSync(join(tmpdir(), 't020-ws-'));
   try {

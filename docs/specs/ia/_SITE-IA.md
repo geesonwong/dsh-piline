@@ -41,6 +41,8 @@
 
 来源：`src/host/transport/routes.ts`。另有两条 action 路由（`/api/piline/action`、`/api/piline/global/action`）与一条事件流（`/api/piline/events/v2`），写操作统一走 action 路由。
 
+全局只读 action：`skills.stats`、`skill.read`、`link.open`（T020 链接打开）、`host.addresses`（T024 本机地址候选）；写操作统一走 `/api/piline/action`（须带 `sessionId`，T024 起缺失即 `workspace/unresolved`）。
+
 | 方法 | 路径 | 作用 |
 |---|---|---|
 | GET | `/api/piline/state` | 工作区状态（须带 `sessionId`） |

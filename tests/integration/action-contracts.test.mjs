@@ -14,10 +14,10 @@ const tableKeys = (src, name) => {
   return [...m[1].matchAll(/'([a-zA-Z0-9_.]+)':/g)].map(x => x[1]);
 };
 
-test('ST-13a: 路由 65 条（GLOBAL 12 + WORKSPACE 53），每条在共享契约表都有 payload 规格', () => {
+test('ST-13a: 路由 66 条（GLOBAL 13 + WORKSPACE 53），每条在共享契约表都有 payload 规格', () => {
   const src = readFileSync(ACTIONS_SRC, 'utf8');
   const g = tableKeys(src, 'GLOBAL'), w = tableKeys(src, 'WORKSPACE');
-  assert.equal(g.length, 12, `GLOBAL 路由数 ${g.length}`);
+  assert.equal(g.length, 13, `GLOBAL 路由数 ${g.length}`);
   assert.equal(w.length, 53, `WORKSPACE 路由数 ${w.length}`);
   const contracts = readFileSync(CONTRACTS_SRC, 'utf8');
   const missing = [...new Set([...g, ...w])].filter(name => !new RegExp(`'${name}':\\s*\\{`).test(contracts));

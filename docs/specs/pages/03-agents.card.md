@@ -36,5 +36,5 @@
 
 ## 相关代码与测试
 
-- `tests/client/agent-tree-row-ui.test.mjs`、`tests/client/agent-chat-ui.test.mjs`、`tests/client/v030-m10-session-model-ui.test.mjs`
+- `tests/client/agent-tree-row-ui.test.mjs`、`tests/client/agent-chat-ui.test.mjs`、`tests/client/node-agent-resolve.test.mjs`
 - 门禁：`npm run gate`

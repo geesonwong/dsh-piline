@@ -12,7 +12,14 @@
 | `gates-selftest` | 门禁运行器与检查器自测（kit-gate §3 第 5 条） | commit | `gates/**` | `node --test gates/node/tests/*.test.mjs` | `node --test gates/node/tests/*.test.mjs` | `docs/engineering/gates.md` |
 | `repo-shape` | 仓根一级条目须在目录正典白名单内（docs/engineering/repo-layout.md 红线） | commit | `**` | `node gates/node/repo-shape.mjs` | `node --test gates/node/tests/repo-shape.test.mjs` | `docs/engineering/gates.md` |
 | `docs-links` | 入口索引类文档里的仓内路径必须存在（kit-docs 入口索引硬规则） | commit | `docs/README.md`<br>`docs/specs/ia/**` | `node gates/node/docs-links.mjs` | `node --test gates/node/tests/docs-links.test.mjs` | `docs/engineering/gates.md` |
+| `css-color-literal` | 非令牌样式表硬编码色值基线（AGENTS.md §5-R10） | commit | `src/client/styles/**`<br>`gates/**` | `node gates/node/css-color-literal.mjs` | `node --test gates/node/tests/css-color-literal.test.mjs` | `docs/engineering/gates.md` |
 
 ## 豁免
 
-无
+| 门禁 | 路径 | 规则 | 理由 |
+|---|---|---|---|
+| `css-color-literal` | `src/client/styles/primitives.css` | 存量基线 12 行 | T024-1 基线冻结（Geeson 2026-12-22）：既有 12 行硬编码色值放行，只减不增，后续按文件清零另立 |
+| `css-color-literal` | `src/client/styles/tasks.css` | 存量基线 3 行 | T024-1 基线冻结（Geeson 2026-12-22）：既有 3 行硬编码色值放行，只减不增 |
+| `css-color-literal` | `src/client/styles/workflow.css` | 存量基线 2 行 | T024-1 基线冻结（Geeson 2026-12-22）：既有 2 行硬编码色值放行，只减不增 |
+| `css-color-literal` | `src/client/styles/agents-skills.css` | 存量基线 1 行 | T024-1 基线冻结（Geeson 2026-12-22）：既有 1 行硬编码色值放行，只减不增 |
+| `css-color-literal` | `src/client/styles/settings-gate.css` | 存量基线 1 行 | T024-1 基线冻结（Geeson 2026-12-22）：既有 1 行硬编码色值放行，只减不增 |

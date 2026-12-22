@@ -272,19 +272,19 @@ export function DecisionPanel(props: UiRow) {
           <div className="pl-dp-background" data-testid="decision-dialog-background">
             <BgSection section="flow" title={tr('dp.sectionFlow')}>
             <div className="pl-dp-flow">{steps.map((s: UiRow, i: number) => <React.Fragment key={s.id}>{i ? <span className={'ln' + (isStepDone(s.status) ? ' done' : '')} /> : null}<span className={'st' + (isStepDone(s.status) ? ' done' : '') + (s.id === node?.id ? ' cur' : '')}><i />{s.name}</span></React.Fragment>)}</div>
-            {node?.prompt ? <div className="pl-dp-check">{tr('dp.check')} · {String(node.prompt)}</div> : null}
+            {node?.prompt ? <div className="pl-dp-check" data-testid="dp-check-line"><span>{tr('dp.check')} · </span><span className="pl-md" dangerouslySetInnerHTML={{ __html: renderMarkdown(String(node.prompt)) }} /></div> : null}
           </BgSection>
           <BgSection section="delivery" title={tr('dp.sectionDelivery')}>
             {verdict ? <div className="pl-dp-verdict pl-md" data-testid="decision-dialog-body" dangerouslySetInnerHTML={{ __html: renderMarkdown(verdict) }} /> : <div className="pl-dp-note">{tr('dp.verdictEmpty')}</div>}
           </BgSection>
           <BgSection section="notes" title={tr('dp.sectionNotes')}>
             {notes.length ? <div className="pl-dp-notes" data-testid="dp-notes">
-              {notes.map((r) => <div key={r.key} className="pl-dp-note-row"><span className="pl-chip">{r.key}</span><span className="pl-dp-note-val">{r.value}</span></div>)}</div> : null}
+              {notes.map((r) => <div key={r.key} className="pl-dp-note-row"><span className="pl-chip">{r.key}</span><span className="pl-dp-note-val pl-md" data-testid="dp-note-value" dangerouslySetInnerHTML={{ __html: renderMarkdown(r.value) }} /></div>)}</div> : null}
           </BgSection>
           <BgSection section="history" title={tr('dp.sectionHistory')}>
             {history.length ? <div className="pl-dp-history">
               {history.map((e: UiRow, i: number) => <div key={i} className="h"><span className="pl-chip">{clockOf(e.createdAt)}</span>
-                <span>{EVENT_LABEL[e.type] ? tr(EVENT_LABEL[e.type]) : String(e.type || '')}</span>{e.note ? <span className="note">{String(e.note).slice(0, 80)}</span> : null}</div>)}</div> : null}
+                <span>{EVENT_LABEL[e.type] ? tr(EVENT_LABEL[e.type]) : String(e.type || '')}</span>{e.note ? <span className="note pl-md" data-testid="dp-history-note" dangerouslySetInnerHTML={{ __html: renderMarkdown(String(e.note).slice(0, 80)) }} /> : null}</div>)}</div> : null}
           </BgSection>
           </div>
           <div className="pl-dp-response">
@@ -445,7 +445,7 @@ export function InboxCard({ card }: { card: DecisionCard }) {
       <span className="pl-inbox-card-kind">{tr(k.badge)}</span><span className="pl-spacer" /><span className="pl-inbox-card-at">{relativeTime(card.at) || ''}</span></span>
     <span className="pl-inbox-row src">{card.nodeName ? <span className="pl-inbox-node">{card.nodeName}</span> : null}{k.source(card)}</span>
     {(card.kind === 'blocked' ? card.reason : card.brief)
-      ? <span className="pl-inbox-row reason" title={card.kind === 'blocked' ? card.reason : card.brief}>{card.kind === 'blocked' ? card.reason : card.brief}</span>
+      ? <span className="pl-inbox-row reason pl-md" data-testid="inbox-card-reason" title={card.kind === 'blocked' ? card.reason : card.brief} dangerouslySetInnerHTML={{ __html: renderMarkdown(card.kind === 'blocked' ? card.reason : card.brief) }} />
       : <span className="pl-inbox-row reason empty" aria-hidden="true">&nbsp;</span>}
     <span className="pl-inbox-row foot"><span className="pl-inbox-card-kind sub">{foot}</span>
       {card.expired ? <span className="pl-inbox-expired">{tr('inbox.expired')}</span> : null}<span className="pl-spacer" />

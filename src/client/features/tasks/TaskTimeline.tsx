@@ -161,7 +161,8 @@ function TalkBubble({ title, body, bodyNode, open, onToggle, foldable, testPrefi
   const effBody = (plainOf(title) && !bodyNode) ? stripSummaryPrefix(body, title) : body;
   const t = plainOf(title), b = bodyNode ? true : plainOf(effBody);
   if (!t && !b) return null;
-  const headerNode = t ? <div className={'pl-tl-title' + (open ? '' : ' clamp1')} data-testid={testPrefix ? testPrefix + '-title' : 'pl-dyn-msg-title'}>{plainText(title)}</div> : null;
+  {/* T024 附录 A B5：消息标题属用户文本，走统一渲染入口（renderMarkdown）；T022 的单行省略/去重逻辑不变（去重按 plainOf 比较，不依赖渲染形态）。 */}
+  const headerNode = t ? <div className={'pl-tl-title pl-md' + (open ? '' : ' clamp1')} data-testid="pl-tl-title" dangerouslySetInnerHTML={{ __html: renderMarkdown(title) }} /> : null;
   const bodyEl = bodyNode ?? (plainOf(effBody) ? <div className="pl-md pl-tl-text" data-testid={testPrefix ? testPrefix + '-text' : 'pl-dyn-msg-text'} dangerouslySetInnerHTML={{ __html: renderMarkdown(effBody) }} /> : null);
   return (<div className="pl-tl-bubble">
     {headerNode}
@@ -231,9 +232,9 @@ function AskCard({ rows, taskId, sessionId }: { rows: UiRow[]; taskId: string; s
   const hasBody = rows.length > 1 || rows.some((q) => plainOf(q.body) || parseStoredOptions(String(q.optionsJson || '[]')).length || q.multi);
   const bodyNode = hasBody ? (<div className="pl-tl-asklist">
     {sorted.map((q, i) => { const opts = parseStoredOptions(String(q.optionsJson || '[]')); return (<div className="pl-tl-q" key={itemKey(q)} data-seq={q.seq}>
-      {i > 0 ? <div className="pl-tl-qtitle"><span className="pl-tl-qnum">{q.seq}</span><span className="pl-tl-qtext">{q.title}</span></div> : null}
+      {i > 0 ? <div className="pl-tl-qtitle"><span className="pl-tl-qnum">{q.seq}</span><span className="pl-tl-qtext pl-md" data-testid="pl-tl-qtext" dangerouslySetInnerHTML={{ __html: renderMarkdown(String(q.title || '')) }} /></div> : null}
       {q.body ? <div className="pl-dp-qdetail pl-md" dangerouslySetInnerHTML={{ __html: renderMarkdown(String(q.body || '')) }} /> : null}
-      {opts.length ? <ol className="pl-tl-opts">{opts.map((o, j) => <li key={j} value={letter(j)}><span className="pl-tl-optletter">{letter(j)}.</span><span className="pl-tl-optlabel">{o.label}{o.recommended ? <span className="pl-chip">{tr('dp.recommended')}</span> : null}</span>{o.description ? <div className="pl-dp-qdetail pl-md" dangerouslySetInnerHTML={{ __html: renderMarkdown(String(o.description || '')) }} /> : null}</li>)}</ol> : null}
+      {opts.length ? <ol className="pl-tl-opts">{opts.map((o, j) => <li key={j} value={letter(j)}><span className="pl-tl-optletter">{letter(j)}.</span><span className="pl-tl-optlabel pl-md" data-testid="pl-tl-optlabel" dangerouslySetInnerHTML={{ __html: renderMarkdown(String(o.label || '')) }} />{o.recommended ? <span className="pl-chip">{tr('dp.recommended')}</span> : null}{o.description ? <div className="pl-dp-qdetail pl-md" dangerouslySetInnerHTML={{ __html: renderMarkdown(String(o.description || '')) }} /> : null}</li>)}</ol> : null}
       {q.multi ? <div className="pl-muted pl-tl-multi">{tr('dp.pickMulti')}</div> : null}
     </div>); })}
   </div>) : undefined;

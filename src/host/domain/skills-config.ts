@@ -1,11 +1,12 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { homedir, networkInterfaces } from 'node:os';
 import { basename, dirname, extname, isAbsolute, join, resolve, sep } from 'node:path';
 import { PilineError, assertCond, mustGet } from '../core/errors.js';
 import { readSchemaVersion, table, withImmediateTx, type Row } from '../core/db.js';
 import { resolveWorkspaceDataDir, resolveWorkspaceDbPath } from '../core/paths.js';
 import { type WorkspaceContext } from '../core/store-manager.js';
+import { readTailscaleIPv4 } from '../platform/open-with-system.js';
 import { PILINE_SKILLS } from '../skills.js';
 import { BINARY_EXTENSIONS, OwnedSkill, RESERVED_SKILL_SOURCES, SKILL_NAME_RE, looksBinary, ownedSkillNames, parseOwnedSkills, parseSkillFrontmatter, skillDescriptionOf, skillFilePathError, validateOwnedSkillRefs, validateOwnedSkills } from '../../shared/owned-skills.js';
 import { sanitizeNodeList } from '../../shared/wf-validate.js';
@@ -494,16 +495,43 @@ export function openLinkDomain(p: Row = {}) {
   }
   assertCond(kind === 'file', 'link.open/kind', `kind 只支持 url / file（收到 ${kind || '空'}）。`, 400);
   const raw = String(p.path ?? '').trim();
-  assertCond(raw.startsWith('/') || raw.startsWith('~/'), 'link.open/path', '只支持以 / 或 ~/ 开头的绝对路径。');
-  const abs = raw.startsWith('~/') ? join(homedir(), raw.slice(2)) : raw;
+  const ws = String(p.workspacePath || '').replace(/\/+$/, ''), forceSystem = p.forceSystem === true;
+  /* 相对路径（T024 M4 / RQ-T024-1）：按当前工作区根解析；解析后落在工作区外 → 系统默认程序；不给工作区根 → 明确拒绝（不猜基准目录）。 */
+  let abs: string;
+  if (raw.startsWith('/') || raw.startsWith('~/')) abs = raw.startsWith('~/') ? join(homedir(), raw.slice(2)) : raw;
+  else {
+    assertCond(ws.length > 0, 'link.open/relative', '相对路径需要工作区根才能解析（未提供 workspacePath）。', 400);
+    abs = resolve(ws, raw);
+  }
   let isFile = false;
   try { isFile = statSync(abs).isFile(); } catch { isFile = false; }
   assertCond(isFile, 'link.open/not-found', `文件不存在：${abs}`);
-  const ws = String(p.workspacePath || '').replace(/\/+$/, ''), forceSystem = p.forceSystem === true;
   if (!forceSystem && ws && (abs === ws || abs.startsWith(ws + sep))) return { kind, channel: 'dsh', path: abs, opened: true };
   assertCond(!isLinkBlockedFile(abs), 'link.open/blocked-type', `不支持打开此类文件（可执行或会再打开任意地址的类型）：${abs}`);
   openWithSystemSync(abs);
   return { kind, channel: 'system', path: abs, opened: true };
+}
+
+/* 本机地址候选（T024 M5 / RQ-T024-2）：局域网取非回环私网 IPv4（网卡优先）；
+   Tailscale 先按网卡特征（接口名 tailscale* 或 100.64/10 段地址）识别，识别不到再调 `tailscale ip -4` 兜底。
+   只读、不读写库、不推 revision。 */
+export function localAddressCandidates(): Array<{ type: 'lan' | 'tailscale'; address: string }> {
+  const out: Array<{ type: 'lan' | 'tailscale'; address: string }> = [];
+  const seen = new Set<string>();
+  const push = (type: 'lan' | 'tailscale', address: string) => { if (address && !seen.has(address)) { seen.add(address); out.push({ type, address }); } };
+  const isPrivateV4 = (a: string) => /^(10\.|172\.(1[6-9]|2\d|3[01])\.|192\.168\.)/.test(a);
+  const isCgnatV4 = (a: string) => /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(a);
+  const nets = networkInterfaces();
+  for (const list of Object.values(nets) as ReturnType<typeof networkInterfaces>[string][]) for (const n of list || []) {
+    if (!n || n.family !== 'IPv4' || n.internal) continue;
+    if (isCgnatV4(n.address) || /tailscale/i.test(n.name ?? '')) push('tailscale', n.address);
+    else if (isPrivateV4(n.address)) push('lan', n.address);
+  }
+  if (!out.some((x) => x.type === 'tailscale')) {
+    /* ST-07（T023）：系统调用只在 host/platform/；这里只拿结果做业务判定。 */
+    for (const a of readTailscaleIPv4()) if (isCgnatV4(a)) push('tailscale', a);
+  }
+  return out;
 }
 
 export async function loadCatalog(hostCtx: Row, sessionId: string | undefined, workspacePath: string) {

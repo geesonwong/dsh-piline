@@ -59,4 +59,34 @@ gates:
   check: node gates/node/docs-links.mjs
   test: node --test gates/node/tests/docs-links.test.mjs
   doc: docs/engineering/gates.md
-waivers: []
+- id: css-color-literal
+  title: 非令牌样式表硬编码色值基线（AGENTS.md §5-R10）
+  tier: commit
+  trigger:
+  - src/client/styles/**
+  - gates/**
+  check: node gates/node/css-color-literal.mjs
+  test: node --test gates/node/tests/css-color-literal.test.mjs
+  doc: docs/engineering/gates.md
+
+waivers:
+- gate: css-color-literal
+  path: src/client/styles/primitives.css
+  rule: 存量基线 12 行
+  reason: T024-1 基线冻结（Geeson 2026-12-22）：既有 12 行硬编码色值放行，只减不增，后续按文件清零另立
+- gate: css-color-literal
+  path: src/client/styles/tasks.css
+  rule: 存量基线 3 行
+  reason: T024-1 基线冻结（Geeson 2026-12-22）：既有 3 行硬编码色值放行，只减不增
+- gate: css-color-literal
+  path: src/client/styles/workflow.css
+  rule: 存量基线 2 行
+  reason: T024-1 基线冻结（Geeson 2026-12-22）：既有 2 行硬编码色值放行，只减不增
+- gate: css-color-literal
+  path: src/client/styles/agents-skills.css
+  rule: 存量基线 1 行
+  reason: T024-1 基线冻结（Geeson 2026-12-22）：既有 1 行硬编码色值放行，只减不增
+- gate: css-color-literal
+  path: src/client/styles/settings-gate.css
+  rule: 存量基线 1 行
+  reason: T024-1 基线冻结（Geeson 2026-12-22）：既有 1 行硬编码色值放行，只减不增
