@@ -195,3 +195,20 @@ node gates/run.mjs --generate-readme # 由登记源生成 gates/README.md
 | tests/unit/task-filter.test.mjs | 否 | 任务筛选纯函数：状态多选、未完成快捷项、聚焦、偏好迁移；末条核已删导出不复存在（属重构收口的行为断言，非成文规则） | 无（行为测试） | status multi-select: checked statuses pass, unchecked are hidden; full selection filters nothing；removed zen/focus exports are gone |
 | tests/unit/task-groups.test.mjs | 否 | 任务分组排序纯函数：按 graphId 分组、组内 rank、组间受阻优先、不改输入 | 无（行为测试） | taskRank: human-blocked < any-blocked < running < not_started < rest; legacy status names map through taskStatusOf；grouping: by graphId with ungrouped fallback; missing graphName uses the injected label |
 | tests/unit/task-list-prefs.test.mjs | 否 | 手风琴偏好、负责人会话解析、归档标记纯函数 | 无（行为测试） | accordion prefs: legacy tasks array keeps its first entry as openTaskId, junk collapses all；ownerSessionIdOf: task l1SessionId wins, otherwise the task owner / L1 instance session is used |
+
+## 附录 D · T023 追记（2026-12-22，技术债重构；只追加，不改 T017 盘点表）
+
+`gates.yaml` 未改；以下守卫都落在 `tests` 门禁内，均经 Geeson 逐条确认（T023-3 / T023-5 / T023-6），反向探针日志见 `.piline/tasks/261222-T023/evidence/`。
+
+| 守卫 | 文件 | 守什么 | 依据 | 探针 |
+|---|---|---|---|---|
+| M1 | `tests/integration/import-graph.test.mjs` ST-07 | `src/host/domain/**` 不引入 `node:child_process`、不调用 `spawn` / `spawnSync` | `AGENTS §2` domain 行；`architecture.md §1.1` | `evidence/p2/reverse-probe-M1-M2.log` |
+| M2 | 同上 ST-02 扩规则 | `src/host/platform/**` 不 import `repo/`、`domain/`、`transport/` 与 host 根模块 | `architecture.md §1.1` 平台适配行 | 同上 |
+| M3 | `tests/integration/architecture-doc.test.mjs` | 源文件数桩 107 → 108（数值同步，非放宽） | 同文件既有口径 | 既有 |
+| M4 | `tests/client/workspace-files-menu.test.mjs` | 右键菜单 7 条现状行为锁（真实挂载，Chromium 缺席即沿用夹具 skip 规则） | TD-T019-01；R16 | `evidence/p1/reverse-probe-escape.log` |
+| M5 | `tests/client/r16-outside-close-guard.test.mjs` | `src/client/**` 无字面量 `addEventListener('click'` 自写点外关闭；豁免 `bridge/resource.tsx`（Markdown 链接捕获委托，T023-6 批准） | `AGENTS §5-R16` | `evidence/p4/reverse-probe-m5-m6.log` |
+| M6 | `tests/integration/import-graph.test.mjs` ST-04 | `: any` 棘轮 180 → 148、`as any` 26 → 23（只收紧） | `AGENTS §1` 禁 `any` 兜底 | 同上 |
+| M7 | 删 `tests/unit/canvas-orientation.test.mjs`、`task-drawer-core` 的 `#208` | 随死导出 `taskFlowLayout` 删除 6 条只测它的用例 | TD-T018-02 | 删后 grep 0 残留 |
+| M8 | `tests/client/primitives-live-rules.test.mjs` | `primitives.css` 中 `.pl-button:disabled`、`.pl-ctxmenu button`、`.pl-ctxmenu button:hover` 三条活规则存在 | TD-T018-01 | `evidence/p3/reverse-probe-m8.log` |
+
+附录 C 的 `import-graph.test.mjs` 行仍写 `≤180 / ≤26`，是 T017 盘点时点的读数；现值以本附录 M6 为准。
