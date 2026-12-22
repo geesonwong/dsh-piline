@@ -36,5 +36,5 @@
 
 ## 相关代码与测试
 
-- `tests/client/agent-tree-row-ui.test.mjs`、`tests/client/agent-chat-ui.test.mjs`、`tests/client/node-agent-resolve.test.mjs`
+- `tests/client/session-status-tone.test.mjs`（原 agent-tree-row-ui，2026-12-23 拆分改名）、`tests/client/agent-chat-ui.test.mjs`、`tests/client/node-agent-resolve.test.mjs`
 - 门禁：`npm run gate`
