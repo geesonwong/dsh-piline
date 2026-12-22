@@ -96,9 +96,9 @@ test('ST-07 domain 层不得引入 node:child_process，不得调用 spawn / spa
 
 const countPattern = (pattern) => listFiles(SRC).reduce((sum, f) => sum + (readFileSync(f, 'utf8').match(pattern) || []).length, 0);
 
-test('ST-04 `: any` 棘轮 ≤180 且 `as any` ≤26（只降不升）', () => {
+test('ST-04 `: any` 棘轮 ≤148 且 `as any` ≤23（只降不升；T023 M6 收紧，实测 148/23）', () => {
   const anyColon = countPattern(/:\s*any\b/g);
   const asAny = countPattern(/\bas\s+any\b/g);
-  assert.ok(anyColon <= 180, `: any = ${anyColon} 超过棘轮基线 180`);
-  assert.ok(asAny <= 26, `as any = ${asAny} 超过棘轮基线 26`);
+  assert.ok(anyColon <= 148, `: any = ${anyColon} 超过棘轮基线 148`);
+  assert.ok(asAny <= 23, `as any = ${asAny} 超过棘轮基线 23`);
 });
