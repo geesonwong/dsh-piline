@@ -441,17 +441,17 @@ button.pl-pipe-col-head:hover{background:color-mix(in srgb,var(--dsw-alias-brand
 
 /* T022 S4 反馈返工 R3（C-40）：动态页签头像在左列（头像上、名字下），气泡在右；默认折叠＝标题/一行摘要，展开原地显示。 */
 /* ===== 动态 v3（契约 §13 C-47，原型 dynamic-ux-v3）：Talk A/B/C/D ===== */
-.pl-tl-msg{display:grid;grid-template-columns:46px minmax(0,1fr);grid-template-areas:"meta meta" "talka talkmain";gap:0 10px;align-items:start;margin:0 0 var(--pl-space-5);padding-left:6px}
+.pl-tl-msg{display:grid;grid-template-columns:56px minmax(0,1fr);grid-template-areas:"meta meta" "talka talkmain";gap:0 10px;align-items:start;margin:0 0 var(--pl-space-5);padding-left:0}
 .pl-tl-msg.noside{grid-template-areas:"meta" "talkmain";grid-template-columns:minmax(0,1fr);padding-left:0}
 .pl-tl-msg > .pl-tl-meta{grid-area:meta}
 .pl-tl-msg > .pl-tl-side{grid-area:talka}
 .pl-tl-msg > .pl-tl-main{grid-area:talkmain}
 /* Talk A：左列 30px 圆头像 + 名字（12/600）悬空，顶边 = C 顶边。 */
-.pl-tl-side{display:flex;flex-direction:column;align-items:center;gap:4px;min-width:46px;max-width:46px;padding-top:0}
-.pl-tl-side .pl-tl-name{max-width:46px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--pl-font-md);font-weight:600;color:var(--dsw-alias-label-primary);text-align:center;line-height:1.3}
+.pl-tl-side{display:flex;flex-direction:column;align-items:center;gap:4px;min-width:56px;max-width:56px;padding-top:0}
+.pl-tl-side .pl-tl-name{max-width:56px;overflow:visible;text-overflow:clip;white-space:nowrap;font-size:var(--pl-font-sec);font-weight:600;color:var(--dsw-alias-label-primary);text-align:center;line-height:1.3}
 /* Talk B：meta 行独占气泡上方，左缘 = C 左缘；默认右对齐「类型 + 时间」；hover/focus 左侧出 @对象 + 环节。 */
 .pl-tl-meta{display:flex;align-items:center;justify-content:flex-end;gap:var(--pl-space-2);min-width:0;font-size:var(--pl-font-sm);line-height:16px;height:16px;margin-bottom:4px;padding-left:0}
-.pl-tl-msg:not(.noside) > .pl-tl-meta{padding-left:56px}
+.pl-tl-msg:not(.noside) > .pl-tl-meta{padding-left:66px}
 .pl-tl-meta-l{display:flex;align-items:center;gap:var(--pl-space-2);margin-right:auto;min-width:0}
 .pl-tl-meta > *{display:inline-flex;align-items:center;height:16px;line-height:16px}
 .pl-tl-meta .pl-tl-target,.pl-tl-meta .pl-tl-node{display:none}
@@ -478,7 +478,7 @@ button.pl-pipe-col-head:hover{background:color-mix(in srgb,var(--dsw-alias-brand
 .pl-tl-fold:hover{color:var(--dsw-alias-brand-primary);text-decoration:underline}
 .pl-tl-fold:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:2px;border-radius:2px}
 /* Talk D（C-47.4）：C 下方独立回复气泡，始终显示、默认折叠；缩进 24px，24px 圆头像 + 名字；展开独立于 C。 */
-.pl-tl-reply{display:grid;grid-template-columns:46px minmax(0,1fr);grid-template-areas:"replyside replymain";gap:0 10px;align-items:start;margin-top:10px;margin-left:24px}
+.pl-tl-reply{display:grid;grid-template-columns:56px minmax(0,1fr);grid-template-areas:"replyside replymain";gap:0 10px;align-items:start;margin-top:10px;margin-left:24px}
 .pl-tl-reply > .pl-tl-side{grid-area:replyside;padding-top:0}
 .pl-tl-reply > .pl-tl-bubble{grid-area:replymain;border-radius:10px}
 .pl-tl-reply .pl-tl-replytime{margin-top:6px;font-size:var(--pl-font-sm);color:var(--dsw-alias-label-secondary)}
@@ -503,7 +503,10 @@ button.pl-pipe-col-head:hover{background:color-mix(in srgb,var(--dsw-alias-brand
 .pl-tl-qtitle{display:flex;gap:6px;font-size:var(--pl-font-md);font-weight:650;color:var(--dsw-alias-label-primary)}
 .pl-tl-qnum{color:var(--dsw-alias-label-secondary);font-weight:600}
 .pl-tl-opts{margin:6px 0 0;padding:0;list-style:none;display:flex;flex-direction:column;gap:6px}
-.pl-tl-opts li{display:grid;grid-template-columns:22px minmax(0,1fr);gap:8px;align-items:start;border:1px solid var(--dsw-alias-border-l1);border-radius:8px;padding:6px 10px}
+.pl-tl-opts li{display:grid;grid-template-columns:22px minmax(0,1fr);grid-template-areas:"letter label" "letter desc";gap:4px 8px;align-items:start;border:1px solid var(--dsw-alias-border-l1);border-radius:8px;padding:6px 10px}
+.pl-tl-opts li > .pl-tl-optletter{grid-area:letter}
+.pl-tl-opts li > .pl-tl-optlabel{grid-area:label;min-width:0}
+.pl-tl-opts li > .pl-dp-qdetail{grid-area:desc;min-width:0;font-size:var(--pl-font-sm);color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere}
 .pl-tl-optletter{font-size:var(--pl-font-lg);font-weight:700;color:var(--dsw-alias-label-secondary);line-height:1.2}
 .pl-tl-optlabel{font-size:var(--pl-font-md);font-weight:600;color:var(--dsw-alias-label-primary)}
 .pl-tl-multi{margin-top:6px}

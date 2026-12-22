@@ -46,7 +46,7 @@ export function groupTimeline(items: UiRow[]): Block[] {
     flushSys();
     if (it.kind === 'ask') {
       const p = last();
-      if (p && p.kind === 'ask' && p.rows[0].batchId === it.batchId && String(p.item.batchId || '') !== '') { p.rows.push(it); continue; }
+      if (p && p.kind === 'ask' && p.rows[0].batchId === it.batchId && String(p.item.batchId || '') !== '') { p.rows.push(it); p.rows.sort((x: UiRow, y: UiRow) => (x.seq || 0) - (y.seq || 0)); p.item = p.rows[0]; continue; }
       blocks.push({ kind: 'ask', rows: [it], item: it }); continue;
     }
     if (it.kind === 'verdict') {
@@ -57,7 +57,18 @@ export function groupTimeline(items: UiRow[]): Block[] {
     blocks.push({ kind: 'msg', item: it });
   }
   flushSys();
-  return blocks;
+  /* C-47：同一批次跨页/被其他消息隔开时并成一组（一题不漏、标题＝seq 1），保留首次出现的位置。 */
+  const askBy = new Map<string, number>();
+  const out: Block[] = [];
+  for (const b of blocks) {
+    if (b.kind !== 'ask') { out.push(b); continue; }
+    const k = String(b.item.batchId || '');
+    const di = k ? askBy.get(k) : undefined;
+    if (di !== undefined) { const t = out[di]; if (t.kind === 'ask') { t.rows.push(...b.rows); t.rows.sort((x: UiRow, y: UiRow) => (x.seq || 0) - (y.seq || 0)); t.item = t.rows[0]; continue; } }
+    if (k) askBy.set(k, out.length);
+    out.push(b);
+  }
+  return out;
 }
 
 /* ===== 动态 v3（契约 §13 C-47，原型 dynamic-ux-v3）：Talk A（左列头像+名字悬空）/ B（气泡上方 meta 行）/ C（气泡）/ D（独立回复气泡） ===== */
@@ -73,11 +84,13 @@ function FoldBody({ text, className = '', forceOpen = false }: { text: string; c
   </div>);
 }
 
-const plainOf = (t: unknown) => String(t || '').replace(/^#{1,6}\s+/gm, '').replace(/^\s*[-*+]\s+/gm, '').replace(/```[\s\S]*?```/g, ' ').replace(/`([^`]*)`/g, '$1').replace(/\*\*([^*]*)\*\*/g, '$1').replace(/^#{1,6}\s*/, '').replace(/[#>*_`~\[\]()|-]/g, '').replace(/\s+/g, ' ').trim();
+const plainOf = (t: unknown) => String(t || '').replace(/^#{1,6}\s+/gm, '').replace(/^\s*[-*+]\s+/gm, '').replace(/```[\s\S]*?```/g, ' ').replace(/`([^`]*)`/g, '$1').replace(/\*\*([^*]*)\*\*/g, '$1').replace(/^#{1,6}\s*/, '').replace(/__([^_]*)__/g, '$1').replace(/~~([^~]*)~~/g, '$1').replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/[#*_`~]/g, '').replace(/\s+/g, ' ').trim();
 /* C-45.6：摘要/标题输出前的兜底清洗——未配对反引号、`**`、残留 `##` 一律去掉。 */
 const plainText = (t: unknown) => plainOf(t).replace(/`+/g, '').replace(/\*+/g, '').replace(/#+/g, '').replace(/\s+/g, ' ').trim();
 /* 摘要：取正文首行/首句（纯文本，≤60 字，单行省略由 CSS 承担）。 */
 const summaryOf = (t: unknown): string => { const p = plainText(t); if (!p) return ''; const first = p.split(/(?<=[。！？!?；;])\s*/)[0] || p; return first.length > 60 ? first.slice(0, 60) : first; };
+/* 标题已显示的摘要句，正文开头同句不再重复（信息不丢：标题保留；正文从其后开始）。 */
+const stripSummaryPrefix = (body: string, title: string): string => { const b = plainOf(body), t = plainOf(title); if (!b || !t || !b.startsWith(t)) return body; const idx = String(body).indexOf(t.slice(0, Math.min(12, t.length))); if (idx < 0 || idx > 4) return body; return String(body).slice(idx + t.length).replace(/^[，,。.：:；;\s]+/, ''); };
 
 /* C-45.6：title 与 body 去标记后互含 / 「title = 前缀 + 正文片段」→ 视作重叠，只保留一份。 */
 const overlapLen = (x: string, y: string) => { const max = Math.min(x.length, y.length); for (let n = max; n >= 20; n--) if (y.startsWith(x.slice(x.length - n))) return n; return 0; };
@@ -106,8 +119,10 @@ function useAnimOpen(): [boolean, () => void] {
 function TalkBubble({ title, body, bodyNode, open, onToggle, foldable, testPrefix, replyTime }: { title: string; body: string; bodyNode?: React.ReactNode; open: boolean; onToggle: () => void; foldable: boolean; testPrefix?: string; replyTime?: string }) {
   const t = plainOf(title), b = bodyNode ? true : plainOf(body);
   if (!t && !b) return null;
+  /* C-45.6：正文开头与标题摘要同句 → 去掉重复前缀。 */
+  const effBody = (t && !bodyNode) ? stripSummaryPrefix(body, title) : body;
   const headerNode = t ? <div className={'pl-tl-title' + (open ? '' : ' clamp1')} data-testid={testPrefix ? testPrefix + '-title' : 'pl-dyn-msg-title'}>{plainText(title)}</div> : null;
-  const bodyEl = bodyNode ?? (b ? <div className="pl-md pl-tl-text" data-testid={testPrefix ? testPrefix + '-text' : 'pl-dyn-msg-text'} dangerouslySetInnerHTML={{ __html: renderMarkdown(body) }} /> : null);
+  const bodyEl = bodyNode ?? (plainOf(effBody) ? <div className="pl-md pl-tl-text" data-testid={testPrefix ? testPrefix + '-text' : 'pl-dyn-msg-text'} dangerouslySetInnerHTML={{ __html: renderMarkdown(effBody) }} /> : null);
   return (<div className="pl-tl-bubble">
     {headerNode}
     {t && b ? <div className="pl-tl-divider" aria-hidden="true" /> : null}
@@ -167,7 +182,7 @@ function NoticeMessage({ item, humanExpr }: { item: UiRow; humanExpr: UiRow | nu
 const letter = (i: number) => String.fromCharCode(65 + i);
 /* 提问组：一批次一个气泡（C）；有回答则每题答案汇成一条 Talk D（署名=工作区 human）。 */
 function AskCard({ rows, taskId, sessionId }: { rows: UiRow[]; taskId: string; sessionId?: string }) {
-  const first = rows[0], open = rows.some((r) => r.status === 'pending'), expired = !open && rows.some((r) => r.status === 'expired');
+  const sorted = rows.slice().sort((x: UiRow, y: UiRow) => (x.seq || 0) - (y.seq || 0)), first = sorted[0], open = rows.some((r) => r.status === 'pending'), expired = !open && rows.some((r) => r.status === 'expired');
   const statusKey = open ? 'tasks.tl.askPending' : expired ? 'tasks.tl.askExpired' : 'tasks.tl.askAnswered';
   const fromName = String(first.actorName || ''), agent = agentOf(first.actorSeed, fromName);
   const human = humanAgentOf(sessionId);
@@ -175,7 +190,7 @@ function AskCard({ rows, taskId, sessionId }: { rows: UiRow[]; taskId: string; s
   /* 展开态正文（结构化）：第一题只出描述（标头已是其标题，不重复）；其余题带题号标题；选项恢复字母/文案/建议标/多选提示。 */
   const hasBody = rows.length > 1 || rows.some((q) => plainOf(q.body) || parseStoredOptions(String(q.optionsJson || '[]')).length || q.multi);
   const bodyNode = hasBody ? (<div className="pl-tl-asklist">
-    {rows.map((q, i) => { const opts = parseStoredOptions(String(q.optionsJson || '[]')); return (<div className="pl-tl-q" key={itemKey(q)} data-seq={q.seq}>
+    {sorted.map((q, i) => { const opts = parseStoredOptions(String(q.optionsJson || '[]')); return (<div className="pl-tl-q" key={itemKey(q)} data-seq={q.seq}>
       {i > 0 ? <div className="pl-tl-qtitle"><span className="pl-tl-qnum">{q.seq}</span><span className="pl-tl-qtext">{q.title}</span></div> : null}
       {q.body ? <div className="pl-dp-qdetail pl-md" dangerouslySetInnerHTML={{ __html: renderMarkdown(String(q.body || '')) }} /> : null}
       {opts.length ? <ol className="pl-tl-opts">{opts.map((o, j) => <li key={j} value={letter(j)}><span className="pl-tl-optletter">{letter(j)}.</span><span className="pl-tl-optlabel">{o.label}{o.recommended ? <span className="pl-chip">{tr('dp.recommended')}</span> : null}</span>{o.description ? <div className="pl-dp-qdetail pl-md" dangerouslySetInnerHTML={{ __html: renderMarkdown(String(o.description || '')) }} /> : null}</li>)}</ol> : null}
