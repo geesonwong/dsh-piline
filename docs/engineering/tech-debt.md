@@ -114,8 +114,9 @@
 - **影响**：与 `docs/engineering/architecture.md`「domain 只调 repo」的分层口径不符；链接逻辑藏在无关模块，后续维护与测试定位成本高。不违 `AGENTS.md` §5 红线（无 `.prepare(`，门禁绿）。
 - **证据**：`git show 2040be0 -- src/host/domain/skills-config.ts`；`grep -n 'child_process\|openLinkDomain' src/host/domain/skills-config.ts`。
 - **建议**：另立重构卡把链接打开迁到独立模块并下沉系统调用；S3 说明原因是源文件数守卫写死 106（`tests/integration/architecture-doc.test.mjs`），迁移时要同步该计数。
+- **状态**：待评估
 - **更新**：2026-12-22 由 T023 · R3 P2 处理：系统调用下沉到 `src/host/platform/open-with-system.ts`（`openWithSystemSync` 同步等待、`openWithSystemDetached` 不等待），`openWithSystemDefault` 删除；口径勘误：原条目只点 `spawnSync` 1 处，实测 domain 层共 2 处调用（`fileOpenDomain` 的 `spawn('open')` 一并迁出）。守卫：`import-graph.test.mjs` ST-07（M1）与 ST-02 的 platform 规则（M2）。
-- **状态**：已处理（T023 P2）
+- **状态（2026-12-22 更新）**：已处理（T023 P2）
 
 ## TD-T020-02 · 字典总数写死在 5 个测试文件，每新增一键要同步十余条断言
 
