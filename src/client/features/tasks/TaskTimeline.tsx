@@ -91,9 +91,13 @@ function Bubble({ item, tag, name, node, engine, body, title, className = '', ch
   const agent = engine ? null : agentOf(item.actorSeed, String(item.actorName || ''));
   /* C-45.6：title 与 body 去标记后互含（预警标题常嵌正文）→ 只保留一份较长者；摘要走纯文本不出原始 Markdown。 */
   const tPlain = plainOf(title), bPlain = plainOf(body);
+  /* 互含，或「title = 前缀 + 正文片段」（tPlain 末尾与 bPlain 开头有 ≥20 字公共片段）都视作重叠。 */
+  const overlapLen = (x: string, y: string) => { const max = Math.min(x.length, y.length); for (let n = max; n >= 20; n--) if (y.startsWith(x.slice(x.length - n))) return n; return 0; };
+  const embedded = Boolean(tPlain && bPlain && overlapLen(tPlain, bPlain) > 0);
   const dup = Boolean(tPlain && bPlain && (tPlain.includes(bPlain) || bPlain.includes(tPlain)));
-  const effTitle = title && !(dup && bPlain.length > tPlain.length) ? title : '';
-  const effBody = body && !(dup && tPlain.length >= bPlain.length) ? body : '';
+  const prefixOnly = dup && bPlain.length > tPlain.length ? '' : (embedded ? tPlain.slice(0, tPlain.length - (overlapLen(tPlain, bPlain) || 0)).replace(/[：:，,。.\s]+$/, '') : '');
+  const effTitle = title ? ((dup && bPlain.length > tPlain.length) ? '' : (embedded ? prefixOnly : title)) : '';
+  const effBody = dup && tPlain.length >= bPlain.length ? '' : body;
   const sumText = (effTitle ? plainOf(effTitle) : plainOf(effBody)).slice(0, 90);
   const bEmpty = !plainOf(effTitle) && !plainOf(effBody) && children === undefined;
   /* C-45.4：正文短（≤90 字）或与标题同文 → 直接全文，不折叠。 */
@@ -107,7 +111,7 @@ function Bubble({ item, tag, name, node, engine, body, title, className = '', ch
       <div className="pl-tl-meta" data-testid="pl-dyn-meta"><span className={'pl-chip pl-tl-tag k-' + item.kind}>{tag}</span>{target}{node ? <span className="pl-tl-node">{node}</span> : null}<span className="pl-tl-time">{timeText(atOf(item))}</span></div>
       {!bEmpty ? (<div className="pl-tl-bubble">
         <Collapsible msgOpen={msgOpen} onToggle={() => setMsgOpen(v => !v)} empty={bEmpty} foldable={bFold} summary={<div className="pl-tl-sum"><span className={effTitle ? 'pl-tl-title' : 'pl-tl-sumtxt'}>{sumText}</span></div>}>
-          <div className="pl-tl-body">{plainOf(effTitle) ? <div className="pl-tl-title">{effTitle}</div> : null}{plainOf(effBody) ? <div className="pl-md pl-tl-text" data-testid="pl-dyn-msg-text" dangerouslySetInnerHTML={{ __html: renderMarkdown(effBody) }} /> : null}</div>
+          <div className="pl-tl-body">{plainOf(effTitle) ? <div className="pl-tl-title">{plainOf(effTitle)}</div> : null}{plainOf(effBody) ? <div className="pl-md pl-tl-text" data-testid="pl-dyn-msg-text" dangerouslySetInnerHTML={{ __html: renderMarkdown(effBody) }} /> : null}</div>
         </Collapsible>
       </div>) : null}
     </div>
