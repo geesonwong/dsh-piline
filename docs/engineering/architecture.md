@@ -48,6 +48,7 @@
 | seed-guard | 两库 `seed.sql` 不得出现旧看板体系的词；工作区种子 Agent 只有真人 Boss 一行，全局种子零行；v1 单库原型文件（`db/schema.sql`、`db/seed.sql`、`db/apply.mjs`）不得回来 | `tests/integration/seed-guard.test.mjs` |
 | tools-scope | Agent / Workflow 工具的作用域只用可选参数 `scope`（枚举 `workspace` / `global`，省略＝`workspace`）声明，并带中文说明；不得另设 `*_global` / `shared_*` 第二套全局工具面 | `tests/integration/tools-scope.test.mjs` |
 | failure-visibility（ST-12） | 失败必须可见：`src/**` 中含 `console.*` 的源文件数 ≥16，只增不减 | `tests/client/failure-visibility.test.mjs` |
+| uniform-text-render（T024） | 向用户展示任务描述、Note 值、请求/事件正文与标题、选项文案、受阻原因、轻询问摘要的位置必须经统一渲染入口（`renderMarkdown` 或 `TaskTimeline`/`DecisionPanel`/`Modal`/`AgentChat`/`SkillsPage`/`TaskDetailDrawer`）输出，链接锚点 `pl-md-link`；清单正本＝验收契约附录 A（2026-12-22 L1 冻结）。已知边界：字段改名/解构别名会绕过源文件级标记，动态取证归 S4 | `tests/client/unified-text-render.test.mjs` |
 
 ## 2. 代码地图（在哪找代码）
 
