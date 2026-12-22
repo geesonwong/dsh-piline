@@ -240,3 +240,21 @@
 - **影响**：字段漂移不报错，与「禁 any 兜底」的 §1 约定不符。
 - **建议**：另立卡逐个收成显式类型；可先把 `useState<any>` 纳入棘轮统计口径再收紧。
 - **状态**：待评估
+
+## TD-T023-03 · 右键菜单行为锁在没有 headless Chromium 的机器上会静默跳过
+
+- **发现于**：T023 · R4 验收 · 2026-12-22
+- **位置**：`tests/client/workspace-files-menu.test.mjs:228`（沿用 `tests/client/helpers/task-page-fixture.mjs` 的「未找到 headless Chromium 即 skip」规则）
+- **现象**：本机有 Chromium，全量读数 skipped 0；换一台没装 headless Chromium 的机器，C-1～C-6 这把行为锁会整条 skip，门禁仍绿。
+- **影响**：P4 改过的点外关闭机制在那类机器上失去自动回归保护，且没有任何提示。
+- **建议**：行为锁类用例缺渲染器时显式 fail（同文件对 `react-dom` 缺失已是显式 fail），或在门禁汇总里把 skipped>0 当告警。
+- **状态**：待评估
+
+## TD-T023-04 · `useOutsideClose` 传入 `ignore` 后不再检查「点在内部」
+
+- **发现于**：T023 · R4 验收（C-8 取证）· 2026-12-22
+- **位置**：`src/client/store/piline-store.tsx` 的 `useOutsideClose`：`if (ignore ? ignore(t) : ref?.current?.contains(t)) return;`
+- **现象**：只要调用方传了 `ignore`，容器内的点击是否「在里面」完全由调用方的 `ignore` 决定，hook 自己不再做 `contains` 判断。T023 未改这段逻辑（基线与现版行为逐项相同）。
+- **影响**：新调用方容易以为「内部自动不算点外」，漏写内部判断就会点里面也关闭。现有 2 处传 `ignore` 的调用方各自写对了。
+- **建议**：另立小卡评估是否把 `contains` 与 `ignore` 改成「任一命中即忽略」，改前需逐个核对现有调用方语义。
+- **状态**：待评估
