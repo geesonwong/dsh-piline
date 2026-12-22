@@ -1,4 +1,6 @@
 /* PiLine visual tokens, theme palettes, layout roots & global motion rules */
+:root{--pl-badge-fg:#FFFFFF}
+
 [data-pl-theme="light"]{
   --pl-todo-color:color-mix(in srgb,var(--dsw-alias-state-idle-primary) 68%,#000);
 

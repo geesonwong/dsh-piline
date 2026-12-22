@@ -68,7 +68,7 @@
 /* T022 M6：聊天区右上角「待决策」入口（数量角标＋新卡脉冲）与全屏决策弹框辅助样式。 */
 .pl-inbox-chatbtn{position:relative;display:inline-grid;place-items:center;width:26px;height:26px;padding:0;border:0;background:transparent;color:var(--dsw-alias-label-primary);cursor:pointer;font:inherit}
 .pl-inbox-chatbtn:hover{color:var(--dsw-alias-brand-primary)}
-.pl-inbox-chatbtn .pl-inbox-badge{position:absolute;top:-4px;right:-6px;min-width:16px;height:16px;padding:0;border-radius:999px;background:var(--dsw-alias-brand-primary);color:var(--pl-pri-p0-fg)}
+.pl-inbox-chatbtn .pl-inbox-badge{position:absolute;top:-4px;right:-6px;min-width:16px;height:16px;padding:0;border-radius:999px;background:var(--dsw-alias-brand-primary);color:var(--pl-badge-fg,var(--pl-pri-p0-fg,#FFFFFF))}
 .pl-inbox-chatbtn:hover{border-color:color-mix(in srgb,var(--dsw-alias-brand-primary) 55%,var(--dsw-alias-border-l1))}
 .pl-inbox-badge{display:inline-grid;place-items:center;min-width:16px;height:16px;padding:0 4px;border-radius:8px;background:var(--pl-pri-p0-bg);color:var(--pl-pri-p0-fg);font-size:var(--pl-font-micro);font-weight:700;font-variant-numeric:tabular-nums}
 .pl-inbox-chatbtn.pulse{animation:pl-inbox-pulse 1.2s ease-out}
