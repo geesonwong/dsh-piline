@@ -25,7 +25,7 @@ const RESOLVE_ACTIONS = [
 /* T022 M6（需求 2.5 / C-29）：选项去掉圆点／方点标记，只以高亮表示选中；每项带 decision-option 锚点与 data-key。 */
 const OptionRow = ({ label, desc, on, onClick, multi = false, letter, recommended = false }: UiRow) => (
   <div className={'pl-dp-opt' + (on ? ' on' : '') + (multi ? ' multi' : '')} data-testid="decision-option" data-key={letter || ''} {...(pressable(onClick, { role: multi ? 'checkbox' : 'radio', 'aria-checked': on }) as any)}>
-    <span className="tx"><span className="l">{letter ? <span className="pl-dp-letter">{letter}</span> : null}{label}{recommended ? <span className="rec">{tr('dp.recommended')}</span> : null}</span>{desc ? <span className="d">{desc}</span> : null}</span></div>
+    {letter ? <span className="pl-dp-letter">{letter}</span> : null}<span className="tx"><span className="l">{label}{recommended ? <span className="rec">{tr('dp.recommended')}</span> : null}</span>{desc ? <span className="d">{desc}</span> : null}</span></div>
 );
 type AskDraft = { selected: string[]; text: string };
 const answered = (d?: AskDraft) => Boolean(d && (d.selected.length || d.text.trim()));
@@ -214,7 +214,8 @@ export function DecisionPanel(props: UiRow) {
       <div className="pl-dp-detail" data-testid="decision-dialog-detail">
         {task ? <div className="pl-dp-detail-item">{tr('dp.fieldTaskId')}：{task.displayId}</div> : null}
         {task ? <div className="pl-dp-detail-item">{tr('dp.fieldTaskName')}：{task.title}</div> : null}
-        {node ? <div className="pl-dp-detail-item">{tr('dp.fieldNodeName')}：{node.name}</div> : null}
+        {/* 询问卡的环节名从提问行取（batchNodeName/nodeName）；等待/受阻从 node 取。 */}
+        <div className="pl-dp-detail-item">{tr('dp.fieldNodeName')}：{isBatch ? (cur?.batchNodeName || cur?.nodeName || '—') : (node?.name || '—')}</div>
       </div>
     </div>
     {isBatch && cur?.status === 'expired' ? <span className="pl-chip">{tr('inbox.expired')}</span> : null}
@@ -276,12 +277,12 @@ export function DecisionPanel(props: UiRow) {
           </BgSection>
           <BgSection section="notes" title={tr('dp.sectionNotes')}>
             {notes.length ? <div className="pl-dp-notes" data-testid="dp-notes">
-              {notes.map((r) => <div key={r.key} className="pl-dp-note-row"><span className="pl-chip">{r.key}</span><span className="pl-dp-note-val">{r.value}</span></div>)}</div> : <div className="pl-dp-note">{tr('dp.verdictEmpty')}</div>}
+              {notes.map((r) => <div key={r.key} className="pl-dp-note-row"><span className="pl-chip">{r.key}</span><span className="pl-dp-note-val">{r.value}</span></div>)}</div> : null}
           </BgSection>
           <BgSection section="history" title={tr('dp.sectionHistory')}>
             {history.length ? <div className="pl-dp-history">
               {history.map((e: UiRow, i: number) => <div key={i} className="h"><span className="pl-chip">{clockOf(e.createdAt)}</span>
-                <span>{EVENT_LABEL[e.type] ? tr(EVENT_LABEL[e.type]) : String(e.type || '')}</span>{e.note ? <span className="note">{String(e.note).slice(0, 80)}</span> : null}</div>)}</div> : <div className="pl-dp-note">{tr('dp.verdictEmpty')}</div>}
+                <span>{EVENT_LABEL[e.type] ? tr(EVENT_LABEL[e.type]) : String(e.type || '')}</span>{e.note ? <span className="note">{String(e.note).slice(0, 80)}</span> : null}</div>)}</div> : null}
           </BgSection>
           </div>
           <div className="pl-dp-response">
