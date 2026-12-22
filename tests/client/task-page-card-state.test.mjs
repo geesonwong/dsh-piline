@@ -14,11 +14,11 @@ const statusTs = read('src/shared/status.ts');
 const hover = hoverRule();
 const theme = (name) => new RegExp(`\\[data-pl-theme="${name}"\\]\\{([^}]*)\\}`).exec(tokensCss)?.[1] || '';
 const cardCss = tasksCss.slice(tasksCss.indexOf('.pl-track-cell{'), tasksCss.indexOf('.pl-track-runway{'));
-const hoverOn = /\.pl-track-cell:hover,\.pl-track-cell:focus-within,\.pl-track-cell\.is-active\{([^}]*)\}/.exec(tasksCss)?.[1] || '';
+const hoverOn = /\.pl-track-cell.is-hot,\.pl-track-cell:focus-within,\.pl-track-cell\.is-active\{([^}]*)\}/.exec(tasksCss)?.[1] || '';
 // ================= 调整 14 =================
 test('调整 16(a)：卡片样式无 opacity、无 grayscale；两套主题各有默认/悬停阴影令牌', () => {
   assert.ok(cardCss.length > 0, 'card CSS block found');
-  const cardCssNoSwitch = cardCss.replace(/\.pl-track-ava\{[^}]*\}/g, '').replace(/\.pl-track-seq-ava\{[^}]*\}/g, '').replace(/\.pl-track-cell:hover \.pl-track-(?:person\.no-session )?\w+[\s\S]*?\{[^}]*\}/g, '');
+  const cardCssNoSwitch = cardCss.replace(/\.pl-track-ava\{[^}]*\}/g, '').replace(/\.pl-track-seq-ava\{[^}]*\}/g, '').replace(/\.pl-track-cell.is-hot \.pl-track-(?:person\.no-session )?\w+[\s\S]*?\{[^}]*\}/g, '');
   assert.ok(!/\bopacity\s*:/.test(cardCssNoSwitch), '卡片本体样式不得出现 opacity（调整 19 的序号/头像切换除外）'); assert.ok(!/grayscale/.test(cardCss), '卡片样式不得出现 grayscale');
   assert.ok(!nodeTrackTsx.includes('pl-track-ava.dim') && !nodeTrackTsx.includes("' dim'"), '头像不再置灰');
   const light = /\[data-pl-theme="light"\]\{([^}]*)\}/.exec(tokensCss)?.[1] || '';
@@ -26,7 +26,7 @@ test('调整 16(a)：卡片样式无 opacity、无 grayscale；两套主题各�
   for (const block of [light, dark]) {
     assert.match(block, /--pl-track-card-shadow-rest:0 1px 2px/, '默认轻阴影令牌按主题定义'); assert.match(block, /--pl-track-card-shadow-hover:0 12px 28px/, '调整 31：悬停更明显阴影令牌按主题定义');
   }
-  assert.match(rule('pl-track-cell'), /box-shadow:var\(--pl-track-card-shadow-rest\)/); assert.match(tasksCss, /\.pl-track-cell:hover,\.pl-track-cell:focus-within,\.pl-track-cell\.is-active\{[^}]*box-shadow:var\(--pl-track-card-shadow-hover\)/, '悬停阴影更明显');
+  assert.match(rule('pl-track-cell'), /box-shadow:var\(--pl-track-card-shadow-rest\)/); assert.match(tasksCss, /\.pl-track-cell.is-hot,\.pl-track-cell:focus-within,\.pl-track-cell\.is-active\{[^}]*box-shadow:var\(--pl-track-card-shadow-hover\)/, '悬停阴影更明显');
 });
 test('调整 16(b)/25：第一行在默认与展示状态下 DOM 相同（展示态多一个序号前缀）；第二行只在展示状态进 DOM；悬停不改首行内部布局', () => {
   const headStart = nodeTrackTsx.indexOf('<div className="pl-track-head">');
@@ -37,7 +37,7 @@ test('调整 16(b)/25：第一行在默认与展示状态下 DOM 相同（展示
   assert.ok(!/pl-track-head">\s*\{full \? <span className="pl-track-seq"/.test(nodeTrackTsx), '调整 26：展示状态名称前没有序号前缀');
   assert.match(firstTwo, /pl-track-sub[\s\S]*?pl-track-status[\s\S]*?pl-track-dot[\s\S]*?pl-track-status-txt[\s\S]*?\{statusWord\}[\s\S]*?pl-track-last[\s\S]*?<TimeCell/, '第二行：状态标签+结束时间'); assert.ok(!/pl-track-role|pl-track-sess|pl-track-desc|pl-track-pill/.test(firstTwo), '角色/会话标记/说明/药丸不得出现在前两行');
   assert.ok(!/\.pl-track-cell(:hover|:focus-within|\.is-active)[^{]*\{[^}]*padding-right/.test(tasksCss), '悬停不得改变 padding-right 挤压前两行'); assert.ok(!/\.pl-track-cell(:hover|:focus-within|\.is-active)[^{]*\{[^}]*(height:var\(--pl-track-card-h-expanded\)[^}]*)?line-height/.test(tasksCss), '悬停不得改变行高');
-  assert.ok(!/\.pl-track-cell:hover \.pl-track-(head|sub|name|status|last)/.test(tasksCss), '悬停不得改前两行内部布局'); assert.match(rule('pl-track-head'), /height:24px/, '调整 21：标题行高 24px');
+  assert.ok(!/\.pl-track-cell.is-hot \.pl-track-(head|sub|name|status|last)/.test(tasksCss), '悬停不得改前两行内部布局'); assert.match(rule('pl-track-head'), /height:24px/, '调整 21：标题行高 24px');
   assert.match(rule('pl-track-sub'), /height:17px/); assert.ok(!nodeTrackTsx.includes('tasks.track.lastActive'), '最后活跃时间不再带前缀');
 });
 test('调整 16(c)/19：倾斜角由卡片宽度纯函数算出，左右两端高低差恒为 5px', () => {
@@ -48,7 +48,7 @@ test('调整 16(c)/19：倾斜角由卡片宽度纯函数算出，左右两端�
     assert.equal(typeof box.tiltDeg, 'number', '每张卡输出 tiltDeg'); assert.ok(Math.abs(box.width * Math.tan(box.tiltDeg * Math.PI / 180) - TRACK_TILT_RISE) < 1e-9, `${box.width}px 卡高低差恒为 5`);
   }
   assert.match(nodeTrackTsx, /'--pl-track-tilt': `\$\{box\.tiltDeg\}deg`/); assert.match(rule('pl-track-cell'), /transform:rotate\(0deg\)[^}]*transform-origin:0 50%/, '默认摆正、原点在左侧中点');
-  assert.match(hoverOn, /transform:rotate\(0deg\)/, '调整 26：展示状态摆正'); assert.match(tasksCss, /\.pl-track-cell:hover,\.pl-track-cell:focus-within,\.pl-track-cell\.is-active\{[^}]*transform:rotate\(0deg\)/, '调整 26：悬停/聚焦/激活摆正');
+  assert.match(hoverOn, /transform:rotate\(0deg\)/, '调整 26：展示状态摆正'); assert.match(tasksCss, /\.pl-track-cell.is-hot,\.pl-track-cell:focus-within,\.pl-track-cell\.is-active\{[^}]*transform:rotate\(0deg\)/, '调整 26：悬停/聚焦/激活摆正');
   assert.match(rule('pl-track-cell'), /transition:[^}]*height var\(--pl-track-expand-dur\) var\(--pl-track-flip-ease\)[^}]*transform var\(--pl-track-expand-dur\) var\(--pl-track-flip-ease\)/, '调整 29：高度与 transform 同一时长令牌');
   assert.match(tasksCss, /@media \(prefers-reduced-motion: reduce\)\{\.pl-track-cell,\.pl-track-ava,\.pl-track-seq-ava\{transition:none\}\.pl-track-cell,\.pl-track-cell\.is-active,\.pl-track-cell\.is-leaving:not\(\.is-active\)\{animation:none\}\}/, '调整 29：减少动态下卡片与徽标不过渡、不播动效');
   assert.ok(!tokensCss.includes('--pl-track-tilt:5deg'), '旧固定 5deg 令牌已删除');
@@ -161,8 +161,8 @@ test('调整 26 ① 默认状态内容：左边序号块 + 环节名；头像默
   has(nodeTrackTsx, /\{full && startedAt != null \? \(/, '耗时/开始时间只在展示状态'); has(nodeTrackTsx, /\{full && promptText \? <div className="pl-track-desc"/, '说明只在展示状态');
   has(nodeTrackTsx, /<div className="pl-track-sub">[\s\S]*?className="pl-track-owner"[\s\S]*?pl-track-status/, '调整 40：小名字在第二行状态标签左侧，只在展示状态'); assert.equal(/className="nm2"/.test(nodeTrackTsx), false, '旧的头像下方小名字已移除');
   has(/(?:^|\n)\.pl-track-ava\{([^}]*)\}/.exec(tasksCss)?.[1] || '', /opacity:0;transform:scale\(\.8\)/, '默认不显示头像');
-  has(tasksCss, /\.pl-track-cell:hover \.pl-track-seq-ava,\.pl-track-cell:focus-within \.pl-track-seq-ava,\.pl-track-cell\.is-active \.pl-track-seq-ava\{opacity:0;transform:scale\(\.8\)\}/, '展示状态序号淡出');
-  has(tasksCss, /\.pl-track-cell:hover \.pl-track-ava,\.pl-track-cell:focus-within \.pl-track-ava,\.pl-track-cell\.is-active \.pl-track-ava\{opacity:1;transform:scale\(1\)\}/, '展示状态头像淡入'); has(rule('pl-track-cell'), /--pl-track-name-fs:var\(--pl-font-sm\);--pl-track-name-fw:400/, '调整 38：默认标题 sm/400');
+  has(tasksCss, /\.pl-track-cell.is-hot \.pl-track-seq-ava,\.pl-track-cell:focus-within \.pl-track-seq-ava,\.pl-track-cell\.is-active \.pl-track-seq-ava\{opacity:0;transform:scale\(\.8\)\}/, '展示状态序号淡出');
+  has(tasksCss, /\.pl-track-cell.is-hot \.pl-track-ava,\.pl-track-cell:focus-within \.pl-track-ava,\.pl-track-cell\.is-active \.pl-track-ava\{opacity:1;transform:scale\(1\)\}/, '展示状态头像淡入'); has(rule('pl-track-cell'), /--pl-track-name-fs:var\(--pl-font-sm\);--pl-track-name-fw:400/, '调整 38：默认标题 sm/400');
   has(hover, /--pl-track-name-fs:var\(--pl-font-lg\);--pl-track-name-fw:700/, '展示标题恢复 lg/700'); assert.equal(/transition:[^}]*font-size/.test(rule('pl-track-cell')), false, '字号分状态切换，不做 font-size 过渡');
 });
 test('调整 26 ② 序号块等距：绝对定位钉在卡片 padding box 左上；默认高度 = 上下内边距 ×2 + 序号块 + 边框 ×2', () => {
@@ -211,8 +211,8 @@ test('最终 (c)：卡片两个静止态都摆正；掀卡进入 / 离开两条 
 test('轮 26/38 ②③：默认态序号块绝对定位钉在卡片 padding box（左距让开色带与边框）；展示态左内边距 = 上内边距、左栏回内容高度且靠左上', () => {
   const base = rule('pl-track-cell');
   assert.match(base, /padding:var\(--pl-track-pad-compact\) 8px var\(--pl-track-pad-compact\) var\(--pl-track-pad-compact\)/, '默认态上/下/左同一个令牌'); assert.match(base, /height:var\(--pl-track-card-h\)/, '默认高度 32px');
-  assert.match(tasksCss, /\.pl-track-cell:hover,\.pl-track-cell:focus-within,\.pl-track-cell\.is-active\{[^}]*padding:var\(--pl-track-pad\) 8px 8px var\(--pl-track-pad\)/, '展示态左 = 上 = --pl-track-pad');
-  assert.match(tasksCss, /\.pl-track-cell:hover \.pl-track-left,\.pl-track-cell:focus-within \.pl-track-left,\.pl-track-cell\.is-active \.pl-track-left\{justify-content:flex-start;height:auto;align-self:flex-start\}/, '展示态左栏按内容高度排、靠左上');
+  assert.match(tasksCss, /\.pl-track-cell.is-hot,\.pl-track-cell:focus-within,\.pl-track-cell\.is-active\{[^}]*padding:var\(--pl-track-pad\) 8px 8px var\(--pl-track-pad\)/, '展示态左 = 上 = --pl-track-pad');
+  assert.match(tasksCss, /\.pl-track-cell.is-hot \.pl-track-left,\.pl-track-cell:focus-within \.pl-track-left,\.pl-track-cell\.is-active \.pl-track-left\{justify-content:flex-start;height:auto;align-self:flex-start\}/, '展示态左栏按内容高度排、靠左上');
   assert.match(tokensCss, /--pl-track-card-h-expanded:117px/, '展开高度 117px（首行 43px + 第三行 + 两行说明）');
   const seq = rule('pl-track-seq-ava');
   assert.match(seq, /position:absolute;left:calc\(var\(--pl-track-band-width\) \+ var\(--pl-track-pad-compact\) \+ 1px\);top:var\(--pl-track-pad-compact\);box-sizing:border-box;flex:none;width:var\(--pl-badge-h\);height:var\(--pl-badge-h\)/, '序号块绝对定位钉在卡片 padding box 左上，左距让开色带与边框，宽高 = 徽标令牌');
@@ -235,4 +235,10 @@ test('调整 37/38 (c)：序号块绝对定位钉在卡片 padding box 左上，
   assert.match(seq, /position:absolute;left:calc\(var\(--pl-track-band-width\) \+ var\(--pl-track-pad-compact\) \+ 1px\);top:var\(--pl-track-pad-compact\)/, '调整 38：序号块相对卡片 padding box 左上定位，左距计入色带与边框'); assert.match(seq, /width:var\(--pl-badge-h\);height:var\(--pl-badge-h\)/, '调整 26：宽高 = 20px 徽标令牌');
   assert.ok(!/top:50%|translate:0 -50%|height:100%/.test(seq), '不再用 50% 居中或撑满左栏高度'); assert.ok(!/position:relative/.test(left), '调整 26：左栏不再作为绝对定位基准');
   assert.match(left, /flex:0 0 var\(--pl-track-left-w\)/, '调整 26：保留左栏占位'); assert.match(tasksCss, /\.pl-track-cell:not\(:hover\):not\(:focus-within\):not\(\.is-active\) \.pl-track-left\{flex-basis:var\(--pl-track-seq-size\)\}/, '调整 26：默认态左栏占位 = 序号块宽度');
+});
+
+test('T022 M4 反向断言：tasks.css 无 .pl-track-cell:hover 直连，展示态走 .is-hot', () => {
+  const css = read('src/client/styles/tasks.css');
+  assert.equal((css.match(/\.pl-track-cell:hover/g) || []).length, 0, '不得再出现 .pl-track-cell:hover');
+  assert.ok(css.includes('.pl-track-cell.is-hot'), '展示态选择器为 .is-hot');
 });
