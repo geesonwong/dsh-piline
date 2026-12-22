@@ -106,7 +106,7 @@ test('调整 16/20：开始/耗时数据来源保留，角色/会话状态/说�
     assert.equal(dict.zh[gone], undefined, `${gone} zh deleted`); assert.equal(dict.en[gone], undefined, `${gone} en deleted`);
     assert.ok(!nodeTrackTsx.includes(gone), `${gone} not referenced`);
   }
-  assert.equal(dict.meta.totals.zh, 1106); assert.equal(dict.meta.totals.en, 1106);
+  assert.equal(dict.meta.totals.zh, 1108); assert.equal(dict.meta.totals.en, 1108);
 });
 // ================= 调整 13 =================
 test('调整 13：环节卡片行左右 padding 归零，卡片行填满 100%', () => {

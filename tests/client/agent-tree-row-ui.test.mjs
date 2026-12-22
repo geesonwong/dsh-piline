@@ -37,12 +37,13 @@ test('status icon ①: statusTone maps the five session states to distinct tone 
   2026-12-22：T020 M2–M5——新增 tasks.group.* 11 键、settings.localMapping* 3 键、toast.linkBlocked / linkOpenFailed（+16），totals 同步为 1104。
   2026-12-22：T020 S4 B 模式小修——新增 toast.linkTypeBlocked（+1），totals 同步为 1104。
   2026-12-22：T022 M1——新增 agents.paletteLabel / agents.paletteSwatch（+2），totals 同步为 1106。
+  2026-12-22：T022 M6——新增 inbox.chatBtnAria / dp.detailToggle（+2），totals 同步为 1108。
    保留其行为侧契约：字典键数与 meta.totals 同步。 */
-test('i18n totals: zh/en 键数与 meta.totals 一致，当前定稿值 1106', () => {
+test('i18n totals: zh/en 键数与 meta.totals 一致，当前定稿值 1108', () => {
   assert.equal(Object.keys(dict.zh).length, dict.meta.totals.zh, 'zh totals synced');
   assert.equal(Object.keys(dict.en).length, dict.meta.totals.en, 'en totals synced');
-  assert.equal(dict.meta.totals.zh, 1106);
-  assert.equal(dict.meta.totals.en, 1106);
+  assert.equal(dict.meta.totals.zh, 1108);
+  assert.equal(dict.meta.totals.en, 1108);
 });
 
 test('tree-only dictionary keys are gone; session status labels stay for shared status maps', () => {

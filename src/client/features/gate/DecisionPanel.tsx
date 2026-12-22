@@ -14,6 +14,7 @@ import { isClosedTaskStatus, taskStatusOf } from '../../../shared/status';
 import type { UiRow } from '../../lib/types';
 import { decisionSuccessToast } from './decisionMessage';
 import { gateSummary, noteRows, blockedReason, gateChoices, gateDefaultChoice, gateSubmitError, type GateChoice } from './gateEvidence';
+import { Avatar } from '../../components/Avatar';
 
 const isStepDone = (st: any) => st === 'done' || st === 'completed';
 const RESOLVE_ACTIONS = [
@@ -21,36 +22,67 @@ const RESOLVE_ACTIONS = [
   ['reassign', 'dp.resolveReassign', 'dp.resolveReassignDesc'], ['skip', 'dp.resolveSkip', 'dp.resolveSkipDesc'],
   ['terminate', 'dp.resolveTerminate', 'dp.resolveTerminateDesc'],
 ] as const;
+/* T022 M6（需求 2.5 / C-29）：选项去掉圆点／方点标记，只以高亮表示选中；每项带 decision-option 锚点与 data-key。 */
 const OptionRow = ({ label, desc, on, onClick, multi = false, letter, recommended = false }: UiRow) => (
-  <div className={'pl-dp-opt' + (on ? ' on' : '') + (multi ? ' multi' : '')} {...(pressable(onClick, { role: multi ? 'checkbox' : 'radio', 'aria-checked': on }) as any)}>
-    <span className="dot" /><span className="tx"><span className="l">{letter ? <span className="pl-dp-letter">{letter}</span> : null}{label}{recommended ? <span className="rec">{tr('dp.recommended')}</span> : null}</span>{desc ? <span className="d">{desc}</span> : null}</span></div>
+  <div className={'pl-dp-opt' + (on ? ' on' : '') + (multi ? ' multi' : '')} data-testid="decision-option" {...(letter ? { 'data-key': letter } : {})} {...(pressable(onClick, { role: multi ? 'checkbox' : 'radio', 'aria-checked': on }) as any)}>
+    <span className="tx"><span className="l">{letter ? <span className="pl-dp-letter">{letter}</span> : null}{label}{recommended ? <span className="rec">{tr('dp.recommended')}</span> : null}</span>{desc ? <span className="d">{desc}</span> : null}</span></div>
 );
 type AskDraft = { selected: string[]; text: string };
 const answered = (d?: AskDraft) => Boolean(d && (d.selected.length || d.text.trim()));
+
+/* T022 M6（需求 2.5 / C-31/C-32）：询问草稿存浏览器本地——收起（稍后/点外/Esc）保留，重开恢复；提交成功清掉；决策卡已不存在时丢弃。 */
+const DRAFT_PREFIX = 'piline.askDraft.v1:';
+const draftIdOf = (key: string) => key.slice(DRAFT_PREFIX.length);
+const loadDrafts = (asks: UiRow[]): Record<string, AskDraft> => {
+  const out: Record<string, AskDraft> = {};
+  try { for (const m of asks) { const raw = localStorage.getItem(DRAFT_PREFIX + String(m.id)); if (raw) { const d = JSON.parse(raw); if (d && Array.isArray(d.selected)) out[String(m.id)] = { selected: d.selected.map(String), text: String(d.text || '') }; } } } catch { /* 尽力而为：本地存储不可用时草稿退化回内存态 */ }
+  return out;
+};
+const saveDraft = (id: string, d: AskDraft) => { try { localStorage.setItem(DRAFT_PREFIX + id, JSON.stringify(d)); } catch { /* ignore */ } };
+const clearDrafts = (ids: string[]) => { try { ids.forEach(id => localStorage.removeItem(DRAFT_PREFIX + id)); } catch { /* ignore */ } };
+const pruneDrafts = (keep: Set<string>) => { try { const drop: string[] = []; for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i) || ''; if (k.startsWith(DRAFT_PREFIX) && !keep.has(draftIdOf(k))) drop.push(k); } drop.forEach(k => localStorage.removeItem(k)); } catch { /* ignore */ } };
 
 /** 插件页统一弹框：重决策（人工环节裁决）与轻询问（一组题逐题作答，最后一次确认提交）。 */
 export function DecisionPanel(props: UiRow) {
   const panel = usePanel(), state = props.state ?? panel?.state, sessionId = props.sessionId ?? panel?.sessionId;
   useLang();
-  const panelRef = useRef<HTMLDivElement>(null), anchorRef = useRef<HTMLSpanElement>(null), [target, setTarget] = useState<any>(null), [rawChoice, setChoice] = useState('approve'), [dest, setDest] = useState<string | null>(null);
+  /* T022 M6：两种挂载位置同一份代码（C-27）——默认走 decisionBus（插件页内）；fullscreen + directTarget 受控挂载（右上角入口 → 全屏，portal 到 body）。 */
+  const controlled = props.directTarget !== undefined;
+  const panelRef = useRef<HTMLDivElement>(null), anchorRef = useRef<HTMLSpanElement>(null), [busTarget, setBusTarget] = useState<any>(null), [rawChoice, setChoice] = useState('approve'), [dest, setDest] = useState<string | null>(null);
+  const target = controlled ? props.directTarget : busTarget;
+  const setTarget = (t: any) => { if (!controlled) setBusTarget(t); };
   const [comment, setComment] = useState(''), [step, setStep] = useState(0), [drafts, setDrafts] = useState<Record<string, AskDraft>>({});
   const { busy, error, setError, run } = useAsyncAction();
   /* 「忽略」要二次确认：confirmIgnore=true 时正文换成确认视图，说清忽略代表什么。 */
   const [confirmIgnore, setConfirmIgnore] = useState(false);
+  /* T022 M6（C-28）：询问卡默认折叠「任务名／环节名／决策卡编号」，点开关展开；重决策／受阻卡不简化。 */
+  const [askDetailOpen, setAskDetailOpen] = useState(false);
 
   useEffect(() => decisionBus.subscribe((t: UiRow) => {
     if (!isInVisiblePlRoot(anchorRef.current)) return false;
-    setTarget(t); setChoice(t?.kind === 'blocked' ? 'resume' : 'approve'); setDest(null); setComment(''); setStep(0); setDrafts({}); setError(null); setConfirmIgnore(false);
+    setTarget(t); setChoice(t?.kind === 'blocked' ? 'resume' : 'approve'); setDest(null); setComment(''); setStep(0); setDrafts({}); setError(null); setConfirmIgnore(false); setAskDetailOpen(false);
     return true;
   }), []);
   const busyRef = useRef(busy); busyRef.current = busy;
-  const close = useCallback(() => { if (!busyRef.current) setTarget(null); }, []);
+  const close = useCallback(() => { if (!busyRef.current) { if (controlled) props.onClose?.(); else setBusTarget(null); } }, [controlled]);
   /* 成功：关闭弹框后由面板底部提示条告知，不再停留在弹框的「已完成」页。 */
-  const finish = (text: string) => { setTarget(null); panel?.setToast?.({ text }); };
+  const finish = (text: string) => { if (controlled) props.onClose?.(); else setBusTarget(null); panel?.setToast?.({ text }); };
   /* 这组提问已在别处入账（另一个面板/会话先答了，本面板缓存还没刷新）：不算失败——关闭弹框、提示并补刷缓存，卡片随之消失。 */
   const answeredElsewhere = (code: string | undefined) => { if (code !== 'ask/answered') return false; refreshLoadedScopes(); finish(tr('toast.askAnsweredElsewhere')); return true; };
+  /* 草稿恢复与丢弃（C-31/C-32）：打开一组询问时按本地存储恢复；已不在待处理序列里的草稿键清掉。 */
+  const stateRef = useRef(state); stateRef.current = state;
+  useEffect(() => {
+    if (!target || target.kind !== 'askBatch') return;
+    const asks = ((stateRef.current?.asks || []) as UiRow[]).filter((m: UiRow) => m.batchId === target.batchId && m.status !== 'answered');
+    pruneDrafts(new Set(asks.map((m: UiRow) => String(m.id))));
+    setDrafts(loadDrafts(asks));
+  }, [target?.kind, target?.batchId]);
+  useEffect(() => { if (target && target.kind === 'askBatch') for (const [id, d] of Object.entries(drafts)) saveDraft(id, d); }, [drafts, target?.kind, target?.batchId]);
   useDialogFocus(panelRef, close, !!target);
-  const scope = useScopeRect(anchorRef, scopeRectOf, '.pl-root');
+  const busScope = useScopeRect(anchorRef, scopeRectOf, '.pl-root');
+  /* 全屏挂载：作用域＝整个 DSH 视口（遮罩盖满窗口，C-26 第 2 条）。 */
+  const viewportScope = { left: 0, top: 0, width: typeof window !== 'undefined' ? window.innerWidth : 0, height: typeof window !== 'undefined' ? window.innerHeight : 0 };
+  const scope = props.fullscreen ? viewportScope : busScope;
   const anchor = <span ref={anchorRef} aria-hidden="true" style={{ display: 'none' }} />;
   if (!target) return anchor;
 
@@ -100,6 +132,7 @@ export function DecisionPanel(props: UiRow) {
     if (!r) return;
     if (!r.ok) { if (!answeredElsewhere(r.code)) setError(errText(r.error, r.code)); return; }
     if (isBatch) {
+      clearDrafts(batch.map((m: UiRow) => String(m.id)));
       const label = String(r.data?.result?.batchLabel || batch[0]?.batchLabel || target.batchId || ''), receipt = String(r.data?.result?.receipt || tr('inbox.answered'));
       finish(decisionSuccessToast({ kind: 'ask', label, receipt }, tr));
     } else if (isGate) {
@@ -129,14 +162,14 @@ export function DecisionPanel(props: UiRow) {
     <div className="pl-dp-bar">
       {isBatch && !confirmIgnore ? <button className="pl-button ghost danger" onClick={() => setConfirmIgnore(true)} disabled={busy} title={tr('inbox.ignoreTip')}>{tr('inbox.ignore')}</button> : null}
       {isBatch && goChatId ? <button type="button" className="pl-button" onClick={goChat} disabled={busy}>{tr('dp.goToChat')}</button> : null}
-      <button className="pl-button ghost" onClick={close} disabled={busy}>{tr('dp.later')}</button>
+      <button className="pl-button ghost" data-testid="decision-btn-later" onClick={close} disabled={busy}>{tr('dp.later')}</button>
       {!isGate && step > 0 ? <button className="pl-button" onClick={() => setStep((s) => s - 1)} disabled={busy}>{tr('dp.prev')}</button> : null}
       {!isGate && !last ? <button className="pl-button primary" onClick={() => setStep((s) => s + 1)} disabled={busy}>{tr('dp.next')}</button> : null}
       <button className={'pl-button primary' + ((isGate && choice === 'rework') || (isBlocked && (choice === 'skip' || choice === 'terminate')) ? ' warn' : '')} onClick={submit} disabled={busy || (isBatch && !last) || (isBlocked && choice === 'reassign' && !reassignable.length)}>{submitLabel}</button></div></>);
 
   return (<>{anchor}<div className="pl-modal pl-modal-dp" style={scopedStyle(scope)} onClick={close} role="presentation">
     <div className={'pl-dp-panel' + (isGate ? ' wide' : '')} ref={panelRef} data-testid="decision-dialog" onClick={e => e.stopPropagation()} role="dialog" aria-modal="true" aria-label={title}>
-      <div className="pl-dp-head"><span className="pl-dp-title">{title}</span>{task ? <><span className="pl-id">{task.displayId}</span><span className="pl-dp-sub">{task.title}</span></> : null}<span className="pl-spacer" /><button className="pl-button ghost" onClick={close} aria-label={tr('dp.close')}>✕</button></div>
+      <div className="pl-dp-head" data-testid="decision-dialog-head"><span className="pl-dp-title">{title}</span>{task ? <><span className="pl-id">{task.displayId}</span><span className="pl-dp-sub">{task.title}</span></> : null}<span className="pl-spacer" /><button className="pl-button ghost" onClick={close} aria-label={tr('dp.close')}>✕</button></div>
       {confirmIgnore && isBatch ? (<div className="pl-dp-body">
           <div className="pl-dp-sec">{tr('dp.ignoreConfirmTitle')}</div>
           <div className="pl-dp-bg"><div className="pl-dp-qdetail pl-md" data-testid="decision-dialog-body" dangerouslySetInnerHTML={{ __html: renderMarkdown(tr('dp.ignoreConfirmBody', { name: asker, n: batch.length })) }} /></div>
@@ -190,10 +223,18 @@ export function DecisionPanel(props: UiRow) {
                 <span>{EVENT_LABEL[e.type] ? tr(EVENT_LABEL[e.type]) : String(e.type || '')}</span>{e.note ? <span className="note">{String(e.note).slice(0, 80)}</span> : null}</div>)}</div> : null}
           </div></div></div>
         ) : cur ? (<div className="pl-dp-body">
-          <div className="pl-dp-meta">{tr('dp.askedBy', { name: cur.batchFromName || cur.fromName || 'Agent' })}{cur.batchNodeName || cur.nodeName ? <span className="pl-chip">{cur.batchNodeName || cur.nodeName}</span> : null}<span className="pl-chip">{cur.batchLabel}</span>{cur.status === 'expired' ? <span className="pl-chip">{tr('inbox.expired')}</span> : null}</div>
-          <div className="pl-dp-step">{tr('dp.batchStep', { n: cur.seq || step + 1, total: batch.length })}</div>
+          {/* T022 M6（C-28）：默认只见提问 Agent（头像与名字）＋第 n／N 题；任务名、环节名、决策卡编号折叠，可点开。 */}
+          <div className="pl-dp-meta"><span className="pl-dp-asker"><Avatar agent={{ name: asker, displayName: asker, avatarSeed: String(cur.actorSeed || asker || 'default') }} size={20} />{tr('dp.askedBy', { name: asker })}</span>
+            <span className="pl-dp-step">{tr('dp.batchStep', { n: cur.seq || step + 1, total: batch.length })}</span>
+            <button type="button" className="pl-mini" data-testid="decision-dialog-detail-toggle" aria-expanded={askDetailOpen} onClick={() => setAskDetailOpen(v => !v)}>{tr('dp.detailToggle')}</button>
+            {askDetailOpen ? <span className="pl-dp-detail">
+              {task ? <span className="pl-chip">{task.displayId} {task.title}</span> : null}
+              {cur.batchNodeName || cur.nodeName ? <span className="pl-chip">{cur.batchNodeName || cur.nodeName}</span> : null}
+              <span className="pl-chip">{cur.batchLabel}</span>
+            </span> : null}
+            {cur.status === 'expired' ? <span className="pl-chip">{tr('inbox.expired')}</span> : null}</div>
           <div className="pl-dp-bg">{cur.question ? <div className="pl-dp-q pl-md" data-testid="decision-dialog-body" dangerouslySetInnerHTML={{ __html: renderMarkdown(cur.question) }} /> : null}{cur.detail ? <div className="pl-dp-qdetail pl-md" data-testid={cur.question ? undefined : 'decision-dialog-body'} dangerouslySetInnerHTML={{ __html: renderMarkdown(cur.detail) }} /> : null}</div>
-          {(cur.options || []).length ? <div className="pl-dp-sec">{tr(cur.multi ? 'dp.pickMulti' : 'dp.pick')}</div> : null}
+          {(cur.options || []).length ? <div className="pl-dp-sec">{tr('dp.pick')}{cur.multi ? <span className="pl-dp-multi-hint" data-testid="decision-multi-hint">{tr('dp.pickMulti')}</span> : null}</div> : null}
           {(cur.options || []).map((o: UiRow, i: number) => <OptionRow key={'o' + i} label={o.label} desc={o.description} recommended={o.recommended} multi={!!cur.multi} letter={ASK_LETTERS[i]} on={curDraft.selected.includes(o.label)} onClick={() => togglePick(cur.id, o.label, !!cur.multi)} />)}
           {area(3, tr('dp.freeTextAsk'), busy, curDraft.text, v => setText(cur.id, v))}{footer}</div>)
         : gone}
