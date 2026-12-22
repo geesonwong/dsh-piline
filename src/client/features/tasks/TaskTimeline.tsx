@@ -126,10 +126,12 @@ const stripSummaryPrefix = (body: string, title: string): string => {
   if (!text.startsWith(t)) return src;
   let cut = map[pos + t.length - 1] + 1;
   /* 标题按 60 字截断落在词中 → 延到词边界（句末标点结尾则不延）。 */
-  if (!/[。！？!?；;]$/.test(t)) while (cut < src.length && !/[\s，,。.：:；;！!？?]/.test(src[cut])) cut++;
+  /* 边界＝空白/中文句读，或后接空白或行尾的西文标点（路径里的 `.` 不算边界）。 */
+  const atBoundary = (k: number) => { const c = src[k]; if (c === undefined) return true; if (/[\s，。：；！？]/.test(c)) return true; if (/[.,:;!?]/.test(c)) { const n = src[k + 1]; return n === undefined || /[\s]/.test(n); } return false; };
+  if (!/[。！？!?；;]$/.test(t)) while (cut < src.length && !atBoundary(cut)) cut++;
   /* 切点后紧跟的标记符若只是闭合符（其后即边界）一并跳过。 */
   let cj = cut; while (cj < src.length && '#*_`~'.includes(src[cj])) cj++;
-  if (cj > cut && (cj >= src.length || /[\s，,。.：:；;！!？?]/.test(src[cj]))) cut = cj;
+  if (cj > cut && atBoundary(cj)) cut = cj;
   return src.slice(cut).replace(/^[\s，,。.：:；;]+/, '');
 };
 /* C-47.9：展开/收起改为无边框文字链（默认 muted，hover 品牌色+下划线）。 */

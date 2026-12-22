@@ -402,7 +402,7 @@ button.pl-pipe-col-head:hover{background:color-mix(in srgb,var(--dsw-alias-brand
 .pl-tl-chip{display:inline-flex;align-items:center;gap:4px;height:24px;padding:0 8px;border:1px solid var(--dsw-alias-border-l1);border-radius:12px;background:transparent;color:var(--dsw-alias-label-secondary);font:var(--pl-font-xs)/1 inherit}
 .pl-tl-chip.on{background:color-mix(in srgb,var(--dsw-alias-brand-primary) 12%,transparent);border-color:var(--dsw-alias-brand-primary);color:var(--dsw-alias-label-primary)}
 .pl-tl-count{font-size:var(--pl-font-micro);color:var(--dsw-alias-label-tertiary);font-variant-numeric:tabular-nums}
-.pl-tl-scroll{position:relative;flex:1;min-height:0;overflow-y:auto;padding:var(--pl-space-3) var(--pl-space-4) var(--pl-space-4)}
+.pl-tl-scroll{position:relative;flex:1;min-height:0;overflow-y:auto;margin:0 -14px;padding:var(--pl-space-3) 0 var(--pl-space-4)}
 .pl-tl-load{display:block;margin:0 auto var(--pl-space-3);height:24px;padding:0 10px;border:1px dashed var(--dsw-alias-border-l2);border-radius:12px;background:transparent;color:var(--dsw-alias-label-secondary);font:var(--pl-font-xs)/22px inherit}
 .pl-tl-load:disabled{opacity:.5;cursor:default}
 .pl-tl-state{padding:var(--pl-space-4);text-align:center;color:var(--dsw-alias-label-tertiary);font-size:var(--pl-font-sm)}
@@ -453,18 +453,19 @@ button.pl-pipe-col-head:hover{background:color-mix(in srgb,var(--dsw-alias-brand
 .pl-tl-meta{display:flex;align-items:center;justify-content:flex-end;gap:var(--pl-space-2);min-width:0;font-size:var(--pl-font-sm);line-height:16px;height:16px;margin-bottom:4px;padding-left:0}
 .pl-tl-msg:not(.noside) > .pl-tl-meta{padding-left:56px}
 .pl-tl-meta-l{display:flex;align-items:center;gap:var(--pl-space-2);margin-right:auto;min-width:0}
+.pl-tl-meta .pl-tl-time{margin-left:0}
 .pl-tl-meta > *{display:inline-flex;align-items:center;height:16px;line-height:16px}
 .pl-tl-meta .pl-tl-target,.pl-tl-meta .pl-tl-node{display:none}
 .pl-tl-msg:hover .pl-tl-meta .pl-tl-target,.pl-tl-msg:hover .pl-tl-meta .pl-tl-node,.pl-tl-msg:focus-within .pl-tl-meta .pl-tl-target,.pl-tl-msg:focus-within .pl-tl-meta .pl-tl-node{display:inline-flex}
 .pl-tl-main{min-width:0;display:flex;flex-direction:column;gap:6px}
 /* Talk C：气泡——类型浅底、圆角 12、padding 8×12；标题 14/650 → 1px 分割线 → 正文 12.5。 */
 .pl-tl-bubble{min-width:0;border:1px solid var(--dsw-alias-border-l1);border-radius:var(--pl-radius-3);padding:var(--pl-space-2) var(--pl-space-3);background:var(--dsw-alias-bg-layer-1)}
-.pl-tl-msg[data-kind="notice"] .pl-tl-bubble{background:color-mix(in srgb,var(--pl-tl-hue-notice) 9%,var(--dsw-alias-bg-layer-1));border-color:color-mix(in srgb,var(--pl-tl-hue-notice) 20%,var(--dsw-alias-border-l1))}
-.pl-tl-msg[data-kind="warn"] .pl-tl-bubble{background:color-mix(in srgb,var(--pl-tl-hue-warn) 11%,var(--dsw-alias-bg-layer-1));border-color:color-mix(in srgb,var(--pl-tl-hue-warn) 20%,var(--dsw-alias-border-l1))}
-.pl-tl-msg[data-kind="ask"] .pl-tl-bubble{background:color-mix(in srgb,var(--pl-tl-hue-ask) 9%,var(--dsw-alias-bg-layer-1));border-color:color-mix(in srgb,var(--pl-tl-hue-ask) 20%,var(--dsw-alias-border-l1))}
-.pl-tl-msg[data-kind="consult"] .pl-tl-bubble{background:color-mix(in srgb,var(--pl-tl-hue-consult) 9%,var(--dsw-alias-bg-layer-1));border-color:color-mix(in srgb,var(--pl-tl-hue-consult) 20%,var(--dsw-alias-border-l1))}
-.pl-tl-msg[data-kind="delivery"] .pl-tl-bubble{background:color-mix(in srgb,var(--pl-tl-hue-delivery) 9%,var(--dsw-alias-bg-layer-1));border-color:color-mix(in srgb,var(--pl-tl-hue-delivery) 20%,var(--dsw-alias-border-l1))}
-.pl-tl-msg[data-kind="verdict"] .pl-tl-bubble{background:color-mix(in srgb,var(--pl-tl-hue-verdict) 9%,var(--dsw-alias-bg-layer-1));border-color:color-mix(in srgb,var(--pl-tl-hue-verdict) 20%,var(--dsw-alias-border-l1))}
+.pl-tl-msg[data-kind="notice"] .pl-tl-bubble{background:color-mix(in srgb,var(--pl-tl-hue-notice) 30%,var(--dsw-alias-bg-layer-1));border-color:color-mix(in srgb,var(--pl-tl-hue-notice) 38%,var(--dsw-alias-border-l1))}
+.pl-tl-msg[data-kind="warn"] .pl-tl-bubble{background:color-mix(in srgb,var(--pl-tl-hue-warn) 32%,var(--dsw-alias-bg-layer-1));border-color:color-mix(in srgb,var(--pl-tl-hue-warn) 38%,var(--dsw-alias-border-l1))}
+.pl-tl-msg[data-kind="ask"] .pl-tl-bubble{background:color-mix(in srgb,var(--pl-tl-hue-ask) 30%,var(--dsw-alias-bg-layer-1));border-color:color-mix(in srgb,var(--pl-tl-hue-ask) 38%,var(--dsw-alias-border-l1))}
+.pl-tl-msg[data-kind="consult"] .pl-tl-bubble{background:color-mix(in srgb,var(--pl-tl-hue-consult) 30%,var(--dsw-alias-bg-layer-1));border-color:color-mix(in srgb,var(--pl-tl-hue-consult) 38%,var(--dsw-alias-border-l1))}
+.pl-tl-msg[data-kind="delivery"] .pl-tl-bubble{background:color-mix(in srgb,var(--pl-tl-hue-delivery) 36%,var(--dsw-alias-bg-layer-1));border-color:color-mix(in srgb,var(--pl-tl-hue-delivery) 38%,var(--dsw-alias-border-l1))}
+.pl-tl-msg[data-kind="verdict"] .pl-tl-bubble{background:color-mix(in srgb,var(--pl-tl-hue-verdict) 30%,var(--dsw-alias-bg-layer-1));border-color:color-mix(in srgb,var(--pl-tl-hue-verdict) 38%,var(--dsw-alias-border-l1))}
 .pl-tl-bubble .pl-tl-title{font-size:var(--pl-font-lg);font-weight:650;line-height:1.4;color:var(--dsw-alias-label-primary);overflow-wrap:anywhere}
 .pl-tl-bubble .pl-tl-title.clamp1{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pl-tl-divider{height:1px;margin:6px 0;background:color-mix(in srgb,var(--dsw-alias-label-secondary) 22%,transparent)}
@@ -484,15 +485,16 @@ button.pl-pipe-col-head:hover{background:color-mix(in srgb,var(--dsw-alias-brand
 .pl-tl-reply .pl-tl-replytime{margin-top:6px;font-size:var(--pl-font-sm);color:var(--dsw-alias-label-secondary)}
 /* 类型标签统一轻样式（同色相）。 */
 .pl-tl-meta .pl-tl-tag{display:inline-flex;align-items:center;height:16px;padding:0 6px;border-radius:4px;font-size:var(--pl-font-xs);font-weight:600;border:0;background:color-mix(in srgb,var(--pl-tl-hue-notice) 14%,transparent);color:color-mix(in srgb,var(--pl-tl-hue-notice) 85%,var(--dsw-alias-label-primary))}
-.pl-tl-msg[data-kind="warn"] .pl-tl-tag{background:color-mix(in srgb,var(--pl-tl-hue-warn) 14%,transparent);color:color-mix(in srgb,var(--pl-tl-hue-warn) 85%,var(--dsw-alias-label-primary))}
-.pl-tl-msg[data-kind="ask"] .pl-tl-tag{background:color-mix(in srgb,var(--pl-tl-hue-ask) 14%,transparent);color:color-mix(in srgb,var(--pl-tl-hue-ask) 85%,var(--dsw-alias-label-primary))}
-.pl-tl-msg[data-kind="consult"] .pl-tl-tag{background:color-mix(in srgb,var(--pl-tl-hue-consult) 14%,transparent);color:color-mix(in srgb,var(--pl-tl-hue-consult) 85%,var(--dsw-alias-label-primary))}
-.pl-tl-msg[data-kind="delivery"] .pl-tl-tag{background:color-mix(in srgb,var(--pl-tl-hue-delivery) 14%,transparent);color:color-mix(in srgb,var(--pl-tl-hue-delivery) 85%,var(--dsw-alias-label-primary))}
-.pl-tl-msg[data-kind="verdict"] .pl-tl-tag{background:color-mix(in srgb,var(--pl-tl-hue-verdict) 14%,transparent);color:color-mix(in srgb,var(--pl-tl-hue-verdict) 85%,var(--dsw-alias-label-primary))}
+.pl-tl-msg[data-kind="warn"] .pl-tl-tag{background:color-mix(in srgb,var(--pl-tl-hue-warn) 22%,transparent);color:color-mix(in srgb,var(--pl-tl-hue-warn) 85%,var(--dsw-alias-label-primary))}
+.pl-tl-msg[data-kind="ask"] .pl-tl-tag{background:color-mix(in srgb,var(--pl-tl-hue-ask) 22%,transparent);color:color-mix(in srgb,var(--pl-tl-hue-ask) 85%,var(--dsw-alias-label-primary))}
+.pl-tl-msg[data-kind="consult"] .pl-tl-tag{background:color-mix(in srgb,var(--pl-tl-hue-consult) 22%,transparent);color:color-mix(in srgb,var(--pl-tl-hue-consult) 85%,var(--dsw-alias-label-primary))}
+.pl-tl-msg[data-kind="delivery"] .pl-tl-tag{background:color-mix(in srgb,var(--pl-tl-hue-delivery) 22%,transparent);color:color-mix(in srgb,var(--pl-tl-hue-delivery) 85%,var(--dsw-alias-label-primary))}
+.pl-tl-msg[data-kind="verdict"] .pl-tl-tag{background:color-mix(in srgb,var(--pl-tl-hue-verdict) 22%,transparent);color:color-mix(in srgb,var(--pl-tl-hue-verdict) 85%,var(--dsw-alias-label-primary))}
 .pl-tl-target{display:inline-flex;align-items:center;gap:4px;color:var(--dsw-alias-label-secondary)}
 .pl-tl-node{color:var(--dsw-alias-label-secondary)}
 /* C-47.11：系统事件折叠胶囊居中，展开明细块内每行（时间 + 事件文本）水平居中。 */
-.pl-tl-sys{margin:0 0 var(--pl-space-5);text-align:center}
+.pl-tl-sys{margin:var(--pl-space-5) 0;text-align:center}
+.pl-tl-scroll > .pl-tl-sys-row{margin:var(--pl-space-5) 0}
 .pl-tl-sys-toggle{margin:0 auto}
 .pl-tl-sys-row{display:flex;align-items:baseline;justify-content:center;gap:6px;padding:2px 0;font-size:var(--pl-font-sm);color:var(--dsw-alias-label-secondary)}
 .pl-tl-sys-row .pl-tl-time{margin-left:0;flex:none}

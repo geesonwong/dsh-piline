@@ -27,7 +27,7 @@
 .pl-root,.pl-overlay-host{
   --pl-space-1:4px; --pl-space-2:8px; --pl-space-3:12px; --pl-space-4:16px; --pl-space-5:22px; --pl-radius-1:6px; --pl-radius-2:8px; --pl-radius-3:12px;
   /* T022 §11 C-45.3：动态气泡按类型浅色相（只用 dsw 语义令牌，主题感知）。 */
-  --pl-tl-hue-notice:var(--dsw-alias-state-idle-primary); --pl-tl-hue-warn:var(--dsw-alias-state-warn-primary); --pl-tl-hue-ask:var(--dsw-alias-brand-primary); --pl-tl-hue-consult:var(--dsw-alias-state-success-primary); --pl-tl-hue-delivery:color-mix(in srgb,var(--dsw-alias-brand-primary) 50%,var(--dsw-alias-state-success-primary)); --pl-tl-hue-verdict:var(--dsw-alias-state-error-primary);
+  --pl-tl-hue-notice:var(--dsw-alias-state-idle-primary); --pl-tl-hue-warn:var(--dsw-alias-state-warn-primary); --pl-tl-hue-ask:var(--dsw-alias-brand-primary); --pl-tl-hue-consult:color-mix(in srgb,var(--dsw-alias-state-success-primary) 70%,var(--dsw-alias-state-warn-primary)); --pl-tl-hue-delivery:color-mix(in srgb,var(--dsw-alias-brand-primary) 50%,var(--dsw-alias-state-error-primary)); --pl-tl-hue-verdict:var(--dsw-alias-state-error-primary);
   --pl-font-micro:9.5px; --pl-font-xs:10.5px; --pl-font-sm:11.5px; --pl-font-md:12.5px; --pl-font-sec:13px; --pl-font-lg:14px; --pl-font-xl:17px; --pl-font-2xl:20px;
   --pl-shadow-1:0 1px 2px rgba(0,0,0,.06),0 1px 3px rgba(0,0,0,.04); --pl-shadow-2:0 6px 18px rgba(0,0,0,.10); --pl-line-height:1.5; --pl-dur-1:120ms; --pl-dur-2:200ms; --pl-indent-step:12px;
   /* 调整 37 定稿：优先级固定色值（两主题相同、不用透明度）；hex 只允许出现在这里（令牌层）。 */
