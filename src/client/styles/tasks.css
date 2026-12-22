@@ -453,5 +453,6 @@ button.pl-pipe-col-head:hover{background:color-mix(in srgb,var(--dsw-alias-brand
 .pl-tl-side{display:flex;flex-direction:column;align-items:center;gap:2px;min-width:34px}
 .pl-tl-side .pl-tl-name{max-width:34px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--pl-font-micro);color:var(--dsw-alias-label-secondary);text-align:center}
 .pl-tl-bubble{min-width:0;border:1px solid var(--dsw-alias-border-l1);border-radius:var(--pl-radius-2);padding:6px 9px;background:var(--dsw-alias-bg-layer-1);min-height:0}
+.pl-tl-msg.noside{grid-template-columns:minmax(0,1fr)}
 .pl-tl-sum{min-width:0}
 .pl-tl-sumtxt{display:block;color:var(--dsw-alias-label-secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

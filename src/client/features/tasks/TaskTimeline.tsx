@@ -81,7 +81,7 @@ function Bubble({ item, tag, name, node, engine, body, title, className = '', in
   const [msgOpen, setMsgOpen] = useState(false);
   const agent = engine ? null : agentOf(item.actorSeed, String(item.actorName || ''));
   const sumText = title || String(body || '').replace(/[#>*_`~\[\]()|-]/g, '').replace(/\s+/g, ' ').trim().slice(0, 90);
-  return (<div className={'pl-tl-msg ' + className} {...(inner ? {} : { 'data-testid': 'pl-dyn-msg', 'data-kind': item.kind, 'data-id': itemKey(item), 'data-at': String(atOf(item)), 'aria-expanded': msgOpen })} role={inner ? undefined : 'article'}>
+  return (<div className={'pl-tl-msg' + (engine ? ' noside' : '') + (className ? ' ' + className : '')} {...(inner ? {} : { 'data-testid': 'pl-dyn-msg', 'data-kind': item.kind, 'data-id': itemKey(item), 'data-at': String(atOf(item)), 'aria-expanded': msgOpen })} role={inner ? undefined : 'article'}>
     {!engine && !inner ? (<div className="pl-tl-side">
       <span className="pl-tl-ava" data-testid="pl-dyn-avatar">{<Avatar agent={agent} size={18} />}</span>
       <span className="pl-tl-name" data-testid="pl-dyn-name">{avatarName || name}</span>
@@ -108,7 +108,7 @@ function AskCard({ rows, taskId }: { rows: UiRow[]; taskId: string }) {
       <span className="pl-tl-name" data-testid="pl-dyn-name">{fromName}</span>
     </div>
     <div className="pl-tl-bubble">
-      <div className="pl-tl-head"><span className="pl-chip pl-tl-tag k-ask">{tr('tasks.tl.tagAsk')}</span><span className="pl-tl-target" data-testid="pl-dyn-target">@{tr('tasks.tl.targetYou')}</span>
+      <div className="pl-tl-head"><span className="pl-chip pl-tl-tag k-ask">{tr('tasks.tl.tagAsk')}</span><span className="pl-tl-target" data-testid="pl-dyn-target">{tr('tasks.tl.targetYou')}</span>
         {first.nodeName ? <span className="pl-tl-node">{first.nodeName}</span> : null}<span className="pl-tl-time">{timeText(atOf(first))}</span></div>
       <Collapsible msgOpen={msgOpen} onToggle={() => setMsgOpen(v => !v)} summary={summary}>
         {rows.map((q, i) => { const options = parseStoredOptions(String(q.optionsJson || '[]')), answered = q.status === 'answered'; return (<div className="pl-tl-q" key={itemKey(q)} data-seq={q.seq}>
@@ -140,17 +140,29 @@ function ConsultBubble({ item }: { item: UiRow }) {
 }
 const VERDICT_KEY: Record<string, string> = { approve: 'tasks.tl.verdictApprove', rework: 'tasks.tl.verdictRework', abort: 'tasks.tl.verdictAbort', feedback: 'tasks.tl.verdictFeedback' };
 function VerdictCard({ delivery, verdict, taskId }: { delivery: UiRow | null; verdict: UiRow | null; taskId: string }) {
-  return (<div className={'pl-tl-card pl-tl-msg k-verdict' + (delivery ? '' : ' solo')} data-testid="pl-dyn-msg" data-kind="verdict" data-id={itemKey(delivery || (verdict as UiRow))} data-at={String(atOf(delivery || (verdict as UiRow)))} data-rows={1 + (verdict ? 1 : 0)} role="article">
-    {delivery ? (<React.Fragment>
-      <Bubble item={delivery} tag={tr('tasks.tl.tagDelivered')} name={String(delivery.actorName || '')} node={delivery.nodeName} body={String(delivery.evidence || '')} className="k-delivery" inner />
-      {Number(delivery.waitingHuman) ? <div className="pl-tl-status" data-testid="pl-dyn-msg-status">{tr('tasks.tl.awaiting')}<button type="button" className="pl-a-link pl-tl-goto" data-testid="pl-dyn-goto-decide" onClick={() => decisionBus.open({ kind: 'gate', taskId, nodeId: delivery.nodeId })}>{tr('inbox.openGate')}</button></div> : null}
-    </React.Fragment>) : null}
-    {verdict ? <div className="pl-tl-verdict" data-testid="pl-dyn-reply">
-      <div className="pl-tl-head"><span className="pl-tl-ava"><span className="pl-tl-human">{tr('tasks.tl.human')}</span></span><span className="pl-tl-name">{tr('tasks.tl.human')}</span>
-        {verdict.nodeName ? <span className="pl-tl-node">{verdict.nodeName}</span> : null}<span className="pl-tl-time">{timeText(atOf(verdict))}</span><span className="pl-chip pl-tl-tag k-verdict">{tr(VERDICT_KEY[String(verdict.verdict)] || 'tasks.tl.tagVerdict')}</span></div>
-      {verdict.verdict === 'rework' && verdict.targetVerdictNodeName ? <div className="pl-tl-title">{tr('tasks.tl.verdictReworkTo', { name: verdict.targetVerdictNodeName })}</div> : null}
-      {verdict.verdictText ? <FoldBody text={String(verdict.verdictText)} /> : (String(verdict.note || '') ? <FoldBody text={String(verdict.note)} /> : null)}
-    </div> : null}</div>);
+  /* C-40：人用「人」；无对象不写 target；默认折叠＝交付结论一行，展开原地显示全文＋裁决（root aria-expanded 对账）。 */
+  const [msgOpen, setMsgOpen] = useState(false);
+  const sumText = String(delivery?.evidence || verdict?.verdictText || verdict?.note || '').replace(/[#>*_`~\[\]()|-]/g, '').replace(/\s+/g, ' ').trim().slice(0, 90);
+  return (<div className={'pl-tl-card pl-tl-msg k-verdict' + (delivery ? '' : ' solo')} data-testid="pl-dyn-msg" data-kind="verdict" data-id={itemKey(delivery || (verdict as UiRow))} data-at={String(atOf(delivery || (verdict as UiRow)))} data-rows={1 + (verdict ? 1 : 0)} aria-expanded={msgOpen} role="article">
+    <div className="pl-tl-side">
+      <span className="pl-tl-ava" data-testid="pl-dyn-avatar"><span className="pl-tl-human">{tr('tasks.tl.human')}</span></span>
+      <span className="pl-tl-name" data-testid="pl-dyn-name">{tr('tasks.tl.human')}</span>
+    </div>
+    <div className="pl-tl-bubble">
+      <div className="pl-tl-head"><span className="pl-chip pl-tl-tag k-verdict">{tr(VERDICT_KEY[String(verdict?.verdict || '')] || 'tasks.tl.tagVerdict')}</span>
+        {verdict?.nodeName ? <span className="pl-tl-node">{verdict.nodeName}</span> : null}{delivery ? <span className="pl-tl-time">{timeText(atOf(delivery))}</span> : null}</div>
+      <Collapsible msgOpen={msgOpen} onToggle={() => setMsgOpen(v => !v)} summary={<div className="pl-tl-sum"><span className="pl-tl-sumtxt">{sumText}</span></div>}>
+        {delivery ? (<div className="pl-tl-body">
+          <div className="pl-dp-qdetail pl-md" data-testid="pl-dyn-msg-text" dangerouslySetInnerHTML={{ __html: renderMarkdown(String(delivery.evidence || '')) }} />
+          {Number(delivery.waitingHuman) ? <div className="pl-tl-status" data-testid="pl-dyn-msg-status">{tr('tasks.tl.awaiting')}<button type="button" className="pl-a-link pl-tl-goto" data-testid="pl-dyn-goto-decide" onClick={() => decisionBus.open({ kind: 'gate', taskId, nodeId: delivery.nodeId })}>{tr('inbox.openGate')}</button></div> : null}
+        </div>) : null}
+        {verdict ? <div className="pl-tl-verdict" data-testid="pl-dyn-reply">
+          {verdict.verdict === 'rework' && verdict.targetVerdictNodeName ? <div className="pl-tl-title">{tr('tasks.tl.verdictReworkTo', { name: verdict.targetVerdictNodeName })}</div> : null}
+          {verdict.verdictText ? <FoldBody text={String(verdict.verdictText)} forceOpen /> : (String(verdict.note || '') ? <FoldBody text={String(verdict.note)} forceOpen /> : null)}
+        </div> : null}
+      </Collapsible>
+    </div>
+  </div>);
 }
 function SystemRow({ rows }: { rows: UiRow[] }) {
   return (<>{rows.map((r) => <div className="pl-tl-sys-row" data-testid="pl-dyn-msg" data-kind="system" data-id={itemKey(r)} data-at={String(atOf(r))} key={itemKey(r)}><span className="pl-tl-time">{timeText(atOf(r))}</span>{r.nodeName ? <span className="pl-tl-node">{r.nodeName}</span> : null}
@@ -236,9 +248,9 @@ export function TaskTimeline({ taskId, visible, liveTick, sessionId }: { taskId:
       {error ? <div className="pl-tl-state err" role="alert" data-testid="pl-dyn-error">{error}<button type="button" className="pl-button" data-testid="pl-dyn-retry" onClick={() => setAttempt(n => n + 1)}>{tr('common.retry')}</button></div> : null}
       {!loading && !error && !items.length ? <div className="pl-tl-state" data-testid="pl-dyn-empty">{tr('tasks.tl.empty')}</div> : null}
       {blocks.map((b, i) => (<React.Fragment key={b.kind + ':' + itemKey(b.kind === 'verdict' ? (b.delivery || (b.verdict as UiRow)) : b.item) + ':' + i}>{days[i] ? <div className="pl-tl-day" data-testid="pl-dyn-day">{days[i]}</div> : null}
-        {b.kind === 'msg' && b.item.kind === 'notice' ? <Bubble item={b.item} tag={tr('tasks.tl.tagNotice')} name={String(b.item.actorName || tr('tasks.tl.engine'))} engine={!b.item.actorName} node={b.item.nodeName} title={stripTitle(String(b.item.title || ''))} body={String(b.item.body || '')} className={'k-notice lv-' + String(b.item.level || 'info')}  target={<span className="pl-tl-target" data-testid="pl-dyn-target">@{tr('tasks.tl.targetYou')}</span>} /> : null}
+        {b.kind === 'msg' && b.item.kind === 'notice' ? <Bubble item={b.item} tag={tr('tasks.tl.tagNotice')} name={String(b.item.actorName || tr('tasks.tl.engine'))} engine={!b.item.actorName} node={b.item.nodeName} title={stripTitle(String(b.item.title || ''))} body={String(b.item.body || '')} className={'k-notice lv-' + String(b.item.level || 'info')}  target={<span className="pl-tl-target" data-testid="pl-dyn-target">{tr('tasks.tl.targetYou')}</span>} /> : null}
         {/* 预警级通知：Agent 发出的（piline_notify_user level=warn）显示 Agent 名与环节；引擎产生的显示「引擎」且不带环节（D9 / D16）。 */}
-        {b.kind === 'msg' && b.item.kind === 'warn' ? <Bubble item={b.item} tag={tr('tasks.tl.tagWarn')} name={String(b.item.actorName || tr('tasks.tl.engine'))} engine={!b.item.actorName} body={String(b.item.body || '')} title={stripTitle(String(b.item.title || ''))} className="k-warn"  target={<span className="pl-tl-target" data-testid="pl-dyn-target">@{tr('tasks.tl.targetYou')}</span>} /> : null}
+        {b.kind === 'msg' && b.item.kind === 'warn' ? <Bubble item={b.item} tag={tr('tasks.tl.tagWarn')} name={String(b.item.actorName || tr('tasks.tl.engine'))} engine={!b.item.actorName} body={String(b.item.body || '')} title={stripTitle(String(b.item.title || ''))} className="k-warn"  target={<span className="pl-tl-target" data-testid="pl-dyn-target">{tr('tasks.tl.targetYou')}</span>} /> : null}
         {b.kind === 'msg' && b.item.kind === 'consult' ? <ConsultBubble item={b.item} /> : null}
         {b.kind === 'ask' ? <AskCard rows={b.rows} taskId={taskId} /> : null}
         {b.kind === 'verdict' ? <VerdictCard delivery={b.delivery} verdict={b.verdict} taskId={taskId} /> : null}
