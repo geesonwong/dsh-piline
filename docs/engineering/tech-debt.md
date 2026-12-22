@@ -162,6 +162,7 @@
 - **影响**：人想「看着任务详情做裁决」时被弹走，得重新打开抽屉；改前（`2365c7f` 基线构建）即可复现，不是 T018 引入。
 - **证据**：`.piline/tasks/261222-T018/截图/before-drawer-T011-text-buttons.png`（基线构建，T011 抽屉打开）→ 打开 T016 裁决弹框后抽屉消失（`before-dlg-wide-770.png`）；S3 装载页自测亦复现（`harness/log-m4act-after.txt`）。
 - **建议**：抽屉的点外关闭把弹框容器（及其 overlay 挂载点）视为「内部」，或在弹框打开期间暂停抽屉的点外关闭。
+- **状态**：已修复 T022@b7ca555（点外关闭 ignore 限定 `.pl-root, .pl-overlay-host` 作用域，弹框与遮罩算内部；守卫见 `tests/client/task-page-list-dock.test.mjs` 调用形态断言 ＋ R16 反向断言）
 
 ## TD-T019-01 · WorkspaceFiles 残留 any 兜底与自写点外关闭
 
