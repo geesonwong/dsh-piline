@@ -19,23 +19,35 @@
 | 调度与提示 | `src/host/dispatch.ts`、`prompt-section.ts` | outbox 巡检 sweep、三层提示词注入（只调 repo/domain） | 禁 `.prepare(` |
 | 前端 | `src/client/**` | Classic React TSX 一文件一模块、6 份 CSS、store/bridge/features | 不 import `src/host/**`；只 import `src/shared/**` |
 
-**自动守卫（新增/修改后必跑；反向探针见各测试头注释）**
-
-- `tests/integration/import-graph.test.mjs` — `src` 相对 import 图 **SCC>1 = 0**；`repo` 不向上 import；`core` 不 import repo/domain/transport；`: any` ≤180、`as any` ≤26 棘轮。
-- `tests/integration/sql-boundary.test.mjs` — `.prepare(` 只出现在 `src/host/repo/**` 与 `src/host/core/**`（其它 0）。
-- `tests/integration/action-contracts.test.mjs` + `action-validation.test.mjs` — 65 条 action 路由全部在共享契约表有 payload 规格；47 条写路由入口校验（缺必填/错类型 → `action/invalid` 400）。
-- `tests/client/failure-visibility.test.mjs`、`tests/client/refresh-granularity.test.mjs` — 空 catch 0、客户端错误进诊断、SSE 按 scope 刷新。
-- `tests/integration/wave2-architecture.test.mjs` — state() 批量水合 ≤25 次 prepare 等既有守卫继续有效。
+**自动守卫**：新增/修改后必跑；全仓守卫清单、每条守什么、成文依据与守它的测试文件，只在 `docs/engineering/gates.md` 附录 C 的守卫规则索引表维护，本文件不另列清单。横切规则的条款正文见 §1.2、§1.3 与 `AGENTS.md` §5。
 
 ### 1.2 不再回头的约定
 
 1. **SQL 只住 repo（加 core 三件底座豁免）**：业务查询一律 `src/host/repo/*-repo.ts`；`repo/sql-types.ts` 定义 `SqlDb`（连接/事务入参）与 `SqlRow`（动态行别名，语义=any，集中在这一处）。domain 需要新查询 → 在 repo 加函数。
-2. **依赖单向、无环**：`core → repo → domain → transport ← service/plugin`；`dispatch.ts` 只做巡检，outbox/修订号原语（`enqueueDispatch`/`recordRevision`/`normalizeActorKind`）收口在 `repo/session-repo.ts`；任务列/提示层原语在 `domain/task-layout.ts`，不再从 `task-engine.ts` 借。
+2. **依赖单向、无环**：`core → repo → domain → transport ← service/plugin`；`src` 相对 import 图无环（SCC>1 = 0），`repo` 不向上 import，`core` 不 import repo/domain/transport；`dispatch.ts` 只做巡检，outbox/修订号原语（`enqueueDispatch`/`recordRevision`/`normalizeActorKind`）收口在 `repo/session-repo.ts`；任务列/提示层原语在 `domain/task-layout.ts`，不再从 `task-engine.ts` 借。`any` 棘轮：`: any` ≤180、`as any` ≤26，只降不升。
 3. **不可变 `WorkspaceContext`**：跨 `await` 的库访问必须用 `wctx.db`（或传入 `tx`），禁 `this.db`/模块级可变状态；多工作区并发不串库。
 4. **事务 + Outbox 因果幂等**：写操作在 `withImmediateTx(db, tx => …)` 内完成状态变更、`task_events`（seq=revision）与 `dispatches`（`dedupe_key` 含 `cause_id`）入队；失败重试/死信/ask 过期由 `dispatch.ts` 的 1.5s 巡检驱动。
 5. **双库同构**：全局模板库（`global.db` v25，13 表）与工作区库（`piline.db` v33，22 表）设计表同构，`repo/design-repo.ts` 用 `SCOPE_TABLES['global'|'workspace']` 一套逻辑；全局资产只读模板，实例化才落工作区并写 `origin_template_*`。
 6. **双端唯一契约**：视图/枚举在 `src/shared/contracts.ts` + `status.ts`；action 入参规格在 `src/shared/action-contracts.ts`（`ACTION_PAYLOAD_SCHEMAS`，host 入口和类型都用它）；任何类型/常量不在 host/client 各写一份。会话 key 生成只有 `shared/contracts.ts` 的 `sessionKeyOf`/`sessionKeyBase` 一份（`client/lib/format.tsx` 的 `graphSessionKeyOf` 是转调，`host/repo/design-repo.ts` 是再导出）。
 7. **前端公共交互单点（T015）**：点外关闭只用 `client/store/piline-store.tsx` 的 `useOutsideClose`；元素尺寸观察（ResizeObserver + window resize 回退）只用 `useResize`；外部 store 订阅只用 `useStoreSync`。新代码不得再手写 `addEventListener('pointerdown'…)`/`typeof ResizeObserver`/`listeners.add(fn)+force` 那一套。
+8. **action 路由两条硬要求**：每条 action 路由在共享契约表都有 payload 规格（规格表无幽灵条目）；写路由（当前 47 条）入口校验缺必填/错类型一律 `action/invalid` 400。
+
+### 1.3 守卫规则成文条款（横切规则正本）
+
+下表是只在测试里执行的横切规则条款；守它的测试头注释「依据」必须指回本表的规则名或所属条款，不得只在注释里自述。规则要改先改本表，再改测试。
+
+| 规则名 | 条款 | 守它的测试 |
+|---|---|---|
+| hooks-order | 组件与自定义 hook 的 hooks 必须在函数体首个 `return` 之前调用完；首个 `return` 之后不得再调用 hook（提前返回导致 hooks 数量前后不一致） | `tests/client/hooks-order.test.mjs` |
+| autoOpen-bundle | 派生会话自动打开侧栏：插件入口在 `ctx.effect` 内「创建 `createAutoOpenSidebar` → `observe()` → 返回 dispose」；注册的标签 kind（`pilineWorkspace`）与 `openTabIn` 传入的 kind 同源，不得传标签 id（`piline.workspace`） | `tests/client/autoOpen-bundle.test.mjs` |
+| decision-markdown | 决策卡的 question / detail / verdict / reason / 忽略确认说明一律经 `renderMarkdown`（DOMPurify 净化）渲染为 HTML，不得裸文本输出；`.pl-dp-bg` 不得 `pre-wrap`，纯文本翻译用 `.pre` 的 `pre-line` | `tests/client/decision-markdown.test.mjs` |
+| inbox-blocked-card | 决策面板取值只经 `gateSummary` / `noteRows` / `blockedReason` / `gateChoices` 纯函数；不得直接读 Task Note 固定键，不得用中文文案正则识别受阻；最终确认卡按节点类型分叉（`collab` 只有「完成／补充意见」，`human` 的打回受选择集控制） | `tests/client/inbox-blocked-card.test.mjs` |
+| task-start-bridge | 启动任务按钮直达 Host：`runTask` 调 `task.run`，仅当返回 Unknown action 才回退 `task.start`；不得把启动指令回填输入框（`appendToComposer` 只供路径引用） | `tests/client/task-start-bridge.test.mjs` |
+| output-layout | 任务提示词（L1/L2 共用）、直接对话 SOLO_NOTE，以及 `piline_ask_user` / `piline_note` / `piline_notify_user` / `piline_node_complete` 的工具自述，必须同时要求 Markdown、真实换行、分点三项排版 | `tests/integration/output-layout.test.mjs` |
+| tool-schema-items | 已注册工具 `parameters` 里任何 `type:'array'` 必须带 `items`（递归判定） | `tests/integration/tool-schema-items.test.mjs` |
+| seed-guard | 两库 `seed.sql` 不得出现旧看板体系的词；工作区种子 Agent 只有真人 Boss 一行，全局种子零行；v1 单库原型文件（`db/schema.sql`、`db/seed.sql`、`db/apply.mjs`）不得回来 | `tests/integration/seed-guard.test.mjs` |
+| tools-scope | Agent / Workflow 工具的作用域只用可选参数 `scope`（枚举 `workspace` / `global`，省略＝`workspace`）声明，并带中文说明；不得另设 `*_global` / `shared_*` 第二套全局工具面 | `tests/integration/tools-scope.test.mjs` |
+| failure-visibility（ST-12） | 失败必须可见：`src/**` 中含 `console.*` 的源文件数 ≥16，只增不减 | `tests/client/failure-visibility.test.mjs` |
 
 ## 2. 代码地图（在哪找代码）
 
