@@ -40,6 +40,14 @@ test('反向：无扩展名的带空格裸路径不识别；含扩展名路径�
   assert.equal(linkKindOf('docs/My%20File.md'), 'file');
 });
 
+test('C-15c-8/9（L1 复核补样本）：英文句号结尾剥句号；汉字属于路径内容', () => {
+  assert.equal(preLink('/Volumes/My Dir/x.md.'), '[/Volumes/My Dir/x.md](/Volumes/My%20Dir/x.md)');
+  assert.equal(preLink('/Volumes/资料/a b.md'), '[/Volumes/资料/a b.md](/Volumes/资料/a%20b.md)');
+  assert.equal(preLink('~/中文 目录/报告.md'), '[~/中文 目录/报告.md](~/中文%20目录/报告.md)');
+  assert.equal(preLink('docs/资料/a b.md'), '[docs/资料/a b.md](docs/资料/a%20b.md)');
+  assert.equal(preLink('/Volumes/资料 目录'), '/Volumes/资料 目录', '无扩展名的带空格裸路径（含汉字段）不识别');
+});
+
 test('v2 规则维持：./ ../ 单段可、多级完整、域名不识别、日期与读写词不链', () => {
   assert.equal(preLink('路径 docs/README.md 与 ./x/y.txt'), '路径 [docs/README.md](docs/README.md) 与 [./x/y.txt](./x/y.txt)');
   assert.equal(preLink('../a/b/c.md'), '[../a/b/c.md](../a/b/c.md)');

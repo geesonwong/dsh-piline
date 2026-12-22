@@ -5,7 +5,10 @@ export const ADDRESS_MANUAL = '__manual__';
 export type AddressOption = { value: string; kind: 'none' | 'lan' | 'tailscale' | 'manual' };
 export function addressState(candidates: AddressCandidate[] | null, mapping: string): { options: AddressOption[]; manualMode: boolean; empty: boolean } {
   const list = candidates || [];
-  const options: AddressOption[] = [{ value: '', kind: 'none' }, ...list.map((c) => ({ value: c.address, kind: c.type })), { value: ADDRESS_MANUAL, kind: 'manual' }];
+  /* C-22①：空候选时下拉只有「不替换」（不出现「手动填写」项）；有候选才有手动项。 */
+  const options: AddressOption[] = list.length === 0
+    ? [{ value: '', kind: 'none' }]
+    : [{ value: '', kind: 'none' }, ...list.map((c) => ({ value: c.address, kind: c.type })), { value: ADDRESS_MANUAL, kind: 'manual' }];
   const manualMode = mapping !== '' && !list.some((c) => c.address === mapping);
   return { options, manualMode, empty: list.length === 0 };
 }

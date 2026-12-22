@@ -105,49 +105,52 @@ marked.use({
    代码块/行内代码、既有 Markdown 链接写法整体跳过（后者另由 renderMarkdown 预处理编码 %20）。 ===== */
 const PRELINK_BOUNDARY = /[\s、。，；：！？）】》」』)\]},;:!?"'][\s\u4e00-\u9fff、。，；：！？）】》」』)\]},;:!?"']?$/;
 const rawOf = (s: string, i: number, j: number) => s.slice(i, j);
-const LAST_SEG_EXT = (s: string) => { const seg = s.slice(s.lastIndexOf('/') + 1); return /^[\w@ %./-]*[\w-]\.[A-Za-z0-9]{1,10}$|^\.[A-Za-z0-9]{1,10}$/.test(seg); };
+const LAST_SEG_EXT = (s: string) => { const seg = s.slice(s.lastIndexOf('/') + 1); return /^[\w@ %./\u4e00-\u9fff-]*[\w\u4e00-\u9fff-]\.[A-Za-z0-9]{1,10}$|^\.[A-Za-z0-9]{1,10}$/.test(seg); };
 const PRECED_OK = /(^|[\s（(\[【「『“"'《<])$/;
 export const preLink = (src: string): string => {
   const protectedSpans: Array<[number, number]> = [];
   for (const m of src.matchAll(/```[\s\S]*?```|~~~[\s\S]*?~~~|`[^`\n]+`|\[[^\]\n]*\]\([^)\n]*\)|!\[[^\]\n]*\]\([^)\n]*\)/g)) protectedSpans.push([m.index ?? 0, (m.index ?? 0) + m[0].length]);
   const inProtected = (i: number) => protectedSpans.some(([a, b]) => i >= a && i < b);
-  const HARD = /[\s、。，；：！？）】》」』)\]},;:!?"]|[\u4e00-\u9fff]/;
+  /* 边界＝空白与中文/英文收尾标点；汉字属于路径内容（C-15c 样本 9） */
+  const HARD = /[\s、。，；：！？）】》」』)\]},;:!?"]/;
   const startOK = (c: string) => /^(\/|~\/|\.{1,2}\/)/.test(c) || !/^[^/]*\./.test(c.split('/')[0]);
   const acceptSpaced = (c: string) => startOK(c) && LAST_SEG_EXT(c);
   const acceptPlain = (c: string) => (/^(\/|~\/)/.test(c) ? !!barePathIn(c) : !!relativePathIn(c));
   let out = '', rest = src;
   for (;;) {
-    let best: { at: number; raw: string } | null = null;
+    let best: { at: number; raw: string; href: string } | null = null;
     for (let i = 0; i < rest.length; i++) {
       if (inProtected(i)) continue;
       if (!PRECED_OK.test(rest.slice(0, i))) continue;
-      if (!/^[/~.A-Za-z0-9_]$/.test(rest[i])) continue;
+      if (!/^[/~.A-Za-z0-9_\u4e00-\u9fff]$/.test(rest[i])) continue;
       /* 按「硬边界分隔符」切 token，逐 token 累加候选：末段带扩展名即收口（C-15c）；
          首个空格处若候选已满足 T020/v2 规则则收口（不含空格路径维持旧行为），否则若形态可延伸则吃掉空格继续。 */
-      const pieces = rest.slice(i).split(/([\s、。，；：！？）】》」』)\]},;:!?"]|[\u4e00-\u9fff])/);
-      let cur = '', bestHere: string | null = null, fallback: string | null = null, extended = false;
+      const pieces = rest.slice(i).split(/([\s、。，；：！？）】》」』)\]},;:!?"])/);
+      let cur = '', bestHere: string | null = null, bestCut = '', fallback: string | null = null, extended = false;
       for (let k = 0; k < pieces.length; k++) {
         const piece = pieces[k];
         if (!piece) continue;
         if (HARD.test(piece)) {
           if (piece === ' ' && cur.includes('/')) {
-            if (!fallback && acceptPlain(cur)) fallback = cur;
+            { const st = stripTrailingPunct(cur); if (!fallback && st && acceptPlain(st)) fallback = st; }
             const next = pieces[k + 1] || '';
-            if (startOK(cur) && /^[/~.\w]/.test(next)) { extended = true; cur += ' '; continue; }
+            if (startOK(cur) && /^[/~.\w\u4e00-\u9fff]/.test(next)) { extended = true; cur += ' '; continue; }
             break;
           }
           break;
         }
         cur += piece;
-        if (acceptSpaced(cur)) { bestHere = cur; break; }
+        const cand = stripTrailingPunct(cur);
+        if (cand && acceptSpaced(cand)) { bestHere = cand; bestCut = cur; break; }
       }
+      const strippedCur = stripTrailingPunct(cur);
       let finalRaw = bestHere || (!extended ? fallback : null);
-      if (!finalRaw && !extended && cur.includes('/') && acceptPlain(cur)) finalRaw = cur;
-      if (finalRaw && finalRaw.includes('/') && acceptPlain(finalRaw) || finalRaw && acceptSpaced(finalRaw)) { best = { at: i, raw: finalRaw }; break; }
+      if (!finalRaw && !extended && strippedCur && strippedCur.includes('/') && acceptPlain(strippedCur)) finalRaw = strippedCur;
+      if (finalRaw && finalRaw.includes('/') && acceptPlain(finalRaw) || finalRaw && acceptSpaced(finalRaw)) { best = { at: i, raw: bestCut || finalRaw, href: finalRaw }; break; }
     }
     if (!best) { out += rest; break; }
     out += rest.slice(0, best.at);
-    out += '[' + best.raw + '](' + best.raw.replace(/ /g, '%20') + ')';
+    out += '[' + best.href + '](' + best.href.replace(/ /g, '%20') + ')';
     rest = rest.slice(best.at + best.raw.length);
   }
   return out;

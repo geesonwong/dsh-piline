@@ -5,9 +5,9 @@ import { addressState, ADDRESS_MANUAL } from '../../lib/client/features/shells/l
 
 const C = [{ type: 'lan', address: '192.168.1.200' }, { type: 'tailscale', address: '100.89.228.88' }];
 
-test('C-22 空候选：只有「不替换」且 empty=true', () => {
+test('C-22 空候选：下拉只有「不替换」（无手动项）且 empty=true', () => {
   const s = addressState([], '');
-  assert.deepEqual(s.options.map(o => o.kind), ['none', 'manual']);
+  assert.deepEqual(s.options.map(o => o.kind), ['none']);
   assert.equal(s.empty, true);
   assert.equal(s.manualMode, false);
 });

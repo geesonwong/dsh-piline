@@ -30,6 +30,9 @@ export function GlobalPanel({ ctx }: UiRow) {
     return () => { alive = false; };
   }, []);
   const addr = addressState(candidates, mapping);
+  /* 「手动填写…」选中即进入手填态（需求 §9：选中它应出现输入框）；输入与选地址一样即时生效。 */
+  const [manualUI, setManualUI] = useState(false);
+  const showManual = manualUI || addr.manualMode;
   const setMappingNow = (v: string) => { setMapping(v); saveLocalMapping(v); };
   const addrLabel = (kind: string, value: string) => kind === 'none' ? tr('settings.localAddressNone') : kind === 'lan' ? tr('settings.localAddressLan', { addr: value }) : kind === 'tailscale' ? tr('settings.localAddressTailscale', { addr: value }) : tr('settings.localAddressManual');
   const { busy, setBusy, act } = usePanelAct('global', setToast);
@@ -81,11 +84,11 @@ export function GlobalPanel({ ctx }: UiRow) {
           <div className="pl-muted">{tr('settings.localMappingHint')}</div>
           <div className="pl-setting-inline">
             <select className="pl-input" data-testid="settings-local-address-select" aria-label={tr('settings.localMappingLabel')} disabled={!!addrError}
-              value={addr.manualMode ? ADDRESS_MANUAL : mapping}
-              onChange={e => { const v = e.target.value; if (v === ADDRESS_MANUAL) { setMapping(loadLocalMapping()); } else setMappingNow(v); }}>
+              value={showManual ? ADDRESS_MANUAL : mapping}
+              onChange={e => { const v = e.target.value; if (v === ADDRESS_MANUAL) { setManualUI(true); } else { setManualUI(false); setMappingNow(v); } }}>
               {addr.options.map((o) => <option key={o.kind + o.value} value={o.value} data-testid={'settings-local-address-option-' + o.kind}>{addrLabel(o.kind, o.value)}</option>)}
             </select>
-            {addr.manualMode ? <input className="pl-input" type="text" data-testid="settings-local-address-manual-input" aria-label={tr('settings.localMappingLabel')} placeholder={tr('settings.localMappingPlaceholder')} value={mapping}
+            {showManual ? <input className="pl-input" type="text" data-testid="settings-local-address-manual-input" aria-label={tr('settings.localMappingLabel')} placeholder={tr('settings.localMappingPlaceholder')} value={mapping}
               onChange={e => setMappingNow(e.target.value)} /> : null}
           </div>
           {addr.empty && !addrError ? <div className="pl-muted" data-testid="settings-local-address-empty">{tr('settings.localAddressEmpty')}</div> : null}
