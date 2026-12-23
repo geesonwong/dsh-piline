@@ -49,7 +49,7 @@
 /* v0.7.0 T018：决策弹框放大约 1.5 倍——提问/受阻 560→840、裁决 820→1230，上限仍是面板内宽减左右各 16px（窄面板自动收窄）；
    正文文字放大一档：问题 md→lg，详情/结论/受阻原因 sm→md。标题、按钮、选项行、角标、历史记录与间距不变。 */
 .pl-dp-panel .pl-dp-qdetail,.pl-dp-panel .pl-dp-verdict{font-size:var(--pl-font-md)}
-.pl-dp-letter{display:block;flex:none;align-self:center;width:36px;font-size:calc(var(--pl-font-micro) * 3.5);font-weight:700;line-height:1.15;color:var(--dsw-alias-label-secondary);text-align:left}
+.pl-dp-letter{display:flex;align-items:center;justify-content:center;flex:none;align-self:center;width:36px;font-size:calc(var(--pl-font-micro) * 3.5);font-weight:700;line-height:1;color:var(--dsw-alias-label-secondary);text-align:center}
 .pl-dp-opt{align-items:center;min-height:0;padding:8px 12px} .pl-dp-opt .tx{min-width:0;display:flex;flex-direction:column;justify-content:center}
 .pl-dp-opt .tx .l{font-size:var(--pl-font-md);font-weight:600} .pl-dp-opt .tx .d{font-size:var(--pl-font-sm)}
 .pl-dp-cardid{display:inline-flex;align-items:center;border:1px solid var(--dsw-alias-border-l1);border-radius:var(--pl-radius-1);padding:1px 6px;font-family:ui-monospace,Menlo,monospace;font-size:var(--pl-font-sm);color:var(--dsw-alias-label-secondary)}
