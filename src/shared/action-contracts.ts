@@ -31,7 +31,7 @@ export const ACTION_PAYLOAD_SCHEMAS: Record<string, PayloadSchema> = {
   'task.create': { graphId: s(true), title: s(true) },
   'task.run': { taskId: s(), graphId: s(), title: s(), description: s(), sessionModels: o() },
   'task.start': { taskId: s(true) },
-  'task.update': { taskId: s(true) },
+  'task.update': { taskId: s(true), sessionModels: o() },
   'task.dir': { taskId: s(true) },
   'task.timeline': { taskId: s(true), cursor: s(), limit: s(), kind: s() },
   'task.note.get': { taskId: s(true) },

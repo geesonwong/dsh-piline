@@ -10,8 +10,8 @@
     "excluded": "品牌名 PiLine、DSH、Start/End/flow/rework 等协议词保留原文不设键；动态数据（Agent 名、任务标题、工作流名、模型名、Skill 名、工作区名、Cycle 名）不翻译",
     "combos": "组合行由键以 “ · ” 拼接，不单设键：工作流元信息「{n} 节点 · {n} 返工边 · {n} 个任务 · 更新 {age}」= workflows.nodeCount + workflows.reworkCount + workflows.taskCount + common.updatedAge；出边行「{target} · {kind}」= workflows.inspector.outEdgeItem；共享后缀 = common.sharedSuffix",
     "totals": {
-      "zh": 1137,
-      "en": 1137
+      "zh": 1140,
+      "en": 1140
     }
   },
   "zh": {
@@ -182,6 +182,9 @@
     "tasks.notSet": "不设置",
     "tasks.descLabel": "描述",
     "tasks.editTitle": "编辑任务 {id}",
+    "tasks.editModelsDesc": "已创建会话的模型不可改；未创建会话可调整，留空沿用默认。",
+    "tasks.editSessionCreated": "会话已创建",
+    "tasks.editSessionLockedHint": "会话已创建，默认模型已固定",
     "tasks.moreTools": "更多工具",
     "tasks.openWorkflowView": "工作流视图（整页实例画布）",
     "tasks.openWorkflowAria": "打开 {id} 工作流视图",
@@ -1321,6 +1324,9 @@
     "tasks.notSet": "Not set",
     "tasks.descLabel": "Description",
     "tasks.editTitle": "Edit task {id}",
+    "tasks.editModelsDesc": "Models of created sessions are fixed; sessions not yet created can be adjusted (empty follows the default).",
+    "tasks.editSessionCreated": "Session created",
+    "tasks.editSessionLockedHint": "Session created; default model is fixed",
     "tasks.moreTools": "More tools",
     "tasks.openWorkflowView": "Workflow view (full-page instance canvas)",
     "tasks.openWorkflowAria": "Open workflow view of {id}",

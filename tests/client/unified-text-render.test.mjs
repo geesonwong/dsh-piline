@@ -32,6 +32,7 @@ const ALLOWLIST = [
   { file: 'WorkflowInspector.tsx', why: '编辑态表单（textarea/FieldControl）' },
   { file: 'WorkspacePanel.tsx', why: 'C 类：编辑态表单（任务编辑 textarea）' },
   { file: 'NewTaskDialog.tsx', why: 'C 类：编辑态表单（新建任务）' },
+  { file: 'TaskEditDialog.tsx', why: 'C 类：编辑态表单（任务信息编辑，与 NewTaskDialog 同口径）' },
   { file: 'SkillConfigDialog.tsx', why: '数据组织（skills 索引构建），预览走 SkillsPage 统一入口' },
   { file: 'TasksView.tsx', why: 'C 类：任务标题控件与错误分支判断，无四类字段正文展示' },
   { file: 'InboxDock.tsx', why: '仅停靠栏筛选与计数；卡片正文由 DecisionPanel（B1）渲染' },

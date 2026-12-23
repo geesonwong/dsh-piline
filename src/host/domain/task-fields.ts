@@ -4,8 +4,9 @@ import { table, withImmediateTx, type Row } from '../core/db.js';
 import { type WorkspaceContext } from '../core/store-manager.js';
 import { getTaskById } from '../repo/execution-repo.js';
 import { recordRevision } from '../repo/session-repo.js';
+import { isProviderModel } from '../../shared/wf-validate.js';
 
-const TASK_EDITABLE_FIELDS = new Set(['title', 'description', 'priority', 'cycle', 'module']);
+const TASK_EDITABLE_FIELDS = new Set(['title', 'description', 'priority', 'cycle', 'module', 'sessionModels']);
 
 function normStr(v: Row, max: number, name: string, trim = true, req = false): string {
   const s = v == null ? '' : (trim ? String(v).trim() : String(v));
@@ -30,6 +31,17 @@ export const normalizeDescription = (v: Row, { required = false } = {}) => normS
 const PATCH_NORM: Record<string, (v: Row) => any> = {
   title: v => { const t = String(v || '').trim(); if (!t) throw new Error('title cannot be empty'); return t; },
   description: v => normalizeDescription(v), priority: v => normalizePriority(v), cycle: normalizeCycle, module: normalizeModule,
+  sessionModels: v => {
+    if (!v || typeof v !== 'object' || Array.isArray(v)) throw new PilineError('task/invalid-model', 'sessionModels must be an object mapping sessionKey to provider/model.', 400);
+    const out: Record<string, string> = {};
+    for (const [rawKey, rawVal] of Object.entries(v)) {
+      const key = String(rawKey).trim(); if (!key) continue;
+      const val = rawVal == null ? '' : String(rawVal).trim();
+      if (val && !isProviderModel(val)) throw new PilineError('task/invalid-model', `Session ${key} model "${val}" must be in provider/model format.`, 400);
+      out[key] = val;
+    }
+    return out;
+  },
 };
 
 export function pickTaskPatch(patch: Row = {}) {
@@ -50,5 +62,19 @@ export function updateTaskFieldsDomain(wctx: WorkspaceContext, actor: Row, p: Ro
 export function applyTaskPatchDomain(wctx: WorkspaceContext, task: Row, patch: Row, by: string) {
   const keys = Object.keys(patch);
   assertCond(keys.length, 'task/noop', 'No editable fields supplied.');
-  withImmediateTx(wctx.db, tx => { table(tx, 'tasks').patch(task.id, { ...patch, updated_at: Date.now() }); recordRevision(tx, { taskId: task.id, eventType: 'task.update', note: `${by} 修改：${keys.join(', ')}`, payload: { by, fields: keys } }); });
+  const { sessionModels, ...rest } = patch;
+  withImmediateTx(wctx.db, tx => {
+    /* 任务默认模型可改的前提：该会话实例的运行时会话还没创建（session_id 为空）。
+       已创建会话的模型已经写进 DSH 会话，后续不再允许改（界面也不再给可编辑字段）。 */
+    if (sessionModels !== undefined) {
+      for (const [key, model] of Object.entries(sessionModels as Record<string, string>)) {
+        const inst = table(tx, 'agent_sessions').findOne('task_id=? AND session_key=?', task.id, key);
+        assertCond(inst, 'task/invalid-model', `Session ${key} is not part of this task.`, 400);
+        assertCond(!inst.session_id, 'task/session-model-locked', `Session ${key} has already been created; its default model is fixed.`, 409);
+        table(tx, 'agent_sessions').patch(inst.id, { model });
+      }
+    }
+    table(tx, 'tasks').patch(task.id, { ...rest, updated_at: Date.now() });
+    recordRevision(tx, { taskId: task.id, eventType: 'task.update', note: `${by} 修改：${keys.join(', ')}`, payload: { by, fields: keys, ...(sessionModels !== undefined ? { sessionModels } : {}) } });
+  });
 }

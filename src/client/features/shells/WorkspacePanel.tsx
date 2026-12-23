@@ -1,12 +1,13 @@
 import React, { useState } from 'react';
 import { tr, useLang } from '../../i18n';
-import { agentById, priorityBadge, priorityLabel } from '../../lib/format';
+import { agentById, priorityLabel } from '../../lib/format';
 import { usePiline, useStoreTick } from '../../store/piline-store';
 import { runTaskFromPanel } from '../../bridge/resource';
 import { PromptDialog } from '../../components/Modal';
 import { TaskWorkspace } from '../tasks/TasksView';
 import { TaskDetailDrawer } from '../tasks/TaskDetailDrawer';
 import { NewTaskDialog } from '../tasks/NewTaskDialog';
+import { TaskEditDialog } from '../tasks/TaskEditDialog';
 import { DecisionPanel, decisionCards } from '../gate/DecisionPanel';
 import { WorkspaceSettingsPage } from '../settings/WorkspaceSettingsPage';
 import { WorkflowWorkspace } from '../workflows/WorkflowWorkspace';
@@ -48,7 +49,9 @@ export function WorkspacePanel({ sessionId, compact = false, ctx }: UiRow) {
     return r;
   };
   const saveTaskEdit = async (v: UiRow) => {
-    const r = await act('task.update', { taskId: editTask.id, title: v.title, description: v.description, priority: v.priority !== '' ? Number(v.priority) : null, cycle: v.cycle || null }, tr('toast.taskUpdated'));
+    const payload: UiRow = { taskId: editTask.id, title: v.title, description: v.description, priority: v.priority !== '' ? Number(v.priority) : null, cycle: v.cycle || null };
+    if (v.sessionModels) payload.sessionModels = v.sessionModels;
+    const r = await act('task.update', payload, tr('toast.taskUpdated'));
     if (!r.ok && /Unknown action/i.test(r.error || '')) { setToast({ text: tr('toast.updateUnsupported'), kind: 'error' }); return { ok: false }; }
     if (r.ok) setEditTask(null); return r;
   };
@@ -62,13 +65,7 @@ export function WorkspacePanel({ sessionId, compact = false, ctx }: UiRow) {
     tabsContent={TABS.map(key => <TabButton key={key} on={tab === key} onClick={() => switchTab(key)}>{key === 'tasks' ? <>{tr('nav.tabTasks')}{decisionCount ? <span className="pl-tab-badge">{decisionCount > 99 ? '99+' : decisionCount}</span> : null}</> : tr(TAB_I18N[key])}</TabButton>)}
     updatedAt={updatedAt} hasState={Boolean(state)} error={error} errorMessage={tr('toast.loadErrorTasks', { error })} onReload={reload} draftOpen={Boolean(dialog || editTask || newTaskOpen)} dataMovedText={tr('common.dataMovedGuard')}
     collapsibleTools topSlot={state ? <DecisionPanel /> : null} toast={toast} setToast={setToast} overlays={(editTask || newTaskOpen || dialog) ? <>
-      {editTask ? <PromptDialog heading={tr('tasks.editTitle', { id: editTask.displayId })} confirmText={tr('common.save')} busy={busy} onClose={() => setEditTask(null)} onSubmit={saveTaskEdit}
-        fields={[
-          { key: 'title', label: tr('tasks.titleField'), type: 'text', required: true, value: editTask.title },
-          { key: 'priority', label: tr('tasks.priorityField'), type: 'select', options: [{ value: '', label: tr('tasks.notSet') }, ...[0, 1, 2, 3, 4].map(p => ({ value: String(p), label: priorityLabel(p) }))], value: priorityBadge(editTask.priority) ? String(editTask.priority) : '' },
-          { key: 'cycle', label: tr('tasks.cycleField'), type: 'text', value: editTask.cycle || '' },
-          { key: 'description', label: tr('tasks.descLabel'), type: 'textarea', value: editTask.description || '' },
-        ]} /> : null}
+      {editTask ? <TaskEditDialog heading={tr('tasks.editTitle', { id: editTask.displayId })} task={editTask} instances={state?.instances || []} agents={state?.agents || []} sessionId={sessionId} busy={busy} onClose={() => setEditTask(null)} onSubmit={saveTaskEdit} /> : null}
       {newTaskOpen ? <NewTaskDialog published={publishedGraphs} agents={state?.agents || []} sessionId={sessionId} busy={busy} onClose={() => setNewTaskOpen(false)} onCreate={submitNewTask} onGoWorkflows={() => { setNewTaskOpen(false); setSelectedGraph(state?.graphs?.[0]?.id || null); setTab('workflows'); }} /> : null}
       {dialog ? <PromptDialog {...dialog} busy={busy} onClose={() => setDialog(null)} /> : null}</> : null}>
     {tab === 'tasks' && state ? <div className="pl-page pl-page-tasks"><TaskWorkspace state={state} agents={agents} openTask={(t: UiRow, tab?: string) => { setDetail(t); setDetailTab(typeof tab === 'string' && tab ? tab : null); }} openWorkflow={(id: string) => { setSelectedGraph(id); setTab('workflows'); }} createTask={() => setNewTaskOpen(true)} runTask={startTask} canvasTaskId={canvasTaskId} setCanvasTaskId={setCanvasTaskId} canvasTask={canvasTask} /></div> : null}

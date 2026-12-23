@@ -535,3 +535,5 @@ button.pl-pipe-col-head:hover{background:color-mix(in srgb,var(--dsw-alias-brand
 .pl-inbox-cards .pl-inbox-card{transition:transform var(--pl-dur-2) var(--pl-rowtrack-ease),box-shadow var(--pl-dur-2) var(--pl-rowtrack-ease),background var(--pl-dur-1),border-color var(--pl-dur-1),color var(--pl-dur-1),filter var(--pl-dur-1)}
 .pl-inbox-cards .pl-inbox-card:hover{transform:translateY(-2px);box-shadow:0 0 0 1px color-mix(in srgb,var(--pl-inbox-accent) 30%,transparent),var(--pl-inbox-lift-shadow)}
 @media (prefers-reduced-motion: reduce){.pl-inbox-cards .pl-inbox-card{transition:none}}
+/* T025 跟进：任务编辑里已创建会话的模型锁定提示。 */
+.pl-newtask-models-name .pl-session-locked-badge{margin-left:6px;flex:none}
