@@ -24,8 +24,7 @@ const ENTRY_RE = /renderMarkdown|PromptField/;
 /* 白名单：不在守卫范围的 .tsx，逐条带理由。三类：附录 A C 类（工作流定义/标题/编辑态）、纯数据或桥接文件、有专门守卫的文件。
    新增白名单条目必须出现在 diff 里可评审；新组件默认不在名单内（C-17/C-18 探针即依赖这一点）。 */
 const ALLOWLIST = [
-  { file: 'NodeTrack.tsx', why: '附录 A C 类：跑道卡 prompt 摘要是工作流定义展示' },
-  { file: 'FlowCanvasCore.tsx', why: '附录 A C 类：工作流画布节点的 prompt 摘要（编辑画布），同 NodeTrack' },
+  { file: 'FlowCanvasCore.tsx', why: '附录 A C 类：工作流画布节点的 prompt 摘要（编辑画布）' },
   { file: 'WorkflowCanvas.tsx', why: '同上：画布节点 prompt 摘要' },
   { file: 'WorkflowWorkspace.tsx', why: 'C 类：工作流定义的 description 列表摘要；如需接线由 Geeson 定（S4 报告带给）' },
   { file: 'WorkflowEditor.tsx', why: 'C 类：编辑器按钮 title 提示与发布检查文案' },

@@ -1,9 +1,9 @@
 # 待决策（闸门）（页面卡）
 
 - 页面标识：`gate`
-- 路由：任务页顶部 `DecisionPanel` 与底部停靠栏 `InboxDock`
+- 路由：任务页顶部 `DecisionPanel` 与底部待决策条 `InboxDock`（T025 起停靠栏外壳移除）
 - 入口文件：`src/client/features/gate/DecisionPanel.tsx`、`src/client/features/gate/InboxDock.tsx`
-- 最后更新：2026-12-22（T018）
+- 最后更新：2026-12-23（T025）
 
 ## 定位
 
@@ -34,6 +34,9 @@
 - 弹框背景分区带区标题与分割线：等待＝环节全览／交付内容／任务备注／决策记录；询问＝标题／内容。（T022 §9.A C-38.B）
 - 卡编号为标签样式（边框＋圆角＋内边距）；选项字母放大（micro×3.5）、无框、与两行文案垂直居中，标题/说明两行左对齐，选项行高 ≤58px（无字母选项 44–58px）。（T022 §9.A C-38.T / §10 C-44.2）
 - 三类决策卡草稿存浏览器本地存储：询问 `piline.askDraft.v1:<messageId>`、等待/受阻 `piline.gateDraft.v1:<taskId>:<nodeId>`（choice/dest/comment）；稍后／点外／Esc 收起保留、重开恢复；提交成功清掉；决策卡已不存在时丢弃。（T022 §8 C-39）
+- 待决策区去壳（T025）：底部停靠栏外壳已移除——折叠细栏、拖高度把手、键盘微调与展开/高度记忆都不存在；有卡时渲染「一行横向卡片（`inbox-row`，真横向滚动、不换行、单卡宽 ≤320px、全局最新在前）＋一行居中筛选按钮（`inbox-filters`，类型＝全部/受阻/重决策/轻询问，任务＝全部任务/各任务）」，无卡时整块不渲染、任务列表占满。（T025，验收契约 `.piline/tasks/261222-T025/验收/T025.md` §1 AC-7/AC-9）
+- 待决策卡类型标签固定右上角、与时间同侧，两者 top 距卡顶 ≤12px、标签右缘与时间左缘间距 ≤2px；卡片四行信息（任务／来源／摘要／页脚）不变。（T025，验收契约 §1 AC-8）
+- 测试锚点（T025 增补）：`inbox-row`、`inbox-card`（`data-kind`、`data-task-id`、`data-ts`）、`inbox-filters`、`inbox-filter`（`data-group`、`data-value`）。（T025）
 - 测试锚点：`chat-inbox-button`、`chat-inbox-badge`、`decision-dialog`、`decision-dialog-head`、`decision-dialog-detail-toggle`、`decision-option`（data-key）、`decision-multi-hint`、`decision-btn-later`。（T022）
 
 ## 跨页关系

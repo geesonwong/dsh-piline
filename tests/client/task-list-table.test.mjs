@@ -9,8 +9,6 @@ const resource = read('src/client/bridge/resource.tsx');
 const workspace = read('src/client/features/shells/WorkspacePanel.tsx');
 const drawer = read('src/client/features/tasks/TaskDetailDrawer.tsx');
 const prefs = read('src/client/store/prefs.tsx');
-const nodeTrackTsx = read('src/client/features/tasks/NodeTrack.tsx');
-const nodeTrackLib = read('src/client/lib/node-track.ts');
 const dockTsx = read('src/client/features/gate/InboxDock.tsx');
 const decisionTsx = read('src/client/features/gate/DecisionPanel.tsx');
 const libTs = read('src/client/lib/inbox-dock.ts');
@@ -55,8 +53,9 @@ test('最终 (a)：状态筛选菜单——.pl-status-opt 基础规则是横向�
   has(tasksCss, /(?:^|\n)\.pl-status-opt:hover\{[^}]*background:var\(--dsw-alias-bg-layer-2\)\}/, '悬停底色');
 });
 
-test('轮 26 ①：任务表格外层放开裁切，表格后是同高留白元素（滚动容器内真实内容）', () => {
+test('T025 C-28：列表底部不再保留展开用的预留空白（T1 Geeson 定不保留）', () => {
   assert.match(tasksView, /className="pl-card pl-ttable-card"/, '表格外层带 pl-ttable-card'); assert.match(tasksCss, /\.pl-card\.pl-ttable-card\{overflow:visible\}/, '表格外层不再 overflow:hidden');
-  assert.match(tasksCss, /\.pl-ttable-reserve\{flex:0 0 auto;height:var\(--pl-track-bottom-reserve\);pointer-events:none\}/, '表格后留白 = 底部预留令牌'); assert.match(tasksView, /<div className="pl-ttable-reserve" aria-hidden="true" \/>/, '留白元素渲染在表格后');
-  assert.match(tasksCss, /\.pl-task-group\{padding-bottom:var\(--pl-track-bottom-reserve\)/, '卡片视图分组仍留出底部空间'); assert.ok(!/\.pl-tv\{padding-bottom:var\(--pl-track-bottom-reserve\)\}/.test(tasksCss), '受约束的 .pl-tv 不再用 padding 充当滚动留白');
+  assert.equal(/pl-ttable-reserve/.test(tasksView), false, '表格后预留空白元素已删除'); assert.equal(/pl-ttable-reserve/.test(tasksCss), false, '预留空白样式已删除');
+  assert.equal(/--pl-track-bottom-reserve/.test(tasksCss), false, '预留令牌引用已删除'); assert.equal(/--pl-track-bottom-reserve/.test(tokensCss), false, '预留令牌已删除');
+  assert.match(tasksCss, /\.pl-task-group\{padding-bottom:0;margin-bottom:10px;/, '卡片视图分组不再留出底部空间');
 });
