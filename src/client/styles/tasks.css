@@ -548,3 +548,13 @@ button.pl-pipe-col-head:hover{background:color-mix(in srgb,var(--dsw-alias-brand
 .pl-owner-item-name{overflow:hidden;text-overflow:ellipsis}
 .pl-owner-item-sub{margin-left:auto;color:var(--dsw-alias-label-secondary);font-size:var(--pl-font-xs);overflow:hidden;text-overflow:ellipsis}
 .pl-owner-empty{padding:6px 7px;color:var(--dsw-alias-label-secondary);font-size:var(--pl-font-sm)}
+
+/* T025 M4：待决策区去壳——一行横向卡片（真横向滚动、不换行；单卡宽度 ≤320px）+ 一行居中筛选按钮；无卡时整块不渲染。 */
+.pl-inbox-strip{display:flex;flex-direction:column;gap:6px;padding:8px 12px;border-top:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1)}
+.pl-inbox-cards{display:flex;gap:8px;overflow-x:auto;padding-bottom:2px}
+.pl-inbox-cards .pl-inbox-card{flex:0 0 auto;width:min(300px,var(--pl-inbox-card-max));max-width:min(320px,var(--pl-inbox-card-max))}
+.pl-inbox-filters2{display:flex;justify-content:center;align-items:center;flex-wrap:wrap;gap:6px}
+/* C-17：标签与时间贴右上同侧——两者垂直居中对齐（top 相同且 ≤12px），标签右缘与时间左缘间距 ≤2px。 */
+.pl-inbox-cards .pl-inbox-card .pl-inbox-row.top{align-items:center}
+.pl-inbox-cards .pl-inbox-card .pl-inbox-card-at{line-height:16px}
+.pl-inbox-cards .pl-inbox-card .pl-inbox-card-kind + .pl-inbox-card-at{margin-left:-4px}
