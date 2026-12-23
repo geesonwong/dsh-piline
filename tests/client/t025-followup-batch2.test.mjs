@@ -26,26 +26,29 @@ test('点任务列表状态字段：打开任务侧边栏并激活动态页签�
   has(tasksCss, /\.pl-root \.pl-status-open:hover \.pl-tt-status \.txt\{color:var\(--dsw-alias-brand-primary\)\}/, '悬停有反馈');
 });
 
-test('Agent 头像种子：「换一个」下方的纯文本，无框无按钮；双击复制并给已复制提示；只读或无种子不显示', () => {
-  has(agentPage, /import \{ copyToClipboard \} from '\.\.\/\.\.\/bridge\/resource';/, '引入统一复制工具');
-  has(agentPage, /<div className="pl-avatar-side">[\s\S]*?data-testid="agent-btn-random-avatar"[\s\S]*?data-testid="agent-avatar-seed"[\s\S]*?onDoubleClick=\{copyAvatarSeed\}[\s\S]*?\{f\.avatarSeed\}<\/span>[\s\S]*?<\/div>/, '种子是「换一个」下方的纯文本，双击复制');
-  has(agentPage, /<span className="pl-avatar-seed" data-testid="agent-avatar-seed" title=\{tr\('agents\.avatarSeedHint'\)\} onDoubleClick=\{copyAvatarSeed\}>\{f\.avatarSeed\}<\/span>/, '展示的就是种子本身（纯文本、无「种子」前缀）');
-  assert.equal(/className="pl-mini pl-avatar-seed"/.test(agentPage), false, '不再是按钮样式');
-  has(agentPage, /const copyAvatarSeed = async \(\) => \{ if \(!f\.avatarSeed\) return; const ok = await copyToClipboard\(String\(f\.avatarSeed\)\); if \(ok\) setToast\?\.\(\{ text: tr\('agents\.avatarSeedCopied', \{ s: f\.avatarSeed \}\) \}\); \};/, '双击复制写剪贴板并给已复制 toast');
-  has(agentPage, /\{readOnly \? null : <div className="pl-avatar-side">/, '只读时不显示换一个与种子');
+test('Agent 头像种子：「换一个」左侧的输入框；换一个写入新种子、手改实时换头像、保存随 agent.save 落库；只读不显示', () => {
+  has(agentPage, /<span className="pl-avatar-side">\s*<input className="pl-avatar-seed" data-testid="agent-avatar-seed" value=\{f\.avatarSeed \|\| ''\} maxLength=\{64\} placeholder=\{tr\('agents\.avatarSeedPlaceholder'\)\} aria-label=\{tr\('agents\.avatarSeedLabel'\)\} onChange=\{e => set\('avatarSeed', e\.target\.value\)\} \/>\s*<button className="pl-mini" data-testid="agent-btn-random-avatar" onClick=\{shuffleAvatar\}>\{tr\('common\.shuffle'\)\}<\/button>\s*<\/span>/, '输入框在换一个左侧；onChange 写 avatarSeed');
+  has(agentPage, /const shuffleAvatar = \(\) => \{ setF\(p => \(\{ \.\.\.p, avatarSeed: randomSeed\(\) \}\)\); setDirty\(true\); \};/, '换一个把随机种子写入输入框');
+  has(agentPage, /avatarSeed: f\.avatarSeed \|\| agentKeyOf\(f\.displayName\), avatarColor:/, '保存载荷带 avatarSeed（随 agent.save 落库）');
+  has(agentPage, /<Avatar agent=\{\{ \.\.\.agent, \.\.\.f, avatarSeed: f\.avatarSeed, avatarColor: f\.avatarColor \}\} size="big" \/>/, '头像实时用 f.avatarSeed 渲染');
+  has(agentPage, /\{readOnly \? null : <span className="pl-avatar-side">/, '只读时不显示输入框与换一个');
+  assert.equal(/agent-avatar-seed[^>]*onDoubleClick/.test(agentPage), false, '不再用双击复制');
   const agentsCss = read('src/client/styles/agents-skills.css');
-  has(agentsCss, /\.pl-agent-identity \.pl-avatar-side\{display:flex;flex-direction:column;align-items:flex-end;gap:4px;flex:none\}/, '侧栏纵向排列（按钮在上、种子在下）');
-  has(agentsCss, /\.pl-agent-identity \.pl-avatar-seed\{font-size:var\(--pl-font-xs\);line-height:1\.3;color:var\(--dsw-alias-label-secondary\);cursor:text;user-select:text;-webkit-user-select:text;white-space:nowrap\}/, '种子是可选中的纯文本（无边框无底色）');
+  has(agentsCss, /\.pl-agent-identity \.pl-avatar-side\{display:flex;flex-direction:row;align-items:center;gap:6px;flex:none\}/, '输入框与换一个横排（输入框在左）');
+  has(agentsCss, /\.pl-agent-identity \.pl-avatar-seed\{width:96px;height:22px;padding:0 8px;border:1px solid var\(--dsw-alias-border-l1\);border-radius:var\(--pl-radius-1\);background:var\(--dsw-alias-bg-layer-1\);color:var\(--dsw-alias-label-primary\);font-family:inherit;font-size:var\(--pl-font-xs\);min-width:0;outline:none\}/, '输入框样式走令牌');
+  has(agentsCss, /\.pl-agent-identity \.pl-avatar-seed:focus\{border-color:var\(--dsw-alias-brand-primary\)\}/, '聚焦有反馈');
 });
 
 test('新增字典键 zh/en 成对非空且占位符一致', () => {
-  for (const k of ['tasks.statusOpen', 'agents.avatarSeedHint', 'agents.avatarSeedCopied']) {
+  for (const k of ['tasks.statusOpen', 'agents.avatarSeedLabel', 'agents.avatarSeedPlaceholder']) {
     assert.ok(dict.zh[k] && dict.en[k], `${k} 在 zh/en 都有`);
     assert.equal(dict.zh[k], dict.zh[k].trim()); assert.equal(dict.en[k], dict.en[k].trim());
   }
-  assert.equal(dict.zh['agents.avatarSeedHint'], '双击复制');
-  assert.equal(dict.en['agents.avatarSeedHint'], 'Double-click to copy');
-  assert.equal(dict.zh['agents.avatarSeedCopied'], '已复制 {s}');
-  assert.equal(dict.en['agents.avatarSeedCopied'], 'Copied {s}');
-  assert.equal(dict.zh['agents.avatarSeed'], undefined, '种子直接展示，不再有「种子 {s}」前缀键');
+  assert.equal(dict.zh['agents.avatarSeedLabel'], '头像种子');
+  assert.equal(dict.en['agents.avatarSeedLabel'], 'Avatar seed');
+  assert.equal(dict.zh['agents.avatarSeedPlaceholder'], '输入头像种子');
+  assert.equal(dict.en['agents.avatarSeedPlaceholder'], 'Avatar seed');
+  for (const k of ['agents.avatarSeed', 'agents.avatarSeedHint', 'agents.avatarSeedCopied']) {
+    assert.equal(dict.zh[k], undefined, `${k} 不再使用`);
+  }
 });

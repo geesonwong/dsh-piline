@@ -11,7 +11,6 @@ import { EmptyState, FilterBar, SectionHead } from '../../components/FormKit';
 import { ConfirmButton, PromptField, TemplateModal } from '../../components/Modal';
 import { Avatar } from '../../components/Avatar';
 import { BackIcon } from '../../components/Icons';
-import { copyToClipboard } from '../../bridge/resource';
 import { SkillConfigDialog } from '../../components/SkillConfigDialog';
 import { parseOwnedSkills } from '../../../shared/owned-skills';
 import { AgentChatButton, AgentChatModal, AgentRecentChats } from './AgentChat';
@@ -20,7 +19,7 @@ export function AgentPage(props: UiRow) {
   const panel = usePanel(), { graphs, copyAgent, chats, models, efforts } = props;
   const scope = props.scope ?? panel?.scope ?? 'workspace', sessionId = props.sessionId ?? panel?.sessionId, chatSessionId = props.chatSessionId ?? panel?.sessionId;
   const agents = agentListOf(props.agents ?? panel?.agents);
-  const act = props.act ?? panel?.act, busy = props.busy ?? panel?.busy ?? false, ctx = props.ctx ?? panel?.ctx, setToast = props.setToast ?? panel?.setToast;
+  const act = props.act ?? panel?.act, busy = props.busy ?? panel?.busy ?? false, ctx = props.ctx ?? panel?.ctx;
   const [query, setQuery] = useState(''), [detail, setDetail] = useState<{ agent: UiRow | null; isNew: boolean; initialKind: string } | null>(null);
   const [catalog, setCatalog] = useState<{ providers: UiRow[]; skills: UiRow[] }>({ providers: [], skills: [] }), [tplOpen, setTplOpen] = useState(false), [tplPicked, setTplPicked] = useState<string | null>(null);
   /* v29 直接对话弹框：数据源在本页（catalog / 模型记忆 / 思考强度 / 绑定会话）。浮层经 OverlaySlot 挂载，
@@ -41,7 +40,7 @@ export function AgentPage(props: UiRow) {
   const sortList = (list: UiRow[]) => [...list].sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')) || String(a.displayName || a.name || '').localeCompare(String(b.displayName || b.name || '')));
   const localList = sortList(local.filter(match)), globalList = sortList(global.filter(match));
   const open = (agent: UiRow | null, isNew = false, initialKind = 'agent') => setDetail({ agent, isNew, initialKind }), onCopy = (agent: UiRow) => copyAgent?.(agent);
-  if (detail) return <div className="pl-agent-page"><div className="pl-agent-body"><AgentProfile agent={detail.agent} isNew={detail.isNew} initialKind={detail.initialKind} scope={scope} graphs={graphs} act={act} busy={busy} catalog={catalog} sessionId={chatSessionId || sessionId} onClose={() => setDetail(null)} onCopy={onCopy} chats={chats} ctx={ctx} onChat={setChatAgent} setToast={setToast} /></div>{chatModal}</div>;
+  if (detail) return <div className="pl-agent-page"><div className="pl-agent-body"><AgentProfile agent={detail.agent} isNew={detail.isNew} initialKind={detail.initialKind} scope={scope} graphs={graphs} act={act} busy={busy} catalog={catalog} sessionId={chatSessionId || sessionId} onClose={() => setDetail(null)} onCopy={onCopy} chats={chats} ctx={ctx} onChat={setChatAgent} /></div>{chatModal}</div>;
 
   /* v0.3.0 M2 / v0.4 M10：工作区只列自有 Agent，分组标题为 Agents（不误用工作流的 workflows.groupOwn）。 */
   const groups = scope === 'global' ? [{ key: 'global', title: tr('workflows.templateGroup'), list: globalList }] : [{ key: 'local', title: tr('agents.groupOwn'), list: localList }];
@@ -150,7 +149,7 @@ function PalettePicker({ value, onPick }: { value?: string; onPick: (c: string) 
   );
 }
 
-export function AgentProfile({ agent, isNew, scope, graphs, act, busy, catalog, onClose, onCopy, initialKind, sessionId, chats, ctx, onChat, setToast }: UiRow) {
+export function AgentProfile({ agent, isNew, scope, graphs, act, busy, catalog, onClose, onCopy, initialKind, sessionId, chats, ctx, onChat }: UiRow) {
   const shared = scope !== 'global' && agent && isShared(agent.id), readOnly = Boolean(shared);
   const [f, setF] = useState(() => {
     const displayName = agent?.displayName || agent?.name || '', avatarSeed = agent?.avatarSeed || agent?.name || '';
@@ -161,8 +160,7 @@ export function AgentProfile({ agent, isNew, scope, graphs, act, busy, catalog, 
   const set = (k: string, v: unknown) => { setF(p => ({ ...p, [k]: v })); setDirty(true); };
   /* T022：「随机头像」只换图案（seed），不再动底色（需求 2.1）。 */
   const shuffleAvatar = () => { setF(p => ({ ...p, avatarSeed: randomSeed() })); setDirty(true); };
-  /* T025 跟进：头像是「换一个」下方的纯文本种子（换到满意的图案后方便留存 / 复用）；双击复制并给已复制提示。 */
-  const copyAvatarSeed = async () => { if (!f.avatarSeed) return; const ok = await copyToClipboard(String(f.avatarSeed)); if (ok) setToast?.({ text: tr('agents.avatarSeedCopied', { s: f.avatarSeed }) }); };
+  /* T025 跟进：头像种子是「换一个」左侧的输入框——换一个会写入新种子，手改输入框实时换头像，保存随 agent.save 落库。 */
 
   const slugInvalid = !human && !AGENT_SLUG_RE.test(String(f.slug || ''));
   const save = async () => {
@@ -200,10 +198,10 @@ export function AgentProfile({ agent, isNew, scope, graphs, act, busy, catalog, 
       <div className="pl-agent-block">
         <div className="pl-agent-identity"><span data-testid="agent-avatar" className="pl-agent-avatar-slot"><Avatar agent={{ ...agent, ...f, avatarSeed: f.avatarSeed, avatarColor: f.avatarColor }} size="big" /></span>
           <div className="who"><div className="n">{f.displayName || tr('common.unnamed')}</div><div className="s">{human ? tr('agents.humanGateBadge') : (f.slug || agent?.name || '—')}</div></div>
-          {readOnly ? null : <div className="pl-avatar-side">
+          {readOnly ? null : <span className="pl-avatar-side">
+            <input className="pl-avatar-seed" data-testid="agent-avatar-seed" value={f.avatarSeed || ''} maxLength={64} placeholder={tr('agents.avatarSeedPlaceholder')} aria-label={tr('agents.avatarSeedLabel')} onChange={e => set('avatarSeed', e.target.value)} />
             <button className="pl-mini" data-testid="agent-btn-random-avatar" onClick={shuffleAvatar}>{tr('common.shuffle')}</button>
-            {f.avatarSeed ? <span className="pl-avatar-seed" data-testid="agent-avatar-seed" title={tr('agents.avatarSeedHint')} onDoubleClick={copyAvatarSeed}>{f.avatarSeed}</span> : null}
-          </div>}</div>
+          </span>}</div>
         {readOnly ? null : <PalettePicker value={f.avatarColor} onPick={(c: string) => set('avatarColor', c)} />}
         <div className="pl-agent-form">
           <div className="field"><label>{tr('agents.nameField')}</label><input value={f.displayName} disabled={readOnly} placeholder={tr('agents.namePlaceholder')} onChange={e => { if (!slugTouched) setF(p => ({ ...p, displayName: e.target.value, slug: slugifyName(e.target.value) })); else set('displayName', e.target.value); }} /></div>
