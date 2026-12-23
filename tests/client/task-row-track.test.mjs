@@ -42,5 +42,5 @@ test('T025 M1：行首不再有三角展开控件；标题 / 编号 / 负责人 
   assert.equal(tasksView.includes('pl-tt-exp'), false, '卡片行首三角展开控件已移除');
   has(tasksView, /\.pl-tt-title,\.pl-tc-title,\.pl-id-copy,\.pl-progress-btn/, '行内控件豁免起跑');
   has(tasksView, /data-testid="tasks-progress-button"/, '进度入口锚点');
-  has(tasksView, /e\.stopPropagation\(\); openTask\(t\)/, '进度入口不触发行选中');
+  has(tasksView, /e\.stopPropagation\(\); saveDrawerTab\('d'\); openTask\(t, 'd'\)/, '进度入口不触发行选中（T025 M2：带期望页签打开抽屉）');
 });
