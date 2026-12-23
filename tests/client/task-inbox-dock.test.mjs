@@ -27,13 +27,14 @@ test('T025 M4（C-18）：无卡时整块不渲染，不留收起壳', () => {
 
 test('T025 M4（C-15）：一行横向卡片（inbox-row）+ 一行居中筛选（inbox-filters）', () => {
   has(dockTsx, /className="pl-inbox-cards" data-testid="inbox-row"/, '卡片行锚点');
-  has(dockTsx, /className="pl-inbox-filters2" data-testid="inbox-filters" role="group"/, '筛选行锚点');
+  has(dockTsx, /className="pl-inbox-filters" data-testid="inbox-filters" role="group"/, '筛选行锚点');
   const cards = rule('pl-inbox-cards');
   has(cards, /display:flex/, '卡片一行排布'); has(cards, /overflow-x:auto/, '卡片行真横向滚动');
   assert.equal(cards.includes('flex-wrap'), false, '不换行（C-15 断言 4）');
   assert.ok(tasksCss.includes('max-width:min(320px,var(--pl-inbox-card-max))'), '单卡宽度 ≤320px（C-15 断言 3）');
-  const filters = rule('pl-inbox-filters2');
+  const filters = rule('pl-inbox-filters');
   has(filters, /justify-content:center/, '筛选按钮居中（C-15 断言 5）');
+  assert.equal(/flex-wrap:wrap/.test(rule('pl-inbox-filters')) && /flex:0 0 auto/.test(rule('pl-inbox-filters')), false, '旧停靠栏筛选规则已删除，同名新规则不残留旧属性');
   has(rule('pl-task-main'), /flex:1/, '任务列表占满（随 InboxDock 为 null 自然回收）');
 });
 
