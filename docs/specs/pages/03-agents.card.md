@@ -27,7 +27,7 @@
 - 头像图案统一为 DiceBear 11.x `jonna` 风格，所有 Agent 与真人一起换。（T022，`src/client/components/Avatar.tsx`）
 - 底色是三套用户可选色板（波普／马卡龙／霓虹，各 8 色共 24 值），取值单点在 `src/client/lib/avatar-palette.ts`；改色先改需求文档 §2.1 再改该模块。（T022）
 - 「随机头像」只换头像图案（seed），不改底色；已保存的底色（含色板外旧值）原样显示、不迁移；未手选底色的 Agent 按名字稳定推导出色板内的固定色，不随刷新改变。（T022）
-- 编辑态头像旁显示头像种子（`种子 {seed}`），点击复制到剪贴板并短暂显示「已复制 {seed}」；只读（共享）或无种子时不显示。（T025 跟进 `d0d1332`）
+- 编辑态在「换一个」按钮下方以纯文本显示头像种子（直接显示 seed 值，无框无底色、可选中），双击复制到剪贴板并提示「已复制 {seed}」；只读（共享）或无种子时不显示。（T025 跟进 `d0d1332`；2026-12-23 按 Geeson 反馈改为按钮下方纯文本＋双击复制）
 - 工作区真人沿用旧克隆 id（`clone:agent:Geeson`）时 `agent.save` 必须放行（列表/工作流已有豁免，保存补上）；`clone:`/`shared:` 的机器 Agent 只读判定不变。（T025 跟进 `d0d1332`）
 - 色板数据模块是「HEX 只出现在令牌层」的登记例外：色板是用户可选数据，字面量只允许集中在 avatar-palette.ts。（T022，待 Geeson 在 S4 拍板成文）
 - 测试锚点：`agent-avatar`、`agent-btn-random-avatar`、`agent-palette`、`agent-palette-group`（data-set=pop/macaron/neon）、`agent-palette-swatch`（data-color=HEX）。（T022）
