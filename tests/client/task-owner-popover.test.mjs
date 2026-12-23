@@ -28,9 +28,10 @@ test('T025 M3：浮层走 useOutsideClose（点外 + Esc + resize），fixed 定
   has(popover, /el\.closest\('\.pl-root'\)/, '夹取到插件面板可视区（C-12 断言 2）');
 });
 
-test('T025 M3：悬停 1 秒出现、移开 200ms 内消失、点击切换；条目点击直达会话', async () => {
+test('T025 M3：悬停 1 秒出现、出现后常驻（离开不关）、点击切换；条目点击直达会话', async () => {
   has(tasksView, /setTimeout\(\(\) => \{ ownerTimer\.current = null; setOwnerPop\(\{ t, \.\.\.ownerAnchor\(el\) \}\); \}, 1000\)/, '悬停 1 秒出现（契约口径约 1 秒）');
-  has(tasksView, /ownerCloseTimer\.current = setTimeout\(\(\) => \{ ownerCloseTimer\.current = null; setOwnerPop\(null\); \}, 200\)/, '移开 200ms 内消失（≤300ms 口径）');
+  assert.equal(/ownerCloseTimer/.test(tasksView), false, '缺陷修复（Geeson 12:27）：浮层不再因鼠标离开关闭（C-12 断言 3 改口径）');
+  has(tasksView, /const ownerLeave = \(\) => \{\s*if \(ownerTimer\.current\) \{ clearTimeout\(ownerTimer\.current\); ownerTimer\.current = null; \}/, '离开只清未触发的悬停计时器');
   has(tasksView, /setOwnerPop\(p => \(p && p\.t\.id === t\.id \? null : \{ t, \.\.\.ownerAnchor\(el\) \}\)\)/, '点击切换（开/关）');
   const { openAgentSessionWithToast } = await loadResourceModule();
   const calls = [], toasts = [];

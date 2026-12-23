@@ -75,3 +75,12 @@ test('T025 M2（D-S2-1）：点「进度」= 切「节点流程」页签并更�
   has(workspacePanel, /openTab=\{detailTab\} instances=\{state\.instances\}/, '抽屉收到期望页签与实例（环节会话 id 来源）');
   has(drawer, /useEffect\(\(\) => \{ if \(typeof openTab === 'string' && openTab\) \{ setTab\(openTab\); saveDrawerTab\(openTab\); \} \}, \[openTab\]\)/, 'openTab 变化时切换页签并写记忆；不变时不覆盖手动切换');
 });
+
+test('T025 C-29：节点流程页签内容区可滚动——.pl-flow-list 自己是滚动容器，不改 .pl-pane-fill', () => {
+  const tasksCss = read('src/client/styles/tasks.css');
+  const list = /(?:^|\n)\.pl-flow-list\{([^}]*)\}/.exec(tasksCss)?.[1] || '';
+  has(list, /flex:1 1 auto;min-height:0;overflow-y:auto/, '列表区 flex 填充 + min-height 0 + overflow-y auto（自身可滚）');
+  has(list, /overscroll-behavior:contain/, '滚动链不外溢到整页');
+  const fill = /(?:^|\n)\.pl-pane-fill\{([^}]*)\}/.exec(tasksCss)?.[1] || '';
+  has(fill, /overflow:hidden/, '.pl-pane-fill 保持 overflow:hidden（其他页签滚动行为不变，不给整页解锁）');
+});
