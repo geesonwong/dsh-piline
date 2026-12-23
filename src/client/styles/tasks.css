@@ -76,6 +76,12 @@
 /* 调整 34/38：出场动画——奔跑从最左端（translateX(0)）过渡到锚点，1 秒；插旗 / 打坐从目标位置左侧 200px 处进入，0.2 秒到位；进入常规定位后走下面的 .5s。 */
 /* v0.5 调整 15：小人本体改由 .pl-runclip* 画（见本文件末尾）；旧关节小人与 CSS 画的那套扬灰粒子已删除，扬灰由素材自带。 */
 .pl-task-progress-cells{display:flex;align-items:center;gap:2px;width:100%;height:7px}
+.pl-track-pcell.tone-success,.pl-rowtrack-seg.tone-success{--pl-track-tone:var(--pl-track-success)}
+.pl-track-pcell.tone-current,.pl-rowtrack-seg.tone-current{--pl-track-tone:var(--pl-track-current)}
+.pl-track-pcell.tone-warn,.pl-rowtrack-seg.tone-warn{--pl-track-tone:var(--pl-track-warn)}
+.pl-track-pcell.tone-danger,.pl-rowtrack-seg.tone-danger{--pl-track-tone:var(--pl-track-danger)}
+.pl-track-pcell.tone-off,.pl-rowtrack-seg.tone-off{--pl-track-tone:var(--pl-track-off)}
+.pl-track-pcell.tone-skip,.pl-rowtrack-seg.tone-skip{--pl-track-tone:var(--pl-track-skip)}
 .pl-track-pcell{display:block;flex:1 1 0;min-width:3px;height:100%;border-radius:2px;background:var(--pl-track-pcell-off)}
 .pl-track-pcell.lit{background:var(--pl-track-tone);box-shadow:0 0 4px color-mix(in srgb,var(--pl-track-tone) 55%,transparent)}
 .pl-track-pcell.is-dim{background:color-mix(in srgb,var(--pl-track-tone) 45%,var(--pl-track-pcell-off))}
@@ -234,7 +240,6 @@ button.pl-flow-owner:hover{text-decoration:underline;text-underline-offset:2px}
 /* ── 待决策停靠栏（调整 23）：固定在任务页底部。折叠 = 一条细栏（36px）显示各类数量，整条可点；展开 = 可拖动上边缘调高度的竖向卡片列表。
    卡片本体沿用下面 .pl-inbox-card 的样式，这里只把它拉成整行宽度。 ───────────────────────── */
 /* 窄视图：卡片最小宽度降到占满整行 */
-.pl-inbox-filters{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-start;gap:var(--pl-space-1);flex:0 0 auto;padding:var(--pl-space-1) var(--pl-space-3) var(--pl-space-2)}
 .pl-inbox-sep{flex:0 0 auto;width:1px;height:16px;margin:0 var(--pl-space-1);background:var(--dsw-alias-border-l2)}
 .pl-inbox-chip{display:inline-flex;align-items:center;flex:none;height:22px;padding:0 var(--pl-space-2);border:1px solid var(--dsw-alias-border-l1);border-radius:var(--pl-radius-1);background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:var(--pl-font-xs);white-space:nowrap;cursor:pointer}
 .pl-inbox-chip:hover{border-color:var(--dsw-alias-border-l2);color:var(--dsw-alias-label-primary)}
@@ -459,7 +464,7 @@ button.pl-pipe-col-head:hover{background:color-mix(in srgb,var(--dsw-alias-brand
 .pl-inbox-strip{display:flex;flex-direction:column;gap:6px;padding:8px 12px;border-top:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1)}
 .pl-inbox-cards{display:flex;gap:8px;overflow-x:auto;padding-bottom:2px}
 .pl-inbox-cards .pl-inbox-card{flex:0 0 auto;width:min(300px,var(--pl-inbox-card-max));max-width:min(320px,var(--pl-inbox-card-max))}
-.pl-inbox-filters2{display:flex;justify-content:center;align-items:center;flex-wrap:wrap;gap:6px}
+.pl-inbox-filters{display:flex;justify-content:center;align-items:center;flex-wrap:wrap;gap:6px}
 /* C-17：标签与时间贴右上同侧——两者垂直居中对齐（top 相同且 ≤12px），标签右缘与时间左缘间距 ≤2px。 */
 .pl-inbox-cards .pl-inbox-card .pl-inbox-row.top{align-items:center}
 .pl-inbox-cards .pl-inbox-card .pl-inbox-card-at{line-height:16px}

@@ -32,7 +32,7 @@ export function InboxDock({ state }: { state: UiRow; panelHeight?: number | null
     <div className="pl-inbox-cards" data-testid="inbox-row">
       {sorted.map((c) => <InboxCard key={c.key} card={c} />)}
     </div>
-    <div className="pl-inbox-filters2" data-testid="inbox-filters" role="group" aria-label={tr('inbox.dock.filterLabel')}>
+    <div className="pl-inbox-filters" data-testid="inbox-filters" role="group" aria-label={tr('inbox.dock.filterLabel')}>
       {KIND_FILTERS.map((k) => { const on = kind === k, n = k === 'all' ? total : counts[k]; return (
         <button type="button" key={k} className={'pl-inbox-chip' + (on ? ' on' : '')} data-testid="inbox-filter" data-group="type" data-value={k} aria-pressed={on} onClick={() => setKind(k)}>{k === 'all' ? tr('inbox.dock.all') : label(k)} {n}</button>); })}
       <span className="pl-inbox-sep" role="separator" aria-label={tr('inbox.dock.taskLabel')} />
