@@ -244,33 +244,31 @@ function DrawerFlow({ nodes, agents, instances, ctx, setToast }: { nodes: UiRow[
       const ownerAgent: AgentLike | null = isHuman
         ? { name: nodeAssignee || label, displayName: nodeAssignee || label, avatarSeed: n.assigneeAvatarSeed as string | undefined, avatarColor: n.assigneeAvatarColor as string | undefined, kind: 'human' }
         : who;
-      const segs: React.ReactNode[] = [];
-      if (durText) segs.push(<span key="dur">{tr('tasks.track.duration', { d: durText })}</span>);
-      if (timing.startedAt != null) segs.push(<span key="start">{tr('tasks.track.started', { t: timeLabel(timing.startedAt) })}</span>);
-      if (timing.completedAt != null) segs.push(<span key="end">{friendlyTimeText(timing.completedAt)}</span>);
       const cls = 'pl-flow-card' + (kind === 'done' ? ' is-done' : kind === 'cur' ? ' is-cur' : '') + (disp === 'blocked' ? ' is-blocked' : '') + (disp === 'awaiting' ? ' is-awating' : '');
       return (<React.Fragment key={String(n.id ?? i)}>
         <div className={cls} data-testid="tasks-flow-card" data-index={String(i + 1)} data-kind={kind} aria-current={cur ? 'step' : undefined}>
           <div className="pl-flow-rail">
             <span className="pl-flow-dot" aria-hidden="true"><span className="pl-flow-dot-in" /></span>
-            {i < list.length - 1 ? <span className={'pl-flow-arrow' + (kind === 'done' ? ' is-done' : '')} data-testid="tasks-flow-arrow" aria-hidden="true" /> : null}
           </div>
+          {i < list.length - 1 ? <span className={'pl-flow-arrow' + (kind === 'done' ? ' is-done' : '')} data-testid="tasks-flow-arrow" aria-hidden="true" /> : null}
           <div className="pl-flow-main">
             <div className="pl-flow-head">
               <span className="pl-flow-name" title={String(n.name || '')}>{String(n.displayId ? `${n.displayId} ` : '')}{String(n.name || '')}</span>
               <span className="pl-flow-pill"><span className="pl-flow-dot-in" aria-hidden="true" />{statusWord}</span>
             </div>
-            <div className="pl-flow-meta">
+            <div className="pl-flow-owner-row">
               {label ? (
                 <button type="button" className={'pl-flow-owner' + (sid ? '' : ' is-static')}
                   title={sid ? tr('tasks.detail.openSession') : tr('tasks.track.noSession')}
                   aria-label={sid ? tr('tasks.openNodeSession', { name: label }) : label}
                   onClick={e => { e.stopPropagation(); if (sid) openSession(sid); }}>
-                  {ownerAgent ? <Avatar agent={ownerAgent as unknown as UiRow} size={18} /> : null}<span className="pl-flow-owner-name">{label}</span>
+                  {ownerAgent ? <Avatar agent={ownerAgent as unknown as UiRow} size={36} /> : null}<span className="pl-flow-owner-name">{label}</span>
                 </button>
               ) : null}
-              {segs.map((seg, k) => (<React.Fragment key={k}>{(k > 0 || label) ? <span className="pl-flow-sep" aria-hidden="true">·</span> : null}{seg}</React.Fragment>))}
             </div>
+            {durText ? <div className="pl-flow-row"><span className="pl-flow-row-k">{tr('tasks.flow.duration')}</span><span className="pl-flow-row-v">{durText}</span></div> : null}
+            {timing.startedAt != null ? <div className="pl-flow-row"><span className="pl-flow-row-k">{tr('tasks.flow.started')}</span><span className="pl-flow-row-v">{timeLabel(timing.startedAt)}</span></div> : null}
+            {timing.completedAt != null ? <div className="pl-flow-row"><span className="pl-flow-row-k">{tr('tasks.flow.completed')}</span><span className="pl-flow-row-v">{friendlyTimeText(timing.completedAt)}</span></div> : null}
             {promptText ? <div className="pl-flow-desc" title={promptText}>{promptText}</div> : null}
           </div>
         </div>
