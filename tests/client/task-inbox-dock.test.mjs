@@ -38,7 +38,7 @@ test('T025 M4（C-15）：一行横向卡片（inbox-row）+ 一行居中筛选�
 });
 
 test('T025 M4：卡片锚点 data-kind / data-task-id / data-ts；最新在前；卡片本体复用 InboxCard', () => {
-  has(decisionTsx, /data-kind=\{card\.kind\} data-task-id=\{card\.taskId\} data-ts=\{String\(Number\(card\.at\) \|\| 0\)\}/, '卡片三锚点');
+  has(decisionTsx, /data-testid="inbox-card" data-kind=\{card\.kind\} data-task-id=\{card\.taskId\} data-ts=\{String\(Number\(card\.at\) \|\| 0\)\}/, '卡片锚点 testid + 三属性（契约 §0.2 inbox-card）');
   has(dockTsx, /\[\.\.\.shown\]\.sort\(\(a, b\) => tsOf\(b\.at\) - tsOf\(a\.at\)\)/, '全局按时间倒序（最新在前，C-15 断言 2）');
   has(dockTsx, /<InboxCard key=\{c\.key\} card=\{c\} \/>/, '卡片本体复用，四行信息不重做');
   assert.equal(/pl-inbox-card-kind/.test(decisionTsx.split('pl-inbox-row top')[1]?.split('pl-inbox-row src')[0] || ''), true, '类型标签仍在首行');
