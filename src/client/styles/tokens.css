@@ -18,7 +18,7 @@
 .pl-root,.pl-overlay-host{
  --pl-space-1:4px; --pl-space-2:8px; --pl-space-3:12px; --pl-space-4:16px; --pl-space-5:22px; --pl-radius-1:6px; --pl-radius-2:8px; --pl-radius-3:12px;
  --pl-font-micro:9.5px; --pl-font-xs:10.5px; --pl-font-sm:11.5px; --pl-font-md:12.5px; --pl-font-sec:13px; --pl-font-lg:14px; --pl-font-xl:17px; --pl-font-2xl:20px;
- --pl-shadow-1:0 1px 2px rgba(0,0,0,.06),0 1px 3px rgba(0,0,0,.04); --pl-shadow-2:0 6px 18px rgba(0,0,0,.10); --pl-line-height:1.5; --pl-dur-1:120ms; --pl-rowtrack-dur:250ms; --pl-rowtrack-ease:cubic-bezier(.2,.7,.3,1); --pl-dur-2:200ms; --pl-indent-step:12px;
+ --pl-shadow-1:0 1px 2px rgba(0,0,0,.06),0 1px 3px rgba(0,0,0,.04); --pl-shadow-2:0 6px 18px rgba(0,0,0,.10); --pl-line-height:1.5; --pl-dur-1:120ms; --pl-flow-name-fs:15px; /* T025 方案 A：节点流程环节名（原型 15px/600，现有字号档无 15） */ --pl-rowtrack-dur:250ms; --pl-rowtrack-ease:cubic-bezier(.2,.7,.3,1); --pl-dur-2:200ms; --pl-indent-step:12px;
  /* 调整 37 定稿：优先级固定色值（两主题相同、不用透明度）；hex 只允许出现在这里（令牌层）。 */
  --pl-pri-p0-bg:#F5222D; --pl-pri-p0-fg:#FFFFFF; --pl-pri-p1-bg:#FB6570; --pl-pri-p1-fg:#FFFFFF; --pl-pri-p2-bg:#FDAEB4; --pl-pri-p2-fg:#3A0A0E;
  --pl-pri-p3-bg:#FCD9DC; --pl-pri-p3-fg:#5C1A20; --pl-pri-p4-bg:#FFFFFF; --pl-pri-p4-fg:#1C1A17; --pl-pri-p4-border:#C9C4BB; --pl-scope-own:var(--dsw-alias-brand-primary); --pl-scope-global:color-mix(in srgb,var(--dsw-alias-brand-primary) 45%,var(--dsw-alias-label-secondary));

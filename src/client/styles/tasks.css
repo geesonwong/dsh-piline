@@ -193,43 +193,48 @@
 .pl-drawer-panes{flex:1 1 auto;min-height:0;position:relative} .pl-pane{position:absolute;inset:0;overflow:auto;padding:14px 18px 18px}
 .pl-pane-fill{padding:10px 14px 12px;display:flex;flex-direction:column;overflow:hidden}.pl-pane[hidden],.pl-pipe-col.folded .pl-pipe-body{display:none}
 
-/* T025 S4 反馈（Geeson 第三次定）：节点流程页签 = 纵向卡片流 + 左侧状态轨道。
-   每步一张带边框与底色的卡片（圆角 ≥8px，间距 12px），卡内信息更大更全：36px 头像、负责人一行、耗时/开始/完成各占一行、说明至多 3 行。
-   左侧 28px 轨道槽：每步一个状态点，相邻两点由 2px 竖线连续相连（跨过卡间距，两端间隙 ≤1px），tasks-flow-arrow 锚点落在竖线上。
-   当前环节用内层 box-shadow 做强调条（不占位、不横向偏移）。状态不只靠颜色：实/空心 + 文字。 */
+/* T025 S4 反馈（Geeson 2026-12-23 12:39 选定原型「方案 A」）：节点流程页签 = 纵向卡片流 + 左侧状态轨道。
+   卡片 1px 边框 / 圆角 14px / 内边距 14×16 / 间距 12；左栏 52px 圆头像；头像右侧「序号＋环节名」(15px/600) + 负责人名，状态药丸右对齐同行；
+   虚线分隔后两栏字段「标签左、值右」（耗时｜开始／完成）；说明至多 3 行；悬停 translateY(-3px) + 柔和投影 0.22s（减少动态下无过渡）。
+   左侧 28px 轨道槽、圆点与贯通竖线、当前卡浅黄底——沿用已通过实现。状态不只靠颜色：实/空心 + 文字。 */
 .pl-flow-list{display:flex;flex-direction:column;gap:12px;padding:10px 12px 14px;position:relative;flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain}
-.pl-flow-card{position:relative;display:grid;grid-template-columns:28px minmax(0,1fr);column-gap:12px;padding:10px 14px 10px 8px;border:1px solid var(--dsw-alias-border-l1);border-radius:var(--pl-radius-3);background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);box-sizing:border-box}
-.pl-flow-card.is-cur{background:color-mix(in srgb,var(--pl-track-warn) 8%,var(--dsw-alias-bg-layer-1));border-color:color-mix(in srgb,var(--pl-track-warn) 45%,var(--dsw-alias-border-l1));box-shadow:inset 3px 0 0 var(--pl-track-warn)}
+.pl-flow-card{position:relative;display:grid;grid-template-columns:28px minmax(0,1fr);column-gap:12px;padding:0;border:0;background:transparent;color:var(--dsw-alias-label-primary);box-sizing:border-box}
+.pl-flow-box{position:relative;min-width:0;padding:14px 16px;border:1px solid var(--dsw-alias-border-l1);border-radius:14px;background:var(--dsw-alias-bg-layer-1);transition:transform .22s cubic-bezier(.2,.8,.2,1),box-shadow .22s,border-color .22s;will-change:transform}
+.pl-flow-card.is-cur .pl-flow-box{background:color-mix(in srgb,var(--pl-track-warn) 8%,var(--dsw-alias-bg-layer-1));border-color:color-mix(in srgb,var(--pl-track-warn) 45%,var(--dsw-alias-border-l1))}
+.pl-flow-card.is-cur{box-shadow:inset 3px 0 0 var(--pl-track-warn)}
+.pl-flow-card:hover .pl-flow-box{transform:translateY(-3px);box-shadow:0 12px 28px color-mix(in srgb,var(--dsw-alias-label-primary) 14%,transparent);border-color:color-mix(in srgb,var(--dsw-alias-label-secondary) 45%,var(--dsw-alias-border-l1))}
+@media (prefers-reduced-motion: reduce){.pl-flow-box{transition:none}.pl-flow-card:hover .pl-flow-box{transform:none}}
 .pl-flow-rail{position:relative;display:flex;justify-content:center}
-.pl-flow-dot{position:relative;z-index:2;box-sizing:border-box;width:14px;height:14px;margin-top:5px;border-radius:50%;border:2px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-1)}
+.pl-flow-dot{position:relative;z-index:2;box-sizing:border-box;width:14px;height:14px;margin-top:22px;border-radius:50%;border:2px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-1)}
 .pl-flow-card.is-done .pl-flow-dot{border-color:var(--pl-track-success);background:var(--pl-track-success)}
 .pl-flow-card.is-cur .pl-flow-dot{border-color:var(--pl-track-warn);background:var(--pl-track-warn);box-shadow:0 0 0 3px color-mix(in srgb,var(--pl-track-warn) 22%,transparent)}
 .pl-flow-card.is-blocked .pl-flow-dot,.pl-flow-card.is-awating .pl-flow-dot{border-color:var(--pl-track-warn);background:var(--pl-track-warn)}
-/* 竖线：挂在卡片上（卡片 position:relative），以卡为参照——top = padding 10 + margin 5 + dot 14 = 29（圆点底）；
-   到下一卡圆点顶 = 卡间距 12 + 下一卡 border-top 1 + padding-top 10 + margin 5 = 28，取 -28 直接顶到下一点外沿（两端间隙 0；圆点 z-index 高于线，重叠处由圆点盖住）。
-   x 与圆点同心：轨道槽 28px 列 + gap 12px + 卡 padding-left 8px → 圆点中心 = 8 + 14 = 22px。 */
-.pl-flow-arrow{position:absolute;left:22px;top:29px;width:2px;margin-left:-1px;bottom:-28px;background:var(--dsw-alias-border-l2);border-radius:1px}
+/* 竖线挂在卡片上（卡片无 padding，轨道槽 28px 居中 → 圆点中心 = 14px）：top 到圆点底（margin 22 + dot 14 = 36），bottom 跨出卡外到下一点外沿（间距 12 + 下一点 margin 22 = 34）。 */
+.pl-flow-arrow{position:absolute;left:14px;top:36px;width:2px;margin-left:-1px;bottom:-34px;background:var(--dsw-alias-border-l2);border-radius:1px}
 .pl-flow-arrow.is-done{background:var(--pl-track-success)}
 .pl-flow-card:last-child .pl-flow-arrow{display:none}
-.pl-flow-main{display:flex;flex-direction:column;gap:4px;min-width:0}
-.pl-flow-head{display:flex;align-items:center;gap:8px;min-width:0;line-height:22px}
-.pl-flow-name{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--pl-font-md);font-weight:600}
-.pl-flow-pill{flex:none;display:inline-flex;align-items:center;gap:4px;height:20px;padding:0 8px 0 7px;border-radius:999px;font-size:var(--pl-font-xs);font-weight:600;line-height:1;white-space:nowrap;color:var(--dsw-alias-label-secondary);background:color-mix(in srgb,var(--dsw-alias-label-secondary) 10%,transparent)}
-.pl-flow-card.is-done .pl-flow-pill{color:var(--pl-track-success);background:color-mix(in srgb,var(--pl-track-success) 12%,transparent)}
-.pl-flow-card.is-cur .pl-flow-pill,.pl-flow-card.is-blocked .pl-flow-pill,.pl-flow-card.is-awating .pl-flow-pill{color:var(--pl-track-warn);background:color-mix(in srgb,var(--pl-track-warn) 14%,transparent)}
-.pl-flow-dot-in{flex:none;width:6px;height:6px;border-radius:50%;background:currentColor}
-.pl-flow-card:not(.is-done):not(.is-cur):not(.is-blocked):not(.is-awating) .pl-flow-dot-in{border:1px solid currentColor;background:transparent;box-sizing:border-box;width:8px;height:8px}
-.pl-flow-owner-row{display:flex;align-items:center;min-width:0;line-height:36px}
-.pl-flow-owner{display:inline-flex;align-items:center;gap:8px;max-width:100%;padding:0;border:0;background:none;font:inherit;font-size:var(--pl-font-sm);color:var(--dsw-alias-label-primary);cursor:pointer;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pl-flow-main{display:flex;flex-direction:column;min-width:0}
+.pl-flow-head{display:flex;align-items:center;gap:14px;min-width:0}
+.pl-flow-ava{flex:0 0 auto;width:52px;height:52px;border-radius:50%;overflow:hidden;display:flex;align-items:center;justify-content:center}
+.pl-flow-title{display:flex;align-items:center;justify-content:space-between;gap:12px;flex:1 1 auto;min-width:0}
+.pl-flow-name-wrap{display:flex;flex-direction:column;min-width:0;flex:1 1 auto}
+.pl-flow-name{flex:1 1 auto;min-width:0;font-size:var(--pl-flow-name-fs);font-weight:600;line-height:1.3;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pl-flow-seq{color:var(--dsw-alias-label-secondary);font-weight:500;margin-right:6px;font-variant-numeric:tabular-nums}
+.pl-flow-owner{display:inline-flex;align-items:center;gap:4px;max-width:100%;margin-top:1px;padding:0;border:0;background:none;font:inherit;font-size:var(--pl-font-xs);color:var(--dsw-alias-label-secondary);cursor:pointer;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pl-flow-owner:hover{text-decoration:underline;text-underline-offset:2px}
 .pl-flow-owner:focus-visible{outline:2px solid color-mix(in srgb,var(--dsw-alias-brand-primary) 40%,transparent);outline-offset:2px;border-radius:var(--pl-radius-1)}
 .pl-flow-owner.is-static{cursor:default}
 .pl-flow-owner.is-static:hover{text-decoration:none}
-.pl-flow-owner-name{overflow:hidden;text-overflow:ellipsis}
-.pl-flow-row{display:flex;align-items:baseline;gap:8px;font-size:var(--pl-font-xs);line-height:18px;min-width:0}
-.pl-flow-row-k{flex:none;color:var(--dsw-alias-label-secondary);min-width:56px}
+.pl-flow-pill{flex:none;display:inline-flex;align-items:center;gap:6px;height:20px;padding:0 9px;border-radius:999px;font-size:var(--pl-font-xs);font-weight:600;line-height:1;white-space:nowrap;color:var(--dsw-alias-label-secondary);background:color-mix(in srgb,var(--dsw-alias-label-secondary) 10%,transparent)}
+.pl-flow-card.is-done .pl-flow-pill{color:var(--pl-track-success);background:color-mix(in srgb,var(--pl-track-success) 13%,transparent)}
+.pl-flow-card.is-cur .pl-flow-pill,.pl-flow-card.is-blocked .pl-flow-pill,.pl-flow-card.is-awating .pl-flow-pill{color:var(--pl-track-warn);background:color-mix(in srgb,var(--pl-track-warn) 16%,transparent)}
+.pl-flow-dot-in{flex:none;width:6px;height:6px;border-radius:50%;background:currentColor}
+.pl-flow-card:not(.is-done):not(.is-cur):not(.is-blocked):not(.is-awating) .pl-flow-dot-in{border:1.5px solid currentColor;background:transparent;box-sizing:border-box}
+.pl-flow-fields{display:grid;grid-template-columns:1fr 1fr;gap:6px 18px;margin:12px 0 0 4px;padding-top:10px;border-top:1px dashed var(--dsw-alias-border-l1)}
+.pl-flow-field{display:flex;justify-content:space-between;gap:12px;min-width:0;font-size:var(--pl-font-xs);line-height:18px}
+.pl-flow-row-k{flex:none;color:var(--dsw-alias-label-secondary)}
 .pl-flow-row-v{min-width:0;color:var(--dsw-alias-label-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-variant-numeric:tabular-nums}
-.pl-flow-desc{font-size:var(--pl-font-xs);line-height:17px;color:var(--dsw-alias-label-secondary);overflow:hidden;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3}
+.pl-flow-desc{font-size:var(--pl-font-xs);line-height:17px;color:var(--dsw-alias-label-secondary);overflow:hidden;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;margin-top:8px}
 /* v0.7.0 T018：节点流程页用工作流页的自动排法（TaskDetailDrawer 的 DrawerFlow），节点格子也取工作流页尺寸（普通 240×108、起止 46×46）；卡片内容纵向居中、不可点。 */
 .pl-fit{flex:1 1 auto;min-height:0;width:100%;overflow:hidden;position:relative} .pl-fit-inner{position:absolute;left:50%;top:50%;transform-origin:center center}
 .pl-fit.pl-fit-scroll{overflow-y:auto;overflow-x:hidden} .pl-fit-natural{position:static;width:max-content;margin:0 auto;transform-origin:top center}

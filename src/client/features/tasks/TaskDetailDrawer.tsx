@@ -11,8 +11,8 @@ import { scopeRectOf } from '../../bridge/overlay';
 import { StatusIcon, FolderGlyph, WsChevron, Svg, S } from '../../components/Icons';
 import { TaskProgress } from '../../components/Avatar';
 import { ConfirmButton, FOCUSABLE, useDialogFocus, useScopeRect, scopedStyle } from '../../components/Modal';
-import { isCurrentTrackStatus, trackDuration, trackNodeTiming, trackSessionIdOf } from '../../lib/node-track';
-import type { TrackDuration, TrackDurationUnit } from '../../lib/node-track';
+import { isCurrentTrackStatus, trackNodeTiming, trackSessionIdOf } from '../../lib/node-track';
+import { flowDurationZh } from '../../lib/row-track';
 import { isClosedTaskStatus, taskStatusOf } from '../../../shared/status';
 import { isNoteKeyValid } from '../../../shared/note-key';
 import { copyToast } from '../shells/PanelShell';
@@ -200,12 +200,7 @@ export function TaskDetailDrawer(props: UiRow) {
    左侧 28px 状态轨道（状态点 + 竖线连接段，tasks-flow-arrow 锚点落在竖线上），右侧主体三行：
    ① 环节名（md/600）+ 状态药丸「圆点＋文字」同一基线；② 负责人（18px 头像＋名字，可开会话）· 耗时 · 开始 · 完成（xs 次级文字，「 · 」分隔，缺失不占位）；③ 说明两行截断全文在 title。
    状态不只靠颜色：已完成实心绿、进行中实心黄带光环、未开始空心灰，并始终带文字。当前环节浅底 + 左侧强调条。返工边呈现归 T3。 */
-const FLOW_DUR_LABEL: Record<TrackDurationUnit, string> = { sec: 'tasks.track.durSec', min: 'tasks.track.durMin', hour: 'tasks.track.durHour', day: 'tasks.track.durDay' };
-const flowDurationText = (d: TrackDuration | null): string => {
-  if (!d) return '';
-  const major = tr(FLOW_DUR_LABEL[d.major.unit], { n: d.major.n });
-  return d.minor ? `${major} ${tr(FLOW_DUR_LABEL[d.minor.unit], { n: d.minor.n })}` : major;
-};
+const flowDurationText = (ms: number | null): string => flowDurationZh(ms, tr as (key: string, vars?: Record<string, unknown>) => string);
 const agentName = (a: { displayName?: unknown; name?: unknown } | null | undefined): string => String(a?.displayName || a?.name || '');
 type AgentLike = { name?: string; displayName?: string; avatarSeed?: string; avatarColor?: string; [key: string]: unknown };
 
@@ -233,7 +228,7 @@ function DrawerFlow({ nodes, agents, instances, ctx, setToast }: { nodes: UiRow[
   return (<div className="pl-flow-list" data-testid="tasks-flow-list">
     {list.map((n: UiRow, i: number) => {
       const disp = nodeDisplayStatus(n), cur = isCurrentTrackStatus(disp), kind = flowStepKind(disp);
-      const timing = trackNodeTiming(n), durText = flowDurationText(timing.durationMs == null ? null : trackDuration(timing.durationMs));
+      const timing = trackNodeTiming(n), durText = flowDurationText(timing.durationMs);
       const statusWord = nodeStatusText(disp);
       const who = nodeOwnerOf<AgentLike>(agentsMap, n as { assigneeAgentId?: unknown; assigneeName?: unknown });
       const isHuman = String(n.kind || '') === 'human' || String(n.assigneeKind || '') === 'human';
@@ -251,25 +246,32 @@ function DrawerFlow({ nodes, agents, instances, ctx, setToast }: { nodes: UiRow[
             <span className="pl-flow-dot" aria-hidden="true"><span className="pl-flow-dot-in" /></span>
           </div>
           {i < list.length - 1 ? <span className={'pl-flow-arrow' + (kind === 'done' ? ' is-done' : '')} data-testid="tasks-flow-arrow" aria-hidden="true" /> : null}
-          <div className="pl-flow-main">
-            <div className="pl-flow-head">
-              <span className="pl-flow-name" title={String(n.name || '')}>{String(n.displayId ? `${n.displayId} ` : '')}{String(n.name || '')}</span>
-              <span className="pl-flow-pill"><span className="pl-flow-dot-in" aria-hidden="true" />{statusWord}</span>
-            </div>
-            <div className="pl-flow-owner-row">
-              {label ? (
-                <button type="button" className={'pl-flow-owner' + (sid ? '' : ' is-static')}
-                  title={sid ? tr('tasks.detail.openSession') : tr('tasks.track.noSession')}
-                  aria-label={sid ? tr('tasks.openNodeSession', { name: label }) : label}
-                  onClick={e => { e.stopPropagation(); if (sid) openSession(sid); }}>
-                  {ownerAgent ? <Avatar agent={ownerAgent as unknown as UiRow} size={36} /> : null}<span className="pl-flow-owner-name">{label}</span>
-                </button>
+          <div className="pl-flow-box">
+            <div className="pl-flow-main">
+              <div className="pl-flow-head">
+                <span className="pl-flow-ava">{ownerAgent ? <Avatar agent={ownerAgent as unknown as UiRow} size={52} /> : <span className="pl-flow-ava pl-flow-ava-empty" aria-hidden="true">—</span>}</span>
+                <div className="pl-flow-title">
+                  <div className="pl-flow-name-wrap">
+                    <div className="pl-flow-name" title={String(n.name || '')}><span className="pl-flow-seq">{String(n.displayId || i + 1)}</span>{String(n.name || '')}</div>
+                    {label ? (
+                      <button type="button" className={'pl-flow-owner' + (sid ? '' : ' is-static')}
+                        title={sid ? tr('tasks.detail.openSession') : label}
+                        aria-label={sid ? tr('tasks.openNodeSession', { name: label }) : label}
+                        onClick={e => { e.stopPropagation(); if (sid) openSession(sid); }}>{label}</button>
+                    ) : null}
+                  </div>
+                  <span className="pl-flow-pill"><span className="pl-flow-dot-in" aria-hidden="true" />{statusWord}</span>
+                </div>
+              </div>
+              {(durText || timing.startedAt != null || timing.completedAt != null) ? (
+                <div className="pl-flow-fields">
+                  {durText ? <div className="pl-flow-field"><span className="pl-flow-row-k">{tr('tasks.flow.duration')}</span><span className="pl-flow-row-v">{durText}</span></div> : null}
+                  {timing.startedAt != null ? <div className="pl-flow-field"><span className="pl-flow-row-k">{tr('tasks.flow.started')}</span><span className="pl-flow-row-v">{friendlyTimeText(timing.startedAt)}</span></div> : null}
+                  {timing.completedAt != null ? <div className="pl-flow-field"><span className="pl-flow-row-k">{tr('tasks.flow.completed')}</span><span className="pl-flow-row-v">{friendlyTimeText(timing.completedAt)}</span></div> : null}
+                </div>
               ) : null}
+              {promptText ? <div className="pl-flow-desc" title={promptText}>{promptText}</div> : null}
             </div>
-            {durText ? <div className="pl-flow-row"><span className="pl-flow-row-k">{tr('tasks.flow.duration')}</span><span className="pl-flow-row-v">{durText}</span></div> : null}
-            {timing.startedAt != null ? <div className="pl-flow-row"><span className="pl-flow-row-k">{tr('tasks.flow.started')}</span><span className="pl-flow-row-v">{timeLabel(timing.startedAt)}</span></div> : null}
-            {timing.completedAt != null ? <div className="pl-flow-row"><span className="pl-flow-row-k">{tr('tasks.flow.completed')}</span><span className="pl-flow-row-v">{friendlyTimeText(timing.completedAt)}</span></div> : null}
-            {promptText ? <div className="pl-flow-desc" title={promptText}>{promptText}</div> : null}
           </div>
         </div>
       </React.Fragment>);
