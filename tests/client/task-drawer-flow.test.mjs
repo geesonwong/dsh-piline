@@ -11,39 +11,51 @@ test('T025 M2：抽屉页签带 tasks-drawer-tab / data-key 锚点', () => {
   assert.equal(drawer.includes("'pl-dyn-tab'"), false, '旧 pl-dyn-tab 锚点已由 tasks-drawer-tab 取代');
 });
 
-test('T025 S4 反馈 3：节点流程页签 = 纵向时间线（状态轨道列 + 三行主体，无画布，无 ↓ 字符）', () => {
+test('T025 S4 反馈（第三次）：节点流程页签 = 纵向卡片流 + 状态轨道（C-11 断言 7/9）', () => {
   has(drawer, /data-testid="tasks-flow-list"/, '列表容器锚点');
   has(drawer, /data-testid="tasks-flow-card" data-index=\{String\(i \+ 1\)\} data-kind=\{kind\} aria-current=\{cur \? 'step' : undefined\}/, '卡片锚点：序号、步态与当前环节标记');
-  has(drawer, /<div className="pl-flow-rail">[\s\S]*?<span className="pl-flow-dot" aria-hidden="true"><span className="pl-flow-dot-in" \/><\/span>/, '左侧状态轨道列：状态点');
-  has(drawer, /className=\{'pl-flow-arrow' \+ \(kind === 'done' \? ' is-done' : ''\)\} data-testid="tasks-flow-arrow" aria-hidden="true" \/>/, '竖线连接段挂在 tasks-flow-arrow 锚点上');
-  assert.equal(drawer.includes('↓'), false, '不再使用 ↓ 箭头字符（C-11 断言 9）');
-  has(drawer, /<div className="pl-flow-head">\s*<span className="pl-flow-name"[^>]*>[\s\S]*?<span className="pl-flow-pill"><span className="pl-flow-dot-in" aria-hidden="true" \/>\{statusWord\}<\/span>/, '第 1 行：环节名（左）+ 状态药丸「圆点＋文字」（右）');
-  has(drawer, /className="pl-flow-meta"[\s\S]*?className=\{'pl-flow-owner' \+ \(sid \? '' : ' is-static'\)\}[\s\S]*?<Avatar agent=\{ownerAgent as unknown as UiRow\} size=\{18\} \/>/, '第 2 行：负责人 18px 头像可开会话');
-  has(drawer, /<span className="pl-flow-sep" aria-hidden="true">·<\/span>/, '第 2 行以「 · 」分隔');
-  has(drawer, /\{promptText \? <div className="pl-flow-desc" title=\{promptText\}>\{promptText\}<\/div> : null\}/, '第 3 行：说明两行截断全文在 title');
-  assert.equal(drawer.includes('renderMarkdown(prompt)'), false, '不铺整段提示词 Markdown');
-  assert.equal(drawer.includes('pl-track-tag'), false, '不再出现带边框的时间/耗时小方块（C-11 断言 9）');
-  assert.equal(drawer.includes('pl-track-last'), false, '不再出现右对齐独立时间列');
+  has(drawer, /<div className="pl-flow-rail">\s*<span className="pl-flow-dot" aria-hidden="true"><span className="pl-flow-dot-in" \/><\/span>\s*<\/div>\s*\{i < list\.length - 1 \? <span className=\{'pl-flow-arrow' \+ \(kind === 'done' \? ' is-done' : ''\)\} data-testid="tasks-flow-arrow" aria-hidden="true" \/> : null\}/, '轨道：rail 只放状态点；竖线连接段直接挂卡片（跨过卡间距），tasks-flow-arrow 锚点落竖线上');
+  assert.equal(drawer.includes('↓'), false, '不使用 ↓ 字符');
+  has(drawer, /<Avatar agent=\{ownerAgent as unknown as UiRow\} size=\{36\} \/>/, '头像 36px（≥36）');
+  has(drawer, /className="pl-flow-owner-row"[\s\S]*?className=\{'pl-flow-owner' \+ \(sid \? '' : ' is-static'\)\}[\s\S]*?openSession\(sid\)/, '负责人一行（头像＋名字，可开会话）');
+  has(drawer, /\{durText \? <div className="pl-flow-row"><span className="pl-flow-row-k">\{tr\('tasks\.flow\.duration'\)\}<\/span><span className="pl-flow-row-v">\{durText\}<\/span><\/div> : null\}/, '耗时独立一行（标签＋值，缺失不占位）');
+  has(drawer, /\{timing\.startedAt != null \? <div className="pl-flow-row"><span className="pl-flow-row-k">\{tr\('tasks\.flow\.started'\)\}<\/span>/, '开始时间独立一行');
+  has(drawer, /\{timing\.completedAt != null \? <div className="pl-flow-row"><span className="pl-flow-row-k">\{tr\('tasks\.flow\.completed'\)\}<\/span>/, '完成时间独立一行');
+  has(drawer, /\{promptText \? <div className="pl-flow-desc" title=\{promptText\}>\{promptText\}<\/div> : null\}/, '说明全文在 title');
+  assert.equal(drawer.includes('renderMarkdown(prompt)'), false, '不铺整段提示词');
+  assert.equal(drawer.includes('pl-track-tag'), false, '无带框小方块');
+  assert.equal(drawer.includes('pl-flow-sep'), false, '不再用「 · 」挤在一行');
   assert.equal(drawer.includes('FitToBox') || drawer.includes('CanvasEdgeLayer'), false, '无画布');
 });
 
-test('T025 S4 反馈 3：时间线样式——状态点实/空心区分、当前步浅底加强调条、高度上限、对齐', () => {
+test('T025 S4 反馈（第三次）：卡片样式——边框底色圆角、间距、内层强调条不占位、竖线连续、说明 3 行', () => {
   const tasksCss = read('src/client/styles/tasks.css');
+  const list = /(?:^|\n)\.pl-flow-list\{([^}]*)\}/.exec(tasksCss)?.[1] || '';
+  has(list, /gap:12px/, '卡间距 12px（10–14px）');
   const card = /(?:^|\n)\.pl-flow-card\{([^}]*)\}/.exec(tasksCss)?.[1] || '';
-  has(card, /grid-template-columns:28px minmax\(0,1fr\)/, '左侧 28px 轨道列 + 主体');
-  has(card, /background:transparent/, '非当前步无底色');
-  assert.equal(/border:(?!0)/.test(card) && !card.includes('border:0'), false, '非当前步无边框');
-  has(tasksCss, /\.pl-flow-card\.is-cur\{background:color-mix\(in srgb,var\(--pl-track-warn\) 10%/, '当前步运行态浅底');
-  has(tasksCss, /\.pl-flow-card\.is-cur\{[^}]*box-shadow:inset 2px 0 0 var\(--pl-track-warn\)/, '当前步左侧 2px 强调条');
-  has(tasksCss, /\.pl-flow-card\.is-done \.pl-flow-dot\{border-color:var\(--pl-track-success\);background:var\(--pl-track-success\)\}/, '已完成：实心绿点');
-  has(tasksCss, /\.pl-flow-card\.is-cur \.pl-flow-dot\{border-color:var\(--pl-track-warn\);background:var\(--pl-track-warn\);box-shadow:0 0 0 3px/, '进行中：实心黄点带浅光环');
-  has(tasksCss, /\.pl-flow-dot\{[^}]*border:2px solid var\(--dsw-alias-border-l2\);background:var\(--dsw-alias-bg-layer-1\)\}/, '未开始：空心灰点（状态不只靠颜色）');
-  has(tasksCss, /\.pl-flow-arrow\{position:absolute;left:50%;top:16px;bottom:-6px;width:2px/, '竖线连接段 2px');
+  has(card, /border:1px solid/, '带边框'); has(card, /border-radius:var\(--pl-radius-3\)/, '圆角走令牌');
+  has(card, /background:var\(--dsw-alias-bg-layer-1\)/, '带底色');
+  has(card, /grid-template-columns:28px minmax\(0,1fr\)/, '轨道槽 28px 固定，不随强调条偏移');
+  const cur = /(?:^|\n)\.pl-flow-card\.is-cur\{([^}]*)\}/.exec(tasksCss)?.[1] || '';
+  has(cur, /box-shadow:inset 3px 0 0 var\(--pl-track-warn\)/, '当前环节强调条用 inset box-shadow（不占位）');
+  assert.equal(/border-left|padding-left|margin-left|translateX/.test(cur), false, '强调条不得使轨道或内容横向偏移');
+  const arrow = /(?:^|\n)\.pl-flow-arrow\{([^}]*)\}/.exec(tasksCss)?.[1] || '';
+  has(arrow, /left:22px;top:29px;width:2px;margin-left:-1px;bottom:-28px/, '竖线：挂在卡片上、与圆点同心 x、跨出卡外到下一点顶部（两端间隙 ≤1px）');
+  has(tasksCss, /\.pl-flow-card:last-child \.pl-flow-arrow\{display:none\}/, '末卡无竖线');
   const desc = /(?:^|\n)\.pl-flow-desc\{([^}]*)\}/.exec(tasksCss)?.[1] || '';
-  has(desc, /-webkit-line-clamp:2/, '说明至多两行');
-  has(tasksCss, /\.pl-flow-name\{[^}]*font-size:var\(--pl-font-md\);font-weight:600/, '环节名 md/600');
-  has(tasksCss, /\.pl-flow-pill\{[^}]*height:18px[^}]*font-size:var\(--pl-font-xs\)/, '状态药丸 xs');
-  assert.equal(/#[0-9a-fA-F]{3,8}\b/.test(card), false, '时间线样式不硬编码色值');
+  has(desc, /-webkit-line-clamp:3/, '说明至多 3 行');
+  has(tasksCss, /\.pl-flow-row\{display:flex;align-items:baseline;gap:8px/, '字段行：标签＋值');
+  assert.equal(/#[0-9a-fA-F]{3,8}\b/.test(card + cur), false, '不硬编码色值');
+});
+
+test('T025 C-27：跑道与小人入场过渡 250ms（150–400ms），减少动态下为 none', () => {
+  const tasksCss = read('src/client/styles/tasks.css');
+  has(tasksCss, /\.pl-rowtrack\{animation:pl-rowtrack-in var\(--pl-rowtrack-dur\) var\(--pl-rowtrack-ease\) both\}/, '跑道入场动画走令牌');
+  has(tasksCss, /\.pl-rowtrack \.pl-rowtrack-runner\{animation:pl-rowtrack-runner-in var\(--pl-rowtrack-dur\)/, '小人入场动画走令牌');
+  has(tasksCss, /@media \(prefers-reduced-motion: reduce\)\{\.pl-rowtrack,\.pl-rowtrack \.pl-rowtrack-runner\{animation:none\}\}/, '减少动态下无过渡');
+  const tokens = read('src/client/styles/tokens.css');
+  assert.match(tokens, /--pl-rowtrack-dur:250ms/, '时长 250ms 在 150–400ms 内');
+  has(tasksCss, /@keyframes pl-rowtrack-in\{from\{opacity:0;transform:translateY\(3px\)\}to\{opacity:1;transform:translateY\(0\)\}\}/, '跑道：淡入 + 轻微上移');
 });
 
 test('T025 S4 反馈 1（C-26）：进度格回基线外观——无外框无底色无按钮内边距，仍是可点入口', () => {
