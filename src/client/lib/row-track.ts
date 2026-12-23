@@ -6,6 +6,9 @@ import type { RunnerAnchor, TrackCell } from './node-track.js';
 
 export type RowRunnerPose = 'run' | 'sit' | 'win';
 
+/** T025 跟进 3：入场奔跑时长（ms），与 tokens.css 的 --pl-rowtrack-run-dur 成对（800ms，要求 600–1000ms）；RowTrack 到点后切回姿势稳态。 */
+export const ROWTRACK_RUN_MS = 800;
+
 /** 姿势（AC-4）：完成插旗（win）；停在等人（awaiting）/ 受阻（blocked）环节打坐（sit）；其余奔跑（run）。终止沿用打坐稳态。 */
 export function rowRunnerPose(taskStatus: string | null | undefined, cells: readonly TrackCell[]): RowRunnerPose {
   const st = String(taskStatus || '');

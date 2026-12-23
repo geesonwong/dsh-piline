@@ -45,10 +45,20 @@ test('T025 S4 方案 A 样式：卡片 14px 圆角/14×16 内边距/12 间距；
   has(tasksCss, /\.pl-flow-field\{display:flex;justify-content:space-between/, '标签左值右');
   const desc = /(?:^|\n)\.pl-flow-desc\{([^}]*)\}/.exec(tasksCss)?.[1] || '';
   has(desc, /-webkit-line-clamp:3/, '说明至多 3 行');
-  const cur = /(?:^|\n)\.pl-flow-card\.is-cur\{([^}]*)\}/.exec(tasksCss)?.[1] || '';
-  has(cur, /box-shadow:inset 3px 0 0 var\(--pl-track-warn\)/, '当前卡强调条 inset（不占位）');
+  // T025 跟进 1（判据对象修正，非放宽）：强调条从外层 .pl-flow-card 改判到卡片盒 .pl-flow-box（落在卡片范围内、随悬停位移）；
+  // 并反向断言外层网格不再带 box-shadow（否则条落在轨道槽左缘、与圆点错位且伸出卡片）。
+  const cur = /(?:^|\n)\.pl-flow-card\.is-cur \.pl-flow-box\{([^}]*)\}/.exec(tasksCss)?.[1] || '';
+  has(cur, /box-shadow:inset 3px 0 0 var\(--pl-track-warn\)/, '当前卡强调条 inset 挂在卡片盒上（不占位、不超出卡片边界）');
+  const curOuter = /(?:^|\n)\.pl-flow-card\.is-cur\{([^}]*)\}/.exec(tasksCss)?.[1];
+  assert.equal(curOuter == null ? '' : curOuter, '', '外层 .pl-flow-card.is-cur 不再自带强调条（条不落在轨道槽、不与圆点错位）');
+  has(tasksCss, /\.pl-flow-card\.is-cur:hover \.pl-flow-box\{box-shadow:inset 3px 0 0 var\(--pl-track-warn\),0 12px 28px color-mix\(in srgb,var\(--dsw-alias-label-primary\) 14%,transparent\)\}/, '当前卡悬停时强调条与悬停阴影并存');
   const arrow = /(?:^|\n)\.pl-flow-arrow\{([^}]*)\}/.exec(tasksCss)?.[1] || '';
-  has(arrow, /left:14px;top:36px;width:2px/, '竖线与圆点同心（卡片无 padding，轨道槽 28 居中 → 14）');
+  // T025 跟进 1（判据随圆点对齐更新，非放宽）：圆点 margin-top 22→24（中心对齐环节名首行），竖线 top = 24 + 14 = 38、bottom = -(12 + 24) = -36，两端仍顶到圆点外沿。
+  has(arrow, /left:14px;top:38px;width:2px;margin-left:-1px;bottom:-36px/, '竖线与圆点同心（卡片无 padding，轨道槽 28 居中 → 14）；top 到圆点底 38、bottom 跨到下一点外沿 -36');
+  const dot = /(?:^|\n)\.pl-flow-dot\{([^}]*)\}/.exec(tasksCss)?.[1] || '';
+  has(dot, /display:grid;place-items:center/, '圆点是居中盒：内圈空心点居中（原行内盒 width/height 不生效，渲染成竖条）');
+  has(dot, /margin-top:24px/, '圆点中心 31 = 环节名首行文字中心');
+  has(tasksCss, /(?:^|\n)\.pl-flow-dot-in\{display:block;flex:none;width:6px;height:6px;border-radius:50%;background:currentColor\}/, '内圈点为 6×6 块级圆');
   assert.equal(/#[0-9a-fA-F]{3,8}\b/.test(box + cur), false, '不硬编码色值');
 });
 
