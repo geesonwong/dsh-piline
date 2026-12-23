@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { tr } from '../../i18n';
 import { statusBadge, owner, pressable, TimeCell, StatusCell, PriorityCell, taskNormalNodes, taskCurrentNode, taskSegments, taskCountText, groupAggregate, taskMatches, nodeDisplayStatus, taskStatusExtra } from '../../lib/format';
-import { loadWtPrefs, saveWtPrefs } from '../../store/prefs';
+import { loadWtPrefs, saveWtPrefs, saveDrawerTab } from '../../store/prefs';
 import { appendToComposer, openAgentSessionWithToast } from '../../bridge/resource';
 import { FoldIcon, ChevronsIcon } from '../../components/Icons';
 import { EscapeCatch } from '../../components/Modal';
@@ -118,7 +118,7 @@ export function TasksView(props: UiRow) {
     if (id === 'module') return (t.module && <span className="pl-module" title={t.module}>{t.module}</span>) || DASH;
     if (id === 'stage') return (cur && <span className={'pl-tt-cur ' + statusTone(nodeDisplayStatus(cur))} title={cur.name}>{cur.name}</span>) || DASH;
     if (id === 'owner') return ownerCell(t, lead, 22);
-    if (id === 'progress') return <button type="button" className="pl-progress-btn" data-testid="tasks-progress-button" title={tr('tasks.progressOpen')} aria-label={tr('tasks.progressOpen')} onClick={e => { e.stopPropagation(); openTask(t); }}><TrackProgress task={t} /></button>;
+    if (id === 'progress') return <button type="button" className="pl-progress-btn" data-testid="tasks-progress-button" title={tr('tasks.progressOpen')} aria-label={tr('tasks.progressOpen')} onClick={e => { e.stopPropagation(); saveDrawerTab('d'); openTask(t, 'd'); }}><TrackProgress task={t} /></button>;
     if (id === 'updated') return <TimeCell at={t.updatedAt} />;
     if (id === 'status') return <StatusCell row={t} size={16} />;
     return null;

@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { tr } from '../../i18n';
-import { statusCell, priorityBadge, friendlyTimeCell, friendlyTimeText, timeTitle, formatBytes, owner, agentById, taskHumanBlocked, taskSegments, nodeDisplayStatus, nodeStatusText, taskStatusExtra } from '../../lib/format';
+import { statusCell, priorityBadge, friendlyTimeCell, friendlyTimeText, timeLabel, timeTitle, formatBytes, owner, agentById, taskHumanBlocked, taskSegments, nodeDisplayStatus, nodeStatusText, taskStatusExtra } from '../../lib/format';
 import { queryAction } from '../../store/api';
 import { useStoreTick, useOutsideClose, WS_TREE_CACHE } from '../../store/piline-store';
 import { usePanel } from '../../store/panel-context';
@@ -11,17 +11,15 @@ import { scopeRectOf } from '../../bridge/overlay';
 import { StatusIcon, FolderGlyph, WsChevron, Svg, S } from '../../components/Icons';
 import { TaskProgress } from '../../components/Avatar';
 import { ConfirmButton, FOCUSABLE, useDialogFocus, useScopeRect, scopedStyle } from '../../components/Modal';
-import { FitToBox, CanvasLegend, CanvasArrows, CanvasEdgeLayer, CanvasNodeFrame } from '../../components/FlowCanvasCore';
-import type { CanvasWire } from '../../components/FlowCanvasCore';
-import { NodeKindIcon } from '../../components/Icons';
-import { Avatar } from '../../components/Avatar';
 import { renderMarkdown } from '../../lib/text-utils';
-import { wfLayout, wfRows, wfReworkBulge, wfEdgePath, wfSizeOf } from '../../lib/canvas-math';
+import { isCurrentTrackStatus, trackDuration, trackNodeTiming, trackSessionIdOf } from '../../lib/node-track';
+import type { TrackDuration, TrackDurationUnit } from '../../lib/node-track';
 import { isClosedTaskStatus, taskStatusOf } from '../../../shared/status';
 import { isNoteKeyValid } from '../../../shared/note-key';
 import { copyToast } from '../shells/PanelShell';
 import { fileIconSvg } from '../../file-icons';
 import type { UiRow } from '../../lib/types';
+import type { SetToast } from '../../lib/types';
 import { TaskTimeline } from './TaskTimeline';
 
 /* 页签顺序（T019 契约 §0）：基本信息｜动态｜工作空间｜节点流程。 */
@@ -37,12 +35,12 @@ const IcoSession = () => <Svg strokeWidth={ACT_STROKE}>{S('M2.3 3.5h9.4v5.8H7.5L
 const IcoTerminate = () => <Svg strokeWidth={ACT_STROKE}><rect x={3.7} y={3.7} width={6.6} height={6.6} rx={1.2} /></Svg>;
 
 export function TaskDetailDrawer(props: UiRow) {
-  const panel = usePanel(), { task, close, onClose, onEdit, runTask, leaderSessionId, tick, editOpen, workspacePath } = props;
+  const panel = usePanel(), { task, close, onClose, onEdit, runTask, leaderSessionId, tick, editOpen, workspacePath, openTab, instances } = props;
   const agents = props.agents ?? panel?.agents ?? new Map(), act = props.act ?? panel?.act, busy = props.busy ?? panel?.busy ?? false;
   const ctx = props.ctx ?? panel?.ctx, setToast = props.setToast ?? panel?.setToast, sessionId = props.sessionId ?? panel?.sessionId;
   const storeTick = useStoreTick(), liveTick = tick ?? storeTick;
   const [fresh, setFresh] = useState(false), [termUnsupported, setTermUnsupported] = useState(false), [drawerW, setDrawerW] = useState<number>(loadDrawerWidth);
-  const [dragW, setDragW] = useState<number | null>(null), [tab, setTab] = useState<string>(loadDrawerTab), [menuOpen, setMenuOpen] = useState(false);
+  const [dragW, setDragW] = useState<number | null>(null), [tab, setTab] = useState<string>(() => (typeof openTab === 'string' && openTab ? openTab : loadDrawerTab())), [menuOpen, setMenuOpen] = useState(false);
   const [descOpen, setDescOpen] = useState(false);
   const serverNote = normalizeNote(task.note), serverNoteSig = JSON.stringify(serverNote);
   const [note, setNote] = useState<Record<string, string>>(serverNote), [noteEdit, setNoteEdit] = useState<{ key: string; value: string; isNew: boolean; error: string | null } | null>(null);
@@ -51,6 +49,8 @@ export function TaskDetailDrawer(props: UiRow) {
   const closeStable = useCallback(() => closeRef.current?.(), []), rect = useScopeRect(boxRef, scopeRectOf, '.pl-root');
   useDialogFocus(panelRef, closeStable, !editOpen);
   useEffect(() => { setNoteEdit(null); }, [task.id]);
+  /* T025 M2（D-S2-1）：点「进度」等同手动切到「节点流程」页签并更新页签记忆；openTab 不变时不覆盖手动切换。 */
+  useEffect(() => { if (typeof openTab === 'string' && openTab) { setTab(openTab); saveDrawerTab(openTab); } }, [openTab]);
   useEffect(() => { setNote(serverNote); }, [task.id, serverNoteSig]);
   useEffect(() => () => { dragCleanupRef.current?.(); }, []);
   useEffect(() => { if (rect && panelRef.current) try { ((panelRef.current.querySelector(FOCUSABLE) as HTMLElement | null) || panelRef.current).focus(); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ } }, [rect]);
@@ -164,7 +164,7 @@ export function TaskDetailDrawer(props: UiRow) {
         {(upgrade.added || []).concat(upgrade.replaced || [], upgrade.deleted || []).length ? null : <div className="pl-dp-note">{tr('tasks.upgrade.nothing')}</div>}
         <div className="pl-drawer-upgrade-actions"><button className="pl-button primary" disabled={upgrading} onClick={confirmUpgrade}>{tr('tasks.upgrade.confirm')}</button><button className="pl-button" disabled={upgrading} onClick={() => setUpgrade(null)}>{tr('common.cancel')}</button></div></div> : null}
       <div className="pl-drawer-tabs" role="tablist" aria-label={tr('tasks.detail.tabsLabel')} onKeyDown={onTabsKey}>
-        {TABS.map(([key, lbl]) => <button key={key} role="tab" type="button" className={'pl-tab' + (tab === key ? ' on' : '')} aria-selected={tab === key} tabIndex={tab === key ? 0 : -1} aria-controls={'pl-pane-' + key} id={'pl-tab-' + key} data-testid={key === 'e' ? 'pl-dyn-tab' : undefined} onClick={() => selectTab(key)}>{tr(lbl)}</button>)}</div>
+        {TABS.map(([key, lbl]) => <button key={key} role="tab" type="button" className={'pl-tab' + (tab === key ? ' on' : '')} aria-selected={tab === key} tabIndex={tab === key ? 0 : -1} aria-controls={'pl-pane-' + key} id={'pl-tab-' + key} data-testid="tasks-drawer-tab" data-key={key} onClick={() => selectTab(key)}>{tr(lbl)}</button>)}</div>
       <div className="pl-drawer-panes">
         <div className="pl-pane" role="tabpanel" id="pl-pane-b" aria-labelledby="pl-tab-b" hidden={tab !== 'b'}>
           <div className="pl-gsec" data-testid="drawer-sec-description">{tr('tasks.detail.groupDescription')}</div>
@@ -191,51 +191,65 @@ export function TaskDetailDrawer(props: UiRow) {
         </div>
         <div className="pl-pane pl-pane-fill" role="tabpanel" id="pl-pane-e" aria-labelledby="pl-tab-e" hidden={tab !== 'e'} data-testid="pl-dyn-tabpane"><TaskTimeline key={task.id} taskId={String(task.id)} visible={tab === 'e'} liveTick={liveTick} sessionId={sessionId} /></div>
         <div className="pl-pane pl-pane-fill" role="tabpanel" id="pl-pane-c" aria-labelledby="pl-tab-c" hidden={tab !== 'c'}><WorkspaceFiles task={task} setToast={setToast} sessionId={sessionId} ctx={ctx} workspacePath={workspacePath} /></div>
-        <div className="pl-pane pl-pane-fill" role="tabpanel" id="pl-pane-d" aria-labelledby="pl-tab-d" hidden={tab !== 'd'}>{nodes.length ? <div className="pl-drawer-flow"><FitToBox mode="width"><DrawerFlow nodes={nodes} edges={task.edges || []} agents={agentsById} /></FitToBox><div className="pl-canvas-foot"><CanvasLegend /><span>{tr('canvas.instanceHint')}</span></div></div> : smallMuted(tr('tasks.detail.noNodes'))}</div>
+        <div className="pl-pane pl-pane-fill" role="tabpanel" id="pl-pane-d" aria-labelledby="pl-tab-d" hidden={tab !== 'd'}>{nodes.length ? <DrawerFlow nodes={nodes} agents={agentsById} instances={instances} ctx={ctx} setToast={setToast} /> : smallMuted(tr('tasks.detail.noNodes'))}</div>
       </div></div></div>);
 }
 
-/* v0.7.0 T018：「节点流程」页改用工作流页的同一套自动排法——canvas-math 的 wfLayout（单列、按环节顺序）、wfEdgePath ＋ wfReworkBulge
-   （返工线从右侧绕出），节点格子与画布尺寸算法都取工作流页的值（wfSizeOf、右边距 34、下边距 30、最小 340×240）。
-   不再用早先「同级节点横排」的排法，也不保留手工拖动位置（需求文档执行口径）。卡片内容沿用原任务画布：环节名、Agent、状态图标。 */
-function DrawerFlow({ nodes, edges, agents }: { nodes: UiRow[]; edges: UiRow[]; agents: UiRow }) {
-  const keyed = useMemo(() => (nodes || []).map((n: UiRow) => ({ ...n, key: n.id || n.key })), [nodes]);
-  const wired = useMemo(() => (edges || []).map((e: UiRow) => ({ ...e, fromKey: e.fromId || e.fromKey, toKey: e.toId || e.toKey, kind: e.kind || 'flow' })), [edges]);
-  const { placed, size } = useMemo(() => {
-    const { pos } = wfLayout(keyed, wired);
-    const placed: UiRow[] = keyed.map((n: UiRow) => { const p: { x: number; y: number } = pos.get(n.key) || { x: 40, y: 40 }; return { ...n, x: p.x, y: p.y }; });
-    let w = 340, h = 240; for (const n of placed) { const s = wfSizeOf(n.nodeRole); w = Math.max(w, n.x + s.w + 34); h = Math.max(h, n.y + s.h + 30); }
-    return { placed, size: { w, h } };
-  }, [keyed, wired]);
-  const rowOf = useMemo(() => wfRows(placed, wired), [placed, wired]), byKey = useMemo(() => new Map(placed.map((n: UiRow) => [n.key, n])), [placed]);
-  const wires: CanvasWire[] = [];
-  wired.forEach((e: UiRow, i: number) => {
-    const a = byKey.get(e.fromKey), b = byKey.get(e.toKey); if (!a || !b) return;
-    const kind = e.kind || 'flow', g = wfEdgePath(a, b, kind, kind === 'rework' ? wfReworkBulge(rowOf, wired, e.fromKey, e.toKey) : 0);
-    const label = e.label || (kind === 'rework' && e.maxIterations ? tr('canvas.reworkTag', { n: e.maxIterations }) : '');
-    wires.push({ key: 'e' + i, d: g.d, className: 'pl-gedge' + (kind === 'rework' ? ' loop' : ''), markerEnd: kind === 'rework' ? 'url(#pl-arrow-loop)' : 'url(#pl-arrow)',
-      ...(label ? { label, labelClass: 'pl-glabel', labelX: g.lx, labelY: g.ly } : {}) });
-  });
-  return (<div className="pl-canvas-wrap" role="application" aria-label={tr('canvas.instanceTitle')}>
-    <div className="pl-canvas" style={{ width: size.w, height: size.h }}>
-      <svg className="pl-edges" viewBox={`0 0 ${size.w} ${size.h}`} preserveAspectRatio="none" aria-hidden="true">
-        <CanvasArrows arrow="pl-arrow" loop="pl-arrow-loop" width={6} /><CanvasEdgeLayer wires={wires} />
-      </svg>
-      {placed.map((n: UiRow) => {
-        const st = nodeDisplayStatus(n), done = st === 'done' || st === 'completed', attrs = { 'data-testid': 'drawer-flow-node' };
-        if (n.nodeRole === 'start' || n.nodeRole === 'end' || n.kind === 'marker') return (
-          <CanvasNodeFrame key={n.key} className={'pl-gnode marker ' + (n.nodeRole === 'start' ? 'start' : 'end') + (done ? ' is-done' : '')} style={{ left: n.x, top: n.y }} attrs={attrs}>
-            <div className="marker-icon">{n.nodeRole === 'start' ? '▶' : '■'}</div>
-            <div className="marker-label">{n.name || tr(n.nodeRole === 'start' ? 'canvas.startLabel' : 'canvas.endLabel')}</div>
-            <span className="gstatus"><StatusIcon status={st} size={13} /></span></CanvasNodeFrame>);
-        const statusCls = done ? 'is-done' : st === 'running' ? 'is-run' : (st === 'blocked' || st === 'awaiting') ? 'is-block' : '', agent = agents.get(n.assigneeAgentId || n.agentId);
-        return (<CanvasNodeFrame key={n.key} className={'pl-gnode ' + statusCls} style={{ left: n.x, top: n.y }} attrs={attrs}>
-          <span className="gstatus"><StatusIcon status={st} size={16} /></span>
-          <div className="gname">{n.displayId ? `${n.displayId} ` : ''}{n.name}{n.nodeRole === 'normal' ? <NodeKindIcon kind={n.kind} size={10} /> : null}</div>
-          <div className="gagent">{agent ? [<Avatar agent={agent} key="a" />, <span key="n">{agent.displayName || agent.name}</span>] : <span>{tr('canvas.unassigned')}</span>}</div>
-        </CanvasNodeFrame>);
-      })}
-    </div></div>);
+/* T025 M2（C-11）：「节点流程」页改纵向环节卡——无画布、无流程图，卡间只有箭头图标。
+   每卡：序号、环节名、状态、负责人（可点开会话，会话口径同 trackSessionIdOf）、环节说明；
+   已开工卡见开始时间，已完成卡另见完成时间与耗时，未开工不显示时间量（01 卡耗时口径）。
+   返工边的呈现归契约待定项 T3（S4 请人裁决），本版不画返工线、不自行发明呈现方式。 */
+const FLOW_DUR_LABEL: Record<TrackDurationUnit, string> = { sec: 'tasks.track.durSec', min: 'tasks.track.durMin', hour: 'tasks.track.durHour', day: 'tasks.track.durDay' };
+const flowDurationText = (d: TrackDuration | null): string => {
+  if (!d) return '';
+  const major = tr(FLOW_DUR_LABEL[d.major.unit], { n: d.major.n });
+  return d.minor ? `${major} ${tr(FLOW_DUR_LABEL[d.minor.unit], { n: d.minor.n })}` : major;
+};
+
+function DrawerFlow({ nodes, agents, instances, ctx, setToast }: { nodes: UiRow[]; agents: UiRow; instances?: unknown; ctx?: UiRow; setToast?: SetToast }) {
+  const list = useMemo(() => {
+    const normal = (nodes || []).filter((n: UiRow) => n.nodeRole === 'normal');
+    return normal.map((n: UiRow, i: number) => ({ n, i })).sort((a, b) => {
+      const na = Number(a.n.displayId), nb = Number(b.n.displayId);
+      if (Number.isFinite(na) && Number.isFinite(nb) && na !== nb) return na - nb;
+      return a.i - b.i;
+    }).map((x) => x.n);
+  }, [nodes]);
+  const openSession = (sid: string) => {
+    if (!sid) { setToast?.({ text: tr('tasks.track.noSession') }); return; }
+    if (!ctx || !openAgentSession(ctx, sid)) setToast?.({ text: tr('tasks.file.openFailed'), kind: 'warn' });
+  };
+  return (<div className="pl-flow-list" data-testid="tasks-flow-list">
+    {list.map((n: UiRow, i: number) => {
+      const disp = nodeDisplayStatus(n), cur = isCurrentTrackStatus(disp);
+      const timing = trackNodeTiming(n), dur = timing.durationMs == null ? null : trackDuration(timing.durationMs);
+      const durText = flowDurationText(dur);
+      const agent = agents instanceof Map ? agents.get(n.assigneeAgentId || n.agentId) : null;
+      const isHuman = String(n.kind || '') === 'human' || String(n.assigneeKind || '') === 'human';
+      const label = isHuman ? String(n.assigneeName || '').trim() : agent ? String(agent.displayName || agent.name || '') : String(n.assigneeName || '').trim();
+      const sid = trackSessionIdOf(n, instances) || '';
+      const prompt = String(n.prompt || '').trim();
+      return (<React.Fragment key={String(n.id ?? i)}>
+        <div className={'pl-flow-card' + (cur ? ' is-cur' : '')} data-testid="tasks-flow-card" data-index={String(i + 1)} aria-current={cur ? 'step' : undefined}>
+          <span className="pl-flow-seq" aria-hidden="true">{i + 1}</span>
+          <div className="pl-flow-main">
+            <div className="pl-flow-head"><span className="pl-flow-name" title={String(n.name || '')}>{String(n.name || '')}</span>
+              <span className="pl-flow-status"><StatusIcon status={disp} size={13} />{nodeStatusText(disp)}</span></div>
+            <div className="pl-flow-sub">
+              <button type="button" className="pl-flow-owner" title={sid ? tr('tasks.detail.openSession') : tr('tasks.track.noSession')}
+                aria-label={sid ? tr('tasks.openNodeSession', { name: label || '' }) : tr('tasks.track.noSession')}
+                onClick={e => { e.stopPropagation(); openSession(sid); }}>{label || tr('canvas.unassigned')}</button>
+              {timing.startedAt != null ? <span className="pl-flow-time">{tr('tasks.track.started', { t: timeLabel(timing.startedAt) })}</span> : null}
+              {timing.completedAt != null ? <span className="pl-flow-time">{friendlyTimeCell(timing.completedAt)}</span> : null}
+              {durText ? <span className="pl-flow-dur">{tr('tasks.track.duration', { d: durText })}</span> : null}
+            </div>
+            <div className="pl-flow-desc">{prompt ? <span className="pl-md" dangerouslySetInnerHTML={{ __html: renderMarkdown(prompt) }} /> : <span className="pl-muted">—</span>}</div>
+          </div>
+        </div>
+        {i < list.length - 1 ? <span className="pl-flow-arrow" data-testid="tasks-flow-arrow" aria-hidden="true">↓</span> : null}
+      </React.Fragment>);
+    })}
+  </div>);
 }
 
 /* ===== 工作空间文件浏览器（原 WorkspaceFiles.tsx） ===== */
