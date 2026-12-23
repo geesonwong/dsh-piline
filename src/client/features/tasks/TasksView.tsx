@@ -148,7 +148,7 @@ export function TasksView(props: UiRow) {
     if (id === 'owner') return ownerCell(t, lead, 22);
     if (id === 'progress') return <button type="button" className="pl-progress-btn" data-testid="tasks-progress-button" title={tr('tasks.progressOpen')} aria-label={tr('tasks.progressOpen')} onClick={e => { e.stopPropagation(); saveDrawerTab('d'); openTask(t, 'd'); }}><TrackProgress task={t} /></button>;
     if (id === 'updated') return <TimeCell at={t.updatedAt} />;
-    if (id === 'status') return <StatusCell row={t} size={16} />;
+    if (id === 'status') return <button type="button" className="pl-status-open" data-testid="tasks-status-button" title={tr('tasks.statusOpen')} aria-label={tr('tasks.statusOpen')} onClick={e => { e.stopPropagation(); saveDrawerTab('e'); openTask(t, 'e'); }}><StatusCell row={t} size={16} /></button>;
     return null;
   };
   const groupHeadProps = (grp: UiRow, cls: string, index: number) => ({ className: cls, 'data-testid': 'tasks-group-head', 'data-group-key': String(grp.key ?? grp.gid), 'data-group-index': index, ...(pressable(() => toggleWf(grp.gid), { 'aria-expanded': wfOpen(grp), 'aria-label': tr(wfOpen(grp) ? 'tasks.collapseGroup' : 'tasks.expandGroup', { name: grp.name }) }) as any) });

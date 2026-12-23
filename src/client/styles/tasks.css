@@ -136,6 +136,10 @@
 .pl-root .pl-progress-btn{display:block;width:100%;padding:0;border:0;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer}
 .pl-root .pl-progress-btn:hover .pl-task-progress-txt{color:var(--dsw-alias-brand-primary)}
 .pl-root .pl-progress-btn:focus-visible{outline:2px solid color-mix(in srgb,var(--dsw-alias-brand-primary) 40%,transparent);outline-offset:2px;border-radius:var(--pl-radius-1)}
+/* T025 跟进：状态字段可点——点状态直接打开任务侧边栏并激活「动态」页签（外观保持现状，无边框无底色）。 */
+.pl-root .pl-status-open{display:inline-flex;align-items:center;max-width:100%;min-width:0;padding:0;border:0;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.pl-root .pl-status-open:hover .pl-tt-status .txt{color:var(--dsw-alias-brand-primary)}
+.pl-root .pl-status-open:focus-visible{outline:2px solid color-mix(in srgb,var(--dsw-alias-brand-primary) 40%,transparent);outline-offset:2px;border-radius:var(--pl-radius-1)}
 .pl-group-head{display:flex;align-items:center;gap:7px;width:100%;padding:8px 12px;border:0;border-bottom:1px solid var(--dsw-alias-border-l1);border-left:3px solid var(--dsw-alias-brand-primary);background:color-mix(in srgb,var(--dsw-alias-brand-primary) 5%,var(--dsw-alias-bg-layer-2));color:var(--dsw-alias-label-primary);font-family:inherit;font-size:var(--pl-font-md);font-weight:650;text-align:left;cursor:pointer}
 .pl-task-card{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(56px,auto);column-gap:6px;row-gap:3px;align-items:center;padding:5px 12px;border-top:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1)}
 .pl-tc-top .pl-time{grid-column:4;justify-self:end;text-align:right;white-space:nowrap} .pl-tc-meta .sep{opacity:.5;flex:none}

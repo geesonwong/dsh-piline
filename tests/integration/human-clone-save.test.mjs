@@ -66,3 +66,26 @@ test('v24 回归：真人会话配模型后保存整张图，真人沿用 clone:
     assert.ok(blocked, 'a shared:agent: machine assignee is still rejected as a template');
   } finally { close(svc, root); }
 });
+
+test('v24 跟进：工作区真人沿用 clone:agent: 旧 id 时 agent.save 必须放行；机器 Agent 的 clone: / shared: 仍只读', async () => {
+  const { root, ctx } = make();
+  const svc = newTestService(ctx, {});
+  try {
+    svc.ensure('main-1');
+    const human = svc.db.prepare("SELECT id FROM agents WHERE kind='human' AND deleted_at IS NULL").get();
+    assert.ok(human, 'workspace seed has one human');
+    svc.db.prepare("UPDATE agents SET id='clone:agent:Geeson' WHERE id=?").run(human.id);
+    svc.action({ sessionId: 'main-1', type: 'agent.save', payload: { agentId: 'clone:agent:Geeson', displayName: 'Geeson 改', avatarSeed: 'seed0001', avatarColor: '#112233' } });
+    const row = svc.db.prepare("SELECT display_name, avatar_seed FROM agents WHERE id='clone:agent:Geeson'").get();
+    assert.equal(row.display_name, 'Geeson 改', '真人改名落库');
+    assert.equal(row.avatar_seed, 'seed0001', '真人头像种子落库');
+    /* 机器 Agent 复制残留（clone:agent: 且 kind=agent）仍然只读。 */
+    const dev = svc.state('main-1').agents.find(a => a.name === TEST_DEV);
+    assert.ok(dev, 'workspace seed has dev agent');
+    svc.db.prepare("UPDATE agents SET id='clone:agent:Machine' WHERE id=?").run(dev.id);
+    let blocked = null;
+    try { svc.action({ sessionId: 'main-1', type: 'agent.save', payload: { agentId: 'clone:agent:Machine', displayName: 'x' } }); } catch (e) { blocked = e; }
+    assert.ok(blocked, 'clone: 的机器 Agent 仍被拒');
+    assert.equal(blocked.code, 'agent/shared');
+  } finally { close(svc, root); }
+});

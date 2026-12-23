@@ -33,8 +33,11 @@ const firstAvailableAgentId = (db: unknown, scope: Scope = 'workspace') => (scop
   ? table(db, 'global_agents').findOne("deleted_at IS NULL AND kind='agent' ORDER BY created_at, rowid")
   : table(db, 'agents').findOne("deleted_at IS NULL AND kind='agent' AND id NOT LIKE 'clone:%' ORDER BY created_at, rowid"))?.id ?? null;
 
-const assertEditableAgent = (scope: Scope, id: unknown) =>
-  assertCond(!(scope === 'workspace' && /^(clone|shared):/.test(String(id))), 'agent/shared', 'Shared agents are read-only; copy them into the workspace first.', 409);
+/* 工作区只读判定：shared:（共享模板投影）一律只读；clone: 是旧克隆残留的机器 Agent，也只读。
+   但 v19 迁移把保留下来的工作区真人沿用了旧克隆 id（clone:agent:Geeson，slug 仍为 human）——
+   真人不是模板，保存等编辑必须放行（与 listDesignAgents / graph 保存的豁免同口径）。 */
+const assertEditableAgent = (scope: Scope, id: unknown, kind?: unknown) =>
+  assertCond(!(scope === 'workspace' && (/^shared:/.test(String(id)) || (/^clone:/.test(String(id)) && kind !== 'human'))), 'agent/shared', 'Shared agents are read-only; copy them into the workspace first.', 409);
 
 export function instanceRoleToken(a: Row): string {
   const paren = String(a?.display_name || '').match(/[（(]\s*([A-Za-z]{1,12})\s*[)）]/);
@@ -129,7 +132,7 @@ export function createAgentDomain(db: unknown, scope: Scope, workspaceId: string
 export function saveAgentDomain(db: unknown, scope: Scope, p: Row = {}) {
   const d = db as SqlDb;
   const t = SCOPE_TABLES[scope], a = findAgent(d, scope, p.agentId);
-  assertEditableAgent(scope, a.id);
+  assertEditableAgent(scope, a.id, a.kind);
   /* v0.3.0 M1：Slug 不可变——save 一律沿用库里的 name；传入不同 name 时静默忽略（Lead 选定口径）。 */
   const name = String(a.name);
   const owned = p.ownedSkills !== undefined ? validateOwnedSkillListSync(p.ownedSkills, `Agent ${name}`, scope === 'workspace') : null, ownedJson = owned ? ownedJsonFor(scope, owned) : null;
@@ -155,7 +158,7 @@ export function setAvatarDomain(db: unknown, scope: Scope, p: Row = {}) {
 export function deleteAgentDomain(db: unknown, scope: Scope, p: Row = {}) {
   const d = db as SqlDb;
   const a = findAgent(d, scope, p.agentId, true);
-  assertEditableAgent(scope, a.id);
+  assertEditableAgent(scope, a.id, a.kind);
   assertCond(a.kind !== 'human', 'agent/human-fixed', '真人是内置角色，不能删除。', 409);
   if (!p.confirm) return { confirmationNeeded: true, message: scope === 'global' ? `将软删共享 Agent ${a.name}；请向用户确认后带 confirm:true 重试。` : `将软删 Agent ${a.name}；请确认后带 confirm:true 重试。` };
   const refs = countAgentReferences(d, scope, a.id);

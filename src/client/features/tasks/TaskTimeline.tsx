@@ -224,7 +224,8 @@ const letter = (i: number) => String.fromCharCode(65 + i);
 /* 提问组：一批次一个气泡（C）；有回答则每题答案汇成一条 Talk D（署名=工作区 human）。 */
 function AskCard({ rows, taskId, sessionId }: { rows: UiRow[]; taskId: string; sessionId?: string }) {
   const sorted = rows.slice().sort((x: UiRow, y: UiRow) => (x.seq || 0) - (y.seq || 0)), first = sorted[0], open = rows.some((r) => r.status === 'pending'), expired = !open && rows.some((r) => r.status === 'expired');
-  const statusKey = open ? 'tasks.tl.askPending' : expired ? 'tasks.tl.askExpired' : 'tasks.tl.askAnswered';
+  /* 已作答的提问不再显示状态行（分隔线＋「已回答」标记）：回复气泡已给出答案与时间。 */
+  const statusKey = open ? 'tasks.tl.askPending' : expired ? 'tasks.tl.askExpired' : '';
   const fromName = String(first.actorName || ''), agent = agentOf(first.actorSeed, fromName);
   const human = humanAgentOf(sessionId);
   const title = plainText(first.title);
@@ -244,7 +245,7 @@ function AskCard({ rows, taskId, sessionId }: { rows: UiRow[]; taskId: string; s
   return (<React.Fragment>
     <TalkMessage kind="ask" tag={tr('tasks.tl.tagAsk')} agent={agent} avatarName={fromName} at={atOf(first)} title={title} body="" bodyNode={bodyNode} foldable={true} reply={reply}
       target={<span className="pl-tl-target" data-testid="pl-dyn-target">@{human.displayName}<Avatar agent={human} size={14} /></span>} node={first.nodeName} />
-    <div className="pl-tl-status" data-testid="pl-dyn-msg-status">{tr(statusKey)}{open ? <button type="button" className="pl-a-link pl-tl-goto" data-testid="pl-dyn-goto-answer" onClick={() => decisionBus.open({ kind: 'askBatch', batchId: first.batchId, taskId, fromName })}>{tr('inbox.openAsk')}</button> : null}</div>
+    {statusKey ? <div className="pl-tl-status" data-testid="pl-dyn-msg-status">{tr(statusKey)}{open ? <button type="button" className="pl-a-link pl-tl-goto" data-testid="pl-dyn-goto-answer" onClick={() => decisionBus.open({ kind: 'askBatch', batchId: first.batchId, taskId, fromName })}>{tr('inbox.openAsk')}</button> : null}</div> : null}
   </React.Fragment>);
 }
 

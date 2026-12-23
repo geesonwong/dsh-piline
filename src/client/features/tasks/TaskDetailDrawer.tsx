@@ -93,8 +93,22 @@ export function TaskDetailDrawer(props: UiRow) {
   /* v0.6（Geeson D1-A/D2-A/D3-A）：工作流出新版本后，任务可手动升级——先看差异清单，确认才执行；只替换未开始的环节。 */
   const [upgrade, setUpgrade] = useState<UiRow | null>(null), [upgrading, setUpgrading] = useState(false);
   const upgradable = !['completed', 'terminated'].includes(String(task.status || '')) && !!task.latestVersionId && task.latestVersionId !== task.graphVersionId;
-  const openUpgrade = async () => { const r = await act('task.upgrade', { taskId: task.id }); if (r.confirmationNeeded) setUpgrade(r); else if (!r.ok) setToast({ text: String(r.error || r.message || tr('toast.updated')), kind: 'error' }); };
-  const confirmUpgrade = async () => { if (!upgrade) return; setUpgrading(true); try { const r = await act('task.upgrade', { taskId: task.id, confirm: true }); setUpgrade(null); if (r.ok) setToast({ text: tr('toast.taskUpgraded', { n: upgrade.toVersion }) }); else setToast({ text: String(r.error || r.message || tr('toast.updated')), kind: 'error' }); } finally { setUpgrading(false); } };
+  /* act() 返回 { ok, data }：升级预览（confirmationNeeded）与结果都在 data 里；原实现读 r.confirmationNeeded 恒为 undefined，
+     也没关掉 act 的默认成功 toast，所以点升级按钮没有任何反应。预览/确认都传 doneMsg=false，提示由本处按结果给。 */
+  const openUpgrade = async () => {
+    const r = await act('task.upgrade', { taskId: task.id }, false);
+    if (!r.ok) return;
+    const d = r.data && typeof r.data === 'object' ? r.data : null;
+    if (d && d.confirmationNeeded) setUpgrade(d);
+  };
+  const confirmUpgrade = async () => {
+    if (!upgrade) return; setUpgrading(true);
+    try {
+      const r = await act('task.upgrade', { taskId: task.id, confirm: true }, false);
+      setUpgrade(null);
+      if (r.ok) setToast({ text: tr('toast.taskUpgraded', { n: upgrade.toVersion }) });
+    } finally { setUpgrading(false); }
+  };
   const upgradeList = (label: string, names: string[]) => names.length ? <div className="pl-dp-sec">{tr(label)}<span className="pl-chip">{names.length}</span></div> : null;
   const deleteNoteKey = async (k: string) => applyNoteResult(await act('task.note.set', { taskId: task.id, patch: { [k]: null } }));
   const selectTab = (key: string) => { setTab(key); saveDrawerTab(key); };

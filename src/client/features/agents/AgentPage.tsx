@@ -11,6 +11,7 @@ import { EmptyState, FilterBar, SectionHead } from '../../components/FormKit';
 import { ConfirmButton, PromptField, TemplateModal } from '../../components/Modal';
 import { Avatar } from '../../components/Avatar';
 import { BackIcon } from '../../components/Icons';
+import { copyToClipboard } from '../../bridge/resource';
 import { SkillConfigDialog } from '../../components/SkillConfigDialog';
 import { parseOwnedSkills } from '../../../shared/owned-skills';
 import { AgentChatButton, AgentChatModal, AgentRecentChats } from './AgentChat';
@@ -160,6 +161,10 @@ export function AgentProfile({ agent, isNew, scope, graphs, act, busy, catalog, 
   const set = (k: string, v: unknown) => { setF(p => ({ ...p, [k]: v })); setDirty(true); };
   /* T022：「随机头像」只换图案（seed），不再动底色（需求 2.1）。 */
   const shuffleAvatar = () => { setF(p => ({ ...p, avatarSeed: randomSeed() })); setDirty(true); };
+  /* T025 跟进：头像种子显示在头像旁，点一下复制（换到满意的图案后方便留存 / 复用）。 */
+  const [seedCopied, setSeedCopied] = useState(false);
+  useEffect(() => { if (!seedCopied) return; const t = setTimeout(() => setSeedCopied(false), 1500); return () => clearTimeout(t); }, [seedCopied]);
+  const copyAvatarSeed = async () => { if (!f.avatarSeed) return; const ok = await copyToClipboard(String(f.avatarSeed)); if (ok) setSeedCopied(true); };
 
   const slugInvalid = !human && !AGENT_SLUG_RE.test(String(f.slug || ''));
   const save = async () => {
@@ -196,6 +201,7 @@ export function AgentProfile({ agent, isNew, scope, graphs, act, busy, catalog, 
     <div className="pl-agent-detail-grid">
       <div className="pl-agent-block">
         <div className="pl-agent-identity"><span data-testid="agent-avatar" className="pl-agent-avatar-slot"><Avatar agent={{ ...agent, ...f, avatarSeed: f.avatarSeed, avatarColor: f.avatarColor }} size="big" /></span>
+          {readOnly || !f.avatarSeed ? null : <button type="button" className="pl-mini pl-avatar-seed" data-testid="agent-avatar-seed" title={tr('agents.avatarSeedHint')} aria-label={tr('agents.avatarSeedHint')} onClick={copyAvatarSeed}>{seedCopied ? tr('agents.avatarSeedCopied', { s: f.avatarSeed }) : tr('agents.avatarSeed', { s: f.avatarSeed })}</button>}
           <div className="who"><div className="n">{f.displayName || tr('common.unnamed')}</div><div className="s">{human ? tr('agents.humanGateBadge') : (f.slug || agent?.name || '—')}</div></div>
           {readOnly ? null : <button className="pl-mini" data-testid="agent-btn-random-avatar" onClick={shuffleAvatar}>{tr('common.shuffle')}</button>}</div>
         {readOnly ? null : <PalettePicker value={f.avatarColor} onPick={(c: string) => set('avatarColor', c)} />}
