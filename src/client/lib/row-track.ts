@@ -29,3 +29,23 @@ export function rowTrackLoop(pose: RowRunnerPose): 'summit' | 'meditate' | null 
   if (pose === 'sit') return 'meditate';
   return null;
 }
+
+/* ---------- T025 S4 反馈（时间写法统一，范围限节点流程卡片） ---------- */
+
+/** 卡片专用中文时长：≥1 天「2 天 3 小时」、≥1 小时「11 小时 47 分」、<1 小时「3 分」、<1 分「不到 1 分」。
+    文案经 i18n 键 tasks.flow.dur.*（zh/en 成对）；不改全局 trackDuration 的既有输出。 */
+export function flowDurationZh(ms: number | null | undefined, tr: (key: string, vars?: Record<string, unknown>) => string): string {
+  if (ms == null) return '';
+  const v = Number(ms);
+  if (!Number.isFinite(v) || v < 0) return '';
+  if (v < 60_000) return tr('tasks.flow.dur.ltMin');
+  const totalMin = Math.floor(v / 60_000);
+  if (totalMin < 60) return tr('tasks.flow.dur.min', { n: totalMin });
+  const totalH = Math.floor(totalMin / 60);
+  if (totalH < 24) {
+    const m = totalMin % 60;
+    return m ? tr('tasks.flow.dur.hourMin', { h: totalH, m }) : tr('tasks.flow.dur.hour', { h: totalH });
+  }
+  const d = Math.floor(totalH / 24), h = totalH % 24;
+  return h ? tr('tasks.flow.dur.dayHour', { d, h }) : tr('tasks.flow.dur.day', { d });
+}
