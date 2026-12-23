@@ -197,7 +197,7 @@
    每步一张带边框与底色的卡片（圆角 ≥8px，间距 12px），卡内信息更大更全：36px 头像、负责人一行、耗时/开始/完成各占一行、说明至多 3 行。
    左侧 28px 轨道槽：每步一个状态点，相邻两点由 2px 竖线连续相连（跨过卡间距，两端间隙 ≤1px），tasks-flow-arrow 锚点落在竖线上。
    当前环节用内层 box-shadow 做强调条（不占位、不横向偏移）。状态不只靠颜色：实/空心 + 文字。 */
-.pl-flow-list{display:flex;flex-direction:column;gap:12px;padding:10px 12px 14px;position:relative}
+.pl-flow-list{display:flex;flex-direction:column;gap:12px;padding:10px 12px 14px;position:relative;flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain}
 .pl-flow-card{position:relative;display:grid;grid-template-columns:28px minmax(0,1fr);column-gap:12px;padding:10px 14px 10px 8px;border:1px solid var(--dsw-alias-border-l1);border-radius:var(--pl-radius-3);background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);box-sizing:border-box}
 .pl-flow-card.is-cur{background:color-mix(in srgb,var(--pl-track-warn) 8%,var(--dsw-alias-bg-layer-1));border-color:color-mix(in srgb,var(--pl-track-warn) 45%,var(--dsw-alias-border-l1));box-shadow:inset 3px 0 0 var(--pl-track-warn)}
 .pl-flow-rail{position:relative;display:flex;justify-content:center}
