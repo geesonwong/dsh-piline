@@ -10,8 +10,8 @@
     "excluded": "品牌名 PiLine、DSH、Start/End/flow/rework 等协议词保留原文不设键；动态数据（Agent 名、任务标题、工作流名、模型名、Skill 名、工作区名、Cycle 名）不翻译",
     "combos": "组合行由键以 “ · ” 拼接，不单设键：工作流元信息「{n} 节点 · {n} 返工边 · {n} 个任务 · 更新 {age}」= workflows.nodeCount + workflows.reworkCount + workflows.taskCount + common.updatedAge；出边行「{target} · {kind}」= workflows.inspector.outEdgeItem；共享后缀 = common.sharedSuffix",
     "totals": {
-      "zh": 1129,
-      "en": 1129
+      "zh": 1130,
+      "en": 1130
     }
   },
   "zh": {
@@ -199,6 +199,7 @@
     "tasks.rowCollapseAria": "折叠 {id}",
     "tasks.rowDetailAria": "查看任务详情",
     "tasks.progress": "{done}/{total} 环节",
+    "tasks.progressOpen": "打开节点流程",
     "tasks.detail.title": "任务 {id}",
     "tasks.detail.noWorkflow": "未关联工作流",
     "tasks.detail.noNodes": "无业务环节",
@@ -1330,6 +1331,7 @@
     "tasks.rowCollapseAria": "Collapse {id}",
     "tasks.rowDetailAria": "View task details",
     "tasks.progress": "{done}/{total} nodes",
+    "tasks.progressOpen": "Open node flow",
     "tasks.detail.title": "Task {id}",
     "tasks.detail.noWorkflow": "No workflow",
     "tasks.detail.noNodes": "No business nodes",
