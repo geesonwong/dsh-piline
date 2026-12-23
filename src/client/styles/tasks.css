@@ -540,3 +540,11 @@ button.pl-pipe-col-head:hover{background:color-mix(in srgb,var(--dsw-alias-brand
 .pl-tl-optletter{font-size:var(--pl-font-lg);font-weight:700;color:var(--dsw-alias-label-secondary);line-height:1.2}
 .pl-tl-optlabel{font-size:var(--pl-font-md);font-weight:600;color:var(--dsw-alias-label-primary)}
 .pl-tl-multi{margin-top:6px}
+
+/* T025 M3：负责人会话浮层——fixed 定位避开表格 td 裁剪；夹取在插件面板可视区内；菜单式条目（头像＋名字＋环节附注）。 */
+.pl-owner-pop{position:fixed;z-index:60;min-width:180px;max-width:320px;padding:5px;display:flex;flex-direction:column;gap:1px;border:1px solid var(--dsw-alias-border-l1);border-radius:var(--pl-radius-2);background:var(--dsw-alias-bg-layer-1);box-shadow:0 8px 24px color-mix(in srgb,var(--dsw-alias-label-primary) 14%,transparent)}
+.pl-owner-item{display:flex;align-items:center;gap:7px;width:100%;padding:5px 7px;border:0;border-radius:var(--pl-radius-1);background:none;font:inherit;font-size:var(--pl-font-sm);color:var(--dsw-alias-label-primary);text-align:left;cursor:pointer;white-space:nowrap}
+.pl-owner-item:hover{background:var(--dsw-alias-bg-layer-2)}
+.pl-owner-item-name{overflow:hidden;text-overflow:ellipsis}
+.pl-owner-item-sub{margin-left:auto;color:var(--dsw-alias-label-secondary);font-size:var(--pl-font-xs);overflow:hidden;text-overflow:ellipsis}
+.pl-owner-empty{padding:6px 7px;color:var(--dsw-alias-label-secondary);font-size:var(--pl-font-sm)}

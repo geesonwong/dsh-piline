@@ -1,6 +1,7 @@
 // Task page pure logic: status filters, view state, avatar/segments, line diff.
 import { TASK_STATUSES, taskStatusOf } from '../../shared/status.js';
 import type { TaskStatus } from '../../shared/status.js';
+import { trackSessionIdOf } from './node-track.js';
 
 export type TaskLike = Record<string, any> & { id?: any; status?: any; attention?: unknown[]; nodes?: any[] };
 
@@ -284,4 +285,40 @@ export function diffLines(aText: unknown, bText: unknown): LineDiff {
   }
   for (let k = endA + 1; k < a.length; k++) left.push({ text: a[k], kind: 'equal' });
   for (let k = endB + 1; k < b.length; k++) right.push({ text: b[k], kind: 'equal' }); return { left, right, added, removed, coarse };
+}
+
+/* ---------- T025 M3：负责人会话浮层的条目纯逻辑 ---------- */
+
+export interface OwnerPopoverSession {
+  sessionId: string;
+  /** 条目主文字：L1 会话 = 负责人名；环节会话 = 环节执行者名。 */
+  label: string;
+  /** 条目附注：环节会话为环节名；L1 会话为空。 */
+  sub: string;
+  /** 头像用的 Agent 形对象（human 节点无 Agent 时回退真人名）。 */
+  agent: { name?: string; displayName?: string; avatarSeed?: string; avatarColor?: string; kind?: string };
+}
+
+/** 会话列表口径（契约 C-12）：L1 会话 ＋ 已开工环节的会话；会话 id 解析与环节卡同源（trackSessionIdOf）。 */
+export function ownerPopoverSessions(task: unknown, agents: unknown, instances: unknown): OwnerPopoverSession[] {
+  const out: OwnerPopoverSession[] = [];
+  const agentOf = (id: unknown) => (agents instanceof Map ? agents.get(id) : null);
+  const nameOf = (a: { displayName?: unknown; name?: unknown } | null | undefined) => String(a?.displayName || a?.name || '');
+  const l1sid = ownerSessionIdOf(task, instances);
+  const t = task as { l1AgentId?: unknown; ownerName?: unknown } | null;
+  if (l1sid) {
+    const a = agentOf(t?.l1AgentId) as { displayName?: string; name?: string; avatarSeed?: string; avatarColor?: string } | null;
+    out.push({ sessionId: l1sid, label: nameOf(a) || String(t?.ownerName || 'L1'), sub: '', agent: a || { name: String(t?.ownerName || 'L1'), displayName: String(t?.ownerName || 'L1'), kind: 'human' } });
+  }
+  const nodes = Array.isArray((task as { nodes?: unknown })?.nodes) ? ((task as { nodes?: unknown[] }).nodes as Record<string, unknown>[]) : [];
+  for (const n of nodes) {
+    if (!n || n.nodeRole !== 'normal' || n.startedAt == null) continue;
+    const sid = trackSessionIdOf(n as Parameters<typeof trackSessionIdOf>[0], instances);
+    if (!sid) continue;
+    const agent = agentOf(n.assigneeAgentId || n.agentId) as { displayName?: string; name?: string; avatarSeed?: string; avatarColor?: string } | null;
+    const isHuman = String(n.kind || '') === 'human' || String(n.assigneeKind || '') === 'human';
+    const label = isHuman ? String(n.assigneeName || '').trim() : nameOf(agent) || String(n.assigneeName || '').trim();
+    out.push({ sessionId: sid, label: label || '—', sub: String(n.name || ''), agent: agent || { name: label, displayName: label, kind: 'human' } });
+  }
+  return out;
 }

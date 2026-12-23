@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { tr } from '../../i18n';
 import { statusBadge, owner, pressable, TimeCell, StatusCell, PriorityCell, taskNormalNodes, taskCurrentNode, taskSegments, taskCountText, groupAggregate, taskMatches, nodeDisplayStatus, taskStatusExtra } from '../../lib/format';
 import { loadWtPrefs, saveWtPrefs, saveDrawerTab } from '../../store/prefs';
-import { appendToComposer, openAgentSessionWithToast } from '../../bridge/resource';
+import { appendToComposer } from '../../bridge/resource';
 import { FoldIcon, ChevronsIcon } from '../../components/Icons';
 import { EscapeCatch } from '../../components/Modal';
 import { TASK_COLUMN_LABELS, ColumnPicker } from '../../components/ColumnOrderEditor';
@@ -24,6 +24,7 @@ import type { UiRow } from '../../lib/types';
 import type { TaskGroupMode, TaskGroupDir } from '../../lib/task-logic';
 import { runnerAnchor, trackCells } from '../../lib/node-track';
 import { RowTrack, TrackProgress } from './RowTrack';
+import { OwnerPopover } from './OwnerPopover';
 
 const nameOf = (a: UiRow) => a.displayName || a.name, DASH = <span className="pl-muted">—</span>;
 const EmptyBox = ({ title, hint, children }: UiRow) => <div className="pl-empty"><strong>{title}</strong>{hint}{children}</div>;
@@ -67,6 +68,30 @@ export function TasksView(props: UiRow) {
   const filterKey = q + '|' + [...statusSet].sort().join(',') + '|' + [...cycleSel].sort().join(',') + '|' + [...moduleSel].sort().join(',') + '|' + [...prioritySel].sort().join(',');
   useEffect(() => { setClosedWfs(new Set()); }, [filterKey]);
 
+ /* T025 M3：负责人会话浮层——悬停约 1 秒或点击出现；Esc / 点外关闭在 OwnerPopover 内处理。
+    浮层打开期间行空白点击只关浮层不选中（C-13 断言 3），关闭后的下一次点击恢复行选中。 */
+ const [ownerPop, setOwnerPop] = useState<{ t: UiRow; x: number; y: number } | null>(null);
+ const ownerTimer = useRef<ReturnType<typeof setTimeout> | null>(null), ownerCloseTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+ useEffect(() => () => { if (ownerTimer.current) clearTimeout(ownerTimer.current); if (ownerCloseTimer.current) clearTimeout(ownerCloseTimer.current); }, []);
+ const ownerAnchor = (el: HTMLElement): { x: number; y: number } => { const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.bottom + 4 }; };
+ const ownerEnter = (t: UiRow) => (e: React.MouseEvent) => {
+   if (ownerCloseTimer.current) { clearTimeout(ownerCloseTimer.current); ownerCloseTimer.current = null; }
+   if (ownerTimer.current) clearTimeout(ownerTimer.current);
+   const el = e.currentTarget as HTMLElement;
+   ownerTimer.current = setTimeout(() => { ownerTimer.current = null; setOwnerPop({ t, ...ownerAnchor(el) }); }, 1000);
+ };
+ const ownerLeave = () => {
+   if (ownerTimer.current) { clearTimeout(ownerTimer.current); ownerTimer.current = null; }
+   if (ownerPop) ownerCloseTimer.current = setTimeout(() => { ownerCloseTimer.current = null; setOwnerPop(null); }, 200);
+ };
+ const ownerClick = (t: UiRow) => (e: React.MouseEvent) => {
+   e.stopPropagation();
+   if (ownerTimer.current) { clearTimeout(ownerTimer.current); ownerTimer.current = null; }
+   if (ownerCloseTimer.current) { clearTimeout(ownerCloseTimer.current); ownerCloseTimer.current = null; }
+   const el = e.currentTarget as HTMLElement;
+   setOwnerPop(p => (p && p.t.id === t.id ? null : { t, ...ownerAnchor(el) }));
+ };
+
   const bp = taskBreakpoint(mainW);
   if (canvasTask) return <div ref={mainRef} className={'pl-tv ' + bp}><TaskCanvas task={canvasTask} agents={agents} onClose={() => setCanvasTaskId(null)} backLabel={tr('nav.backTasks')} /></div>;
   /* 筛选或搜索生效时组一律展开：命中筛选的任务不能因为组被折叠而看不见（T020）。 */
@@ -88,9 +113,11 @@ export function TasksView(props: UiRow) {
     setToast?.(r.ok ? { text: tr('toast.taskIdInserted', { id: t.displayId }) } : { text: tr(r.reason === 'no-session' ? 'tasks.insertNoSession' : 'toast.taskIdInsertFailed'), kind: 'error' });
   };
   const onRowActivate = (t: UiRow) => (e: React.MouseEvent) => {
+    if (ownerPop) return;
     if (!(e.target as HTMLElement | null)?.closest?.('.pl-tt-title,.pl-tc-title,.pl-id-copy,.pl-progress-btn')) toggleTaskOpen(t, e);
   };
   /* 行锚点读数：当前环节序号（1 起）；起点/终点（未开工 / 已完成）为空串。 */
+
   const taskCurrentIndex = (tStatus: string, cells: ReturnType<typeof trackCells>): string => {
     const a = runnerAnchor(tStatus, cells);
     return a ? (a.mode === 'cell' ? String(a.cellIndex + 1) : a.mode === 'end' ? String(cells.length) : '') : '';
@@ -102,12 +129,15 @@ export function TasksView(props: UiRow) {
     const sid = ownerSessionIdOf(t, state.instances);
     const missing = tr('tasks.ownerNoSession');
     return <button type="button" className={'pl-owner-btn' + (sid ? '' : ' no-session')}
+      data-testid="tasks-owner-button"
       title={sid ? tr('tasks.detail.openSession') : missing}
       aria-label={sid ? tr('tasks.openNodeSession', { name: nameOf(lead) }) : missing}
       aria-disabled={!sid || undefined}
+      onMouseEnter={sid ? ownerEnter(t) : undefined}
+      onMouseLeave={sid ? ownerLeave : undefined}
       onClick={e => {
         e.stopPropagation();
-        openAgentSessionWithToast(ctx, sid, setToast, { noSession: missing });
+        if (sid) ownerClick(t)(e);
       }}>{owner(lead, null, size)}</button>;
   };
   const idBtn = (t: UiRow) => <button type="button" className="pl-id pl-id-copy" title={tr('tasks.copyIdTitle')} aria-label={tr('tasks.copyIdAria', { id: t.displayId })} onClick={e => scheduleCopyId(t, e)} onDoubleClick={e => insertTaskRef(t, e)}>{t.displayId}</button>;
@@ -164,7 +194,7 @@ export function TasksView(props: UiRow) {
         return <div className="pl-task-card" key={t.id} ref={setRowRef(t.id)} data-testid="tasks-task-row" data-task-id={String(t.id)} aria-selected={open || undefined} data-node-count={String(cells.length)} data-current-index={taskCurrentIndex(tStatus, cells)} onClick={onRowActivate(t)}>
           <button className="pl-tc-title" onClick={() => openTask(t)} title={t.title}>{t.title}</button><div className="pl-tc-top">{statusBadge(t.status)}{taskStatusExtra(t) ? <span className="pl-status-extra">{taskStatusExtra(t)}</span> : null}<TimeCell at={t.updatedAt} /></div>
           <div className="pl-tc-meta" title={metaJoin([cur ? cur.name : '', lead ? nameOf(lead) : ''])}>{idBtn(t)}{cur ? <><span className="sep">·</span><span className="cur" title={cur.name}>{cur.name}</span></> : null}{lead ? <><span className="sep">·</span>{ownerCell(t, lead, 18)}</> : null}</div><span className="pl-tc-prog">{`${st.done}/${st.total}`}</span>
-          {open && cells.length ? <RowTrack taskStatus={tStatus} cells={cells} /> : null}</div>; }) : null}</div>))}</div>); }
+          {open && cells.length ? <RowTrack taskStatus={tStatus} cells={cells} /> : null}</div>; }) : null}</div>))}{ownerPop ? <OwnerPopover task={ownerPop.t} x={ownerPop.x} y={ownerPop.y} agents={agents} instances={state.instances} ctx={ctx} setToast={setToast} onClose={() => setOwnerPop(null)} /> : null}</div>); }
 
 /* ===== 任务工作区：上下两块——任务看板占剩余高度并可滚动；待决策停靠栏固定在页面底部（调整 23；Agent 树与 Solo 入口已取消） ===== */
 export function TaskWorkspace(props: UiRow) {
