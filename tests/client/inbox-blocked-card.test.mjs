@@ -1,3 +1,4 @@
+// 依据：docs/engineering/architecture.md §1.3 守卫规则成文条款「inbox-blocked-card」；字典成对部分依据 AGENTS.md §5-R9。
 // 决策面板的行为守卫（2026-12-21 起不再锁源码形状）：
 // - 裁决证据回退链、通用备注行、受阻原因取值都是 lib/client/features/gate/gateEvidence.js 的纯函数，行为由 tests/unit/gate-evidence.test.mjs 覆盖；
 // - 这里只保留两条「不得回退」的源码探针：组件必须经该纯函数取值，且不得再直接读 Task Note 的固定键、不得用中文文案正则识别受阻。
@@ -28,16 +29,17 @@ test('最终确认卡按节点类型分叉：collab 只渲染「完成 / 补充�
   assert.match(panelSrc, /gateChoices\(node\?\.kind, targets\.length, flowSuccessors\)/, '选择集走纯函数（含 flow 后继数）');
   assert.match(panelSrc, /gateDefaultChoice\(gate\.choices\)/, '当前选项不落在不存在的选项上');
   assert.match(panelSrc, /const gateError = gateSubmitError\(/, '提交前校验走纯函数');
-  const collabStart = panelSrc.indexOf('{isCollab ? <React.Fragment>'), humanStart = panelSrc.indexOf('</React.Fragment> : <React.Fragment>', collabStart);
+  const collabStart = panelSrc.indexOf('{isCollab ? (<React.Fragment>'), humanStart = panelSrc.indexOf('</React.Fragment>) : (<React.Fragment>', collabStart);
   assert.ok(collabStart > 0 && humanStart > collabStart, '两个分支都存在');
   const collabBranch = panelSrc.slice(collabStart, humanStart);
   assert.match(collabBranch, /tr\('dp\.collabApprove'\)/); assert.match(collabBranch, /tr\('dp\.collabFeedback'\)/);
   assert.doesNotMatch(collabBranch, /gate\.rework|gate\.abort|dp\.pickTarget|dp\.reworkComment/, 'collab card has no rework / abort / target picker');
   assert.match(panelSrc, /verdict: choice, .*choice === 'feedback' \? \{ feedback: comment\.trim\(\) \}/, 'submit goes through task.gate with the chosen verdict and the notes as feedback');
   const humanBranch = panelSrc.slice(humanStart);
-  assert.match(humanBranch, /\{gate\?\.choices\.includes\('rework'\) \? <React\.Fragment>/, 'rework row rendered only when the choice set allows it');
+  assert.match(humanBranch, /\{gate\?\.choices\.includes\('rework'\) \? \(directBranch \? targets\.map\(\(t: UiRow, i: number\) => <OptionRow/, 'rework row rendered only when the choice set allows it');
   assert.match(humanBranch, /\{gate\?\.choices\.includes\('approve'\) \? <OptionRow label=\{tr\('gate\.approve'\)\}/, 'approve row rendered only when the choice set allows it');
-  const i = humanBranch.indexOf("tr('gate.rework')"), j = humanBranch.indexOf('</React.Fragment> : null}', i);
+  const i = humanBranch.indexOf("tr('gate.rework')"), j = humanBranch.indexOf('</React.Fragment>)) : null}', i);
+  assert.ok(j > i, 'rework fragment closes after its opener');
   
   assert.ok(j < humanBranch.indexOf("tr('gate.abort')"), 'abort stays outside the rework fragment');
   for (const k of ['dp.collabTitle', 'dp.collabApprove', 'dp.collabFeedback', 'dp.feedbackNeed', 'dp.submitFeedback', 'toast.collabFeedback', 'events.nodeCollabFeedback']) assert.ok(dict.zh[k] && dict.en[k], `${k} zh/en 成对`);

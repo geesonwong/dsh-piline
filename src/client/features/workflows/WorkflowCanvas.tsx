@@ -88,7 +88,7 @@ export function WorkflowCanvas({ nodes, edges, agents, defaultL1, sessions, sele
               <div className={'pl-wfc-card' + (n.kind === 'human' ? ' human' : n.kind === 'collab' ? ' collab' : '')}>
                 <div className="wfc-who">
                   {agent ? <span className="pl-wfc-ava" title={editable ? tr('workflows.inspector.assignField') : undefined} onDoubleClick={editable && onAvatarPick ? ev => { ev.stopPropagation(); ev.preventDefault(); onAvatarPick(n.key); } : undefined}><Avatar agent={agent} size={32} /></span>
-                    : <span className="pl-avatar pl-avatar-fallback" style={{ width: 32, height: 32, minWidth: 32, borderRadius: 9 }}>{l1Node ? 'L1' : '?'}</span>}
+                    : <span className="pl-avatar pl-avatar-fallback" style={{ width: 32, height: 32, minWidth: 32, borderRadius: '50%' }}>{l1Node ? 'L1' : '?'}</span>}
                   <span className="w" title={who}>{who}</span></div>
                 <div className="n">{n.name || tr('workflows.editor.unnamedNode')}</div>
                 <div className="badges"><NodeKindIcon kind={n.kind} size={10} />{l1Node ? <span className="l1">{tr('canvas.l1Badge')}</span> : null}</div>

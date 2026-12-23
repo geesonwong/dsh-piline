@@ -1,7 +1,7 @@
 import React, { useRef, useState, useEffect, useMemo } from 'react';
 import type { UiRow } from '../../lib/types';
 import { tr, errText } from '../../i18n';
-import { agentKeyOf, AGENT_SLUG_RE, avatarBg, isShared, MACARON_COLORS, macaronFor, pressable, randomSeed, slugifyName, usageOf } from '../../lib/format';
+import { agentKeyOf, AGENT_SLUG_RE, AVATAR_PALETTES, avatarBg, isShared, paletteColorFor, pressable, randomSeed, slugifyName, usageOf } from '../../lib/format';
 import { latestWorkspaceSessionId } from '../../store/piline-store';
 import { agentListOf, pluralText } from '../../lib/text-utils';
 import { fetchCatalog, skillAction } from '../../store/api';
@@ -127,6 +127,28 @@ export function AssetFields({
 }
 
 /* ===== Agent 详情编辑（原 AgentProfile.tsx） ===== */
+/* T022：底色色板——波普／马卡龙／霓虹三套 × 8 色块，点选即换底色；色值数据在 lib/avatar-palette.ts。 */
+function PalettePicker({ value, onPick }: { value?: string; onPick: (c: string) => void }) {
+  const current = String(value || '').trim().toUpperCase();
+  return (
+    <div className="pl-avatar-palette" data-testid="agent-palette" role="group" aria-label={tr('agents.paletteLabel')}>
+      {AVATAR_PALETTES.map(p => (
+        <div key={p.key} className="pl-avatar-palette-set" data-testid="agent-palette-group" data-set={p.key}>
+          {p.colors.map(c => {
+            const on = current === c;
+            return (
+              <button key={c} type="button" data-testid="agent-palette-swatch" data-color={c}
+                aria-pressed={on} className={'pl-avatar-swatch' + (on ? ' on' : '')}
+                style={{ background: c }} title={c} aria-label={tr('agents.paletteSwatch', { color: c })}
+                onClick={() => onPick(c)} />
+            );
+          })}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export function AgentProfile({ agent, isNew, scope, graphs, act, busy, catalog, onClose, onCopy, initialKind, sessionId, chats, ctx, onChat }: UiRow) {
   const shared = scope !== 'global' && agent && isShared(agent.id), readOnly = Boolean(shared);
   const [f, setF] = useState(() => {
@@ -136,7 +158,9 @@ export function AgentProfile({ agent, isNew, scope, graphs, act, busy, catalog, 
   const human = f.kind === 'human', [skillDialog, setSkillDialog] = useState(false), [error, setError] = useState<string | null>(null), [slugTouched, setSlugTouched] = useState(false);
   const [dirty, setDirty] = useState(false), [leave, setLeave] = useState(false), usage = useMemo(() => agent ? usageOf(agent.id, graphs) : [], [agent, graphs]);
   const set = (k: string, v: unknown) => { setF(p => ({ ...p, [k]: v })); setDirty(true); };
-  const shuffleAvatar = () => { setF(p => ({ ...p, avatarSeed: randomSeed(), avatarColor: MACARON_COLORS[Math.floor(Math.random() * MACARON_COLORS.length)] })); setDirty(true); };
+  /* T022：「随机头像」只换图案（seed），不再动底色（需求 2.1）。 */
+  const shuffleAvatar = () => { setF(p => ({ ...p, avatarSeed: randomSeed() })); setDirty(true); };
+  /* T025 跟进：头像种子是「换一个」左侧的输入框——换一个会写入新种子，手改输入框实时换头像，保存随 agent.save 落库。 */
 
   const slugInvalid = !human && !AGENT_SLUG_RE.test(String(f.slug || ''));
   const save = async () => {
@@ -145,7 +169,7 @@ export function AgentProfile({ agent, isNew, scope, graphs, act, busy, catalog, 
     if (slugInvalid) { setError(tr('agents.slugInvalid')); return; }
     const payload: UiRow = {
       name: human ? 'human' : (f.slug || agent?.name || agentKeyOf(f.displayName)), displayName: f.displayName.trim(), basePrompt: f.basePrompt,
-      avatarSeed: f.avatarSeed || agentKeyOf(f.displayName), avatarColor: f.avatarColor || macaronFor(f.avatarSeed || f.displayName),
+      avatarSeed: f.avatarSeed || agentKeyOf(f.displayName), avatarColor: f.avatarColor || paletteColorFor(f.displayName),
       ...(!human ? { skills: f.skills, ownedSkills: f.ownedSkills } : {}), ...(isNew ? { kind: human ? 'human' : 'agent' } : { agentId: agent.agentId || agent.id }),
     };
     const r = await act(isNew ? 'agent.create' : 'agent.save', payload, tr(isNew ? 'toast.agentCreated' : 'toast.agentSaved'));
@@ -172,9 +196,13 @@ export function AgentProfile({ agent, isNew, scope, graphs, act, busy, catalog, 
       <button className="pl-mini" onClick={() => setLeave(false)}>{tr('common.cancel')}</button></div> : null}
     <div className="pl-agent-detail-grid">
       <div className="pl-agent-block">
-        <div className="pl-agent-identity"><Avatar agent={{ ...agent, ...f, avatarSeed: f.avatarSeed, avatarColor: f.avatarColor }} size="big" />
+        <div className="pl-agent-identity"><span data-testid="agent-avatar" className="pl-agent-avatar-slot"><Avatar agent={{ ...agent, ...f, avatarSeed: f.avatarSeed, avatarColor: f.avatarColor }} size="big" /></span>
           <div className="who"><div className="n">{f.displayName || tr('common.unnamed')}</div><div className="s">{human ? tr('agents.humanGateBadge') : (f.slug || agent?.name || '—')}</div></div>
-          {readOnly ? null : <button className="pl-mini" onClick={shuffleAvatar}>{tr('common.shuffle')}</button>}</div>
+          {readOnly ? null : <span className="pl-avatar-side">
+            <input className="pl-avatar-seed" data-testid="agent-avatar-seed" value={f.avatarSeed || ''} maxLength={64} placeholder={tr('agents.avatarSeedPlaceholder')} aria-label={tr('agents.avatarSeedLabel')} onChange={e => set('avatarSeed', e.target.value)} />
+            <button className="pl-mini" data-testid="agent-btn-random-avatar" onClick={shuffleAvatar}>{tr('common.shuffle')}</button>
+          </span>}</div>
+        {readOnly ? null : <PalettePicker value={f.avatarColor} onPick={(c: string) => set('avatarColor', c)} />}
         <div className="pl-agent-form">
           <div className="field"><label>{tr('agents.nameField')}</label><input value={f.displayName} disabled={readOnly} placeholder={tr('agents.namePlaceholder')} onChange={e => { if (!slugTouched) setF(p => ({ ...p, displayName: e.target.value, slug: slugifyName(e.target.value) })); else set('displayName', e.target.value); }} /></div>
           {/* v0.3.0 M2：「角色」输入框改造为「Slug ID」——新建可编辑（预填显示名派生值），编辑只读，真人固定 human。 */}

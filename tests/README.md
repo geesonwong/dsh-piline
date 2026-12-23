@@ -1,6 +1,6 @@
 # tests · 测试目录约定
 
-跑法：`node --test tests/*/*.test.mjs`（必须先 `node scripts/build.mjs`——测试导入的是 `lib/` 产物，不是 `src/`）。
+跑法：测试由门禁 `tests` 执行（`npm run gate` 会按序先 build 再跑全量；测试导入的是 `lib/` 产物，不是 `src/`）；定向与全量的手动跑法见 `docs/engineering/gates.md`。
 
 | 目录 | 装什么 | 判据 |
 |---|---|---|

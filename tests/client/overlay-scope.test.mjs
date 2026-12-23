@@ -30,7 +30,7 @@ test('重决策弹框按面板矩形收口，不再 fixed inset:0', () => {
   assert.match(decision, /className="pl-modal pl-modal-dp" style=\{scopedStyle\(scope\)\}/);
   assert.match(gateCss, /\.pl-modal\.pl-modal-dp\{position:fixed;inset:auto;/);
   assert.ok(!/\.pl-modal\.pl-modal-dp\{[^}]*inset:0/.test(gateCss));
-  assert.match(gateCss, /\.pl-dp-panel\.wide\{width:min\(820px,calc\(100% - 32px\)\)\}/);
+  assert.match(gateCss, /\.pl-dp-panel\.wide\{width:min\(1230px,calc\(100% - 32px\)\)\}/);
 });
 
 test('Toast 留在所属面板内，不再全局底部居中', () => {

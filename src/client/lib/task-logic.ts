@@ -1,6 +1,7 @@
 // Task page pure logic: status filters, view state, avatar/segments, line diff.
 import { TASK_STATUSES, taskStatusOf } from '../../shared/status.js';
 import type { TaskStatus } from '../../shared/status.js';
+import { trackSessionIdOf } from './node-track.js';
 
 export type TaskLike = Record<string, any> & { id?: any; status?: any; attention?: unknown[]; nodes?: any[] };
 
@@ -48,6 +49,51 @@ export function matchesTaskFilter(task: TaskLike, statusSet: readonly TaskStatus
   return (statusSet as readonly string[]).includes(taskStatusOf(task));
 }
 
+/* ===== 列表扩展筛选：版本 / 模块 / 优先级（T020）。状态筛选沿用上面的 TaskFilterState，这里只叠加三列多选。 ===== */
+/** 「未填写」在筛选选项与分组键里的统一取值（版本或模块为空、优先级解析不出）。 */
+export const FILTER_NONE = '__none__';
+export type TaskListField = 'cycle' | 'module' | 'priority';
+export interface TaskListFilterState extends TaskFilterState { cycle: string[]; module: string[]; priority: string[] }
+
+const readValues = (v: unknown): string[] => (Array.isArray(v) ? [...new Set(v.filter((x): x is string => typeof x === 'string' && x.length > 0))] : []);
+export const resetTaskListFilter = (): TaskListFilterState => ({ ...resetTaskFilter(), cycle: [], module: [], priority: [] });
+/** 读取工作区偏好里的四项筛选；没有扩展筛选字段时与 readTaskFilterPrefs 等价。 */
+export function readTaskListFilterPrefs(prefs: Record<string, any> | null | undefined): TaskListFilterState {
+  const base = readTaskFilterPrefs(prefs), p = prefs && typeof prefs === 'object' ? prefs : {};
+  return { ...base, cycle: readValues(p.cycle), module: readValues(p.module), priority: readValues(p.priority) };
+}
+export const isTaskListFilterActive = (f: TaskListFilterState): boolean => !isAllStatuses(f.statusSet) || f.cycle.length > 0 || f.module.length > 0 || f.priority.length > 0;
+/** 多选里勾 / 取消一个值。 */
+export const toggleListValue = (list: readonly string[], value: string): string[] => (list.includes(value) ? list.filter(v => v !== value) : [...list, value]);
+
+/** 任务在某列的筛选取值：cycle / module 取去空白后的原文，优先级取 0–4；取不到一律 FILTER_NONE。 */
+export function taskFilterValue(t: TaskLike | null | undefined, field: TaskListField): string {
+  if (field === 'priority') { const n = Number(t?.priority); return t?.priority != null && String(t.priority).trim() !== '' && Number.isInteger(n) && n >= 0 && n <= 4 ? String(n) : FILTER_NONE; }
+  const raw = t?.[field], s = typeof raw === 'string' ? raw.trim() : raw == null ? '' : String(raw).trim();
+  return s || FILTER_NONE;
+}
+/** 四项筛选叠加（取交集）：不选＝不限制。 */
+export function matchesTaskListFilter(task: TaskLike, f: TaskListFilterState): boolean {
+  return matchesTaskFilter(task, f.statusSet)
+    && (!f.cycle.length || f.cycle.includes(taskFilterValue(task, 'cycle')))
+    && (!f.module.length || f.module.includes(taskFilterValue(task, 'module')))
+    && (!f.priority.length || f.priority.includes(taskFilterValue(task, 'priority')));
+}
+/** 某列的筛选选项与出现次数：按对应分组顺序排列，「未填写」若有则排最后。 */
+export function taskFilterOptions(tasks: readonly TaskLike[], field: TaskListField): Array<{ value: string; count: number }> {
+  const counts = new Map<string, number>();
+  for (const t of tasks) { const v = taskFilterValue(t, field); counts.set(v, (counts.get(v) || 0) + 1); }
+  return sortGroupKeys([...counts.keys()], field).map(value => ({ value, count: counts.get(value) || 0 }));
+}
+export const compareCycleKeys = (a: string, b: string): number => {
+  const parse = (raw: string) => { const body = raw.replace(/^[vV]/, ''), m = /^(\d+)(?:\.(\d+))?(?:\.(\d+))?/.exec(body); return m ? { nums: [m[1], m[2] || '0', m[3] || '0'].map(Number), suffix: body.slice(m[0].length) } : null; };
+  const textDesc = (x: string, y: string) => (x < y ? 1 : x > y ? -1 : 0), pa = parse(a), pb = parse(b);
+  if (!pa || !pb) return pa ? -1 : pb ? 1 : textDesc(a, b);
+  for (let i = 0; i < 3; i++) if (pa.nums[i] !== pb.nums[i]) return pb.nums[i] - pa.nums[i];
+  const aPre = pa.suffix !== '', bPre = pb.suffix !== '';
+  return aPre !== bPre ? (aPre ? 1 : -1) : pa.suffix !== pb.suffix ? textDesc(pa.suffix, pb.suffix) : textDesc(a, b);
+};
+
 /* ===== Task view state ===== */
 export function priorityColorKey(value: unknown): string | null {
   if (value == null || value === '' || value === ' ') return null; const n = Number(value);
@@ -55,17 +101,14 @@ export function priorityColorKey(value: unknown): string | null {
 }
 
 /* ===== Avatar colors & task progress segments ===== */
-export const MACARON_COLORS = ['#FCA5A5', '#FDBA74', '#FDE68A', '#BEF264', '#86EFAC', '#5EEAD4', '#7DD3FC', '#93C5FD', '#A5B4FC', '#C4B5FD', '#F0ABFC', '#F9A8D4'];
+/* T022：色值集中在 avatar-palette.ts；这里只留取值逻辑。 */
+import { paletteColorFor } from './avatar-palette.js';
 const ALPHA = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
 
-export function macaronFor(seed: unknown): string {
-  let x = 0; for (const ch of String(seed || '?')) x = (x * 31 + ch.charCodeAt(0)) >>> 0;
-  return MACARON_COLORS[x % MACARON_COLORS.length];
-}
-
+/* 已保存的底色原样显示（含色板外的旧值，不迁移）；没保存过底色的按名字推导出色板内的固定色。 */
 export const avatarBg = (agent: TaskLike | null | undefined): string => {
-  const c = String(agent?.avatarColor || '').toUpperCase();
-  return MACARON_COLORS.includes(c) ? c : macaronFor(agent?.avatarSeed || agent?.name || '?'); };
+  const c = String(agent?.avatarColor || '').trim().toUpperCase();
+  return /^#[0-9A-F]{6}$/.test(c) ? c : paletteColorFor(agent?.name || agent?.avatarSeed || '?'); };
 
 export const randomSeed = (): string => Array.from({ length: 8 }, () => ALPHA[Math.floor(Math.random() * ALPHA.length)]).join('');
 
@@ -89,22 +132,67 @@ export const taskRank = (t: TaskLike | null | undefined): number => {
 
 export type TaskGroup = Record<string, any> & { gid: string; name: string; tasks: TaskLike[]; latest: any };
 
-/** 任务列表分组：按 graphId 分组（缺省 ungrouped），组内按 rank + updatedAt 倒序，组间受阻优先 + 最新更新倒序。
- *  纯函数；缺省分组名由视图层传入（tr('tasks.detail.noWorkflow')），不反向依赖 i18n / format。 */
-export function buildTaskGroups(visible: readonly TaskLike[], labels: { noWorkflow?: string } = {}): TaskGroup[] {
+/** 分组模式与组间方向（T020）：workflow 为默认；none 不分组平铺。 */
+export type TaskGroupMode = 'none' | 'workflow' | 'cycle' | 'module' | 'priority';
+export type TaskGroupDir = 'asc' | 'desc';
+export const TASK_GROUP_MODES: readonly TaskGroupMode[] = ['none', 'workflow', 'cycle', 'module', 'priority'];
+export const TASK_GROUP_DIRS: readonly TaskGroupDir[] = ['asc', 'desc'];
+export interface TaskGroupPrefs { mode: TaskGroupMode; dir: TaskGroupDir }
+/** 读工作区偏好里的分组模式与方向；没写过或值非法 → 默认「按工作流、正序」（与改动前一致）。 */
+export function readTaskGroupPrefs(prefs: Record<string, any> | null | undefined): TaskGroupPrefs {
+  const p = prefs && typeof prefs === 'object' ? prefs : {};
+  return { mode: (TASK_GROUP_MODES as readonly string[]).includes(p.groupMode) ? (p.groupMode as TaskGroupMode) : 'workflow', dir: p.groupDir === 'desc' ? 'desc' : 'asc' };
+}
+
+/** 版本 / 模块 / 优先级三列的组键正序（「未填写」恒排最后）：模块按名称码点升序（不随浏览器语言排序变），版本新的在前，优先级 P0 → P4。 */
+// 版本键比较（T020 C-6③，2026-12-22 契约口径）：先比数字段（缺位补 0），数字大者在前；数字段相同，无后缀者在前、带后缀者在后，
+// 都有或都无后缀时按文字降序；解析不出的排在可解析之后、「未填写」之前，彼此按文字降序。
+export function sortGroupKeys(keys: readonly string[], mode: 'cycle' | 'module' | 'priority'): string[] {
+  const none = keys.filter(k => k === FILTER_NONE), rest = keys.filter(k => k !== FILTER_NONE);
+  const cmp = mode === 'cycle' ? compareCycleKeys
+    : mode === 'priority' ? (x: string, y: string) => Number(x) - Number(y)
+    : (x: string, y: string) => (x < y ? -1 : x > y ? 1 : 0);
+  return [...rest.sort(cmp), ...none];
+}
+
+/** 组间顺序：倒序只反转「未填写」以外的组，「未填写」恒在末位。 */
+export function orderGroupKeys(keys: readonly string[], mode: TaskGroupMode, dir: TaskGroupDir): string[] {
+  if (mode === 'none') return [];
+  if (mode === 'workflow') return dir === 'desc' ? [...keys].reverse() : [...keys];
+  const none = keys.filter(k => k === FILTER_NONE), rest = keys.filter(k => k !== FILTER_NONE);
+  return dir === 'desc' ? [...rest.reverse(), ...none] : [...rest, ...none];
+}
+
+/** 任务列表分组：默认按 graphId 分组（缺省 ungrouped），组内按 rank + updatedAt 倒序，组间受阻优先 + 最新更新倒序。
+ *  传入 opts.mode / opts.dir 时按版本、模块、优先级或「无」分组（T020）：组内排序规则不变；组间顺序由 sortGroupKeys 定，倒序经 orderGroupKeys。
+ *  纯函数；缺省分组名由视图层传入（tr('tasks.detail.noWorkflow') / tr('tasks.filter.unfilled')），不反向依赖 i18n / format。
+ *  组带 key（分组键，「未填写」= FILTER_NONE）；mode=none 时返回单个 key 为空串的平铺组，视图层不渲染组标题。 */
+export function buildTaskGroups(visible: readonly TaskLike[], labels: { noWorkflow?: string; unfilled?: string } = {}, opts: { mode?: TaskGroupMode; dir?: TaskGroupDir } = {}): TaskGroup[] {
   const ts = (v: unknown) => Number(new Date((v as any) || 0));
+  const mode = opts.mode || 'workflow', dir = opts.dir || 'asc';
+  const keyOf = (t: TaskLike) => (mode === 'cycle' || mode === 'module' || mode === 'priority' ? taskFilterValue(t, mode) : String(t.graphId || 'ungrouped'));
   const map = new Map<string, TaskGroup>();
+  if (mode === 'none') {
+    const tasks = [...visible].sort((a, b) => (taskRank(a) - taskRank(b)) || ts(b.updatedAt) - ts(a.updatedAt));
+    const flat = dir === 'desc' ? tasks.reverse() : tasks;
+    return [{ gid: '__flat__', key: '', name: '', tasks: flat, latest: flat[0]?.updatedAt }];
+  }
   for (const t of visible) {
-    const gid = String(t.graphId || 'ungrouped');
-    if (!map.has(gid)) map.set(gid, { gid, name: String(t.graphName || labels.noWorkflow || ''), tasks: [], latest: t.updatedAt });
-    const g = map.get(gid)!;
+    const key = keyOf(t);
+    if (!map.has(key)) map.set(key, { gid: key, key, name: mode === 'workflow' ? String(t.graphName || labels.noWorkflow || '') : key === FILTER_NONE ? String(labels.unfilled || '') : mode === 'priority' ? `P${key}` : key, tasks: [], latest: t.updatedAt });
+    const g = map.get(key)!;
     g.tasks.push(t);
     if (ts(t.updatedAt) > ts(g.latest)) g.latest = t.updatedAt;
   }
   const groups = Array.from(map.values());
   groups.forEach(g => g.tasks.sort((a, b) => (taskRank(a) - taskRank(b)) || ts(b.updatedAt) - ts(a.updatedAt)));
-  const blocked = (g: TaskGroup) => (g.tasks.some(t => taskHumanBlocked(t).length || taskAnyBlocked(t)) ? 1 : 0);
-  return groups.sort((a, b) => blocked(b) - blocked(a) || ts(b.latest) - ts(a.latest));
+  if (mode === 'workflow') {
+    const blocked = (g: TaskGroup) => (g.tasks.some(t => taskHumanBlocked(t).length || taskAnyBlocked(t)) ? 1 : 0);
+    const asc = groups.sort((a, b) => blocked(b) - blocked(a) || ts(b.latest) - ts(a.latest));
+    return dir === 'desc' ? asc.reverse() : asc;
+  }
+  const rank = new Map(orderGroupKeys(sortGroupKeys(groups.map(g => String(g.key)), mode), mode, dir).map((k, i) => [k, i]));
+  return groups.sort((a, b) => (rank.get(String(a.key)) ?? 0) - (rank.get(String(b.key)) ?? 0));
 }
 
 /* ===== 任务列表手风琴偏好、归档标记、负责人运行时入口 ===== */
@@ -197,4 +285,40 @@ export function diffLines(aText: unknown, bText: unknown): LineDiff {
   }
   for (let k = endA + 1; k < a.length; k++) left.push({ text: a[k], kind: 'equal' });
   for (let k = endB + 1; k < b.length; k++) right.push({ text: b[k], kind: 'equal' }); return { left, right, added, removed, coarse };
+}
+
+/* ---------- T025 M3：负责人会话浮层的条目纯逻辑 ---------- */
+
+export interface OwnerPopoverSession {
+  sessionId: string;
+  /** 条目主文字：L1 会话 = 负责人名；环节会话 = 环节执行者名。 */
+  label: string;
+  /** 条目附注：环节会话为环节名；L1 会话为空。 */
+  sub: string;
+  /** 头像用的 Agent 形对象（human 节点无 Agent 时回退真人名）。 */
+  agent: { name?: string; displayName?: string; avatarSeed?: string; avatarColor?: string; kind?: string };
+}
+
+/** 会话列表口径（契约 C-12）：L1 会话 ＋ 已开工环节的会话；会话 id 解析与环节卡同源（trackSessionIdOf）。 */
+export function ownerPopoverSessions(task: unknown, agents: unknown, instances: unknown): OwnerPopoverSession[] {
+  const out: OwnerPopoverSession[] = [];
+  const agentOf = (id: unknown) => (agents instanceof Map ? agents.get(id) : null);
+  const nameOf = (a: { displayName?: unknown; name?: unknown } | null | undefined) => String(a?.displayName || a?.name || '');
+  const l1sid = ownerSessionIdOf(task, instances);
+  const t = task as { l1AgentId?: unknown; ownerName?: unknown } | null;
+  if (l1sid) {
+    const a = agentOf(t?.l1AgentId) as { displayName?: string; name?: string; avatarSeed?: string; avatarColor?: string } | null;
+    out.push({ sessionId: l1sid, label: nameOf(a) || String(t?.ownerName || 'L1'), sub: '', agent: a || { name: String(t?.ownerName || 'L1'), displayName: String(t?.ownerName || 'L1'), kind: 'human' } });
+  }
+  const nodes = Array.isArray((task as { nodes?: unknown })?.nodes) ? ((task as { nodes?: unknown[] }).nodes as Record<string, unknown>[]) : [];
+  for (const n of nodes) {
+    if (!n || n.nodeRole !== 'normal' || n.startedAt == null) continue;
+    const sid = trackSessionIdOf(n as Parameters<typeof trackSessionIdOf>[0], instances);
+    if (!sid) continue;
+    const agent = agentOf(n.assigneeAgentId || n.agentId) as { displayName?: string; name?: string; avatarSeed?: string; avatarColor?: string } | null;
+    const isHuman = String(n.kind || '') === 'human' || String(n.assigneeKind || '') === 'human';
+    const label = isHuman ? String(n.assigneeName || '').trim() : nameOf(agent) || String(n.assigneeName || '').trim();
+    out.push({ sessionId: sid, label: label || '—', sub: String(n.name || ''), agent: agent || { name: label, displayName: label, kind: 'human' } });
+  }
+  return out;
 }

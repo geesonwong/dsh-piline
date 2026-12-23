@@ -1,8 +1,10 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { tr, useLang } from '../../i18n';
-import { postAction } from '../../store/api';
+import { postAction, queryAction } from '../../store/api';
 import { usePiline, load, latestWorkspaceSessionId, sseState } from '../../store/piline-store';
 import { openAgentSession } from '../../bridge/resource';
+import { loadLocalMapping, saveLocalMapping } from '../../store/prefs';
+import { ADDRESS_MANUAL, addressState, type AddressCandidate } from './localAddress';
 import { Modal, PromptDialog } from '../../components/Modal';
 import { WorkflowWorkspace } from '../workflows/WorkflowWorkspace';
 import { AgentPage } from '../agents/AgentPage';
@@ -17,6 +19,22 @@ export function GlobalPanel({ ctx }: UiRow) {
   const { state, error, reload, updatedAt }: UiRow = usePiline('global'), design: UiRow = usePiline('globalDesign');
   const [tab, setTab] = useState('workflows'), [toast, setToast] = useState<any>(null), [selectedGraph, setSelectedGraph] = useState<string | null>(null);
   const [dialog, setDialog] = useState<any>(null), [copyResult, setCopyResult] = useState<{ type: string; result: UiRow } | null>(null);
+  /* 本机地址映射（T020/T024 M5）：与工作区无关，存浏览器本机；「本机地址映射」改为下拉（选中即生效，不再有保存按钮）；
+   候选由只读全局 action host.addresses 提供；旧手填值不在候选里时显示「手动填写」并保留原值。 */
+  const [mapping, setMapping] = useState<string>(() => loadLocalMapping());
+  const [candidates, setCandidates] = useState<AddressCandidate[] | null>(null);
+  const [addrError, setAddrError] = useState<string | null>(null);
+  useEffect(() => {
+    let alive = true;
+    queryAction('global', 'host.addresses', {}).then((r: UiRow) => { if (!alive) return; if (r.ok) setCandidates(Array.isArray(r.data) ? r.data : []); else setAddrError(String(r.error?.message || r.code || 'error')); }).catch((e: unknown) => { if (alive) setAddrError(String((e as Error)?.message || e)); });
+    return () => { alive = false; };
+  }, []);
+  const addr = addressState(candidates, mapping);
+  /* 「手动填写…」选中即进入手填态（需求 §9：选中它应出现输入框）；输入与选地址一样即时生效。 */
+  const [manualUI, setManualUI] = useState(false);
+  const showManual = manualUI || addr.manualMode;
+  const setMappingNow = (v: string) => { setMapping(v); saveLocalMapping(v); };
+  const addrLabel = (kind: string, value: string) => kind === 'none' ? tr('settings.localAddressNone') : kind === 'lan' ? tr('settings.localAddressLan', { addr: value }) : kind === 'tailscale' ? tr('settings.localAddressTailscale', { addr: value }) : tr('settings.localAddressManual');
   const { busy, setBusy, act } = usePanelAct('global', setToast);
 
   const copyToWorkspace = async (type: string, payload: UiRow) => {
@@ -62,5 +80,19 @@ export function GlobalPanel({ ctx }: UiRow) {
         <div className="pl-card pl-global-card"><h3>{tr('settings.workspacesTitle')}</h3>
           {state?.workspaces?.length ? state.workspaces.map((w: UiRow) => <div className="pl-global-ws-row" key={w.id}><div><strong>{w.title || w.path}</strong><div className="pl-muted pl-mono" title={w.path}>{w.path}</div></div><span className="pl-muted">{tr('settings.sessionCount', { n: w.sessions })}</span></div>)
             : <div className="pl-empty" style={{ padding: '18px 0' }}>{tr('empty.workspaces')}</div>}</div>
+        <div className="pl-card pl-global-card"><h3>{tr('settings.localMappingLabel')}</h3>
+          <div className="pl-muted">{tr('settings.localMappingHint')}</div>
+          <div className="pl-setting-inline">
+            <select className="pl-input" data-testid="settings-local-address-select" aria-label={tr('settings.localMappingLabel')} disabled={!!addrError}
+              value={showManual ? ADDRESS_MANUAL : mapping}
+              onChange={e => { const v = e.target.value; if (v === ADDRESS_MANUAL) { setManualUI(true); } else { setManualUI(false); setMappingNow(v); } }}>
+              {addr.options.map((o) => <option key={o.kind + o.value} value={o.value} data-testid={'settings-local-address-option-' + o.kind}>{addrLabel(o.kind, o.value)}</option>)}
+            </select>
+            {showManual ? <input className="pl-input" type="text" data-testid="settings-local-address-manual-input" aria-label={tr('settings.localMappingLabel')} placeholder={tr('settings.localMappingPlaceholder')} value={mapping}
+              onChange={e => setMappingNow(e.target.value)} /> : null}
+          </div>
+          {addr.empty && !addrError ? <div className="pl-muted" data-testid="settings-local-address-empty">{tr('settings.localAddressEmpty')}</div> : null}
+          {addrError ? <div className="pl-muted" data-testid="settings-local-address-error">{tr('settings.localAddressError', { msg: addrError })}</div> : null}
+        </div>
       </div><div className="pl-global-note">{tr('settings.workspaceHint')}</div></div>)}</PanelShell>);
 }

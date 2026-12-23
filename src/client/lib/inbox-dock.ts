@@ -1,15 +1,9 @@
-/* 调整 23：待决策停靠栏的纯逻辑（零依赖）——分类映射、计数与折叠细栏文案、筛选叠加、高度钳制、偏好读写。
-   卡片形状只认三个字段（kind / taskId / taskLabel），不 import React 与卡片组件，Host 与单测都能直接用。 */
+/* T025 M4/M5：待决策区的纯逻辑（零依赖）——分类映射、计数、任务编号与筛选叠加。停靠栏外壳（高度钳制、偏好读写与展开/高度记忆）已随 C-15 去壳一并退役；卡片形状只认三个字段（kind / taskId / taskLabel），不 import React 与卡片组件，Host 与单测都能直接用。 */
 
 /** 三个类别就是卡片已有的三个 kind：受阻 = 执行者做不下去；等待 = 等人裁决的人工环节；询问 = Agent 提的一组问题。 */
 export type InboxCategory = 'blocked' | 'heavy' | 'light';
 export type InboxKindFilter = 'all' | InboxCategory;
 export const INBOX_CATEGORIES: readonly InboxCategory[] = ['blocked', 'heavy', 'light'];
-
-/** 关键数值（px）。细栏高度、展开后的最小 / 默认高度、最大高度占面板高度的比例、键盘调高度的步长、窄视图断点。 */
-/* 调整 24：细栏加粗到 36；筛选并成一行后最小高度重算 = 细栏 36 + 筛选行 30 + 卡片区上下内边距 20 + 两张卡（约 93 一张 + 8 间距）= 280；默认约露三张卡 = 372。 */
-export const INBOX_DOCK = { barHeight: 36, minHeight: 280, defaultHeight: 372, maxHeightRatio: 0.6, keyStep: 16, narrowBelow: 520 } as const;
-export const INBOX_DOCK_STORAGE_KEY = 'piline.inboxDock.ui.v1';
 
 export interface InboxCardLike { kind?: unknown; taskId?: unknown; taskLabel?: unknown }
 export interface InboxDockPrefs { open: boolean; height: number; kind: InboxKindFilter; taskId: string | null }
@@ -58,44 +52,3 @@ export function inboxFilterCards<T extends InboxCardLike>(cards: readonly T[], k
   const out = byKind.filter((c) => String(c?.taskId ?? '') === taskId);
   return out.length ? out : byKind;
 }
-
-export function inboxMaxHeight(panelHeight: number): number {
-  return Math.max(INBOX_DOCK.minHeight, Math.round(panelHeight * INBOX_DOCK.maxHeightRatio));
-}
-/** 把想要的高度钳在 [最小, 最大] 之间；面板高度未知（null 或非正数）时只保底最小值。面板比最小高度还矮时以面板高度为上限。 */
-export function clampInboxDockHeight(height: unknown, panelHeight: number | null | undefined): number {
-  const h = Math.round(Number(height));
-  const want = Number.isFinite(h) && h > 0 ? h : INBOX_DOCK.defaultHeight;
-  const lo = INBOX_DOCK.minHeight;
-  if (panelHeight == null || !(Number(panelHeight) > 0)) return Math.max(lo, want);
-  const hi = Math.min(inboxMaxHeight(panelHeight), Math.round(panelHeight));
-  return Math.max(Math.min(lo, hi), Math.min(hi, want));
-}
-
-const isKindFilter = (v: unknown): v is InboxKindFilter => v === 'all' || inboxCategoryOf(v) != null;
-
-/** 偏好归一：任何字段缺失或非法都回到默认值，高度只做数值保底（真正的上下限要在知道面板高度后才能算）。 */
-export function normalizeInboxDockPrefs(raw: unknown): InboxDockPrefs {
-  const r = (raw && typeof raw === 'object' ? raw : {}) as UiRowLike;
-  const h = Number(r.height);
-  const taskId = typeof r.taskId === 'string' && r.taskId ? r.taskId : null;
-  return { open: r.open === true, height: Number.isFinite(h) && h > 0 ? Math.round(h) : INBOX_DOCK.defaultHeight, kind: isKindFilter(r.kind) ? r.kind : 'all', taskId };
-}
-interface UiRowLike { [k: string]: unknown }
-
-function storageOf(storage?: InboxStorageLike | null): InboxStorageLike | null {
-  if (storage) return storage;
-  try { return typeof localStorage === 'undefined' ? null : localStorage; } catch { return null; }
-}
-export function readInboxDockPrefs(storage?: InboxStorageLike | null): InboxDockPrefs {
-  try { const raw = storageOf(storage)?.getItem(INBOX_DOCK_STORAGE_KEY); return normalizeInboxDockPrefs(raw ? JSON.parse(raw) : null); } catch { return normalizeInboxDockPrefs(null); }
-}
-export function writeInboxDockPrefs(prefs: InboxDockPrefs, storage?: InboxStorageLike | null): void {
-  try { storageOf(storage)?.setItem(INBOX_DOCK_STORAGE_KEY, JSON.stringify(normalizeInboxDockPrefs(prefs))); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ }
-}
-
-/** 偏好的内存正本：切换任务页再回来、以及拖动过程中，各处读同一份；组件经 useStoreSync 订阅。 */
-export const inboxDockStore: { prefs: InboxDockPrefs; listeners: Set<() => void>; set(patch: Partial<InboxDockPrefs>, storage?: InboxStorageLike | null): void } = {
-  prefs: readInboxDockPrefs(), listeners: new Set(),
-  set(patch, storage) { this.prefs = normalizeInboxDockPrefs({ ...this.prefs, ...patch }); writeInboxDockPrefs(this.prefs, storage); for (const l of this.listeners) l(); },
-};

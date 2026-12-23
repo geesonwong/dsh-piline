@@ -1,4 +1,4 @@
-node_modules/
+node_modules
 .DS_Store
 *.log
 .piline/
@@ -7,3 +7,5 @@ node_modules/
 .piline/tasks/
 .agents/
 .worktrees/
+.pnpm-store/
+/lib/

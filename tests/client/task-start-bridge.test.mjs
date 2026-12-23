@@ -1,4 +1,5 @@
-/* 启动任务按钮直达守卫：runTask 直接调用 Host 的 task.run（不再把启动指令回填输入框），
+/* 依据：docs/engineering/architecture.md §1.3 守卫规则成文条款「task-start-bridge」。
+   启动任务按钮直达守卫：runTask 直接调用 Host 的 task.run（不再把启动指令回填输入框），
    仅当返回 Unknown action 时回退 task.start；ctx/sessionId/task 旧参数保留但不得再驱动 Composer。 */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

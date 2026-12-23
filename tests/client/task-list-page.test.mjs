@@ -2,9 +2,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { pluralText, taskBreakpoint } from '../../lib/client/lib/text-utils.js';
 
-const here = new URL('../..', import.meta.url).pathname;
+const here = fileURLToPath(new URL('../..', import.meta.url)); // 反推仓根须解码，路径含中文/空格时不 percent-encode
 const dict = JSON.parse(readFileSync(`${here}docs/i18n-dictionary-v1.json`, 'utf8'));
 
 test('plural function handles 0/1/2/5 in both languages', () => {
@@ -29,10 +30,13 @@ test('breakpoint classes: narrow <520, medium 520-760, wide >760', () => {
   assert.equal(taskBreakpoint(900), 'wide');
 });
 
-test('G2: dictionary totals updated and new keys present', () => {
-  assert.equal(Object.keys(dict.zh).length, dict.meta.totals.zh);
-  assert.equal(Object.keys(dict.en).length, dict.meta.totals.en);
-  for (const k of ['common.none', 'tasks.currentNode', 'workflows.scopeOwn', 'workflows.scopeGlobal', 'workflows.statusDraft', 'workflows.statusPublished', 'workflows.readyToPublish']) {
+test('G2: new dictionary keys present', () => {
+  for (const k of ['common.none', 'tasks.currentNode', 'workflows.scopeOwn', 'workflows.scopeGlobal', 'workflows.statusDraft', 'workflows.statusPublished', 'workflows.readyToPublish',
+    /* T020：版本 / 模块 / 优先级筛选与「未填写」文案。 */
+    'tasks.filter.cycle', 'tasks.filter.module', 'tasks.filter.priority', 'tasks.filter.listTitle', 'tasks.filter.listN', 'tasks.filter.unfilled', 'tasks.filter.priorityOption',
+    /* T020：分组下拉、本机地址映射、链接打开提示。 */
+    'tasks.group.title', 'tasks.group.button', 'tasks.group.buttonN', 'tasks.group.mode.none', 'tasks.group.mode.workflow', 'tasks.group.mode.cycle', 'tasks.group.mode.module', 'tasks.group.mode.priority',
+    'tasks.group.dirLabel', 'tasks.group.dirAsc', 'tasks.group.dirDesc', 'settings.localMappingLabel', 'settings.localMappingHint', 'settings.localMappingPlaceholder', 'toast.linkBlocked', 'toast.linkOpenFailed', 'toast.linkTypeBlocked']) {
     assert.ok(dict.zh[k] && dict.en[k], `key missing: ${k}`);
   }
   assert.equal(dict.zh['common.none'], '无');

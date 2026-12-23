@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PilineService, agentBasePrompt } from '../../lib/host/service.js';
 import { newTestService } from '../fixtures/seed-fixture.mjs';
-import { promptLayers, PROMPT_LAYER_PROJECT_TITLE, PROMPT_LAYER_AGENT_TITLE, PROMPT_LAYER_NODE_TITLE } from '../../lib/host/domain/task-engine.js';
+import { promptLayers, PROMPT_LAYER_PROJECT_TITLE, PROMPT_LAYER_AGENT_TITLE, PROMPT_LAYER_NODE_TITLE } from '../../lib/host/domain/task-layout.js';
 import { SCHEMA_VERSION } from '../../lib/host/core/migrator.js';
 
 const here = new URL('../..', import.meta.url).pathname;

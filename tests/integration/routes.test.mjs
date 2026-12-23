@@ -19,7 +19,7 @@ function make() {
   const webRoutes = new Map();
   const ctx = {
     profileContext: { dir: join(root, 'profile') },
-    workspaceRegistry: { list: () => [{ id: 'ws-1', path: ws }] },
+    workspaceRegistry: { list: () => [{ id: 'ws-1', path: ws, sessionIds: ['main-1'] }] },
     connection: { fetch: { register: options => { routes.set(options.path, options); return () => routes.delete(options.path); } } },
     get(name) { return name === 'webServer' ? { register: options => { webRoutes.set(options.path, options); return () => webRoutes.delete(options.path); } } : undefined; },
   };
@@ -76,7 +76,7 @@ test('SSE /api/piline/events/v2 streams the revision, wakeups after writes, hear
     const lastData = () => res.chunks.filter(c => c.startsWith('data:')).pop();
     const actionRes = await x.routes.get('/api/piline/action').fetch(new Request('http://local/api/piline/action', {
       method: 'POST', headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ type: 'graph.create', payload: { name: 'SSE 推送流程' } }),
+      body: JSON.stringify({ sessionId: 'main-1', type: 'graph.create', payload: { name: 'SSE 推送流程' } }),
     }));
     const actionBody = await actionRes.json();
     assert.equal(actionBody.ok, true);
@@ -131,7 +131,7 @@ test('without webServer the routes still register and the plugin reports the gap
   const routes = new Map();
   const ctx = {
     profileContext: { dir: join(root, 'profile') },
-    workspaceRegistry: { list: () => [{ id: 'ws-1', path: ws }] },
+    workspaceRegistry: { list: () => [{ id: 'ws-1', path: ws, sessionIds: ['main-1'] }] },
     connection: { fetch: { register: options => { routes.set(options.path, options); return () => routes.delete(options.path); } } },
     get() { return undefined; },
   };
@@ -186,7 +186,7 @@ test('GET state, POST action, export and import through the JSON routes', async 
     const n1 = t.nodes.find(n => n.displayId === '1');
     const actionRes = await x.routes.get('/api/piline/action').fetch(new Request('http://local/api/piline/action', {
       method: 'POST', headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ type: 'task.complete', payload: { taskId: t.id, nodeId: n1.id } }),
+      body: JSON.stringify({ sessionId: 'main-1', type: 'task.complete', payload: { taskId: t.id, nodeId: n1.id } }),
     }));
     const actionBody = await actionRes.json();
     assert.equal(actionBody.ok, true);

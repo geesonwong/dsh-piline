@@ -10,7 +10,8 @@ import { join } from 'node:path';
 import { registerRoutes } from '../../lib/host/routes.js';
 import { registerAutomation } from '../../lib/host/tools.js';
 import { ensureWorkspaceDataDir, WORKSPACE_GITIGNORE_CONTENT } from '../../lib/host/core/paths.js';
-import { assertInsideTaskDir, ensureTaskDir } from '../../lib/host/domain/task-engine.js';
+import { assertInsideTaskDir } from '../../lib/host/domain/task-layout.js';
+import { ensureTaskDir } from '../../lib/host/domain/task-prompts.js';
 import { isReadonlyAction, READONLY_GLOBAL_ACTIONS, READONLY_WORKSPACE_ACTIONS } from '../../lib/shared/contracts.js';
 import { newTestService, TEST_DEV, TEST_LEAD, withTopLevelSessions } from '../fixtures/seed-fixture.mjs';
 import { openDemo } from '../fixtures/demo-fixture.mjs';
@@ -86,7 +87,7 @@ test('P0-1: blockNode enqueues L1 node.blocked dispatch atomically, bumps rev, a
     assert.equal(env.svc.db.prepare('SELECT count(*) n FROM node_leases WHERE node_id=?').get(work.id).n, 0, 'lease released');
     /* v0.4.0 消息机制：执行者受阻不再通知 L1；写通知并出「任务受阻」卡片交给人。 */
     assert.equal(env.svc.db.prepare("SELECT count(*) n FROM dispatches WHERE task_id=? AND node_id=? AND type='node.blocked'").get(t.id, work.id).n, 0, 'no node.blocked dispatch to the L1');
-    const notice = env.svc.db.prepare("SELECT * FROM task_notices WHERE task_id=? AND node_id=? AND kind='escalate'").get(t.id, work.id);
+    const notice = env.svc.db.prepare("SELECT * FROM task_requests WHERE kind='notice' AND task_id=? AND node_id=? AND variant='escalate'").get(t.id, work.id);
     assert.ok(notice && notice.title.includes('受阻') && notice.title.includes('等待外部接口'), 'the human is told why the node is stuck');
   } finally { env.cleanup(); }
 });
@@ -348,7 +349,10 @@ test('P0-4b: SSE rejects non-GET with 405, drops pre-aborted signals, removes ab
 test('P0-5: .gitignore lets Git track .piline/config/ while ignoring db/ and tasks/; path prefix bypass blocked', () => {
   const root = mkdtempSync(join(tmpdir(), 'piline-git-'));
   try {
-    execFileSync('git', ['init', '-q'], { cwd: root });
+    /* 只继承非 GIT_* 的环境：本测试会经提交钩子跑，钩子里带有 git 导出的 GIT_DIR 等内部变量，
+       不清掉的话 git init 会去「重新初始化」那个目录并把 core.bare 写成 true（2026-12-22 事故）。 */
+    const cleanEnv = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('GIT_')));
+    execFileSync('git', ['init', '-q'], { cwd: root, env: cleanEnv });
     /* Legacy .piline/.gitignore gets upgraded with !config/ */
     mkdirSync(join(root, '.piline'), { recursive: true });
     writeFileSync(join(root, '.piline', '.gitignore'), '*\n');
@@ -440,11 +444,11 @@ test('P1-6: decisions includes human task.rework, completeTask clears leases, ma
     const graph = s0.graphs[0];
 
     /* 3. invalid JSON is blocked by human_asks CHECK; non-array JSON degrades cleanly in state() */
-    assert.throws(() => env.svc.db.prepare(`INSERT INTO human_asks (id,root_session_id,task_id,node_id,actor_runtime_session_id,question,options_json,multi,status)
-      VALUES ('bad-ask-invalid',?, ?, ?, ?, '坏 JSON', '{broken json', 0, 'pending')`)
+    assert.throws(() => env.svc.db.prepare(`INSERT INTO task_requests (id,kind,root_session_id,task_id,node_id,actor_runtime_session_id,recipient_kind,title,options_json,multi,status)
+      VALUES ('bad-ask-invalid','ask',?, ?, ?, ?, 'human', '坏 JSON', '{broken json', 0, 'pending')`)
       .run(SESSION, t.id, n1.id, SESSION), /CHECK constraint failed/, 'human_asks CHECK rejects malformed JSON');
-    env.svc.db.prepare(`INSERT INTO human_asks (id,root_session_id,task_id,node_id,actor_runtime_session_id,question,options_json,multi,status)
-      VALUES ('bad-ask',?, ?, ?, ?, '非数组选项', '{"oops":1}', 0, 'pending')`)
+    env.svc.db.prepare(`INSERT INTO task_requests (id,kind,root_session_id,task_id,node_id,actor_runtime_session_id,recipient_kind,title,options_json,multi,status)
+      VALUES ('bad-ask','ask',?, ?, ?, ?, 'human', '非数组选项', '{"oops":1}', 0, 'pending')`)
       .run(SESSION, t.id, n1.id, SESSION);
     const safeState = env.svc.state(SESSION);
     const badAsk = safeState.asks.find(a => a.id === 'bad-ask');

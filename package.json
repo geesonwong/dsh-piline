@@ -57,14 +57,16 @@
     "dompurify": "^3.5.1",
     "esbuild": "^0.28.2",
     "marked": "^18.4.1",
+    "react": "18.3.1",
+    "react-dom": "18.3.1",
     "typescript": "~5.9.3"
   },
   "scripts": {
     "build": "node scripts/build.mjs",
     "prepack": "node scripts/build.mjs",
+    "gate": "node gates/run.mjs --tier push",
     "gen:runner": "node scripts/gen-runner-clips.mjs",
-    "typecheck": "tsc --noEmit",
-    "test": "bash -c 'ELECTRON_RUN_AS_NODE=1 \"$DSH_NODE_EXECUTABLE\" --test tests/*/*.test.mjs'",
-    "verify": "bash -c 'ELECTRON_RUN_AS_NODE=1 \"$DSH_NODE_EXECUTABLE\" db/verify.mjs'"
+    "setup": "git config merge.union.driver union",
+    "gen:arch-counts": "node scripts/gen-arch-counts.mjs"
   }
 }

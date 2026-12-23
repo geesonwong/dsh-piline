@@ -5,7 +5,7 @@ import { BoundedMap } from '../core/change-bus.js';
 import { type StoreManager, type WorkspaceContext } from '../core/store-manager.js';
 import { enqueueDispatch, recordRevision } from '../repo/session-repo.js';
 import { getTaskById } from '../repo/execution-repo.js';
-import { insertTaskEvent, insertToolAudit, upsertSessionBinding } from '../repo/collab-repo.js';
+import { insertTaskEvent, insertToolAudit, requestsOf, upsertSessionBinding } from '../repo/collab-repo.js';
 import { absorbDiscoveryRow, activeNodeOfInstance, sessionKnownToTask, idleDiscoveryRows, agentListRows, taskIndexRows } from '../repo/session-repo.js';
 const sessionRowBySessionId = (db: unknown, id: string) => table(db, 'agent_sessions').findOne('session_id=?', id) || null;
 
@@ -13,7 +13,8 @@ const liveAgentById = (db: unknown, id: string) => table(db, 'agents').findOne("
 
 const liveAgentByIdOrName = (db: unknown, key: string) => table(db, 'agents').findOne("deleted_at IS NULL AND kind='agent' AND (id=? OR name=? OR display_name=?)", key, key, key) || null;
 import { agentBasePrompt, projectPromptOfDb } from './skills-config.js';
-import { blockNodeForHuman, ensureTaskDir, l2HandoffLines, layeredPrompt, nodeDispatchCause } from './task-engine.js';
+import { blockNodeForHuman, nodeDispatchCause } from './node-advance.js';
+import { ensureTaskDir, l2HandoffLines, layeredPrompt } from './task-prompts.js';
 import { type SqlDb } from '../repo/sql-types.js';
 
 const SESSION_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -211,7 +212,7 @@ export function onSubagentEndDomain(storeManager: StoreManager, _state: SessionR
         for (const n of open) {
           /* 已发问、正在等回答不是「停下未交付」：保持 running，不唤醒、不计续做次数，也不标受阻。
              否则 Agent 会在等答案期间被反复叫醒，只能调用 piline_node_block 把等待标成受阻，形成询问卡与受阻卡并存的假受阻。 */
-          const waiting = table(tx, 'human_asks').count("task_id=? AND node_id=? AND status IN ('pending','expired')", row.task_id, n.id);
+          const waiting = requestsOf(tx, 'ask').count("task_id=? AND node_id=? AND status IN ('pending','expired')", row.task_id, n.id);
           if (waiting > 0) continue;
           /* 一次人工解除/改派/换会话后重新计数，避免一次受阻后每停一次就立刻再受阻。 */
           const lastReset = table(tx, 'task_events').findOne("task_id=? AND node_id=? AND type IN ('node.respawn','node.resolve','node.reassign') ORDER BY seq DESC LIMIT 1", row.task_id, n.id);

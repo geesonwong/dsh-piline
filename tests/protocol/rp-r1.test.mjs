@@ -263,7 +263,7 @@ test('reject past max_iterations: run failed, node blocked, task state untouched
     const rejectEvent = svc.db.prepare("SELECT payload_json FROM task_events WHERE task_id=? AND node_id=? AND type='node.reject' ORDER BY created_at DESC, rowid DESC LIMIT 1").get(run.taskId, n2.id);
     assert.equal(JSON.parse(rejectEvent.payload_json).limitExceeded, true, 'M3 可识别的打回超限事件');
     /* E2E-2: the L0-facing notice is an escalate message, not a dead dispatch. */
-    const notice = svc.db.prepare("SELECT * FROM task_notices WHERE task_id=? AND kind='escalate' ORDER BY created_at DESC LIMIT 1").get(run.taskId);
+    const notice = svc.db.prepare("SELECT * FROM task_requests WHERE kind='notice' AND task_id=? AND variant='escalate' ORDER BY created_at DESC LIMIT 1").get(run.taskId);
     assert.ok(notice, 'escalate notice written');
     assert.ok(notice.title.includes('打回超限'));
     assert.equal(svc.db.prepare("SELECT count(*) n FROM dispatches WHERE task_id=? AND target_role='L0'").get(run.taskId).n, 0, 'no dead L0 dispatch');

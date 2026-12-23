@@ -82,9 +82,10 @@ export function SessionModelPicker({ value, options, disabled, onChange, ariaLab
 }
 
 /** 会话表行（管理会话弹框与新建任务向导共用）。 */
-export function SessionGridRow({ variant, session, agent, fixed, human, label, model, options, onModelChange, onRename, onRemove, used }: {
+export function SessionGridRow({ variant, session, agent, fixed, human, label, model, options, onModelChange, onRename, onRemove, used, locked }: {
   variant: 'manage' | 'wizard'; session: SessionLike; agent: AgentLike; fixed: boolean; human: boolean; label: string;
   model: string; options: ComboOption[]; onModelChange: (m: string) => void; onRename?: (name: string) => void; onRemove?: () => void; used?: number;
+  locked?: boolean;
 }) {
   const manage = variant === 'manage', p = manage ? 'pl-session-modal' : 'pl-newtask-models';
   const attrs = manage ? { 'data-session-manage': session.key } : { 'data-wizard-session': session.key };
@@ -92,10 +93,13 @@ export function SessionGridRow({ variant, session, agent, fixed, human, label, m
     <div className={p + '-row'} role="listitem" {...attrs}>
       <div className={manage ? 'pl-session-modal-name' : 'pl-newtask-models-name'} title={label}>
         {manage ? <SessionName name={label} editable onCommit={(v: string) => onRename?.(v)} /> : label}
+        {locked ? <span className="pl-badge pl-session-locked-badge" data-testid="session-model-created" title={tr('tasks.editSessionLockedHint')}>{tr('tasks.editSessionCreated')}</span> : null}
       </div>
       <div className={p + '-agent'}><SessionAgentInline agent={agent} size={18} badge={fixed ? <span className="pl-badge L1">L1</span> : null} /></div>
       <div className={p + (manage ? '-model' : '-picker')}>
-        <SessionModelPicker value={model} options={options} disabled={human} ariaLabel={`${label} ${tr('workflows.sessionColModel')}`} onChange={onModelChange} />
+        {locked
+          ? <span className="pl-session-model-fixed" data-testid="session-model-fixed" title={tr('tasks.editSessionLockedHint')}>{model ? formatModelOption(model) : tr('workflows.sessionModelInherit')}</span>
+          : <SessionModelPicker value={model} options={options} disabled={human} ariaLabel={`${label} ${tr('workflows.sessionColModel')}`} onChange={onModelChange} />}
       </div>
       {manage ? (
         <div className="pl-session-modal-actions">

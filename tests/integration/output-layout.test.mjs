@@ -1,11 +1,12 @@
-/* 集中输出排版契约守卫：任务提示词层（L1/L2 共用 taskTempPrompt）、直接对话 SOLO_NOTE、
+/* 依据：docs/engineering/architecture.md §1.3 守卫规则成文条款「output-layout」。
+   集中输出排版契约守卫：任务提示词层（L1/L2 共用 taskTempPrompt）、直接对话 SOLO_NOTE、
    以及 ask_user / note / notify_user / node_complete 工具自述都必须要求 Markdown 与真实换行。 */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { layeredPrompt } from '../../lib/host/domain/task-engine.js';
+import { layeredPrompt } from '../../lib/host/domain/task-prompts.js';
 import { OUTPUT_LAYOUT_LINES } from '../../lib/host/domain/task-layout.js';
 import { SOLO_NOTE, SOLO_NOTE_TITLE, soloPromptText } from '../../lib/host/domain/agent-chat.js';
 import { newTestService } from '../fixtures/seed-fixture.mjs';

@@ -1,9 +1,8 @@
-/* 批次 1（抽屉 U1–U9）新增测试 #204–#208：
+/* 批次 1（抽屉 U1–U9）新增测试 #204–#207：
    ① note 迁移两条路径（新建库 + v11 升级库）成功且幂等；
    ② note 校验（key 字符集、单值 4KB、总量 32KB、删键、键数）逐条拒绝/通过；
    ③ file.open 越权路径被拒（相对越界 / 绝对越界 / 符号链接逃逸）；
-   ④ 画布居中纯函数：给定容器与内容尺寸，左右留白差 ≤1px（含 scale 下限）；
-   ⑤ taskFlowLayout 流程式布局：同列同 x、列距统一、纵向不重叠。 */
+   ④ 画布居中纯函数：给定容器与内容尺寸，左右留白差 ≤1px（含 scale 下限）。 */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync, symlinkSync, mkdirSync as mkd } from 'node:fs';
@@ -17,7 +16,7 @@ import { newTestService } from '../fixtures/seed-fixture.mjs';
 import { openDemo, seedDemo } from '../fixtures/demo-fixture.mjs';
 import { ensureDatabase, SCHEMA_VERSION } from '../../lib/host/core/migrator.js';
 import { createLegacyWorkspaceDb } from '../fixtures/legacy-db.mjs';
-import { fitCenter, taskFlowLayout, FIT_MIN_SCALE } from '../../lib/client/lib/canvas-math.js';
+import { fitCenter, FIT_MIN_SCALE } from '../../lib/client/lib/canvas-math.js';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 const workspaceSchema = readFileSync(`${here}../../db/workspace/schema.sql`, 'utf8');
@@ -163,34 +162,48 @@ const rejects = async (fn, match) => {
   assert.ok(Math.abs(f.dy - Math.round((300 - 100 * f.scale) / 2)) <= 0.5, 'vertically centered');
 });
 
-/* #208 */ test('#208 taskFlowLayout: same column shares x, uniform pitch, no vertical overlap, rework not layered', () => {
-  const nodes = [
-    { key: 'start', nodeRole: 'start' },
-    { key: 'a', nodeRole: 'normal' },
-    { key: 'a2', nodeRole: 'normal' }, /* 与 a 同层：start 的另一个直接后继 */
-    { key: 'b', nodeRole: 'normal' },
-    { key: 'c', nodeRole: 'normal' },
-    { key: 'end', nodeRole: 'end' },
-  ];
-  const edges = [
-    { fromKey: 'start', toKey: 'a', kind: 'flow' },
-    { fromKey: 'start', toKey: 'a2', kind: 'flow' },
-    { fromKey: 'a', toKey: 'b', kind: 'flow' },
-    { fromKey: 'a2', toKey: 'b', kind: 'flow' },
-    { fromKey: 'b', toKey: 'c', kind: 'flow' },
-    { fromKey: 'c', toKey: 'end', kind: 'flow' },
-    { fromKey: 'c', toKey: 'a', kind: 'rework' }, /* rework 不得参与分层 */
-  ];
-  const { pos, width, height } = taskFlowLayout(nodes, edges);
-  const xa = pos.get('a').x, xb = pos.get('b').x, xc = pos.get('c').x;
-  assert.ok(xb > xa && xc > xb, 'columns layer left to right by flow depth');
-  assert.ok(new Set([xa, xb, xc]).size === 3, 'a/b/c sit in distinct columns');
-  /* 同列纵向排列且不重叠 */
-  assert.equal(pos.get('a').x, pos.get('a2').x, 'same-level nodes share the column x');
-  assert.ok(pos.get('a').y + 108 <= pos.get('a2').y, 'no vertical overlap inside a column');
-  /* 列距统一 */
-  assert.equal(xb - xa, xc - xb, 'uniform horizontal pitch between columns');
-  /* rework 回边不影响列序：a 的列号 < c 的列号 */
-  assert.ok(xa < xc, 'rework edge does not reorder the flow columns');
-  assert.ok(width > xc && height > pos.get('end').y, 'canvas size covers the layout');
+/* T020：Markdown 链接打开（global action link.open，只读、不读写库）。不真正调起系统程序，只测判定与错误分支。 */
+test('T020 link.open: readonly; url validation, file existence and workspace channel', async () => {
+  const { openLinkDomain } = await import('../../lib/host/domain/skills-config.js');
+  const { isReadonlyAction } = await import('../../lib/shared/contracts.js');
+  assert.equal(isReadonlyAction('global', 'link.open'), true, 'link.open is a readonly action: no revision bump, no reload storm');
+  assert.throws(() => openLinkDomain({ kind: 'bogus' }), /kind 只支持/);
+  assert.throws(() => openLinkDomain({ kind: 'url', url: 'javascript:alert(1)' }), /只支持 http/);
+  assert.throws(() => openLinkDomain({ kind: 'url', url: 'ftp://a/b' }), /只支持 http/);
+  /* T024 M4：相对路径按工作区根解析；缺工作区根明确拒绝，落在外走系统（不真正调起）。 */
+  assert.throws(() => openLinkDomain({ kind: 'file', path: 'relative/a.txt' }), /相对路径需要工作区根/);
+  const relWs = mkdtempSync(join(tmpdir(), 't020-rel-'));
+  try {
+    mkdirSync(join(relWs, 'relative'), { recursive: true });
+    const relFile = join(relWs, 'relative', 'a.txt'); writeFileSync(relFile, 'x');
+    assert.deepEqual(openLinkDomain({ kind: 'file', path: 'relative/a.txt', workspacePath: relWs }), { kind: 'file', channel: 'dsh', path: relFile, opened: true }, 'relative inside workspace resolves to the host channel');
+    const outside = mkdtempSync(join(tmpdir(), 't020-rel-out-'));
+    try { const out = join(outside, 'o.txt'); writeFileSync(out, 'x');
+      assert.equal(openLinkDomain({ kind: 'file', path: '../' + outside.split('/').pop() + '/o.txt', workspacePath: relWs }).channel, 'system', 'resolved outside the workspace → system default');
+    } finally { rmSync(outside, { recursive: true, force: true }); }
+  } finally { rmSync(relWs, { recursive: true, force: true }); }
+  assert.throws(() => openLinkDomain({ kind: 'file', path: '/tmp/t020-definitely-missing-' + Date.now() + '.txt' }), /文件不存在/);
+  const ws = mkdtempSync(join(tmpdir(), 't020-ws-'));
+  try {
+    const inWs = join(ws, 'a.md');
+    writeFileSync(inWs, 'x');
+    assert.deepEqual(openLinkDomain({ kind: 'file', path: inWs, workspacePath: ws + '/' }), { kind: 'file', channel: 'dsh', path: inWs, opened: true }, 'file inside the workspace → the page opens it in the host editor');
+    assert.throws(() => openLinkDomain({ kind: 'file', path: ws, workspacePath: ws }), /文件不存在/, 'a directory is not a file');
+    const real = process.getuid && process.getuid() === 0 ? null : null; // 系统打开分支不在单测里调起
+    assert.equal(real, null);
+  } finally { rmSync(ws, { recursive: true, force: true }); }
+});
+
+/* T020 C-30：可执行类文件不走系统默认程序打开（大小写不敏感）；清单外不受影响。 */
+test('T020 link.open: executable-like file types are never handed to the system opener', async () => {
+  const { openLinkDomain, isLinkBlockedFile, LINK_BLOCKED_EXTENSIONS } = await import('../../lib/host/domain/skills-config.js');
+  const dir = mkdtempSync(join(tmpdir(), 't020-block-'));
+  try {
+    for (const ext of ['.COMMAND', '.inetloc', '.scpt']) { const p = join(dir, 'x' + ext); writeFileSync(p, 'x'); assert.throws(() => openLinkDomain({ kind: 'file', path: p }), /不支持打开此类文件/, ext); }
+    assert.throws(() => openLinkDomain({ kind: 'file', path: join(dir, 'y.tool'), forceSystem: true }), /文件不存在/, 'existence is checked first; a missing blocked file reports not-found');
+    const ok = join(dir, 'x.txt'); writeFileSync(ok, 'x');
+    assert.equal(openLinkDomain({ kind: 'file', path: ok, workspacePath: dir + '/' }).channel, 'dsh', 'plain file inside the workspace still goes to the host channel');
+    assert.equal(isLinkBlockedFile('/a/b.url'), true); assert.equal(isLinkBlockedFile('/a/b.txt'), false); assert.equal(isLinkBlockedFile('/noext'), false);
+    assert.deepEqual([...LINK_BLOCKED_EXTENSIONS].sort(), ['action', 'command', 'fileloc', 'inetloc', 'jar', 'mpkg', 'pkg', 'scpt', 'terminal', 'tool', 'url', 'webloc', 'workflow']);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });

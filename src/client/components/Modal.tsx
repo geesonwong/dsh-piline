@@ -48,21 +48,26 @@ export function Modal({ onClose, children, label, scope, wide }: { onClose: () =
     </div>);
 }
 
+/* v0.7.0 T018：两个可选增强，不传时行为与此前逐项相同——
+   icon：图标按钮用它代替文字子节点（armed 态仍靠 aria-label 表达「确认」）；
+   nativeTitle：传 false 时不输出原生 title（调用方自带 CSS 悬停提示，避免同时弹两个气泡）；可访问名称仍由 aria-label 提供。 */
 export function ConfirmButton({
   label, confirmLabel, onConfirm, disabled, title, armedTitle, className = 'pl-button', armedClassName = ' danger',
-  resetMs, timeoutMs, role, ariaLabel, stopPropagation, type = 'button', ...rest
+  resetMs, timeoutMs, role, ariaLabel, stopPropagation, type = 'button', icon, nativeTitle = true, ...rest
 }: {
   label: string; confirmLabel: string; onConfirm: () => void; disabled?: boolean; title?: string; armedTitle?: string;
   className?: string; armedClassName?: string; resetMs?: number; timeoutMs?: number; role?: string; ariaLabel?: string;
   stopPropagation?: boolean; type?: 'button' | 'submit'; style?: React.CSSProperties; 'aria-haspopup'?: string; 'aria-expanded'?: boolean;
+  icon?: React.ReactNode; nativeTitle?: boolean;
 }) {
   const [armed, setArmed] = useState(false), ms = resetMs ?? timeoutMs ?? 3000;
   useEffect(() => { if (!armed) return; const t = setTimeout(() => setArmed(false), ms); return () => clearTimeout(t); }, [armed, ms]);
   useEffect(() => { if (disabled) setArmed(false); }, [disabled]); const tip = armed ? (armedTitle || title) : title;
+  const content = icon ?? (armed ? confirmLabel : label); /* 传了 icon 就以图标为子节点，见函数头说明。 */
   return (
-    <button type={type} role={role as any} className={className + (armed ? armedClassName : '')} disabled={disabled} title={tip} aria-label={ariaLabel || tip} onClick={e => {
+    <button type={type} role={role as any} className={className + (armed ? armedClassName : '')} disabled={disabled} title={nativeTitle ? tip : undefined} aria-label={ariaLabel || tip} onClick={e => {
       if (stopPropagation) e.stopPropagation(); if (disabled) return;
-      if (!armed) { setArmed(true); return; } setArmed(false); onConfirm(); }} {...rest}>{armed ? confirmLabel : label}</button>);
+      if (!armed) { setArmed(true); return; } setArmed(false); onConfirm(); }} {...rest}>{content}</button>);
 }
 
 type PromptFieldSpec = { key: string; label: string; type?: 'text' | 'textarea' | 'select'; value?: string; required?: boolean; placeholder?: string; options?: Array<{ value: string; label: string }> };

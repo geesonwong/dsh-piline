@@ -128,6 +128,16 @@ test('client/host 产物：用户可见文案不再出现中文「技能」二�
   }
 });
 
+test('client bundle: 依赖来源注释与检出深度无关（TD-T024-05，AGENTS.md §5-R11 产物口径）', () => {
+  /* esbuild 会把 node_modules 软链解析成真实路径，来源注释前缀随检出深度/环境变化
+     （// ../../node_modules/… 或 // ../../../Volumes/…/node_modules/…）。
+     构建脚本把第一个 node_modules/ 之前的任意前缀剥掉归一为 // node_modules/；
+     此处锁住「不存在任何带前缀的依赖来源注释」且归一形态确实存在（防归一步骤被删后探针空转）。 */
+  const offenders = [...src.matchAll(/^\/\/ (?!node_modules\/)\S*node_modules\//gm)].map(m => m[0]);
+  assert.deepEqual(offenders, [], `depth-dependent dependency-source comments in lib/client.js: ${offenders.join(', ')}`);
+  assert.ok(/^\/\/ node_modules\//m.test(src), 'normalized "// node_modules/" dependency-source comments must exist');
+});
+
 test('client bundle: 四来源定稿叫法进了产物，被删的提示键不再出现', () => {
   assert.ok(src.includes('系统 Skills') && src.includes('System Skills'), 'source A label (zh+en) must be embedded');
   assert.ok(src.includes('工作区 Skills') && src.includes('WorkSpace Skills'), 'source B label (zh+en) must be embedded');

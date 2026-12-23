@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
-import { tr, eventCodeLabel } from '../../i18n';
-import { statusCell, priorityBadge, friendlyTimeCell, friendlyTimeText, timeTitle, formatBytes, owner, agentById, taskHumanBlocked, taskSegments, nodeDisplayStatus, nodeStatusText, taskStatusExtra } from '../../lib/format';
+import { tr } from '../../i18n';
+import { statusCell, priorityBadge, friendlyTimeCell, friendlyTimeText, timeLabel, timeTitle, formatBytes, owner, agentById, taskHumanBlocked, taskSegments, nodeDisplayStatus, nodeOwnerOf, nodeStatusText, taskStatusExtra } from '../../lib/format';
 import { queryAction } from '../../store/api';
 import { useStoreTick, useOutsideClose, WS_TREE_CACHE } from '../../store/piline-store';
 import { usePanel } from '../../store/panel-context';
@@ -8,65 +8,67 @@ import { PL_DRAWER_W, loadDrawerWidth, saveDrawerWidth, loadDrawerTab, saveDrawe
 import { decisionBus } from '../../store/decision-bus';
 import { openAgentSession, openWorkspaceResource, insertPathReference } from '../../bridge/resource';
 import { scopeRectOf } from '../../bridge/overlay';
-import { StatusIcon, FolderGlyph, WsChevron } from '../../components/Icons';
+import { StatusIcon, FolderGlyph, WsChevron, Svg, S } from '../../components/Icons';
 import { TaskProgress } from '../../components/Avatar';
 import { ConfirmButton, FOCUSABLE, useDialogFocus, useScopeRect, scopedStyle } from '../../components/Modal';
-import { FitToBox, TaskFlowCanvas, CanvasLegend } from '../../components/FlowCanvasCore';
-import { renderMarkdown } from '../../lib/text-utils';
-import { taskFlowLayout } from '../../lib/canvas-math';
+import { isCurrentTrackStatus, trackNodeTiming, trackSessionIdOf } from '../../lib/node-track';
+import { flowDurationZh } from '../../lib/row-track';
 import { isClosedTaskStatus, taskStatusOf } from '../../../shared/status';
 import { isNoteKeyValid } from '../../../shared/note-key';
 import { copyToast } from '../shells/PanelShell';
 import { fileIconSvg } from '../../file-icons';
 import type { UiRow } from '../../lib/types';
+import { Avatar } from '../../components/Avatar';
+import { renderMarkdown } from '../../lib/text-utils';
+import type { SetToast } from '../../lib/types';
+import { TaskTimeline } from './TaskTimeline';
 
-const DYN_PAGE = 20, TAB_KEYS = ['b', 'c', 'd'] as const;
-const TABS = [['b', 'tasks.detail.tabBasic'], ['c', 'tasks.detail.tabWorkspace'], ['d', 'tasks.detail.tabFlow']] as const;
+/* 页签顺序（T019 契约 §0）：基本信息｜动态｜工作空间｜节点流程。 */
+const TAB_KEYS = ['b', 'e', 'c', 'd'] as const;
+const TABS = [['b', 'tasks.detail.tabBasic'], ['e', 'tasks.detail.tabActivity'], ['c', 'tasks.detail.tabWorkspace'], ['d', 'tasks.detail.tabFlow']] as const;
 const normalizeNote = (raw: UiRow): Record<string, string> => (raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {});
 const smallMuted = (text: string, Tag: 'div' | 'span' = 'span') => <Tag className="pl-muted" style={{ fontSize: 'var(--pl-font-sm)' }}>{text}</Tag>;
-
-function buildDynamics(task: UiRow) {
-  const rows: Array<{ id: string; at: string | number | null; text: string; code?: string | null }> = [];
-  const push = (pre: string, rawId: string | number | null | undefined, at: string | number | null, text: string, code: string | null = null) => rows.push({ id: pre + (rawId || rows.length), at, text, code });
-  (Array.isArray(task.notices) ? task.notices : []).forEach((no: UiRow) => push('n', no.id, no.createdAt, (no.level === 'warn' ? '⚠ ' : '') + (no.summary || '') + (no.body ? ` · ${no.body}` : '')));
-  (Array.isArray(task.consults) ? task.consults : []).forEach((c: UiRow) => push('c', c.id, c.createdAt,
-    tr('consult.askLine', { from: c.fromNodeName ? `${c.fromName || ''} (${c.fromNodeName})` : (c.fromName || ''), to: c.targetNodeName || '', q: c.question || '' })
-      + (c.status === 'replied' ? tr('consult.replied') + (c.reply ? tr('consult.replyPrefix') + c.reply : '') : tr(c.status === 'unroutable' ? 'consult.unroutable' : 'consult.pending'))));
-  (Array.isArray(task.events) ? task.events : []).forEach((ev: UiRow) => {
-    const lab = eventCodeLabel(ev.type), evText = ev.note || (lab.known ? lab.label : '');
-    push('e', ev.id, ev.createdAt || ev.at, evText + (ev.actorKind === 'human' ? ' · ' + tr('tasks.detail.actorHuman') : ''), !ev.note && !evText && ev.type ? String(ev.type) : null);
-  });
-  return rows.sort((a, b) => String(b.at || '').localeCompare(String(a.at || '')));
-}
+/* v0.7.0 T018：头部四枚图标按钮共用一套线框图标——同 viewBox（Svg 基座默认 14）、同描边宽度；悬停提示走 .pl-drawer-acts 的 CSS 伪元素（文字取 aria-label）。 */
+const ACT_STROKE = 1.4;
+const IcoUpgrade = () => <Svg strokeWidth={ACT_STROKE}>{S('M7 11V3.6')}{S('M3.8 6.8 7 3.6l3.2 3.2')}{S('M2.8 12h8.4')}</Svg>;
+const IcoEdit = () => <Svg strokeWidth={ACT_STROKE}>{S('M2.5 11.5l.6-2.7 6.5-6.5a1.1 1.1 0 0 1 1.6 0l.5.5a1.1 1.1 0 0 1 0 1.6l-6.5 6.5z')}{S('M8.9 3l2.1 2.1')}</Svg>;
+const IcoSession = () => <Svg strokeWidth={ACT_STROKE}>{S('M2.3 3.5h9.4v5.8H7.5L4.7 11.5V9.3H2.3z')}</Svg>;
+const IcoTerminate = () => <Svg strokeWidth={ACT_STROKE}><rect x={3.7} y={3.7} width={6.6} height={6.6} rx={1.2} /></Svg>;
 
 export function TaskDetailDrawer(props: UiRow) {
-  const panel = usePanel(), { task, close, onClose, onEdit, runTask, leaderSessionId, tick, editOpen, workspacePath } = props;
+  const panel = usePanel(), { task, close, onClose, onEdit, runTask, leaderSessionId, tick, editOpen, workspacePath, openTab, instances } = props;
   const agents = props.agents ?? panel?.agents ?? new Map(), act = props.act ?? panel?.act, busy = props.busy ?? panel?.busy ?? false;
   const ctx = props.ctx ?? panel?.ctx, setToast = props.setToast ?? panel?.setToast, sessionId = props.sessionId ?? panel?.sessionId;
   const storeTick = useStoreTick(), liveTick = tick ?? storeTick;
   const [fresh, setFresh] = useState(false), [termUnsupported, setTermUnsupported] = useState(false), [drawerW, setDrawerW] = useState<number>(loadDrawerWidth);
-  const [dragW, setDragW] = useState<number | null>(null), [tab, setTab] = useState<string>(loadDrawerTab), [menuOpen, setMenuOpen] = useState(false);
-  const [descOpen, setDescOpen] = useState(false), [dynLimit, setDynLimit] = useState(DYN_PAGE);
+  const [dragW, setDragW] = useState<number | null>(null), [tab, setTab] = useState<string>(() => (typeof openTab === 'string' && openTab ? openTab : loadDrawerTab())), [menuOpen, setMenuOpen] = useState(false);
+  const [descOpen, setDescOpen] = useState(false);
   const serverNote = normalizeNote(task.note), serverNoteSig = JSON.stringify(serverNote);
   const [note, setNote] = useState<Record<string, string>>(serverNote), [noteEdit, setNoteEdit] = useState<{ key: string; value: string; isNew: boolean; error: string | null } | null>(null);
   const panelRef = useRef<HTMLDivElement>(null), boxRef = useRef<HTMLDivElement>(null), dragCleanupRef = useRef<(() => void) | null>(null), seenTick = useRef(liveTick), closeRef = useRef(onClose || close);
   closeRef.current = onClose || close;
   const closeStable = useCallback(() => closeRef.current?.(), []), rect = useScopeRect(boxRef, scopeRectOf, '.pl-root');
   useDialogFocus(panelRef, closeStable, !editOpen);
-  useEffect(() => { setDynLimit(DYN_PAGE); setNoteEdit(null); }, [task.id]);
+  useEffect(() => { setNoteEdit(null); }, [task.id]);
+  /* T025 M2（D-S2-1）：点「进度」等同手动切到「节点流程」页签并更新页签记忆；openTab 不变时不覆盖手动切换。 */
+  useEffect(() => { if (typeof openTab === 'string' && openTab) { setTab(openTab); saveDrawerTab(openTab); } }, [openTab]);
   useEffect(() => { setNote(serverNote); }, [task.id, serverNoteSig]);
   useEffect(() => () => { dragCleanupRef.current?.(); }, []);
   useEffect(() => { if (rect && panelRef.current) try { ((panelRef.current.querySelector(FOCUSABLE) as HTMLElement | null) || panelRef.current).focus(); } catch { /* ignore: 尽力而为（探测/清理/降级），失败不改变主流程 */ } }, [rect]);
   useEffect(() => { if (liveTick === seenTick.current) return; seenTick.current = liveTick; setFresh(true); const t = setTimeout(() => setFresh(false), 2000); return () => clearTimeout(t); }, [liveTick]);
-  useOutsideClose(null, () => setMenuOpen(false), { active: menuOpen, ignore: t => Boolean((t as Element | null)?.closest?.('.pl-drawer-more,.pl-drawer-menu')) });
-  useOutsideClose(panelRef, closeStable, { active: !editOpen });
-  const terminate = async () => { setMenuOpen(false); const r = await act('task.terminate', { taskId: task.id }); if (r.ok) { closeStable(); return; } if (/Unknown action/i.test(r.error || '')) setTermUnsupported(true); };
+  /* T022 M4（TD-T018-03）：点外关闭限定在插件页作用域——.pl-root/.pl-overlay-host 之外（DSH 会话区、输入框、左栏）的点击不收侧栏。
+     注意共用钩子在传 ignore 时不做 contains 判断（ST-07 语义），这里逐类显式忽略：
+     ① DSH 区域（面板外）不收；② 侧栏内部不收；③ 插件页内的浮层（决策弹框 .pl-modal-dp、遮罩与 overlay 层）算「内部」不收——
+     面板内弹框就挂在 .pl-root 子树下（S4 第 2 轮退回 §五-2），必须按浮层类名单独放行。 */
+  const ignoreClose = (t: EventTarget | null): boolean => {
+    const el = t as Element | null;
+    if (!el?.closest?.('.pl-root, .pl-overlay-host')) return true;
+    if (panelRef.current?.contains(el)) return true;
+    return Boolean(el.closest?.('.pl-overlay-host, .pl-ov-scope, .pl-modal'));
+  };
+  useOutsideClose(panelRef, closeStable, { active: !editOpen, ignore: t => ignoreClose(t) });
+  const terminate = async () => { const r = await act('task.terminate', { taskId: task.id }); if (r.ok) { closeStable(); return; } if (/Unknown action/i.test(r.error || '')) setTermUnsupported(true); };
   const nodes = task.nodes || [];
-  const flowLayout = useMemo(() => {
-    const mapped = nodes.map((n: UiRow) => ({ ...n, key: n.id || n.templateKey || n.displayId }));
-    const laid = taskFlowLayout(mapped, (task.edges || []).map((e: UiRow) => ({ ...e, fromKey: e.fromId || e.fromKey, toKey: e.toId || e.toKey })), { vertical: true });
-    return mapped.map((n: UiRow) => { const p = laid.pos.get(n.key) || { x: 0, y: 0 }; return { key: n.key, x: p.x, y: p.y, role: n.nodeRole }; });
-  }, [nodes, task.edges]);
 
   const agentsById = agents instanceof Map ? agents : agentById(agents || []);
   const normal = nodes.filter((n: UiRow) => n.nodeRole === 'normal'), st = taskSegments(task), pri = priorityBadge(task.priority), leadAgent = agentsById.get(task.l1AgentId);
@@ -91,8 +93,22 @@ export function TaskDetailDrawer(props: UiRow) {
   /* v0.6（Geeson D1-A/D2-A/D3-A）：工作流出新版本后，任务可手动升级——先看差异清单，确认才执行；只替换未开始的环节。 */
   const [upgrade, setUpgrade] = useState<UiRow | null>(null), [upgrading, setUpgrading] = useState(false);
   const upgradable = !['completed', 'terminated'].includes(String(task.status || '')) && !!task.latestVersionId && task.latestVersionId !== task.graphVersionId;
-  const openUpgrade = async () => { const r = await act('task.upgrade', { taskId: task.id }); if (r.confirmationNeeded) setUpgrade(r); else if (!r.ok) setToast({ text: String(r.error || r.message || tr('toast.updated')), kind: 'error' }); };
-  const confirmUpgrade = async () => { if (!upgrade) return; setUpgrading(true); try { const r = await act('task.upgrade', { taskId: task.id, confirm: true }); setUpgrade(null); if (r.ok) setToast({ text: tr('toast.taskUpgraded', { n: upgrade.toVersion }) }); else setToast({ text: String(r.error || r.message || tr('toast.updated')), kind: 'error' }); } finally { setUpgrading(false); } };
+  /* act() 返回 { ok, data }：升级预览（confirmationNeeded）与结果都在 data 里；原实现读 r.confirmationNeeded 恒为 undefined，
+     也没关掉 act 的默认成功 toast，所以点升级按钮没有任何反应。预览/确认都传 doneMsg=false，提示由本处按结果给。 */
+  const openUpgrade = async () => {
+    const r = await act('task.upgrade', { taskId: task.id }, false);
+    if (!r.ok) return;
+    const d = r.data && typeof r.data === 'object' ? r.data : null;
+    if (d && d.confirmationNeeded) setUpgrade(d);
+  };
+  const confirmUpgrade = async () => {
+    if (!upgrade) return; setUpgrading(true);
+    try {
+      const r = await act('task.upgrade', { taskId: task.id, confirm: true }, false);
+      setUpgrade(null);
+      if (r.ok) setToast({ text: tr('toast.taskUpgraded', { n: upgrade.toVersion }) });
+    } finally { setUpgrading(false); }
+  };
   const upgradeList = (label: string, names: string[]) => names.length ? <div className="pl-dp-sec">{tr(label)}<span className="pl-chip">{names.length}</span></div> : null;
   const deleteNoteKey = async (k: string) => applyNoteResult(await act('task.note.set', { taskId: task.id, patch: { [k]: null } }));
   const selectTab = (key: string) => { setTab(key); saveDrawerTab(key); };
@@ -113,7 +129,6 @@ export function TaskDetailDrawer(props: UiRow) {
     dragCleanupRef.current = up; window.addEventListener('pointermove', move); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
   };
 
-  const dynamics = useMemo(() => buildDynamics(task), [task.notices, task.consults, task.events]);
   const focusNode = runningNode || humanBlocked[0] || normal.find((n: UiRow) => n.status === 'blocked') || readyNode || normal[normal.length - 1] || null;
   const summaryText = finished
     ? tr(taskStatusOf(task) === 'completed' ? 'tasks.detail.summaryDone' : 'tasks.detail.summaryTerminated', { done: st.done, total: st.total })
@@ -130,7 +145,7 @@ export function TaskDetailDrawer(props: UiRow) {
       return { nodeId: String(d.nodeId), nodeName: nodeName.get(String(d.nodeId)) || String(d.displayId || d.nodeId), lines };
     });
   }, [task.diagnostics, task.nodes]);
-  const dynItems = dynamics.slice(0, dynLimit), desc = String(task.description || '');
+  const desc = String(task.description || '');
   const descLong = desc.length > 320 || desc.split('\n').length > 8, currentLabel = focusNode ? String(focusNode.name || '') : '', emptyVal = <span className="pl-muted">{tr('tasks.emptyValue')}</span>;
   const attrs: Array<[string, React.ReactNode]> = [
     [tr('tasks.detail.moduleLabel'), task.module ? <span className="pl-module">{task.module}</span> : emptyVal],
@@ -142,17 +157,19 @@ export function TaskDetailDrawer(props: UiRow) {
   ];
 
   return (<div ref={boxRef} className="pl-drawer" style={scopedStyle(rect)}>
-    <div className="pl-drawer-panel" ref={panelRef} style={{ width: `${panelW}px` }} onClick={e => e.stopPropagation()} role="dialog" aria-modal="true" aria-label={tr('tasks.detail.title', { id: task.displayId })}>
+    <div className="pl-drawer-panel" ref={panelRef} data-testid="tasks-drawer" style={{ width: `${panelW}px` }} onClick={e => e.stopPropagation()} role="dialog" aria-modal="true" aria-label={tr('tasks.detail.title', { id: task.displayId })}>
       {rect && rect.width >= PL_DRAWER_W.def ? <div className="pl-drawer-grip" onPointerDown={startDrag} title={tr('tasks.detail.resizeHint')} role="separator" aria-orientation="vertical" /> : null}
       {fresh ? <div className="pl-drawer-fresh" role="status">{tr('tasks.detail.fresh')}</div> : null}
       <div className="pl-drawer-a"><button className="pl-drawer-close pl-iconbtn" onClick={closeStable} aria-label={tr('common.close')} title={tr('common.close')}>✕</button>
         <div className="pl-a-kicker"><span className="pl-id">{task.displayId}</span>{task.graphName ? <span className="gk" style={{ fontSize: 'var(--pl-font-sm)' }}>{'· ' + task.graphName + (task.graphVersion ? ` v${task.graphVersion}` : '')}</span> : null}
-          <span className="pl-spacer" />{statusCell(task.status)}{taskStatusExtra(task) ? <span className="pl-status-extra">{taskStatusExtra(task)}</span> : null}{upgradable ? <button className="pl-button" disabled={busy} title={tr('tasks.upgrade.hint')} onClick={openUpgrade}>{tr('tasks.upgrade.available', { n: task.latestVersion })}</button> : null}<button className="pl-button" title={tr('common.edit')} onClick={() => onEdit(task)}>{tr('common.edit')}</button>
-          {leaderSessionId ? <button className="pl-button" title={leaderSessionId} onClick={() => openAgentSession(ctx, leaderSessionId)}>{tr('tasks.detail.openSession')}</button> : null}
-          <div className="pl-drawer-more"><button className="pl-iconbtn" aria-label={tr('common.more')} aria-haspopup="menu" aria-expanded={menuOpen} title={tr('common.more')} onClick={() => setMenuOpen(v => !v)}>⋯</button>
-            {menuOpen ? <div className="pl-menu pl-drawer-menu" role="menu">
-              <ConfirmButton role="menuitem" className="pl-mi danger" armedClassName="" label={tr('tasks.detail.abort')} confirmLabel={tr('tasks.detail.abortTitle')} disabled={finished || busy || termUnsupported} resetMs={2500} title={tr(termUnsupported ? 'tasks.detail.terminateUnsupported' : 'tasks.detail.abortDanger')} onConfirm={terminate} />
-              <button role="menuitem" className="pl-mi" onClick={() => setMenuOpen(false)}>{tr('common.cancel')}</button></div> : null}</div></div>
+          <span className="pl-spacer" />{statusCell(task.status)}{taskStatusExtra(task) ? <span className="pl-status-extra">{taskStatusExtra(task)}</span> : null}
+          <div className="pl-drawer-acts">
+            {upgradable ? <button type="button" className="pl-iconbtn has-upgrade" data-testid="drawer-btn-upgrade" disabled={busy} aria-label={tr('tasks.upgrade.available', { n: task.latestVersion })} onClick={openUpgrade}><IcoUpgrade /><span className="pl-dot" aria-hidden="true" /></button> : null}
+            <button type="button" className="pl-iconbtn" data-testid="drawer-btn-edit" aria-label={tr('common.edit')} onClick={() => onEdit(task)}><IcoEdit /></button>
+            {leaderSessionId ? <button type="button" className="pl-iconbtn" data-testid="drawer-btn-open-session" aria-label={tr('tasks.detail.openSession')} onClick={() => openAgentSession(ctx, leaderSessionId)}><IcoSession /></button> : null}
+            <ConfirmButton type="button" className="pl-iconbtn danger" armedClassName=" armed" data-testid="drawer-btn-terminate" nativeTitle={false} icon={<IcoTerminate />} label={tr('tasks.detail.abort')} confirmLabel={tr('tasks.detail.abortTitle')} disabled={finished || busy || termUnsupported} resetMs={2500}
+              title={tr(termUnsupported ? 'tasks.detail.terminateUnsupported' : 'tasks.detail.abortDanger')} armedTitle={tr('tasks.detail.abortTitle')} onConfirm={terminate} />
+          </div></div>
         <h2 className="pl-a-title">{task.title}</h2>
         <div className="pl-a-meta"><span className="pl-a-owner">{(leadAgent || task.ownerName) ? owner(leadAgent || { name: task.ownerName, displayName: task.ownerName }, null) : <span className="pl-muted">{tr('common.unassigned')}</span>}</span>
           <span className="pl-a-sep" aria-hidden="true">·</span><span className="pl-a-node" title={currentLabel}>{`${tr('tasks.colCurrent')} · ${currentLabel || tr('tasks.emptyValue')}`}</span>
@@ -162,19 +179,20 @@ export function TaskDetailDrawer(props: UiRow) {
         {(upgrade.added || []).concat(upgrade.replaced || [], upgrade.deleted || []).length ? null : <div className="pl-dp-note">{tr('tasks.upgrade.nothing')}</div>}
         <div className="pl-drawer-upgrade-actions"><button className="pl-button primary" disabled={upgrading} onClick={confirmUpgrade}>{tr('tasks.upgrade.confirm')}</button><button className="pl-button" disabled={upgrading} onClick={() => setUpgrade(null)}>{tr('common.cancel')}</button></div></div> : null}
       <div className="pl-drawer-tabs" role="tablist" aria-label={tr('tasks.detail.tabsLabel')} onKeyDown={onTabsKey}>
-        {TABS.map(([key, lbl]) => <button key={key} role="tab" type="button" className={'pl-tab' + (tab === key ? ' on' : '')} aria-selected={tab === key} tabIndex={tab === key ? 0 : -1} aria-controls={'pl-pane-' + key} id={'pl-tab-' + key} onClick={() => selectTab(key)}>{tr(lbl)}</button>)}</div>
+        {TABS.map(([key, lbl]) => <button key={key} role="tab" type="button" className={'pl-tab' + (tab === key ? ' on' : '')} aria-selected={tab === key} tabIndex={tab === key ? 0 : -1} aria-controls={'pl-pane-' + key} id={'pl-tab-' + key} data-testid="tasks-drawer-tab" data-key={key} onClick={() => selectTab(key)}>{tr(lbl)}</button>)}</div>
       <div className="pl-drawer-panes">
         <div className="pl-pane" role="tabpanel" id="pl-pane-b" aria-labelledby="pl-tab-b" hidden={tab !== 'b'}>
-          {desc ? <div className={'pl-md pl-desc' + (descLong && !descOpen ? ' clamp' : '')} dangerouslySetInnerHTML={{ __html: renderMarkdown(desc) }} /> : <span className="pl-muted">{tr('tasks.detail.descEmpty')}</span>}
+          <div className="pl-gsec" data-testid="drawer-sec-description">{tr('tasks.detail.groupDescription')}</div>
+          {desc ? <div className={'pl-md pl-desc' + (descLong && !descOpen ? ' clamp' : '')} data-testid="drawer-desc" dangerouslySetInnerHTML={{ __html: renderMarkdown(desc) }} /> : <div className="pl-md pl-desc" data-testid="drawer-desc"><span className="pl-muted">{tr('tasks.detail.descEmpty')}</span></div>}
           {descLong ? <button className="pl-desc-toggle" onClick={() => setDescOpen(v => !v)}>{tr(descOpen ? 'tasks.detail.descLess' : 'tasks.detail.descMore')}</button> : null}
-          <div className="pl-gsec">{tr('tasks.detail.groupBasic')}</div>
+          <div className="pl-gsec" data-testid="drawer-sec-attrs">{tr('tasks.detail.groupBasic')}</div>
           <div className="pl-attrs">{attrs.map(([k, v]) => <div className="pl-attr" key={k}><span className="k">{k}</span><span className="v">{v}</span></div>)}</div>
-          <div className="pl-gsec">{tr('tasks.detail.groupNote')}</div>
+          <div className="pl-gsec" data-testid="drawer-sec-notes">{tr('tasks.detail.groupNote')}</div>
           {Object.keys(note).length ? <div className="pl-note">{Object.entries(note).sort(([a], [b]) => a.localeCompare(b)).map(([k, v]) => (
             <div className="pl-note-item" key={k}><div className="pl-note-head"><span className="pl-note-key" title={k}>{k}</span><span className="pl-note-acts">
               <button className="pl-note-act" onClick={() => setNoteEdit({ key: k, value: String(v), isNew: false, error: null })}>{tr('common.edit')}</button>
               <button className="pl-note-act" title={tr('common.delete')} onClick={() => deleteNoteKey(k)}>{tr('common.delete')}</button></span></div>
-              <div className="pl-md pl-note-val" dangerouslySetInnerHTML={{ __html: renderMarkdown(v) }} /></div>))}</div> : smallMuted(tr('tasks.note.empty'), 'div')}
+              <div className="pl-md pl-note-val" data-testid="drawer-note-value" dangerouslySetInnerHTML={{ __html: renderMarkdown(v) }} /></div>))}</div> : smallMuted(tr('tasks.note.empty'), 'div')}
           <div style={{ display: 'flex', gap: 8, marginTop: 8 }}><button className="pl-mini" onClick={() => setNoteEdit({ key: '', value: '', isNew: true, error: null })}>{tr('tasks.note.add')}</button>
             {noteEdit ? <span className="pl-muted" style={{ fontSize: 'var(--pl-font-xs)', alignSelf: 'center' }}>{tr('tasks.note.hint')}</span> : null}</div>
           {noteEdit ? <div className="pl-note-edit" style={{ marginTop: 8 }}>
@@ -185,13 +203,94 @@ export function TaskDetailDrawer(props: UiRow) {
           {diagRows.length ? <div className="pl-diag" data-testid="pl-diag"><div className="pl-gsec">{tr('tasks.diag.title')}</div>
             {diagRows.map((r) => <div className="pl-dyn-row" key={r.nodeId} title={r.lines.join(' · ')}><StatusIcon status="running" size={13} /><span className="pl-dyn-ev"><strong>{r.nodeName}</strong>{r.lines.map((l, i) => <span key={i} className="pl-chip">{l}</span>)}</span></div>)}
           </div> : null}
-          <div className="pl-gsec dyn">{tr('tasks.detail.dynamicLabel')}</div>
-          <div className="pl-dyn">{dynItems.length ? dynItems.map((row, i) => <div className="pl-dyn-row" key={row.id || i} title={row.text}><span className="pl-tl-dot" aria-hidden="true" />{row.code ? <code className="pl-dyn-code">{row.code}</code> : <span className="pl-dyn-ev">{row.text}</span>}{friendlyTimeCell(row.at)}</div>)
-            : <div className="pl-dyn-row"><StatusIcon status={focusNode ? nodeDisplayStatus(focusNode) : 'todo'} size={13} /><span className="pl-dyn-ev">{summaryText}</span><span className="pl-derived">{tr('tasks.detail.eventDerived')}</span></div>}</div>
-          {dynamics.length > dynLimit ? <button className="pl-desc-toggle" onClick={() => setDynLimit(v => v + DYN_PAGE)}>{tr('tasks.detail.dynMore')}</button> : null}</div>
+        </div>
+        <div className="pl-pane pl-pane-fill" role="tabpanel" id="pl-pane-e" aria-labelledby="pl-tab-e" hidden={tab !== 'e'} data-testid="pl-dyn-tabpane"><TaskTimeline key={task.id} taskId={String(task.id)} visible={tab === 'e'} liveTick={liveTick} sessionId={sessionId} /></div>
         <div className="pl-pane pl-pane-fill" role="tabpanel" id="pl-pane-c" aria-labelledby="pl-tab-c" hidden={tab !== 'c'}><WorkspaceFiles task={task} setToast={setToast} sessionId={sessionId} ctx={ctx} workspacePath={workspacePath} /></div>
-        <div className="pl-pane pl-pane-fill" role="tabpanel" id="pl-pane-d" aria-labelledby="pl-tab-d" hidden={tab !== 'd'}>{nodes.length ? <div className="pl-drawer-flow"><FitToBox mode="width"><TaskFlowCanvas nodes={nodes} edges={task.edges || []} agents={agentsById} instance layoutOverride={flowLayout} /></FitToBox><div className="pl-canvas-foot"><CanvasLegend /><span>{tr('canvas.instanceHint')}</span></div></div> : smallMuted(tr('tasks.detail.noNodes'))}</div>
+        <div className="pl-pane pl-pane-fill" role="tabpanel" id="pl-pane-d" aria-labelledby="pl-tab-d" hidden={tab !== 'd'}>{nodes.length ? <DrawerFlow nodes={nodes} agents={agentsById} instances={instances} ctx={ctx} setToast={setToast} /> : smallMuted(tr('tasks.detail.noNodes'))}</div>
       </div></div></div>);
+}
+
+/* T025 S4 反馈 3（Geeson 授权重新设计）：「节点流程」页签 = 纵向时间线。
+   左侧 28px 状态轨道（状态点 + 竖线连接段，tasks-flow-arrow 锚点落在竖线上），右侧主体三行：
+   ① 环节名（md/600）+ 状态药丸「圆点＋文字」同一基线；② 负责人（18px 头像＋名字，可开会话）· 耗时 · 开始 · 完成（xs 次级文字，「 · 」分隔，缺失不占位）；③ 说明两行截断全文在 title。
+   状态不只靠颜色：已完成实心绿、进行中实心黄带光环、未开始空心灰，并始终带文字。当前环节浅底 + 左侧强调条。返工边呈现归 T3。 */
+const flowDurationText = (ms: number | null): string => flowDurationZh(ms, tr as (key: string, vars?: Record<string, unknown>) => string);
+const agentName = (a: { displayName?: unknown; name?: unknown } | null | undefined): string => String(a?.displayName || a?.name || '');
+type AgentLike = { name?: string; displayName?: string; avatarSeed?: string; avatarColor?: string; [key: string]: unknown };
+
+/** 时间线步态：done（实心绿）/ cur（实心黄带光环，含进行中、受阻、等人）/ todo（空心灰）。 */
+const flowStepKind = (status: string): 'done' | 'cur' | 'todo' => {
+  if (status === 'completed') return 'done';
+  if (isCurrentTrackStatus(status) || status === 'paused') return 'cur';
+  return 'todo';
+};
+
+function DrawerFlow({ nodes, agents, instances, ctx, setToast }: { nodes: UiRow[]; agents: UiRow; instances?: unknown; ctx?: UiRow; setToast?: SetToast }) {
+  const list = useMemo(() => {
+    const normal = (nodes || []).filter((n: UiRow) => n.nodeRole === 'normal');
+    return normal.map((n: UiRow, i: number) => ({ n, i })).sort((a, b) => {
+      const na = Number(a.n.displayId), nb = Number(b.n.displayId);
+      if (Number.isFinite(na) && Number.isFinite(nb) && na !== nb) return na - nb;
+      return a.i - b.i;
+    }).map((x) => x.n);
+  }, [nodes]);
+  const agentsMap: Map<string, AgentLike> = agents instanceof Map ? (agents as unknown as Map<string, AgentLike>) : new Map();
+  const openSession = (sid: string) => {
+    if (!sid) { setToast?.({ text: tr('tasks.track.noSession') }); return; }
+    if (!ctx || !openAgentSession(ctx, sid)) setToast?.({ text: tr('tasks.file.openFailed'), kind: 'warn' });
+  };
+  return (<div className="pl-flow-list" data-testid="tasks-flow-list">
+    {list.map((n: UiRow, i: number) => {
+      const disp = nodeDisplayStatus(n), cur = isCurrentTrackStatus(disp), kind = flowStepKind(disp);
+      const timing = trackNodeTiming(n), durText = flowDurationText(timing.durationMs);
+      const statusWord = nodeStatusText(disp);
+      const who = nodeOwnerOf<AgentLike>(agentsMap, n as { assigneeAgentId?: unknown; assigneeName?: unknown });
+      const isHuman = String(n.kind || '') === 'human' || String(n.assigneeKind || '') === 'human';
+      const nodeAssignee = String(n.assigneeName || '').trim();
+      const label = isHuman ? (nodeAssignee || agentName(who)) : agentName(who);
+      const sid = trackSessionIdOf(n, instances) || '';
+      const promptText = String(n.prompt || '').trim();
+      const ownerAgent: AgentLike | null = isHuman
+        ? { name: nodeAssignee || label, displayName: nodeAssignee || label, avatarSeed: n.assigneeAvatarSeed as string | undefined, avatarColor: n.assigneeAvatarColor as string | undefined, kind: 'human' }
+        : who;
+      const cls = 'pl-flow-card' + (kind === 'done' ? ' is-done' : kind === 'cur' ? ' is-cur' : '') + (disp === 'blocked' ? ' is-blocked' : '') + (disp === 'awaiting' ? ' is-awating' : '');
+      return (<React.Fragment key={String(n.id ?? i)}>
+        <div className={cls} data-testid="tasks-flow-card" data-index={String(i + 1)} data-kind={kind} aria-current={cur ? 'step' : undefined}>
+          <div className="pl-flow-rail">
+            <span className="pl-flow-dot" aria-hidden="true"><span className="pl-flow-dot-in" /></span>
+          </div>
+          {i < list.length - 1 ? <span className={'pl-flow-arrow' + (kind === 'done' ? ' is-done' : '')} data-testid="tasks-flow-arrow" aria-hidden="true" /> : null}
+          <div className="pl-flow-box">
+            <div className="pl-flow-main">
+              <div className="pl-flow-head">
+                <span className="pl-flow-ava">{ownerAgent ? <Avatar agent={ownerAgent as unknown as UiRow} size={52} /> : <span className="pl-flow-ava pl-flow-ava-empty" aria-hidden="true">—</span>}</span>
+                <div className="pl-flow-title">
+                  <div className="pl-flow-name-wrap">
+                    <div className="pl-flow-name" title={String(n.name || '')}><span className="pl-flow-seq">{String(n.displayId || i + 1)}</span>{String(n.name || '')}</div>
+                    {label ? (
+                      <button type="button" className={'pl-flow-owner' + (sid ? '' : ' is-static')}
+                        title={sid ? tr('tasks.detail.openSession') : label}
+                        aria-label={sid ? tr('tasks.openNodeSession', { name: label }) : label}
+                        onClick={e => { e.stopPropagation(); if (sid) openSession(sid); }}>{label}</button>
+                    ) : null}
+                  </div>
+                  <span className="pl-flow-pill"><span className="pl-flow-dot-in" aria-hidden="true" />{statusWord}</span>
+                </div>
+              </div>
+              {(durText || timing.startedAt != null || timing.completedAt != null) ? (
+                <div className="pl-flow-fields">
+                  {durText ? <div className="pl-flow-field"><span className="pl-flow-row-k">{tr('tasks.flow.duration')}</span><span className="pl-flow-row-v">{durText}</span></div> : null}
+                  {timing.startedAt != null ? <div className="pl-flow-field"><span className="pl-flow-row-k">{tr('tasks.flow.started')}</span><span className="pl-flow-row-v">{friendlyTimeText(timing.startedAt)}</span></div> : null}
+                  {timing.completedAt != null ? <div className="pl-flow-field"><span className="pl-flow-row-k">{tr('tasks.flow.completed')}</span><span className="pl-flow-row-v">{friendlyTimeText(timing.completedAt)}</span></div> : null}
+                </div>
+              ) : null}
+              {promptText ? <div className="pl-flow-desc" title={promptText}>{promptText}</div> : null}
+            </div>
+          </div>
+        </div>
+      </React.Fragment>);
+    })}
+  </div>);
 }
 
 /* ===== 工作空间文件浏览器（原 WorkspaceFiles.tsx） ===== */
@@ -199,15 +298,19 @@ type SortKey = 'name' | 'size' | 'time';
 const HEAD_COLS: Array<[SortKey, string, string, string]> = [
   ['name', '', 'tasks.detail.sortByName', 'tasks.detail.sortName'], ['size', 'pl-ws-hsize', 'tasks.file.sizeCol', 'tasks.file.sizeCol'], ['time', 'pl-ws-htime', 'tasks.detail.sortByTime', 'tasks.file.timeCol'],
 ];
-const topDirs = (d: UiRow) => new Set<string>((Array.isArray(d?.entries) ? d.entries : []).filter((e: UiRow) => e.kind === 'dir').map((e: UiRow) => String(e.name)));
+const topDirs = (d: WsTree | null) => new Set<string>((Array.isArray(d?.entries) ? d.entries : []).filter((e: WsEntry) => e.kind === 'dir').map((e: WsEntry) => String(e.name)));
 const wsRel = (base: string, abs: string) => (base && abs.startsWith(base + '/') ? abs.slice(base.length + 1) : abs);
 const dirSize = (e: UiRow) => (e.kind === 'dir' ? (e.children?.length || 0) : (Number(e.size) || 0));
+/* T023 P4：WorkspaceFiles 的两处兜底 any 收成显式类型（服务端形状见 task.dir 的返回契约）。 */
+type WsEntry = { name?: string; kind?: string; size?: number; mtime?: string; children?: WsEntry[] };
+type WsTree = { root?: string; entries?: WsEntry[]; truncated?: boolean; reason?: string };
+type WsMenu = { x: number; y: number; rel: string; abs: string; label: string; kind: string };
 
 export function WorkspaceFiles({ task, setToast, sessionId, ctx, workspacePath }: UiRow) {
-  const [data, setData] = useState<any>(() => WS_TREE_CACHE.get(task.id) || null);
+  const [data, setData] = useState<WsTree | null>(() => WS_TREE_CACHE.get(task.id) || null);
   const [loading, setLoading] = useState(false), [error, setError] = useState<string | null>(null), [sortBy, setSortBy] = useState<SortKey>(loadWsSort);
-  const [selected, setSelected] = useState<string | null>(null), [menu, setMenu] = useState<any>(null), [expanded, setExpanded] = useState<Set<string>>(() => topDirs(data));
-  const seqRef = useRef(0), autoTaskRef = useRef<string | null>(data ? task.id : null);
+  const [selected, setSelected] = useState<string | null>(null), [menu, setMenu] = useState<WsMenu | null>(null), [expanded, setExpanded] = useState<Set<string>>(() => topDirs(data));
+  const menuRef = useRef<HTMLDivElement | null>(null), seqRef = useRef(0), autoTaskRef = useRef<string | null>(data ? task.id : null);
 
   const load = async (force: boolean) => {
     if (!force && WS_TREE_CACHE.has(task.id)) { setData(WS_TREE_CACHE.get(task.id)); return; }
@@ -223,12 +326,10 @@ export function WorkspaceFiles({ task, setToast, sessionId, ctx, workspacePath }
     load(false); return () => { seqRef.current += 1; };
   }, [task.id]);
   useEffect(() => { if (!data || autoTaskRef.current === task.id) return; autoTaskRef.current = task.id; setExpanded(topDirs(data)); }, [data, task.id]);
-  useEffect(() => {
-    if (!menu) return;
-    const close = () => setMenu(null), onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setMenu(null); };
-    for (const ev of ['click', 'resize']) window.addEventListener(ev, close); window.addEventListener('keydown', onKey);
-    return () => { for (const ev of ['click', 'resize']) window.removeEventListener(ev, close); window.removeEventListener('keydown', onKey); };
-  }, [menu]);
+  /* T023 P4（R16）：菜单的点外 / Escape / resize 关闭统一走 useOutsideClose，不再自挂 window 监听。
+     指针事件必须是 click（右键打开菜单不能被自己的 mousedown 关掉）；菜单内点击由 menuRef.contains 挡住。 */
+  const closeMenu = useCallback(() => setMenu(null), []);
+  useOutsideClose(menuRef, closeMenu, { active: !!menu, event: 'click', escape: true, resize: true });
 
   const toggle = (rel: string) => setExpanded(p => { const n = new Set(p); n.has(rel) ? n.delete(rel) : n.add(rel); return n; });
   const setSort = (v: SortKey) => { setSortBy(v); saveWsSort(v); };
@@ -244,7 +345,7 @@ export function WorkspaceFiles({ task, setToast, sessionId, ctx, workspacePath }
     if (setToast && !r.ok) setToast({ text: tr('tasks.file.openFailed'), kind: 'error' });
   };
   const openAuto = async (abs: string) => { if (!openWorkspaceResource(ctx, abs)) await openWithSystem(abs); };
-  const openMenu = (e: React.MouseEvent, info: UiRow) => { e.preventDefault(); e.stopPropagation(); setMenu({ x: e.clientX + 2, y: e.clientY + 2, ...info }); };
+  const openMenu = (e: React.MouseEvent, info: Omit<WsMenu, 'x' | 'y'>) => { e.preventDefault(); e.stopPropagation(); setMenu({ x: e.clientX + 2, y: e.clientY + 2, ...info }); };
 
   const entries = Array.isArray(data?.entries) ? data.entries : [], reason = typeof data?.reason === 'string' ? data.reason : '';
   const sortEntries = (list: UiRow[]) => [...(list || [])].sort((a, b) => {
@@ -258,7 +359,7 @@ export function WorkspaceFiles({ task, setToast, sessionId, ctx, workspacePath }
   const walk = (list: UiRow[], depth: number, prefix: string, parentAbs: string) => sortEntries(list).forEach(entry => {
     const rel = prefix ? `${prefix}/${entry.name}` : String(entry.name), abs = `${parentAbs || absRoot}/${entry.name}`;
     const isDir = entry.kind === 'dir', open = isDir && expanded.has(rel), kids = isDir && Array.isArray(entry.children) ? entry.children : [];
-    const info = { rel: wsRel(base, abs), abs, label: String(entry.name), kind: entry.kind };
+    const info = { rel: wsRel(base, abs), abs, label: String(entry.name), kind: String(entry.kind || '') };
     const size = isDir ? (kids.length ? tr(kids.length === 1 ? 'tasks.detail.dirCountOne' : 'tasks.detail.dirCount', kids.length === 1 ? undefined : { n: kids.length }) : '') : formatBytes(entry.size);
     rows.push(<div key={rel} className={'pl-ws-row' + (isDir ? ' dir' : '') + (selected === rel ? ' sel' : '')} style={{ paddingLeft: `${8 + depth * 14}px` }} title={rel}
       onClick={() => (isDir ? toggle(rel) : setSelected(rel))} onDoubleClick={e => { e.preventDefault(); openAuto(abs); }} onContextMenu={e => openMenu(e, info)}>
@@ -281,6 +382,6 @@ export function WorkspaceFiles({ task, setToast, sessionId, ctx, workspacePath }
     {stateMsg ? <div className="pl-ws-state">{stateMsg}</div> : <div className="pl-ws-tree" aria-label={tr('tasks.detail.workspaceLabel')}><div className="pl-ws-head">
       {HEAD_COLS.map(([k, cls, tip, lbl]) => <button key={k} type="button" className={[cls, sortBy === k && 'on'].filter(Boolean).join(' ')} title={tr(tip)} onClick={() => setSort(k)}>{tr(lbl)}</button>)}
     </div>{data?.truncated ? <div className="pl-ws-banner">{tr('tasks.detail.filesTruncated')}</div> : null}{rows}</div>}
-    {menu ? <div className="pl-ctxmenu" style={{ left: Math.min(menu.x, Math.max(8, (window.innerWidth || 1200) - 190)), top: menu.y }} role="menu" onClick={e => e.stopPropagation()}>
+    {menu ? <div ref={menuRef} className="pl-ctxmenu" style={{ left: Math.min(menu.x, Math.max(8, (window.innerWidth || 1200) - 190)), top: menu.y }} role="menu" onClick={e => e.stopPropagation()}>
       {menuActions.map(([k, fn]) => <button key={k} role="menuitem" onClick={() => { fn(); setMenu(null); }}>{tr(k)}</button>)}</div> : null}</div>);
 }

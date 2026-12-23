@@ -112,7 +112,9 @@ export function RunnerClip({ move, status, speed = 1, paused = false, loop = nul
     return { kind: 'run', key: '', name: RUN, variant: '', parts: null, body: '', still: reduceMotion, steady: false };
   })();
   const identity = layerIdentity(target);
-  const identityRef = useRef(identity);
+  /* T025 跟进 3 顺带修正：身份初值不再直接取首帧 identity——否则挂载即带稳态循环（打坐 / 插旗）时首个 layout effect 判「未变化」而 early return，
+     可见层停在初始奔跑层（减少动态效果下永远显示奔跑第 0 帧，姿势错误）。改为空串初值，首个 effect 必然直接替换到目标层（首帧仍不交叉淡入）。 */
+  const identityRef = useRef('');
   const mountedRef = useRef(false);
   const prevLayerRef = useRef<Layer | null>(null);
 

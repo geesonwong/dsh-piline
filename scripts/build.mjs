@@ -5,8 +5,9 @@
    resolved ONCE from the host factory require('react'), classic JSX runtime,
    inline .css text + .json, wrapped in window.__ModuleLoader__.load(...). */
 import { build } from 'esbuild';
-import { mkdirSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { inputHashes } from './build-inputs.mjs';
 
 /* 版本号唯一真身是 package.json；构建期把它替换进 __PLUGIN_VERSION__，
    避免 Host 里再硬编码一份（历史上 0.9.0 散落四处，改版本必漏）。 */
@@ -87,7 +88,7 @@ await build({
 
 /* 客户端纯逻辑三合一份：画布几何、任务筛选/视图/diff、文本/时间/归属解析。 */
 await build({
-  entryPoints: ['src/client/lib/canvas-math.ts', 'src/client/lib/task-logic.ts', 'src/client/lib/text-utils.ts', 'src/client/lib/node-track.ts', 'src/client/lib/runner-moves.ts', 'src/client/lib/inbox-dock.ts', 'src/client/runner-clips.ts'],
+  entryPoints: ['src/client/lib/canvas-math.ts', 'src/client/lib/task-logic.ts', 'src/client/lib/text-utils.ts', 'src/client/lib/node-track.ts', 'src/client/lib/row-track.ts', 'src/client/lib/runner-moves.ts', 'src/client/lib/inbox-dock.ts', 'src/client/lib/avatar-palette.ts', 'src/client/features/shells/localAddress.ts', 'src/client/runner-clips.ts'],
   outdir: 'lib',
   outbase: 'src',
   entryNames: '[dir]/[name]',
@@ -164,3 +165,24 @@ await build({
   },
   logLevel: 'info',
 });
+
+/* TD-T024-05：esbuild 为第三方依赖写的来源注释以解析后的真实路径为前缀（node_modules 软链会解析成
+   // ../../..../node_modules/... 或 // ../../../Volumes/.../node_modules/...），随检出深度与环境变化。
+   把第一个 node_modules/ 之前的任意前缀剥掉，归一为 // node_modules/，产物与检出位置无关。 */
+{
+  const clientPath = 'lib/client.js';
+  const raw = readFileSync(clientPath, 'utf8');
+  const normalized = raw.replace(/^\/\/ \S*?node_modules\//gm, '// node_modules/');
+  if (normalized !== raw) writeFileSync(clientPath, normalized);
+}
+
+/* 构建新鲜度戳（commit 档门禁 lib-fresh 的事实源）：对全部构建输入算哈希写入
+   lib/.build-stamp.json；门禁重算比对，改源码未重建的提交会被拦截。
+   输入清单与哈希逻辑在 scripts/build-inputs.mjs，与门禁检查器共用同一正本。 */
+const inputs = inputHashes();
+writeFileSync('lib/.build-stamp.json', `${JSON.stringify({
+  version: PLUGIN_VERSION,
+  builtAt: new Date().toISOString(),
+  inputs: { algorithm: 'sha256', files: inputs },
+}, null, 2)}\n`);
+console.log(`build stamp: ${Object.keys(inputs).length} input files -> lib/.build-stamp.json`);

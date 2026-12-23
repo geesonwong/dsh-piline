@@ -1,4 +1,5 @@
-/* 2026-12-09 真机缺陷回归：Gemini 入参校验要求数组必须带 items。
+/* 依据：docs/engineering/architecture.md §1.3 守卫规则成文条款「tool-schema-items」。
+   2026-12-09 真机缺陷回归：Gemini 入参校验要求数组必须带 items。
    piline_workflow_update 的 nodes/edges 曾声明为裸数组，导致走 Gemini 的会话
    整包请求 400 INVALID_ARGUMENT（模型未开始生成就被拒）。本用例扫描全部已注册
    工具的 parameters，递归断言任何 type:'array' 都带 items。 */

@@ -1,0 +1,115 @@
+# 门禁唯一登记源（T017）。每条 7 字段：id / title / tier / trigger / check / test / doc。
+# 运行器 gates/run.mjs 只解析固定子集：顶层两个列表；条目为单层 `key: value`；trigger 为字符串列表。
+# 改门禁先改本文件，再 `node gates/run.mjs --generate-readme`，最后同步 docs/engineering/gates.md。
+gates:
+- id: typecheck
+  title: strict 类型检查（AGENTS.md §4 门禁 1）
+  tier: commit
+  trigger:
+  - '**'
+  check: npx tsc --noEmit
+  test: npx tsc --noEmit
+  doc: docs/engineering/gates.md
+- id: build
+  title: 重建 lib/ 产物（AGENTS.md §4 门禁 2）
+  tier: push
+  trigger:
+  - '**'
+  check: node scripts/build.mjs
+  test: node scripts/build.mjs
+  doc: docs/engineering/gates.md
+- id: lib-fresh
+  title: lib/ 产物新鲜度（AGENTS.md §5-R11：改源码必须重建）
+  tier: commit
+  trigger:
+  - 'src/**'
+  - 'scripts/build.mjs'
+  - 'package.json'
+  - 'tsconfig.json'
+  - 'docs/i18n-dictionary-v1.json'
+  check: node gates/node/lib-fresh.mjs
+  test: node --test gates/node/tests/lib-fresh.test.mjs
+  doc: docs/engineering/gates.md
+- id: tests
+  title: 全量测试，读 lib/ 产物（AGENTS.md §4 门禁 3）
+  tier: push
+  trigger:
+  - '**'
+  check: node --test tests/*/*.test.mjs
+  test: node --test tests/*/*.test.mjs
+  doc: docs/engineering/gates.md
+- id: db-verify
+  title: 双库五维不变量（AGENTS.md §4 门禁 4）
+  tier: push
+  trigger:
+  - '**'
+  check: node db/verify.mjs
+  test: node db/verify.mjs
+  doc: docs/engineering/gates.md
+- id: gates-selftest
+  title: 门禁运行器与检查器自测（kit-gate §3 第 5 条）
+  tier: commit
+  trigger:
+  - gates/**
+  check: node --test gates/node/tests/*.test.mjs
+  test: node --test gates/node/tests/*.test.mjs
+  doc: docs/engineering/gates.md
+- id: repo-shape
+  title: 仓根一级条目须在目录正典白名单内（docs/engineering/repo-layout.md 红线）
+  tier: commit
+  trigger:
+  - '**'
+  check: node gates/node/repo-shape.mjs
+  test: node --test gates/node/tests/repo-shape.test.mjs
+  doc: docs/engineering/gates.md
+- id: docs-links
+  title: 入口索引类文档里的仓内路径必须存在（kit-docs 入口索引硬规则）
+  tier: commit
+  trigger:
+  - docs/README.md
+  - docs/specs/ia/**
+  check: node gates/node/docs-links.mjs
+  test: node --test gates/node/tests/docs-links.test.mjs
+  doc: docs/engineering/gates.md
+- id: css-color-literal
+  title: 非令牌样式表硬编码色值基线（AGENTS.md §5-R10）
+  tier: commit
+  trigger:
+  - src/client/styles/**
+  - gates/**
+  check: node gates/node/css-color-literal.mjs
+  test: node --test gates/node/tests/css-color-literal.test.mjs
+  doc: docs/engineering/gates.md
+- id: arch-docs-fresh
+  title: 入口文档生成计数区块与源码实测一致（docs/engineering/gates.md 守卫规则索引 · TD-T023-01）
+  tier: commit
+  trigger:
+  - AGENTS.md
+  - docs/engineering/architecture.md
+  - src/**
+  - db/**
+  check: node gates/node/arch-docs-fresh.mjs
+  test: node --test gates/node/tests/arch-docs-fresh.test.mjs
+  doc: docs/engineering/gates.md
+
+waivers:
+- gate: css-color-literal
+  path: src/client/styles/primitives.css
+  rule: 存量基线 12 行
+  reason: T024-1 基线冻结（Geeson 2026-12-22）：既有 12 行硬编码色值放行，只减不增，后续按文件清零另立
+- gate: css-color-literal
+  path: src/client/styles/tasks.css
+  rule: 存量基线 3 行
+  reason: T024-1 基线冻结（Geeson 2026-12-22）：既有 3 行硬编码色值放行，只减不增
+- gate: css-color-literal
+  path: src/client/styles/workflow.css
+  rule: 存量基线 2 行
+  reason: T024-1 基线冻结（Geeson 2026-12-22）：既有 2 行硬编码色值放行，只减不增
+- gate: css-color-literal
+  path: src/client/styles/agents-skills.css
+  rule: 存量基线 1 行
+  reason: T024-1 基线冻结（Geeson 2026-12-22）：既有 1 行硬编码色值放行，只减不增
+- gate: css-color-literal
+  path: src/client/styles/settings-gate.css
+  rule: 存量基线 1 行
+  reason: T024-1 基线冻结（Geeson 2026-12-22）：既有 1 行硬编码色值放行，只减不增

@@ -1,12 +1,12 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
-import { homedir } from 'node:os';
-import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path';
+import { homedir, networkInterfaces } from 'node:os';
+import { basename, dirname, extname, isAbsolute, join, resolve, sep } from 'node:path';
 import { PilineError, assertCond, mustGet } from '../core/errors.js';
 import { readSchemaVersion, table, withImmediateTx, type Row } from '../core/db.js';
 import { resolveWorkspaceDataDir, resolveWorkspaceDbPath } from '../core/paths.js';
 import { type WorkspaceContext } from '../core/store-manager.js';
+import { readTailscaleIPv4 } from '../platform/open-with-system.js';
 import { PILINE_SKILLS } from '../skills.js';
 import { BINARY_EXTENSIONS, OwnedSkill, RESERVED_SKILL_SOURCES, SKILL_NAME_RE, looksBinary, ownedSkillNames, parseOwnedSkills, parseSkillFrontmatter, skillDescriptionOf, skillFilePathError, validateOwnedSkillRefs, validateOwnedSkills } from '../../shared/owned-skills.js';
 import { sanitizeNodeList } from '../../shared/wf-validate.js';
@@ -16,6 +16,7 @@ import { deleteSetting, getSetting, insertTaskEvent, setSetting } from '../repo/
 import { DEFAULT_TASK_COLUMNS, PROMPT_LAYER_NODE_TITLE, assertInsideTaskDir, normalizeTaskColumns, promptLayers, taskDirRoot } from './task-layout.js';
 import { padDisplayId } from '../repo/execution-repo.js';
 import { type SqlDb } from '../repo/sql-types.js';
+import { openWithSystemDetached, openWithSystemSync } from '../platform/open-with-system.js';
 export * from '../../shared/owned-skills.js';
 
 export const PROJECT_PROMPT_KEY = 'project_prompt', PROJECT_PROMPT_MAX_CHARS = 131072, DEFAULT_L1_AGENT_KEY = 'default_l1_agent';
@@ -471,10 +472,66 @@ export function fileOpenDomain(wctx: WorkspaceContext, p: Row = {}) {
   if (mode === 'probe') return { taskId, path: raw, channels: { dsh: true, system: true } };
   if (mode === 'system') {
     assertCond(process.platform === 'darwin', 'file.open/unsupported', `当前平台（${process.platform}）暂不支持系统打开。`);
-    spawn('open', [realTarget], { detached: true, stdio: 'ignore' }).unref();
+    openWithSystemDetached(realTarget);
     return { taskId, path: raw, opened: true };
   }
   throw new PilineError('file.open/mode', `mode 只支持 probe / system（收到 ${mode}）。`, 400);
+}
+
+/** 用系统默认程序打开一个网址或文件（T020 Markdown 链接）：macOS 走 open，Linux 走 xdg-open；同步等待结果，失败即抛错给页面提示。 */
+/** 不允许用系统默认程序打开的可执行类扩展名（小写）：一点击就会被系统执行或再打开任意地址（T020 C-30，Geeson 2026-12-22 拍板）。 */
+export const LINK_BLOCKED_EXTENSIONS: ReadonlySet<string> = new Set(['command', 'tool', 'inetloc', 'url', 'webloc', 'fileloc', 'terminal', 'workflow', 'action', 'jar', 'pkg', 'mpkg', 'scpt']);
+export const isLinkBlockedFile = (abs: string): boolean => LINK_BLOCKED_EXTENSIONS.has(extname(abs).slice(1).toLowerCase());
+
+/** Markdown 链接打开（global action link.open）：kind=url 用系统浏览器打开 http(s) 网址；kind=file 先确认文件存在，
+ *  在传入的 workspacePath 内 → 返回 channel:'dsh'（由页面经宿主桥在编辑器里打开；forceSystem 时仍用系统程序），否则直接用系统默认程序打开。 */
+export function openLinkDomain(p: Row = {}) {
+  const kind = String(p.kind || '').trim();
+  if (kind === 'url') {
+    const url = String(p.url ?? '').trim();
+    assertCond(/^https?:\/\/\S+$/i.test(url), 'link.open/url', '只支持 http / https 网址。');
+    openWithSystemSync(url);
+    return { kind, channel: 'system', opened: true };
+  }
+  assertCond(kind === 'file', 'link.open/kind', `kind 只支持 url / file（收到 ${kind || '空'}）。`, 400);
+  const raw = String(p.path ?? '').trim();
+  const ws = String(p.workspacePath || '').replace(/\/+$/, ''), forceSystem = p.forceSystem === true;
+  /* 相对路径（T024 M4 / RQ-T024-1）：按当前工作区根解析；解析后落在工作区外 → 系统默认程序；不给工作区根 → 明确拒绝（不猜基准目录）。 */
+  let abs: string;
+  if (raw.startsWith('/') || raw.startsWith('~/')) abs = raw.startsWith('~/') ? join(homedir(), raw.slice(2)) : raw;
+  else {
+    assertCond(ws.length > 0, 'link.open/relative', '相对路径需要工作区根才能解析（未提供 workspacePath）。', 400);
+    abs = resolve(ws, raw);
+  }
+  let isFile = false;
+  try { isFile = statSync(abs).isFile(); } catch { isFile = false; }
+  assertCond(isFile, 'link.open/not-found', `文件不存在：${abs}`);
+  if (!forceSystem && ws && (abs === ws || abs.startsWith(ws + sep))) return { kind, channel: 'dsh', path: abs, opened: true };
+  assertCond(!isLinkBlockedFile(abs), 'link.open/blocked-type', `不支持打开此类文件（可执行或会再打开任意地址的类型）：${abs}`);
+  openWithSystemSync(abs);
+  return { kind, channel: 'system', path: abs, opened: true };
+}
+
+/* 本机地址候选（T024 M5 / RQ-T024-2）：局域网取非回环私网 IPv4（网卡优先）；
+   Tailscale 先按网卡特征（接口名 tailscale* 或 100.64/10 段地址）识别，识别不到再调 `tailscale ip -4` 兜底。
+   只读、不读写库、不推 revision。 */
+export function localAddressCandidates(): Array<{ type: 'lan' | 'tailscale'; address: string }> {
+  const out: Array<{ type: 'lan' | 'tailscale'; address: string }> = [];
+  const seen = new Set<string>();
+  const push = (type: 'lan' | 'tailscale', address: string) => { if (address && !seen.has(address)) { seen.add(address); out.push({ type, address }); } };
+  const isPrivateV4 = (a: string) => /^(10\.|172\.(1[6-9]|2\d|3[01])\.|192\.168\.)/.test(a);
+  const isCgnatV4 = (a: string) => /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(a);
+  const nets = networkInterfaces();
+  for (const list of Object.values(nets) as ReturnType<typeof networkInterfaces>[string][]) for (const n of list || []) {
+    if (!n || n.family !== 'IPv4' || n.internal) continue;
+    if (isCgnatV4(n.address) || /tailscale/i.test(n.name ?? '')) push('tailscale', n.address);
+    else if (isPrivateV4(n.address)) push('lan', n.address);
+  }
+  if (!out.some((x) => x.type === 'tailscale')) {
+    /* ST-07（T023）：系统调用只在 host/platform/；这里只拿结果做业务判定。 */
+    for (const a of readTailscaleIPv4()) if (isCgnatV4(a)) push('tailscale', a);
+  }
+  return out;
 }
 
 export async function loadCatalog(hostCtx: Row, sessionId: string | undefined, workspacePath: string) {
