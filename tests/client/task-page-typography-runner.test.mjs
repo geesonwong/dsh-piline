@@ -50,8 +50,8 @@ test('轮 38 源码口径：标题提权与字号、行内跑道令牌与小白�
   assert.match(tt, /font-size:var\(--pl-font-lg\);font-weight:700/, '调整 39：任务列表标题 lg/700，且 .pl-root 提权压过 button 基础样式'); assert.match(tc, /font-size:var\(--pl-font-md\);font-weight:650/, '任务卡片视图任务名 md/650，且 .pl-root 提权真正生效');
   assert.match(pipe, /font-size:var\(--pl-font-xs\);font-weight:650/, '流水线卡片任务名 xs/650');
   assert.match(tokensCss, /--pl-runner-h:43px; --pl-runner-w:45\.6px/, '小白人素材基准尺寸仍在令牌');
-  assert.match(rowRunner, /width:calc\(var\(--pl-runner-w\) \* \.55\)/, '行内小人按素材比例缩小，不超出任务行');
-  assert.match(rowRunner, /margin-left:calc\(var\(--pl-runner-w\) \* -\.275\)/, '小人中心对齐定位点（左移半宽）');
+  assert.match(rowRunner, /width:calc\(var\(--pl-runner-w\) \* \.4\)/, '行内小人按素材比例缩小，不超出任务行');
+  assert.match(rowRunner, /margin-left:calc\(var\(--pl-runner-w\) \* -\.2\)/, '小人中心对齐定位点（左移半宽）');
 });
 test('轮 38/40 渲染实测：计算字号字重与 runner 入场过渡时长（卡带 DOM 已退役，实测对象改为标题与行内小人容器）', (t) => {
   const html = `<!doctype html>
