@@ -19,17 +19,13 @@ export function RowTrack({ taskStatus, cells }: {
   if (!anchor) return null;
   const pose = rowRunnerPose(taskStatus, cells);
   const left = rowRunnerLeftPct(anchor, cells.length);
-  const cur = anchor.mode === 'cell' ? anchor.cellIndex : -1;
+  const fullGrass = taskStatus === 'completed' || taskStatus === 'terminated' || anchor.mode === 'end';
+  const grassPct = fullGrass ? 100 : left;
+  const soft = grassPct > 0 && grassPct < 100 ? 2 : 0;
+  const grassEnd = Math.max(0, grassPct - soft), sandStart = Math.min(100, grassPct + soft);
   return (
-    <span className="pl-rowtrack" data-testid="tasks-row-track">
-      {cells.map((c, i) => (
-        <i
-          key={c.id}
-          className={'pl-rowtrack-seg ' + (c.status === 'completed' ? 'tone-success' : 'tone-warn') + (i === cur ? ' is-cur' : '')}
-          style={{ left: `${(i / cells.length) * 100}%`, width: `${100 / cells.length}%` }}
-          aria-hidden="true"
-        />
-      ))}
+    <span className="pl-rowtrack" data-testid="tasks-row-track" style={{ '--pl-rowtrack-grass-end': `${grassEnd}%`, '--pl-rowtrack-sand-start': `${sandStart}%` } as React.CSSProperties}>
+      <i className="pl-rowtrack-band" aria-hidden="true" />
       <span
         className="pl-rowtrack-runner"
         data-testid="tasks-row-runner"
