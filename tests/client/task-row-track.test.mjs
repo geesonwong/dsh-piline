@@ -25,6 +25,7 @@ test('T025 M1：选中行渲染 tasks-row-track / tasks-row-runner；runner 带 
   has(tasksView, /ci === 0 && open && cells\.length \? <div className="pl-rowtrack-td"><RowTrack taskStatus=\{tStatus\} cells=\{cells\} \/><\/div> : null/, '宽表：跑道作为第一格内的绝对定位 div（包含块为 position:relative 的 tr，不占表格列，C-25）');
   has(tasksView, /\{open && cells\.length \? <RowTrack taskStatus=\{tStatus\} cells=\{cells\} \/> : null\}/, '卡片视图：跑道渲染在卡片内');
   has(rowTrackTsx, /data-testid="tasks-row-track"/, '跑道锚点');
+  has(rowTrackTsx, /className=\{'pl-rowtrack-seg ' \+ \(c\.status === 'completed' \? 'tone-success' : 'tone-warn'\)/, '跑道段取色：已完成绿、其余黄（S4 反馈 2）');
   has(rowTrackTsx, /data-testid="tasks-row-runner"/, '小人锚点');
   has(rowTrackTsx, /data-node-index=\{anchor\.mode === 'cell' \? String\(anchor\.cellIndex \+ 1\) : anchor\.mode === 'end' \? String\(cells\.length\) : ''\}/, '小人所在环节序号');
   has(rowTrackTsx, /data-pose=\{pose\}/, '小人姿势');
@@ -36,7 +37,7 @@ test('T025 M1：跑道样式不占行高、左右内缩不外溢；行高与选�
   has(tasksCss, /\.pl-task-row\{position:relative\}/, '行作为跑道包含块');
   has(tasksCss, /\.pl-task-row td > \.pl-rowtrack-td\{position:absolute;left:0;right:0;bottom:0;height:0;/, '跑道载体 div 绝对定位，高度 0 不占行、不作为表格列（C-25）');
   assert.equal(/<td className="pl-rowtrack-td"/.test(tasksView), false, '跑道不得作为 td 参与表格列布局（C-25 断言 2）');
-  has(tasksCss, /\.pl-rowtrack\{position:absolute;left:14px;right:14px;bottom:0;height:4px;/, '细跑道贴行底边、左右内缩');
+  has(tasksCss, /\.pl-rowtrack\{position:absolute;left:14px;right:14px;bottom:0;height:2px;/, '细跑道贴行底边、左右内缩；厚度 2px（S4 反馈 2：更薄，上限 3px）');
 });
 
 test('T025 M1：行首不再有三角展开控件；标题 / 编号 / 负责人 / 进度按钮不触发起跑', () => {

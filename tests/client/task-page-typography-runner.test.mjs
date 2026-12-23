@@ -102,8 +102,8 @@ document.getElementById('out').textContent = JSON.stringify({
   if (!r) return;
   assert.deepEqual(r.tt, { size: '14px', weight: '700' }, '调整 39：任务列表标题计算值 14px/700'); assert.deepEqual(r.tc, { size: '12.5px', weight: '650' }, '任务卡片视图任务名计算值 12.5px/650');
   assert.deepEqual(r.pipe, { size: '10.5px', weight: '650' }, '流水线任务名计算值 10.5px/650');
-  assert.ok(Math.abs(r.track.height - 4) < 0.01, `跑道厚度 4px（≤6px），实测 ${r.track.height}`);
-  assert.ok(Math.abs(r.track.bottomGap - 2) <= 0.5, `跑道竖直中线距行底边 2px（≤3px），实测 ${r.track.bottomGap}`);
+  assert.ok(Math.abs(r.track.height - 2) < 0.01, `跑道厚度 2px（S4 反馈 2：更薄，上限 3px），实测 ${r.track.height}`);
+  assert.ok(Math.abs(r.track.bottomGap - 1) <= 0.5, `跑道竖直中线距行底边 1px（≤3px），实测 ${r.track.bottomGap}`);
   assert.ok(Math.abs(r.track.leftInset - 14) < 0.01 && Math.abs(r.track.rightInset - 14) < 0.01, `跑道左右各内缩 14px，不超出该行（实测 ${r.track.leftInset}/${r.track.rightInset}）`);
   assert.ok(Math.abs(r.runner.height - 43) < 0.5 && Math.abs(r.runner.width - 45.6) < 0.5, `行内小人尺寸与基线一致 45.6×43（实测 ${r.runner.width}×${r.runner.height}）`);
   assert.ok(Math.abs(r.runner.bottomGap) < 0.01, `小人底边贴行底边（实测 ${r.runner.bottomGap}）`);

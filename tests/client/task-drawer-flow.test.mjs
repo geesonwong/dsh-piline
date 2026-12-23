@@ -11,37 +11,50 @@ test('T025 M2：抽屉页签带 tasks-drawer-tab / data-key 锚点', () => {
   assert.equal(drawer.includes("'pl-dyn-tab'"), false, '旧 pl-dyn-tab 锚点已由 tasks-drawer-tab 取代');
 });
 
-test('T025 M2：节点流程页 = 纵向环节卡，无画布与流程图', () => {
+test('T025 S4 反馈 3：节点流程页签 = 纵向时间线（状态轨道列 + 三行主体，无画布，无 ↓ 字符）', () => {
   has(drawer, /data-testid="tasks-flow-list"/, '列表容器锚点');
-  has(drawer, /data-testid="tasks-flow-card" data-index=\{String\(i \+ 1\)\} aria-current=\{cur \? 'step' : undefined\}/, '卡片锚点：序号与当前环节标记');
-  has(drawer, /data-testid="tasks-flow-arrow" aria-hidden="true"/, '卡间箭头锚点');
-  assert.equal(drawer.includes('FitToBox'), false, '画布容器已退役');
-  assert.equal(drawer.includes('CanvasEdgeLayer') || drawer.includes('CanvasNodeFrame') || drawer.includes('CanvasArrows'), false, '画布连线/节点框组件不再引用');
-  assert.equal(drawer.includes('wfLayout') || drawer.includes('wfReworkBulge'), false, '画布排布算法不再引用');
-  assert.equal(drawer.includes('drawer-flow-node'), false, '旧画布节点锚点不再出现');
+  has(drawer, /data-testid="tasks-flow-card" data-index=\{String\(i \+ 1\)\} data-kind=\{kind\} aria-current=\{cur \? 'step' : undefined\}/, '卡片锚点：序号、步态与当前环节标记');
+  has(drawer, /<div className="pl-flow-rail">[\s\S]*?<span className="pl-flow-dot" aria-hidden="true"><span className="pl-flow-dot-in" \/><\/span>/, '左侧状态轨道列：状态点');
+  has(drawer, /className=\{'pl-flow-arrow' \+ \(kind === 'done' \? ' is-done' : ''\)\} data-testid="tasks-flow-arrow" aria-hidden="true" \/>/, '竖线连接段挂在 tasks-flow-arrow 锚点上');
+  assert.equal(drawer.includes('↓'), false, '不再使用 ↓ 箭头字符（C-11 断言 9）');
+  has(drawer, /<div className="pl-flow-head">\s*<span className="pl-flow-name"[^>]*>[\s\S]*?<span className="pl-flow-pill"><span className="pl-flow-dot-in" aria-hidden="true" \/>\{statusWord\}<\/span>/, '第 1 行：环节名（左）+ 状态药丸「圆点＋文字」（右）');
+  has(drawer, /className="pl-flow-meta"[\s\S]*?className=\{'pl-flow-owner' \+ \(sid \? '' : ' is-static'\)\}[\s\S]*?<Avatar agent=\{ownerAgent as unknown as UiRow\} size=\{18\} \/>/, '第 2 行：负责人 18px 头像可开会话');
+  has(drawer, /<span className="pl-flow-sep" aria-hidden="true">·<\/span>/, '第 2 行以「 · 」分隔');
+  has(drawer, /\{promptText \? <div className="pl-flow-desc" title=\{promptText\}>\{promptText\}<\/div> : null\}/, '第 3 行：说明两行截断全文在 title');
+  assert.equal(drawer.includes('renderMarkdown(prompt)'), false, '不铺整段提示词 Markdown');
+  assert.equal(drawer.includes('pl-track-tag'), false, '不再出现带边框的时间/耗时小方块（C-11 断言 9）');
+  assert.equal(drawer.includes('pl-track-last'), false, '不再出现右对齐独立时间列');
+  assert.equal(drawer.includes('FitToBox') || drawer.includes('CanvasEdgeLayer'), false, '无画布');
 });
 
-test('T025 M2 / S4 返工 2：环节卡＝基线悬停展开态原样（结构、信息项、两行截断、高度令牌）', () => {
-  // 基线展开态结构：左栏序号块+头像、右栏名字/负责人/状态/完成时间、追加区耗时+开始时间、至多两行说明
-  has(drawer, /className=\{'pl-flow-card ' \+ trackToneClass\(disp\)/, '卡片沿用基线 trackToneClass 色档');
-  has(drawer, /<span className="pl-track-seq-ava" aria-hidden="true">/, '序号块（基线结构）');
-  has(drawer, /<div className="pl-track-left">[\s\S]*?{person}[\s\S]*?<div className="pl-track-right">/, '左栏头像 + 右栏（基线结构）');
-  has(drawer, /<div className="pl-track-head"><span className="pl-track-name" title=\{String\(n\.name \|\| ''\)\}>/, '环节名');
-  has(drawer, /className="pl-track-owner"[\s\S]*?openSession\(sid\)/, '负责人可开会话');
-  has(drawer, /<span className="pl-track-status"><span className="pl-track-dot"[^>]*\/><span className="pl-track-status-txt">\{statusWord\}<\/span><\/span>/, '状态标签（基线结构）');
-  has(drawer, /\{timing\.completedAt != null \? <span className="pl-track-last"><TimeCell at=\{timing\.completedAt\} \/><\/span> : null\}/, '已完成卡显示完成时间');
-  has(drawer, /\{timing\.startedAt != null \? \(\s*<div className="pl-track-extra">\s*\{durText \? <span className="pl-track-tag">\{durText\}<\/span> : null\}\s*<span className="pl-track-tag">\{tr\('tasks\.track\.started', \{ t: timeLabel\(timing\.startedAt\) \}\)\}<\/span>/, '已开工卡显示耗时+开始时间（基线追加区结构）');
-  has(drawer, /\{promptText \? <div className="pl-track-desc" title=\{promptText\}>\{promptText\}<\/div> : null\}/, '环节说明全文在 title，正文按基线卡片口径');
-  assert.equal(drawer.includes('renderMarkdown(prompt)'), false, '不再把整段提示词 Markdown 铺出来（C-11 断言 4）');
+test('T025 S4 反馈 3：时间线样式——状态点实/空心区分、当前步浅底加强调条、高度上限、对齐', () => {
   const tasksCss = read('src/client/styles/tasks.css');
-  const desc = /(?:^|\n)\.pl-track-desc\{([^}]*)\}/.exec(tasksCss)?.[1] || '';
-  has(desc, /-webkit-line-clamp:2/, '说明至多两行（C-11 断言 7）');
   const card = /(?:^|\n)\.pl-flow-card\{([^}]*)\}/.exec(tasksCss)?.[1] || '';
-  has(card, /height:var\(--pl-track-card-h-expanded\)/, '卡高走基线令牌 --pl-track-card-h-expanded');
-  has(card, /--pl-track-name-fs:var\(--pl-font-lg\);--pl-track-name-fw:700/, '展开态标题 lg/700（基线展开态）');
-  has(card, /box-shadow:var\(--pl-track-card-shadow-hover\)/, '展开态阴影令牌');
-  const tokens = read('src/client/styles/tokens.css');
-  assert.match(tokens, /--pl-track-card-h-expanded:117px/, '基线令牌值 117px 原样');
+  has(card, /grid-template-columns:28px minmax\(0,1fr\)/, '左侧 28px 轨道列 + 主体');
+  has(card, /background:transparent/, '非当前步无底色');
+  assert.equal(/border:(?!0)/.test(card) && !card.includes('border:0'), false, '非当前步无边框');
+  has(tasksCss, /\.pl-flow-card\.is-cur\{background:color-mix\(in srgb,var\(--pl-track-warn\) 10%/, '当前步运行态浅底');
+  has(tasksCss, /\.pl-flow-card\.is-cur\{[^}]*box-shadow:inset 2px 0 0 var\(--pl-track-warn\)/, '当前步左侧 2px 强调条');
+  has(tasksCss, /\.pl-flow-card\.is-done \.pl-flow-dot\{border-color:var\(--pl-track-success\);background:var\(--pl-track-success\)\}/, '已完成：实心绿点');
+  has(tasksCss, /\.pl-flow-card\.is-cur \.pl-flow-dot\{border-color:var\(--pl-track-warn\);background:var\(--pl-track-warn\);box-shadow:0 0 0 3px/, '进行中：实心黄点带浅光环');
+  has(tasksCss, /\.pl-flow-dot\{[^}]*border:2px solid var\(--dsw-alias-border-l2\);background:var\(--dsw-alias-bg-layer-1\)\}/, '未开始：空心灰点（状态不只靠颜色）');
+  has(tasksCss, /\.pl-flow-arrow\{position:absolute;left:50%;top:16px;bottom:-6px;width:2px/, '竖线连接段 2px');
+  const desc = /(?:^|\n)\.pl-flow-desc\{([^}]*)\}/.exec(tasksCss)?.[1] || '';
+  has(desc, /-webkit-line-clamp:2/, '说明至多两行');
+  has(tasksCss, /\.pl-flow-name\{[^}]*font-size:var\(--pl-font-md\);font-weight:600/, '环节名 md/600');
+  has(tasksCss, /\.pl-flow-pill\{[^}]*height:18px[^}]*font-size:var\(--pl-font-xs\)/, '状态药丸 xs');
+  assert.equal(/#[0-9a-fA-F]{3,8}\b/.test(card), false, '时间线样式不硬编码色值');
+});
+
+test('T025 S4 反馈 1（C-26）：进度格回基线外观——无外框无底色无按钮内边距，仍是可点入口', () => {
+  const tasksCss = read('src/client/styles/tasks.css');
+  const rule = /(?:^|\n)\.pl-root \.pl-progress-btn\{([^}]*)\}/.exec(tasksCss)?.[1] || '';
+  has(rule, /border:0/, 'border 0（与基线计算样式 border-width:0 相等）');
+  has(rule, /background:transparent/, '底色透明');
+  has(rule, /padding:0/, '无按钮内边距');
+  has(rule, /cursor:pointer/, '仍可点击');
+  has(tasksView, /className="pl-progress-btn" data-testid="tasks-progress-button"/, '进度入口锚点保留');
+  has(tasksView, /saveDrawerTab\('d'\); openTask\(t, 'd'\)/, '点击直达节点流程（C-9 不回退）');
 });
 
 test('T025 M2（D-S2-1）：点「进度」= 切「节点流程」页签并更新页签记忆', () => {
