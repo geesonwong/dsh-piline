@@ -58,6 +58,8 @@
 
 ## 相关代码与测试
 
-- `tests/client/task-list-page.test.mjs`、`tests/unit/task-filter.test.mjs`、`tests/unit/task-groups.test.mjs`、`tests/unit/pipeline-layout.test.mjs`、`tests/unit/node-track.test.mjs`、`tests/unit/runner-clips-assets.test.mjs`
+- `tests/client/task-list-page.test.mjs`、`tests/unit/task-filter.test.mjs`、`tests/unit/task-groups.test.mjs`、`tests/unit/pipeline-layout.test.mjs`、`tests/unit/node-track.test.mjs`、`tests/unit/runner-clips-assets.test.mjs`、`tests/unit/row-track.test.mjs`
+- T025 任务行跑道与选中：`src/client/features/tasks/RowTrack.tsx`、`src/client/lib/row-track.ts`；`tests/client/task-row-track.test.mjs`、`tests/client/css-var-defs.test.mjs`
+- T025 抽屉节点流程与负责人浮层：`tests/client/task-drawer-flow.test.mjs`、`tests/client/task-owner-popover.test.mjs`、`tests/client/task-session-open.test.mjs`、`tests/client/task-list-table.test.mjs`、`tests/client/task-page-typography-runner.test.mjs`
 - 任务详情「动态」：`src/client/features/tasks/TaskTimeline.tsx`；`tests/client/task-timeline.test.mjs`
 - 门禁：`npm run gate`

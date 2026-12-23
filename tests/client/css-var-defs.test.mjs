@@ -28,3 +28,12 @@ test('T025 M5：任务页域（track/rowtrack/runner/inbox）被引用的 --pl-*
   }
   assert.deepEqual(missing, [], `以下被引用的变量没有定义（真实缺陷样本：--pl-track-tone）:\n${missing.join('\n')}`);
 });
+
+test('T025 M5 补强：六条音色类（tone-success…tone-skip）每条都要有独立的 --pl-track-tone 定义', () => {
+  const tasks = readFileSync(join(STYLES, 'tasks.css'), 'utf8');
+  for (const t of ['success', 'current', 'warn', 'danger', 'off', 'skip']) {
+    const ok = new RegExp(`\\.pl-(?:track-pcell|rowtrack-seg)\\.tone-${t}[,{][^}]*--pl-track-tone:`).test(tasks)
+      || new RegExp(`\\.tone-${t}[^{]*\\{[^}]*--pl-track-tone:`).test(tasks);
+    assert.ok(ok, `缺少 .tone-${t} 的 --pl-track-tone 定义（只删六条中的一条时必须红）`);
+  }
+});
