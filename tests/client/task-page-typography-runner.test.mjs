@@ -41,6 +41,22 @@ test('轮 26/39 ⑤：只有任务列表标题加大加粗（pl-tt-title lg 700�
   assert.match(tc, /font-size:var\(--pl-font-md\)/, '任务卡片视图任务名保持 md'); assert.match(tc, /font-weight:650/, '任务卡片视图任务名保持 650');
   assert.match(pipe, /font-size:var\(--pl-font-xs\)/, '流水线卡片任务名恢复 xs'); assert.match(pipe, /font-weight:650/, '流水线卡片任务名恢复 650');
 });
+// ================= 轮 41（M1 打回改写：卡带 4 组对象已不存在删除；runner 入场 3 组令牌仍在，判据保留并改判到 lib fallback ↔ tokens.css） =================
+test('轮 41 令牌单点（改写）：RUNNER_ENTER_MS / RUNNER_TERMINAL_ENTER_MS / RUNNER_TERMINAL_ENTER_OFFSET 的 TS fallback 与 tokens.css 实际值一致', () => {
+  const nodeTrackLib = read('src/client/lib/node-track.ts');
+  const pairs = [
+    ['RUNNER_ENTER_MS', '--pl-runner-enter-dur', 'ms'],
+    ['RUNNER_TERMINAL_ENTER_MS', '--pl-runner-terminal-enter-dur', 'ms'],
+    ['RUNNER_TERMINAL_ENTER_OFFSET', '--pl-runner-terminal-enter-offset', 'px'],
+  ];
+  for (const [name, token, unit] of pairs) {
+    const tokenValue = new RegExp(`${token}:(\\d+(?:\\.\\d+)?)${unit}`).exec(tokensCss)?.[1];
+    assert.ok(tokenValue != null, `tokens.css 存在令牌 ${token}`);
+    const fallback = new RegExp(`export const ${name} = (\\d+(?:\\.\\d+)?);`).exec(nodeTrackLib)?.[1];
+    assert.ok(fallback != null, `node-track.ts 保留唯一 fallback 常量 ${name}`);
+    assert.equal(Number(fallback), Number(tokenValue), `${name} fallback 必须等于 ${token} 实际值`);
+  }
+});
 // ================= 轮 38（改写：仅保留仍有对象的 CSS / 令牌判据） =================
 test('轮 38 源码口径：标题提权与字号、行内跑道令牌与小白人缩放', () => {
   const tt = /(?:^|\n)\.pl-root \.pl-tt-title\{([^}]*)\}/.exec(tasksCss)?.[1] || '';
@@ -50,8 +66,8 @@ test('轮 38 源码口径：标题提权与字号、行内跑道令牌与小白�
   assert.match(tt, /font-size:var\(--pl-font-lg\);font-weight:700/, '调整 39：任务列表标题 lg/700，且 .pl-root 提权压过 button 基础样式'); assert.match(tc, /font-size:var\(--pl-font-md\);font-weight:650/, '任务卡片视图任务名 md/650，且 .pl-root 提权真正生效');
   assert.match(pipe, /font-size:var\(--pl-font-xs\);font-weight:650/, '流水线卡片任务名 xs/650');
   assert.match(tokensCss, /--pl-runner-h:43px; --pl-runner-w:45\.6px/, '小白人素材基准尺寸仍在令牌');
-  assert.match(rowRunner, /width:calc\(var\(--pl-runner-w\) \* \.4\)/, '行内小人按素材比例缩小，不超出任务行');
-  assert.match(rowRunner, /margin-left:calc\(var\(--pl-runner-w\) \* -\.2\)/, '小人中心对齐定位点（左移半宽）');
+  assert.match(rowRunner, /width:calc\(var\(--pl-runner-w\) \* \.24\)/, '行内小人按素材比例缩小，不超出任务行');
+  assert.match(rowRunner, /margin-left:calc\(var\(--pl-runner-w\) \* -\.12\)/, '小人中心对齐定位点（左移半宽）');
 });
 test('轮 38/40 渲染实测：计算字号字重与 runner 入场过渡时长（卡带 DOM 已退役，实测对象改为标题与行内小人容器）', (t) => {
   const html = `<!doctype html>
