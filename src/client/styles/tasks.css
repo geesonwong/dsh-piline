@@ -90,9 +90,11 @@
 .pl-task-row{position:relative}
 .pl-task-row td > .pl-rowtrack-td{position:absolute;left:0;right:0;bottom:0;height:0;padding:0;border:0;background:none;overflow:visible;pointer-events:none}
 .pl-task-card{position:relative}
-.pl-rowtrack{position:absolute;left:14px;right:14px;bottom:0;height:4px;pointer-events:none}
-.pl-rowtrack::before{content:"";position:absolute;left:0;right:0;bottom:0;height:4px;border-radius:2px;background:var(--pl-track-pcell-off);box-shadow:inset 0 -1px 0 color-mix(in srgb,var(--dsw-alias-label-secondary) 30%,transparent)}
-.pl-rowtrack-seg{position:absolute;bottom:0;height:4px;border-radius:2px;background:var(--pl-track-tone);box-shadow:0 0 4px color-mix(in srgb,var(--pl-track-tone) 55%,transparent)}
+.pl-rowtrack{position:absolute;left:14px;right:14px;bottom:0;height:2px;pointer-events:none}
+.pl-rowtrack::before{content:"";position:absolute;left:0;right:0;bottom:0;height:2px;border-radius:1px;background:var(--pl-track-warn);box-shadow:inset 0 -1px 0 color-mix(in srgb,var(--dsw-alias-label-secondary) 30%,transparent)}
+.pl-rowtrack-seg{position:absolute;bottom:0;height:2px;border-radius:1px;background:var(--pl-track-tone);box-sizing:border-box;border-right:1px solid var(--dsw-alias-bg-layer-1)}
+.pl-rowtrack-seg:last-child{border-right:0}
+.pl-rowtrack-seg.is-cur{box-shadow:0 0 4px color-mix(in srgb,var(--pl-track-tone) 55%,transparent)}
 .pl-rowtrack-runner{position:absolute;bottom:0;width:var(--pl-runner-w);height:var(--pl-runner-h);margin-left:calc(var(--pl-runner-w) / -2);color:var(--dsw-alias-brand-primary);pointer-events:none}
 .pl-rowtrack-runner .pl-runclip{width:100%;height:100%}
 .pl-colpop{position:absolute;top:calc(100% + 6px);z-index:36;width:252px;max-height:min(420px,60vh);overflow:auto;padding:var(--pl-space-2);background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l1);border-radius:10px;box-shadow:0 10px 30px rgba(0,0,0,.14);display:flex;flex-direction:column;gap:2px}
@@ -116,6 +118,10 @@
 .pl-task-progress-bar i.done{background:var(--dsw-alias-state-success-primary)} .pl-task-progress-bar i.running,.pl-dp-flow .st.done i,.pl-dp-flow .st.cur i,.pl-dp-flow .ln.done{background:var(--dsw-alias-brand-primary)}
 .pl-task-progress-bar i.blocked{background:var(--dsw-alias-state-warn-primary)} .pl-task-progress-bar i.todo{background:var(--dsw-alias-border-l2)}
 .pl-task-progress-txt{font-family:ui-monospace,Menlo,monospace;font-size:var(--pl-font-micro);color:var(--dsw-alias-label-secondary)}
+/* T025 S4 反馈 1（C-26）：进度格外观回到基线——无外框、无底色、无按钮内边距；仍是「点进度直达节点流程」的入口，只给 cursor 与轻微 hover 提示。 */
+.pl-root .pl-progress-btn{display:block;width:100%;padding:0;border:0;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.pl-root .pl-progress-btn:hover .pl-task-progress-txt{color:var(--dsw-alias-brand-primary)}
+.pl-root .pl-progress-btn:focus-visible{outline:2px solid color-mix(in srgb,var(--dsw-alias-brand-primary) 40%,transparent);outline-offset:2px;border-radius:var(--pl-radius-1)}
 .pl-group-head{display:flex;align-items:center;gap:7px;width:100%;padding:8px 12px;border:0;border-bottom:1px solid var(--dsw-alias-border-l1);border-left:3px solid var(--dsw-alias-brand-primary);background:color-mix(in srgb,var(--dsw-alias-brand-primary) 5%,var(--dsw-alias-bg-layer-2));color:var(--dsw-alias-label-primary);font-family:inherit;font-size:var(--pl-font-md);font-weight:650;text-align:left;cursor:pointer}
 .pl-task-card{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(56px,auto);column-gap:6px;row-gap:3px;align-items:center;padding:5px 12px;border-top:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1)}
 .pl-tc-top .pl-time{grid-column:4;justify-self:end;text-align:right;white-space:nowrap} .pl-tc-meta .sep{opacity:.5;flex:none}
@@ -182,45 +188,36 @@
 .pl-drawer-panes{flex:1 1 auto;min-height:0;position:relative} .pl-pane{position:absolute;inset:0;overflow:auto;padding:14px 18px 18px}
 .pl-pane-fill{padding:10px 14px 12px;display:flex;flex-direction:column;overflow:hidden}.pl-pane[hidden],.pl-pipe-col.folded .pl-pipe-body{display:none}
 
-/* T025 M2 / S4 返工 2（Geeson 目视）：节点流程页签 = 基线 NodeTrack「悬停展开态」环节卡原样纵向排列。
-   .pl-flow-card 承担基线 .pl-track-cell.is-active 的样式（同一套令牌与子结构 .pl-track-left/right/head/sub/extra/desc），
-   仅把 position:absolute/叠放几何改为流式、宽度撑满列表；卡间箭头为图标级。无画布。 */
+/* T025 S4 反馈 3（Geeson 授权重新设计）：节点流程页签 = 纵向时间线，不是一叠卡片。
+   左侧 28px 状态轨道列（状态点 + 竖线连接段），右侧主体三行（环节名+状态药丸 / 负责人·耗时·开始·完成 / 两行说明）。
+   状态不只靠颜色：已完成实心绿、进行中实心黄带浅光环、未开始空心灰，并始终带状态文字。 */
 .pl-flow-list{display:flex;flex-direction:column;padding:10px 12px}
-.pl-flow-card{position:relative;top:0;display:flex;align-items:flex-start;flex-wrap:wrap;gap:1px var(--pl-track-col-gap);width:100%;box-sizing:border-box;--pl-track-name-fs:var(--pl-font-lg);--pl-track-name-fw:700;height:var(--pl-track-card-h-expanded);padding:var(--pl-track-pad) 8px 8px var(--pl-track-pad);border:1px solid var(--pl-track-tone);border-radius:var(--pl-radius-3);color:var(--dsw-alias-label-primary);background:color-mix(in srgb,var(--pl-track-tone) var(--pl-track-tint),var(--dsw-alias-bg-layer-1));line-height:1.07;overflow:hidden;box-shadow:var(--pl-track-card-shadow-hover)}
-.pl-flow-card::before{content:"";position:absolute;left:0;top:0;bottom:0;width:var(--pl-track-band-width);background:var(--pl-track-tone)}
-.pl-flow-card.tone-success{--pl-track-tone:var(--pl-track-success)}
-.pl-flow-card.tone-current{--pl-track-tone:var(--pl-track-current)}
-.pl-flow-card.tone-warn{--pl-track-tone:var(--pl-track-warn)}
-.pl-flow-card.tone-danger{--pl-track-tone:var(--pl-track-danger)}
-.pl-flow-card.tone-off{--pl-track-tone:var(--pl-track-off)}
-.pl-flow-card.tone-skip{--pl-track-tone:var(--pl-track-skip)}
-.pl-flow-card.is-live{background:color-mix(in srgb,var(--pl-track-tone) var(--pl-track-tint-live),var(--dsw-alias-bg-layer-1))}
-.pl-flow-card.is-running{background:color-mix(in srgb,var(--pl-track-running) var(--pl-track-tint-live),var(--dsw-alias-bg-layer-1))}
-.pl-flow-card.is-cur{outline:2px solid color-mix(in srgb,var(--dsw-alias-brand-primary) 40%,transparent);outline-offset:2px}
-.pl-track-left{flex:0 0 var(--pl-track-left-w);display:flex;flex-direction:column;align-items:center;justify-content:flex-start;min-width:0;height:auto;align-self:flex-start;padding:0}
-.pl-track-right{flex:1 1 auto;min-width:0;min-height:0;display:flex;flex-direction:column;justify-content:flex-start;gap:2px;overflow:visible}
-.pl-track-head{display:flex;align-items:center;gap:5px;height:24px;min-width:0;overflow:hidden}
-.pl-track-name{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--pl-track-name-fs);font-weight:var(--pl-track-name-fw);line-height:24px;letter-spacing:-.005em;color:inherit}
-.pl-track-sub{display:flex;align-items:center;gap:5px;height:17px;min-width:0;overflow:hidden;font-size:var(--pl-font-xs);line-height:1;white-space:nowrap;color:var(--dsw-alias-label-secondary)}
-.pl-track-status{flex:none;display:inline-flex;align-items:center;gap:3px;height:14px;padding:0 5px 0 4px;border-radius:999px;background:color-mix(in srgb,var(--pl-track-tone) 14%,var(--dsw-alias-bg-layer-1));color:var(--pl-track-tone);font-weight:600;line-height:1;white-space:nowrap}
-.pl-track-dot{flex:none;width:5px;height:5px;border-radius:50%;background:var(--pl-track-tone)}
-.pl-track-status-txt{flex:none;font-size:var(--pl-font-xs);font-weight:600;line-height:1;color:var(--pl-track-tone);white-space:nowrap}
-.pl-track-last{flex:none;margin-left:auto;display:inline-flex;align-items:center;min-width:0;white-space:nowrap}
-.pl-track-last .pl-time{font-size:var(--pl-font-micro);line-height:1;white-space:nowrap;font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-secondary)}
-.pl-track-extra{flex:0 0 100%;display:flex;align-items:center;gap:4px;min-width:0;overflow:hidden;white-space:nowrap;font-size:var(--pl-font-micro);line-height:17px;color:var(--dsw-alias-label-secondary)}
-.pl-track-desc{flex:0 0 100%;overflow:hidden;font-size:var(--pl-font-sm);line-height:var(--pl-track-desc-lh);color:var(--dsw-alias-label-secondary);white-space:normal;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}
-.pl-track-tag{flex:none;display:inline-flex;align-items:center;height:17px;padding:0 4px;border-radius:5px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);font-size:var(--pl-font-micro);line-height:1;white-space:nowrap;font-variant-numeric:tabular-nums;box-shadow:inset 0 0 0 1px var(--dsw-alias-border-l1)}
-.pl-track-person{display:flex;flex-direction:column;align-items:center;gap:1px;width:100%;min-width:0;padding:0;border:0;border-radius:var(--pl-radius-1);background:transparent;color:inherit;font-family:inherit;font-size:var(--pl-font-xs);text-align:center;cursor:pointer}
-.pl-root .pl-track-person{font-size:var(--pl-font-xs)}
-.pl-track-person.is-human,.pl-track-person.is-empty{cursor:default;color:var(--dsw-alias-label-secondary)}
-.pl-track-person:focus-visible{outline:2px solid color-mix(in srgb,var(--dsw-alias-brand-primary) 40%,transparent);outline-offset:2px}
-.pl-track-owner{flex:0 1 auto;min-width:0;max-width:100%;padding:0;border:0;background:none;font-family:inherit;font-size:var(--pl-font-xs);line-height:12px;color:var(--dsw-alias-label-primary);text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-button.pl-track-owner{cursor:pointer}
-button.pl-track-owner:hover{text-decoration:underline;text-underline-offset:2px}
-.pl-track-ava{display:flex;align-items:center;justify-content:center;flex:none;width:var(--pl-track-avatar);height:var(--pl-track-avatar);line-height:0;border-radius:50%;overflow:hidden;opacity:1;transform:scale(1)}
-.pl-track-person.no-session .pl-track-ava{opacity:.55}
-.pl-track-ava-empty{background:var(--dsw-alias-bg-layer-2);box-shadow:inset 0 0 0 1px var(--dsw-alias-border-l1);color:var(--dsw-alias-label-secondary);font-size:var(--pl-font-xs)}
-.pl-flow-arrow{align-self:center;color:var(--dsw-alias-label-secondary);font-size:var(--pl-font-sm);line-height:1;padding:2px 0}
+.pl-flow-card{position:relative;display:grid;grid-template-columns:28px minmax(0,1fr);column-gap:10px;padding:6px 8px 6px 0;border:0;border-radius:var(--pl-radius-2);background:transparent;color:var(--dsw-alias-label-primary)}
+.pl-flow-card.is-cur{background:color-mix(in srgb,var(--pl-track-warn) 10%,var(--dsw-alias-bg-layer-1));box-shadow:inset 2px 0 0 var(--pl-track-warn)}
+.pl-flow-rail{position:relative;display:flex;justify-content:center}
+.pl-flow-dot{position:relative;z-index:1;box-sizing:border-box;width:12px;height:12px;margin-top:4px;border-radius:50%;border:2px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-1)}
+.pl-flow-card.is-done .pl-flow-dot{border-color:var(--pl-track-success);background:var(--pl-track-success)}
+.pl-flow-card.is-cur .pl-flow-dot{border-color:var(--pl-track-warn);background:var(--pl-track-warn);box-shadow:0 0 0 3px color-mix(in srgb,var(--pl-track-warn) 22%,transparent)}
+.pl-flow-card.is-blocked .pl-flow-dot,.pl-flow-card.is-awating .pl-flow-dot{border-color:var(--pl-track-warn);background:var(--pl-track-warn)}
+.pl-flow-arrow{position:absolute;left:50%;top:16px;bottom:-6px;width:2px;margin-left:-1px;background:var(--dsw-alias-border-l2);border-radius:1px}
+.pl-flow-arrow.is-done{background:var(--pl-track-success)}
+.pl-flow-main{display:flex;flex-direction:column;gap:3px;min-width:0}
+.pl-flow-head{display:flex;align-items:center;gap:8px;min-width:0;line-height:20px}
+.pl-flow-name{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--pl-font-md);font-weight:600}
+.pl-flow-pill{flex:none;display:inline-flex;align-items:center;gap:4px;height:18px;padding:0 7px 0 6px;border-radius:999px;font-size:var(--pl-font-xs);font-weight:600;line-height:1;white-space:nowrap;color:var(--dsw-alias-label-secondary);background:color-mix(in srgb,var(--dsw-alias-label-secondary) 10%,transparent)}
+.pl-flow-card.is-done .pl-flow-pill{color:var(--pl-track-success);background:color-mix(in srgb,var(--pl-track-success) 12%,transparent)}
+.pl-flow-card.is-cur .pl-flow-pill,.pl-flow-card.is-blocked .pl-flow-pill,.pl-flow-card.is-awating .pl-flow-pill{color:var(--pl-track-warn);background:color-mix(in srgb,var(--pl-track-warn) 14%,transparent)}
+.pl-flow-dot-in{flex:none;width:5px;height:5px;border-radius:50%;background:currentColor}
+.pl-flow-card.is-done .pl-flow-dot-in,.pl-flow-card.is-cur .pl-flow-dot-in,.pl-flow-card.is-blocked .pl-flow-dot-in,.pl-flow-card.is-awating .pl-flow-dot-in{background:currentColor}
+.pl-flow-card:not(.is-done):not(.is-cur):not(.is-blocked):not(.is-awating) .pl-flow-dot-in{border:1px solid currentColor;background:transparent;box-sizing:border-box;width:7px;height:7px}
+.pl-flow-meta{display:flex;align-items:center;flex-wrap:wrap;gap:2px 0;min-width:0;font-size:var(--pl-font-xs);line-height:18px;color:var(--dsw-alias-label-secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pl-flow-owner{display:inline-flex;align-items:center;gap:4px;max-width:180px;padding:0;border:0;background:none;font:inherit;color:var(--dsw-alias-label-primary);cursor:pointer;text-align:left;overflow:hidden;text-overflow:ellipsis}
+.pl-flow-owner:hover{text-decoration:underline;text-underline-offset:2px}
+.pl-flow-owner:focus-visible{outline:2px solid color-mix(in srgb,var(--dsw-alias-brand-primary) 40%,transparent);outline-offset:2px;border-radius:var(--pl-radius-1)}
+.pl-flow-owner.is-static{cursor:default}
+.pl-flow-owner.is-static:hover{text-decoration:none}
+.pl-flow-sep{flex:none;margin:0 6px;color:var(--dsw-alias-border-l2)}
+.pl-flow-desc{font-size:var(--pl-font-xs);line-height:16px;color:var(--dsw-alias-label-secondary);overflow:hidden;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}
 /* v0.7.0 T018：节点流程页用工作流页的自动排法（TaskDetailDrawer 的 DrawerFlow），节点格子也取工作流页尺寸（普通 240×108、起止 46×46）；卡片内容纵向居中、不可点。 */
 .pl-fit{flex:1 1 auto;min-height:0;width:100%;overflow:hidden;position:relative} .pl-fit-inner{position:absolute;left:50%;top:50%;transform-origin:center center}
 .pl-fit.pl-fit-scroll{overflow-y:auto;overflow-x:hidden} .pl-fit-natural{position:static;width:max-content;margin:0 auto;transform-origin:top center}
