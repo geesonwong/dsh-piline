@@ -71,23 +71,21 @@ export function TasksView(props: UiRow) {
  /* T025 M3：负责人会话浮层——悬停约 1 秒或点击出现；Esc / 点外关闭在 OwnerPopover 内处理。
     浮层打开期间行空白点击只关浮层不选中（C-13 断言 3），关闭后的下一次点击恢复行选中。 */
  const [ownerPop, setOwnerPop] = useState<{ t: UiRow; x: number; y: number } | null>(null);
- const ownerTimer = useRef<ReturnType<typeof setTimeout> | null>(null), ownerCloseTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
- useEffect(() => () => { if (ownerTimer.current) clearTimeout(ownerTimer.current); if (ownerCloseTimer.current) clearTimeout(ownerCloseTimer.current); }, []);
+  const ownerTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => { if (ownerTimer.current) clearTimeout(ownerTimer.current); }, []);
  const ownerAnchor = (el: HTMLElement): { x: number; y: number } => { const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.bottom + 4 }; };
  const ownerEnter = (t: UiRow) => (e: React.MouseEvent) => {
-   if (ownerCloseTimer.current) { clearTimeout(ownerCloseTimer.current); ownerCloseTimer.current = null; }
    if (ownerTimer.current) clearTimeout(ownerTimer.current);
    const el = e.currentTarget as HTMLElement;
    ownerTimer.current = setTimeout(() => { ownerTimer.current = null; setOwnerPop({ t, ...ownerAnchor(el) }); }, 1000);
  };
  const ownerLeave = () => {
-   if (ownerTimer.current) { clearTimeout(ownerTimer.current); ownerTimer.current = null; }
-   if (ownerPop) ownerCloseTimer.current = setTimeout(() => { ownerCloseTimer.current = null; setOwnerPop(null); }, 200);
+  if (ownerTimer.current) { clearTimeout(ownerTimer.current); ownerTimer.current = null; }
+  /* 缺陷修复（Geeson 12:27）：浮层一旦出现就常驻，不因鼠标离开按钮/浮层关闭；只由点面板空白、Esc、点会话、开别的浮层/抽屉关闭。离开只清未触发的悬停计时。 */
  };
  const ownerClick = (t: UiRow) => (e: React.MouseEvent) => {
    e.stopPropagation();
    if (ownerTimer.current) { clearTimeout(ownerTimer.current); ownerTimer.current = null; }
-   if (ownerCloseTimer.current) { clearTimeout(ownerCloseTimer.current); ownerCloseTimer.current = null; }
    const el = e.currentTarget as HTMLElement;
    setOwnerPop(p => (p && p.t.id === t.id ? null : { t, ...ownerAnchor(el) }));
  };
