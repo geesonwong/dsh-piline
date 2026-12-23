@@ -464,7 +464,7 @@ button.pl-pipe-col-head:hover{background:color-mix(in srgb,var(--dsw-alias-brand
 .pl-owner-empty{padding:6px 7px;color:var(--dsw-alias-label-secondary);font-size:var(--pl-font-sm)}
 
 /* T025 M4：待决策区去壳——一行横向卡片（真横向滚动、不换行；单卡宽度 ≤320px）+ 一行居中筛选按钮；无卡时整块不渲染。 */
-.pl-inbox-strip{display:flex;flex-direction:column;gap:6px;padding:8px 12px;border-top:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1)}
+.pl-inbox-strip{display:flex;flex-direction:column;gap:6px;padding:8px 12px 6px;border:0;background:transparent}
 .pl-inbox-cards{display:flex;gap:8px;overflow-x:auto;padding-bottom:2px}
 .pl-inbox-cards .pl-inbox-card{flex:0 0 auto;width:min(300px,var(--pl-inbox-card-max));max-width:min(320px,var(--pl-inbox-card-max))}
 .pl-inbox-filters{display:flex;justify-content:center;align-items:center;flex-wrap:wrap;gap:6px}
