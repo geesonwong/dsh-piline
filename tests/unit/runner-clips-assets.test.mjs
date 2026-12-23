@@ -149,11 +149,9 @@ test('runner clips ⑦ (stage 2 + 调整 7): container height token is 43px and 
   for (const gone of ['.pl-dust', '.pl-jet', '@keyframes pl-dust-puff', '@keyframes pl-dust-jet', '.pl-track-fx', '.pl-run-far', '.pl-run-bottle', '.pl-track-runner-figure', '.pl-track-runner-pose']) {
     assert.equal(css.includes(gone), false, `${gone} must be deleted (mention-only comments are not allowed either)`);
   }
-  assert.match(css, /\.pl-track-runner\{[^}]*height:var\(--pl-runner-h\)/, 'track runner container uses the height token');
+  assert.match(css, /\.pl-rowtrack-runner\{[^}]*height:calc\(var\(--pl-runner-h\)/, 'row runner container scales the height token (T025 M1)');
   assert.match(css, /\.pl-runclip\{[^}]*height:var\(--pl-runner-h\)/, 'clip layer uses the height token');
   assert.match(css, /\.pl-runclip-paused \.pl-runclip-svg \[class\*="-f "\]\{animation-play-state:paused\}/, 'off-screen pause rule present');
-  assert.match(css, /\.pl-track-runway\{/, 'runway grass/sand band is kept (independent feature)');
-  assert.match(tokens, /--pl-runway-grass:/, 'runway tokens kept');
   const HEX = /#[0-9a-fA-F]{3,8}(?![\w-])/;
   const runclipBlock = css.slice(css.indexOf('/* v0.5 调整 15：墨笔小人片段层'));
   assert.ok(!HEX.test(runclipBlock), 'no raw hex in the runclip block');

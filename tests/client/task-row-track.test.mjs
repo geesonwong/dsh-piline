@@ -44,3 +44,9 @@ test('T025 M1：行首不再有三角展开控件；标题 / 编号 / 负责人 
   has(tasksView, /data-testid="tasks-progress-button"/, '进度入口锚点');
   has(tasksView, /e\.stopPropagation\(\); saveDrawerTab\('d'\); openTask\(t, 'd'\)/, '进度入口不触发行选中（T025 M2：带期望页签打开抽屉）');
 });
+
+test('T025 C-22：退役锚点 node-track-card 不在产物 lib/client.js 中', () => {
+  const lib = read('lib/client.js');
+  assert.equal(lib.includes('node-track-card'), false, '产物不再包含环节卡带卡片锚点');
+  assert.equal(lib.includes('--pl-track-arm-ms') || lib.includes('--pl-track-disarm-ms'), false, '卡带节奏令牌不再出现在产物');
+});
