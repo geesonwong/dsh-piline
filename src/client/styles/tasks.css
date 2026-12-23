@@ -67,12 +67,12 @@ padding:var(--pl-track-pad-compact) 8px var(--pl-track-pad-compact) var(--pl-tra
 background:color-mix(in srgb,var(--pl-track-tone) var(--pl-track-tint),var(--dsw-alias-bg-layer-1));color:var(--dsw-alias-label-secondary);line-height:1.07;cursor:pointer;overflow:hidden;box-shadow:var(--pl-track-card-shadow-rest);transform:rotate(0deg);transform-origin:0 50%;transform-style:preserve-3d;transition:height var(--pl-track-expand-dur) var(--pl-track-flip-ease),padding var(--pl-track-expand-dur) var(--pl-track-flip-ease),border-radius var(--pl-track-expand-dur) var(--pl-track-flip-ease),width var(--pl-track-expand-dur) var(--pl-track-flip-ease),left var(--pl-track-expand-dur) var(--pl-track-flip-ease),box-shadow var(--pl-track-expand-dur) var(--pl-track-flip-ease),border-color var(--pl-track-expand-dur) var(--pl-track-flip-ease),background var(--pl-track-expand-dur) var(--pl-track-flip-ease),color var(--pl-track-expand-dur) var(--pl-track-flip-ease),transform var(--pl-track-expand-dur) var(--pl-track-flip-ease)}
 .pl-track-cell::before{content:"";position:absolute;left:0;top:0;bottom:0;width:var(--pl-track-band-width);background:var(--pl-track-tone);transition:background var(--pl-dur-2)}
 .pl-track-cell:focus-visible{outline:2px solid color-mix(in srgb,var(--dsw-alias-brand-primary) 40%,transparent);outline-offset:2px}
-.pl-track-cell.tone-success,.pl-track-pcell.tone-success{--pl-track-tone:var(--pl-track-success)}
-.pl-track-cell.tone-current,.pl-track-pcell.tone-current{--pl-track-tone:var(--pl-track-current)}
-.pl-track-cell.tone-warn,.pl-track-pcell.tone-warn{--pl-track-tone:var(--pl-track-warn)}
-.pl-track-cell.tone-danger,.pl-track-pcell.tone-danger{--pl-track-tone:var(--pl-track-danger)}
-.pl-track-cell.tone-off,.pl-track-pcell.tone-off{--pl-track-tone:var(--pl-track-off)}
-.pl-track-cell.tone-skip,.pl-track-pcell.tone-skip{--pl-track-tone:var(--pl-track-skip)}
+.pl-track-cell.tone-success,.pl-track-pcell.tone-success,.pl-rowtrack-seg.tone-success{--pl-track-tone:var(--pl-track-success)}
+.pl-track-cell.tone-current,.pl-track-pcell.tone-current,.pl-rowtrack-seg.tone-current{--pl-track-tone:var(--pl-track-current)}
+.pl-track-cell.tone-warn,.pl-track-pcell.tone-warn,.pl-rowtrack-seg.tone-warn{--pl-track-tone:var(--pl-track-warn)}
+.pl-track-cell.tone-danger,.pl-track-pcell.tone-danger,.pl-rowtrack-seg.tone-danger{--pl-track-tone:var(--pl-track-danger)}
+.pl-track-cell.tone-off,.pl-track-pcell.tone-off,.pl-rowtrack-seg.tone-off{--pl-track-tone:var(--pl-track-off)}
+.pl-track-cell.tone-skip,.pl-track-pcell.tone-skip,.pl-rowtrack-seg.tone-skip{--pl-track-tone:var(--pl-track-skip)}
 /* 运行状态（running/paused/awaiting/blocked）底色更明显：进行中用更亮的橙色，其余用自身状态色的同等比例。 */
 .pl-track-cell.is-live{background:color-mix(in srgb,var(--pl-track-tone) var(--pl-track-tint-live),var(--dsw-alias-bg-layer-1));border-color:var(--pl-track-tone);color:var(--dsw-alias-label-primary)}
 .pl-track-cell.is-running{background:color-mix(in srgb,var(--pl-track-running) var(--pl-track-tint-live),var(--dsw-alias-bg-layer-1))}
@@ -146,6 +146,16 @@ button.pl-track-owner:hover{text-decoration:underline;text-underline-offset:2px}
 .pl-track-pcell{display:block;flex:1 1 0;min-width:3px;height:100%;border-radius:2px;background:var(--pl-track-pcell-off)}
 .pl-track-pcell.lit{background:var(--pl-track-tone);box-shadow:0 0 4px color-mix(in srgb,var(--pl-track-tone) 55%,transparent)}
 .pl-track-pcell.is-dim{background:color-mix(in srgb,var(--pl-track-tone) 45%,var(--pl-track-pcell-off))}
+
+/* T025 M1：选中任务行底边的细跑道与小人——绝对定位不占行高、不增行；跑道按环节数等分，当前环节段高亮；小人对齐当前段中点、不超出该行左右边界。 */
+.pl-task-row{position:relative}
+tr.pl-task-row > td.pl-rowtrack-td{position:absolute;left:0;right:0;bottom:0;height:0;padding:0;border:0;background:none;overflow:visible}
+.pl-task-card{position:relative}
+.pl-rowtrack{position:absolute;left:14px;right:14px;bottom:0;height:4px;pointer-events:none}
+.pl-rowtrack::before{content:"";position:absolute;left:0;right:0;bottom:0;height:4px;border-radius:2px;background:var(--pl-track-pcell-off);box-shadow:inset 0 -1px 0 color-mix(in srgb,var(--dsw-alias-label-secondary) 30%,transparent)}
+.pl-rowtrack-seg{position:absolute;bottom:0;height:4px;border-radius:2px;background:var(--pl-track-tone);box-shadow:0 0 4px color-mix(in srgb,var(--pl-track-tone) 55%,transparent)}
+.pl-rowtrack-runner{position:absolute;bottom:0;width:calc(var(--pl-runner-w) * .55);height:calc(var(--pl-runner-h) * .55);margin-left:calc(var(--pl-runner-w) * -.275);color:var(--dsw-alias-brand-primary);pointer-events:none}
+.pl-rowtrack-runner .pl-runclip{width:100%;height:100%}
 .pl-colpop{position:absolute;top:calc(100% + 6px);z-index:36;width:252px;max-height:min(420px,60vh);overflow:auto;padding:var(--pl-space-2);background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l1);border-radius:10px;box-shadow:0 10px 30px rgba(0,0,0,.14);display:flex;flex-direction:column;gap:2px}
 .pl-colpop-head{display:flex;align-items:center;gap:6px;padding:2px 4px 6px;margin-bottom:4px;border-bottom:1px dashed var(--dsw-alias-border-l1);color:var(--dsw-alias-label-secondary);font-size:var(--pl-font-xs)}
 .pl-colpop-row,.pl-ws-colitem{position:relative}
