@@ -18,7 +18,7 @@
 .pl-root,.pl-overlay-host{
  --pl-space-1:4px; --pl-space-2:8px; --pl-space-3:12px; --pl-space-4:16px; --pl-space-5:22px; --pl-radius-1:6px; --pl-radius-2:8px; --pl-radius-3:12px;
  --pl-font-micro:9.5px; --pl-font-xs:10.5px; --pl-font-sm:11.5px; --pl-font-md:12.5px; --pl-font-sec:13px; --pl-font-lg:14px; --pl-font-xl:17px; --pl-font-2xl:20px;
- --pl-shadow-1:0 1px 2px rgba(0,0,0,.06),0 1px 3px rgba(0,0,0,.04); --pl-shadow-2:0 6px 18px rgba(0,0,0,.10); --pl-line-height:1.5; --pl-dur-1:120ms; --pl-flow-name-fs:15px; /* T025 方案 A：节点流程环节名（原型 15px/600，现有字号档无 15） */ --pl-rowtrack-dur:250ms; --pl-rowtrack-ease:cubic-bezier(.2,.7,.3,1); --pl-dur-2:200ms; --pl-indent-step:12px;
+ --pl-shadow-1:0 1px 2px rgba(0,0,0,.06),0 1px 3px rgba(0,0,0,.04); --pl-shadow-2:0 6px 18px rgba(0,0,0,.10); --pl-line-height:1.5; --pl-dur-1:120ms; --pl-flow-name-fs:15px; /* T025 方案 A：节点流程环节名（原型 15px/600，现有字号档无 15） */ --pl-rowtrack-dur:250ms; --pl-rowtrack-ease:cubic-bezier(.2,.7,.3,1); /* T025 跟进 3：小人入场奔跑时长（JS 定时 ROWTRACK_RUN_MS 与之成对，600–1000ms；run-start = 起跑点自跑道左端的距离，使残影左缘恰在行左缘）；跟进 2：完成插旗时小盒子右缘相对跑道终点的内缩（旗子素材最右帧越出小盒子约 16px，内缩后绘制内容落在行内） */ --pl-rowtrack-run-dur:800ms; --pl-rowtrack-run-start:52px; --pl-rowtrack-win-inset:6px; --pl-dur-2:200ms; --pl-indent-step:12px;
  /* 调整 37 定稿：优先级固定色值（两主题相同、不用透明度）；hex 只允许出现在这里（令牌层）。 */
  --pl-pri-p0-bg:#F5222D; --pl-pri-p0-fg:#FFFFFF; --pl-pri-p1-bg:#FB6570; --pl-pri-p1-fg:#FFFFFF; --pl-pri-p2-bg:#FDAEB4; --pl-pri-p2-fg:#3A0A0E;
  --pl-pri-p3-bg:#FCD9DC; --pl-pri-p3-fg:#5C1A20; --pl-pri-p4-bg:#FFFFFF; --pl-pri-p4-fg:#1C1A17; --pl-pri-p4-border:#C9C4BB; --pl-scope-own:var(--dsw-alias-brand-primary); --pl-scope-global:color-mix(in srgb,var(--dsw-alias-brand-primary) 45%,var(--dsw-alias-label-secondary));
@@ -31,6 +31,8 @@
  --pl-runner-accent:color-mix(in srgb,var(--dsw-alias-state-error-primary) 62%,var(--pl-pri-p1-bg));
  /* 小人显示尺寸（D12 拍板：高 64px；宽 = 高 × 308/290，按素材人体区比例）。 */
  --pl-inbox-card-min:280px; --pl-inbox-card-max:360px; --pl-runner-h:43px; --pl-runner-w:45.6px;
+ /* T025 跟进 4：待决策卡片悬停上浮后的投影（比 --pl-shadow-1 明显一档；色值只在令牌层）。 */
+ --pl-inbox-lift-shadow:0 10px 24px rgba(0,0,0,.16),0 2px 6px rgba(0,0,0,.08);
 }/* T022 §15 C-49.1：柔和淡彩气泡底——两主题各自显式作用域（同一元素同时带 .pl-root 与 data-pl-theme，基础块在源码后序会盖掉属性选择器，故用复合选择器并置于基础块之后）；hex 仅在令牌层。 */
 .pl-root[data-pl-theme="dark"],.pl-overlay-host[data-pl-theme="dark"]{
  --pl-tl-bubble-notice:#253a3e; --pl-tl-hue-notice:#00c3e3; --pl-tl-bubble-warn:#413524; --pl-tl-hue-warn:#d6a345; --pl-tl-bubble-ask:#203c37; --pl-tl-hue-ask:#00c4a9; --pl-tl-bubble-consult:#2d3a2b; --pl-tl-hue-consult:#6cbd68; --pl-tl-bubble-delivery:#1f3a48; --pl-tl-hue-delivery:#00bbff; --pl-tl-bubble-verdict:#493036; --pl-tl-hue-verdict:#ff7fa5;
