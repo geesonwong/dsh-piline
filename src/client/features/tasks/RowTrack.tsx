@@ -22,13 +22,14 @@ export function RowTrack({ taskStatus, cells }: {
   const cur = anchor.mode === 'cell' ? anchor.cellIndex : -1;
   return (
     <span className="pl-rowtrack" data-testid="tasks-row-track">
-      {cur >= 0 ? (
+      {cells.map((c, i) => (
         <i
-          className={'pl-rowtrack-seg ' + trackToneClass(cells[cur].status)}
-          style={{ left: `${(cur / cells.length) * 100}%`, width: `${100 / cells.length}%` }}
+          key={c.id}
+          className={'pl-rowtrack-seg ' + (c.status === 'completed' ? 'tone-success' : 'tone-warn') + (i === cur ? ' is-cur' : '')}
+          style={{ left: `${(i / cells.length) * 100}%`, width: `${100 / cells.length}%` }}
           aria-hidden="true"
         />
-      ) : null}
+      ))}
       <span
         className="pl-rowtrack-runner"
         data-testid="tasks-row-runner"
