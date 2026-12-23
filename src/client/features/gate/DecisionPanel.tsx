@@ -440,7 +440,7 @@ export function InboxCard({ card }: { card: DecisionCard }) {
   const words = card.taskLabel.split(' ');
   const foot = card.kind === 'light' ? tr(k.foot, { n: card.count }) : tr(k.foot);
   const onClick = () => decisionBus.open(decisionCardToTarget(card));
-  return (<button type="button" className={'pl-inbox-card kind-' + card.kind} data-kind={card.kind} data-task-id={card.taskId} data-ts={String(Number(card.at) || 0)} onClick={onClick} title={card.reason || undefined}>
+  return (<button type="button" className={'pl-inbox-card kind-' + card.kind} data-testid="inbox-card" data-kind={card.kind} data-task-id={card.taskId} data-ts={String(Number(card.at) || 0)} onClick={onClick} title={card.reason || undefined}>
     {/* T025 M4（C-17）：类型标签与时间固定右上角同侧——标题撑满后两者贴右；标签紧邻时间（右缘间距 ≤2px）。 */}
     <span className="pl-inbox-row top"><span className="pl-id">{words[0]}</span><span className="pl-inbox-card-task">{words.slice(1).join(' ')}</span>
       <span className="pl-spacer" /><span className="pl-inbox-card-kind">{tr(k.badge)}</span><span className="pl-inbox-card-at">{relativeTime(card.at) || ''}</span></span>
