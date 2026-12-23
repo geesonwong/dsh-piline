@@ -25,7 +25,10 @@ test('T025 M1：选中行渲染 tasks-row-track / tasks-row-runner；runner 带 
   has(tasksView, /ci === 0 && open && cells\.length \? <div className="pl-rowtrack-td"><RowTrack taskStatus=\{tStatus\} cells=\{cells\} \/><\/div> : null/, '宽表：跑道作为第一格内的绝对定位 div（包含块为 position:relative 的 tr，不占表格列，C-25）');
   has(tasksView, /\{open && cells\.length \? <RowTrack taskStatus=\{tStatus\} cells=\{cells\} \/> : null\}/, '卡片视图：跑道渲染在卡片内');
   has(rowTrackTsx, /data-testid="tasks-row-track"/, '跑道锚点');
-  has(rowTrackTsx, /className=\{'pl-rowtrack-seg ' \+ \(c\.status === 'completed' \? 'tone-success' : 'tone-warn'\)/, '跑道段取色：已完成绿、其余黄（S4 反馈 2）');
+  has(rowTrackTsx, /className="pl-rowtrack-band" aria-hidden="true" \/>/, '跑道是一条渐变带（S4 反馈：撤掉分段色块）');
+  assert.equal(/pl-rowtrack-seg/.test(rowTrackTsx), false, '跑道上不再有独立分段元素（C-3 断言 4）');
+  has(rowTrackTsx, /const grassPct = fullGrass \? 100 : left;/, '分界点＝小人占比；完成/终止/到终点整条绿');
+  has(rowTrackTsx, /'--pl-rowtrack-grass-end': `\$\{grassEnd\}%`, '--pl-rowtrack-sand-start': `\$\{sandStart\}%`/, '渐变止点经 CSS 变量下发');
   has(rowTrackTsx, /data-testid="tasks-row-runner"/, '小人锚点');
   has(rowTrackTsx, /data-node-index=\{anchor\.mode === 'cell' \? String\(anchor\.cellIndex \+ 1\) : anchor\.mode === 'end' \? String\(cells\.length\) : ''\}/, '小人所在环节序号');
   has(rowTrackTsx, /data-pose=\{pose\}/, '小人姿势');
@@ -51,4 +54,11 @@ test('T025 C-22：退役锚点 node-track-card 不在产物 lib/client.js 中', 
   const lib = read('lib/client.js');
   assert.equal(lib.includes('node-track-card'), false, '产物不再包含环节卡带卡片锚点');
   assert.equal(lib.includes('--pl-track-arm-ms') || lib.includes('--pl-track-disarm-ms'), false, '卡带节奏令牌不再出现在产物');
+});
+
+test('T025 S4 反馈（跑道渐变）：.pl-rowtrack-band 为 linear-gradient 绿→黄，分界点走 --pl-rowtrack-grass-end/sand-start；厚度 2px', () => {
+  const band = /(?:^|\n)\.pl-rowtrack-band\{([^}]*)\}/.exec(tasksCss)?.[1] || '';
+  has(band, /linear-gradient\(90deg,var\(--pl-track-success\) 0%,var\(--pl-track-success\) var\(--pl-rowtrack-grass-end,0%\),var\(--pl-track-warn\) var\(--pl-rowtrack-sand-start,100%\),var\(--pl-track-warn\) 100%\)/, '一条连续渐变带：左绿右黄，止点由变量给出');
+  has(band, /height:2px/, '厚度 2px');
+  assert.equal(/pl-rowtrack-seg/.test(tasksCss), false, '分段元素样式不再存在');
 });
