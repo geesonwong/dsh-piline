@@ -88,15 +88,12 @@
 
 /* T025 M1：选中任务行底边的细跑道与小人——绝对定位不占行高、不增行；跑道按环节数等分，当前环节段高亮；小人对齐当前段中点、不超出该行左右边界。 */
 .pl-task-row{position:relative}
-tr.pl-task-row > td.pl-rowtrack-td{position:absolute;left:0;right:0;bottom:0;height:0;padding:0;border:0;background:none;overflow:visible}
+.pl-task-row td > .pl-rowtrack-td{position:absolute;left:0;right:0;bottom:0;height:0;padding:0;border:0;background:none;overflow:visible;pointer-events:none}
 .pl-task-card{position:relative}
 .pl-rowtrack{position:absolute;left:14px;right:14px;bottom:0;height:4px;pointer-events:none}
 .pl-rowtrack::before{content:"";position:absolute;left:0;right:0;bottom:0;height:4px;border-radius:2px;background:var(--pl-track-pcell-off);box-shadow:inset 0 -1px 0 color-mix(in srgb,var(--dsw-alias-label-secondary) 30%,transparent)}
 .pl-rowtrack-seg{position:absolute;bottom:0;height:4px;border-radius:2px;background:var(--pl-track-tone);box-shadow:0 0 4px color-mix(in srgb,var(--pl-track-tone) 55%,transparent)}
-.pl-rowtrack-runner{position:absolute;bottom:0;width:calc(var(--pl-runner-w) * .24);height:calc(var(--pl-runner-h) * .24);margin-left:calc(var(--pl-runner-w) * -.12);color:var(--dsw-alias-brand-primary);pointer-events:none}
-/* T025 S4 返工（C-7/D-S2-3）：卡片视图（54px 卡、padding 5px）里文字下缘到卡底的空带只有约 7px，
-   行内小人再缩到 0.16（约 6.9px）才能整块落在文字以下；宽表 0.24 不动（C-6 已通过）。 */
-.pl-task-card .pl-rowtrack-runner{width:calc(var(--pl-runner-w) * .16);height:calc(var(--pl-runner-h) * .16);margin-left:calc(var(--pl-runner-w) * -.08)}
+.pl-rowtrack-runner{position:absolute;bottom:0;width:var(--pl-runner-w);height:var(--pl-runner-h);margin-left:calc(var(--pl-runner-w) / -2);color:var(--dsw-alias-brand-primary);pointer-events:none}
 .pl-rowtrack-runner .pl-runclip{width:100%;height:100%}
 .pl-colpop{position:absolute;top:calc(100% + 6px);z-index:36;width:252px;max-height:min(420px,60vh);overflow:auto;padding:var(--pl-space-2);background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l1);border-radius:10px;box-shadow:0 10px 30px rgba(0,0,0,.14);display:flex;flex-direction:column;gap:2px}
 .pl-colpop-head{display:flex;align-items:center;gap:6px;padding:2px 4px 6px;margin-bottom:4px;border-bottom:1px dashed var(--dsw-alias-border-l1);color:var(--dsw-alias-label-secondary);font-size:var(--pl-font-xs)}
@@ -185,22 +182,44 @@ tr.pl-task-row > td.pl-rowtrack-td{position:absolute;left:0;right:0;bottom:0;hei
 .pl-drawer-panes{flex:1 1 auto;min-height:0;position:relative} .pl-pane{position:absolute;inset:0;overflow:auto;padding:14px 18px 18px}
 .pl-pane-fill{padding:10px 14px 12px;display:flex;flex-direction:column;overflow:hidden}.pl-pane[hidden],.pl-pipe-col.folded .pl-pipe-body{display:none}
 
-/* T025 M2：节点流程页签 = 纵向环节卡（无画布、无流程图）；卡间箭头为图标级；当前环节卡描边高亮。 */
+/* T025 M2 / S4 返工 2（Geeson 目视）：节点流程页签 = 基线 NodeTrack「悬停展开态」环节卡原样纵向排列。
+   .pl-flow-card 承担基线 .pl-track-cell.is-active 的样式（同一套令牌与子结构 .pl-track-left/right/head/sub/extra/desc），
+   仅把 position:absolute/叠放几何改为流式、宽度撑满列表；卡间箭头为图标级。无画布。 */
 .pl-flow-list{display:flex;flex-direction:column;padding:10px 12px}
-.pl-flow-card{display:flex;gap:10px;padding:8px 10px;border:1px solid var(--dsw-alias-border-l1);border-radius:var(--pl-radius-2);background:var(--dsw-alias-bg-layer-1)}
-.pl-flow-card.is-cur{border-color:var(--dsw-alias-brand-primary);box-shadow:inset 3px 0 0 var(--dsw-alias-brand-primary)}
-.pl-flow-seq{flex:none;box-sizing:border-box;width:20px;height:20px;display:flex;align-items:center;justify-content:center;border:1px solid var(--dsw-alias-border-l1);border-radius:50%;color:var(--dsw-alias-label-primary);font-family:ui-monospace,Menlo,monospace;font-size:var(--pl-badge-fs);font-weight:700;line-height:1}
-.pl-flow-card.is-cur .pl-flow-seq{border-color:var(--dsw-alias-brand-primary);color:var(--dsw-alias-brand-primary)}
-.pl-flow-main{flex:1 1 auto;min-width:0}
-.pl-flow-head{display:flex;align-items:center;gap:6px;min-width:0}
-.pl-flow-name{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:650;font-size:var(--pl-font-sm)}
-.pl-flow-status{flex:none;display:inline-flex;align-items:center;gap:3px;font-size:var(--pl-font-xs);color:var(--dsw-alias-label-secondary);white-space:nowrap}
-.pl-flow-sub{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:3px;font-size:var(--pl-font-xs);color:var(--dsw-alias-label-secondary)}
-.pl-flow-owner{display:inline-flex;align-items:center;gap:4px;padding:0;border:0;background:none;font:inherit;color:var(--dsw-alias-label-primary);cursor:pointer}
-button.pl-flow-owner:hover{text-decoration:underline;text-underline-offset:2px}
-.pl-flow-time{white-space:nowrap;font-variant-numeric:tabular-nums}
-.pl-flow-dur{white-space:nowrap;font-variant-numeric:tabular-nums}
-.pl-flow-desc{margin-top:4px;font-size:var(--pl-font-sm);color:var(--dsw-alias-label-secondary)}
+.pl-flow-card{position:relative;top:0;display:flex;align-items:flex-start;flex-wrap:wrap;gap:1px var(--pl-track-col-gap);width:100%;box-sizing:border-box;--pl-track-name-fs:var(--pl-font-lg);--pl-track-name-fw:700;height:var(--pl-track-card-h-expanded);padding:var(--pl-track-pad) 8px 8px var(--pl-track-pad);border:1px solid var(--pl-track-tone);border-radius:var(--pl-radius-3);color:var(--dsw-alias-label-primary);background:color-mix(in srgb,var(--pl-track-tone) var(--pl-track-tint),var(--dsw-alias-bg-layer-1));line-height:1.07;overflow:hidden;box-shadow:var(--pl-track-card-shadow-hover)}
+.pl-flow-card::before{content:"";position:absolute;left:0;top:0;bottom:0;width:var(--pl-track-band-width);background:var(--pl-track-tone)}
+.pl-flow-card.tone-success{--pl-track-tone:var(--pl-track-success)}
+.pl-flow-card.tone-current{--pl-track-tone:var(--pl-track-current)}
+.pl-flow-card.tone-warn{--pl-track-tone:var(--pl-track-warn)}
+.pl-flow-card.tone-danger{--pl-track-tone:var(--pl-track-danger)}
+.pl-flow-card.tone-off{--pl-track-tone:var(--pl-track-off)}
+.pl-flow-card.tone-skip{--pl-track-tone:var(--pl-track-skip)}
+.pl-flow-card.is-live{background:color-mix(in srgb,var(--pl-track-tone) var(--pl-track-tint-live),var(--dsw-alias-bg-layer-1))}
+.pl-flow-card.is-running{background:color-mix(in srgb,var(--pl-track-running) var(--pl-track-tint-live),var(--dsw-alias-bg-layer-1))}
+.pl-flow-card.is-cur{outline:2px solid color-mix(in srgb,var(--dsw-alias-brand-primary) 40%,transparent);outline-offset:2px}
+.pl-track-left{flex:0 0 var(--pl-track-left-w);display:flex;flex-direction:column;align-items:center;justify-content:flex-start;min-width:0;height:auto;align-self:flex-start;padding:0}
+.pl-track-right{flex:1 1 auto;min-width:0;min-height:0;display:flex;flex-direction:column;justify-content:flex-start;gap:2px;overflow:visible}
+.pl-track-head{display:flex;align-items:center;gap:5px;height:24px;min-width:0;overflow:hidden}
+.pl-track-name{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--pl-track-name-fs);font-weight:var(--pl-track-name-fw);line-height:24px;letter-spacing:-.005em;color:inherit}
+.pl-track-sub{display:flex;align-items:center;gap:5px;height:17px;min-width:0;overflow:hidden;font-size:var(--pl-font-xs);line-height:1;white-space:nowrap;color:var(--dsw-alias-label-secondary)}
+.pl-track-status{flex:none;display:inline-flex;align-items:center;gap:3px;height:14px;padding:0 5px 0 4px;border-radius:999px;background:color-mix(in srgb,var(--pl-track-tone) 14%,var(--dsw-alias-bg-layer-1));color:var(--pl-track-tone);font-weight:600;line-height:1;white-space:nowrap}
+.pl-track-dot{flex:none;width:5px;height:5px;border-radius:50%;background:var(--pl-track-tone)}
+.pl-track-status-txt{flex:none;font-size:var(--pl-font-xs);font-weight:600;line-height:1;color:var(--pl-track-tone);white-space:nowrap}
+.pl-track-last{flex:none;margin-left:auto;display:inline-flex;align-items:center;min-width:0;white-space:nowrap}
+.pl-track-last .pl-time{font-size:var(--pl-font-micro);line-height:1;white-space:nowrap;font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-secondary)}
+.pl-track-extra{flex:0 0 100%;display:flex;align-items:center;gap:4px;min-width:0;overflow:hidden;white-space:nowrap;font-size:var(--pl-font-micro);line-height:17px;color:var(--dsw-alias-label-secondary)}
+.pl-track-desc{flex:0 0 100%;overflow:hidden;font-size:var(--pl-font-sm);line-height:var(--pl-track-desc-lh);color:var(--dsw-alias-label-secondary);white-space:normal;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}
+.pl-track-tag{flex:none;display:inline-flex;align-items:center;height:17px;padding:0 4px;border-radius:5px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);font-size:var(--pl-font-micro);line-height:1;white-space:nowrap;font-variant-numeric:tabular-nums;box-shadow:inset 0 0 0 1px var(--dsw-alias-border-l1)}
+.pl-track-person{display:flex;flex-direction:column;align-items:center;gap:1px;width:100%;min-width:0;padding:0;border:0;border-radius:var(--pl-radius-1);background:transparent;color:inherit;font-family:inherit;font-size:var(--pl-font-xs);text-align:center;cursor:pointer}
+.pl-root .pl-track-person{font-size:var(--pl-font-xs)}
+.pl-track-person.is-human,.pl-track-person.is-empty{cursor:default;color:var(--dsw-alias-label-secondary)}
+.pl-track-person:focus-visible{outline:2px solid color-mix(in srgb,var(--dsw-alias-brand-primary) 40%,transparent);outline-offset:2px}
+.pl-track-owner{flex:0 1 auto;min-width:0;max-width:100%;padding:0;border:0;background:none;font-family:inherit;font-size:var(--pl-font-xs);line-height:12px;color:var(--dsw-alias-label-primary);text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+button.pl-track-owner{cursor:pointer}
+button.pl-track-owner:hover{text-decoration:underline;text-underline-offset:2px}
+.pl-track-ava{display:flex;align-items:center;justify-content:center;flex:none;width:var(--pl-track-avatar);height:var(--pl-track-avatar);line-height:0;border-radius:50%;overflow:hidden;opacity:1;transform:scale(1)}
+.pl-track-person.no-session .pl-track-ava{opacity:.55}
+.pl-track-ava-empty{background:var(--dsw-alias-bg-layer-2);box-shadow:inset 0 0 0 1px var(--dsw-alias-border-l1);color:var(--dsw-alias-label-secondary);font-size:var(--pl-font-xs)}
 .pl-flow-arrow{align-self:center;color:var(--dsw-alias-label-secondary);font-size:var(--pl-font-sm);line-height:1;padding:2px 0}
 /* v0.7.0 T018：节点流程页用工作流页的自动排法（TaskDetailDrawer 的 DrawerFlow），节点格子也取工作流页尺寸（普通 240×108、起止 46×46）；卡片内容纵向居中、不可点。 */
 .pl-fit{flex:1 1 auto;min-height:0;width:100%;overflow:hidden;position:relative} .pl-fit-inner{position:absolute;left:50%;top:50%;transform-origin:center center}

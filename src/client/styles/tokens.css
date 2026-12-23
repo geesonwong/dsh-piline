@@ -1,7 +1,7 @@
 /* PiLine visual tokens, theme palettes, layout roots & global motion rules */
 :root{--pl-badge-fg:#FFFFFF}
 
-[data-pl-theme="light"]{
+[data-pl-theme="light"]{ --pl-track-card-shadow-rest:0 1px 2px rgba(0,0,0,.06),0 1px 3px rgba(0,0,0,.04); --pl-track-card-shadow-hover:0 12px 28px rgba(0,0,0,.18),0 4px 8px rgba(0,0,0,.08); --pl-track-tint:6%; --pl-track-tint-live:16%; --pl-track-running:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 80%,#fff);
  --pl-todo-color:color-mix(in srgb,var(--dsw-alias-state-idle-primary) 68%,#000);
 
  --pl-runner-far:color-mix(in srgb,var(--dsw-alias-brand-primary) 62%,var(--dsw-alias-label-primary));
@@ -9,7 +9,7 @@
  --dsw-alias-brand-primary:#0e6e63; --dsw-alias-label-primary:#3d3730; --dsw-alias-label-secondary:#5a5348;
  --dsw-alias-state-error-primary:#9c4436; --dsw-alias-state-idle-primary:#857d70; --dsw-alias-state-success-primary:#4e7a4e; --dsw-alias-state-warn-primary:#a97323;
 }
-[data-pl-theme="dark"]{
+[data-pl-theme="dark"]{ --pl-track-card-shadow-rest:0 1px 2px rgba(0,0,0,.32),0 1px 3px rgba(0,0,0,.22); --pl-track-card-shadow-hover:0 12px 28px rgba(0,0,0,.6),0 4px 8px rgba(0,0,0,.38); --pl-track-tint:10%; --pl-track-tint-live:18%; --pl-track-running:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 85%,#fff);
  --pl-todo-color:var(--dsw-alias-state-idle-primary);
 
  --pl-runner-far:color-mix(in srgb,var(--dsw-alias-brand-primary) 70%,var(--dsw-alias-bg-base));
@@ -25,7 +25,7 @@
  --pl-pri-p0-bg:#F5222D; --pl-pri-p0-fg:#FFFFFF; --pl-pri-p1-bg:#FB6570; --pl-pri-p1-fg:#FFFFFF; --pl-pri-p2-bg:#FDAEB4; --pl-pri-p2-fg:#3A0A0E;
  --pl-pri-p3-bg:#FCD9DC; --pl-pri-p3-fg:#5C1A20; --pl-pri-p4-bg:#FFFFFF; --pl-pri-p4-fg:#1C1A17; --pl-pri-p4-border:#C9C4BB; --pl-scope-own:var(--dsw-alias-brand-primary); --pl-scope-global:color-mix(in srgb,var(--dsw-alias-brand-primary) 45%,var(--dsw-alias-label-secondary));
  --pl-node-agent:var(--dsw-alias-brand-primary); --pl-node-human:var(--dsw-alias-label-secondary); --pl-node-collab:color-mix(in srgb,var(--dsw-alias-brand-primary) 55%,var(--dsw-alias-label-secondary));
- --pl-badge-h:20px; --pl-badge-fs:var(--pl-font-xs); --pl-badge-radius:var(--pl-radius-1); --pl-badge-border:1px; --pl-badge-pad-x:6px; --pl-runner-enter-dur:1000ms; --pl-runner-terminal-enter-dur:200ms; --pl-runner-terminal-enter-offset:200px; /* 调整 39：终态入场匀速（前 60% 走 75% 距离）再减速到 0。 */ /* 调整 37：任务列表底部留白 = 展开增量 + 上浮量 + 小人高度 + 缝。 */
+ --pl-badge-h:20px; --pl-badge-fs:var(--pl-font-xs); --pl-badge-radius:var(--pl-radius-1); --pl-badge-border:1px; --pl-badge-pad-x:6px; /* T025 S4 返工 2：节点流程页签复用基线展开态环节卡的令牌（原样搬回）。 */ --pl-track-card-h:32px; --pl-track-card-h-expanded:117px; --pl-track-desc-lh:1.5; --pl-track-pad-compact:5px; --pl-track-pad:10px; --pl-track-col-gap:8px; --pl-track-left-w:40px; --pl-track-avatar:40px; --pl-track-band-width:3px; --pl-runner-enter-dur:1000ms; --pl-runner-terminal-enter-dur:200ms; --pl-runner-terminal-enter-offset:200px; /* 调整 39：终态入场匀速（前 60% 走 75% 距离）再减速到 0。 */ /* 调整 37：任务列表底部留白 = 展开增量 + 上浮量 + 小人高度 + 缝。 */
  --pl-track-bottom-reserve:134px; /* T025：展开行已取消，原 calc（117-32+4+43+2）改为常量；去留待 S4 裁决（T1）。 */ --pl-track-pcell-off:color-mix(in srgb,var(--dsw-alias-label-secondary) 28%,var(--dsw-alias-bg-layer-2));
  --pl-track-success:var(--dsw-alias-state-success-primary); --pl-track-current:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 60%,var(--dsw-alias-state-success-primary)); --pl-track-warn:var(--dsw-alias-state-warn-primary); --pl-track-danger:var(--dsw-alias-state-error-primary); --pl-track-off:var(--dsw-alias-border-l2); --pl-track-skip:var(--dsw-alias-state-idle-primary);
  --pl-runner-dust:color-mix(in srgb,var(--dsw-alias-label-secondary) 45%,transparent);

@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { tr } from '../../i18n';
-import { statusCell, priorityBadge, friendlyTimeCell, friendlyTimeText, timeLabel, timeTitle, formatBytes, owner, agentById, taskHumanBlocked, taskSegments, nodeDisplayStatus, nodeStatusText, taskStatusExtra } from '../../lib/format';
+import { statusCell, priorityBadge, friendlyTimeCell, friendlyTimeText, TimeCell, timeLabel, timeTitle, formatBytes, owner, agentById, taskHumanBlocked, taskSegments, nodeDisplayStatus, nodeOwnerOf, nodeStatusText, taskStatusExtra } from '../../lib/format';
 import { queryAction } from '../../store/api';
 import { useStoreTick, useOutsideClose, WS_TREE_CACHE } from '../../store/piline-store';
 import { usePanel } from '../../store/panel-context';
@@ -11,14 +11,15 @@ import { scopeRectOf } from '../../bridge/overlay';
 import { StatusIcon, FolderGlyph, WsChevron, Svg, S } from '../../components/Icons';
 import { TaskProgress } from '../../components/Avatar';
 import { ConfirmButton, FOCUSABLE, useDialogFocus, useScopeRect, scopedStyle } from '../../components/Modal';
-import { renderMarkdown } from '../../lib/text-utils';
-import { isCurrentTrackStatus, trackDuration, trackNodeTiming, trackSessionIdOf } from '../../lib/node-track';
+import { isCurrentTrackStatus, trackDuration, trackNodeTiming, trackSessionIdOf, trackToneClass } from '../../lib/node-track';
 import type { TrackDuration, TrackDurationUnit } from '../../lib/node-track';
 import { isClosedTaskStatus, taskStatusOf } from '../../../shared/status';
 import { isNoteKeyValid } from '../../../shared/note-key';
 import { copyToast } from '../shells/PanelShell';
 import { fileIconSvg } from '../../file-icons';
 import type { UiRow } from '../../lib/types';
+import { Avatar } from '../../components/Avatar';
+import { renderMarkdown } from '../../lib/text-utils';
 import type { SetToast } from '../../lib/types';
 import { TaskTimeline } from './TaskTimeline';
 
@@ -195,16 +196,18 @@ export function TaskDetailDrawer(props: UiRow) {
       </div></div></div>);
 }
 
-/* T025 M2（C-11）：「节点流程」页改纵向环节卡——无画布、无流程图，卡间只有箭头图标。
-   每卡：序号、环节名、状态、负责人（可点开会话，会话口径同 trackSessionIdOf）、环节说明；
-   已开工卡见开始时间，已完成卡另见完成时间与耗时，未开工不显示时间量（01 卡耗时口径）。
-   返工边的呈现归契约待定项 T3（S4 请人裁决），本版不画返工线、不自行发明呈现方式。 */
+/* T025 M2 / S4 返工 2（Geeson 目视）：「节点流程」页签 = 基线 NodeTrack「悬停展开态」环节卡原样纵向排列——
+   同一套结构与信息项（序号块、头像、环节名、负责人、状态、完成时间、耗时/开始时间、至多两行环节说明全文在 title），
+   不铺整段提示词；卡间只有箭头图标，无画布。返工边呈现归 T3（待 S4 裁决），本版只画 flow 顺序。 */
 const FLOW_DUR_LABEL: Record<TrackDurationUnit, string> = { sec: 'tasks.track.durSec', min: 'tasks.track.durMin', hour: 'tasks.track.durHour', day: 'tasks.track.durDay' };
 const flowDurationText = (d: TrackDuration | null): string => {
   if (!d) return '';
   const major = tr(FLOW_DUR_LABEL[d.major.unit], { n: d.major.n });
-  return d.minor ? `${major} ${tr(FLOW_DUR_LABEL[d.minor.unit], { n: d.minor.n })}` : major;
+  const text = d.minor ? `${major} ${tr(FLOW_DUR_LABEL[d.minor.unit], { n: d.minor.n })}` : major;
+  return tr('tasks.track.duration', { d: text });
 };
+const agentName = (a: { displayName?: unknown; name?: unknown } | null | undefined): string => String(a?.displayName || a?.name || '');
+type AgentLike = { name?: string; displayName?: string; avatarSeed?: string; avatarColor?: string; [key: string]: unknown };
 
 function DrawerFlow({ nodes, agents, instances, ctx, setToast }: { nodes: UiRow[]; agents: UiRow; instances?: unknown; ctx?: UiRow; setToast?: SetToast }) {
   const list = useMemo(() => {
@@ -215,6 +218,7 @@ function DrawerFlow({ nodes, agents, instances, ctx, setToast }: { nodes: UiRow[
       return a.i - b.i;
     }).map((x) => x.n);
   }, [nodes]);
+  const agentsMap: Map<string, AgentLike> = agents instanceof Map ? (agents as unknown as Map<string, AgentLike>) : new Map();
   const openSession = (sid: string) => {
     if (!sid) { setToast?.({ text: tr('tasks.track.noSession') }); return; }
     if (!ctx || !openAgentSession(ctx, sid)) setToast?.({ text: tr('tasks.file.openFailed'), kind: 'warn' });
@@ -224,27 +228,51 @@ function DrawerFlow({ nodes, agents, instances, ctx, setToast }: { nodes: UiRow[
       const disp = nodeDisplayStatus(n), cur = isCurrentTrackStatus(disp);
       const timing = trackNodeTiming(n), dur = timing.durationMs == null ? null : trackDuration(timing.durationMs);
       const durText = flowDurationText(dur);
-      const agent = agents instanceof Map ? agents.get(n.assigneeAgentId || n.agentId) : null;
+      const statusWord = nodeStatusText(disp);
+      const who = nodeOwnerOf<AgentLike>(agentsMap, n as { assigneeAgentId?: unknown; assigneeName?: unknown });
       const isHuman = String(n.kind || '') === 'human' || String(n.assigneeKind || '') === 'human';
-      const label = isHuman ? String(n.assigneeName || '').trim() : agent ? String(agent.displayName || agent.name || '') : String(n.assigneeName || '').trim();
+      const nodeAssignee = String(n.assigneeName || '').trim();
+      const label = isHuman ? (nodeAssignee || agentName(who)) : agentName(who);
       const sid = trackSessionIdOf(n, instances) || '';
-      const prompt = String(n.prompt || '').trim();
+      const promptText = String(n.prompt || '').trim();
+      const humanOwner: AgentLike = { name: nodeAssignee || label, displayName: nodeAssignee || label, avatarSeed: n.assigneeAvatarSeed as string | undefined, avatarColor: n.assigneeAvatarColor as string | undefined, kind: 'human' };
+      const person = isHuman ? (
+        <span className="pl-track-person is-human"><span className="pl-track-ava"><Avatar agent={humanOwner as unknown as UiRow} size={40} /></span></span>
+      ) : who ? (
+        <button type="button" className={'pl-track-person' + (sid ? '' : ' no-session')}
+          title={sid ? tr('tasks.detail.openSession') : tr('tasks.track.noSession')}
+          aria-label={sid ? tr('tasks.openNodeSession', { name: label }) : tr('tasks.track.noSession')}
+          onClick={e => { e.stopPropagation(); openSession(sid); }}>
+          <span className="pl-track-ava"><Avatar agent={who as unknown as UiRow} size={40} /></span>
+        </button>
+      ) : (
+        <span className="pl-track-person is-empty"><span className="pl-track-ava pl-track-ava-empty" aria-hidden="true">—</span></span>
+      );
       return (<React.Fragment key={String(n.id ?? i)}>
-        <div className={'pl-flow-card' + (cur ? ' is-cur' : '')} data-testid="tasks-flow-card" data-index={String(i + 1)} aria-current={cur ? 'step' : undefined}>
-          <span className="pl-flow-seq" aria-hidden="true">{i + 1}</span>
-          <div className="pl-flow-main">
-            <div className="pl-flow-head"><span className="pl-flow-name" title={String(n.name || '')}>{String(n.name || '')}</span>
-              <span className="pl-flow-status"><StatusIcon status={disp} size={13} />{nodeStatusText(disp)}</span></div>
-            <div className="pl-flow-sub">
-              <button type="button" className="pl-flow-owner" title={sid ? tr('tasks.detail.openSession') : tr('tasks.track.noSession')}
-                aria-label={sid ? tr('tasks.openNodeSession', { name: label || '' }) : tr('tasks.track.noSession')}
-                onClick={e => { e.stopPropagation(); openSession(sid); }}>{label || tr('canvas.unassigned')}</button>
-              {timing.startedAt != null ? <span className="pl-flow-time">{tr('tasks.track.started', { t: timeLabel(timing.startedAt) })}</span> : null}
-              {timing.completedAt != null ? <span className="pl-flow-time">{friendlyTimeCell(timing.completedAt)}</span> : null}
-              {durText ? <span className="pl-flow-dur">{tr('tasks.track.duration', { d: durText })}</span> : null}
-            </div>
-            <div className="pl-flow-desc">{prompt ? <span className="pl-md" dangerouslySetInnerHTML={{ __html: renderMarkdown(prompt) }} /> : <span className="pl-muted">—</span>}</div>
+        <div className={'pl-flow-card ' + trackToneClass(disp) + (cur ? ' is-cur' : '')} data-testid="tasks-flow-card" data-index={String(i + 1)} aria-current={cur ? 'step' : undefined}>
+          <div className="pl-track-left">
+            <span className="pl-track-seq-ava" aria-hidden="true">{String(n.displayId || i + 1)}</span>
+            {person}
           </div>
+          <div className="pl-track-right">
+            <div className="pl-track-head"><span className="pl-track-name" title={String(n.name || '')}>{String(n.name || '')}</span></div>
+            <div className="pl-track-sub">
+              {who && !isHuman ? (
+                <button type="button" className="pl-track-owner" title={sid ? tr('tasks.detail.openSession') : tr('tasks.track.noSession')}
+                  aria-label={sid ? tr('tasks.openNodeSession', { name: label }) : tr('tasks.track.noSession')}
+                  onClick={e => { e.stopPropagation(); openSession(sid); }}>{label}</button>
+              ) : (<span className="pl-track-owner">{label}</span>)}
+              <span className="pl-track-status"><span className="pl-track-dot" aria-hidden="true" /><span className="pl-track-status-txt">{statusWord}</span></span>
+              {timing.completedAt != null ? <span className="pl-track-last"><TimeCell at={timing.completedAt} /></span> : null}
+            </div>
+          </div>
+          {timing.startedAt != null ? (
+            <div className="pl-track-extra">
+              {durText ? <span className="pl-track-tag">{durText}</span> : null}
+              <span className="pl-track-tag">{tr('tasks.track.started', { t: timeLabel(timing.startedAt) })}</span>
+            </div>
+          ) : null}
+          {promptText ? <div className="pl-track-desc" title={promptText}>{promptText}</div> : null}
         </div>
         {i < list.length - 1 ? <span className="pl-flow-arrow" data-testid="tasks-flow-arrow" aria-hidden="true">↓</span> : null}
       </React.Fragment>);
