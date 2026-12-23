@@ -9,7 +9,6 @@ const resource = read('src/client/bridge/resource.tsx');
 const workspace = read('src/client/features/shells/WorkspacePanel.tsx');
 const drawer = read('src/client/features/tasks/TaskDetailDrawer.tsx');
 const prefs = read('src/client/store/prefs.tsx');
-const nodeTrackTsx = read('src/client/features/tasks/NodeTrack.tsx');
 const nodeTrackLib = read('src/client/lib/node-track.ts');
 const dockTsx = read('src/client/features/gate/InboxDock.tsx');
 const decisionTsx = read('src/client/features/gate/DecisionPanel.tsx');

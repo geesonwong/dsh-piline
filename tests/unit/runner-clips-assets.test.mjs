@@ -126,16 +126,15 @@ test('runner clips ⑤: RunnerClip only injects clip bodies via dangerouslySetIn
   assert.ok(/paused\?: boolean/.test(src), 'paused is an optional prop');
 });
 
-test('runner clips ⑥ (stage 2): NodeTrack renders RunnerClip, the legacy figure and its transition mapping are gone', () => {
-  const nodeTrack = readFileSync(new URL('../../src/client/features/tasks/NodeTrack.tsx', import.meta.url), 'utf8');
-  assert.ok(nodeTrack.includes("from './RunnerClip'"), 'NodeTrack imports RunnerClip');
-  assert.ok(nodeTrack.includes('<RunnerClip move={move.move}'), 'the runner container renders RunnerClip');
-  assert.ok(!nodeTrack.includes('runner-poses'), 'no runner-poses import left');
-  assert.ok(!nodeTrack.includes('RunnerFigure') && !nodeTrack.includes('runnerPath') && !nodeTrack.includes('runnerFootPath'), 'legacy joint figure removed');
-  assert.ok(!nodeTrack.includes('过渡映射'), 'transition mapping removed');
-  assert.ok(!nodeTrack.includes('pl-dust') && !nodeTrack.includes('pl-jet') && !nodeTrack.includes('showDust'), 'CSS dust removed from the track');
-  assert.ok(nodeTrack.includes('runnerClipStatusFor(taskStatus)'), 'status mapping goes through runnerClipStatusFor');
-  assert.ok(nodeTrack.includes('useInViewport') && nodeTrack.includes('paused={!runnerInView}'), 'off-screen pause wired');
+test('runner clips ⑥ (stage 2): RowTrack renders RunnerClip, the legacy figure and its transition mapping are gone', () => {
+  const rowTrack = readFileSync(new URL('../../src/client/features/tasks/RowTrack.tsx', import.meta.url), 'utf8');
+  assert.ok(rowTrack.includes("from './RunnerClip'"), 'RowTrack imports RunnerClip');
+  assert.ok(rowTrack.includes('<RunnerClip move="run"'), 'the runner container renders RunnerClip');
+  assert.ok(!rowTrack.includes('RunnerFigure') && !rowTrack.includes('runnerPath') && !rowTrack.includes('runnerFootPath'), 'legacy joint figure removed');
+  assert.ok(!rowTrack.includes('过渡映射'), 'transition mapping removed');
+  assert.ok(!rowTrack.includes('pl-dust') && !rowTrack.includes('pl-jet') && !rowTrack.includes('showDust'), 'CSS dust removed from the track');
+  assert.ok(rowTrack.includes('runnerClipStatusFor(taskStatus)'), 'status mapping goes through runnerClipStatusFor');
+  assert.ok(!rowTrack.includes('useInViewport'), 'row runner has no viewport observer of its own (single-row clip, no scroll pause)');
   assert.equal(existsSync(new URL('../../src/client/lib/runner-poses.ts', import.meta.url)), false, 'runner-poses.ts retired');
   assert.equal(existsSync(new URL('../../tests/unit/runner-poses.test.mjs', import.meta.url)), false, 'its test retired with it');
   const build = readFileSync(new URL('../../scripts/build.mjs', import.meta.url), 'utf8');

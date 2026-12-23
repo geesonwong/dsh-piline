@@ -1,0 +1,46 @@
+// T025 M1 守卫：任务行不再展开环节卡带；选中行底边出细跑道与小人（不占行、不增行）；行锚点齐备。
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { read, exists, tasksCss, has } from './helpers/task-page-fixture.mjs';
+const tasksView = read('src/client/features/tasks/TasksView.tsx');
+const rowTrackTsx = read('src/client/features/tasks/RowTrack.tsx');
+const rowTrackLib = read('src/client/lib/row-track.ts');
+
+test('T025 M1：任务行不再渲染环节卡带（NodeTrack / 展开行已退役）', () => {
+  assert.equal(tasksView.includes('NodeTrack'), false, 'TasksView 不再引用 NodeTrack');
+  assert.equal(/pl-track-row|pl-tc-track|node-track-card/.test(tasksView), false, '展开卡带相关的行 / 容器不再出现（lib/node-track 纯函数导入除外）');
+  assert.equal(exists('src/client/features/tasks/NodeTrack.tsx'), false, 'NodeTrack.tsx 已删除');
+  assert.equal(exists('src/client/features/tasks/useTrackRunner.ts'), false, 'useTrackRunner.ts 已删除');
+});
+
+test('T025 M1：任务行带选中与环节锚点（aria-selected / data-node-count / data-current-index）', () => {
+  has(tasksView, /data-testid="tasks-task-row" data-task-id=\{String\(t\.id\)\} aria-selected=\{open \|\| undefined\}/, '行选中态锚点');
+  has(tasksView, /data-node-count=\{String\(cells\.length\)\}/, '环节数锚点');
+  has(tasksView, /data-current-index=\{curIndex\}/, '当前环节序号锚点（无当前环节为空串）');
+  has(tasksView, /className="pl-task-row" key=\{t\.id\}/, '宽表任务行');
+  has(tasksView, /className="pl-task-card" key=\{t\.id\}/, '卡片视图任务卡');
+});
+
+test('T025 M1：选中行渲染 tasks-row-track / tasks-row-runner；runner 带 data-node-index 与 data-pose', () => {
+  has(tasksView, /<td className="pl-rowtrack-td"><RowTrack taskStatus=\{tStatus\} cells=\{cells\} \/><\/td>/, '宽表：跑道渲染在选中行内的绝对定位 td');
+  has(tasksView, /\{open && cells\.length \? <RowTrack taskStatus=\{tStatus\} cells=\{cells\} \/> : null\}/, '卡片视图：跑道渲染在卡片内');
+  has(rowTrackTsx, /data-testid="tasks-row-track"/, '跑道锚点');
+  has(rowTrackTsx, /data-testid="tasks-row-runner"/, '小人锚点');
+  has(rowTrackTsx, /data-node-index=\{anchor\.mode === 'cell' \? String\(anchor\.cellIndex \+ 1\) : anchor\.mode === 'end' \? String\(cells\.length\) : ''\}/, '小人所在环节序号');
+  has(rowTrackTsx, /data-pose=\{pose\}/, '小人姿势');
+  has(rowTrackLib, /export function rowRunnerPose\(/, '姿势纯函数');
+  has(rowTrackLib, /export function rowRunnerLeftPct\(/, '水平占比纯函数');
+});
+
+test('T025 M1：跑道样式不占行高、左右内缩不外溢；行高与选中无关', () => {
+  has(tasksCss, /\.pl-task-row\{position:relative\}/, '行作为跑道包含块');
+  has(tasksCss, /td\.pl-rowtrack-td\{position:absolute;left:0;right:0;bottom:0;height:0;/, '跑道载体 td 绝对定位，高度 0 不占行');
+  has(tasksCss, /\.pl-rowtrack\{position:absolute;left:14px;right:14px;bottom:0;height:4px;/, '细跑道贴行底边、左右内缩');
+});
+
+test('T025 M1：行首不再有三角展开控件；标题 / 编号 / 负责人 / 进度按钮不触发起跑', () => {
+  assert.equal(tasksView.includes('pl-tt-exp'), false, '卡片行首三角展开控件已移除');
+  has(tasksView, /\.pl-tt-title,\.pl-tc-title,\.pl-id-copy,\.pl-progress-btn/, '行内控件豁免起跑');
+  has(tasksView, /data-testid="tasks-progress-button"/, '进度入口锚点');
+  has(tasksView, /e\.stopPropagation\(\); openTask\(t\)/, '进度入口不触发行选中');
+});
