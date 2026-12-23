@@ -21,13 +21,27 @@ test('T025 M2：节点流程页 = 纵向环节卡，无画布与流程图', () =
   assert.equal(drawer.includes('drawer-flow-node'), false, '旧画布节点锚点不再出现');
 });
 
-test('T025 M2：环节卡信息齐全；时间量按 01 卡口径（未开工不显示）', () => {
-  has(drawer, /\{timing\.startedAt != null \? <span className="pl-flow-time">\{tr\('tasks\.track\.started', \{ t: timeLabel\(timing\.startedAt\) \}\)\}<\/span> : null\}/, '已开工卡显示开始时间');
-  has(drawer, /\{timing\.completedAt != null \? <span className="pl-flow-time">\{friendlyTimeCell\(timing\.completedAt\)\}<\/span> : null\}/, '已完成卡显示完成时间');
-  has(drawer, /\{durText \? <span className="pl-flow-dur">\{tr\('tasks\.track\.duration', \{ d: durText \}\)\}<\/span> : null\}/, '已完成卡显示耗时');
-  has(drawer, /renderMarkdown\(prompt\)/, '环节说明走 renderMarkdown 统一入口');
-  has(drawer, /trackSessionIdOf\(n, instances\)/, '会话 id 来自纯函数 trackSessionIdOf');
-  has(drawer, /isCurrentTrackStatus\(disp\)/, '当前环节判定与跑道共用同一张状态表');
+test('T025 M2 / S4 返工 2：环节卡＝基线悬停展开态原样（结构、信息项、两行截断、高度令牌）', () => {
+  // 基线展开态结构：左栏序号块+头像、右栏名字/负责人/状态/完成时间、追加区耗时+开始时间、至多两行说明
+  has(drawer, /className=\{'pl-flow-card ' \+ trackToneClass\(disp\)/, '卡片沿用基线 trackToneClass 色档');
+  has(drawer, /<span className="pl-track-seq-ava" aria-hidden="true">/, '序号块（基线结构）');
+  has(drawer, /<div className="pl-track-left">[\s\S]*?{person}[\s\S]*?<div className="pl-track-right">/, '左栏头像 + 右栏（基线结构）');
+  has(drawer, /<div className="pl-track-head"><span className="pl-track-name" title=\{String\(n\.name \|\| ''\)\}>/, '环节名');
+  has(drawer, /className="pl-track-owner"[\s\S]*?openSession\(sid\)/, '负责人可开会话');
+  has(drawer, /<span className="pl-track-status"><span className="pl-track-dot"[^>]*\/><span className="pl-track-status-txt">\{statusWord\}<\/span><\/span>/, '状态标签（基线结构）');
+  has(drawer, /\{timing\.completedAt != null \? <span className="pl-track-last"><TimeCell at=\{timing\.completedAt\} \/><\/span> : null\}/, '已完成卡显示完成时间');
+  has(drawer, /\{timing\.startedAt != null \? \(\s*<div className="pl-track-extra">\s*\{durText \? <span className="pl-track-tag">\{durText\}<\/span> : null\}\s*<span className="pl-track-tag">\{tr\('tasks\.track\.started', \{ t: timeLabel\(timing\.startedAt\) \}\)\}<\/span>/, '已开工卡显示耗时+开始时间（基线追加区结构）');
+  has(drawer, /\{promptText \? <div className="pl-track-desc" title=\{promptText\}>\{promptText\}<\/div> : null\}/, '环节说明全文在 title，正文按基线卡片口径');
+  assert.equal(drawer.includes('renderMarkdown(prompt)'), false, '不再把整段提示词 Markdown 铺出来（C-11 断言 4）');
+  const tasksCss = read('src/client/styles/tasks.css');
+  const desc = /(?:^|\n)\.pl-track-desc\{([^}]*)\}/.exec(tasksCss)?.[1] || '';
+  has(desc, /-webkit-line-clamp:2/, '说明至多两行（C-11 断言 7）');
+  const card = /(?:^|\n)\.pl-flow-card\{([^}]*)\}/.exec(tasksCss)?.[1] || '';
+  has(card, /height:var\(--pl-track-card-h-expanded\)/, '卡高走基线令牌 --pl-track-card-h-expanded');
+  has(card, /--pl-track-name-fs:var\(--pl-font-lg\);--pl-track-name-fw:700/, '展开态标题 lg/700（基线展开态）');
+  has(card, /box-shadow:var\(--pl-track-card-shadow-hover\)/, '展开态阴影令牌');
+  const tokens = read('src/client/styles/tokens.css');
+  assert.match(tokens, /--pl-track-card-h-expanded:117px/, '基线令牌值 117px 原样');
 });
 
 test('T025 M2（D-S2-1）：点「进度」= 切「节点流程」页签并更新页签记忆', () => {

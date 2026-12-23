@@ -66,8 +66,8 @@ test('轮 38 源码口径：标题提权与字号、行内跑道令牌与小白�
   assert.match(tt, /font-size:var\(--pl-font-lg\);font-weight:700/, '调整 39：任务列表标题 lg/700，且 .pl-root 提权压过 button 基础样式'); assert.match(tc, /font-size:var\(--pl-font-md\);font-weight:650/, '任务卡片视图任务名 md/650，且 .pl-root 提权真正生效');
   assert.match(pipe, /font-size:var\(--pl-font-xs\);font-weight:650/, '流水线卡片任务名 xs/650');
   assert.match(tokensCss, /--pl-runner-h:43px; --pl-runner-w:45\.6px/, '小白人素材基准尺寸仍在令牌');
-  assert.match(rowRunner, /width:calc\(var\(--pl-runner-w\) \* \.24\)/, '行内小人按素材比例缩小，不超出任务行');
-  assert.match(rowRunner, /margin-left:calc\(var\(--pl-runner-w\) \* -\.12\)/, '小人中心对齐定位点（左移半宽）');
+  assert.match(rowRunner, /width:var\(--pl-runner-w\)/, '行内小人为基线全尺寸（S4 返工 2：Geeson 要求与改动前同大，允许压文字）');
+  assert.match(rowRunner, /margin-left:calc\(var\(--pl-runner-w\) \/ -2\)/, '小人中心对齐定位点（基线左移半宽）');
 });
 test('轮 38/40 渲染实测：计算字号字重与 runner 入场过渡时长（卡带 DOM 已退役，实测对象改为标题与行内小人容器）', (t) => {
   const html = `<!doctype html>
@@ -95,7 +95,7 @@ document.getElementById('out').textContent = JSON.stringify({
   pipe: { size: g('pipe').fontSize, weight: g('pipe').fontWeight },
   track: { height: track.height, bottomGap: row.bottom - (track.top + track.height / 2), leftInset: track.left - row.left, rightInset: row.right - track.right },
   seg: { tone: g('seg').backgroundColor },
-  runner: { bottomGap: row.bottom - runner.bottom, topInside: runner.top >= row.top, height: runner.height },
+  runner: { bottomGap: row.bottom - runner.bottom, height: runner.height, width: runner.width },
 });
 </script></body></html>`;
   const r = renderReadings(html, 'out', t, '渲染实测');
@@ -105,6 +105,6 @@ document.getElementById('out').textContent = JSON.stringify({
   assert.ok(Math.abs(r.track.height - 4) < 0.01, `跑道厚度 4px（≤6px），实测 ${r.track.height}`);
   assert.ok(Math.abs(r.track.bottomGap - 2) <= 0.5, `跑道竖直中线距行底边 2px（≤3px），实测 ${r.track.bottomGap}`);
   assert.ok(Math.abs(r.track.leftInset - 14) < 0.01 && Math.abs(r.track.rightInset - 14) < 0.01, `跑道左右各内缩 14px，不超出该行（实测 ${r.track.leftInset}/${r.track.rightInset}）`);
-  assert.ok(r.runner.topInside, '小人矩形整体落在该行上下边界之间');
+  assert.ok(Math.abs(r.runner.height - 43) < 0.5 && Math.abs(r.runner.width - 45.6) < 0.5, `行内小人尺寸与基线一致 45.6×43（实测 ${r.runner.width}×${r.runner.height}）`);
   assert.ok(Math.abs(r.runner.bottomGap) < 0.01, `小人底边贴行底边（实测 ${r.runner.bottomGap}）`);
 });

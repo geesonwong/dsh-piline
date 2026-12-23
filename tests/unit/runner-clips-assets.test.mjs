@@ -149,7 +149,7 @@ test('runner clips ⑦ (stage 2 + 调整 7): container height token is 43px and 
   for (const gone of ['.pl-dust', '.pl-jet', '@keyframes pl-dust-puff', '@keyframes pl-dust-jet', '.pl-track-fx', '.pl-run-far', '.pl-run-bottle', '.pl-track-runner-figure', '.pl-track-runner-pose']) {
     assert.equal(css.includes(gone), false, `${gone} must be deleted (mention-only comments are not allowed either)`);
   }
-  assert.match(css, /\.pl-rowtrack-runner\{[^}]*height:calc\(var\(--pl-runner-h\)/, 'row runner container scales the height token (T025 M1)');
+  assert.match(css, /\.pl-rowtrack-runner\{[^}]*height:var\(--pl-runner-h\)/, 'row runner container uses the full height token (T025 S4 返工 2：基线尺寸)');
   assert.match(css, /\.pl-runclip\{[^}]*height:var\(--pl-runner-h\)/, 'clip layer uses the height token');
   assert.match(css, /\.pl-runclip-paused \.pl-runclip-svg \[class\*="-f "\]\{animation-play-state:paused\}/, 'off-screen pause rule present');
   const HEX = /#[0-9a-fA-F]{3,8}(?![\w-])/;

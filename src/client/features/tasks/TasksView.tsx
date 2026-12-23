@@ -185,7 +185,7 @@ export function TasksView(props: UiRow) {
           const cur = taskCurrentNode(t), lead = leadOf(t), open = openTaskId === String(t.id);
           const cells = trackCells(t, nodeDisplayStatus), tStatus = taskStatusOf(t);
           const curIndex = taskCurrentIndex(tStatus, cells);
-          return <tr className="pl-task-row" key={t.id} data-testid="tasks-task-row" data-task-id={String(t.id)} aria-selected={open || undefined} data-node-count={String(cells.length)} data-current-index={curIndex} ref={setRowRef(t.id)} onClick={onRowActivate(t)}>{columns.map(id => cell(id, taskCell(id, t, cur, lead)))}{open && cells.length ? <td className="pl-rowtrack-td"><RowTrack taskStatus={tStatus} cells={cells} /></td> : null}</tr>;
+          return <tr className="pl-task-row" key={t.id} data-testid="tasks-task-row" data-task-id={String(t.id)} aria-selected={open || undefined} data-node-count={String(cells.length)} data-current-index={curIndex} ref={setRowRef(t.id)} onClick={onRowActivate(t)}>{columns.map((id, ci) => cell(id, <>{taskCell(id, t, cur, lead)}{ci === 0 && open && cells.length ? <div className="pl-rowtrack-td"><RowTrack taskStatus={tStatus} cells={cells} /></div> : null}</>))}</tr>;
         }) : null}</React.Fragment>))}</tbody></table></div><div className="pl-ttable-reserve" aria-hidden="true" /></>
     ) : groups.map((grp, gi) => (<div className="pl-task-group" key={grp.gid}>{groupMode === 'none' ? null : <div {...groupHeadProps(grp, 'pl-group-head', gi)}>{groupHeadInner(grp)}</div>}
       {wfOpen(grp) ? grp.tasks.map(t => {
