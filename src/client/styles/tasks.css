@@ -47,100 +47,33 @@
 .pl-owner-btn{display:inline-flex;align-items:center;min-width:0;max-width:100%;padding:0;border:0;background:none;font:inherit;color:inherit;text-align:left;cursor:pointer;border-radius:var(--pl-radius-1)}
 .pl-owner-btn:hover .pl-owner-name,.pl-owner-btn:focus-visible .pl-owner-name{text-decoration:underline}
 .pl-owner-btn.no-session{color:var(--dsw-alias-label-secondary);cursor:default}
-.pl-tt-exp{flex:none;width:24px;height:24px;padding:0;display:grid;place-items:center;border:0;border-radius:5px;background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer;line-height:1;font-size:var(--pl-font-md)}
-.pl-tt-exp:disabled{opacity:.35;cursor:default;background:transparent;color:var(--dsw-alias-label-secondary)} .pl-tt-cur{color:var(--dsw-alias-label-secondary);overflow:hidden;text-overflow:ellipsis}
 .pl-tt-status{display:inline-flex;align-items:center;gap:5px;min-width:0;max-width:100%;color:var(--dsw-alias-label-secondary);font-size:var(--pl-font-xs)}
 .pl-ws-row:hover{background:color-mix(in srgb,var(--dsw-alias-brand-primary) 5%,var(--dsw-alias-bg-layer-2))}
 /* v0.5 调整 7：分段亮灯进度 + 平铺叠放环节卡片（左栏头像+名字，右栏完整信息）；跑道小人保持现状。 */
-.pl-ttable tr.pl-track-row > td.pl-track-td{position:relative;z-index:2;height:auto;padding:0;white-space:normal;overflow:visible;background:var(--dsw-alias-bg-layer-2);border-bottom:1px solid var(--dsw-alias-border-l1)}
-/* 调整 21：卡片顶部距上方跑道 3px（.pl-track-inner padding-top），与下一条任务零距离；行高只到卡片视觉底边（卡片高度 + 默认下沉量），展示状态展开时作为最前层浮层盖住下一条任务。 */
-.pl-tc-track{position:relative;z-index:2;grid-column:1 / -1;grid-row:3;margin:0 -12px 0;padding:0;border-top:1px dashed var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-2);overflow:visible}
-.pl-tv.narrow .pl-tc-track{margin:0 -8px 0;padding:0}
-.pl-track{position:relative;z-index:2;width:100%;min-width:0;overflow:visible}
-.pl-track-scroll{width:100%;overflow:visible}
-.pl-track-inner{position:relative;width:100%;min-width:0;vertical-align:top;padding:var(--pl-track-gap) 0 0;overflow:visible}
 /* 调整 26：父容器给透视距离，卡片掀到前面时带 rotateX 的立体感。 */
-.pl-track-cells{position:relative;width:100%;height:var(--pl-track-card-h);overflow:visible;perspective:var(--pl-track-perspective)}
-.pl-track-cell{position:absolute;top:0;display:flex;align-items:center;flex-wrap:wrap;gap:1px var(--pl-track-col-gap);min-width:var(--pl-track-cell-min);height:var(--pl-track-card-h);box-sizing:border-box;/* 调整 25/26：默认状态 = 32px 紧凑条：序号块 + 小一号的环节名同一行垂直居中，上/左/下三边同一个内边距令牌；近直角、内容随高度裁切；默认与展示两个静止态都摆正，只在过渡中途做小角度倾斜（调整 27）；序号块到状态色带右缘的左距与到卡片内容区的上/下距相等（同一个内边距令牌）。 */
-/* 调整 26：默认态序号块绝对定位钉在卡片 padding box 上（不再由左栏 flex 对齐）；状态色带贴在卡片左缘、在序号块左侧。 */
-padding:var(--pl-track-pad-compact) 8px var(--pl-track-pad-compact) var(--pl-track-pad-compact);--pl-track-name-fs:var(--pl-font-sm);--pl-track-name-fw:400;align-items:center;gap:1px var(--pl-track-col-gap);border:1px solid var(--dsw-alias-border-l1);border-radius:2px;scroll-margin-bottom:calc(var(--pl-track-card-h-expanded) - var(--pl-track-card-h) - var(--pl-track-gap) - var(--pl-track-lift-y));/* 调整 19：所有卡片都带一层极浅的自身状态色底（比例按主题取 --pl-track-tint）。 */
-background:color-mix(in srgb,var(--pl-track-tone) var(--pl-track-tint),var(--dsw-alias-bg-layer-1));color:var(--dsw-alias-label-secondary);line-height:1.07;cursor:pointer;overflow:hidden;box-shadow:var(--pl-track-card-shadow-rest);transform:rotate(0deg);transform-origin:0 50%;transform-style:preserve-3d;transition:height var(--pl-track-expand-dur) var(--pl-track-flip-ease),padding var(--pl-track-expand-dur) var(--pl-track-flip-ease),border-radius var(--pl-track-expand-dur) var(--pl-track-flip-ease),width var(--pl-track-expand-dur) var(--pl-track-flip-ease),left var(--pl-track-expand-dur) var(--pl-track-flip-ease),box-shadow var(--pl-track-expand-dur) var(--pl-track-flip-ease),border-color var(--pl-track-expand-dur) var(--pl-track-flip-ease),background var(--pl-track-expand-dur) var(--pl-track-flip-ease),color var(--pl-track-expand-dur) var(--pl-track-flip-ease),transform var(--pl-track-expand-dur) var(--pl-track-flip-ease)}
-.pl-track-cell::before{content:"";position:absolute;left:0;top:0;bottom:0;width:var(--pl-track-band-width);background:var(--pl-track-tone);transition:background var(--pl-dur-2)}
-.pl-track-cell:focus-visible{outline:2px solid color-mix(in srgb,var(--dsw-alias-brand-primary) 40%,transparent);outline-offset:2px}
-.pl-track-cell.tone-success,.pl-track-pcell.tone-success,.pl-rowtrack-seg.tone-success{--pl-track-tone:var(--pl-track-success)}
-.pl-track-cell.tone-current,.pl-track-pcell.tone-current,.pl-rowtrack-seg.tone-current{--pl-track-tone:var(--pl-track-current)}
-.pl-track-cell.tone-warn,.pl-track-pcell.tone-warn,.pl-rowtrack-seg.tone-warn{--pl-track-tone:var(--pl-track-warn)}
-.pl-track-cell.tone-danger,.pl-track-pcell.tone-danger,.pl-rowtrack-seg.tone-danger{--pl-track-tone:var(--pl-track-danger)}
-.pl-track-cell.tone-off,.pl-track-pcell.tone-off,.pl-rowtrack-seg.tone-off{--pl-track-tone:var(--pl-track-off)}
-.pl-track-cell.tone-skip,.pl-track-pcell.tone-skip,.pl-rowtrack-seg.tone-skip{--pl-track-tone:var(--pl-track-skip)}
 /* 运行状态（running/paused/awaiting/blocked）底色更明显：进行中用更亮的橙色，其余用自身状态色的同等比例。 */
-.pl-track-cell.is-live{background:color-mix(in srgb,var(--pl-track-tone) var(--pl-track-tint-live),var(--dsw-alias-bg-layer-1));border-color:var(--pl-track-tone);color:var(--dsw-alias-label-primary)}
-.pl-track-cell.is-running{background:color-mix(in srgb,var(--pl-track-running) var(--pl-track-tint-live),var(--dsw-alias-bg-layer-1))}
 /* 调整 37：修复调整 30 的回归——下面这条选择器列表曾被注释截断，导致 :hover / :focus-within 只拿到 min-width:250、拿不到展开样式。调整 26：左内边距 = 上内边距（头像距左/上边框一致）。 */
 /* T022 M4（需求 2.7）：默认态 hover 只轻微高亮（is-warm），不满 1 秒不出大卡；满 1 秒后卡带进入「一碰就展开」，hover 卡挂 is-hot 走原展示态。 */
-.pl-track-cell.is-warm{background:color-mix(in srgb,var(--pl-track-tone) 12%,var(--dsw-alias-bg-layer-1));border-color:color-mix(in srgb,var(--pl-track-tone) 45%,var(--dsw-alias-border-l1))}
-.pl-track-cell.is-hot,.pl-track-cell:focus-within,.pl-track-cell.is-active{--pl-track-name-fs:var(--pl-font-lg);--pl-track-name-fw:700;border-color:var(--pl-track-tone);color:var(--dsw-alias-label-primary);height:var(--pl-track-card-h-expanded);padding:var(--pl-track-pad) 8px 8px var(--pl-track-pad);border-radius:var(--pl-radius-3);align-items:flex-start;box-shadow:var(--pl-track-card-shadow-hover);transform:rotate(0deg) translateY(var(--pl-track-lift-y))}
 /* 展示状态最小宽度只挂在 .is-active：离开时由 width 过渡自己收回，避免类摘掉的瞬间从 250 跳到布局宽度。 */
-.pl-track-cell.is-active{min-width:var(--pl-track-cell-min-expanded)}
 /* 调整 26 掀卡：进入 = 从被压住的倾斜位置微微下沉、放大并带一点 rotateX 掀到正对视角，阴影由浅到深；离开 = 反向盖回去（约 2/3 时长），由 .is-leaving 触发。 */
-.pl-track-cell.is-active{animation:pl-track-flip var(--pl-track-flip-dur) var(--pl-track-flip-ease) both}
-.pl-track-cell.is-leaving:not(.is-active){animation:pl-track-flip-back var(--pl-track-flip-back-dur) var(--pl-track-flip-ease) both}
 /* 调整 31：进入 = 原位 → 中段小角度倾斜并开始上浮 → 摆正、上浮到位（不倾斜），阴影由浅到深。 */
-@keyframes pl-track-flip{0%{transform:rotate(0deg) translateY(0) scale(1);box-shadow:var(--pl-track-card-shadow-rest)}var(--pl-track-flip-dip-at,45%){transform:rotate(var(--pl-track-tilt)) rotateY(var(--pl-track-flip-ry)) rotateX(var(--pl-track-flip-rx)) translateY(calc(var(--pl-track-lift-y) * 0.5)) scale(var(--pl-track-flip-scale));box-shadow:var(--pl-track-card-shadow-hover)}100%{transform:rotate(0deg) translateY(var(--pl-track-lift-y)) scale(1);box-shadow:var(--pl-track-card-shadow-hover)}}
 /* 调整 31：离开 = 上浮位 → 中段反向小角度倾斜、回到一半高度 → 原位，阴影收回。 */
-@keyframes pl-track-flip-back{0%{transform:rotate(0deg) translateY(var(--pl-track-lift-y)) scale(1);box-shadow:var(--pl-track-card-shadow-hover)}var(--pl-track-flip-dip-at,45%){transform:rotate(calc(var(--pl-track-tilt) * -1)) rotateY(calc(var(--pl-track-flip-ry) * -1)) translateY(calc(var(--pl-track-lift-y) * 0.5)) scale(1);box-shadow:var(--pl-track-card-shadow-hover)}100%{transform:rotate(0deg) translateY(0) scale(1);box-shadow:var(--pl-track-card-shadow-rest)}}
 /* 调整 26：左栏不再设 position:relative，避免成为序号块的定位基准；仍保留 20px flex-basis 占位，标题从它右边开始。 */
-.pl-track-left{flex:0 0 var(--pl-track-left-w);display:flex;flex-direction:column;align-items:center;justify-content:flex-start;min-width:0;height:100%;padding:0}
 /* 调整 25：默认状态左栏收窄到头像本身，名字与头像同行。 */
 /* 调整 26：默认状态左栏 = 序号块宽度；展示状态 = 头像宽度。 */
-.pl-track-cell:not(:hover):not(:focus-within):not(.is-active) .pl-track-left{flex-basis:var(--pl-track-seq-size)}
 /* 调整 26：默认态单行在 20px 内容盒内居中（右栏头高 24px > 内容盒），否则行高会把序号块挤向下方，造成上/下边距不等。 */
-.pl-track-cell:not(:hover):not(:focus-within):not(.is-active){align-content:center}
-.pl-track-right{flex:1 1 auto;min-width:0;min-height:0;display:flex;flex-direction:column;justify-content:flex-start;gap:2px;overflow:visible}
 /* 调整 21：第一行字号加大一档；第一、二行（24 + 2 + 17 = 43px）≈ 左栏头像 + 名字（32 + 1 + 12 = 45px）。 */
-.pl-track-head{display:flex;align-items:center;gap:5px;height:24px;min-width:0;overflow:hidden}
 /* 调整 26/38：序号块脱离左栏 flex 对齐，绝对定位钉在卡片 padding box 左上角（left/top = pad-compact，宽高 = 序号块令牌）。
    调整 38：左侧还要让开 3px 色带（色带在 padding box 内），视觉左距 = 1px 边框 + pad-compact，与上/下外距一致：
    left（相对 padding box）= 色带宽 + pad-compact + 1px 边框，因此序号块到色带右缘的距离 = 6px。 */
 /* 序号块与头像仍叠在同一区域，用透明度 + 缩放交叉淡入：默认序号可见，展示状态换头像。 */
-.pl-track-seq-ava{position:absolute;left:calc(var(--pl-track-band-width) + var(--pl-track-pad-compact) + 1px);top:var(--pl-track-pad-compact);box-sizing:border-box;flex:none;width:var(--pl-badge-h);height:var(--pl-badge-h);min-width:0;min-height:0;margin:0;padding:0;display:flex;align-items:center;justify-content:center;border:var(--pl-badge-border) solid currentColor;border-radius:var(--pl-badge-radius);background:transparent;color:var(--dsw-alias-label-primary);font-family:ui-monospace,Menlo,monospace;font-size:var(--pl-badge-fs);font-weight:700;line-height:1;font-variant-numeric:tabular-nums;vertical-align:top;opacity:1;transform:scale(1);pointer-events:none;transition:opacity var(--pl-dur-2) ease,transform var(--pl-dur-2) ease}
 /* 调整 26：展示态左栏按内容高度排（不再撑满卡片内容盒），头像+名字靠左上、与右栏第一行对齐；否则左栏占满整个内容区会把第三行与说明挤出卡片。 */
-.pl-track-cell.is-hot .pl-track-left,.pl-track-cell:focus-within .pl-track-left,.pl-track-cell.is-active .pl-track-left{justify-content:flex-start;height:auto;align-self:flex-start}
 /* 调整 40：展示态左栏只放头像（40px，占原来头像+名字的高度）；名字移至右栏第二行、环节状态左侧。 */
-.pl-track-cell.is-hot .pl-track-seq-ava,.pl-track-cell:focus-within .pl-track-seq-ava,.pl-track-cell.is-active .pl-track-seq-ava{opacity:0;transform:scale(.8)}
-.pl-track-cell.is-hot .pl-track-ava,.pl-track-cell:focus-within .pl-track-ava,.pl-track-cell.is-active .pl-track-ava{opacity:1;transform:scale(1)}
 /* 调整 26/38：标题字号与字重分状态切换（默认 sm/400 不比任务标题大，展示 lg/700），不做 font-size 过渡（过渡会让文字发虚并反复回流）。 */
-.pl-track-name{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--pl-track-name-fs);font-weight:var(--pl-track-name-fw);line-height:24px;letter-spacing:-.005em;color:inherit}
-.pl-track-sub{display:flex;align-items:center;gap:5px;height:17px;min-width:0;overflow:hidden;font-size:var(--pl-font-xs);line-height:1;white-space:nowrap;color:var(--dsw-alias-label-secondary)}
 /* 调整 17：状态回到「圆点 + 文字」一枚标签；底色 = 状态色 14% 混卡片底色，圆点与文字走完整状态色（非活跃卡片只变浅不去色）。 */
-.pl-track-status{flex:none;display:inline-flex;align-items:center;gap:3px;height:14px;padding:0 5px 0 4px;border-radius:999px;background:color-mix(in srgb,var(--pl-track-tone) 14%,var(--dsw-alias-bg-layer-1));color:var(--pl-track-tone);font-weight:600;line-height:1;white-space:nowrap}
-.pl-track-dot{flex:none;width:5px;height:5px;border-radius:50%;background:var(--pl-track-tone)}
-.pl-track-status-txt{flex:none;font-size:var(--pl-font-xs);font-weight:600;line-height:1;color:var(--pl-track-tone);white-space:nowrap}
-.pl-track-last{flex:none;margin-left:auto;display:inline-flex;align-items:center;min-width:0;white-space:nowrap}
-.pl-track-last .pl-time{font-size:var(--pl-font-micro);line-height:1;white-space:nowrap;font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-secondary)}
-.pl-track-extra{flex:0 0 100%;display:flex;align-items:center;gap:4px;min-width:0;overflow:hidden;white-space:nowrap;font-size:var(--pl-font-micro);line-height:17px;color:var(--dsw-alias-label-secondary)}
-.pl-track-desc{flex:0 0 100%;overflow:hidden;font-size:var(--pl-font-sm);line-height:var(--pl-track-desc-lh);color:var(--dsw-alias-label-secondary);white-space:normal;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}
-.pl-track-tag{flex:none;display:inline-flex;align-items:center;height:17px;padding:0 4px;border-radius:5px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);font-size:var(--pl-font-micro);line-height:1;white-space:nowrap;font-variant-numeric:tabular-nums;box-shadow:inset 0 0 0 1px var(--dsw-alias-border-l1)}
-.pl-track-person{display:flex;flex-direction:column;align-items:center;gap:1px;width:100%;min-width:0;padding:0;border:0;border-radius:var(--pl-radius-1);background:transparent;color:inherit;font-family:inherit;font-size:var(--pl-font-xs);text-align:center;cursor:pointer}
-.pl-root .pl-track-person{font-size:var(--pl-font-xs)}
-.pl-track-person.is-human,.pl-track-person.is-empty{cursor:default;color:var(--dsw-alias-label-secondary)}
-.pl-track-person:focus-visible{outline:2px solid color-mix(in srgb,var(--dsw-alias-brand-primary) 40%,transparent);outline-offset:2px}
 /* 调整 40：Agent 名字移到第二行（环节状态左侧），超长省略；点击名字与头像同样打开对应会话。 */
-.pl-track-owner{flex:0 1 auto;min-width:0;max-width:100%;padding:0;border:0;background:none;font-family:inherit;font-size:var(--pl-font-xs);line-height:12px;color:var(--dsw-alias-label-primary);text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-button.pl-track-owner{cursor:pointer}
-button.pl-track-owner:hover{text-decoration:underline;text-underline-offset:2px}
-.pl-track-ava{display:flex;align-items:center;justify-content:center;flex:none;width:var(--pl-track-avatar);height:var(--pl-track-avatar);line-height:0;border-radius:50%;overflow:hidden;opacity:0;transform:scale(.8);transition:opacity var(--pl-dur-2) ease,transform var(--pl-dur-2) ease}
-.pl-track-cell.is-hot .pl-track-person.no-session .pl-track-ava,.pl-track-cell:focus-within .pl-track-person.no-session .pl-track-ava,.pl-track-cell.is-active .pl-track-person.no-session .pl-track-ava{opacity:.55}
-.pl-track-ava-empty{background:var(--dsw-alias-bg-layer-2);box-shadow:inset 0 0 0 1px var(--dsw-alias-border-l1);color:var(--dsw-alias-label-secondary)}
-.pl-track-ava-empty{font-size:var(--pl-font-xs)}
-@media (prefers-reduced-motion: reduce){.pl-track-cell,.pl-track-ava,.pl-track-seq-ava{transition:none}.pl-track-cell,.pl-track-cell.is-active,.pl-track-cell.is-leaving:not(.is-active){animation:none}}
 /* 调整 10：跑道贴卡片上沿；小人脚踩卡片顶边、身体在上沿之上；已跑过路段为草地，未跑为沙土，奔跑时脚下扬灰/喷气。 */
-.pl-track-runway{position:absolute;left:0;right:0;top:-5px;height:5px;border-radius:3px;background:linear-gradient(90deg,var(--pl-runway-grass) 0%,var(--pl-runway-grass) var(--pl-runway-grass-end,0%),var(--pl-runway-sand) var(--pl-runway-sand-start,100%),var(--pl-runway-sand) 100%);box-shadow:inset 0 -1px 0 color-mix(in srgb,var(--dsw-alias-label-secondary) 30%,transparent);z-index:18;pointer-events:none}
 /* 调整 34/38：出场动画——奔跑从最左端（translateX(0)）过渡到锚点，1 秒；插旗 / 打坐从目标位置左侧 200px 处进入，0.2 秒到位；进入常规定位后走下面的 .5s。 */
-.pl-track-runner.is-enter-start{transition:none}
-.pl-track-runner.is-entering{transition:transform var(--pl-runner-enter-dur) var(--pl-runner-enter-ease)}
-.pl-track-runner.is-entering-terminal{transition:transform var(--pl-runner-terminal-enter-dur) var(--pl-runner-terminal-enter-ease)}
-.pl-track-runner{position:absolute;left:0;bottom:100%;width:calc(var(--pl-runner-w));height:var(--pl-runner-h);margin-left:calc(var(--pl-runner-w) / -2);z-index:32;color:var(--dsw-alias-brand-primary);pointer-events:none;will-change:transform;transition:transform .5s cubic-bezier(.34,1.56,.64,1)}
 /* v0.5 调整 15：小人本体改由 .pl-runclip* 画（见本文件末尾）；旧关节小人与 CSS 画的那套扬灰粒子已删除，扬灰由素材自带。 */
 .pl-task-progress-cells{display:flex;align-items:center;gap:2px;width:100%;height:7px}
 .pl-track-pcell{display:block;flex:1 1 0;min-width:3px;height:100%;border-radius:2px;background:var(--pl-track-pcell-off)}
@@ -179,7 +112,6 @@ tr.pl-task-row > td.pl-rowtrack-td{position:absolute;left:0;right:0;bottom:0;hei
 .pl-task-progress-txt{font-family:ui-monospace,Menlo,monospace;font-size:var(--pl-font-micro);color:var(--dsw-alias-label-secondary)}
 .pl-group-head{display:flex;align-items:center;gap:7px;width:100%;padding:8px 12px;border:0;border-bottom:1px solid var(--dsw-alias-border-l1);border-left:3px solid var(--dsw-alias-brand-primary);background:color-mix(in srgb,var(--dsw-alias-brand-primary) 5%,var(--dsw-alias-bg-layer-2));color:var(--dsw-alias-label-primary);font-family:inherit;font-size:var(--pl-font-md);font-weight:650;text-align:left;cursor:pointer}
 .pl-task-card{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(56px,auto);column-gap:6px;row-gap:3px;align-items:center;padding:5px 12px;border-top:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1)}
-.pl-tc-exp{grid-column:1;grid-row:1} .pl-tc-title{grid-column:2;grid-row:1} .pl-tc-top{display:contents} .pl-tc-top>*{grid-column:3;grid-row:1}
 .pl-tc-top .pl-time{grid-column:4;justify-self:end;text-align:right;white-space:nowrap} .pl-tc-meta .sep{opacity:.5;flex:none}
 .pl-tc-meta{grid-column:2 / span 2;grid-row:2;display:flex;align-items:center;gap:6px;min-width:0;overflow:hidden;padding-left:2px;color:var(--dsw-alias-label-secondary);font-size:var(--pl-font-xs)}
 .pl-tc-meta .cur{flex:0 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
@@ -243,7 +175,6 @@ tr.pl-task-row > td.pl-rowtrack-td{position:absolute;left:0;right:0;bottom:0;hei
 .pl-tab:hover{background:color-mix(in srgb,var(--dsw-alias-label-primary) 6%,transparent);color:var(--dsw-alias-label-primary)} .pl-tab.on{background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);box-shadow:0 1px 2px rgba(0,0,0,.08)}
 .pl-drawer-panes{flex:1 1 auto;min-height:0;position:relative} .pl-pane{position:absolute;inset:0;overflow:auto;padding:14px 18px 18px}
 .pl-pane-fill{padding:10px 14px 12px;display:flex;flex-direction:column;overflow:hidden}.pl-pane[hidden],.pl-pipe-col.folded .pl-pipe-body{display:none}
-.pl-drawer-flow{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;gap:8px;margin:0;padding:10px 12px 8px}
 
 /* T025 M2：节点流程页签 = 纵向环节卡（无画布、无流程图）；卡间箭头为图标级；当前环节卡描边高亮。 */
 .pl-flow-list{display:flex;flex-direction:column;padding:10px 12px}
@@ -262,10 +193,7 @@ button.pl-flow-owner:hover{text-decoration:underline;text-underline-offset:2px}
 .pl-flow-dur{white-space:nowrap;font-variant-numeric:tabular-nums}
 .pl-flow-desc{margin-top:4px;font-size:var(--pl-font-sm);color:var(--dsw-alias-label-secondary)}
 .pl-flow-arrow{align-self:center;color:var(--dsw-alias-label-secondary);font-size:var(--pl-font-sm);line-height:1;padding:2px 0}
-.pl-drawer-flow .pl-canvas-wrap{flex:1 1 auto;min-height:0;overflow:hidden;display:flex;align-items:flex-start;justify-content:center}
 /* v0.7.0 T018：节点流程页用工作流页的自动排法（TaskDetailDrawer 的 DrawerFlow），节点格子也取工作流页尺寸（普通 240×108、起止 46×46）；卡片内容纵向居中、不可点。 */
-.pl-drawer-flow .pl-gnode{width:240px;min-height:108px;display:flex;flex-direction:column;justify-content:center;gap:6px;cursor:default}
-.pl-drawer-flow .pl-gnode.marker{width:46px;min-height:46px;border-radius:23px;gap:1px}
 .pl-fit{flex:1 1 auto;min-height:0;width:100%;overflow:hidden;position:relative} .pl-fit-inner{position:absolute;left:50%;top:50%;transform-origin:center center}
 .pl-fit.pl-fit-scroll{overflow-y:auto;overflow-x:hidden} .pl-fit-natural{position:static;width:max-content;margin:0 auto;transform-origin:top center}
 /* v0.7.0 T018：描述与 Task Note 值由 marked 渲染成块级 HTML（单次换行已是 <br>），容器不再叠 pre-wrap——叠了会把标签间的换行符再显示一次，段落间空出两行。块间距显式走令牌；列表项之间不另加外边距。 */
@@ -305,36 +233,14 @@ button.pl-flow-owner:hover{text-decoration:underline;text-underline-offset:2px}
 /* v0.4.0 待决策篮子：可折叠；卡片小固定宽度横向流式排列（float 效果），轻询问品牌色、重决策警示色发光边缘 */
 /* ── 待决策停靠栏（调整 23）：固定在任务页底部。折叠 = 一条细栏（36px）显示各类数量，整条可点；展开 = 可拖动上边缘调高度的竖向卡片列表。
    卡片本体沿用下面 .pl-inbox-card 的样式，这里只把它拉成整行宽度。 ───────────────────────── */
-.pl-inbox-dock{position:relative;flex:0 0 auto;display:flex;flex-direction:column;min-height:0;max-height:60%;margin-top:var(--pl-space-2);border:1px solid var(--dsw-alias-border-l1);border-radius:var(--pl-radius-3);background:var(--dsw-alias-bg-layer-1);overflow:hidden}
-.pl-inbox-dock.open{min-height:min(var(--pl-inbox-dock-min-h),100%)}
 /* 窄视图：卡片最小宽度降到占满整行 */
-.pl-inbox-dock.narrow{--pl-inbox-card-min:100%;--pl-inbox-card-max:100%}
-.pl-inbox-bar{display:flex;align-items:center;gap:var(--pl-space-2);flex:0 0 auto;width:100%;height:var(--pl-inbox-bar-h);padding:0 var(--pl-space-3);border:0;background:transparent;color:var(--dsw-alias-label-primary);font:inherit;text-align:left}
-button.pl-inbox-bar,div.pl-inbox-bar[role="button"]{cursor:pointer;transition:background var(--pl-dur-1)} button.pl-inbox-bar:disabled{cursor:default}
-button.pl-inbox-bar:not(:disabled):hover,div.pl-inbox-bar[role="button"]:hover{background:color-mix(in srgb,var(--dsw-alias-label-primary) 5%,transparent)}
-div.pl-inbox-bar:focus-visible{outline:2px solid color-mix(in srgb,var(--dsw-alias-brand-primary) 40%,transparent);outline-offset:-2px}
-.pl-inbox-bar-title{flex:none;font-weight:600;font-size:var(--pl-font-sm)}
-.pl-inbox-bar:not(:disabled) .pl-inbox-bar-title::after,.pl-inbox-bar-part+.pl-inbox-bar-part::before{content:"·";margin:0 var(--pl-space-2);color:var(--dsw-alias-label-secondary);font-weight:400}
-.pl-inbox-bar-parts{display:flex;align-items:center;min-width:0;overflow:hidden;white-space:nowrap}
-.pl-inbox-bar-part,.pl-inbox-bar-count,.pl-inbox-bar-empty{flex:none;color:var(--dsw-alias-label-secondary);font-weight:400;font-size:var(--pl-font-xs)}
-.pl-inbox-collapse{display:inline-flex;align-items:center;gap:var(--pl-space-1);flex:none;height:20px;padding:0 var(--pl-space-2);border:1px solid var(--dsw-alias-border-l1);border-radius:var(--pl-radius-1);background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:var(--pl-font-xs);cursor:pointer}
-.pl-inbox-collapse:hover{color:var(--dsw-alias-label-primary);border-color:var(--dsw-alias-border-l2)}
 .pl-inbox-filters{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-start;gap:var(--pl-space-1);flex:0 0 auto;padding:var(--pl-space-1) var(--pl-space-3) var(--pl-space-2)}
 .pl-inbox-sep{flex:0 0 auto;width:1px;height:16px;margin:0 var(--pl-space-1);background:var(--dsw-alias-border-l2)}
 .pl-inbox-chip{display:inline-flex;align-items:center;flex:none;height:22px;padding:0 var(--pl-space-2);border:1px solid var(--dsw-alias-border-l1);border-radius:var(--pl-radius-1);background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:var(--pl-font-xs);white-space:nowrap;cursor:pointer}
 .pl-inbox-chip:hover{border-color:var(--dsw-alias-border-l2);color:var(--dsw-alias-label-primary)}
 .pl-inbox-chip.on{background:var(--dsw-alias-brand-primary);border-color:var(--dsw-alias-brand-primary);color:var(--dsw-alias-bg-base)}
 /* 调整 24：卡片左对齐流式排列——每张至少 --pl-inbox-card-min、至多 --pl-inbox-card-max，在一行里拉伸填满；放不下就换行。 */
-.pl-inbox-dock-cards{flex:1 1 auto;min-height:0;overflow:auto;display:flex;flex-wrap:wrap;align-items:flex-start;align-content:flex-start;justify-content:flex-start;gap:var(--pl-space-2);padding:var(--pl-space-2) var(--pl-space-3) var(--pl-space-3)}
-.pl-inbox-dock .pl-inbox-card{flex:1 1 var(--pl-inbox-card-min);width:auto;min-width:var(--pl-inbox-card-min);max-width:var(--pl-inbox-card-max)}
-.pl-inbox-dock-none{padding:var(--pl-space-4);color:var(--dsw-alias-label-secondary);font-size:var(--pl-font-sm);text-align:center}
-.pl-inbox-grip{position:absolute;top:-6px;left:0;right:0;height:11px;z-index:3;cursor:row-resize;touch-action:none;background:transparent}
-.pl-inbox-grip::after{content:"";position:absolute;top:5px;left:0;right:0;height:1px;background:var(--dsw-alias-border-l1);transition:background var(--pl-dur-1)}
-.pl-inbox-grip:hover::after,.pl-inbox-grip.on::after{top:4px;height:3px;border-radius:2px;background:var(--dsw-alias-brand-primary)}
 /* 减少动态效果：头部栏的悬停底色不过渡 */
-@media (prefers-reduced-motion: reduce){button.pl-inbox-bar,div.pl-inbox-bar[role="button"]{transition:none}}
-.pl-inbox-dock.resizing{user-select:none}
-.pl-inbox-dock.resizing .pl-inbox-dock-cards{pointer-events:none}
 /* ── 待决策卡（轻询问 / 重决策 / 受阻）────────────────────────────────────────
    三类卡片共用同一套结构与样式，只有强调色与文案不同：每张卡按 kind 设一个 --pl-inbox-accent，
    下面每条规则都读它。改观感只改这里，不用再逐类加规则。 */
