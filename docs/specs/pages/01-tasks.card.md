@@ -3,7 +3,7 @@
 - 页面标识：`tasks`
 - 路由：工作区面板 `tab=tasks`
 - 入口文件：`src/client/features/tasks/TasksView.tsx`
-- 最后更新：2026-12-22（T018、T019）
+- 最后更新：2026-12-23（T025）
 
 ## 定位
 
@@ -13,14 +13,15 @@
 
 - 谁能进：DSH 宿主内可见；依赖当前会话所属工作区。
 - 从哪来：宿主侧栏的 PiLine 面板；`/piline-tasks` 命令的提示。
-- 离开去：任务详情抽屉（看环节、文件、Task Note）；工作流页（点任务所属工作流）；环节卡片上的 Agent 头像或名字直达对应会话。
+- 离开去：任务详情抽屉（看环节、文件、Task Note）；工作流页（点任务所属工作流）；抽屉「节点流程」环节卡与负责人浮层直达对应会话。
 - 不包含：人工裁决的提交入口（在 06 待决策）。
 
 ## 长期不变量
 
 - 耗时口径：一个环节的耗时＝从开始到结束总共消耗的时间；未完成算到现在，没开工不显示。（v0.5 调整轮 4 拍板 D7、调整轮 9）
 - 耗时用复合单位显示。（`docs/specs/DESIGN.md` §7）
-- 同一时间只展开一个任务；任务列表底部预留固定空白，保证最后一行展开后显示完整。（v0.5 调整 4.2a、调整轮 25 第 3 条）
+- 点任务行空白＝单行选中（再点同一行收起，点别行转移），选中行底边出细跑道、小人叠加行上，不增行、不改变列表行高；等待人打坐、完成插旗、其余奔跑；小人矩形与编号／标题／进度／负责人四格文字矩形交集为 0；点标题／编号／负责人／进度不触发行选中。（T025，验收契约 `.piline/tasks/261222-T025/验收/T025.md` §1 AC-1/AC-4/AC-5、§0.3 D-S2-3）
+- 任务列表底部预留固定空白，保证最后一行选中后显示完整。（v0.5 调整 4.2a 原条目；展开行取消后去留为 T025 待定项 T1，等 S4 人裁决）
 - 查询类刷新不触发整页重载。（`AGENTS.md` §5-R2）
 - 任务列表默认按工作流分组、分组模式与筛选按工作区记住：缺省按工作流正序；分组模式、组间方向与状态／版本／模块／优先级四项筛选按工作区记住（偏好键 `piline.wt.<工作区 id>`），不影响其他工作区。从没切换过的用户打开任务页，看到的样子与引入筛选分组前一致。（T020，2026-12-22 Geeson 定稿）
 - 筛选先于分组：四项筛选与搜索词在所有分组模式下生效。（T020）
@@ -28,11 +29,13 @@
 - 分组为「无」时不显示组标题、任务平铺；倒序只反转组的先后，「未填写」组恒排最后；看板视图不显示「分组」按钮，也不受分组模式影响。（T020）
 - 测试锚点（验收契约 `.piline/tasks/261222-T020/验收/T020.md` §0.3）：`tasks-filter-{cycle,module,priority}` 及 `-menu`、`tasks-filter-option`、`tasks-group-button`、`tasks-group-menu`、`tasks-group-sort`、`tasks-group-option`、`tasks-group-head`、`tasks-task-row`、`tasks-empty-clear`、`tasks-view-board`、`tasks-view-list`。（T020）
 - 任务描述与 Task Note 的值按 Markdown 渲染，渲染容器不叠加 `pre-wrap`（叠了会把标签间换行再显示一次）。（T018）
-- 宽表任务行前没有三角展开列（任务编号是第一列）；点行内空白仍可展开／收起，点任务标题仍是打开详情侧栏；窄屏卡片视图的三角展开控件保留。（T022）
+- 宽表任务行前没有三角展开列（任务编号是第一列）；点行内空白仍可展开／收起，点任务标题仍是打开详情侧栏。（T022；窄屏三角展开控件已随 T025 取消）
 - 宽表行内每一格内容上下居中：格内直接子元素统一 `vertical-align:middle`，同格与同行偏差 ≤1.5px。（T022）
+- 点任务行「进度」＝打开抽屉并切到「节点流程」页签，同时更新页签记忆；点标题打开抽屉走记忆页签，从未点过进度的会话走基线默认页签。（T025 D-S2-1，验收契约 §0.3）
+- 抽屉「节点流程」页签＝纵向环节卡（无画布、无流程图），卡间只有图标级箭头；每卡序号、环节名、状态、负责人、说明齐全，已开工见开始时间、已完成另见完成时间与耗时，未开工不显示时间量；当前环节 `aria-current="step"` 唯一。（T025，验收契约 §1 AC-3）
+- 负责人字段悬停约 1 秒或点击出会话浮层（L1 会话＋已开工环节会话），点条目直达聊天窗口；Esc／点外关闭；浮层打开期间行空白点击只关浮层不选中。（T025，验收契约 §1 AC-6）
 - 任务详情侧栏的「点外关闭」限定在插件页作用域：点 DSH 会话区／输入框／左栏不收；决策弹框及其遮罩（`.pl-overlay-host`）算内部；面板内空白、关闭按钮、Esc、点其他任务照常收。（T022，修复台账 TD-T018-03）
-- 环节卡带两态节奏：默认态 hover 只轻微高亮（`.is-warm`）不出大卡；鼠标进入卡带满 1 秒（`--pl-track-arm-ms`）进入「一碰就展开」，卡带内换卡不重新计时；离开整条卡带满 1 秒（`--pl-track-disarm-ms`）回默认态；键盘聚焦立即出大卡。（T022）
-- 测试锚点（验收契约 `.piline/tasks/261222-T022/验收/T022.md` §0）：`tasks-task-row`、`tasks-task-cell`、`tasks-drawer`、`node-track`、`node-track-card`、`pl-dyn-error`、`pl-dyn-timeline`。（T022）
+- 测试锚点（验收契约 `.piline/tasks/261222-T025/验收/T025.md` §0.2）：`tasks-task-row`（带 `data-task-id`、`aria-selected`、`data-node-count`、`data-current-index`）、`tasks-row-track`、`tasks-row-runner`（`data-node-index`、`data-pose`）、`tasks-progress-button`、`tasks-drawer`、`tasks-drawer-tab`（`data-key`）、`tasks-flow-list`、`tasks-flow-card`（`data-index`，当前环节 `aria-current="step"`）、`tasks-flow-arrow`、`tasks-owner-button`、`tasks-owner-popover`、`tasks-owner-session`（`data-session-id`）、`tasks-task-cell`、`pl-dyn-error`、`pl-dyn-timeline`。（T025）
 - 「动态」页签取数必须带会话号（`sessionId`）——不带会落到注册清单第一个工作区，任务必 not-found。（T022，修复台账 TD-T019-04 场景）
 - 分组行在筛选/搜索生效时默认展开但可手动折叠（再点恢复），筛选/搜索条件变化后回到默认展开；未筛选时沿用 T020 默认。（T022 §9.A C-42）
 - 动态页签消息＝头像左列（头像上、名字下 `pl-dyn-avatar`/`pl-dyn-name`）＋气泡右；meta 行（类型标签＋对象＋环节名＋时间，`pl-dyn-meta`）在气泡外上方，气泡内不再出现标签/对象/时间；气泡第一行＝标题/一行摘要，默认折叠，`pl-dyn-msg-expand` 原地展开／收起（`aria-expanded` 挂 `pl-dyn-msg`，无二级折叠）；对象规则：面向人 `@你`、互问 `@被问 Agent` 带小头像、裁决/无接收方不写。（T022 §9.B C-43）
