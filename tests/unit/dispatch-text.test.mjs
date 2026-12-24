@@ -193,18 +193,20 @@ test('the machine block round-trips a deep envelope byte-for-honest (JSON.parse 
 
 test('ask.answered 把逐题答案放在人读得懂的区域，不只是藏在机器块里（Lead 补：这是 Agent 最需要据此行动的消息）', async () => {
   const { formatDispatchText, MACHINE_BLOCK_MARK } = await import('../../lib/host/domain/dispatch-message.js');
-  const env = { protocol: 'piline/1', dispatchId: 'd1', type: 'ask.answered', taskId: 't1', nodeId: 'n1', revision: 3, actor: 'engine', target: { sessionId: 's', role: 'L1' }, createdAt: 1,
-    payload: { messageId: 'b1', batchLabel: 'T011-1', receipt: '已记录 T011-1：1-A、2-A', via: 'panel',
-      // the REAL answers[] shape from interaction.ts: { seq, title, answer, ... }
-      answers: [{ seq: 1, title: '界面配色用深色还是浅色？', selected: ['深色'], text: '' }, { seq: 2, title: '卡片宽度合适吗？', selected: ['合适'], text: '稍微再宽一点' }] } };
-  const text = formatDispatchText(env, { display_id: 'T011', title: '预览' });
-  const human = text.split(MACHINE_BLOCK_MARK)[0];
-  assert.ok(human.includes('第 1 题「界面配色用深色还是浅色？」：深色'), 'question 1 with its title and selected option is in the readable block');
-  assert.ok(human.includes('第 2 题「卡片宽度合适吗？」：合适；稍微再宽一点'), 'question 2 joins the option and the free-text supplement');
-  // answers still round-trip in the machine block
-  const block = JSON.parse(text.split(MACHINE_BLOCK_MARK)[1]);
-  assert.deepEqual(block.payload.answers, env.payload.answers);
+  const env = { protocol: 'piline/1', dispatchId: 'd1', type: 'ask.answered', taskId: 't1', nodeId: 'n1', revision: 3, actor: 'engine', target: { sessionId: 's', role: 'L1' }, createdAt: 1 };
+  const answers = [{ seq: 1, title: '界面配色用深色还是浅色？', selected: ['深色'], text: '' }, { seq: 2, title: '卡片宽度合适吗？', selected: ['合适'], text: '稍微再宽一点' }];
+  // the REAL answers[] shape from interaction.ts notifyAsker: { seq, title, answer }，answer = askAnswerText(selected, text)
+  const real = { messageId: 'b1', batchLabel: 'T011-1', receipt: '已记录 T011-1：1-A、2-A', via: 'panel', answers: answers.map(({ seq, title, selected, text }) => ({ seq, title, answer: [selected.join('；'), text ? `补充：${text}` : ''].filter(Boolean).join('｜') })) };
+  const legacy = { ...real, answers };
+  for (const [label, payload] of [['answer 键（生产方实际写法）', real], ['selected/text 键（旧形态兼容）', legacy]]) {
+    const text = formatDispatchText({ ...env, payload }, { display_id: 'T011', title: '预览' });
+    const human = text.split(MACHINE_BLOCK_MARK)[0];
+    assert.ok(human.includes('第 1 题「界面配色用深色还是浅色？」：深色'), `${label}: question 1 with its title and selected option is in the readable block`);
+    assert.ok(human.includes(label.startsWith('answer') ? '第 2 题「卡片宽度合适吗？」：合适｜补充：稍微再宽一点' : '第 2 题「卡片宽度合适吗？」：合适；稍微再宽一点'), `${label}: question 2 joins the option and the free-text supplement`);
+    assert.ok(!human.includes('（未作答）'), `${label}: answered questions are never shown as unanswered`);
+    assert.deepEqual(JSON.parse(text.split(MACHINE_BLOCK_MARK)[1]).payload.answers, payload.answers);
+  }
   // a malformed answers entry is skipped, not printed as garbage
-  const bad = formatDispatchText({ ...env, payload: { ...env.payload, answers: [null, { seq: 3 }, 'x'] } }, null);
+  const bad = formatDispatchText({ ...env, payload: { ...real, answers: [null, { seq: 3 }, 'x'] } }, null);
   assert.ok(!/null|undefined|\[object/.test(bad.split(MACHINE_BLOCK_MARK)[0]), 'no null/undefined/[object Object] leaks into the readable block');
 });

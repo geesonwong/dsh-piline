@@ -125,7 +125,8 @@ export function DecisionPanel(props: UiRow) {
   const node = (isGate || isBlocked) && task ? (task.nodes || []).find((n: UiRow) => n.id === target.nodeId) : null;
   const agentName = (id: string) => (state?.agents || []).find((a: UiRow) => a.id === id)?.displayName || (state?.agents || []).find((a: UiRow) => a.id === id)?.name || id;
   /* 改派只列本任务里**有会话**的 L2 Agent，并排除当前责任人。 */
-  const reassignable = isBlocked && task ? (task.instances || []).filter((i: UiRow) => i.kind === 'L2' && i.agentId && i.agentId !== node?.assigneeAgentId).map((i: UiRow) => ({ agentId: i.agentId, name: agentName(i.agentId) })) : [];
+  /* 可改派对象来自整体状态里的会话实例（按本任务过滤）；任务对象上没有 instances（快照任务不带该字段，读了恒为空）。 */
+  const reassignable = isBlocked && task ? ((state?.instances || []) as UiRow[]).filter((i: UiRow) => i.kind === 'L2' && i.taskId === task.id && i.agentId && i.agentId !== node?.assigneeAgentId).map((i: UiRow) => ({ agentId: i.agentId, name: agentName(i.agentId) || String(i.agentName || i.agentId) })) : [];
   const batch = isBatch ? (state?.asks || []).filter((m: UiRow) => m.batchId === target.batchId && m.status !== 'answered').sort((a: UiRow, b: UiRow) => (a.seq || 0) - (b.seq || 0)) : [];
   const cur = batch[step] || batch[0] || null, curDraft = cur ? (drafts[cur.id] || { selected: [], text: '' }) : { selected: [], text: '' }, asker = target.fromName || cur?.batchFromName || cur?.fromName || 'Agent';
   /* 去会话回答：只看这组提问自己的发问 Agent 运行时会话 id（repo 投影的 actorRuntimeSessionId）。 */
@@ -201,11 +202,12 @@ export function DecisionPanel(props: UiRow) {
   /* C-38.3（S4 第 6 轮 §二）：发起人与停靠卡来源一致——等待＝任务负责人（owner），受阻＝环节执行者。 */
   const ownerAgent = !isBatch && task ? (state?.agents || []).find((a: UiRow) => a.id === task.l1AgentId) : null;
   const agentLabel = isBatch ? asker : (isBlocked ? (node?.assigneeName || task?.ownerName || 'Agent') : (task?.ownerName || 'Agent'));
-  const assigneeAgent = isBlocked ? (state?.agents || []).find((a: UiRow) => a.id === node?.assigneeAgentId) : ownerAgent;
   const nodeSeq = !isBatch && task && node ? steps.indexOf(node) + 1 : 0;
+  /* 头像以环节上记录的负责人为准（任务实例化时直接带的种子与底色，2026-12-10 修复口径）；Agent 列表查不到时也不退回「按名字生成」。 */
+  const assigneeAvatar = isBlocked ? { avatarSeed: node?.assigneeAvatarSeed as string | undefined, avatarColor: node?.assigneeAvatarColor as string | undefined } : { avatarSeed: ownerAgent?.avatarSeed, avatarColor: ownerAgent?.avatarColor };
   const cardId = isBatch ? String(cur?.batchLabel || target.batchId || '') : (task && node ? `${task.displayId}-${nodeSeq}` : '');
   const infoRow = (<div className="pl-dp-info">
-    <span className="pl-dp-agent" data-testid="decision-dialog-agent"><Avatar agent={{ name: agentLabel, displayName: agentLabel, avatarSeed: String((isBatch ? cur?.actorSeed : assigneeAgent?.avatarSeed) || agentLabel || 'default'), avatarColor: isBatch ? undefined : (assigneeAgent?.avatarColor || undefined) }} size={20} />{agentLabel}</span>
+    <span className="pl-dp-agent" data-testid="decision-dialog-agent"><Avatar agent={{ name: agentLabel, displayName: agentLabel, avatarSeed: String((isBatch ? cur?.actorSeed : assigneeAvatar.avatarSeed) || agentLabel || 'default'), avatarColor: (isBatch ? cur?.actorColor : assigneeAvatar.avatarColor) || undefined }} size={20} />{agentLabel}</span>
     {cardId ? <span className="pl-dp-cardid" data-testid="decision-dialog-card-id">{cardId}</span> : null}
     {isBatch && cur ? <span className="pl-dp-step" data-testid="decision-dialog-step">{tr('dp.batchStep', { n: cur.seq || step + 1, total: batch.length })}</span> : null}
   </div>);

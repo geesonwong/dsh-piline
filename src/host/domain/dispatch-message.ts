@@ -78,10 +78,10 @@ const reworkLines = (rework: unknown): string[] => {
 
 const answerLines = (answers: unknown): string[] => Array.isArray(answers) ? answers.flatMap(a => {
   if (!a || typeof a !== 'object') return [];
-  const r = a as Record<string, unknown>, seq = Number(r.seq), title = asText(r.title), sel = listText(r.selected), txt = asText(r.text);
-  if (!seq && !title && !sel && !txt) return [];
-  const head = Number.isFinite(seq) && seq > 0 ? `第 ${seq} 题` : '答', choice = [sel,
-    txt].filter(Boolean).join('；');
+  /* 生产方（interaction.ts notifyAsker）写的是 answer（askAnswerText 合成串）；selected/text 是旧形态，兼容读取。 */
+  const r = a as Record<string, unknown>, seq = Number(r.seq), title = asText(r.title), ans = asText(r.answer), sel = listText(r.selected), txt = asText(r.text);
+  if (!seq && !title && !ans && !sel && !txt) return [];
+  const head = Number.isFinite(seq) && seq > 0 ? `第 ${seq} 题` : '答', choice = ans || [sel, txt].filter(Boolean).join('；');
   return [[head + (title ? `「${title}」` : ''), choice || '（未作答）'].filter(Boolean).join('：')];
 }) : [];
 

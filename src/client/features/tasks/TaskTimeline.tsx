@@ -28,11 +28,16 @@ const plainLength = (text: string) => text.replace(/[#>*_`~[\]()|-]|\s+/g, '').l
 export const needFold = (text: string): boolean => plainLength(text) > FOLD_CHARS || (text.match(/\n/g) || []).length >= FOLD_LINES;
 const stripTitle = (t: string) => String(t || '').replace(/^\[(info|warn)\]\s*/, '');
 const AGENT_FALLBACK = { name: '', displayName: '', avatarSeed: 'default' };
-const humanAgentOf = (sessionId?: string): UiRow => {
-  const h = (cacheFor('workspace', sessionId || '').state?.agents || []).find((x: UiRow) => x.name === 'human');
-  return { ...AGENT_FALLBACK, name: h?.name || 'human', displayName: h?.displayName || 'human', avatarSeed: String(h?.avatarSeed || 'human'), avatarColor: h?.avatarColor || undefined } as UiRow;
-};
-const agentOf = (seed: unknown, name: string): UiRow => ({ ...AGENT_FALLBACK, name, displayName: name, avatarSeed: String(seed || 'default') });
+/* 真人取工作区 Agent 列表里 name==='human' 的那一个（按会话取缓存）；找不到 → null：调用处不画头像，显示名走 humanFallbackName()，不再出现字面 human。 */
+export const humanAgentOf = (sessionId?: string): UiRow | null =>
+  (cacheFor('workspace', sessionId || '').state?.agents || []).find((x: UiRow) => x.name === 'human') || null;
+export const HUMAN_FALLBACK_KEY = 'tasks.tl.humanFallback';
+export const humanFallbackName = (): string => tr(HUMAN_FALLBACK_KEY);
+/* @对象（消息发给谁）：有真人 → 名字＋头像；没有真人 → 只显示兜底名，不画假头像。 */
+const humanNameOf = (human: UiRow | null) => (human ? String(human.displayName || human.name || '') : humanFallbackName());
+const HumanTarget = ({ human }: { human: UiRow | null }) => <span className="pl-tl-target" data-testid="pl-dyn-target">@{humanNameOf(human)}{human ? <Avatar agent={human} size={14} /> : null}</span>;
+/* 头像种子与底色都取投影里保存的值（与 Agent 配置一致）；底色缺失才退回按名字推导。 */
+const agentOf = (seed: unknown, name: string, color?: unknown): UiRow => ({ ...AGENT_FALLBACK, name, displayName: name, avatarSeed: String(seed || name || 'default'), avatarColor: (color as string | undefined) || undefined });
 
 const blockAt = (b: Block): number => atOf(b.kind === 'verdict' ? (b.delivery || (b.verdict as UiRow)) : b.item);
 type Block = { kind: 'msg'; item: UiRow } | { kind: 'ask'; rows: UiRow[]; item: UiRow } | { kind: 'verdict'; delivery: UiRow | null; verdict: UiRow | null } | { kind: 'sys'; rows: UiRow[]; item: UiRow };
@@ -211,12 +216,12 @@ function TalkReply({ agent, avatarName, title, body, at }: { agent: UiRow | null
 
 /* 通知/预警（C-47.8）：Agent 发出的走 Talk A/B/C（对象 @Geeson）；引擎产生的保持现状——无头像气泡（noside），B 行 hover 只出环节。
    标题+正文都存在且不同文 → 标题→分割线→正文→展开；只有标题 → 标题完整显示、无分割线/展开；只有正文 → 正文直接显示。 */
-function NoticeMessage({ item, humanExpr }: { item: UiRow; humanExpr: UiRow | null }) {
+function NoticeMessage({ item, sessionId }: { item: UiRow; sessionId?: string }) {
   const hasActor = Boolean(item.actorName);
-  const agent = hasActor ? agentOf(item.actorSeed, String(item.actorName || '')) : null;
+  const agent = hasActor ? agentOf(item.actorSeed, String(item.actorName || ''), item.actorColor) : null;
   const { effTitle, effBody } = dedupeTitleBody(stripTitle(String(item.title || '')), String(item.body || ''));
-  const human = humanExpr || humanAgentOf();
-  const target = hasActor ? <span className="pl-tl-target" data-testid="pl-dyn-target">@{human.displayName}<Avatar agent={human} size={14} /></span> : undefined;
+  const human = humanAgentOf(sessionId);
+  const target = hasActor ? <HumanTarget human={human} /> : undefined;
   return <TalkMessage kind={item.kind} tag={tr(KIND_TAG[String(item.kind)] || 'tasks.tl.tagNotice')} agent={agent} avatarName={String(item.actorName || '')} at={atOf(item)} title={effTitle} body={effBody} foldable={Boolean(effBody)} target={target} node={item.nodeName} className={'lv-' + String(item.level || 'info')} />;
 }
 
@@ -226,7 +231,7 @@ function AskCard({ rows, taskId, sessionId }: { rows: UiRow[]; taskId: string; s
   const sorted = rows.slice().sort((x: UiRow, y: UiRow) => (x.seq || 0) - (y.seq || 0)), first = sorted[0], open = rows.some((r) => r.status === 'pending'), expired = !open && rows.some((r) => r.status === 'expired');
   /* 已作答的提问不再显示状态行（分隔线＋「已回答」标记）：回复气泡已给出答案与时间。 */
   const statusKey = open ? 'tasks.tl.askPending' : expired ? 'tasks.tl.askExpired' : '';
-  const fromName = String(first.actorName || ''), agent = agentOf(first.actorSeed, fromName);
+  const fromName = String(first.actorName || ''), agent = agentOf(first.actorSeed, fromName, first.actorColor);
   const human = humanAgentOf(sessionId);
   const title = plainText(first.title);
   /* 展开态正文（结构化）：第一题只出描述（标头已是其标题，不重复）；其余题带题号标题；选项恢复字母/文案/建议标/多选提示。 */
@@ -241,10 +246,10 @@ function AskCard({ rows, taskId, sessionId }: { rows: UiRow[]; taskId: string; s
   </div>) : undefined;
   const answered = rows.filter((r) => r.status === 'answered' && r.replyText);
   const replyMd = answered.map((q) => (rows.length > 1 ? `**${q.seq}.** ` : '') + String(q.replyText || '')).join('\n\n');
-  const reply = answered.length ? <TalkReply agent={human} avatarName={human.displayName} title={summaryOf(answered[0].replyText)} body={replyMd} at={Number(answered[answered.length - 1].repliedAt || answered[answered.length - 1].at || 0)} /> : null;
+  const reply = answered.length ? <TalkReply agent={human} avatarName={humanNameOf(human)} title={summaryOf(answered[0].replyText)} body={replyMd} at={Number(answered[answered.length - 1].repliedAt || answered[answered.length - 1].at || 0)} /> : null;
   return (<React.Fragment>
     <TalkMessage kind="ask" tag={tr('tasks.tl.tagAsk')} agent={agent} avatarName={fromName} at={atOf(first)} title={title} body="" bodyNode={bodyNode} foldable={true} reply={reply}
-      target={<span className="pl-tl-target" data-testid="pl-dyn-target">@{human.displayName}<Avatar agent={human} size={14} /></span>} node={first.nodeName} />
+      target={<HumanTarget human={human} />} node={first.nodeName} />
     {statusKey ? <div className="pl-tl-status" data-testid="pl-dyn-msg-status">{tr(statusKey)}{open ? <button type="button" className="pl-a-link pl-tl-goto" data-testid="pl-dyn-goto-answer" onClick={() => decisionBus.open({ kind: 'askBatch', batchId: first.batchId, taskId, fromName })}>{tr('inbox.openAsk')}</button> : null}</div> : null}
   </React.Fragment>);
 }
@@ -254,30 +259,30 @@ function ConsultBubble({ item }: { item: UiRow }) {
   const who = String(item.targetAgentName || ''), node = String(item.targetNodeName || '');
   const replied = Boolean(item.replyText);
   const statusKey = replied ? '' : item.status === 'unroutable' ? 'tasks.tl.consultUnroutable' : 'tasks.tl.consultPending';
-  const agent = agentOf(item.actorSeed, String(item.actorName || ''));
+  const agent = agentOf(item.actorSeed, String(item.actorName || ''), item.actorColor);
   const { effTitle, effBody } = dedupeTitleBody(String(item.title || ''), String(item.body || ''));
-  const replyAgent = who ? agentOf(item.targetAgentSeed, who) : null;
+  const replyAgent = who ? agentOf(item.targetAgentSeed, who, item.targetAgentColor) : null;
   const reply = replied ? <TalkReply agent={replyAgent} avatarName={who || node} title={summaryOf(item.replyText)} body={String(item.replyText || '')} at={Number(item.repliedAt || item.at || 0)} /> : null;
   return (<React.Fragment>
     <TalkMessage kind="consult" tag={tr('tasks.tl.tagConsult')} agent={agent} avatarName={String(item.actorName || '')} at={atOf(item)} title={effTitle} body={effBody} foldable={plainOf(effBody).length > 90} reply={reply}
-      target={<span className="pl-tl-target" data-testid="pl-dyn-target">@{who}<Avatar agent={agentOf(item.targetAgentSeed, who)} size={14} /></span>} node={item.nodeName} />
+      target={<span className="pl-tl-target" data-testid="pl-dyn-target">@{who}<Avatar agent={agentOf(item.targetAgentSeed, who, item.targetAgentColor)} size={14} /></span>} node={item.nodeName} />
     {statusKey ? <div className="pl-tl-status" data-testid="pl-dyn-msg-status">{tr(statusKey)}{item.status === 'unroutable' ? <span className="pl-muted"> · {tr('tasks.tl.consultNoSession')}</span> : null}</div> : null}
   </React.Fragment>);
 }
 
 const VERDICT_KEY: Record<string, string> = { approve: 'tasks.tl.verdictApprove', rework: 'tasks.tl.verdictRework', abort: 'tasks.tl.verdictAbort', feedback: 'tasks.tl.verdictFeedback' };
 /* 交付（执行 Agent @Geeson）与裁决（工作区 human 发出；B 行 hover 只显环节不显 @对象——C-47.6 2-B）拆两条独立消息。 */
-function VerdictMessages({ delivery, verdict, taskId, humanAgent }: { delivery: UiRow | null; verdict: UiRow | null; taskId: string; humanAgent: UiRow | null }) {
-  const human = humanAgent || humanAgentOf();
-  const dNode = delivery ? (<TalkMessage kind="delivery" tag={tr('tasks.tl.tagDelivery')} agent={agentOf(delivery.actorSeed, String(delivery.actorName || ''))} avatarName={String(delivery.actorName || '')} at={atOf(delivery)}
+function VerdictMessages({ delivery, verdict, taskId, humanAgent, sessionId }: { delivery: UiRow | null; verdict: UiRow | null; taskId: string; humanAgent: UiRow | null; sessionId?: string }) {
+  const human = humanAgent || humanAgentOf(sessionId);
+  const dNode = delivery ? (<TalkMessage kind="delivery" tag={tr('tasks.tl.tagDelivery')} agent={agentOf(delivery.actorSeed, String(delivery.actorName || ''), delivery.actorColor)} avatarName={String(delivery.actorName || '')} at={atOf(delivery)}
     title={summaryOf(delivery.evidence)} body={String(delivery.evidence || '')} foldable={true} className={Number(delivery.waitingHuman) ? 'waiting' : ''}
-    target={<span className="pl-tl-target" data-testid="pl-dyn-target">@{human.displayName}<Avatar agent={human} size={14} /></span>} node={delivery.nodeName} />) : null;
+    target={<HumanTarget human={human} />} node={delivery.nodeName} />) : null;
   const vTag = tr(VERDICT_KEY[String(verdict?.verdict || '')] || 'tasks.tl.tagVerdict');
   const vText = plainOf(verdict?.verdictText), vNote = plainOf(verdict?.note);
   const vEmpty = !((vText && vText !== vTag) || vNote);
   const vTitle = vText && vText !== vTag ? String(verdict?.verdictText) : '';
   const vBody = vNote && !(vText && plainOf(verdict?.note).includes(vText)) ? String(verdict?.note) : '';
-  const vNode = verdict && !vEmpty ? (<TalkMessage kind="verdict" tag={vTag} agent={human} avatarName={human.displayName} at={atOf(verdict)} title={vTitle} body={vBody} foldable={false} node={verdict.nodeName} />) : null;
+  const vNode = verdict && !vEmpty ? (<TalkMessage kind="verdict" tag={vTag} agent={human} avatarName={humanNameOf(human)} at={atOf(verdict)} title={vTitle} body={vBody} foldable={false} node={verdict.nodeName} />) : null;
   return (<React.Fragment>{dNode}{vNode}{delivery && Number(delivery.waitingHuman) ? <div className="pl-tl-status" data-testid="pl-dyn-msg-status">{tr('tasks.tl.awaiting')}<button type="button" className="pl-a-link pl-tl-goto" data-testid="pl-dyn-goto-decide" onClick={() => decisionBus.open({ kind: 'gate', taskId, nodeId: delivery.nodeId })}>{tr('inbox.openGate')}</button></div> : null}</React.Fragment>);
 }
 function SystemRow({ rows }: { rows: UiRow[] }) {
@@ -368,11 +373,11 @@ export function TaskTimeline({ taskId, visible, liveTick, sessionId }: { taskId:
       {error ? <div className="pl-tl-state err" role="alert" data-testid="pl-dyn-error">{error}<button type="button" className="pl-button" data-testid="pl-dyn-retry" onClick={() => setAttempt(n => n + 1)}>{tr('common.retry')}</button></div> : null}
       {!loading && !error && !items.length ? <div className="pl-tl-state" data-testid="pl-dyn-empty">{tr('tasks.tl.empty')}</div> : null}
       {blocks.map((b, i) => (<React.Fragment key={b.kind + ':' + itemKey(b.kind === 'verdict' ? (b.delivery || (b.verdict as UiRow)) : b.item) + ':' + i}>{days[i] ? <div className="pl-tl-day" data-testid="pl-dyn-day">{days[i]}</div> : null}
-        {b.kind === 'msg' && b.item.kind === 'notice' ? <NoticeMessage item={b.item} humanExpr={(cacheFor('workspace', sessionId || '').state?.agents || []).find((a: UiRow) => a.name === 'human') || null} /> : null}
-        {b.kind === 'msg' && b.item.kind === 'warn' ? <NoticeMessage item={b.item} humanExpr={(cacheFor('workspace', sessionId || '').state?.agents || []).find((a: UiRow) => a.name === 'human') || null} /> : null}
+        {b.kind === 'msg' && b.item.kind === 'notice' ? <NoticeMessage item={b.item} sessionId={sessionId} /> : null}
+        {b.kind === 'msg' && b.item.kind === 'warn' ? <NoticeMessage item={b.item} sessionId={sessionId} /> : null}
         {b.kind === 'msg' && b.item.kind === 'consult' ? <ConsultBubble item={b.item} /> : null}
         {b.kind === 'ask' ? <AskCard rows={b.rows} taskId={taskId} sessionId={sessionId} /> : null}
-        {b.kind === 'verdict' ? <VerdictMessages delivery={b.delivery} verdict={b.verdict} taskId={taskId} humanAgent={(cacheFor('workspace', sessionId || '').state?.agents || []).find((a: UiRow) => a.name === 'human') || null} /> : null}
+        {b.kind === 'verdict' ? <VerdictMessages delivery={b.delivery} verdict={b.verdict} taskId={taskId} humanAgent={humanAgentOf(sessionId)} sessionId={sessionId} /> : null}
         {b.kind === 'sys' ? <SystemBlock rows={b.rows} /> : null}
       </React.Fragment>))}
     </div>

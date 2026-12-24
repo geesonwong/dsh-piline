@@ -299,6 +299,20 @@ export interface OwnerPopoverSession {
   agent: { name?: string; displayName?: string; avatarSeed?: string; avatarColor?: string; kind?: string };
 }
 
+/** 任务快照里的负责人头像：真 Agent 不在列表（如已软删）时的唯一兜底来源。
+    不再按名字 / id 现算头像；kind 取快照 ownerKind，不写死 human。形状与 OwnerPopoverSession.agent 一致。 */
+export type OwnerSnapshot = { name: string; displayName: string; avatarSeed?: string; avatarColor?: string; kind?: string };
+export function ownerSnapshotOf(task: unknown): OwnerSnapshot {
+  const t = (task ?? {}) as { l1AgentId?: unknown; ownerName?: unknown; ownerAvatarSeed?: unknown; ownerAvatarColor?: unknown; ownerKind?: unknown };
+  const name = String(t.ownerName || t.l1AgentId || '');
+  return {
+    name, displayName: name,
+    avatarSeed: t.ownerAvatarSeed == null ? undefined : String(t.ownerAvatarSeed),
+    avatarColor: t.ownerAvatarColor == null ? undefined : String(t.ownerAvatarColor),
+    ...(t.ownerKind ? { kind: String(t.ownerKind) } : {}),
+  };
+}
+
 /** 会话列表口径（契约 C-12）：L1 会话 ＋ 已开工环节的会话；会话 id 解析与环节卡同源（trackSessionIdOf）。 */
 export function ownerPopoverSessions(task: unknown, agents: unknown, instances: unknown): OwnerPopoverSession[] {
   const out: OwnerPopoverSession[] = [];
@@ -308,14 +322,16 @@ export function ownerPopoverSessions(task: unknown, agents: unknown, instances: 
   const t = task as { l1AgentId?: unknown; ownerName?: unknown } | null;
   if (l1sid) {
     const a = agentOf(t?.l1AgentId) as { displayName?: string; name?: string; avatarSeed?: string; avatarColor?: string } | null;
-    out.push({ sessionId: l1sid, label: nameOf(a) || String(t?.ownerName || 'L1'), sub: '', agent: a || { name: String(t?.ownerName || 'L1'), displayName: String(t?.ownerName || 'L1'), kind: 'human' } });
+    out.push({ sessionId: l1sid, label: nameOf(a) || String(t?.ownerName || 'L1'), sub: '', agent: a || ownerSnapshotOf(t) });
   }
   const nodes = Array.isArray((task as { nodes?: unknown })?.nodes) ? ((task as { nodes?: unknown[] }).nodes as Record<string, unknown>[]) : [];
   for (const n of nodes) {
     if (!n || n.nodeRole !== 'normal' || n.startedAt == null) continue;
     const sid = trackSessionIdOf(n as Parameters<typeof trackSessionIdOf>[0], instances);
     if (!sid) continue;
-    const agent = agentOf(n.assigneeAgentId || n.agentId) as { displayName?: string; name?: string; avatarSeed?: string; avatarColor?: string } | null;
+    const raw = agentOf(n.assigneeAgentId || n.agentId) as { displayName?: string; name?: string; avatarSeed?: string; avatarColor?: string } | null;
+    /* 头像以环节记录为准（任务节点直接带出的种子与底色），避免退回「按名字生成」。 */
+    const agent = raw || { name: String(n.assigneeName || ''), displayName: String(n.assigneeName || ''), avatarSeed: n.assigneeAvatarSeed as string | undefined, avatarColor: n.assigneeAvatarColor as string | undefined };
     const isHuman = String(n.kind || '') === 'human' || String(n.assigneeKind || '') === 'human';
     const label = isHuman ? String(n.assigneeName || '').trim() : nameOf(agent) || String(n.assigneeName || '').trim();
     out.push({ sessionId: sid, label: label || '—', sub: String(n.name || ''), agent: agent || { name: label, displayName: label, kind: 'human' } });

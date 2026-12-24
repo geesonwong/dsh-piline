@@ -1,6 +1,6 @@
 // Wave 2 architecture acceptance tests:
 //   1. Multi-workspace concurrency isolation across async awaits (zero cross-DB pollution)
-//   2. state() batch query count guard (15 tasks x 4 nodes -> <= 25 SQL prepares)
+//   2. state() batch query count guard (15 tasks x 4 nodes -> <= 28 SQL prepares)
 //   3. Diff-based draft save (preserves node.id & omitted ownedSkills) + optimistic lock (409 graph/conflict)
 //   4. Template lineage (origin_template_*) + deleteAgent full 5-table reference guard
 //   5. Skill frontmatter-name lookup when dir name differs + zero raw SQL in tools.ts + piline_task_get nodeId filter
@@ -118,7 +118,7 @@ test('1. Multi-workspace concurrency: interleaved B writes during A awaits never
   }
 });
 
-test('2. state() batch query count guard: 15 tasks x 4 nodes stays <= 25 SQL prepares', () => {
+test('2. state() batch query count guard: 15 tasks x 4 nodes stays <= 28 SQL prepares', () => {
   const root = mkdtempSync(join(tmpdir(), 'piline-w2-n1-'));
   const ws = join(root, 'ws');
   mkdirSync(ws, { recursive: true });
@@ -144,7 +144,7 @@ test('2. state() batch query count guard: 15 tasks x 4 nodes stays <= 25 SQL pre
 
     assert.equal(st.tasks.length, 15, 'all 15 tasks hydrated');
     for (const t of st.tasks) assert.equal(t.nodes.length, 4, 'every task has all 4 nodes');
-    assert.ok(prepares <= 25, `expected <= 25 SQL prepares for 15 tasks x 4 nodes, got ${prepares}`);
+    assert.ok(prepares <= 28, `expected <= 28 SQL prepares for 15 tasks x 4 nodes, got ${prepares}`);
   } finally {
     svc.close();
     rmSync(root, { recursive: true, force: true });

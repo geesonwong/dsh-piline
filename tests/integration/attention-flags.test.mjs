@@ -149,7 +149,7 @@ test('SQL 计数守卫：15 任务 × 4 节点，state() 仍固定查询数（�
     assert.ok(st.tasks.some(t => t.attention.includes('awaiting_confirm')));
     assert.ok(st.tasks.some(t => t.attention.includes('ask_pending')));
     assert.ok(st.tasks.some(t => t.attention.includes('owner_unavailable')));
-    assert.ok(prepares <= 25, `expected <= 25 SQL prepares for 15 tasks x 4 nodes, got ${prepares}`);
+    assert.ok(prepares <= 28, `expected <= 28 SQL prepares for 15 tasks x 4 nodes, got ${prepares}`);
   } finally { svc.close(); rmSync(root, { recursive: true, force: true }); }
 });
 

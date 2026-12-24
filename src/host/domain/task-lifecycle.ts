@@ -305,7 +305,7 @@ export function resolveBlockedDomain(wctx: WorkspaceContext, runtime: Row | null
     withImmediateTx(wctx.db, tx => {
       clearBlocked(tx, n, now, { status: 'completed', result: { verdict: 'skipped', by: 'human', reason: note || '人工跳过' } }, 'completed', 0);
       recordRevision(tx, { taskId: t.id, nodeId: n.id, eventType: 'node.skip', from: 'blocked', to: 'completed', note: `人工跳过受阻环节「${n.name}」${note ? `：${note}` : ''}`, actorKind: 'human' });
-      insertArtifact(tx, { taskId: t.id, nodeId: n.id, kind: 'decision', title: `跳过「${n.name}」`, body: `人工判定该环节可不做，流程继续。${note ? `说明：${note}` : ''}` });
+      insertArtifact(tx, { taskId: t.id, nodeId: n.id, kind: 'decision', title: `跳过「${n.name}」`, value: `人工判定该环节可不做，流程继续。${note ? `说明：${note}` : ''}` });
     });
   } else if (action === 'respawn') {
     /* 派生新会话（Geeson 2026-12-15）= 人确认放弃当前反复崩溃的执行会话：实例回到「无会话」，环节退回就绪，

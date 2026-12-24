@@ -12,6 +12,7 @@ import { StatusIcon, FolderGlyph, WsChevron, Svg, S } from '../../components/Ico
 import { TaskProgress } from '../../components/Avatar';
 import { ConfirmButton, FOCUSABLE, useDialogFocus, useScopeRect, scopedStyle } from '../../components/Modal';
 import { isCurrentTrackStatus, trackNodeTiming, trackSessionIdOf } from '../../lib/node-track';
+import { ownerSnapshotOf } from '../../lib/task-logic';
 import { flowDurationZh } from '../../lib/row-track';
 import { isClosedTaskStatus, taskStatusOf } from '../../../shared/status';
 import { isNoteKeyValid } from '../../../shared/note-key';
@@ -171,7 +172,7 @@ export function TaskDetailDrawer(props: UiRow) {
               title={tr(termUnsupported ? 'tasks.detail.terminateUnsupported' : 'tasks.detail.abortDanger')} armedTitle={tr('tasks.detail.abortTitle')} onConfirm={terminate} />
           </div></div>
         <h2 className="pl-a-title">{task.title}</h2>
-        <div className="pl-a-meta"><span className="pl-a-owner">{(leadAgent || task.ownerName) ? owner(leadAgent || { name: task.ownerName, displayName: task.ownerName }, null) : <span className="pl-muted">{tr('common.unassigned')}</span>}</span>
+        <div className="pl-a-meta"><span className="pl-a-owner">{(leadAgent || task.ownerName) ? owner(leadAgent || ownerSnapshotOf(task), null) : <span className="pl-muted">{tr('common.unassigned')}</span>}</span>
           <span className="pl-a-sep" aria-hidden="true">·</span><span className="pl-a-node" title={currentLabel}>{`${tr('tasks.colCurrent')} · ${currentLabel || tr('tasks.emptyValue')}`}</span>
           {primary ? <button className="pl-button primary" disabled={busy} title={primary.title} onClick={primary.run}>{primary.label}</button> : null}</div></div>
       {upgrade ? <div className="pl-drawer-upgrade" data-testid="pl-upgrade-preview"><div className="pl-dp-q">{tr('tasks.upgrade.title', { n: upgrade.toVersion })}</div><div className="pl-dp-note">{tr('tasks.upgrade.hint')}</div>
@@ -245,6 +246,8 @@ function DrawerFlow({ nodes, agents, instances, ctx, setToast }: { nodes: UiRow[
       const timing = trackNodeTiming(n), durText = flowDurationText(timing.durationMs);
       const statusWord = nodeStatusText(disp);
       const who = nodeOwnerOf<AgentLike>(agentsMap, n as { assigneeAgentId?: unknown; assigneeName?: unknown });
+      /* 头像以环节记录为准（assigneeAvatarSeed/Color 由任务节点直接带出）；再退回 Agent 列表里的对象。 */
+      const nodeAvatar = (n.assigneeAvatarSeed || n.assigneeAvatarColor) ? { ...(who || {}), avatarSeed: n.assigneeAvatarSeed as string | undefined, avatarColor: n.assigneeAvatarColor as string | undefined } : who;
       const isHuman = String(n.kind || '') === 'human' || String(n.assigneeKind || '') === 'human';
       const nodeAssignee = String(n.assigneeName || '').trim();
       const label = isHuman ? (nodeAssignee || agentName(who)) : agentName(who);
@@ -252,7 +255,7 @@ function DrawerFlow({ nodes, agents, instances, ctx, setToast }: { nodes: UiRow[
       const promptText = String(n.prompt || '').trim();
       const ownerAgent: AgentLike | null = isHuman
         ? { name: nodeAssignee || label, displayName: nodeAssignee || label, avatarSeed: n.assigneeAvatarSeed as string | undefined, avatarColor: n.assigneeAvatarColor as string | undefined, kind: 'human' }
-        : who;
+        : nodeAvatar;
       const cls = 'pl-flow-card' + (kind === 'done' ? ' is-done' : kind === 'cur' ? ' is-cur' : '') + (disp === 'blocked' ? ' is-blocked' : '') + (disp === 'awaiting' ? ' is-awating' : '');
       return (<React.Fragment key={String(n.id ?? i)}>
         <div className={cls} data-testid="tasks-flow-card" data-index={String(i + 1)} data-kind={kind} aria-current={cur ? 'step' : undefined}>

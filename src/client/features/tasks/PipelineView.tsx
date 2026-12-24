@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { tr } from '../../i18n';
 import { pressable, owner, PriorityCell, StatusCell, TimeCell } from '../../lib/format';
 import { pluralText } from '../../lib/text-utils';
+import { ownerSnapshotOf } from '../../lib/task-logic';
 import { Avatar } from '../../components/Avatar';
 import { ATTENTION_LABEL, statusTone, taskStatusOf } from '../../../shared/status';
 import { columnTemplate, placeTasks, compareByRank, pipelineWorkflows, pickWorkflow, columnLeadIds, PIPELINE_OTHER } from './pipelineLayout';
@@ -40,7 +41,8 @@ export function PipelineView(props: UiRow) {
   const headLeads = (list: UiRow[]) => {
     const ids = columnLeadIds(list);
     if (!ids.length) return null;
-    const agOf = (id: string) => agents.get(id) || { name: id };
+    /* 真 Agent 不在列表（如已软删）→ 用该列里同一负责人的任务快照（名字＋头像种子/底色），不拿 id 现算头像。 */
+    const agOf = (id: string) => agents.get(id) || ownerSnapshotOf(list.find((t: UiRow) => t && t.l1AgentId === id));
     const names = ids.map((id: string) => { const a = agOf(id); return String(a?.displayName || a?.name || id); }).join(' · ');
     if (ids.length === 1) return <span className="pl-pipe-owner" title={names}>{owner(agOf(ids[0]), null, 14)}</span>;
     return <span className="pl-pipe-owner pl-pipe-owners" title={names}>{ids.slice(0, 3).map((id: string) => <Avatar key={id} agent={agOf(id)} size={14} />)}</span>;
