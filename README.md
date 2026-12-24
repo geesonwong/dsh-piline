@@ -2,6 +2,8 @@
 
 PiLine 是 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（DSH）的一个插件：把一件事拆成带负责人和验收节点的**工作流**，由 Agent 分环节推进，人只在需要拍板的节点出现。数据全部保存在本机，不连接任何远程服务。
 
+![PiLine 任务面板](https://raw.githubusercontent.com/geesonwong/dsh-piline/main/docs/screenshots/tasks.png)
+
 ## 它解决什么
 
 让多个 Agent 按一条定好的流程接力做事，而不是在一个长对话里靠自己记住做到哪了：
@@ -13,9 +15,9 @@ PiLine 是 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)�
 
 ## 安装
 
-要求：DSH `>=0.2.2-rc.5`（已验证：`0.2.3-alpha.2`、`0.3.0-alpha.1`），带图形界面的 Desktop 或 Web 形态。
+要求：DSH `>=0.2.2-rc.5`（已验证：`0.2.3-alpha.2`、`0.3.0-alpha.1`、`0.3.0-rc.4`），带图形界面的 Desktop 或 Web 形态。
 
-发布到 npm 后：
+从 npm 安装：
 
 ```sh
 dsh plugin add dsh-piline
@@ -48,6 +50,8 @@ dsh plugin add ./dsh-piline-<版本>.tgz
 - 或在右侧 **PiLine** 面板里从当前工作区已发布的工作流新建任务。
 - 轮到人的节点与待答提问会同时出现在对话和面板收件箱里，点通过、打回或终止。
 
+![待决策抽屉](https://raw.githubusercontent.com/geesonwong/dsh-piline/main/docs/screenshots/decision.png)
+
 ## 搭第一条自己的工作流
 
 1. 在左侧全局 **PiLine** 面板找到入门示例，点「复制到工作区」生成本工作区的可编辑草稿（或在右侧面板直接新建工作流）。已发布的版本不可变，后续修改会开启新草稿。
@@ -71,7 +75,7 @@ Agent 在 **PiLine** 面板的 Agent 页维护：显示名、角色、提示词�
 | 位置 | 内容 |
 |---|---|
 | `<DSH profile>/.piline/db/global.db` | 全局 SQLite v25 库（13 表）：全局工作流模板、全局 Agent、规范化 Skill 包 |
-| `<工作区>/.piline/db/piline.db` | 工作区 SQLite v32 库（24 表）：工作区设计、任务运行图、正交交互与控制面 |
+| `<工作区>/.piline/db/piline.db` | 工作区 SQLite v33 库（22 表）：工作区设计、任务运行图、正交交互与控制面 |
 | `<工作区>/.piline/config/` | Git 可追踪的工作区 Agent / 工作流 JSON 配置镜像 |
 | `<工作区>/.piline/tasks/` | 任务协作临时目录（按 `<YYMMDD>-T<三位编号>` 组织，自动加入 `.gitignore`） |
 
@@ -90,7 +94,7 @@ Agent 在 **PiLine** 面板的 Agent 页维护：显示名、角色、提示词�
 
 ## 架构与开发
 
-完整分层架构、双库 v32 / v25 数据模型、Client 组件体系与「改什么去哪里」二次开发速查表见 **[docs/engineering/architecture.md](docs/engineering/architecture.md)**。
+完整分层架构、双库 v33 / v25 数据模型、Client 组件体系与「改什么去哪里」二次开发速查表见 **[docs/engineering/architecture.md](docs/engineering/architecture.md)**。
 
 每次合入前必须通过**开发门禁**全量检查（提交时钩子自动跑秒级门禁，含 `lib-fresh` 产物新鲜度；构建、全量测试与双库校验在合入前跑；依赖 Node.js 22.5+ 内置 `node:sqlite`）：
 

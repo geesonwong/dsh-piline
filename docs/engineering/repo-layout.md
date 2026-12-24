@@ -42,6 +42,7 @@ dsh-piline/
 ├── README.md            # 面向用户的功能说明与安装用法
 ├── LICENSE              # 许可证
 ├── icon.svg             # 插件图标
+├── screenshots.json     # 插件市场截图清单（相对路径指向 docs/screenshots/）
 └── .gitignore           # 忽略规则
 ```
 
@@ -69,6 +70,7 @@ dsh-piline/
 | 任务整体报告 | `docs/quality/reports/<任务号>.md` | 由 `piline-final-report` 写 |
 | 全局重要决策 | `docs/decisions.md` | 只追加 |
 | 随包资源 | `assets/`、`locale/`、`presets/`、`icon.svg` | 新增运行时资源须进 `package.json` 的 `files` 白名单 |
+| 插件市场截图与清单 | 仓根 `screenshots.json` + `docs/screenshots/` | dsh-market / awesome-dsh-plugin 读仓根 `screenshots.json`（1–8 张，相对路径） |
 | 任务期临时文件、Task Note、取证 | `.piline/tasks/<任务号>/` | 不入仓，不进 `docs/` |
 
 ### 已批准的例外
@@ -80,7 +82,7 @@ dsh-piline/
 
 ## 三、红线
 
-- **仓根只允许（一级条目白名单）**（本行由门禁 `repo-shape` 解析，反引号逐项列出的格式勿改）：`.gitattributes`、`.gitignore`、`.openviking/`、`AGENTS.md`、`assets/`、`cordis.patch.yml`、`db/`、`docs/`、`gates/`、`icon.svg`、`index.js`、`lib/`、`LICENSE`、`locale/`、`package.json`、`pnpm-lock.yaml`、`pnpm-workspace.yaml`、`presets/`、`README.md`、`scripts/`、`src/`、`tests/`、`tsconfig.json`。
+- **仓根只允许（一级条目白名单）**（本行由门禁 `repo-shape` 解析，反引号逐项列出的格式勿改）：`.gitattributes`、`.gitignore`、`.openviking/`、`AGENTS.md`、`assets/`、`cordis.patch.yml`、`db/`、`docs/`、`gates/`、`icon.svg`、`index.js`、`lib/`、`LICENSE`、`locale/`、`package.json`、`pnpm-lock.yaml`、`pnpm-workspace.yaml`、`presets/`、`README.md`、`screenshots.json`、`scripts/`、`src/`、`tests/`、`tsconfig.json`。
 - **只允许一级目录**：`.openviking/`、`assets/`、`db/`、`docs/`、`gates/`、`lib/`、`locale/`、`presets/`、`scripts/`、`src/`、`tests/`；新目录须走 `docs/decisions.md` 追加决策并同步改本文件与 `repo-shape` 守卫。
 - **命名**：文件名小写连字符；固定大写名只允许 `README.md`、`AGENTS.md`、`LICENSE`、`DESIGN.md` 与 `_` 开头的模板／索引；代码文件沿用 TS／mjs 约定。
 - **唯一正本**：契约 `src/shared/`；文案 `docs/i18n-dictionary-v1.json`；令牌 `src/client/styles/tokens.css`；门禁登记 `gates/gates.yaml`；架构 `docs/engineering/architecture.md`。
@@ -91,3 +93,4 @@ dsh-piline/
 | 日期 | 变更 | 决策 |
 |---|---|---|
 | 2026-12-22 | 建立目录正典；新增 `gates/`、`docs/specs/`、`docs/quality/` | T017；`docs/decisions.md` 2026-12-22 启用 specs 决策 |
+| 2026-12-24 | 新增仓根 `screenshots.json` 与 `docs/screenshots/`（插件市场截图） | `docs/decisions.md` 2026-12-24 v0.7.0 首次对外发布决策 |

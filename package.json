@@ -1,11 +1,27 @@
 {
   "name": "dsh-piline",
-  "version": "0.3.0",
+  "version": "0.7.0",
   "type": "module",
   "main": "./lib/index.js",
   "icon": "./icon.svg",
   "description": "Stage-owned workflows for DeepSeek Harness: Agents advance each stage, a person steps in only where a decision is needed. Ships four example workflows.",
   "license": "MIT",
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "workflow",
+    "task-orchestration",
+    "piline"
+  ],
+  "homepage": "https://github.com/geesonwong/dsh-piline#readme",
+  "bugs": {
+    "url": "https://github.com/geesonwong/dsh-piline/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/geesonwong/dsh-piline.git"
+  },
   "publishConfig": {
     "access": "public"
   },
@@ -50,7 +66,7 @@
     }
   },
   "peerDependencies": {
-    "@deepseek-ai/dsh-llm": "0.3.0-rc.1"
+    "@deepseek-ai/dsh-llm": ">=0.2.2-rc.5 || >=0.2.3-0 || >=0.3.0-0"
   },
   "devDependencies": {
     "@deepseek-ai/dsh-llm": "0.3.0-rc.1",
