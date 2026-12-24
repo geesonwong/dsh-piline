@@ -75,7 +75,7 @@ Agent 在 **PiLine** 面板的 Agent 页维护：显示名、角色、提示词�
 | 位置 | 内容 |
 |---|---|
 | `<DSH profile>/.piline/db/global.db` | 全局 SQLite v25 库（13 表）：全局工作流模板、全局 Agent、规范化 Skill 包 |
-| `<工作区>/.piline/db/piline.db` | 工作区 SQLite v33 库（22 表）：工作区设计、任务运行图、正交交互与控制面 |
+| `<工作区>/.piline/db/piline.db` | 工作区 SQLite v34 库（22 表）：工作区设计、任务运行图、正交交互与控制面 |
 | `<工作区>/.piline/config/` | Git 可追踪的工作区 Agent / 工作流 JSON 配置镜像 |
 | `<工作区>/.piline/tasks/` | 任务协作临时目录（按 `<YYMMDD>-T<三位编号>` 组织，自动加入 `.gitignore`） |
 
@@ -94,7 +94,7 @@ Agent 在 **PiLine** 面板的 Agent 页维护：显示名、角色、提示词�
 
 ## 架构与开发
 
-完整分层架构、双库 v33 / v25 数据模型、Client 组件体系与「改什么去哪里」二次开发速查表见 **[docs/engineering/architecture.md](docs/engineering/architecture.md)**。
+完整分层架构、双库 v34 / v25 数据模型、Client 组件体系与「改什么去哪里」二次开发速查表见 **[docs/engineering/architecture.md](docs/engineering/architecture.md)**。
 
 每次合入前必须通过**开发门禁**全量检查（提交时钩子自动跑秒级门禁，含 `lib-fresh` 产物新鲜度；构建、全量测试与双库校验在合入前跑；依赖 Node.js 22.5+ 内置 `node:sqlite`）：
 
