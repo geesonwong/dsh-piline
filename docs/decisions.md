@@ -19,3 +19,4 @@
 - 2026-12-24｜决策人：Geeson｜dsh-piline v0.7.0 首次对外发布：仓库转公开、推送 `main`、打 `v0.7.0` 标签，以 `0.7.0` 发布到 npm，并向 awesome-dsh-plugin 发收录 PR（同步进入 dsh-market 与 dsh-plugin-catalog 索引）｜理由：版本已开发完成，开始进入插件市场；此前「1.0 前不对外发布」的口径自本版废止（D1 A / D2 A / S1 / S2）。
 - 2026-12-24｜决策人：Geeson｜dsh-piline 发布源固定为 `main`：发布前在 `main` 上为版本打 `v<版本>` tag，再从该提交发布；版本分支合入 `main` 后不再作为发布源｜理由：单一发布源，避免从版本分支或临时工作树误发。
 - 2026-12-24｜决策人：Geeson｜dsh-piline 发版改用 npm Trusted Publishing（GitHub Actions OIDC）：workflow `.github/workflows/publish.yml`，`v*` tag 触发，允许 `npm publish`；长期 Granular Token 仅作过渡，2027 年 1 月撤销后不再续建｜理由：npm 写权限 token 最长 90 天且免 2FA 直发 token 将于 2027 年 1 月被统一撤销，OIDC 无长期密钥。
+- 2026-12-24｜决策人：Geeson｜为验证 npm Trusted Publishing（Pending validation 需 2 天内成功发布一次转正）发布 `v0.7.1` 补丁版（D1 A）：基于 `main`，无功能改动，仅含发布工作流与文档；由 tag 触发 GitHub Actions 自动发布｜理由：`0.7.0` 已发布不可重发，`0.7.1` 走完整自动发布链路验证 OIDC。
