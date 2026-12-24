@@ -160,4 +160,4 @@ npm run gate   # = node gates/run.mjs --tier push：按登记顺序跑全量（c
 - 回滚：装回上一版 tgz，或 `dsh plugin remove dsh-piline` 后重装。
 - `lib/` 不入库：全新检出/合并后先 `node scripts/build.mjs` 再 pack 或测试；`prepack` 钩子已兜住 pack 这一点。
 - 新包名首次 `npm publish` 会先生成 `0.0.0-stage` 占位版，稍后 `latest` 才指向正式版；以 registry 的 `dist-tags.latest` 与 tarball 可下载为准，不以 `+ pkg@ver` 输出为准；占位版发布后 `npm deprecate`。
-- npm Trusted Publishing：npm 包 Settings → Trusted publisher 配 GitHub Actions——owner `geesonwong`、repo `dsh-piline`、workflow 文件名 `publish.yml`、允许动作含 `npm publish`；发布后看 Actions「Publish Package」成功且 registry `latest` 正确。改 tag 触发条件/工作流文件名须同步改此配置。
+- npm Trusted Publishing：npm 包 Settings → Trusted publisher 配 GitHub Actions——owner `geesonwong`、repo `dsh-piline`、workflow 文件名 `publish.yml`、允许动作含 `npm publish`；发布后看 Actions「Publish Package」成功且 registry `latest` 正确。改 tag 触发条件/工作流文件名须同步改此配置。新建配置是 Pending validation，须在 2 天内（页面给出的截止时间）经该工作流成功发布一次才转正；过期不能编辑，只能删除重建——尽量在发版前 48 小时内添加或立即验证。
