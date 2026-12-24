@@ -153,10 +153,11 @@ npm run gate   # = node gates/run.mjs --tier push：按登记顺序跑全量（c
 | 3 | 打包 | `pnpm pack`（`prepack` 钩子自动重建 `lib/`）→ `dsh-piline-<ver>.tgz` |
 | 4 | 本地装 | `dsh plugin add ./dsh-piline-<ver>.tgz --profile web`；或 GUI「插件 → 添加插件」选本目录 |
 | 5 | 真机验收 | **热重载**（§1「让改动生效」），不要重启；改 Client 也需热重载后才对新刷新的页面生效。侧栏 PiLine 入口、右侧面板、`/piline-*` 命令逐项可见可用（命令要**新开会话**核对） |
-| 6 | 发布 | 固定从 `main` 发布：先在 `main` 上打 `v<ver>` tag（发布前，指向本次发布提交），再 `npm publish`（`publishConfig.access=public`），最后 push main 与 tag；**均需授权** |
+| 6 | 发布 | 固定从 `main` 发布：先在 `main` 上打 `v<ver>` tag（发布前，指向本次发布提交），再 push main 与 tag；tag 触发 `.github/workflows/publish.yml`，以 npm Trusted Publishing（OIDC）自动 `npm publish`（无需长期 token）；手动兜底 `npm publish`；**均需授权** |
 
 - 包内容由 `package.json` 的 `files` 白名单决定（`lib`、`db`、`presets`、`locale/*.json`、`docs/*`、`cordis.patch.yml`、`icon.svg`、`index.js`）。新增运行时资源必须加进 `files`，否则装到 profile 里缺文件。
 - `engines.dsh` 是宿主版本门（当前 `>=0.2.2-rc.5`）；`dsh.bundle.patch` → `cordis.patch.yml` 负责自动挂载，缺了插件不会出现在宿主。宿主大版本升级后若被跳过，先看 `~/.dsh/bin/dsh-web-host.log` 里的 `skipping profile bundle` 一行。
 - 回滚：装回上一版 tgz，或 `dsh plugin remove dsh-piline` 后重装。
 - `lib/` 不入库：全新检出/合并后先 `node scripts/build.mjs` 再 pack 或测试；`prepack` 钩子已兜住 pack 这一点。
 - 新包名首次 `npm publish` 会先生成 `0.0.0-stage` 占位版，稍后 `latest` 才指向正式版；以 registry 的 `dist-tags.latest` 与 tarball 可下载为准，不以 `+ pkg@ver` 输出为准；占位版发布后 `npm deprecate`。
+- npm Trusted Publishing：npm 包 Settings → Trusted publisher 配 GitHub Actions——owner `geesonwong`、repo `dsh-piline`、workflow 文件名 `publish.yml`、允许动作含 `npm publish`；发布后看 Actions「Publish Package」成功且 registry `latest` 正确。改 tag 触发条件/工作流文件名须同步改此配置。
