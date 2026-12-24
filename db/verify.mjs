@@ -1,9 +1,10 @@
-// 5-Dimensional Automated Database Gate for dsh-piline (Global v25 / Workspace v33 / D1=A):
+// 5-Dimensional Automated Database Gate for dsh-piline (Global v25 / Workspace v34 / D1=A):
 //   Dim 1: Dual-path schema equivalence (fresh vs legacy v1/v10/v15/v17/v24/v31 upgrades)
 //   Dim 2: Global <-> Workspace constraint & trigger symmetry (reverse probes)
 //   Dim 3: Zero duplicate B-Tree indexes across every table in both databases
 //   Dim 4: Hot query EXPLAIN QUERY PLAN index verification (zero accidental SCAN)
 //   Dim 5: Migration step rollback + idempotent resume & Rework round 2/3 outbox probe
+//   Dim 6: v33 -> v34 clone:agent merge probe (fixture DB, real migration file, idempotent re-run)
 
 import { cpSync, existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -50,7 +51,7 @@ async function loadHostModules() {
       fromHost: true,
     };
   }
-  return { ensureDatabase: null, GLOBAL_SCHEMA_VERSION: 25, WORKSPACE_SCHEMA_VERSION: 32, enqueueDispatch: null, fromHost: false };
+  return { ensureDatabase: null, GLOBAL_SCHEMA_VERSION: 25, WORKSPACE_SCHEMA_VERSION: 34, enqueueDispatch: null, fromHost: false };
 }
 
 function tableNames(db) {
@@ -409,10 +410,10 @@ try {
   assert(freshWs.prepare("SELECT count(*) n FROM sqlite_master WHERE type='trigger' AND sql LIKE '%global_%'").get().n === 0, 'workspace triggers reference only workspace tables');
 
   // =========================================================================
-  // DIM 1: Dual-path schema equivalence (fresh Global v25 / Workspace v33 vs legacy upgrades)
+  // DIM 1: Dual-path schema equivalence (fresh Global v25 / Workspace v34 vs legacy upgrades)
   // =========================================================================
   if (host.ensureDatabase) {
-    // Workspace upgrades: v1, v15, v17 (legacy tables), v24 (instance model backfill), v26 (paused rows -> 027), v28 (session rows -> 029 solo rebuild), v29 (archive column -> 030), v31 (agent role column -> 032 drop)
+    // Workspace upgrades: v1, v15, v17 (legacy tables), v24 (instance model backfill), v26 (paused rows -> 027), v28 (session rows -> 029 solo rebuild), v29 (archive column -> 030), v31 (agent role column -> 032 drop), v33 (clone:agent rows -> 034 merge, see Dim 5c)
     for (const ver of [1, 15, 17, 24, 26, 28, 29, 31]) {
       const p = join(scratch, `ws-v${ver}.db`);
       const legacy = buildLegacyWorkspace(p, ver);
@@ -483,9 +484,9 @@ try {
       }
       legacy.close();
       const up = host.ensureDatabase(p, { kind: 'workspace', schemaPath: workspaceSchemaPath, workspaceId: 'verify-ws', workspacePath: '/tmp/piline-verify' });
-      assert(up.schemaVersion === 33, `workspace v${ver} -> v33 schemaVersion`);
-      assertSchemaEquivalent(`workspace v${ver}->v33`, freshWs, up.db);
-      assertZeroDuplicateIndexes(`workspace v${ver}->v33`, up.db);
+      assert(up.schemaVersion === 34, `workspace v${ver} -> v34 schemaVersion`);
+      assertSchemaEquivalent(`workspace v${ver}->v34`, freshWs, up.db);
+      assertZeroDuplicateIndexes(`workspace v${ver}->v34`, up.db);
       assert(up.db.prepare("SELECT value FROM workspace_settings WHERE key='v19_config_mirror_pending'").get()?.value === '1',
         `workspace v${ver}->v19 leaves config-mirror pending flag`);
       if (ver === 28) {
@@ -630,7 +631,7 @@ try {
       }
       up.db.close();
     }
-  console.log('PASS [Dim 1] Dual-path schema equivalence (Workspace v1/v15/v17/v24/v26/v28/v29/v31 -> v33 & Global v1/v10/v15-no-sort/v17/v24 -> v25)');
+  console.log('PASS [Dim 1] Dual-path schema equivalence (Workspace v1/v15/v17/v24/v26/v28/v29/v31 -> v34 & Global v1/v10/v15-no-sort/v17/v24 -> v25)');
   } else {
     console.log('PASS [Dim 1] Fresh schema shape verified (standalone db/ mode)');
   }
@@ -888,7 +889,7 @@ try {
   // DIM 5: Migration step rollback & Rework round 2/3 outbox probe
   // =========================================================================
   if (host.ensureDatabase && host.enqueueDispatch) {
-    // 5a. Fault injection at step k=17 -> rolls back cleanly to k-1=16, then resumes idempotently to 33
+    // 5a. Fault injection at step k=17 -> rolls back cleanly to k-1=16, then resumes idempotently to 34
     const migDir = join(scratch, 'fault-migs');
     cpSync(join(here, 'workspace'), migDir, { recursive: true });
     const step17Path = join(migDir, '017_owned_skills.sql');
@@ -919,11 +920,11 @@ try {
     const leakedCol = checkDb.prepare("SELECT count(*) n FROM pragma_table_info('agents') WHERE name='owned_skills_json'").get().n;
     checkDb.close();
     assert(verAfterFail === 16, `expected schema_version=16 after step 17 fault, got ${verAfterFail}`);
-    assert(migsAfterFail.includes(16) && !migsAfterFail.includes(17) && !migsAfterFail.includes(18) && !migsAfterFail.includes(19) && !migsAfterFail.includes(20) && !migsAfterFail.includes(21) && !migsAfterFail.includes(22) && !migsAfterFail.includes(23) && !migsAfterFail.includes(24) && !migsAfterFail.includes(25) && !migsAfterFail.includes(26) && !migsAfterFail.includes(27) && !migsAfterFail.includes(28) && !migsAfterFail.includes(29) && !migsAfterFail.includes(30) && !migsAfterFail.includes(31) && !migsAfterFail.includes(32) && !migsAfterFail.includes(33),
+    assert(migsAfterFail.includes(16) && !migsAfterFail.includes(17) && !migsAfterFail.includes(18) && !migsAfterFail.includes(19) && !migsAfterFail.includes(20) && !migsAfterFail.includes(21) && !migsAfterFail.includes(22) && !migsAfterFail.includes(23) && !migsAfterFail.includes(24) && !migsAfterFail.includes(25) && !migsAfterFail.includes(26) && !migsAfterFail.includes(27) && !migsAfterFail.includes(28) && !migsAfterFail.includes(29) && !migsAfterFail.includes(30) && !migsAfterFail.includes(31) && !migsAfterFail.includes(32) && !migsAfterFail.includes(33) && !migsAfterFail.includes(34),
       `schema_migrations stopped at 16: [${migsAfterFail.join(',')}]`);
     assert(leakedCol === 0, 'step 17 ALTER TABLE rolled back completely (no leaked owned_skills_json column)');
 
-    // Restore step 17 and resume idempotently to v33
+    // Restore step 17 and resume idempotently to v34
     writeFileSync(step17Path, originalStep17);
     const resumed = host.ensureDatabase(faultDbPath, {
       kind: 'workspace',
@@ -932,13 +933,13 @@ try {
       workspaceId: 'verify-rb',
       workspacePath: '/tmp/piline-rb',
     });
-    assert(resumed.schemaVersion === 33, `resumed migration reaches 33, got ${resumed.schemaVersion}`);
+    assert(resumed.schemaVersion === 34, `resumed migration reaches 34, got ${resumed.schemaVersion}`);
     const migsAfterResume = resumed.db.prepare('SELECT version FROM schema_migrations ORDER BY version').all().map(r => r.version);
-    assert(migsAfterResume.includes(16) && migsAfterResume.includes(17) && migsAfterResume.includes(18) && migsAfterResume.includes(19) && migsAfterResume.includes(20) && migsAfterResume.includes(21) && migsAfterResume.includes(22) && migsAfterResume.includes(23) && migsAfterResume.includes(24) && migsAfterResume.includes(25) && migsAfterResume.includes(26) && migsAfterResume.includes(27) && migsAfterResume.includes(28) && migsAfterResume.includes(29) && migsAfterResume.includes(30) && migsAfterResume.includes(31) && migsAfterResume.includes(32) && migsAfterResume.includes(33),
-      `schema_migrations contains 16..32 after resume: [${migsAfterResume.join(',')}]`);
-    assertSchemaEquivalent('rollback-resumed v15->v33', freshWs, resumed.db);
+    assert(migsAfterResume.includes(16) && migsAfterResume.includes(17) && migsAfterResume.includes(18) && migsAfterResume.includes(19) && migsAfterResume.includes(20) && migsAfterResume.includes(21) && migsAfterResume.includes(22) && migsAfterResume.includes(23) && migsAfterResume.includes(24) && migsAfterResume.includes(25) && migsAfterResume.includes(26) && migsAfterResume.includes(27) && migsAfterResume.includes(28) && migsAfterResume.includes(29) && migsAfterResume.includes(30) && migsAfterResume.includes(31) && migsAfterResume.includes(32) && migsAfterResume.includes(33) && migsAfterResume.includes(34),
+      `schema_migrations contains 16..34 after resume: [${migsAfterResume.join(',')}]`);
+    assertSchemaEquivalent('rollback-resumed v15->v34', freshWs, resumed.db);
     resumed.db.close();
-    console.log('PASS [Dim 5a] Migration step k=17 fault rolls back to k-1=16 and resumes idempotently to 33');
+    console.log('PASS [Dim 5a] Migration step k=17 fault rolls back to k-1=16 and resumes idempotently to 34');
 
     // 5b. Rework round 1/2/3 causal outbox probe (enqueueDispatch with distinct causeId)
     const r1 = host.enqueueDispatch(freshWs, {
@@ -967,6 +968,134 @@ try {
     console.log('PASS [Dim 5b] Rework round 1/2/3 causal outbox dispatches all enqueued & same-round deduped');
   } else {
     console.log('PASS [Dim 5] Skipped host-coupled runtime probes in standalone db/ copy');
+  }
+
+  // =========================================================================
+  // DIM 6: v33 -> v34 clone:agent 合并迁移探针（夹具库走真实迁移文件 034；无 lib/ 时直接执行迁移 SQL）
+  // =========================================================================
+  {
+    const migDir34 = join(scratch, 'migs-034');
+    cpSync(join(here, 'workspace'), migDir34, { recursive: true });
+    const mig34SqlPath = join(migDir34, '034_clone_agent_merge.sql');
+    const mig34Sql = readFileSync(mig34SqlPath, 'utf8');
+    const p34 = join(scratch, 'clone-merge-v33.db');
+    const OLD = 'clone:agent:11111111-1111-4111-8111-111111111111'; // 唯一目标（裸 uuid 行）
+    const TGT = '11111111-1111-4111-8111-111111111111';
+    const NOTGT = 'clone:agent:33333333-3333-4333-8333-333333333333'; // 无目标
+    const MULTI = 'clone:agent:44444444-4444-4444-8444-444444444444'; // 两个目标
+    const MT_BARE = '44444444-4444-4444-8444-444444444444';
+    const MT_ORIGIN = '55555555-5555-4555-8555-555555555555';
+    const DEAD = 'clone:agent:66666666-6666-4666-8666-666666666666'; // 早已软删的旧行（deleted_at 原值须保留）
+    const DEAD_TGT = '66666666-6666-4666-8666-666666666666';
+    const HUMAN = 'clone:agent:Geeson'; // 合法真人 id，必须原样
+    const legacy33 = buildLegacyWorkspace(p34, 33);
+    const ins33 = (sql, ...args) => legacy33.prepare(sql).run(...args);
+    ins33("INSERT INTO agents (id,workspace_id,kind,name,display_name,avatar_seed,avatar_color) VALUES (?,'verify-ws','agent','shared_old','Old Tom','oldseed','#111111')", OLD);
+    ins33("INSERT INTO agents (id,workspace_id,kind,name,display_name,avatar_seed,avatar_color,origin_template_id) VALUES (?,'verify-ws','agent','tom','Tom','newseed','#222222',?)", TGT, TGT);
+    ins33("INSERT INTO agents (id,workspace_id,kind,name,display_name,avatar_seed,avatar_color) VALUES (?,'verify-ws','agent','shared_none','NoTarget','noseed','#333333')", NOTGT);
+    ins33("INSERT INTO agents (id,workspace_id,kind,name,display_name,avatar_seed,avatar_color) VALUES (?,'verify-ws','agent','shared_multi','Multi','mseed','#444444')", MULTI);
+    ins33("INSERT INTO agents (id,workspace_id,kind,name,display_name,avatar_seed,avatar_color) VALUES (?,'verify-ws','agent','mt_bare','MT Bare','mbare','#555555')", MT_BARE);
+    ins33("INSERT INTO agents (id,workspace_id,kind,name,display_name,avatar_seed,avatar_color,origin_template_id) VALUES (?,'verify-ws','agent','mt_origin','MT Origin','morigin','#666666',?)", MT_ORIGIN, MULTI.slice('clone:agent:'.length));
+    ins33("INSERT INTO agents (id,workspace_id,kind,name,display_name,avatar_seed,avatar_color) VALUES (?,'verify-ws','human','human','Geeson','hseed','#777777')", HUMAN);
+    ins33("INSERT INTO agents (id,workspace_id,kind,name,display_name,avatar_seed,avatar_color,deleted_at) VALUES (?,'verify-ws','agent','shared_dead','Dead Old','dseed','#888888',1700000000123)", DEAD);
+    ins33("INSERT INTO agents (id,workspace_id,kind,name,display_name,avatar_seed,avatar_color,origin_template_id) VALUES (?,'verify-ws','agent','dead','Dead New','dnew','#999999',?)", DEAD_TGT, DEAD_TGT);
+    ins33("INSERT INTO graphs (id,workspace_id,key,name) VALUES ('g1','verify-ws','k1','G')");
+    ins33("INSERT INTO graphs (id,workspace_id,key,name) VALUES ('g2','verify-ws','k2','G2')");
+    ins33("INSERT INTO graph_versions (id,graph_id,version,status,default_l1_agent_id) VALUES ('gv1','g1',1,'draft',?)", OLD);
+    ins33("INSERT INTO graph_versions (id,graph_id,version,status,default_l1_agent_id) VALUES ('gv2','g2',1,'draft',?)", NOTGT);
+    ins33("INSERT INTO graph_nodes (id,graph_version_id,key,name,kind,node_role,sort_order) VALUES ('gn-s','gv1','s','S','marker','start',0)");
+    ins33("INSERT INTO graph_nodes (id,graph_version_id,key,name,kind,node_role,sort_order) VALUES ('gn-a','gv1','a','A','agent','normal',1)");
+    ins33("INSERT INTO graph_nodes (id,graph_version_id,key,name,kind,node_role,sort_order) VALUES ('gn-h','gv1','h','H','human','normal',2)");
+    ins33("INSERT INTO graph_nodes (id,graph_version_id,key,name,kind,node_role,sort_order) VALUES ('gn-e','gv1','e','E','marker','end',3)");
+    ins33("INSERT INTO node_assignments (id,graph_version_id,node_key,node_kind,assignee_kind,agent_id,session_key) VALUES ('na-a','gv1','a','agent','agent',?,'s_old')", OLD);
+    ins33("INSERT INTO node_assignments (id,graph_version_id,node_key,node_kind,assignee_kind,agent_id,session_key) VALUES ('na-h','gv1','h','human','human',?,'s_human')", HUMAN);
+    ins33("INSERT INTO graph_sessions (id,graph_version_id,key,name,kind,agent_id) VALUES ('gs-a','gv1','s_old','Old', 'agent', ?)", OLD);
+    ins33("INSERT INTO graph_sessions (id,graph_version_id,key,name,kind,agent_id) VALUES ('gs-h','gv1','s_human','Geeson','human', ?)", HUMAN);
+    legacy33.prepare("UPDATE graph_versions SET status='published', published_at=1700000000000 WHERE id='gv1'").run(); // 已发布版本里的指针也必须被修
+    ins33("INSERT INTO tasks (id,workspace_id,display_id,root_session_id,graph_id,graph_version_id,title,l1_agent_id) VALUES ('t1','verify-ws','T034','r1','g1','gv1','Clone Merge',?)", OLD);
+    ins33("INSERT INTO tasks (id,workspace_id,display_id,root_session_id,graph_id,graph_version_id,title,l1_agent_id) VALUES ('t2','verify-ws','T035','r2','g1','gv1','Dead Clone',?)", DEAD);
+    ins33("INSERT INTO nodes (id,task_id,display_id,name,kind,node_role,assignee_agent_id) VALUES ('n-a','t1','1','A','agent','normal',?)", OLD);
+    ins33("INSERT INTO nodes (id,task_id,display_id,name,kind,node_role,assignee_agent_id) VALUES ('n-h','t1','2','H','human','normal',?)", HUMAN);
+    ins33("INSERT INTO agent_sessions (id,workspace_id,task_id,session_key,role,parent_session_id,agent_id,session_id,status,model,display_name,runtime_name,seq,is_task_owner) VALUES ('as-l1','verify-ws','t1','l1','L1',NULL,?,'sess-l1','idle','','L1','t034-l1',0,1)", OLD);
+    ins33("INSERT INTO agent_sessions (id,workspace_id,task_id,session_key,role,parent_session_id,agent_id,session_id,status,model,display_name,runtime_name,seq,is_task_owner) VALUES ('as-solo','verify-ws',NULL,'solo-old','solo',NULL,?,'sess-solo','idle','','Old','solo-old',0,0)", OLD);
+    ins33("INSERT INTO task_requests (id,kind,root_session_id,task_id,actor_agent_id,recipient_kind,title,status) VALUES ('tr-n','notice','r1','t1',?,'human','Heads up','none')", OLD);
+    ins33("INSERT INTO task_requests (id,kind,root_session_id,task_id,actor_agent_id,recipient_kind,target_agent_id,title,status) VALUES ('tr-c','consult','r1','t1',?,'agent',?,'How?','replied')", OLD, OLD);
+    ins33("INSERT INTO task_events (id,task_id,seq,subject_kind,type,actor_agent_id) VALUES ('ev-1','t1',1,'task','note',?)", OLD);
+    legacy33.close();
+
+    let up34;
+    if (host.ensureDatabase) {
+      up34 = host.ensureDatabase(p34, { kind: 'workspace', schemaPath: workspaceSchemaPath, migrationsDir: migDir34, workspaceId: 'verify-ws', workspacePath: '/tmp/piline-verify' });
+    } else {
+      const d = new DatabaseSync(p34);
+      d.exec('BEGIN IMMEDIATE');
+      d.exec(mig34Sql);
+      // 与 migrator.recordMigration 同形：补记 schema_migrations（v1 夹具库由迁移引擎现建，standalone 下手工建）
+      d.exec('CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY NOT NULL, name TEXT NOT NULL, checksum TEXT NOT NULL, applied_at INTEGER NOT NULL) STRICT');
+      d.prepare("INSERT OR REPLACE INTO schema_migrations (version, name, checksum, applied_at) VALUES (34,'034_clone_agent_merge.sql','',0)").run();
+      d.prepare('UPDATE workspace_meta SET schema_version=34 WHERE id=1').run();
+      d.exec('COMMIT');
+      up34 = { db: d, schemaVersion: 34 };
+    }
+    const db34 = up34.db;
+    assert(up34.schemaVersion === 34, `v33 -> v34 schemaVersion, got ${up34.schemaVersion}`);
+    assert(db34.prepare('SELECT 1 FROM schema_migrations WHERE version=34').get() !== undefined, 'v34 recorded in schema_migrations');
+    assertSchemaEquivalent('clone-merge v33->v34', freshWs, db34); // 含三只摘掉的不可变触发器原样挂回
+
+    // (1) 九处引用全部改指目标行
+    const refs = [
+      ['tasks.l1_agent_id', 'SELECT l1_agent_id v FROM tasks WHERE id=?', 't1'],
+      ['nodes.assignee_agent_id', 'SELECT assignee_agent_id v FROM nodes WHERE id=?', 'n-a'],
+      ['node_assignments.agent_id', "SELECT agent_id v FROM node_assignments WHERE id=?", 'na-a'],
+      ['graph_versions.default_l1_agent_id', "SELECT default_l1_agent_id v FROM graph_versions WHERE id=?", 'gv1'],
+      ['graph_sessions.agent_id', "SELECT agent_id v FROM graph_sessions WHERE id=?", 'gs-a'],
+      ['agent_sessions.agent_id', "SELECT agent_id v FROM agent_sessions WHERE id IN ('as-l1','as-solo')"],
+      ['task_requests.actor_agent_id', "SELECT actor_agent_id v FROM task_requests WHERE id IN ('tr-n','tr-c')"],
+      ['task_requests.target_agent_id', "SELECT target_agent_id v FROM task_requests WHERE id='tr-c'"],
+      ['task_events.actor_agent_id', "SELECT actor_agent_id v FROM task_events WHERE id='ev-1'"],
+    ];
+    for (const [label, sql, id] of refs) {
+      const rows = db34.prepare(sql).all(...(id ? [id] : [])).map(r => r.v);
+      assert(rows.length > 0, `v34 ${label}: fixture row present`);
+      assert(rows.every(v => v === TGT), `v34 ${label} -> target row, got [${rows.join(',')}]`);
+    }
+    assert(db34.prepare("SELECT count(*) n FROM tasks t JOIN nodes n ON n.task_id=t.id WHERE t.l1_agent_id<>? AND n.id='n-a'").get(TGT).n === 0, 'v34 no stray task pointer');
+    // (2) 旧行软删、不物理删除；目标行沿用旧行名字与头像
+    const oldRow = db34.prepare('SELECT deleted_at, display_name FROM agents WHERE id=?').get(OLD);
+    assert(oldRow && oldRow.deleted_at !== null && Number(oldRow.deleted_at) > 0, 'v34 old clone row soft-deleted (row kept)');
+    const tgtRow = db34.prepare('SELECT display_name, avatar_seed, avatar_color, deleted_at, origin_template_id FROM agents WHERE id=?').get(TGT);
+    assert(tgtRow && tgtRow.display_name === 'Tom' && tgtRow.avatar_seed === 'newseed' && tgtRow.avatar_color === '#222222' && tgtRow.deleted_at === null && tgtRow.origin_template_id === TGT, `v34 target row keeps its own name/avatar (the live configured identity), got ${JSON.stringify(tgtRow)}`);
+    assert(tgtRow.deleted_at === null && tgtRow.origin_template_id === TGT, 'v34 target row stays live with its origin_template_id');
+    // (2b) 早已软删的旧行：引用照样改指，deleted_at 保留原值
+    assert(db34.prepare("SELECT l1_agent_id v FROM tasks WHERE id='t2'").get().v === DEAD_TGT, 'v34 reference of already-deleted old row -> target row');
+    const deadRow = db34.prepare('SELECT deleted_at FROM agents WHERE id=?').get(DEAD);
+    assert(deadRow && deadRow.deleted_at === 1700000000123, `v34 pre-existing deleted_at preserved, got ${deadRow?.deleted_at}`);
+    assert(db34.prepare('SELECT deleted_at FROM agents WHERE id=?').get(DEAD_TGT).deleted_at === null, 'v34 target of already-deleted old row stays live');
+    // (3) 无目标 / 多目标的旧行保持原样，不猜
+    const nt = db34.prepare('SELECT deleted_at, display_name FROM agents WHERE id=?').get(NOTGT);
+    assert(nt.deleted_at === null && nt.display_name === 'NoTarget', 'v34 old row without target left untouched');
+    assert(db34.prepare("SELECT default_l1_agent_id v FROM graph_versions WHERE id='gv2'").get().v === NOTGT, 'v34 references of targetless old row left untouched');
+    const mt = db34.prepare('SELECT deleted_at FROM agents WHERE id=?').get(MULTI);
+    assert(mt.deleted_at === null, 'v34 old row with two targets left untouched');
+    assert(db34.prepare('SELECT deleted_at FROM agents WHERE id=?').get(MT_BARE).deleted_at === null
+      && db34.prepare('SELECT deleted_at FROM agents WHERE id=?').get(MT_ORIGIN).deleted_at === null, 'v34 both candidates of ambiguous old row left untouched');
+    // (4) human 行及其引用原样
+    const human = db34.prepare('SELECT deleted_at, display_name, avatar_seed FROM agents WHERE id=?').get(HUMAN);
+    assert(human && human.deleted_at === null && human.display_name === 'Geeson' && human.avatar_seed === 'hseed', 'v34 human clone:agent:Geeson row untouched');
+    assert(db34.prepare("SELECT agent_id v FROM node_assignments WHERE id='na-h'").get().v === HUMAN
+      && db34.prepare("SELECT agent_id v FROM graph_sessions WHERE id='gs-h'").get().v === HUMAN
+      && db34.prepare("SELECT assignee_agent_id v FROM nodes WHERE id='n-h'").get().v === HUMAN, 'v34 human references untouched');
+    // (5) 幂等：把迁移 SQL 原样再跑一遍，全部业务表逐行不变
+    const dumpAll = (d) => JSON.stringify(tableNames(d).filter(t => t !== 'schema_migrations')
+      .map(t => [t, d.prepare(`SELECT * FROM "${t}" ORDER BY rowid`).all()]));
+    const before34 = dumpAll(db34);
+    db34.exec('BEGIN IMMEDIATE');
+    db34.exec(mig34Sql);
+    db34.exec('COMMIT');
+    assert(dumpAll(db34) === before34, 'v34 migration re-run is a no-op (idempotent)');
+    assert(db34.prepare('PRAGMA foreign_key_check').all().length === 0, 'v34 foreign_key_check');
+    console.log('PASS [Dim 6] v33->v34 clone:agent merge: 9 reference columns redirected, old row soft-deleted, target takes name/avatar, no-target/multi-target/human untouched, idempotent re-run');
+
   }
 
   assert(freshWs.prepare('PRAGMA foreign_key_check').all().length === 0, 'workspace foreign_key_check');

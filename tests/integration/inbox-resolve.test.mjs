@@ -104,6 +104,9 @@ test('③ 跳过：按「人代为完成」记，留 run、留证据、标明是
     assert.equal(runRow.status, 'completed'); assert.equal(JSON.parse(runRow.result_json).verdict, 'skipped'); assert.equal(JSON.parse(runRow.result_json).by, 'human', 'attributed to the human, not the Agent');
     assert.ok(eventsOf(svc, run.taskId).some(e => e.type === 'node.skip' && /人工跳过/.test(e.note)), 'recorded as a human skip');
     assert.ok(svc.db.prepare("SELECT count(*) n FROM task_artifacts WHERE task_id=?").get(run.taskId).n >= 1, 'evidence left');
+    /* 2026-12-24：跳过时写的决策证据必须是真实文字（曾因入参名写成 body 而落库成字符串 "undefined"）。 */
+    const skipArt = svc.db.prepare("SELECT title, value FROM task_artifacts WHERE task_id=? AND kind='decision' ORDER BY created_at DESC LIMIT 1").get(run.taskId);
+    assert.equal(skipArt.title, `跳过「${work.name}」`); assert.ok(skipArt.value.startsWith('人工判定该环节可不做') && skipArt.value.includes('这次不做'), 'skip artifact carries the real note'); assert.ok(!/undefined/.test(skipArt.value));
     /* 本夹具的流程是 work → work2 → end，所以跳过 work 推进到的是 work2（不是 End）。 */
     const next = svc.db.prepare("SELECT is_ready, status FROM nodes WHERE task_id=? AND template_node_key='work2'").get(run.taskId);
     assert.equal(next.is_ready, 1, 'flow advanced: the NEXT node is now ready');

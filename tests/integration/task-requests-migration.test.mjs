@@ -92,7 +92,7 @@ test('(a) v32 -> v33：请求表各类条数、状态分布与老表基线逐格
     assert.equal(BASELINE.notice + BASELINE.ask + BASELINE.consult, 12, '基线行数固定为 12');
     const up = open(path), db = up.db;
     try {
-      assert.equal(up.schemaVersion, 33); assert.equal(WORKSPACE_SCHEMA_VERSION, 33); assert.deepEqual(up.upgradedVersions, [33]);
+      assert.equal(up.schemaVersion, 34); assert.equal(WORKSPACE_SCHEMA_VERSION, 34); assert.deepEqual(up.upgradedVersions, [33, 34]);
       const dist = requestDist(db);
       assert.deepEqual(dist.notice, [{ level: 'info', variant: 'notify', n: 1 }, { level: 'warn', variant: 'escalate', n: 2 }, { level: 'warn', variant: 'notify', n: 1 }], '通知 级别×子类分布');
       assert.deepEqual(dist.ask, [{ status: 'answered', n: 2, answered: 2 }, { status: 'expired', n: 1, answered: 0 }, { status: 'pending', n: 2, answered: 0 }], '提问 状态分布与已答条数');
@@ -118,7 +118,7 @@ test('(a) v32 -> v33：请求表各类条数、状态分布与老表基线逐格
       assert.equal(db.prepare('PRAGMA foreign_key_check').all().length, 0, 'FK 0 残留');
     } finally { up.db.close(); }
     const again = open(path);
-    try { assert.equal(again.schemaVersion, 33); assert.deepEqual(again.upgradedVersions || [], []); assert.equal(count(again.db, 'ask'), BASELINE.ask, '重跑幂等：行数不变'); }
+    try { assert.equal(again.schemaVersion, 34); assert.deepEqual(again.upgradedVersions || [], []); assert.equal(count(again.db, 'ask'), BASELINE.ask, '重跑幂等：行数不变'); }
     finally { again.db.close(); }
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
@@ -156,7 +156,7 @@ test('(c) 搬运之后、删老表之前注入失败 → 整步回滚停在 v32�
     writeFileSync(target, original);
     const up = open(path, { migrationsDir: copy });
     try {
-      assert.equal(up.schemaVersion, 33); assert.equal(up.db.prepare('SELECT count(*) n FROM task_requests').get().n, 12, '修复后升级到位且满足 (a) 的条数');
+      assert.equal(up.schemaVersion, 34); assert.equal(up.db.prepare('SELECT count(*) n FROM task_requests').get().n, 12, '修复后升级到位且满足 (a) 的条数');
     } finally { up.db.close(); }
   } finally { rmSync(root, { recursive: true, force: true }); }
 });

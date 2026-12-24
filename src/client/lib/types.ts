@@ -37,8 +37,9 @@ export interface UiSession extends UiRow {
 export interface UiTask extends UiRow {
   id: string; displayId?: string; title?: string; description?: string; status?: string; priority?: number | string | null; module?: string; cycle?: string;
   graphId?: string; graphName?: string; graphVersion?: string; graphVersionId?: string; nodes?: UiNode[]; edges?: UiEdge[];
-  l1AgentId?: string; ownerName?: string; createdAt?: string | number | null; updatedAt?: string | number | null; note?: UiRow; events?: UiRow[]; notices?: UiRow[]; diagnostics?: UiRow[];
-  instances?: UiRow[]; attention?: string[]; archivedAt?: string | number | null; tempDir?: string;
+  l1AgentId?: string; ownerName?: string; ownerAvatarSeed?: string; ownerAvatarColor?: string; ownerKind?: string; createdAt?: string | number | null; updatedAt?: string | number | null; note?: UiRow; events?: UiRow[]; notices?: UiRow[]; diagnostics?: UiRow[];
+  attention?: string[]; archivedAt?: string | number | null; tempDir?: string;
+  /* 任务对象上没有 instances：会话实例只在整体状态 UiState.instances（按 taskId 过滤）。在此声明会让类型检查放过「读了恒为空」的缺陷。 */
 }
 
 export interface UiState extends UiRow {

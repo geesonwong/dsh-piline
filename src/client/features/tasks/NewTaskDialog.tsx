@@ -11,13 +11,21 @@ import type { UiRow } from '../../lib/types';
 type FormState = { graphId: string; title: string; priority: string; module: string; cycle: string; description: string };
 const FIELD_LABELS = { title: 'tasks.titleRequired', graph: 'tasks.workflowField', desc: 'tasks.descLabel' };
 
-function buildDefaultSessionModels(g: UiRow): Record<string, string> {
+function buildDefaultSessionModels(g: UiRow | null): Record<string, string> {
   const out: Record<string, string> = {};
   for (const s of g?.publishedSessions ?? g?.sessions ?? []) {
     if (s?.key && s.kind !== 'human') out[String(s.key)] = String(s.model || '').trim();
   }
   return out;
 }
+/* 「已发布视图」：会话与默认负责人取自已发布版本（publishedSessions / publishedDefaultL1*），没有才退回最新版本。
+   新建任务用的是已发布版本，默认模型必须同源；此前会话模型的默认值读的是 selectedGraph.sessions（最新版本，可能是未发布草稿）。 */
+const pubViewOf = (g: UiRow | null): UiRow | null => (g ? {
+  ...g,
+  defaultL1AgentId: g.publishedDefaultL1AgentId ?? g.defaultL1AgentId,
+  defaultL1Name: g.publishedDefaultL1Name ?? g.defaultL1Name,
+  sessions: g.publishedSessions ?? g.sessions ?? [],
+} : null);
 
 export function NewTaskDialog({ published, agents, sessionId, busy, onClose, onCreate, onGoWorkflows }: UiRow) {
   const own = useMemo(() => (published || []).filter((g: UiRow) => !String(g?.id || '').startsWith('shared:')), [published]);
@@ -25,7 +33,7 @@ export function NewTaskDialog({ published, agents, sessionId, busy, onClose, onC
   const [form, setForm] = useState<FormState>(() => ({ graphId: own[0]?.id || '', title: '', priority: '2', module: '', cycle: '', description: '' }));
   const [error, setError] = useState<string | null>(null);
   const [catalog, setCatalog] = useState<{ providers: UiRow[]; skills: UiRow[] }>({ providers: [], skills: [] });
-  const [sessionModels, setSessionModels] = useState<Record<string, string>>(() => buildDefaultSessionModels(own[0]));
+  const [sessionModels, setSessionModels] = useState<Record<string, string>>(() => buildDefaultSessionModels(pubViewOf(own[0])));
   const loadedGraphIdRef = useRef<string>(own[0]?.id || '');
 
   useEffect(() => {
@@ -34,18 +42,11 @@ export function NewTaskDialog({ published, agents, sessionId, busy, onClose, onC
   useEffect(() => { if (!form.graphId && own[0]?.id) setForm(f => ({ ...f, graphId: own[0].id })); }, [own, form.graphId]);
 
   const selectedGraph = useMemo(() => own.find((g: UiRow) => g.id === form.graphId) || null, [own, form.graphId]);
-  const pubView = useMemo(() => {
-    if (!selectedGraph) return null;
-    return {
-      ...selectedGraph,
-      defaultL1AgentId: selectedGraph.publishedDefaultL1AgentId ?? selectedGraph.defaultL1AgentId,
-      defaultL1Name: selectedGraph.publishedDefaultL1Name ?? selectedGraph.defaultL1Name,
-      sessions: selectedGraph.publishedSessions ?? selectedGraph.sessions ?? [],
-    }; }, [selectedGraph]);
+  const pubView = useMemo(() => pubViewOf(selectedGraph), [selectedGraph]);
   useEffect(() => {
     const gid = form.graphId || ''; if (gid === loadedGraphIdRef.current) return;
-    loadedGraphIdRef.current = gid; setSessionModels(buildDefaultSessionModels(selectedGraph));
-  }, [form.graphId, selectedGraph]);
+    loadedGraphIdRef.current = gid; setSessionModels(buildDefaultSessionModels(pubView));
+  }, [form.graphId, pubView]);
 
   const agentList = agents || [];
   const orderedSessions = useMemo(() => pubView ? [...(pubView.sessions || [])].sort(sessionOrderOf(pubView, agentList)) : [], [pubView, agentList]);
@@ -124,7 +125,7 @@ export function NewTaskDialog({ published, agents, sessionId, busy, onClose, onC
                     <span>{tr('workflows.sessionColSession')}</span><span>{tr('workflows.sessionColAgent')}</span><span>{tr('workflows.sessionColModel')}</span>
                   </div>
                   {orderedSessions.map((s: UiRow) => (
-                    <SessionGridRow key={s.key} variant="wizard" session={s} agent={displayAgentForSession(s, pubView, agentList)}
+                    <SessionGridRow key={s.key} variant="wizard" session={s} agent={displayAgentForSession(s, pubView ?? {}, agentList)}
                       fixed={s.kind === 'l1_owner' || s.key === 'l1'} human={s.kind === 'human'} label={sessionLabelOf(s)}
                       model={sessionModels[s.key] ?? ''} options={modelOptions}
                       onModelChange={(m: string) => { setError(null); setSessionModels(prev => ({ ...prev, [s.key]: m })); }} />))}

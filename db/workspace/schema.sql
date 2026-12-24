@@ -1,4 +1,5 @@
--- PiLine SQLite workspace schema v33 (v32 + 033_task_requests: 通知/提问/互问三表合成请求表 task_requests)
+-- PiLine SQLite workspace schema v34 (v33 + 034_clone_agent_merge: 旧 clone:agent:<uuid> 机器 Agent 行并入现行副本；纯数据迁移，表结构同 v33)
+-- v33 = v32 + 033_task_requests: 通知/提问/互问三表合成请求表 task_requests
 -- One file per canonical workspace at <workspace>/.piline/db/piline.db.
 -- Global meta/settings/templates live in $DSH_PROFILE_DIR/.piline/db/global.db.
 -- Apply inside one explicit write transaction after PRAGMA foreign_keys=ON and WAL.

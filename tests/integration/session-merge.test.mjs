@@ -197,8 +197,8 @@ test('④ v26 旧库 → v28 迁移：实例与绑定按 session_id 合并，L0/
     const opened = ensureDatabase(dbPath, { kind: 'workspace', schemaPath, migrationsDir: join(here, 'db/workspace'), workspaceId: 'ws', workspacePath: root });
     try {
       const db = opened.db;
-      assert.equal(opened.schemaVersion, 33);
-      assert.equal(SCHEMA_VERSION, 33);
+      assert.equal(opened.schemaVersion, 34);
+      assert.equal(SCHEMA_VERSION, 34);
       assert.equal(db.prepare("SELECT count(*) n FROM sqlite_master WHERE type='table' AND name='agent_instances'").get().n, 0, 'agent_instances 已删');
       const cols = db.prepare("PRAGMA table_info('agent_sessions')").all().map(c => c.name);
       for (const c of ['role','parent_session_id','agent_id','session_id','status','last_active_at','display_name','runtime_name','seq','is_task_owner','spawned_at','closed_at']) assert.ok(cols.includes(c), `新表有 ${c}`);
@@ -279,7 +279,7 @@ test('⑤ v26 迁移校正：暂停任务的旧 active 绑定落回 idle，运�
     const opened = ensureDatabase(dbPath, { kind: 'workspace', schemaPath, migrationsDir: join(here, 'db/workspace'), workspaceId: 'ws', workspacePath: root });
     try {
       const db = opened.db;
-      assert.equal(opened.schemaVersion, 33);
+      assert.equal(opened.schemaVersion, 34);
       assert.equal(db.prepare("SELECT status FROM tasks WHERE id='t-paused'").get().status, 'paused', '027 把 blocked+paused 升格为 paused');
       assert.equal(db.prepare("SELECT status FROM agent_sessions WHERE id='ai-p1'").get().status, 'idle', '暂停任务的旧 active 绑定迁移后是 idle（不可能在跑）');
       assert.equal(db.prepare("SELECT status FROM agent_sessions WHERE id='ai-r1'").get().status, 'running', '运行中任务的旧 active 绑定仍映射为 running');
