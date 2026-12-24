@@ -1,6 +1,6 @@
 # dsh-piline 架构正典（Architecture）
 
-> 适用：`v0.4.0` 当前代码线（v0.5 架构重构已于 2026-12-16 合入）。**工作区 SQLite schema v33 / 全局 v25**。
+> 适用：`v0.4.0` 当前代码线（v0.5 架构重构已于 2026-12-16 合入）。**工作区 SQLite schema v34 / 全局 v25**。
 > 这是唯一一份架构正本；`AGENTS.md` 只放开发入口与硬约束，不重复本文明细。
 > 读法：**先看 §1 的硬边界 → 在 §2 找到你要改的模块 → 用 §4/§5 的「改什么去哪里」落手 → 按 §6 的门禁交付。**
 
@@ -28,7 +28,7 @@
 2. **依赖单向、无环**：`core → repo → domain → transport ← service/plugin`；`src` 相对 import 图无环（SCC>1 = 0），`repo` 不向上 import，`core` 不 import repo/domain/transport；`dispatch.ts` 只做巡检，outbox/修订号原语（`enqueueDispatch`/`recordRevision`/`normalizeActorKind`）收口在 `repo/session-repo.ts`；任务列/提示层原语在 `domain/task-layout.ts`，不再从 `task-engine.ts` 借。`any` 棘轮：`: any` ≤180、`as any` ≤26，只降不升。
 3. **不可变 `WorkspaceContext`**：跨 `await` 的库访问必须用 `wctx.db`（或传入 `tx`），禁 `this.db`/模块级可变状态；多工作区并发不串库。
 4. **事务 + Outbox 因果幂等**：写操作在 `withImmediateTx(db, tx => …)` 内完成状态变更、`task_events`（seq=revision）与 `dispatches`（`dedupe_key` 含 `cause_id`）入队；失败重试/死信/ask 过期由 `dispatch.ts` 的 1.5s 巡检驱动。
-5. **双库同构**：全局模板库（`global.db` v25，13 表）与工作区库（`piline.db` v33，22 表）设计表同构，`repo/design-repo.ts` 用 `SCOPE_TABLES['global'|'workspace']` 一套逻辑；全局资产只读模板，实例化才落工作区并写 `origin_template_*`。
+5. **双库同构**：全局模板库（`global.db` v25，13 表）与工作区库（`piline.db` v34，22 表）设计表同构，`repo/design-repo.ts` 用 `SCOPE_TABLES['global'|'workspace']` 一套逻辑；全局资产只读模板，实例化才落工作区并写 `origin_template_*`。
 6. **双端唯一契约**：视图/枚举在 `src/shared/contracts.ts` + `status.ts`；action 入参规格在 `src/shared/action-contracts.ts`（`ACTION_PAYLOAD_SCHEMAS`，host 入口和类型都用它）；任何类型/常量不在 host/client 各写一份。会话 key 生成只有 `shared/contracts.ts` 的 `sessionKeyOf`/`sessionKeyBase` 一份（`client/lib/format.tsx` 的 `graphSessionKeyOf` 是转调，`host/repo/design-repo.ts` 是再导出）。
 7. **前端公共交互单点（T015）**：点外关闭只用 `client/store/piline-store.tsx` 的 `useOutsideClose`；元素尺寸观察（ResizeObserver + window resize 回退）只用 `useResize`；外部 store 订阅只用 `useStoreSync`。新代码不得再手写 `addEventListener('pointerdown'…)`/`typeof ResizeObserver`/`listeners.add(fn)+force` 那一套。（T023：`useOutsideClose` 增加 `escape` / `resize` 两个默认关闭的可选项；`domain` 的系统调用下沉到 `host/platform/`，`domain` 禁 `node:child_process`。）
 8. **action 路由两条硬要求**：每条 action 路由在共享契约表都有 payload 规格（规格表无幽灵条目）；写路由（当前 47 条）入口校验缺必填/错类型一律 `action/invalid` 400。
@@ -156,20 +156,20 @@
 
 ### 2.7 `src/host` 之外的资产
 
-- `db/workspace/schema.sql`（v33 终态）、`db/global/schema.sql`（v25 终态）、增量 `db/{workspace,global}/0NN_*.sql`、`db/verify.mjs`（五维门禁）。
+- `db/workspace/schema.sql`（v34 终态）、`db/global/schema.sql`（v25 终态）、增量 `db/{workspace,global}/0NN_*.sql`、`db/verify.mjs`（五维门禁）。
 - `scripts/build.mjs`（重建 `lib/`）、`scripts/gen-file-icons.mjs`、`scripts/gen-runner-clips.mjs`（墨笔小人素材后处理，`npm run gen:runner`）、`scripts/export-presets.mjs`。
 - `gates/`（T017）：`gates.yaml` 门禁唯一登记源、`run.mjs` 唯一运行器（`npm run gate`）、`githooks/pre-commit` 提交钩子、`node/` 检查器（`repo-shape`、`docs-links`）及其自测；不含业务规则。目录正典见 `docs/engineering/repo-layout.md`。
 - `tests/{unit,protocol,integration,client,fixtures}`；`docs/`（地图见 `docs/README.md`；设计宪法与入口索引在 `docs/specs/`；任务整体报告在 `docs/quality/reports/`；`design/` 为历史设计稿）；`presets/`、`assets/`（`file-icons/` 图标源；`runner/` 墨笔小人 6 个外部片段 SVG（4 个调度动作 + summit/meditate），经 `GET /api/piline/assets/runner/<name>.svg` 白名单静态路由按需取，长缓存）、`locale/`。
 
-## 3. 数据设计（<!-- gen:versions:start -->工作区 v33 / 全局 v25<!-- gen:versions:end -->）
+## 3. 数据设计（<!-- gen:versions:start -->工作区 v34 / 全局 v25<!-- gen:versions:end -->）
 
 - **工作区 22 表**：元数据 3（`workspace_meta`、`schema_migrations`、`workspace_settings`）；工作区设计 8（`agents`、`agent_skills`、`graphs`、`graph_versions`、`graph_sessions`、`graph_nodes`、`graph_edges`、`node_assignments`）；任务运行时 5（`tasks`、`nodes`、`node_edges`、`node_runs`、`node_leases`）；协作与事件 2（`task_requests` 请求表（v33，取代通知 / 提问 / 互问三表，`kind` = notice / ask / consult）、`task_events`）；产物与审计 2（`task_artifacts`、`agent_tool_audit`）；会话与调度 2（`agent_sessions`、`dispatches`）。
 - **全局 13 表**：元数据（`global_meta`、`schema_migrations`、`global_settings`）+ 8 张 `global_*` 同构设计表 + 规范化 Skill 包（`skill_packages`、`skill_package_files`）。
 - **工作区约束**：`db/workspace/schema.sql` 终态 **<!-- gen:ws-counts:start -->22 表 · 37 索引 · 28 触发器<!-- gen:ws-counts:end -->**；全局 `db/global/schema.sql` **<!-- gen:g-counts:start -->13 表 · 9 索引 · 22 触发器<!-- gen:g-counts:end -->**。全部 `STRICT`；收紧 CHECK / UNIQUE / FK；发布版本行/节点/边/指派不可变触发器。
-- **迁移**：`db/workspace/032_drop_agent_role.sql` 与 `db/global/025_drop_agent_role.sql`（调整 18）删除 `agents.role` / `global_agents.role` 两列，其余列与数据不变；`WORKSPACE_SCHEMA_VERSION = 32`、`GLOBAL_SCHEMA_VERSION = 25`。此前 `db/workspace/031_drop_unused_columns.sql`（T014 S5）删了 4 个零引用列：`agent_skills.source_root`、`agent_skills.validated_at`、`tasks.source_session_id`、`task_artifacts.created_by_agent_id`（表数 24 不变）。**此后 schema 变动仍按「schema.sql 终态 + 新迁移 + migrator 常量 + db/verify.mjs 计数/探针」四处同步**。
+- **迁移**：`db/workspace/032_drop_agent_role.sql` 与 `db/global/025_drop_agent_role.sql`（调整 18）删除 `agents.role` / `global_agents.role` 两列，其余列与数据不变；`WORKSPACE_SCHEMA_VERSION = 32`、`GLOBAL_SCHEMA_VERSION = 25`。此前 `db/workspace/031_drop_unused_columns.sql`（T014 S5）删了 4 个零引用列：`agent_skills.source_root`、`agent_skills.validated_at`、`tasks.source_session_id`、`task_artifacts.created_by_agent_id`（表数 24 不变）。**此后 schema 变动仍按「schema.sql 终态 + 新迁移 + migrator 常量 + db/verify.mjs 计数/探针」四处同步**。 工作区 `034_clone_agent_merge.sql`（v34，纯数据迁移，表结构不变）：早期复制残留的 `clone:agent:<uuid>` 机器 Agent 行，凡恰有一个现行副本行（裸 uuid 或 `origin_template_id` 命中）的，九处引用改指副本行、旧行软删；副本行名字头像不改，零个或多个目标保持原样，`clone:agent:<名字>` 真人行不碰（Geeson 2026-12-24 拍板）。
 - **会话模型**：`agent_sessions` 一行 = 一个会话（L1/L2/solo；status planned/running/idle/closed/failed；`session_key` × `graph_version` 绑定；`archived_at` 只作显示归档标记）。L0 主对话不入表；任务 L1 走顶层会话；V29/V30 修缮。
 - **状态机**：任务 5 态 `not_started/running/paused/completed/terminated`（`status` 字段），显示态由 `deriveNodeDisplayStatus` 派生（见 `shared/status.ts` 词表）；节点 DB 状态 `not_started/running/blocked/completed`；返工边 `max_iterations` + `cause_id` 幂等。
-- **门禁**：`node db/verify.mjs` → 五维 PASS：①双路径 schema 等价（工作区 v1/v15/v17/v24/v26/v28/v29/v31→v33，全局 v1/v10/v15/v17/v24→v25）；②两库约束/触发器反向探针；③零重复 B-Tree 索引；④10/10 热查询走索引（EQP，零意外 SCAN）；⑤迁移步骤回滚/续跑 + rework 因果 outbox。
+- **门禁**：`node db/verify.mjs` → 五维 PASS：①双路径 schema 等价（工作区 v1/v15/v17/v24/v26/v28/v29/v31/v33→v34，全局 v1/v10/v15/v17/v24→v25）；②两库约束/触发器反向探针；③零重复 B-Tree 索引；④10/10 热查询走索引（EQP，零意外 SCAN）；⑤迁移步骤回滚/续跑 + rework 因果 outbox。
 
 ## 4. 关键机制（写代码前必须知道）
 

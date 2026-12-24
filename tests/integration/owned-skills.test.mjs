@@ -144,7 +144,7 @@ test('migration v17->v18: 两库都新增 owned_skills_json，默认 []，数据
     wsDb.close();
     const upWs = ensureDatabase(wsPath, { kind: 'workspace', schemaPath: workspaceSchemaPath, workspaceId: 'ws-1', workspacePath: join(root, 'ws') });
     assert.equal(upWs.schemaVersion, SCHEMA_VERSION);
-    assert.equal(SCHEMA_VERSION, 33, 'schema bumped to v33 (drop agents.role)');
+    assert.equal(SCHEMA_VERSION, 34, 'schema bumped to v34 (merge legacy clone:agent rows)');
     for (const table of ['agents', 'graph_nodes']) {
       const col = upWs.db.prepare(`SELECT dflt_value d FROM pragma_table_info('${table}') WHERE name='owned_skills_json'`).get();
       assert.ok(col, `${table}.owned_skills_json exists after migration`);

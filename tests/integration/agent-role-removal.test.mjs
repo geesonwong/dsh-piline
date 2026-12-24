@@ -55,7 +55,7 @@ test('(a) 两库终态 schema 不含 agents.role / global_agents.role', () => {
     const ws = ensureDatabase(join(root, 'ws.db'), { kind: 'workspace', schemaPath: wsSchema, workspaceId: 'role-ws', workspacePath: root });
     try {
       assert.equal(ws.schemaVersion, WORKSPACE_SCHEMA_VERSION);
-      assert.equal(WORKSPACE_SCHEMA_VERSION, 33);
+      assert.equal(WORKSPACE_SCHEMA_VERSION, 34);
       assert.equal(cols(ws.db, 'agents').includes('role'), false);
       assert.equal(cols(ws.db, 'agents').length, 14);
       assert.ok(cols(ws.db, 'agent_sessions').includes('role'), 'agent_sessions.role stays');
@@ -169,7 +169,7 @@ test('(c) v31/v24 旧库升级后 role 列消失、其余数据完整、失败�
 
     const up = ensureDatabase(wsPath, { kind: 'workspace', schemaPath: wsSchema, migrationsDir: migDir, workspaceId: 'role-ws', workspacePath: root });
     try {
-      assert.equal(up.schemaVersion, 33);
+      assert.equal(up.schemaVersion, 34);
       assert.equal(cols(up.db, 'agents').includes('role'), false, 'v31->v32 drops agents.role');
       assert.equal(cols(up.db, 'agents').length, 14);
       const rows = up.db.prepare('SELECT id,kind,name,display_name,avatar_color,avatar_seed,base_prompt FROM agents ORDER BY id').all();
@@ -180,7 +180,7 @@ test('(c) v31/v24 旧库升级后 role 列消失、其余数据完整、失败�
       assert.ok(cols(up.db, 'agent_sessions').includes('role'), 'v31->v32 keeps agent_sessions.role');
     } finally { up.db.close(); }
     const reopen = ensureDatabase(wsPath, { kind: 'workspace', schemaPath: wsSchema, migrationsDir: migDir, workspaceId: 'role-ws', workspacePath: root });
-    try { assert.equal(reopen.schemaVersion, 33); assert.deepEqual(reopen.upgradedVersions || [], []); }
+    try { assert.equal(reopen.schemaVersion, 34); assert.deepEqual(reopen.upgradedVersions || [], []); }
     finally { reopen.db.close(); }
 
     // --- global v24 -> v25 ---

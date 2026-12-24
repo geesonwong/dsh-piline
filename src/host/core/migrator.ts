@@ -6,7 +6,7 @@ import { backupDatabase, openDatabase, readSchemaVersion, withImmediateTx, type 
 import { prepareWorkspaceDbPath } from './paths.js';
 import { parseSkillFrontmatter } from '../../shared/owned-skills.js';
 
-export const GLOBAL_SCHEMA_VERSION = 25, WORKSPACE_SCHEMA_VERSION = 33, SCHEMA_VERSION = WORKSPACE_SCHEMA_VERSION;
+export const GLOBAL_SCHEMA_VERSION = 25, WORKSPACE_SCHEMA_VERSION = 34, SCHEMA_VERSION = WORKSPACE_SCHEMA_VERSION;
 const MIGRATIONS_DDL = 'CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY NOT NULL, name TEXT NOT NULL, checksum TEXT NOT NULL, applied_at INTEGER NOT NULL) STRICT;';
 const GLOBAL_COL_REPAIRS: Array<[number, string, string, string]> = [
   [3, 'global_agents', 'models_json', "TEXT NOT NULL DEFAULT '[]'"],

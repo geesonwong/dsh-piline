@@ -38,8 +38,8 @@ test('S7 文档守卫：生成标记覆盖两份入口文档的计数短语（�
   }
 });
 
-test('S7 文档守卫：schema 版本常量本身与台账口径一致（工作区 v33 / 全局 v25）', () => {
-  assert.equal(WORKSPACE_SCHEMA_VERSION, 33);
+test('S7 文档守卫：schema 版本常量本身与台账口径一致（工作区 v34 / 全局 v25）', () => {
+  assert.equal(WORKSPACE_SCHEMA_VERSION, 34);
   assert.equal(GLOBAL_SCHEMA_VERSION, 25);
   assert.equal(doc.includes('工作区 v28'), false, '文档不得再把旧 schema v28 当现行版本');
 });
